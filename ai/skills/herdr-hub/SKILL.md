@@ -405,13 +405,6 @@ ran it earlier. Never restate a card's question in your own words.
 Read [references/hub-brief.md](references/hub-brief.md) for what both
 print, the question file, and what `hub ask` refuses.
 
-Before you show `reviews.md`, run `card board` and count the cards
-in its `review` stage. Compare that count with the entries in
-`reviews.md`. A card can reach `review` with no entry, such as when
-its worker closed or paused before writing one. When the counts
-differ, name each review-stage card with no entry, and give it a
-`next:` card note if it lacks one, so it is not silently stuck.
-
 ## Merges
 
 Each card's worker opens its own pull request by `pull-request`. Keep
