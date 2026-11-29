@@ -10,6 +10,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use hub::commands::next::{NextOptions, run_next};
 use hub::external::cards::{
     BlockedCard, Board, BoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
 };
@@ -909,6 +910,25 @@ pub fn read_events(run_path: &Path) -> Vec<Value> {
     log.lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+/// Runs one `hub next` check in the run folder `herdr-hub.<word>` of
+/// the runs folder, as the hub whose session is `session_id`.
+pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) -> RunFolder {
+    let path = test_tools.path().join(format!("herdr-hub.{word}"));
+    fs::create_dir_all(&path).unwrap();
+    let run = RunFolder::open(&path).unwrap();
+    test_tools.own_session = Some(session_id.to_owned());
+    let options = NextOptions {
+        timeout: Some(Duration::ZERO),
+        poll: Duration::ZERO,
+        json: false,
+        process_id: 1,
+        cwd: test_tools.path().to_owned(),
+        start_reviews: false,
+    };
+    run_next(&test_tools.tools(), &run, &options).unwrap();
+    run
 }
 
 /// One unfocused OpenCode agent in workspace `w1`, with pane

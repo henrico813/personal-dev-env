@@ -2,10 +2,10 @@ mod common;
 
 use hub::commands::waiting::run_waiting;
 use hub::external::cards::{CardNote, OpenItem, Stage};
-use hub::external::herdr::AgentStatus;
+use hub::external::herdr::{Agent, AgentStatus};
 use jiff::civil::date;
 
-use common::{InMemoryCards, TestTools, make_agent};
+use common::{InMemoryCards, TestTools, make_agent, run_hub_next};
 
 /// Puts card `key` in `stage` with one Open Questions item, Q1, titled
 /// `title` with two choices, asked on `day` of November 2026 or
@@ -162,5 +162,40 @@ fn run_waiting_shows_count_on_hub_row() {
             ("w1:kanban-hub-7".to_owned(), 2),
             ("w1:kanban-hub-7".to_owned(), 0),
         ]
+    );
+}
+
+/// The user may run a second hub beside the main one, each in its own
+/// run. The count must stay on the top hub row, the older run's hub,
+/// even after the newer hub runs `hub next` last, so it never jumps
+/// between rows or shows twice.
+#[test]
+fn run_waiting_counts_on_older_runs_hub() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        Agent {
+            session_id: Some("ses_main".to_owned()),
+            ..make_agent("kanban-hub-7", AgentStatus::Working)
+        },
+        Agent {
+            session_id: Some("ses_side".to_owned()),
+            ..make_agent("side-hub-3", AgentStatus::Idle)
+        },
+    ];
+    run_hub_next(&mut test_tools, "main", "ses_main");
+    run_hub_next(&mut test_tools, "side", "ses_side");
+    add_question_card(
+        &mut test_tools.cards,
+        "DEMO-KB-001",
+        Stage::Active,
+        "Deploy tonight",
+        Some(21),
+    );
+
+    run_waiting(&test_tools.tools()).unwrap();
+
+    assert_eq!(
+        *test_tools.herdr.waiting_counts.borrow(),
+        [("w1:kanban-hub-7".to_owned(), 1)]
     );
 }

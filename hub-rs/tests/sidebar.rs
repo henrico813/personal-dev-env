@@ -443,15 +443,12 @@ mod agent_filter {
 
 mod restore_sidebar {
     use std::fs;
-    use std::time::Duration;
 
-    use hub::commands::next::{NextOptions, run_next};
     use hub::commands::sidebar::run_restore_sidebar;
     use hub::external::herdr::{Agent, AgentStatus, Workspace};
     use hub::shared::Tools;
-    use hub::shared::run_folder::RunFolder;
 
-    use super::common::{InMemoryHerdr, TestTools, make_agent};
+    use super::common::{InMemoryHerdr, TestTools, make_agent, run_hub_next};
 
     /// A Herdr in the state its restart leaves, with a kanban hub that
     /// lost its tag, a worker, and a desk in `w4` whose board pane no
@@ -474,25 +471,6 @@ mod restore_sidebar {
             ],
             ..InMemoryHerdr::default()
         }
-    }
-
-    /// Runs one `hub next` check in the run folder `herdr-hub.<word>` of
-    /// the runs folder, as the hub whose session is `session_id`.
-    fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) -> RunFolder {
-        let path = test_tools.path().join(format!("herdr-hub.{word}"));
-        fs::create_dir_all(&path).unwrap();
-        let run = RunFolder::open(&path).unwrap();
-        test_tools.own_session = Some(session_id.to_owned());
-        let options = NextOptions {
-            timeout: Some(Duration::ZERO),
-            poll: Duration::ZERO,
-            json: false,
-            process_id: 1,
-            cwd: test_tools.path().to_owned(),
-            start_reviews: false,
-        };
-        run_next(&test_tools.tools(), &run, &options).unwrap();
-        run
     }
 
     /// Herdr runs this when it starts, after a restart dropped every
@@ -561,6 +539,37 @@ mod restore_sidebar {
         assert_eq!(
             *test_tools.herdr.go_to_writes.borrow(),
             [("w1:kanban-hub-29".to_owned(), None)]
+        );
+    }
+
+    /// The user can run a second hub of their own beside the main one.
+    /// Each must keep a row at the top, the older run's first however
+    /// the two take turns running `hub next`, or one hub drops out of
+    /// the user's list.
+    #[test]
+    fn run_restore_sidebar_tags_each_runs_hub() {
+        let mut test_tools = TestTools::new();
+        test_tools.herdr.agents = vec![
+            Agent {
+                session_id: Some("ses_main".to_owned()),
+                ..make_agent("kanban-hub-7", AgentStatus::Working)
+            },
+            Agent {
+                session_id: Some("ses_side".to_owned()),
+                ..make_agent("side-hub-3", AgentStatus::Idle)
+            },
+        ];
+        run_hub_next(&mut test_tools, "main", "ses_main");
+        run_hub_next(&mut test_tools, "side", "ses_side");
+
+        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+
+        assert_eq!(
+            *test_tools.herdr.tagged_hubs.borrow(),
+            [
+                ("w1:kanban-hub-7".to_owned(), "1-hub-1".to_owned()),
+                ("w1:side-hub-3".to_owned(), "1-hub-1-01".to_owned()),
+            ]
         );
     }
 

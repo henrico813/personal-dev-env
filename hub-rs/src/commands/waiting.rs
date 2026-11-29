@@ -4,7 +4,7 @@
 //! never hides higher up the chat.
 
 use super::Outcome;
-use super::sidebar::find_front_hub;
+use super::sidebar::list_front_hubs;
 use crate::shared::questions::{OpenQuestion, read_open_questions};
 use crate::shared::{HubError, Tools};
 
@@ -62,11 +62,11 @@ fn format_questions(questions: &[OpenQuestion]) -> Vec<String> {
     lines
 }
 
-/// Puts `count` on the front hub's sidebar row, the hub the "go to"
-/// list shows first. Does nothing when this machine runs no hub.
+/// Puts `count` on the first front hub's sidebar row, the hub the "go
+/// to" list shows first. Does nothing when this machine runs no hub.
 fn show_count_on_front_hub(tools: &Tools<'_>, count: usize) -> Result<(), HubError> {
     let agents = tools.herdr.list_agent_panes()?;
-    if let Some(hub) = find_front_hub(tools.runs_folder, &agents)? {
+    if let Some(hub) = list_front_hubs(tools.runs_folder, &agents)?.first() {
         tools.herdr.show_waiting_count(&hub.pane_id, count)?;
     }
     Ok(())
