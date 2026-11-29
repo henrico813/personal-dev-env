@@ -367,7 +367,7 @@ fn find_machine_place(herdr: &dyn Herdr) -> Result<u8, HerdrError> {
 /// with no name or a hub name, but a worker that loops on `hub next`
 /// has a worker name. With none, it is the live `kanban-hub-N` with the
 /// highest N, since a hub of an older build records nothing.
-fn list_front_hubs<'a>(
+pub(crate) fn list_front_hubs<'a>(
     runs_folder: &Path,
     agents: &'a [Agent],
 ) -> Result<Vec<&'a Agent>, HubError> {

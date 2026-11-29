@@ -3,7 +3,7 @@
     "effort": "high",
     "skills": ["review-plan"],
     "opencode": [
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["opus"]
   },
@@ -11,8 +11,8 @@
     "effort": "medium",
     "skills": ["review-plan"],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -20,7 +20,7 @@
     "effort": "high",
     "skills": ["behavior-focused-testing", "review-plan"],
     "opencode": [
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["opus"]
   },
@@ -28,8 +28,8 @@
     "effort": "medium",
     "skills": ["behavior-focused-testing"],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -37,8 +37,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -46,8 +46,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -55,8 +55,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -64,8 +64,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -73,8 +73,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -82,8 +82,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -91,8 +91,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -100,7 +100,7 @@
     "effort": "high",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["opus"]
   },
@@ -108,9 +108,9 @@
     "effort": "none",
     "skills": [],
     "opencode": [
-      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-4-5-20251001"],
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["haiku", "sonnet", "opus"]
   },
@@ -118,9 +118,9 @@
     "effort": "none",
     "skills": ["model-routing"],
     "opencode": [
-      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-4-5-20251001"],
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["haiku", "sonnet", "opus"]
   },
@@ -129,14 +129,14 @@
     "skills": [],
     "opencode": [
       ["goog/qwen3.8-flash", "goog/qwen3.8"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ]
   },
   "step-fix": {
     "effort": "high",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["opus"]
   },
@@ -145,9 +145,9 @@
     "skills": [],
     "opencode": [
       ["goog/qwen3.8-flash", "goog/qwen3.8"],
-      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-4-5-20251001"],
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ]
   },
   "local-read": {
@@ -155,9 +155,9 @@
     "skills": ["model-routing"],
     "opencode": [
       ["goog/qwen3.8-flash", "goog/qwen3.8"],
-      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-4-5-20251001"],
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ]
   },
   "merge-script": {
@@ -165,17 +165,17 @@
     "skills": [],
     "opencode": [
       ["goog/qwen3.8-flash", "goog/qwen3.8"],
-      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-4-5-20251001"],
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ]
   },
   "merge-session": {
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   },
@@ -183,7 +183,7 @@
     "effort": "low",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["opus"]
   },
@@ -191,7 +191,7 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["opus"]
   },
@@ -199,8 +199,8 @@
     "effort": "medium",
     "skills": [],
     "opencode": [
-      ["claude-code/claude-sonnet-5", "github-copilot/claude-sonnet-5"],
-      ["claude-code/claude-opus-5-5[1m]", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ],
     "claude": ["sonnet", "opus"]
   }

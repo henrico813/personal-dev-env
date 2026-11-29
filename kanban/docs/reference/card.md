@@ -1,7 +1,8 @@
 # card reference
 
 `card` keeps kanban cards as notes in the Obsidian vault. The code is
-`kanban/card.py`; `card --help` and `card COMMAND --help` print the
+the Go module in `kanban/`: `main.go`, `internal/cmd` and
+`internal/card`. `card --help` and `card COMMAND --help` print the
 same options.
 
 ## Where cards live
@@ -35,19 +36,19 @@ named vault. The shape of the key and the file name comes from the
 | `card new PROJECT TITLE [--kind K] [--user] [--why TEXT]` | Makes a card in `draft` and prints its name. Refuses a title that breaks a [title rule](#title-rules). |
 | `card new PROJECT --from FILE [--user] [--why TEXT]` | Makes a card in `draft` with the title, kind and section text from FILE, laid out as `card new --help` shows. Refuses any other heading, a repeated heading, and text before the first heading, so no line is lost. |
 | `card new PROJECT TITLE --adopt STAGE --user [--why TEXT] [--session [AGENT]]` | Makes a card straight in `active`, `in-review` or `blocked`, for work already under way. `blocked` needs `--why`. `--session` also records the agent's session, as `card link --session` does, but skips its check for a session on another card. |
-| `card list [--stage S] [--project P] [--kind K] [--tabs]` | Prints one line per card: key, stage, kind and title, in stage order. A long line is cut to 60 characters. With `--tabs`, each line holds the key, stage, kind, project folder and whole title, split by tabs, for scripts such as `hub board`. |
-| `card board` | Prints the count per stage, active and in-review each against its limit, and the in-review cards by `stage_date`, oldest first. When a card is blocked, it also prints their count and the oldest wait, and lists them, longest wait first, with days waited and the reason. See [Board](#board). |
-| `card show KEY [--section S]` | Prints the whole card, or one section with its items numbered from 1. |
-| `card grep PATTERN [--section S] [--stage S] [--project P] [--kind K]` | Prints each line that matches a regular expression, in any case, as `KEY Section: line`. Exits 1 when nothing matches. |
+| `card list [--stage S] [--project P] [--kind K] [--tabs \| --json]` | Prints one line per card: card key, stage, kind and title, in stage order. A long line is cut to 60 characters. With `--tabs`, each line holds the card key, stage, kind, project folder and whole title, split by tabs, for scripts such as `dream`. With `--json`, see [JSON output](#json-output). |
+| `card board [--json]` | Prints the count per stage, active and in-review each against its limit, and the in-review cards by `stage_date`, oldest first. When a card is blocked, it also prints their count and the oldest wait, and lists them, longest wait first, with days waited and the reason. See [Board](#board). |
+| `card show KEY [--section S] [--json]` | Prints the whole card, or one section with its items numbered from 1. S is any `##` heading of the card in any case, such as `"open questions"`. A section from [Sections](#sections) that the card lacks prints its heading alone. |
+| `card outline KEY [--json]` | Prints each `##` and `###` heading with the lines its part covers. See [Sections](#sections). |
+| `card grep PATTERN [--section S] [--stage S] [--project P] [--kind K] [--json]` | Prints each line that matches a regular expression, in any case, as `KEY Section: line`. Patterns are Go regular expressions (RE2), which have no lookbehind or backreferences. Exits 1 when nothing matches. |
 | `card move KEY STAGE [--user] [--why TEXT]` | Moves a card, sets `stage_date` to today and adds a Log line. |
 | `card move KEY active --session [AGENT]` | Starts a card and records the worker's session in the same write. |
 | `card note KEY TEXT` | Adds a dated note to the Log. |
-| `card note KEY TEXT --needs-you` | Logs a question, approval or failure that waits on the user. |
-| `card note KEY TEXT --answered` | Logs the user's answer. |
-| `card add KEY SECTION TEXT` | Adds a bullet to Context, Open Questions or Decisions, or a `- [ ]` item to Acceptance Criteria. |
+| `card add KEY SECTION TEXT` | Adds a bullet to Context, Open Questions or Decisions, or a `- [ ]` item to Acceptance Criteria. In Open Questions the bullet gets the next Q number and today's date, as [Open questions](#open-questions) shows. |
 | `card attach KEY FILE` | Copies FILE to `attachments/<KEY> <file name>` in the card's project folder and adds a `![[...]]` line to Context. Refuses a missing file and never overwrites an attachment. |
-| `card edit KEY SECTION N TEXT` | Replaces the words of item N, as `card show KEY --section SECTION` numbers it. A checkbox or bullet stays, with its tick. Logs the old words. |
+| `card edit KEY SECTION N TEXT` | Replaces the words of item N, as `card show KEY --section SECTION` numbers it. In Open Questions, N can also be the item's Q number, such as `Q3`, and the item keeps its `Q3 asked DATE: ` head. A checkbox or bullet stays, with its tick. Logs the old words. |
 | `card edit KEY SECTION N --remove` | Removes item N and logs its words. |
+| `card edit KEY SECTION N --tick` or `--untick` | Ticks or unticks item N's checkbox and keeps its words. Refuses an item with no checkbox or a box already in that state. Logs the item's words. |
 | `card set KEY title VALUE` | Changes the title heading and renames the file. Refuses a title that breaks a [title rule](#title-rules). |
 | `card set KEY kind VALUE` | Changes the kind. |
 | `card link KEY PLAN` | Adds `[[PLAN]]` to `plans`. |
@@ -56,7 +57,7 @@ named vault. The shape of the key and the file name comes from the
 | `card merged URL` | Moves each open card whose `prs` holds URL to `done`, or logs why it stays. See [Moves](#moves). |
 | `card delete KEY --user` | Deletes the note. Use `dropped` instead to keep a record. |
 | `card rekey [--apply --user]` | Gives each open card with an old key, such as `PDEV-KB-012`, the next new key of its project, such as `PDEV-523`. It prints one `OLD NEW` line per card and one `relink PATH` line per note whose links change. Done and dropped cards keep their keys. Without `--apply`, it writes nothing. `--apply` needs `--user`. It prints its backup folder under `~/.local/state/card`, backs up each note before writing it, renames the cards and adds `old_key`, then points links in every note under Projects to the new names, and prints an `undo` command. Undo puts the notes the rekey wrote back as they were before it, so it drops any edit made to them since. After two runs, run the newer undo command first. It stops at a note that changed since it read it, still printing the undo command; run rekey again to finish, or run the undo command. Refuses while a Herdr agent on this computer works on one of the cards, by its name or a session in `sessions`, when Herdr cannot list its agents, when two cards hold one key as key or `old_key`, when a new name is taken, or when a card was written but not renamed; then run the last undo command and rekey again. A second run renames the cards still on old keys and fixes links still on their old names. |
-| `card check` | Lists cards with a broken layout, an unknown stage or kind, a key two cards share, a note named like an old `-KB-` card without `type: card`, a session two cards share, or an open card whose title breaks a [title rule](#title-rules). Exits 1 when it finds one. |
+| `card check [--json]` | Lists cards with a broken layout, an unknown stage or kind, a key two cards share, a note named like an old `-KB-` card without `type: card`, a note with a new card name and a `stage` field but no `type`, a session two cards share, or an open card whose title breaks a [title rule](#title-rules). Exits 1 when it finds one. |
 | `card name RULE VALUE...` | Prints the name a naming rule makes. The VALUEs fill the rule's fields in order, and the last field takes the rest: `card name branch feat retry uploads` prints `feat/retry-uploads`. Refuses a name the rule would not read back, such as one with an unknown branch type. Needs no vault. |
 | `card template` | Prints the Obsidian template, `001.09 Zettel-Kanban.md`. |
 
@@ -66,9 +67,9 @@ types, so an agent passes it only when the user said so.
 An **item** of a section is a line that is not blank or indented,
 with the indented lines right after it. `card edit` refuses an item
 that changed since `card` read the card, so a hand edit is never
-replaced by mistake. Replacing changes only the item's first line;
-`--remove` also removes its indented lines. `card edit` takes no Log
-items, though each edit adds a note line to the Log.
+replaced by mistake. Replacing or ticking changes only the item's
+first line; `--remove` also removes its indented lines. `card edit`
+takes no Log items, though each edit adds a note line to the Log.
 
 `new`, `move`, `edit` and plain notes need an author for the Log.
 `--by NAME` gives one; otherwise `card` uses the name of the Herdr
@@ -211,6 +212,66 @@ blocked card is the `--why` of its newest move into the
 stage, left out when there is none. The `blocked` line and
 list appear only when a card is in the stage.
 
+## JSON output
+---
+
+`--json` on `card list`, `card show`, `card board`, `card check`,
+`card grep` and `card outline` prints indented JSON for scripts.
+Titles and problem lines are never cut, and exit codes stay the same.
+
+Each card is an object like this:
+
+```json
+{
+  "key": "DEMO-41",
+  "title": "Retry failed uploads",
+  "stage": "active",
+  "kind": "build",
+  "project": "Demo",
+  "stage_date": "2026-11-06",
+  "plans": [],
+  "prs": [],
+  "sessions": ["opencode ses_abc"],
+  "open_questions": [
+    {
+      "number": 3,
+      "asked": "2026-11-25",
+      "text": "Which bucket?",
+      "lines": ["- A. The old one.", "Recommended: A"]
+    }
+  ]
+}
+```
+
+`open_questions` lists the items under Open Questions in card order,
+each with its Q number, the day it was asked or `null`, the words of
+its first line after the `Q3 asked DATE: ` head, and its later lines
+without their indent.
+
+| Command | JSON |
+| --- | --- |
+| `card list --json` | A list of card objects, in the same order and with the same filters as the text. |
+| `card show KEY --json` | One card object plus `sections`, which maps each section name to its text: the seven layout sections, then each other `##` heading of the card in file order. A section the card lacks maps to `""`. With `--section S`, `sections` holds only S. |
+| `card board --json` | `counts` per stage, `limits` for `active` and `in-review`, an `in-review` list of card objects oldest first, and a `blocked` list of card objects, longest wait first, each with `days` and `reason`. |
+| `card check --json` | `cards`, the number of cards read, and `problems`, one line per problem as the text prints it. |
+| `card grep PATTERN --json` | `matches`, a list of `key` (the card key), `section` and `line` for each matching line, then `match_count` and `card_count`. Still exits 1 when nothing matches. |
+| `card outline KEY --json` | `key`, the card key, and `headings`, a list of `heading`, `level`, `start` and `end` for each `##` and `###` heading, with the line range the text prints. |
+
+## Open questions
+---
+
+`card add KEY "Open Questions" TEXT` writes
+`- Q4 asked 2026-11-25: TEXT`. Q4 is one more than the highest Q
+number in Open Questions and Decisions, where `hub answer` keeps an
+answered item's `Q3 asked DATE: ` head. So a number names one
+question on the card for good: it stays with its item even when an
+item above it is removed, and no later question gets it once the
+item is answered. Each `card add` or `card edit` in Open Questions
+first stamps each item typed by hand without a number, as
+`- Q2: words`. Until then such an item shows the next number after
+the highest written one in Open Questions, in card order. Use the Q
+number with `card edit KEY "Open Questions" Q4 --remove`.
+
 ## Frontmatter
 ---
 
@@ -220,7 +281,7 @@ tags:
 type: card
 stage: draft
 stage_date: 2026-11-06
-template_version: 1
+template_version: 2
 project: DevEnv
 kind: build
 date_created: 2026-11-06
@@ -237,7 +298,7 @@ topics:
 | `type` | Always `card`. |
 | `stage` | One of the stages above. |
 | `stage_date` | The day of the last move, or of creation. The board sorts by it. |
-| `template_version` | The layout version, now 1. |
+| `template_version` | The layout version, now 2. Cards made before it have 1; see [Sections](#sections). |
 | `project` | The project folder name. |
 | `kind` | `build` ends in a change to code, config or the running setup; `research` ends in a document or a decision. |
 | `date_created` | The day the card was made. |
@@ -263,7 +324,9 @@ only, with no hint or placeholder text.
 | Acceptance Criteria | What must be true for this issue to be considered complete? Each item is an observable, verifiable condition; relevant tests and validation pass. |
 | Open Questions | What remains unresolved that could affect the implementation or outcome? |
 | Decisions | Record significant decisions made while working on this issue, including rationale when useful. |
+| Notes | The user's own free text. Agents never write here. |
 | Log | Record meaningful progress, findings, and milestones that future contributors need to understand. |
+| Appendix | Agent notes only, as one `### Agent Notes on SECTION` part for each section they expand, such as `### Agent Notes on Context`. |
 
 Each acceptance criterion is a checkbox line, and the last one is
 usually the tests:
@@ -277,27 +340,49 @@ A card moves to `todo` only when Acceptance Criteria holds at least
 one checkbox line. `card add KEY "Acceptance Criteria" TEXT` adds one
 as `- [ ] TEXT`.
 
-Cards made before this layout have Why, Outcome and "Open questions"
-sections, hints between `%%` marks, and no `sessions` field.
-`kanban/migrate_sections.py` moves them to this layout; see its
-`--help`. A second run changes nothing.
+`card add` and `card edit` take Context, Acceptance Criteria, Open
+Questions and Decisions. Only `card` writes the Log.
+
+`card outline KEY` prints each `##` and `###` heading with the lines
+its part covers, counted from 1 as `sed -n` counts them. A part runs
+to the next heading of its level or higher, so the Appendix covers
+its Agent Notes parts:
+
+```text
+21-23     ## Context
+24-28     ## Acceptance Criteria
+29-31     ## Open Questions
+32-34     ## Decisions
+35-37     ## Notes
+38-42     ## Log
+43-48     ## Appendix
+46-48       ### Agent Notes on Context
+```
+
+`sed -n '46,48p'` on the card's file then prints that Agent Notes
+part.
+
+Cards made with `template_version: 1` have no Notes or Appendix
+section. `card` reads a missing section as empty, and `card check`
+does not report it.
 
 ## Log lines
 ---
 
 Each line starts with `- YYYY-MM-DD`. Text in brackets is optional.
+`card` adds each line at the end of the Log section, above the
+Appendix.
 
 | Written by | Form |
 | --- | --- |
 | `card new` | `draft: by NAME [for the user][. WHY]` |
 | `card new --adopt` | `STAGE: adopted by NAME for the user[. WHY]` |
 | `card move` | `STAGE: by NAME [for the user][. WHY]` |
-| `card note --needs-you` | `needs-you: TEXT` |
-| `card note --answered` | `answered: TEXT` |
 | `card note` | `note (NAME): TEXT` |
 | `card merged` | `STAGE: by card merged for the user[. URL merged]` |
 | `card merged`, card stays | `note (card merged): URL merged, but the card stays STAGE: REASONS` |
 | `card edit` | `note (NAME): replaced SECTION item N, was "OLD"` or `note (NAME): removed SECTION item N, "OLD"` |
+| `card edit --tick` or `--untick` | `note (NAME): ticked SECTION item N, "WORDS"` or `note (NAME): unticked SECTION item N, "WORDS"` |
 | `--session` | `session: NAME (KIND SESSION_ID)` |
 | the Obsidian template | `draft: by the user in Obsidian` |
 
@@ -322,10 +407,8 @@ a key two cards share.
 ---
 
 `card` makes and reads names with the rules in `names.toml`. It reads
-`$PDE_NAMES_FILE` when set, else the copy in its own checkout,
-`chezmoi/dot_config/pde/names.toml`, so its code and rules match right
-after a `git pull`. Without that copy it reads
-`~/.config/pde/names.toml`, which `pde-installer install` puts there.
+`$PDE_NAMES_FILE` when set, else `~/.config/pde/names.toml`, which
+`pde-installer install` puts there.
 With no file, every command stops with
 `no naming rules at ~/.config/pde/names.toml: run pde-installer install`.
 

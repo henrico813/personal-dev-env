@@ -109,7 +109,7 @@ fn add_due_review(test_tools: &mut TestTools) -> PathBuf {
     let run_path = test_tools.run_path();
     fs::write(
         run_path.join("rules.md"),
-        "- start hubs with `--model 'claude-code/claude-opus-5-5[1m]#medium'`.\n",
+        "- start hubs with `--model 'claude-code/claude-opus-5-5#medium'`.\n",
     )
     .unwrap();
     let review = test_tools
@@ -176,6 +176,100 @@ fn run_next_prints_missed_report_once() {
     assert_eq!(second, "timeout (hub -)");
 }
 
+/// A worker that stays idle after the watch's one prod still owes its
+/// report, and only the hub can decide what to do. It hears of the
+/// prod once, since a line at every check would wake it every 5
+/// seconds.
+#[test]
+fn run_next_prints_unanswered_prod_once() {
+    let test_tools = TestTools::new();
+    let unanswered = json!({"at": "2026-11-12T08:30:00Z", "event": "prod_unanswered",
+        "name": "docs-fix", "since": "2026-11-12T08:00:00Z"});
+    fs::write(
+        test_tools.run_path().join("events.jsonl"),
+        format!("{unanswered}\n"),
+    )
+    .unwrap();
+
+    let first = check_once(&test_tools);
+    let second = check_once(&test_tools);
+
+    assert_eq!(first, "no report from docs-fix after a prod (hub -)");
+    assert_eq!(second, "timeout (hub -)");
+}
+
+/// A worker that ignores a second prod, for a later report it owes,
+/// must wake the hub again. Otherwise the hub never learns that the
+/// worker stalled a second time.
+#[test]
+fn run_next_prints_later_prod_again() {
+    let test_tools = TestTools::new();
+    let events = test_tools.run_path().join("events.jsonl");
+    let earlier = json!({"at": "2026-11-12T08:30:00Z", "event": "prod_unanswered",
+        "name": "docs-fix", "since": "2026-11-12T08:00:00Z"});
+    fs::write(&events, format!("{earlier}\n")).unwrap();
+    // The hub hears of the first prod here.
+    check_once(&test_tools);
+    let later = json!({"at": "2026-11-12T09:30:00Z", "event": "prod_unanswered",
+        "name": "docs-fix", "since": "2026-11-12T09:00:00Z"});
+    fs::write(&events, format!("{earlier}\n{later}\n")).unwrap();
+
+    let first = check_once(&test_tools);
+    let second = check_once(&test_tools);
+
+    assert_eq!(first, "no report from docs-fix after a prod (hub -)");
+    assert_eq!(second, "timeout (hub -)");
+}
+
+/// A worker that reports after the watch logged its unanswered prod
+/// has answered it. Telling the hub "no report" then would be false
+/// and could make it chase a worker that already finished.
+#[test]
+fn run_next_skips_prod_answered_by_report() {
+    let test_tools = TestTools::new();
+    let unanswered = json!({"at": "2026-11-12T08:30:00Z", "event": "prod_unanswered",
+        "name": "docs-fix", "since": "2026-11-12T08:00:00Z"});
+    fs::write(
+        test_tools.run_path().join("events.jsonl"),
+        format!("{unanswered}\n"),
+    )
+    .unwrap();
+    write_old_report(&test_tools, "docs-fix");
+
+    let first = check_once(&test_tools);
+    let second = check_once(&test_tools);
+
+    assert_eq!(first, "report docs-fix (hub -)");
+    assert_eq!(second, "timeout (hub -)");
+}
+
+/// A report from before the owed time does not answer the prod. A
+/// worker that reported, got new work and then ignored the prod still
+/// owes a report, and the hub must hear of it.
+#[test]
+fn run_next_prints_prod_after_older_report() {
+    let test_tools = TestTools::new();
+    write_old_report(&test_tools, "docs-fix");
+    // The hub has read the old report, so only the prod is news.
+    fs::rename(
+        test_tools.run_path().join("report-docs-fix.md"),
+        test_tools.run_path().join("report-docs-fix.0750.read"),
+    )
+    .unwrap();
+    let since = jiff::Timestamp::now();
+    let unanswered = json!({"at": since.to_string(), "event": "prod_unanswered",
+        "name": "docs-fix", "since": since.to_string()});
+    fs::write(
+        test_tools.run_path().join("events.jsonl"),
+        format!("{unanswered}\n"),
+    )
+    .unwrap();
+
+    let first = check_once(&test_tools);
+
+    assert_eq!(first, "no report from docs-fix after a prod (hub -)");
+}
+
 /// A session that stays blocked must wake the hub once, not every 5
 /// seconds, and must wake it again when it blocks a second time.
 #[test]
@@ -209,6 +303,24 @@ fn run_next_tells_hub_hand_off_once() {
 
     assert_eq!(first, "hand off now: hub at 150k");
     assert_eq!(second, "timeout (hub 150k)");
+}
+
+/// Herdr can drop the hub pane's name after the hub's OpenCode
+/// restarts. The hub must still be told to hand off, and told how to
+/// name its pane again, or it runs out of context with no warning.
+#[test]
+fn run_next_hands_off_unnamed_hub_pane() {
+    let mut test_tools = TestTools::new();
+    set_hub_context(&mut test_tools, 150_000);
+    test_tools.herdr.agents[0].name = String::new();
+
+    let line = check_once(&test_tools);
+
+    assert_eq!(
+        line,
+        "hand off now: hub at 150k\n\
+         hub pane has no name -> herdr agent rename w1:kanban-hub NAME"
+    );
 }
 
 /// A crash can cut the log's last line short, and a newer hub can
@@ -508,7 +620,7 @@ fn run_next_starts_review_once_old_closes() {
     assert_eq!(created_tabs[0].1.label, "review-kanban-hub-1");
     assert_eq!(
         test_tools.herdr.started.borrow()[0].args,
-        ["--model", "claude-code/claude-opus-5-5[1m]#high", "--auto"]
+        ["--model", "claude-code/claude-opus-5-5#high", "--auto"]
     );
     let prompts = test_tools.herdr.prompts.borrow();
     assert_eq!(prompts.len(), 1);

@@ -74,12 +74,19 @@ take it. The others exit 2 with `COMMAND works on this machine only`.
 
 ### report
 
-`hub report [--run DIR] NAME [FILE]` writes `report-NAME.md` whole,
-from FILE, or from standard input when FILE is `-` or left out.
+`hub report [--run DIR] [FILE]` writes `report-NAME.md` whole, from
+FILE, or from standard input when FILE is `-` or left out. NAME is
+the agent name Herdr gives the session that runs it, found by
+`OPENCODE_SESSION_ID`, else by `HERDR_PANE_ID`.
 
 - Prints `report NAME written, N lines`.
 - Exits 3 with `empty report; nothing written` for empty text.
-- Exits 2 with `NAME is not an agent name` for a bad name.
+- Exits 3 with `run this command in your own Herdr pane` outside
+  Herdr, or with `HERDR_PANE_ID names NAME, which runs another
+  OpenCode session` when no agent runs `OPENCODE_SESSION_ID`.
+- Exits 2 with `no file FILE; hub report takes no name, so pass FILE
+  or -` when FILE is missing and holds no `/`, as in the old form
+  `hub report NAME`.
 - Adds `hub watch restarted` when the run has a hub and no watch
   runs, or `hub watch did not restart: REASON`.
 
@@ -122,14 +129,14 @@ the count per state, the unread reports and one row per session:
 hub kanban-hub-18 131k, watch running, hub next running
 board active 5 of 8, in-review 19 of 6
 blocked 1, oldest 8 days
-open 6: 1 working, 1 hub, 1 you,
+open 6: 1 working, 1 hub, 1 flagged,
   1 kept, 1 to-close, 1 to-park; 1 parked
 unread 2: demo-007-impl docs-fix
 
 NAME                  STATE     CTX   WHY
 docs-fix              working   152k  1 held, hand off
 demo-007-impl         hub       98k   unread report
-demo-009-auto         you       12k   blocked
+demo-009-auto         flagged   12k   blocked
 demo-012-auto         kept      77k   unpushed in /home/u/wt/demo-012
 review-kanban-hub-16  to-close  60k   report read
 demo-090-auto         to-park   104k  -
@@ -148,9 +155,11 @@ no session: DEMO-KB-004 active
 - The `blocked` line shows only when a card is in that
   stage, which waits on people outside the team and has no limit.
   `hub next` never counts these cards.
-- STATE is one of `working`, `hub` (waits on the hub), `you` (waits
-  on the user), `kept` (finished, but WHY says what keeps it open),
-  `to-close`, `to-park` and `parked` (no tab, can reopen).
+- STATE is one of `working`, `hub` (waits on the hub), `flagged`
+  (waits on the user), `kept` (finished, but WHY says what keeps it
+  open), `to-close`, `to-park` and `parked` (no tab, can reopen). A
+  session whose todo, active, in-review or blocked card has an open
+  question is `flagged`, with WHY `open question`.
 - `no session:` names active and in-review cards that no session works
   on.
 - `--json` prints the same facts as one JSON object.
@@ -159,7 +168,7 @@ no session: DEMO-KB-004 active
 
 `hub next [--run DIR] [--timeout SECONDS] [--json]
 [--start-reviews]` waits until something needs the hub, prints one
-line and exits 0. While it waits, it sends held messages. At most
+line, or two with a warning, and exits 0. While it waits, it sends held messages. At most
 once a minute it reads the board and finds finished sessions. It
 never closes or parks a session.
 
@@ -167,6 +176,9 @@ never closes or parks a session.
 - `missed report NAME (hub 131k)`: the report waited 10 minutes with
   no `next` line.
 - `blocked NAME (hub 131k)`: NAME waits for the user.
+- `no report from NAME after a prod (hub 131k)`: the watch prodded
+  NAME once for a report it owes, and NAME sat idle 10 more minutes
+  without it. `next` skips the line once NAME has reported since.
 - `not sent NAME: REASON (hub 131k)`: a held message did not arrive.
 - `unsure NAME: REASON (hub 131k)`: a held message may have arrived.
 - `timed message to N sessions: PATH (hub 131k)`: a message stored
@@ -191,11 +203,17 @@ never closes or parks a session.
 
 Each report version, blocked state, timed message and board crossing
 prints once.
-`(hub -)` means the hub's context is unknown. `--json` prints one
-object with the same facts:
+`(hub -)` means the hub's context is unknown. When Herdr gives the
+hub's pane no name, as it can after the hub's OpenCode restarts, a
+second line follows every news line:
+`hub pane has no name -> herdr agent rename PANE NAME`. `hub status`
+prints the same line with its problems. The context is still read
+by pane ID. `hub handoff`, `hub adopt` and `hub watch start` stop
+with that line until the pane has a name again. `--json` prints one object with the same facts, the
+second line as `hub_warning`:
 
 ```json
-{"news":"report","name":"docs-fix","detail":null,"hub_context_tokens":131204}
+{"news":"report","name":"docs-fix","detail":null,"hub_context_tokens":131204,"hub_warning":null}
 ```
 
 ### send
@@ -251,13 +269,14 @@ date heading on the day's first line. Prints `noted HHMM`.
 is `board active 5 of 8, in-review 19 of 6; 2 questions`, or
 `board: REASON`. Then come one line per pending pde-gh-write request,
 oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
-then `reviews.md` and one section per card's open question, or
+then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` A pending request past pde-gh-write's
 four-hour expiry does not show. A question's section starts
-`Question KEY: TITLE`, then its lines as `hub ask` saved them. Right
+`Question KEY Q3, asked 2026-11-25: TITLE`, or `undated` in place of
+the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
 names each session on the card where someone typed a message on or
-after the day of the needs-you mark, other than `hub send` messages,
+after the day the question was asked, other than `hub send` messages,
 watch prods, their older `From the hub` and `Your context is about`
 forms, and the session's first prompt. NAME is the Herdr name,
 or the session ID when Herdr does not list it. When
@@ -275,12 +294,39 @@ Blocked (no action needed)
   platform team's review
 ```
 
+### waiting
+
+`hub waiting [--run DIR]` prints every open question for the user,
+who reads it at the end of every hub message. An open question is an
+item under Open Questions on a todo, active, in-review or blocked
+card; draft, done and dropped cards are never listed. The first line
+is `2 questions wait on you.`, then each question oldest first, by
+the day it was asked, then card key and number, with undated items
+last. Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
+`undated` in place of `asked DATE`, then its lines as `hub ask` saved
+them, and a `Reply like `KEY Q3A`.` line, with the first question's
+key and number, ends the list. With no open question it prints only
+`No question waits on you.`
+
+- The number is the item's Q number on its card. `card` writes it
+  into the item and never gives it to another question on that card,
+  even after the answer, so a reply key from an older message still
+  names one question. Two cards can each have a `Q1`, so a reply key
+  starts with the card key. `--run` is accepted and not used.
+- It labels the front hub's sidebar row `hub busy, N for you` or
+  `hub free, N for you`, or plain `hub busy` and `hub free` when
+  nothing waits. When that fails, a last line starts
+  `Sidebar count not set:`.
+- When `card` cannot list the questions, it prints only
+  `Questions could not be read: REASON` and changes nothing.
+
 ### ask
 
 `hub ask KEY FILE` puts the question in FILE on card KEY. It adds the
-question as one item at the end of the card's Open Questions, then
-logs a needs-you mark with the title, so `hub brief` and `hub board`
-show it. Prints `KEY asks 'TITLE'`. FILE starts with `## TITLE`,
+question as one item at the end of the card's Open Questions, where
+`card` gives it the next Q number and today's date, so `hub brief`,
+`hub waiting` and `hub board` show it. A card can hold several open
+questions. Prints `KEY asks 'TITLE'`. FILE starts with `## TITLE`,
 then the question, two or more `- ` choices, a `Recommended:` line,
 an `If no reply:` line and an optional `Depends on:` line, as
 herdr-hub's Questions for the user shows.
@@ -288,24 +334,31 @@ herdr-hub's Questions for the user shows.
 - Exits 3 with `the question must start with a ## title line`, with
   `question 'TITLE': PROBLEMS` when FILE lacks the question, two or
   more `- ` choices, `Recommended:` or `If no reply:`, and with
-  `KEY already waits on the user: TEXT` when the card's needs-you
-  mark is open. None writes to the card.
+  `KEY is in STAGE; the hub lists questions only on todo, active,
+  in-review or blocked cards` for a draft, done or dropped card, and
+  with `KEY already asks 'TITLE' as QN` when an open question on the
+  card has the same title. None writes to the card.
 
 ### answer
 
-`hub answer KEY ANSWER` adds the card's open question to its
-Decisions, with `Answer: ANSWER` as its last line, removes it from
-Open Questions, then logs an answered mark. Prints
-`KEY answered 'TITLE': ANSWER`.
+`hub answer KEY N ANSWER` adds open question QN of card KEY to its
+Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
+undated item, then its lines and `Answer: ANSWER` last. Then it
+removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
+`KEY Q3 answered 'TITLE': ANSWER`.
 
 - Exits 3, changing nothing, with
   `the answer must be one line of text` when ANSWER is empty or has a
-  line break, and with `KEY waits on no question`.
+  line break, and with `KEY has no open question QN`.
 - Needs no Herdr pane: `card` logs the removal from Open Questions
   by `hub`.
-- When a step after the first fails, the error says what was done.
-  The answered mark comes last, so the card still shows that it
-  waits.
+- When the second read or the removal fails, or QN changed since the
+  hub read the card, the error says the answer was added, and the
+  question stays open. A hand edit can give a hand-typed item a new
+  number, so find the question in `hub waiting`, then run
+  `card edit KEY "Open Questions" Q4 --remove` with its number in
+  place of `Q4`. Never run `hub answer` for it again, since that adds
+  a second answer.
 
 ### requests
 
@@ -351,15 +404,24 @@ review handoff PATH
 `hub adopt [--run DIR] OLD` takes over OLD, an older hub of the run
 that no `handoff` named, or an auto run's hub, such as `auto-hub-2`,
 once its run is over. It writes OLD's review handoff and records a
-handoff, so `clean` closes OLD once it is idle. Run it in the hub's
-own pane. Prints `adopted OLD; hub clean closes its tab once it is
-idle, then hub next --start-reviews starts review-OLD`.
+handoff, so `clean` closes OLD once it is idle. For an auto hub, the
+handoff also names its run, the one `~/.local/state/herdr-hub.*`
+folder whose event log names OLD as its hub. When none or more than
+one does, it names no run, and `clean` closes only OLD's tab. Run it
+in the hub's own pane. Prints `adopted OLD; hub clean closes its tab
+once it is idle, then hub next --start-reviews starts review-OLD`.
 
 - Exits 3 with `OLD is not an auto hub or an older hub left without
   hub handoff`.
 - Exits 3 with `OLD has sent no end brief to this run folder yet`
   for an auto hub with no `report-OLD` file, read or unread, in the
   run folder.
+
+`hub adopt [--run DIR] NAME`, for a NAME that is not a hub, records
+NAME as a worker of the run, so the watch watches it. Run it for a
+worker that `launch` did not start. A report NAME wrote before the
+adopt still counts. Prints `adopted worker NAME; hub watch watches it
+now`.
 
 `handoff` and `adopt` also move the hubs to the top of the sidebar,
 as `gather` does. When that fails, they add
@@ -377,8 +439,9 @@ with no card opens in the hub's workspace, so run it in the hub's
 own pane. `--workspace LABEL` opens it in that workspace, and makes
 the workspace if none has that label. A todo card moves to active
 first, so `card` checks the active limit before anything starts. After
-the start, the card gets a `Handoff PATH` note and the worker's
-session, and `notes.md` gets a line. Prints:
+the start, the run's log records the worker, so the watch watches it.
+The card gets a `Handoff PATH` note and the worker's session, and
+`notes.md` gets a line. Prints:
 
 ```text
 started NAME (PANE) on MODEL
@@ -404,7 +467,8 @@ opens in a new tab of the caller's workspace, on the model and effort
 of the caller's newest reply, and the caller's "needs you" mark goes.
 The caller is the agent whose OpenCode session runs the command, from
 `OPENCODE_SESSION_ID`. The card steps and `notes.md` line are the
-same. `--successor` takes no `--model` or `--workspace`.
+same. The watch stops watching the caller, since NAME owes its report
+now. `--successor` takes no `--model` or `--workspace`.
 
 - Exits 3 before it changes anything outside OpenCode, or when no
   live agent runs the caller's session or that session has no reply
@@ -422,10 +486,18 @@ NAME`, or `hub watch runs; it watches the workers of NAME`.
 
 The watch is one program per machine, outside every chat. Every 5
 seconds it reads each `~/.local/state/herdr-hub.*` run that has a
-hub. It prods a worker that sat idle 10 minutes owing a report, once
-in that state, and a worker whose wait ended. It marks a blocked
-worker "needs you". When a report waits 10 minutes with no `next`
-line, the hub's next `next` prints `missed report NAME`. When the
+hub. It prods a worker that `launch` or `adopt` added to the run and
+that sat idle 10 minutes owing a report, once for each report it
+owes. A worker owes a report from when it was added, and again from
+each message that reaches it. A worker two runs added belongs to the
+one that added it last. A worker started by an older `hub`, which
+added no workers, is watched only after `hub adopt NAME`. When the
+worker sits idle 10 more minutes without the report, the hub's next
+`next` prints
+`no report from NAME after a prod`. It also prods a worker whose wait
+ended. It marks an added blocked worker "needs you". When a report
+waits 10 minutes with no `next` line, the hub's next `next` prints
+`missed report NAME`. When the
 run's hub is gone, it notifies the phone instead, for reports from
 the last day. It never types into a hub's pane. Its lock and log are
 in `~/.local/state/pde/hub/`. The `hub-watch` systemd user unit keeps
@@ -456,13 +528,43 @@ machines' agents through its own filter.
 ### clean
 
 `hub clean [--run DIR] [--dry-run]` closes the tab of each `to-close`
-session and parks each `to-park` session. It looks at every session
-in Herdr on this machine. Only `clean` and `park` close tabs.
+session and parks each `to-park` session. It acts only on tabs that
+hold a session of DIR's run: those `hub launch` started from DIR,
+those that reported to DIR, and the old hubs DIR handed off from. A
+tab with none of them stays open, except in a finished auto run's
+workspace, as the next paragraph says. A finished `to-close` session of
+another run closes with a tab it shares with DIR's sessions, and the
+`closed` line names it. Any other agent there keeps the tab. Another
+run's sessions get no `parked` line, and a `kept` line only when the
+planned close of a tab they share stops. Only `clean` and `park`
+close tabs.
+
+When an auto hub that DIR adopted is `to-close`, every tab in its
+workspace, and in the workspace of each session its run's `notes.md`
+says it started, may change too. A workspace that holds this hub's
+own pane or another hub that stays open is left out, and so is the
+user's `desk` workspace. Each agent there is judged by its own
+state. A tab of shells that run nothing closes. Herdr closes the
+workspace with its last tab. A pane that keeps one of those tabs
+open gets a `kept` line. Without `HERDR_PANE_ID`, or when Herdr or
+the run folder cannot be read, no workspace closes this way, and only
+the old hub's tab closes.
 
 - `closed NAME: WHY` and `parked NAME: KEY in-review`.
+- `closed pane PANE-ID: run over` for a tab of shells that run
+  nothing, naming each pane, such as
+  `closed pane P1, pane P2: run over`, and
+  `closed workspace LABEL: run over` once the workspace closed.
 - `forgot NAME`: a parked session that is live again.
 - `kept NAME: WHY` for each kept session, and for a finished one
   whose tab also holds other work, with `its tab holds other work`.
+  In a closing workspace, an agent that is not finished gets one too,
+  such as `kept NAME: working`.
+- `kept pane PANE-ID: WHY` for a pane that keeps a tab of a closing
+  workspace open: `shell in use`, `agent with no name` or `focused`.
+- `kept workspaces of OLD: WHY` when clean cannot tell which
+  workspaces of OLD's run may close, such as
+  `this hub's pane is unknown`.
 - `nothing to close` when nothing changed.
 - `kept every session: REASON` when `card` or a request file cannot
   be read.
@@ -482,101 +584,216 @@ record, adds the session to its card and closes its tab. Prints
 
 ### board
 
-`hub board` opens on a glance page, sized for a 40x16 phone screen,
-with three blocks: AWAY, QUEUE and NEXT. Each block shows only the
-rows that fit and ends in `+ N more` when it holds more. Below 100
-columns the blocks stack, with AWAY and NEXT giving up rows before
-QUEUE; from 100 columns they sit side by side.
+`hub board` opens on its first screen, sized for a 40x16 phone
+screen. A red `!` row names each fault on top, then four blocks
+follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE and IN REVIEW. Each
+block's heading ends in the key of its page, such as `[3]`. Below
+100 columns the blocks stack and show 3, 1, 2 and 0 rows; from 100
+columns WAITING ON YOU and SINCE YOU LEFT sit left of ACTIVE and
+IN REVIEW, and show 6, 7, 2 and 6 rows. A block with more rows ends
+in a dim fold row that sums up the rest, such as
+`+ run 24 hub and 2 old questions`, `+ 1 report`,
+`+ 3 more, 1 at work` or `+ 2 more`. WAITING ON YOU's fold row names
+an auto run's hub by its run, and calls a question not asked today
+old. The top line says how long the user was away, then the
+board's status, such as `away 1h29m · read 10:42 0.6s`.
 
-- AWAY lists worker reports and the hubs' `notes.md` lines, newest
-  first, from after the time the board last saved. Its heading
-  counts them, such as `AWAY  3 new`, or says `newest` when no
-  board has saved a time yet. Once a time is saved, AWAY also
-  reads runs whose hub has ended, so what a hub did before it
-  ended still shows.
-- QUEUE shows what waits on the user first, then cards that run,
-  idle cards and cards in review. Each row starts with its status
-  word: `you` waits on the user, `run` a worker is at work on it,
-  `idle` it has a worker and none is at work, `rev` a pull
-  request to read. The queue view adds two more words: `none`,
-  a card with no worker, and `!`, a source the read could not
-  get. A card whose worker waits on the user is left out of the
-  block; that worker already shows there as a `you` row. The
-  heading counts what runs, waits and sits idle, such as
-  `1 run · 2 you · 1 idle`.
-- NEXT gives one `you:` line per question or session that waits on
-  the user, one `then:` line counting the cards in review, and one
-  `hub:` line per Todo card in `card list` order. The block shows
-  the first of each; the next view shows them all.
-- A line about a card starts with its card key, the ID at the start
-  of the card's name, such as `DEMO-KB-001`. So the QUEUE line
-  `run  Faster search` shows as `run  DEMO-KB-001 Faster search`.
-  An AWAY line is only text, with no card field. So the board takes
-  its card key from the first word that holds one, such as
-  `DEMO-KB-001` from the session name `demo-kb-001-build`. A QUEUE
-  line of a waiting session takes its card key from the session name
-  the same way. A line about no card, such as `hub: no hub running`,
-  gets no card key.
-- Keys 1 to 5 open full views, named away, queue, next, sessions
-  and machine, each under a `< name` breadcrumb. Tab steps through
-  the views and back to the glance page. A tap on a block or its
-  `+ N more` opens its view; a tap on the breadcrumb, Esc or q
-  goes back. r reads again, and q quits from the glance page.
-  Ctrl-C quits from anywhere. The board also reads again every 10
-  seconds. `NO_COLOR` turns colors off. The away, next and
-  machine views and any details page scroll with j, k, the page
-  keys or the wheel, and on a details page any tap, Enter, space,
-  q or Esc goes back.
-- The queue view lists the cards by group: Needs you, Active,
-  In review, Blocked, Todo and Draft. The cards come
-  from `card list`. Needs you holds each card's open question, as
-  `hub brief` shows them, and the sessions that wait on the user,
-  from every hub on this machine that Herdr lists: each
+- A fault is `hub watcher stopped` while a hub runs and no
+  `hub watch` does, `auto run N stalled since ...` for a run
+  approved in the last 24 hours that has stalled, as `hub watch`
+  tells the phone, or a source the read could not get.
+- WAITING ON YOU shows one row per card that waits on the user,
+  with its open questions and waiting sessions on that one row. Its
+  tag is `answer` when the card has an open question, and `see tab`
+  when only a worker waits in its tab. The questions are the ones
+  `hub waiting` lists. Rows with a question asked today come first,
+  then `see tab` rows, then older questions, newest first. A
+  waiting session with no card key has its own row,
+  `Hub of auto run 24` for an auto run's hub, else its session name.
+  The heading counts the rows. With no hub running, the block shows
+  `no hub running`.
+- SINCE YOU LEFT shows one row per card that changed after the time
+  the board last saved, newest first, such as
+  ` 10:40 DEMO-KB-001 Faster search  report`. The row ends in its
+  newest event's word: `report` for a worker report, `new worker`
+  for a launch and `finished` for a parked worker. Any other event,
+  such as a closed session or the hub's own note, shows
+  its own text. Events that name an auto run's hub share a row named
+  `Hub of auto run 24`, and other events with no card share one
+  `hub` row.
+  The heading reads `SINCE YOU LEFT AT 19:07  7 cards`, or
+  `SINCE YOU LEFT  newest` when no board has saved a time yet. Once
+  a time is saved, the block also reads runs whose hub has ended,
+  so what a hub did before it ended still shows.
+- ACTIVE shows the active cards: those with a worker at work, then
+  those with no worker, then the idle ones. Its heading counts them
+  against the active limit from `card board`, then the cards at
+  work, such as `23, max 8 · 2 working`. The count turns yellow over
+  the limit, and `max` is left out when `card board` gave no limits.
+- From 100 columns each WAITING ON YOU row has a dim line below it
+  with its question or why its tab waits. Each ACTIVE row has one
+  with its card's newest event since your visit, such as
+  `19:43: new worker`. A row with neither has no such line.
+- IN REVIEW counts the cards in review the same way, then the pull
+  requests with a failed check, such as `7, max 6 · 1 PR fails`.
+  Below 100 columns it shows only its heading.
+- A row starts with its status word: `you` waits on the user, `run`
+  a worker is at work on it, `idle` it has a worker and none is at
+  work, `none` it has no worker and `rev` to review. Page 5's pull
+  request rows have no status word and end in their check word. A
+  worker is at work while Herdr shows it working, or for 30 minutes
+  after its `status-NAME.md` in a live hub's run folder last changed.
+  A card whose worker waits on the user is not at work, so ACTIVE and
+  page 3 list it with the idle cards. The first screen's
+  WAITING ON YOU and ACTIVE rows leave the status word out, and
+  ACTIVE rows also the project label.
+- A row about a card starts with its card key, the ID at the start
+  of the card's name, such as `DEMO-KB-001`. An event and a waiting
+  session have no card field, so the board takes the card key from
+  the first word that holds one, such as `DEMO-KB-001` from the
+  session name `demo-kb-001-build`.
+- Keys 1 to 5 open the pages, each under a breadcrumb such as
+  `< 3 ACTIVE`: 1 WAITING ON YOU, 2 SINCE YOU LEFT, 3 ACTIVE,
+  4 SESSIONS AND MACHINE and 5 IN REVIEW AND PULL REQUESTS. Tab steps
+  through the pages and back to the first screen. A tap on the
+  breadcrumb, Esc or q goes back, and the first screen chooses again
+  the row it had. ? opens the help of the first screen or of the open
+  page. r reads again, and q quits from the first screen. Ctrl-C
+  quits from anywhere. The board also reads again every 10 seconds.
+- The first screen picks rows as pages 1, 3 and 5 do: j, k, the
+  up and down arrows, the page keys or the wheel move the choice,
+  drawn reversed across the row, and Enter, space or a tap acts on
+  it. From 100 columns, h, l or the left and right arrows move the
+  choice to the nearest row in the other column. It starts on the
+  first row, and a column scrolls to keep the choice in view when
+  its rows do not fit, such as below fault rows. A WAITING ON YOU,
+  ACTIVE or IN REVIEW row, or its dim line, opens its details. A
+  block's heading opens its page, a fault row page 4 and a SINCE YOU
+  LEFT row page 2. A fold row opens its block's page with every row
+  the fold row sums up shown, so on page 3 IDLE opens. Those rows stay
+  shown when the page opens again, as after `+ N more` on a page.
+  Blank lines and a dim row such as `nothing new` cannot be chosen.
+  From 100 columns the choice runs down the left column, then the
+  right. A new read or visit time keeps the chosen row when it is
+  still there.
+- Below 100 columns the first screen's bottom line reads
+  `4 sessions and machine` with `? help` at its right end. From 100
+  columns it lists each page's key, help and quit:
+  `1 waiting  2 since  3 active  4 sessions and machine  5 review  ? help  q quit`.
+  On pages 1 to 5 the bottom line reads `esc back  ? help` and the
+  status. On a details page and a help page it reads
+  `tap or q to go back`.
+- `NO_COLOR` turns colors off. Each color means one thing: cyan at
+  work, magenta waits on you, green ready for review, passing,
+  finished or ok, yellow held up, such as Blocked, `none` or a
+  question's age, and red a problem. So the `answer` and `see tab`
+  tags are magenta, `fails` is red and `pass` green, and the event
+  words `new worker` and `finished` are cyan and green. `idle`, fold
+  marks, event times and the Idle and Draft counts are dim. Group
+  names are bold in the default color, and their counts take the
+  color. Page 4's session rows keep the default color.
+- Pages 1, 3 and 5 list cards by group. An open group shows four
+  rows, six in WAITING ON YOU and IN REVIEW, then `+ N more`. Page 1
+  has no group heading. A tap on a heading folds or opens it, and a
+  tap on a row opens its details. j, k, the arrow and page keys or
+  the wheel move the choice, and Enter or space acts on it.
+- Page 1 lists the WAITING ON YOU rows, each with a line below.
+  For a question that line gives the oldest question's age, how many
+  more there are and the newest question, such as
+  `16 days old, +3 questions: Who updates the docs?`; for a tab it
+  says why the worker waits. With a card in review, the page ends in
+  `then: review N cards`, which opens page 5. The rows come from
+  every hub on this machine that Herdr lists: each
   `~/.local/state/herdr-hub.*` folder whose hub `hub watch start`
-  named, auto runs included. Each question's tag is its card's
-  project, and its details page names the card. With no hub
-  running, Needs you shows `no hub running`. It ignores `HUB_RUN`,
-  and the hidden `--run DIR` shows one run's sessions only. A Could
-  not read group shows on top when a read fails.
-  Todo, Draft and Blocked start folded, and Blocked shows only
-  when it holds a card. An open group shows four
-  rows, then `+ N more`. A tap on a heading folds or opens it, a
-  tap on a count opens its group and scrolls to it, and a tap on
-  a row opens its details. j, k, the arrow and page keys or the
-  wheel move the choice, and Enter or space acts on it.
-- The sessions view groups every session as `hub clean` decides:
-  NEEDS YOU, WORKING, KEPT, SAFE TO CLOSE and PARKED. Each row
-  shows the name, a context bar full at 150K tokens, the context
-  in thousands and why the session is in its group, such as
-  `unpushed review`. A why too long for the row goes on the line
-  below it. A tap on a row only chooses it; the bar at the bottom
-  then reads `-> jump to NAME`, and a tap on it shows that session
-  in Herdr. Enter also jumps, but only after 0.7 seconds with no
-  input, so a stray Enter after a tap does not jump. A failed jump
-  shows `jump failed: REASON` on the bottom line.
-- The machine view shows the file-watch slots in use (`WATCH`,
-  with `high` from 90%) and free disk (`DISK`), then the six
-  newest reports.
-- c, from the glance page or any view, lists the SAFE TO CLOSE
+  named, auto runs included. The board ignores `HUB_RUN`, and the
+  hidden `--run DIR` shows one run's sessions only.
+- Page 2 lists the SINCE YOU LEFT cards, such as
+  `> DEMO-KB-001 Faster search  report`. A tap on a row shows its
+  events, one line each with its time and word, such as
+  `   10:40 report`, and the row then ends in its event count. Another
+  tap hides them. j, k, the page keys or the wheel scroll the page.
+- Page 3 lists WORKING, NO WORKER, IDLE, BLOCKED, UP NEXT and DRAFT,
+  and its breadcrumb carries the ACTIVE counts. BLOCKED and DRAFT
+  start folded, and BLOCKED shows only when it holds a card. IDLE is
+  folded below 100 columns and open from 100, and a tap folds or
+  opens it until the width crosses 100 again.
+- Page 4 shows the faults as red `!` rows, or a green
+  `hub watcher ok` row when there is none. Then come the file-watch
+  slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`)
+  and the sessions, grouped as `hub clean` decides: NEEDS YOU,
+  AT WORK OR WAITING ON THE HUB, then one fold row for the rest,
+  such as
+  `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the
+  AT WORK OR WAITING ON THE HUB heading also counts the sessions at
+  work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at
+  40 columns it has no room. A tap on the fold row
+  shows or hides those three groups. Each session row shows the
+  name, a context bar full at 150K tokens, the context in thousands
+  and why the session is in its group, such as `unpushed review`. A
+  why too long for the row goes on the line below it. j, k, the
+  arrow and page keys move the choice. A tap on a row only chooses
+  it; the bar at the bottom then reads `-> jump to NAME`, and a tap
+  on it shows that session in Herdr. Enter also jumps, but only
+  after 0.7 seconds with no input, so a stray Enter after a tap does
+  not jump. A failed jump shows `jump failed: REASON` on the bottom
+  line.
+- Page 5 lists IN REVIEW, each card with its pull request's line
+  below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS,
+  failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged
+  `fails`, `running` or `pass`. A pull request's label is the
+  project of a card the read got whose `prs:` link names the same
+  repository, else the repository name after `/`, such as `app`.
+  Passing pull requests of no card share one row, such as
+  `+ 2 pass, no card: #48 #52`. The pull requests come only from the
+  `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card
+  only when the card's `prs:` link names the same repository and
+  number. The read gets a card's note only when a session, a parked
+  record or a report names the card. So a card that none of them
+  names shows no pull request line, and its pull request is listed
+  under OTHER PULL REQUESTS. The IN REVIEW heading adds its limit,
+  such as `, max 6`, and the OTHER PULL REQUESTS heading its failing
+  count, such as ` · 1 failing`.
+- A card's details page lists its open questions under the title,
+  and each worker's status line with its age, such as
+  `api-build 12m ago: tests pass`. A waiting session's page adds its
+  own status line. A question's page shows `KEY Q3, asked DATE` and
+  how many days ago it was asked. A details page scrolls with j, k,
+  the page keys or the wheel, and any tap, Enter, space, q or Esc
+  goes back.
+- c, from the first screen or any page, lists the SAFE TO CLOSE
   sessions, each marked `close` or `park`, and ends in `+ N more`
   when they do not fit. The list does not change while it is
   open. y, once the list has been open 1 second and no key came
-  for 0.7 seconds, closes and parks the listed sessions as
-  `hub clean` does and shows its output, with a `kept` line for
-  any it now keeps. Any other key or a tap cancels. With nothing
+  for 0.7 seconds, closes and parks the listed sessions,
+  from any hub, and shows its output, with a `kept` line for any
+  it now keeps. Any other key or a tap cancels. With nothing
   to close or no hub running, c says so and changes nothing.
 - A visit is one stretch of the user using the board, ended by
   10 quiet minutes with no key or tap. The board saves the time
   of the user's latest key or tap in
-  `~/.local/state/pde/hub/board-seen`, so the next board's AWAY
-  lists what came after that time. Taps while the user reads do
-  not start a new visit. The live board writes the file at most
-  once a minute, and once more as it quits. `--print`, `--dump`
-  and `--control` read that time but never write it, so an
+  `~/.local/state/pde/hub/board-seen`, so the next board's
+  SINCE YOU LEFT lists what came after that time. Taps while the
+  user reads do not start a new visit. The live board writes the
+  file at most once a minute, and once more as it quits. `--print`,
+  `--dump` and `--control` read that time but never write it, so an
   agent's look at the board does not hide news from the user.
+- The live board saves each read in
+  `~/.local/state/pde/hub/board-snapshot.json`. A new board draws
+  the saved read at once, with `saved HH:MM · reading` on top,
+  until its own first read lands. `--print`, `--dump` and
+  `--control` neither save nor load it.
 - `--print` prints one screen as text, and `--dump` prints its
   elements as one JSON line. Both draw a new board, starting on
-  the glance page, at `--size`, default 40x16.
+  the first screen, at `--size`, default 40x16.
+- The first screen's element ids are `status`, `fault:N`, and for
+  each block `block:SLUG` on its heading, `SLUG:N` on its rows and
+  `more:SLUG` on its fold row, where SLUG is `waiting`, `since`,
+  `active` or `review`. The chosen row is `chosen`, and a tap on a
+  row does what Enter on it does. The bottom line holds `open:SLUG`,
+  with `machine` for page 4, and `help`. A row the fold row sums up
+  comes hidden, with its page's key as the step that shows it, such
+  as `press 3`. A row scrolled off comes hidden with `press pageup` or
+  `press pagedown`, as on the list pages.
 - `--listen` shows the live board and also takes steps from
   `board.sock` in `~/.local/state/pde/hub`. From another
   terminal, `hub board --send 'STEP'` does one step on it and
@@ -593,7 +810,6 @@ QUEUE; from 100 columns they sit side by side.
 
 "Screens agents can see and tap" in the [README](../../README.md)
 describes the element JSON and the rules every such screen follows.
-
 ### auto
 
 The steps of an auto run, in order. Each takes `--run DIR`.
@@ -607,8 +823,9 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   `--given`, REPLY must name exactly the cards under `## Run`. Exits 3
   when nothing was approved.
 - `hub auto now` writes and prints `brief-now.md`: `Auto run N`, one
-  line per card and `Questions for you: N`, then `- KEY TITLE` for
-  each open question on a card under `## Run`. A card with an open
+  line per card and `Questions for you: N`, then
+  `- KEY Q3, asked DATE TITLE` for each open question on a card under
+  `## Run`. A card with an open
   question gets `(needs you)`. Exits 3 with
   `the run is not approved; start nothing`.
 

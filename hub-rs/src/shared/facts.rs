@@ -9,6 +9,7 @@ use super::events::Memory;
 use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
 use super::messages;
 use super::parking::ParkedRecord;
+use super::questions::LISTED_STAGES;
 use super::run_folder::{ReportedNames, RunFolder};
 use super::{HubError, Tools};
 use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
@@ -48,6 +49,70 @@ pub(crate) struct HubLine {
     pub name: Option<String>,
     pub session_id: Option<String>,
     pub context_tokens: Option<u64>,
+    /// The hub's pane ID when Herdr gives that pane no name.
+    pub unnamed_pane: Option<String>,
+}
+
+impl HubLine {
+    /// Returns the warning for a hub pane with no name, such as
+    /// `hub pane has no name -> herdr agent rename w1:p3 NAME`.
+    pub(crate) fn format_pane_warning(&self) -> Option<String> {
+        self.unnamed_pane
+            .as_deref()
+            .map(format_unnamed_pane_warning)
+    }
+}
+
+/// Returns the hub's own agent from its pane. A pane with no name is
+/// `HubError::NotDone`, so a handoff never records an empty hub name.
+pub(crate) fn read_named_hub_agent(tools: &Tools<'_>, own_pane: &str) -> Result<Agent, HubError> {
+    let agent = tools.herdr.get_agent(own_pane)?;
+    if agent.name.is_empty() {
+        return Err(HubError::NotDone(format_unnamed_pane_warning(own_pane)));
+    }
+    Ok(agent)
+}
+
+/// Returns the agent that runs this command: the one whose OpenCode
+/// session is `session_id`, else the one in this pane. OpenCode's
+/// background service can give its tool commands the `HERDR_PANE_ID`
+/// of another pane, but sets `OPENCODE_SESSION_ID` for each tool call.
+///
+/// # Errors
+///
+/// `HubError::NotDone` outside Herdr, for a pane with no name, and when
+/// the pane runs another OpenCode session than `session_id`. Any Herdr
+/// error.
+pub(crate) fn find_own_agent(
+    tools: &Tools<'_>,
+    session_id: Option<&str>,
+) -> Result<Agent, HubError> {
+    if let Some(session_id) = session_id {
+        let agents = tools.herdr.list_agents()?;
+        let own = agents
+            .into_iter()
+            .find(|agent| agent.session_id.as_deref() == Some(session_id));
+        if let Some(agent) = own {
+            return Ok(agent);
+        }
+    }
+    let Some(own_pane) = tools.own_pane else {
+        return Err(HubError::NotDone(
+            "run this command in your own Herdr pane".to_owned(),
+        ));
+    };
+    let agent = read_named_hub_agent(tools, own_pane)?;
+    match (session_id, agent.session_id.as_deref()) {
+        (Some(wanted), Some(found)) if wanted != found => Err(HubError::NotDone(format!(
+            "HERDR_PANE_ID names {}, which runs another OpenCode session",
+            agent.name
+        ))),
+        _ => Ok(agent),
+    }
+}
+
+fn format_unnamed_pane_warning(pane: &str) -> String {
+    format!("hub pane has no name -> herdr agent rename {pane} NAME")
 }
 
 /// Gathers the facts of every live session but the hub's own, and of
@@ -156,10 +221,11 @@ pub(crate) fn collect_session_facts(
         let session_id = agent.session_id.as_deref();
         let read_card_facts = |key: &CardKey| {
             let note = notes.get(key);
+            let stage = *stages.get(key)?;
             Some(CardFacts {
                 key: key.clone(),
-                stage: *stages.get(key)?,
-                needs_you_open: note.is_some_and(|note| note.needs_you.is_some()),
+                stage,
+                has_open_question: has_listed_question(note, stage),
                 newer_session_live: note
                     .is_some_and(|note| has_newer_live_session(note, session_id, &live_ids)),
                 from_report: false,
@@ -238,9 +304,7 @@ pub(crate) fn collect_session_facts(
         let card = stages.get(&record.card).map(|stage| CardFacts {
             key: record.card.clone(),
             stage: *stage,
-            needs_you_open: notes
-                .get(&record.card)
-                .is_some_and(|note| note.needs_you.is_some()),
+            has_open_question: has_listed_question(notes.get(&record.card), *stage),
             newer_session_live: false,
             from_report: false,
         });
@@ -283,8 +347,9 @@ pub(crate) fn collect_session_facts(
     })
 }
 
-/// Reads the hub's own agent and its context. Anything that fails
-/// leaves a field `None`, so a news line still prints.
+/// Reads the hub's own agent and its context by its pane ID, so a pane
+/// with no name still gives its context. Anything that fails leaves a
+/// field `None`, so a news line still prints.
 pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
     let Some(pane) = tools.own_pane else {
         return HubLine::default();
@@ -296,10 +361,12 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
         .session_id
         .as_deref()
         .and_then(|session| tools.opencode.read_context_tokens(session).ok().flatten());
+    let named = !agent.name.is_empty();
     HubLine {
-        name: Some(agent.name),
+        name: named.then_some(agent.name),
         session_id: agent.session_id,
         context_tokens,
+        unnamed_pane: (!named).then(|| pane.to_owned()),
     }
 }
 
@@ -392,6 +459,12 @@ fn check_card_worktrees(agent: &Agent, key: Option<&CardKey>) -> Unsaved {
         }
     }
     worst
+}
+
+/// Tells whether the card holds an open question that hub waiting
+/// lists, which needs a listed stage such as active, not draft.
+fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
+    LISTED_STAGES.contains(&stage) && note.is_some_and(|note| !note.open_questions.is_empty())
 }
 
 /// Tells whether this session has a later session on the card's list

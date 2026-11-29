@@ -89,6 +89,9 @@
   wrap up a session, load and follow the `conclude-session` skill.
 - When the user asks to do the shutdown, or to close out the
   day, load and follow the `daily-shutdown` skill.
+- When asked to write a kanban card, review a card's title or
+  criteria, or turn dictation into a card, load and follow the
+  `card-writing` skill.
 - When writing a status update, progress report, recap, handoff
   message or question to the user, load and follow the
   `status-updates` skill.
@@ -197,7 +200,9 @@ pattern over the whole file.
   that changes a note (`write`, `append`, `append-note`, `apply-patch`,
   `move`, `delete`). `write` and `append` change the file in place, so
   on a network drive a dropped connection can leave a note cut short,
-  which sync then copies everywhere.
+  which sync then copies everywhere. The one exception is the
+  `obsidian-daily-note` skill, which writes today's daily note with
+  the `nobs` commands it names and reads each write back.
 - Only `nobs read` accepts the full path that `nobs find` prints.
   `nobs find` and the other `nobs` commands take vault-relative paths.
 - When the user asks you to sync a note to the vault, run

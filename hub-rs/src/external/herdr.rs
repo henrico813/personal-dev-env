@@ -54,6 +54,10 @@ pub trait Herdr {
     /// Sets a hub's `go_to` token, which keeps it in the filtered agent
     /// list in that place, and labels its row "hub busy" or "hub free".
     fn tag_hub_pane(&self, pane_id: &str, go_to: &str) -> Result<(), HerdrError>;
+    /// Labels a hub's row "hub busy" or "hub free" as `tag_hub_pane`
+    /// does, with the count of questions that wait on the user after
+    /// it, such as "hub free, 2 for you". A count of 0 adds nothing.
+    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError>;
     /// Sets a pane's `go_to` token, or clears it with `None`.
     fn set_go_to(&self, pane_id: &str, go_to: Option<&str>) -> Result<(), HerdrError>;
     /// Returns the desk's first pane, where the board runs.
@@ -273,16 +277,20 @@ impl Herdr for HerdrCli {
 
     fn tag_hub_pane(&self, pane_id: &str, go_to: &str) -> Result<(), HerdrError> {
         let token = format!("{GO_TO_TOKEN}={go_to}");
-        let options = [
-            "--token",
-            token.as_str(),
-            "--state-label",
-            "working=hub busy",
-            "--state-label",
-            "idle=hub free",
-            "--state-label",
-            "done=hub free",
-        ];
+        let labels = format_hub_labels(0);
+        let mut options = vec!["--token", token.as_str()];
+        for label in &labels {
+            options.extend(["--state-label", label.as_str()]);
+        }
+        self.report_pane_labels(pane_id, &options)
+    }
+
+    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError> {
+        let labels = format_hub_labels(count);
+        let mut options = Vec::new();
+        for label in &labels {
+            options.extend(["--state-label", label.as_str()]);
+        }
         self.report_pane_labels(pane_id, &options)
     }
 
@@ -504,8 +512,9 @@ impl Herdr for HerdrCli {
 /// One agent as Herdr lists it.
 #[derive(Clone, Debug)]
 pub struct Agent {
-    /// Empty for an agent nobody named, which only
-    /// `Herdr::list_agent_panes` returns.
+    /// Empty when Herdr gives no name, either for an agent nobody
+    /// named, which only `Herdr::list_agent_panes` returns, or for a
+    /// pane that lost its name, as after the hub's OpenCode restarts.
     pub name: String,
     pub status: AgentStatus,
     pub kind: AgentKind,
@@ -697,6 +706,21 @@ impl fmt::Display for HerdrError {
 /// Lets `HubError::source` return it.
 impl std::error::Error for HerdrError {}
 
+/// Returns a hub row's `--state-label` values, such as
+/// `idle=hub free, 2 for you`, with no count when `waiting` is 0.
+fn format_hub_labels(waiting: usize) -> [String; 3] {
+    let count = if waiting == 0 {
+        String::new()
+    } else {
+        format!(", {waiting} for you")
+    };
+    [
+        format!("working=hub busy{count}"),
+        format!("idle=hub free{count}"),
+        format!("done=hub free{count}"),
+    ]
+}
+
 /// Returns the refusal in an answer's `error` object, or `None` when
 /// the answer holds no error message.
 fn read_refusal(answer: &Value) -> Option<HerdrError> {
@@ -774,8 +798,15 @@ fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, HerdrError> 
         .map(PathBuf::from)
         .collect();
     folders.dedup();
+    // A pane can lose its name, as after the hub's OpenCode restarts
+    // there. `agent get` then leaves out `name`, and `agent list` gives
+    // null. `get_agent` still finds the pane by its ID.
+    let name = match raw.get("name") {
+        None | Some(Value::Null) => String::new(),
+        _ => read_text(raw, "name")?,
+    };
     Ok(Agent {
-        name: raw["name"].as_str().unwrap_or_default().to_owned(),
+        name,
         status,
         kind,
         session_id: raw["agent_session"]["value"].as_str().map(str::to_owned),
@@ -903,8 +934,8 @@ mod tests {
 
     /// Herdr keeps a label for each state, and a pane shows only the
     /// label for its present state. Reading a label set for another
-    /// state would show a working agent as `you`, so the hub would send
-    /// the user to a session that needs nothing.
+    /// state would show a working agent as `flagged`, so the hub would
+    /// send the user to a session that needs nothing.
     #[test]
     fn parse_agent_marks_only_its_present_state() {
         let answer: Value = serde_json::from_str(AGENT_LIST).unwrap();
@@ -915,6 +946,21 @@ mod tests {
         let agent = parse_agent(&raw, None).unwrap();
 
         assert!(!agent.marked);
+    }
+
+    /// `agent get` leaves out `name` for a hub pane after the hub's
+    /// OpenCode restarts there. Failing on it hides the hub's context,
+    /// so `run_next` never tells the hub to hand off.
+    #[test]
+    fn parse_agent_reads_missing_name_as_empty() {
+        let answer: Value = serde_json::from_str(AGENT_LIST).unwrap();
+        let mut raw = answer["result"]["agents"][0].clone();
+        raw.as_object_mut().unwrap().remove("name");
+
+        let agent = parse_agent(&raw, None).unwrap();
+
+        assert_eq!(agent.name, "");
+        assert_eq!(agent.pane_id, "w1:p7");
     }
 
     /// Herdr lists a pane with no name when nobody started its agent by
