@@ -1,20 +1,30 @@
-# What hub brief prints and hub ask takes
+# What hub brief and hub waiting print, and hub ask takes
 
 Read this when you run `hub brief` to bring the user what waits on
-them, or when you write a question for `hub ask`.
+them, when you end a message with `hub waiting`, or when you write a
+question for `hub ask`.
 
-Its first line is `board active A of 8, in-review R of 6; K questions`.
+## Contents
+
+- What `hub brief` prints: right below.
+- [End each message with hub
+  waiting](#end-each-message-with-hub-waiting)
+- [A question file](#a-question-file)
+- [What hub ask refuses](#what-hub-ask-refuses)
+
+`hub brief`'s first line is
+`board active A of 8, in-review R of 6; K questions`.
 When cards are blocked, a `blocked W, oldest D days`
 line follows. Then it prints one line per pull request approval
 that waits on the user, read fresh from the request files, with its
 reference, time before it expires, repository, number and action,
 such as `approval A0016cd 1h12m left personal-dev-env #515 merge`.
 `hub requests` lists the same reference. Then come
-`reviews.md` and every card's open question, each starting
-`Question KEY: TITLE`, and last the "Blocked (no action needed)"
-list, with each card's days in the stage, title and reason. That
-list is news for the user, such as for a standup, never a
-question, so do not repeat it in other messages unless the user
+`reviews.md` and every open question of each card, each starting
+`Question KEY Q3, asked DATE: TITLE`, and last the "Blocked (no
+action needed)" list, with each card's days in the stage, title and
+reason. That list is news for the user, such as for a standup, never
+a question, so do not repeat it in other messages unless the user
 asks.
 
 When `card` cannot list the questions, the first line ends
@@ -25,15 +35,13 @@ again.
 A `Check first: the user wrote in NAME TIME` line under a question's
 title names a session on its card where the user typed on or after
 the day the question was asked. Read that session's pane before you
-show the question. When the user answered there, run `hub answer`
-with that answer and leave the question out. Never show the line to
-the user.
+run `hub waiting`. When the user answered there, run `hub answer`
+with that answer, so `hub waiting` leaves the question out. Never
+show the line to the user.
 
-Show `reviews.md` as printed, and each question in the short form of
-`status-updates`: its title's words, question, then key; `(rec)` on
-the `Recommended:` choice; its reason and other lines after the reply
-line. Number them, and hold any past `Q9`, as "Question numbers" in
-`status-updates` says.
+Show `reviews.md` as printed. Leave the questions out of your own
+text, since the `hub waiting` output that ends each message shows
+them.
 
 When you release a draft, as SKILL.md's Cards section allows, record it
 with a `hub note` line that starts `released KEY`. `hub brief` does not
@@ -44,6 +52,35 @@ yet. Each list line holds the card's key and its current title and
 stage. Take the title and stage from `card show KEY`. Leave the list out
 when it would be empty. It is news for the user, not a question. Then
 add a `hub note` line `brief shown`.
+
+## End each message with hub waiting
+
+SKILL.md's "Questions for the user" says when to run
+`hub waiting --run "<run folder>"` and that its output ends every
+message, word for word.
+
+- It prints each question whole, oldest first, with its card key and
+  the Q number its reply key uses, such as `DEMO-516 Q2A`. `card`
+  never gives that number to another question on the card, even after
+  the answer, so a key from an older message still names one
+  question. Match a reply to its key and number, and pass both to
+  `hub answer`.
+- When `hub answer` says it added the answer but the question stays
+  open, find the question in `hub waiting`, since a hand edit can
+  renumber a hand-typed item. Remove it with its Q number, as in
+  `card edit DEMO-516 "Open Questions" Q4 --remove`; a bare `4` picks
+  the fourth item instead. Never run `hub answer` for it again, since
+  that adds a second answer.
+- A reply with no card key, such as `Q1A`, answers a question only
+  when exactly one waiting question has that number. Otherwise ask
+  which card it answers, as the last item here says.
+- It also shows the count on your sidebar row, such as
+  `hub free, 2 for you`.
+- Check your own text with the `status-updates` checker before you
+  add the output, since its form is not the checker's.
+- Ask about a reply, such as which question it answers, in one plain
+  sentence with no number, so its number never clashes with one that
+  `hub waiting` gives.
 
 ## A question file
 
@@ -60,10 +97,18 @@ A `hub ask <key> <question file>` file looks like this:
     If no reply: nothing deploys; the worker goes on with its tests.
     Depends on: your rule of 2026-11-09 to test it in the morning.
 
-## What hub ask refuses and marks
+The `If no reply:` line says what stays blocked and what the worker
+does meanwhile. Add `Depends on:` when the question rests on an
+earlier decision, and name who made it.
 
-`hub ask` refuses a question with a part missing. It also refuses a
-card that already waits on the user, since a card shows one open
-question. Keep the next question for that card in `notes.md`, and ask
-it with `hub ask` right after `hub answer`. `hub ask` marks the card
-needs-you, so `hub status` shows the card's sessions as `you`.
+## What hub ask refuses
+
+`hub ask` refuses a question with a part missing. Every part of the
+file above is needed except `Depends on:`: the `## ` title, the
+question, two or more `- ` choices, `Recommended:` and
+`If no reply:`. It also refuses a card that is not in todo, active,
+in-review or blocked, since the hub lists questions only on those
+cards, and a question whose title an open question on the card
+already has. A card can hold several open
+questions, each with its own Q number. While a card has one,
+`hub status` shows the card's sessions as `flagged`.

@@ -56,7 +56,7 @@ session:
     hub kanban-hub-18 131k, watch running, hub next running
     board active 5 of 8, in-review 19 of 6
     blocked 2, oldest 8 days
-    open 24: 4 working, 2 hub, 3 you,
+    open 24: 4 working, 2 hub, 3 flagged,
       5 kept, 1 to-close, 2 to-park; 12 parked
     unread 2: demo-007-impl docs-fix
 
@@ -64,31 +64,27 @@ session:
     demo-007-impl     hub      98k   unread report
 
 STATE says who must act: `working` needs nothing, `hub` waits on you,
-`you` waits on the user, `kept` is finished but holds something (WHY
+`flagged` waits on the user, `kept` is finished but holds something (WHY
 says what), `to-close` and `to-park` are finished and `hub clean` will
 close or park them, and `parked` has no tab but can reopen. CTX is the
 session's context size, `-` when it cannot be read. A last `no session:`
-line names the active and in-review cards no session works on. After the
-switch from the Python hub, it also prints an `old send file: <path>`
-line for each Python send file left in the run folder. Send again any
-message in it that still matters, with `hub send`, then delete the file.
+line names the active and in-review cards no session works on.
 
 Run `hub status` at the start and on each turn. Read its counts line
 and its `unread` line each time; never list the run folder. When you
-need a count or summary of a folder's contents that `hub status`
-does not cover, hand it to a worker as a `model-routing`
-`local-script` job, per Rules, instead of running `ls` directly.
-Before you tell the user a `you` session waits, read its newest
-lines with `herdr agent read`. A session that handed off a card
-shows `you` while the card's question waits. It waits on that same
-question, so do not unflag it or list it as a second wait; close its
-tab once the session that took over runs. Any other `you` session
-that asks nothing is stale: run `hub unflag <name>`; leave it out.
-Tell the user what each `you` session waits on, and keep that in
-every later message until the session no longer waits on the user,
-as `status-updates` says. When such a session has never reported to
-you, bring it under the hub at once: send it the new rules that
-Rules gives for a worker the user hands you.
+need a count or summary of a folder's contents that `hub status` does
+not cover, hand it to a worker as a `model-routing` `local-script` job,
+per Rules, instead of running `ls` directly. Before you tell the user a
+`flagged` session waits, read its newest lines with `herdr agent read`.
+A session with WHY `open question` waits on its card's question, so do
+not unflag it or list it as a second wait. When it handed off its card,
+close its tab once the session that took over runs. Any other `flagged`
+session that asks nothing is stale: run `hub unflag <name>`; leave it
+out. Tell the user what each `flagged` session waits on, and keep that
+in every later message until the session no longer waits on the user, as
+`status-updates` says. When such a session has never reported to you,
+run `hub adopt --run "<run folder>" <name>` at once and send it the new
+rules that Rules gives for a worker the user hands you.
 
 Before you send a worker new build work, check its CTX in `hub status`.
 Past 150k it hands off by `herdr-handoff` and reports its successor,
@@ -99,11 +95,16 @@ Before you tell the user that a worker or subagent died, run
 `hub alive <session ID>` with its OpenCode session ID. Its line ends in
 `working`, `finished` or `stopped`. Report it dead only on `stopped`.
 
-When you hand work to a new session with `herdr-handoff`, its
-Coordination section names you as the one session it reports to,
-gives its report file, `<run folder>/report-<name>.md`, and names no
-other owner. Its template also tells the session to wait on a long
-job with `hub wait`. Workers never message each other.
+Write the handoff of a worker that reports to you as `herdr-handoff`
+says, with you as its one owner. Then start it with `hub launch`:
+
+    hub launch --run "<run folder>" <name> <handoff> --model <model>
+
+`<name>` is its agent name, `<handoff>` the handoff file and `<model>`
+the `model-routing` pick. `hub launch` opens its tab as Sidebar names
+says, starts the agent with `HUB_RUN` set, sends the handoff and
+records the worker for the watch. It reports to
+`<run folder>/report-<name>.md`. Workers never message each other.
 
 ## Wake on news
 
@@ -113,9 +114,12 @@ At the start, run this once in your own pane:
 
 It names you as the run's hub and starts `hub watch` when none runs
 on this machine. The watch runs outside every chat and never types
-into your pane. It prods a worker that sat idle 10 minutes owing a
-report and marks a blocked worker "needs you". When a report waits
-10 minutes with no `hub next` line, your next `hub next` prints it as
+into your pane. A worker that `hub launch` or `hub adopt` recorded
+owes a report from its start and from each message you send it. The
+watch prods such a worker once per report it owes, after 10 idle
+minutes: it types a reminder into the worker's own pane. It marks a
+blocked worker "needs you". When a report waits 10 minutes with no
+`hub next` line, your next `hub next` prints it as
 `missed report <name>`. Only when you are gone does the watch alert
 the user's phone. A worker that waits on a long job registers it with
 `hub wait` and ends its turn. The watch prods it when the job ends and
@@ -155,9 +159,11 @@ are off by default. Most lines end with your own context, such as
   `hub next` ran for 10 minutes before it, so keep one running.
 - `blocked <name>`: the session is in the `blocked` Herdr agent state,
   at an approval or question. Handle it as Waiting on the user says.
+  Each blocked state prints once, so it does not wake you again.
 - Any other line, such as `not sent`, `unsure` or
   `no hub handoff`: handle it as
   [references/hub-next-lines.md](references/hub-next-lines.md) says.
+  It also covers a session on another machine, which `hub next` misses.
 - `hand off now: hub at <N>k`: your context passed 150k. Hand off
   the hub now, as Hand off the hub says.
 - `to-close <names>: <why>; run hub clean`, or the same with `to-park`:
@@ -170,13 +176,6 @@ are off by default. Most lines end with your own context, such as
 Add any other line to `notes.md` with
 `hub note --run "<run folder>" "<line>"`, which stamps the time.
 Never write a `- HHMM` line by hand.
-
-It prints each blocked state once, so a session that stays blocked
-does not wake you again.
-
-A session on another machine, started with `herdr --machine`, is
-not seen by `hub next`. Follow
-[references/hub-next-lines.md](references/hub-next-lines.md) for it.
 
 ## Reports from sessions
 
@@ -245,17 +244,17 @@ and sends it as it sends other held messages.
 
 ## Waiting on the user
 
-When a session waits on the user, flag it, so the sidebar shows
-"needs you" in place of its state:
+When a session waits on the user for anything not on its card, flag
+it, so the sidebar shows "needs you" in place of its state:
 
     hub flag <name>
 
-A session waits on the user when it is `blocked` at an approval or a
-question in its pane, or when you bring the user a question from its
-report. A question from a report is also asked on its card with
-`hub ask`, as Questions for the user says. A blocked session's mark
-goes away by itself once it works again. Unflag any other session when
-you send it the user's answer:
+Such a wait is an approval or a question in a `blocked` session's
+pane, or a question no card can hold. Ask a report's question on its
+card with `hub ask` instead: `hub status` shows its sessions `flagged`
+until `hub answer` takes it off, with no `hub flag`. A blocked
+session's mark goes away by itself once it works again. Unflag any
+other flagged session when you send it the user's answer:
 
     hub unflag <name>
 
@@ -282,7 +281,9 @@ vault. A hub never reports to a hub on another machine.
 - Every session doing real work holds a card, even a short research
   card. A short chat holds none. A card is one piece of work, so
   sessions on the same work share one card, and its `sessions` list
-  keeps each of them.
+  keeps each of them. For a `card` command or flag this skill does not
+  show, run `card --help` or `card <command> --help` for its arguments
+  or flags. Do not guess; a wrong flag fails or writes the wrong card.
 - You may release a draft to `todo` once it has a `- [ ]` line under
   Acceptance Criteria and its title passes `card`'s title rules; a
   refused `card move` prints why. Never add criteria yourself to release
@@ -307,9 +308,9 @@ vault. A hub never reports to a hub on another machine.
   `hub board` shows it on the card's details page.
 - When the user decides something about one card's work, such as what
   it leaves out, add it to the Decisions section every card has, since
-  its worker reads the card, not `notes.md`. Run
-  `card add KEY Decisions "<decision>"` at once, even with no question
-  asked. For an answer, also do the steps in Questions for the user.
+  its worker reads the card, not `notes.md`: run
+  `card add KEY Decisions "<decision>"` at once. Record an answer to a
+  card's question only with `hub answer`, which adds the item itself.
 - Move a card to or from `blocked`, the stage for work
   that waits only on people outside the user's team, as
   [references/blocked.md](references/blocked.md)
@@ -338,9 +339,8 @@ you make any card.
 
 - At the start, check that your agent's name ends in `-hub-<n>`,
   such as `kanban-hub-13`: a word for the run, then a number, 1 for
-  the run's first hub. `hub go` and `hub gather` find hubs by this
-  name. Follow
-  [references/sidebar-names.md](references/sidebar-names.md) when
+  the run's first hub. `hub go` and `hub gather` find hubs by this name.
+  Follow [references/sidebar-names.md](references/sidebar-names.md) when
   the name is wrong, or to place or rename a card's worker.
 - `hub handoff`, `hub adopt` and `hub auto now` move every hub's
   workspace on this machine to the top of the sidebar, as `hub gather`
@@ -369,20 +369,15 @@ that report. Never ask the user to close a worker.
 ## Questions for the user
 
 Put each question that waits on the user on the card it blocks with
-`hub ask`, so the question and the needs-you mark in the card's Log
-agree. Write the whole question to a file, so no message names it by
-number alone, and run `hub ask <key> <question file>`. Read
-[references/hub-brief.md](references/hub-brief.md) for a worked
-example of the question file, and what `hub ask` refuses and marks.
+`hub ask <key> <question file>`, which adds the file's whole question
+to the card's Open Questions with a Q number and the date.
 
-The `If no reply:` line says what stays blocked and what the worker
-does meanwhile. The work the question asks about never goes ahead
-without the user's answer, and no agent answers a question for the
-user. Add `Depends on:` when the question rests on an earlier
-decision, and name who made it. A question that blocks no card, such
-as which changes a session review makes, goes on a new draft card
-made with `card new <project> "<title>"`, so every
-reader finds it.
+The work the question asks about never goes ahead without the user's
+answer, and no agent answers a question for the user. A question that
+blocks no card, such as a worker's session review, goes on its card
+with `hub ask`; when no card in todo, active, in-review or blocked
+fits, ask it in your own message, as `status-updates` says. A note on
+a draft card's work is backlog: `card add` it to the draft's Context.
 
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's session
@@ -394,16 +389,21 @@ any of those places settles a question as fully as a reply key:
 - A reply that leaves the choice to you, such as "any order", picks
   the `Recommended:` choice. The user made that call, not you.
 - A premise correction, such as "that changed", can leave no
-  choice to make. Run `hub answer <key> "moot: <why>"`.
+  choice to make. Run `hub answer <key> <Q number> "moot: <why>"`.
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-When the user answers, run `hub answer <key> "<answer>"`. It moves
-the question to the card's Decisions with the answer and marks the
-card answered. Record an answer that sets a rule for later work in
-`rules.md`. Bring the user everything that waits on them with
-`hub brief --run "<run folder>"`, up to `Q9`, and show it as
-[references/hub-brief.md](references/hub-brief.md) says.
+When the user answers, run `hub answer <key> <Q number> "<answer>"`,
+which moves the question to the card's Decisions, and `hub send` the
+answer to the card's worker. Record an answer that sets a rule for
+later work in `rules.md`. Bring the user approvals, pull requests and
+other news with `hub brief --run "<run folder>"`. End every message
+to the user with the output of `hub waiting --run "<run folder>"`,
+word for word, since a question higher up the chat goes unseen. Run
+it right before you send, after any `hub ask` or `hub answer`, and
+never ask a card's question in your own words as well. Read
+[references/hub-brief.md](references/hub-brief.md) for what both
+print, the question file, and what `hub ask` refuses.
 
 ## Merges
 

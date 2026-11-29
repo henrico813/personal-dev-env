@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hub::external::cards::{
-    BlockedCard, Board, BoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Mark, Stage,
+    BlockedCard, Board, BoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
 };
 use hub::external::herdr::{
     Agent, AgentKind, AgentStart, AgentStatus, DeskBoard, Herdr, HerdrCode, HerdrError, NewPlace,
@@ -79,6 +79,8 @@ pub struct InMemoryHerdr {
     pub cleared: RefCell<Vec<String>>,
     /// Each `tag_hub_pane` call, as its pane ID and `go_to` value.
     pub tagged_hubs: RefCell<Vec<(String, String)>>,
+    /// Each `show_waiting_count` call, as its pane ID and count.
+    pub waiting_counts: RefCell<Vec<(String, usize)>>,
     /// Each `set_go_to` call, as its pane ID and value, `None` for a
     /// clear.
     pub go_to_writes: RefCell<Vec<(String, Option<String>)>>,
@@ -238,6 +240,14 @@ impl Herdr for InMemoryHerdr {
         self.tagged_hubs
             .borrow_mut()
             .push((pane_id.to_owned(), go_to.to_owned()));
+        Ok(())
+    }
+
+    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError> {
+        self.take_failure("show_waiting_count")?;
+        self.waiting_counts
+            .borrow_mut()
+            .push((pane_id.to_owned(), count));
         Ok(())
     }
 
@@ -474,6 +484,10 @@ impl Herdr for &InMemoryHerdr {
         (**self).tag_hub_pane(pane_id, go_to)
     }
 
+    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError> {
+        (**self).show_waiting_count(pane_id, count)
+    }
+
     fn set_go_to(&self, pane_id: &str, go_to: Option<&str>) -> Result<(), HerdrError> {
         (**self).set_go_to(pane_id, go_to)
     }
@@ -554,8 +568,8 @@ impl Herdr for &InMemoryHerdr {
 /// The `Cards` trait in memory, with the board, the stages, the cards
 /// ready to start and each card's note. It records each note it is
 /// asked to add, each session it links, each card it moves into
-/// progress, and each item and mark it is asked to write. A write
-/// does not change `card_notes`.
+/// progress, and each item it is asked to add or remove. A write does
+/// not change `card_notes`.
 #[derive(Default)]
 pub struct InMemoryCards {
     /// Each card's stage, as `Cards::list_cards` gives it.
@@ -564,12 +578,13 @@ pub struct InMemoryCards {
     /// `Cards::list_todo` gives.
     pub todo: Vec<String>,
     /// What `Cards::read_card` gives, by card key. Any other card fails
-    /// as `CardCli` does for a missing card. A card whose `needs_you` is
-    /// set is one `list_needs_you` finds.
+    /// as `CardCli` does for a missing card. `list_cards` gives a
+    /// card's sessions and open questions from here too.
     pub card_notes: BTreeMap<String, CardNote>,
-    /// Keys `list_needs_you` also gives with no card in `card_notes`, so
-    /// reading them fails, as when a marked card's file breaks.
-    pub unreadable_needs_you: Vec<String>,
+    /// What `Cards::read_card` gives for a card once any item was
+    /// written, as after a hand edit in Obsidian. Cards not here keep
+    /// their `card_notes`.
+    pub notes_after_write: BTreeMap<String, CardNote>,
     /// `None` answers as `CardCli` does without a vault.
     pub board: Option<BoardCounts>,
     /// The cards waiting on people outside the team that `read_board`
@@ -587,19 +602,24 @@ pub struct InMemoryCards {
     /// Runs inside each `link_session` call that succeeds, as another
     /// process acting while the card is linked.
     pub on_link: Option<Box<dyn Fn()>>,
-    /// When set, `list_cards`, `read_card` and `list_needs_you` fail
-    /// with this message, as `CardCli` does without a vault.
+    /// When set, `list_cards` and `read_card` fail with this message,
+    /// as `CardCli` does without a vault.
     pub read_error: Option<String>,
     /// The key of each `move_to_active` call.
     pub moves: RefCell<Vec<String>>,
     /// When set, `move_to_active` fails with this message and records
     /// nothing, as `CardCli` does past the work limit.
     pub move_error: Option<String>,
-    /// Each item and mark write, in call order, such as
-    /// `add DEMO-KB-007 Open Questions: TEXT`,
-    /// `remove DEMO-KB-007 Open Questions 2` or
-    /// `needs-you DEMO-KB-007: TEXT`.
+    /// Each item write, in call order, such as
+    /// `add DEMO-KB-007 Open Questions: TEXT` or
+    /// `remove DEMO-KB-007 Q2`.
     pub writes: RefCell<Vec<String>>,
+    /// When set, `add_item` fails with this message and records
+    /// nothing.
+    pub add_error: Option<String>,
+    /// When set, `remove_question` fails with this message and records
+    /// nothing.
+    pub remove_error: Option<String>,
 }
 
 impl InMemoryCards {
@@ -618,11 +638,16 @@ impl Cards for InMemoryCards {
         Ok(self
             .stages
             .iter()
-            .map(|(key, stage)| ListedCard {
-                key: key.parse().unwrap(),
-                stage: *stage,
-                project: String::new(),
-                title: String::new(),
+            .map(|(key, stage)| {
+                let note = self.card_notes.get(key).cloned().unwrap_or_default();
+                ListedCard {
+                    key: key.parse().unwrap(),
+                    stage: *stage,
+                    project: note.project,
+                    title: note.title,
+                    sessions: note.sessions,
+                    open_questions: note.open_questions,
+                }
             })
             .collect())
     }
@@ -633,8 +658,11 @@ impl Cards for InMemoryCards {
 
     fn read_card(&self, key: &CardKey) -> Result<CardNote, CardError> {
         self.check_read_error()?;
-        self.card_notes
-            .get(key.as_str())
+        let after_write = self.notes_after_write.get(key.as_str());
+        let has_written = !self.writes.borrow().is_empty();
+        after_write
+            .filter(|_| has_written)
+            .or_else(|| self.card_notes.get(key.as_str()))
             .cloned()
             .ok_or_else(|| CardError::Failed(format!("card: no card {}", key.as_str())))
     }
@@ -681,41 +709,23 @@ impl Cards for InMemoryCards {
         Ok(())
     }
 
-    fn list_needs_you(&self) -> Result<Vec<CardKey>, CardError> {
-        self.check_read_error()?;
-        let marked = self
-            .card_notes
-            .iter()
-            .filter(|(_, note)| note.needs_you.is_some())
-            .map(|(key, _)| key);
-        Ok(marked
-            .chain(&self.unreadable_needs_you)
-            .map(|key| key.parse().unwrap())
-            .collect())
-    }
-
     fn add_item(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
+        if let Some(message) = &self.add_error {
+            return Err(CardError::Failed(message.clone()));
+        }
         self.writes
             .borrow_mut()
             .push(format!("add {} {section}: {text}", key.as_str()));
         Ok(())
     }
 
-    fn remove_item(&self, key: &CardKey, section: &str, number: usize) -> Result<(), CardError> {
+    fn remove_question(&self, key: &CardKey, number: u32) -> Result<(), CardError> {
+        if let Some(message) = &self.remove_error {
+            return Err(CardError::Failed(message.clone()));
+        }
         self.writes
             .borrow_mut()
-            .push(format!("remove {} {section} {number}", key.as_str()));
-        Ok(())
-    }
-
-    fn add_mark(&self, key: &CardKey, mark: Mark, text: &str) -> Result<(), CardError> {
-        let mark = match mark {
-            Mark::NeedsYou => "needs-you",
-            Mark::Answered => "answered",
-        };
-        self.writes
-            .borrow_mut()
-            .push(format!("{mark} {}: {text}", key.as_str()));
+            .push(format!("remove {} Q{number}", key.as_str()));
         Ok(())
     }
 }
@@ -724,8 +734,9 @@ impl Cards for InMemoryCards {
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
 /// folder `state`, with its request folder `pr-write` and parked folder
-/// `hub/parked`; and the OpenCode database `opencode.db`. The request
-/// and parked folders do not exist until a test writes to them. A test that uses
+/// `hub/parked`; the OpenCode database `opencode.db`; and the `prs`
+/// tool's list `prs/list.json`. The request and parked folders and the
+/// list do not exist until a test writes to them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
 /// holds the process lock, so a second one would wait for it forever.
 pub struct TestTools {
@@ -735,6 +746,7 @@ pub struct TestTools {
     pub own_pane: Option<String>,
     /// The hub's own session, as `OPENCODE_SESSION_ID` gives it.
     pub own_session: Option<String>,
+    pub pr_list: PathBuf,
     opencode: OpenCodeDb,
     requests: RequestFolder,
     parked: ParkedFolder,
@@ -754,6 +766,7 @@ impl TestTools {
             cards: InMemoryCards::default(),
             own_pane: None,
             own_session: None,
+            pr_list: folder.path().join("prs/list.json"),
             opencode: OpenCodeDb::new(folder.path().join("opencode.db")),
             requests: RequestFolder::new(state_folder.join("pr-write")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
@@ -774,6 +787,7 @@ impl TestTools {
             own_session: self.own_session.as_deref(),
             state_folder: &self.state_folder,
             runs_folder: self.folder.path(),
+            pr_list: &self.pr_list,
             reopen_poll: Duration::ZERO,
         }
     }
