@@ -21,7 +21,6 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use super::Outcome;
-use super::cli::is_auto_run;
 use crate::external::herdr::{
     Agent, AgentStatus, Herdr, HerdrError, NewPlace, PaneDestination, Workspace,
 };
@@ -352,7 +351,7 @@ fn find_machine_place(herdr: &dyn Herdr) -> Result<u8, HerdrError> {
 /// worker that loops on `hub next` has a worker name. With none, it is
 /// the live `kanban-hub-N` with the highest N, since a hub of an older
 /// build records nothing.
-fn find_front_hub<'a>(
+pub(crate) fn find_front_hub<'a>(
     runs_folder: &Path,
     agents: &'a [Agent],
 ) -> Result<Option<&'a Agent>, HubError> {
@@ -389,7 +388,7 @@ fn find_recorded_hub<'a>(
         let Ok(run) = RunFolder::open(&path) else {
             continue;
         };
-        if is_auto_run(&run)? {
+        if run.is_approved_auto_run()? {
             continue;
         }
         let Some((recorded, recorded_at)) = run.read_recorded_hub()? else {
