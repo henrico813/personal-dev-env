@@ -59,7 +59,7 @@ one used last.
   wait*    Wake me after a job (workers)
   note*    Add a timed line to notes.md
   brief*   What waits on the user
-  waiting* Open questions, oldest first
+  waiting* Open questions, Q1 to Q9
   ask      Put a question on a card
   answer   Save the user's answer
   handoff* Start the next hub
@@ -304,13 +304,14 @@ pub enum Command {
         #[command(flatten)]
         run: RunArg,
     },
-    /// Open questions, oldest first
+    /// Open questions, Q1 to Q9
     ///
     /// Prints every open question on todo, active, in-review and blocked
-    /// cards in full, oldest first, each named like KEY Q3. card keeps
-    /// that number until the question is answered. It also shows the
-    /// count on the hub's sidebar row. The hub ends every message to the
-    /// user with this output.
+    /// cards in full, each with a question number Q1 to Q9 that every
+    /// hub on this PC shares. A number stays with its question until no
+    /// numbered question waits; past Q9, a Held line counts the rest.
+    /// It also shows the count on the hub's sidebar row. The hub ends
+    /// every message to the user with this output.
     #[command(after_help = "Example: hub waiting")]
     Waiting {
         #[command(flatten)]
@@ -333,18 +334,15 @@ pub enum Command {
     },
     /// Save the user's answer
     ///
-    /// Moves the card's open question NUMBER to its Decisions, with
-    /// ANSWER as the last line. NUMBER is the question's Q number, such
-    /// as Q3 or 3. Run it when the user answers.
-    #[command(after_help = "Example: hub answer DEMO-KB-007 Q3 \\\n  \"A, deploy tonight\"")]
+    /// With Q2 ANSWER, records the reply to question number Q2 and prints
+    /// the question's title and the answer. With KEY Q3 ANSWER, moves
+    /// the card's own question Q3 to its Decisions. Run it when the
+    /// user answers.
+    #[command(after_help = "Example: hub answer Q2 \"A\"")]
     Answer {
-        /// The card's key
-        key: CardKey,
-        /// The question's Q number, such as Q3
-        #[arg(value_parser = parse_question_number)]
-        number: u32,
-        /// What the user chose, such as "A, deploy tonight"
-        answer: String,
+        /// Q2 ANSWER, or KEY Q3 ANSWER
+        #[arg(num_args = 2..=3, required = true, value_name = "VALUES")]
+        values: Vec<String>,
     },
     /// Start the next hub
     ///
@@ -757,6 +755,27 @@ fn parse_question_number(text: &str) -> Result<u32, String> {
     }
 }
 
+/// Splits `hub answer`'s values, `Q2 ANSWER` or `KEY Q3 ANSWER`, into
+/// the card key, if any, the number and the answer. The number is a
+/// question number for `Q2 ANSWER` and a card number for `KEY Q3 ANSWER`.
+///
+/// # Errors
+///
+/// `HubError::Usage` for a bad number or card key.
+pub fn read_answer_values(values: &[String]) -> Result<(Option<CardKey>, u32, &str), HubError> {
+    let (key, number, answer) = match values {
+        [number, answer] => (None, number, answer),
+        [key, number, answer] => (Some(key.parse().map_err(HubError::Usage)?), number, answer),
+        _ => {
+            return Err(HubError::Usage(
+                "hub answer takes Q2 ANSWER or KEY Q3 ANSWER".to_owned(),
+            ));
+        }
+    };
+    let number = parse_question_number(number).map_err(HubError::Usage)?;
+    Ok((key, number, answer))
+}
+
 /// Returns the run folder from `--run`, else from `HUB_RUN`, else the
 /// hub's folder in `local_state`, which is `~/.local/state`. `AutoStep`
 /// steps pass `None` as `local_state`, since the user's usual hub runs
@@ -1054,19 +1073,18 @@ mod tests {
         assert_eq!(listed, expected);
     }
 
-    /// The user replies with the Q number as the hub lists it, such as
-    /// `Q3`, and an agent may pass the bare digit. Refusing either form
-    /// stops the answer from being saved.
+    /// The user replies with the question number as the hub lists it, such
+    /// as `Q2`, and agents still name a card's own number, such as
+    /// `DEMO-KB-007 Q3`. Reading one form as the other records the
+    /// answer on the wrong question.
     #[test]
-    fn answer_reads_q_number_in_each_form() {
-        for given in ["3", "Q3", "q3"] {
-            let cli = Cli::try_parse_from(["hub", "answer", "DEMO-KB-007", given, "A"]).unwrap();
+    fn read_answer_values_tells_forms_apart() {
+        let numbered = ["q2".to_owned(), "A".to_owned()];
+        let card = ["DEMO-KB-007".to_owned(), "3".to_owned(), "A".to_owned()];
 
-            let Command::Answer { number, .. } = cli.command else {
-                panic!("{given}: expected hub answer");
-            };
-            assert_eq!(number, 3, "{given}");
-        }
+        let key: CardKey = "DEMO-KB-007".parse().unwrap();
+        assert_eq!(read_answer_values(&numbered).unwrap(), (None, 2, "A"));
+        assert_eq!(read_answer_values(&card).unwrap(), (Some(key), 3, "A"));
     }
 
     /// A remote hub lists, flags and messages sessions on another

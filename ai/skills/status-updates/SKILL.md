@@ -25,7 +25,7 @@ counts as one step, as Restraint says.
 Every question to the user, in an update or on its own, takes the
 short form in
 [references/waiting-on-you.md](references/waiting-on-you.md), except
-the one plain sentence that Question numbers allows, and
+each plain sentence that Question numbers allows, and
 each reply to one is matched to its question as that file says. A
 hub shows the questions on its cards as `herdr-hub` says instead. A
 question on its own also passes the checker in Review before sending.
@@ -35,10 +35,10 @@ is about.
 ## Question numbers
 
 Number questions `Q1` to `Q9`, so each reply key, such as `Q3A`, has
-one digit and is quick to type on a phone. A hub's questions on its
-cards skip this section: the kanban `card` command numbers them per
-card, with reply keys such as `DEMO-516 Q3A`, and `herdr-hub` says
-how to match a reply to one and ask which question it answers.
+one digit and is quick to type on a phone. A hub, the session that
+`herdr-hub` runs, numbers no question, since `hub waiting` numbers its
+card questions for every hub on the PC. It asks a question with no
+card in one plain sentence that names the choices, with no number.
 
 - A batch of questions starts with the first question you ask when
   no earlier question waits on the user. It ends when no question in

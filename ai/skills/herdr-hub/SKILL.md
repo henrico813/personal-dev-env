@@ -370,7 +370,7 @@ that report. Never ask the user to close a worker.
 
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
-to the card's Open Questions with a Q number and the date.
+to the card's Open Questions with a card number and the date.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
@@ -382,25 +382,25 @@ a draft card's work is backlog: `card add` it to the draft's Context.
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's session
 panes, its Decisions and Log, `hub requests` and GitHub. Leave out what
-is settled; record a found answer with `hub answer`. A plain reply in
-any of those places settles a question as fully as a reply key:
+is settled; record its answer as `references/hub-brief.md` says. A plain
+reply in any of those places settles a question as fully as a reply key:
 
 - A direction, such as "do the small one first", makes the choice.
 - A reply that leaves the choice to you, such as "any order", picks
   the `Recommended:` choice. The user made that call, not you.
 - A premise correction, such as "that changed", can leave no
-  choice to make. Run `hub answer <key> <Q number> "moot: <why>"`.
+  choice to make. Record `moot: <why>` as its answer.
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-When the user answers, run `hub answer <key> <Q number> "<answer>"`,
-which moves the question to the card's Decisions, and `hub send` the
-answer to the card's worker. Record an answer that sets a rule for
-later work in `rules.md`. Bring the user approvals, pull requests and
-other news with `hub brief --run "<run folder>"`. End every message
-to the user with the output of `hub waiting --run "<run folder>"`,
-word for word, since a question higher up the chat goes unseen. Run
-it right before you send, after any `hub ask` or `hub answer`, and
+When the user replies with a key such as `Q2A`, the question number
+`hub waiting` showed and a choice, run `hub answer Q2 "A"`, show its
+echo line, and `hub send` the answer to the card's worker. Record an
+answer that sets a rule for later work in `rules.md`. Bring the user
+approvals, pull requests and news with `hub brief --run "<run folder>"`.
+End every message to the user with `hub waiting --run "<run folder>"`
+output word for word, since a question higher up the chat goes unseen.
+Run it right before you send, after any `hub ask` or `hub answer`, and
 never ask a card's question in your own words as well. Read
 [references/hub-brief.md](references/hub-brief.md) for what both
 print, the question file, and what `hub ask` refuses.

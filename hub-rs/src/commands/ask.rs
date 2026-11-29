@@ -3,6 +3,7 @@
 
 use super::Outcome;
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, Stage};
+use crate::shared::question_numbers::read_batch;
 use crate::shared::questions::LISTED_STAGES;
 use crate::shared::{HubError, Tools};
 
@@ -117,7 +118,7 @@ pub fn run_answer(
     if !now.open_questions.contains(&item) {
         return Err(make_partly_done(HubError::NotDone(format!(
             "{} Q{number} changed since the hub read it, so '{}' stays open; \
-             find its number in hub waiting, then run \
+             find its number with card show, then run \
              card edit {} \"Open Questions\" Q<n> --remove, never hub answer",
             key.as_str(),
             item.text,
@@ -133,6 +134,64 @@ pub fn run_answer(
         key.as_str(),
         item.text
     )))
+}
+
+/// Records the user's reply to question number Q`number` on its card, as
+/// `run_answer` does, and prints the echo, such as
+/// `Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
+/// The echo names the question, so a reply that hit the wrong one shows
+/// at once.
+///
+/// # Errors
+///
+/// `HubError::NotDone`, changing nothing, when no question holds
+/// Q`number`, or its card no longer has it open under the title the
+/// user saw. Otherwise as `run_answer`.
+pub fn run_answer_number(
+    tools: &Tools<'_>,
+    number: u32,
+    answer: &str,
+) -> Result<Outcome, HubError> {
+    let batch = read_batch(tools.state_folder)?;
+    let Some(entry) = batch.find_number(number) else {
+        return Err(HubError::NotDone(format!(
+            "Q{number} is not in the list; run hub waiting and show it to the user"
+        )));
+    };
+    let note = tools.cards.read_card(&entry.key)?;
+    let Some(item) = note
+        .open_questions
+        .into_iter()
+        .find(|item| item.number == entry.card_number && item.text == entry.title)
+    else {
+        return Err(HubError::NotDone(format!(
+            "Q{number} '{}' is no longer open on {}; it may be answered already",
+            entry.title,
+            entry.key.as_str()
+        )));
+    };
+    run_answer(tools, &entry.key, entry.card_number, answer)?;
+    Ok(Outcome::from_line(format!(
+        "Q{number} ({}) {} -> {}",
+        entry.key.as_str(),
+        entry.title,
+        find_choice(&item.lines, answer)
+    )))
+}
+
+/// Returns `answer` as the echo shows it. A bare choice label, such as
+/// `A`, gets its choice's text, as in `A: delete them each night`. Any
+/// other answer, such as `A, but test first`, stays as given.
+fn find_choice(lines: &[String], answer: &str) -> String {
+    let label = answer.trim();
+    let text = lines.iter().find_map(|line| {
+        let rest = line.strip_prefix("- ")?.strip_prefix(label)?;
+        rest.strip_prefix(['.', ':', ')'])
+    });
+    match text {
+        Some(text) => format!("{label}: {}", text.trim()),
+        None => answer.to_owned(),
+    }
 }
 
 /// Returns the question's title, then its other lines, blank lines

@@ -60,21 +60,29 @@ SKILL.md's "Questions for the user" says when to run
 message, word for word.
 
 - It prints each question whole, oldest first, with its card key and
-  the Q number its reply key uses, such as `DEMO-516 Q2A`. `card`
-  never gives that number to another question on the card, even after
-  the answer, so a key from an older message still names one
-  question. Match a reply to its key and number, and pass both to
-  `hub answer`.
+  its question number, such as `Q2`. Every hub on this PC shows the
+  same number for a question. Numbers start again at Q1 only once
+  every numbered question is answered or dropped. Past Q9, one
+  `Held:` line counts the rest, which get numbers once Q1 to Q9 are
+  answered. `hub brief`, `card show` and
+  `card edit` show the card number instead, the number the card gave
+  the question.
+- The echo line of `hub answer Q2` names the question it recorded,
+  so show that line to the user.
+- Record a found or `moot:` answer as `hub answer Q2 "<answer>"` when
+  `hub waiting` shows the question as Q2. Otherwise, such as for a
+  held question, use its card key and card number from `hub brief` or
+  `card show`, as in `hub answer DEMO-516 Q4 "<answer>"`.
 - When `hub answer` says it added the answer but the question stays
-  open, find the question in `hub waiting`, since a hand edit can
-  renumber a hand-typed item. Remove it with its Q number, as in
+  open, find its card number with `card show KEY`, since a hand edit
+  can renumber a hand-typed item. Remove it with that number, as in
   `card edit DEMO-516 "Open Questions" Q4 --remove`; a bare `4` picks
   the fourth item instead. Never run `hub answer` for it again, since
   that adds a second answer.
-- A reply with no card key, such as `Q1A`, answers a question only
-  when exactly one waiting question has that number. Otherwise ask
-  which card it answers, as the last item here says.
-- It also shows the count on your sidebar row, such as
+- When `hub answer Q2` refuses the number, since no question holds it
+  or its question changed, run `hub waiting` and ask which question
+  the reply answers, as the last item here says.
+- `hub waiting` also shows the count on your sidebar row, such as
   `hub free, 2 for you`.
 - Check your own text with the `status-updates` checker before you
   add the output, since its form is not the checker's.
@@ -110,5 +118,5 @@ question, two or more `- ` choices, `Recommended:` and
 in-review or blocked, since the hub lists questions only on those
 cards, and a question whose title an open question on the card
 already has. A card can hold several open
-questions, each with its own Q number. While a card has one,
+questions, each with its own card number. While a card has one,
 `hub status` shows the card's sessions as `flagged`.
