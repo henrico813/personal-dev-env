@@ -289,7 +289,10 @@ pub(crate) fn collect_session_facts(
                 || match_open_request(&agent, &open_requests.requests),
             filed_request_recently: match_open_request(&agent, &open_requests.recent),
             wait_open: open_waits.contains(&agent.name),
-            handed_off: memory.handed_off.contains(&agent.name),
+            handed_off: agent
+                .session_id
+                .as_deref()
+                .is_some_and(|session| memory.handed_off_sessions.contains(session)),
             messages: counts.get(&agent.name).copied().unwrap_or_default(),
             agent: Some(agent),
             parked: None,

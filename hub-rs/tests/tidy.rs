@@ -291,7 +291,7 @@ fn run_clean_closes_sessions_this_run_knows() {
             name: "handed-off-hub",
             session: "kanban-hub-3",
             file: "events.jsonl",
-            text: r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#,
+            text: r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#,
             line: "closed kanban-hub-3: handed off",
         },
     ];
@@ -390,7 +390,7 @@ fn run_clean_judges_agents_sharing_hub_tab() {
                 }]
             }));
         }
-        let handoff = r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#;
+        let handoff = r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#;
         fs::write(test_tools.run_path().join("events.jsonl"), handoff).unwrap();
 
         let outcome = clean(&test_tools, false);
@@ -480,6 +480,7 @@ fn add_adopted_auto_run(
         "at": "2026-11-11T22:00:00Z",
         "event": "handoff",
         "old": "auto-hub-21",
+        "old_session": "ses_auto-hub-21",
         "tab": "w2:t-auto-hub-21",
         "new": "kanban-hub-4",
         "run": auto_run,
@@ -489,6 +490,32 @@ fn add_adopted_auto_run(
         adopt.to_string(),
     )
     .unwrap();
+}
+
+/// A new auto run's hub can carry the name an earlier run's adopted
+/// hub had, as when two auto runs each name their hub `auto-hub-21`.
+/// The adopt remembers the old hub's session, so the new hub shows
+/// its own state and `run_clean` closes neither its tab nor its
+/// workspace while its run goes on.
+#[test]
+fn run_clean_keeps_hub_reusing_adopted_name() {
+    let mut test_tools = TestTools::new();
+    add_adopted_auto_run(&mut test_tools, AgentStatus::Idle, "w1");
+    let reused = test_tools
+        .herdr
+        .agents
+        .iter_mut()
+        .find(|agent| agent.name == "auto-hub-21")
+        .unwrap();
+    reused.session_id = Some("ses_new_auto_hub".to_owned());
+
+    let outcome = clean(&test_tools, false);
+
+    assert_eq!(
+        outcome.lines,
+        ["kept auto-hub-21: another hub", "nothing to close"]
+    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
 }
 
 /// Once an adopted auto hub is done, the hub's tab, a done worker's

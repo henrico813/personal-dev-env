@@ -97,10 +97,15 @@ pub(crate) enum EventKind {
     /// `start_reviews` set starts once that tab closes. Logs written
     /// before reviews started this way have none. `run` is the folder
     /// of the auto run whose hub `old` was, set only by `run_adopt`.
+    /// `old_session` is `old`'s OpenCode session ID, which tells this
+    /// handoff apart from a later session that reuses `old`'s name.
+    /// Logs written before sessions were recorded have none.
     Handoff {
         old: String,
         tab: String,
         new: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        old_session: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         review: Option<PathBuf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,9 +213,14 @@ pub(crate) struct Memory {
     pub last_read: BTreeMap<String, Timestamp>,
     /// When a message last reached each name.
     pub last_delivered: BTreeMap<String, Timestamp>,
-    /// Every old hub a `handoff` event named, so each one closes even
-    /// after a later handoff or adopt names another.
-    pub handed_off: BTreeSet<String>,
+    /// The name of every old hub a `handoff` event named, so the tidy
+    /// pass keeps its tab in scope even after a later handoff or adopt
+    /// names another.
+    pub handed_off_names: BTreeSet<String>,
+    /// The OpenCode session ID of every old hub a `handoff` event
+    /// named, so a live session that reuses an old hub's name does not
+    /// inherit that handoff.
+    pub handed_off_sessions: BTreeSet<String>,
     /// The run folder of each adopted auto hub, by hub name, so
     /// `run_clean` can close the workspaces of the sessions that run
     /// started.
@@ -342,7 +352,11 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 memory.last_delivered.insert(name, event.at);
             }
             EventKind::Handoff {
-                old, review, run, ..
+                old,
+                old_session,
+                review,
+                run,
+                ..
             } => {
                 if let Some(review) = review {
                     memory.reviews_due.insert(old.clone(), review);
@@ -350,7 +364,10 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 if let Some(run) = run {
                     memory.auto_runs.insert(old.clone(), run);
                 }
-                memory.handed_off.insert(old);
+                memory.handed_off_names.insert(old);
+                if let Some(old_session) = old_session {
+                    memory.handed_off_sessions.insert(old_session);
+                }
             }
             EventKind::ReviewStarted { old, .. } | EventKind::ReviewFailed { old, .. } => {
                 memory.reviews_due.remove(&old);

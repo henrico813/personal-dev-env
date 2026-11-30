@@ -121,6 +121,7 @@ pub fn run_handoff(
             old: old.name.clone(),
             tab: old.tab_id.clone(),
             new: name.as_str().to_owned(),
+            old_session: Some(old_session.to_owned()),
             review: Some(review.clone()),
             run: None,
         },
@@ -199,7 +200,18 @@ pub fn run_adopt(
         return add_worker(run, &old_hub.name, now);
     }
     let memory = events::load_memory(run)?;
-    if !lifecycle::can_adopt_hub(&hub.name, &old_hub.name, &memory.handed_off) {
+    let Some(old_session) = old_hub.session_id.as_deref() else {
+        return Err(HubError::NotDone(format!(
+            "Herdr does not know the OpenCode session of {}",
+            old_hub.name
+        )));
+    };
+    if !lifecycle::can_adopt_hub(
+        &hub.name,
+        &old_hub.name,
+        old_session,
+        &memory.handed_off_sessions,
+    ) {
         return Err(HubError::NotDone(format!(
             "{} is not an auto hub or an older hub left without hub handoff",
             old_hub.name
@@ -215,12 +227,6 @@ pub fn run_adopt(
             old_hub.name
         )));
     }
-    let Some(old_session) = old_hub.session_id.as_deref() else {
-        return Err(HubError::NotDone(format!(
-            "Herdr does not know the OpenCode session of {}",
-            old_hub.name
-        )));
-    };
 
     // Only an auto run's workspaces hold nothing but its own sessions.
     // A kanban hub's run is never recorded, so clean leaves the user's
@@ -245,6 +251,7 @@ pub fn run_adopt(
             old: old_hub.name.clone(),
             tab: old_hub.tab_id.clone(),
             new: hub.name.clone(),
+            old_session: Some(old_session.to_owned()),
             review: Some(review),
             run: auto_run,
         },

@@ -40,8 +40,16 @@ pub fn run_status(
         collected
             .sessions
             .iter()
-            .filter(|session| session.agent.is_some())
-            .find(|session| lifecycle::is_unadopted_hub(own, &session.name, &memory.handed_off))
+            .find(|session| {
+                session.agent.as_ref().is_some_and(|agent| {
+                    lifecycle::is_unadopted_hub(
+                        own,
+                        &session.name,
+                        agent.session_id.as_deref(),
+                        &memory.handed_off_sessions,
+                    )
+                })
+            })
             .map(|session| session.name.clone())
     });
     let verdicts = collected
