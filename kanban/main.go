@@ -1,5 +1,4 @@
-// Command card keeps kanban cards as notes in the Obsidian vault. This Go
-// version runs the read commands; card.py still runs every command.
+// Command card keeps kanban cards as notes in the Obsidian vault.
 package main
 
 import (

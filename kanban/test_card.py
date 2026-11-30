@@ -5,14 +5,12 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 import tomllib
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-import card
 import pytest
 
 KEY = "PDEV-KB-001"
@@ -21,13 +19,14 @@ NEW_KEY = "PDEV-001"
 TODAY = "2026-11-07"
 REPO = Path(__file__).resolve().parents[1]
 RULES_FILE = REPO / "chezmoi/dot_config/pde/names.toml"
-# The program under test, such as the path to a Go build of card. By
-# default it is card.py beside this file, run on the Python that runs pytest.
+# The program under test, such as the path to a Go build of card.
 CARD_UNDER_TEST = os.environ.get("CARD_UNDER_TEST", "")
-CARD_PROGRAM = shlex.split(CARD_UNDER_TEST) or [
-    sys.executable,
-    str(Path(__file__).resolve().parent / "card.py"),
-]
+if not CARD_UNDER_TEST:
+    pytest.exit(
+        "set CARD_UNDER_TEST to a Go build of card, such as:"
+        " go build -o DIR/card . && CARD_UNDER_TEST=DIR/card pytest",
+    )
+CARD_PROGRAM = shlex.split(CARD_UNDER_TEST)
 # The function the run_card fixture returns, called as run_card("list").
 RunCard = Callable[..., subprocess.CompletedProcess[str]]
 # Names every reader of the rules file must make and read alike.
@@ -308,15 +307,6 @@ def rules_file(monkeypatch: pytest.MonkeyPatch) -> None:
     installed on the computer running them.
     """
     monkeypatch.setenv("PDE_NAMES_FILE", str(RULES_FILE))
-
-
-@pytest.fixture(autouse=True)
-def skip_other_version(request: pytest.FixtureRequest) -> None:
-    """Skip a test marked for the card version that is not under test."""
-    if CARD_UNDER_TEST and request.node.get_closest_marker("python_card"):
-        pytest.skip("Python card only")
-    if not CARD_UNDER_TEST and request.node.get_closest_marker("go_card"):
-        pytest.skip("checks the Go card only")
 
 
 @pytest.fixture
@@ -617,6 +607,11 @@ class TestNew:
                 CARD_FILE.replace("kind: research", "kind: chore"),
                 ["--from", "FILE"],
                 id="unknown-kind",
+            ),
+            pytest.param(
+                CARD_FILE.replace("kind: research", "kind:\n  - research"),
+                ["--from", "FILE"],
+                id="kind-list",
             ),
             pytest.param(
                 CARD_FILE,
@@ -1704,8 +1699,8 @@ class TestShow:
     ) -> None:
         """show and list --json print a card's fields in one fixed order.
 
-        Agents compare the bytes of both versions' replies. A swapped
-        field reads differently on the Go card.
+        card.md's JSON output section shows this order, and a reader who
+        diffs two replies would see a swapped field as a change.
         """
         write_card(projects, KEY, "todo")
 
@@ -1743,8 +1738,8 @@ class TestShow:
         """show --json gives date_created as stage_date when it has none.
 
         The board counts days in a stage from stage_date. An empty
-        stage_date on a card with no stage_date line would read
-        differently on the Go card and count no days.
+        stage_date on a card with no stage_date line would make the board
+        count no days.
         """
         path = write_card(projects, KEY, "todo")
         path.write_text(
@@ -1927,6 +1922,73 @@ class TestReadParts:
         assert result.returncode == 1
         assert result.stdout == ""
         assert result.stderr == f"card: {KEY} has no {typo} section\n"
+
+    @pytest.mark.cmd_outline
+    def test_outline_json_matches_text_ranges(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """outline --json gives the same headings and ranges as the text.
+
+        Agents read a part with sed -n from these line numbers. JSON
+        ranges that differ from the text form would hand them the wrong
+        lines, and a card with no headings must give a list, not null.
+        """
+        path = projects / "DevEnv" / f"{KEY} Fix some bugs.md"
+        path.write_text(FULL_CARD)
+        bare = projects / "DevEnv" / "DEMO-002 Bare card.md"
+        bare.write_text("---\ntype: card\nstage: todo\n---\n\n# Bare card\n")
+
+        text = run_card("outline", KEY).stdout
+        result = run_card("outline", KEY, "--json")
+        bare_result = run_card("outline", "DEMO-002", "--json")
+
+        assert result.returncode == 0
+        from_text = [
+            {
+                "heading": words,
+                "level": len(hashes),
+                "start": int(start),
+                "end": int(end),
+            }
+            for start, end, hashes, words in re.findall(
+                r"^(\d+)-(\d+) +(#+) (.*)$",
+                text,
+                re.MULTILINE,
+            )
+        ]
+        assert json.loads(result.stdout) == {"key": KEY, "headings": from_text}
+        assert from_text[0] == {
+            "heading": "Context",
+            "level": 2,
+            "start": 21,
+            "end": 25,
+        }
+        assert json.loads(bare_result.stdout)["headings"] == []
+
+    @pytest.mark.cmd_outline
+    def test_outline_json_trims_nbsp_from_heading(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """outline --json gives a heading's words without a trailing U+00A0.
+
+        Agents pass these words to show --section, which finds the section
+        past the no-break space a paste can leave. Kept, the words name no
+        section.
+        """
+        path = write_card(projects, KEY, "active")
+        path.write_text(
+            path.read_text().replace("## Context\n", "## Context\u00a0\n"),
+        )
+
+        result = run_card("outline", KEY, "--json")
+
+        assert result.returncode == 0
+        headings = json.loads(result.stdout)["headings"]
+        assert "Context" in [heading["heading"] for heading in headings]
 
 
 @pytest.mark.cmd_attach
@@ -2454,12 +2516,6 @@ class TestGrep:
         assert (result.returncode, result.stderr) == (1, "")
         assert result.stdout == "0 matches in 0 cards\n"
 
-
-@pytest.mark.go_card
-class TestGoOnlyReplies:
-    """The JSON forms and the rules file default only the Go card has."""
-
-    @pytest.mark.cmd_grep
     def test_grep_json_lists_matches(
         self,
         projects: Path,
@@ -2500,7 +2556,6 @@ class TestGoOnlyReplies:
             "card_count": 2,
         }
 
-    @pytest.mark.cmd_grep
     def test_grep_json_exits_one_when_none(
         self,
         projects: Path,
@@ -2523,120 +2578,6 @@ class TestGoOnlyReplies:
             "match_count": 0,
             "card_count": 0,
         }
-
-    @pytest.mark.cmd_outline
-    def test_outline_json_matches_text_ranges(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """outline --json gives the same headings and ranges as the text.
-
-        Agents read a part with sed -n from these line numbers. JSON
-        ranges that differ from the text form would hand them the wrong
-        lines, and a card with no headings must give a list, not null.
-        """
-        path = projects / "DevEnv" / f"{KEY} Fix some bugs.md"
-        path.write_text(FULL_CARD)
-        bare = projects / "DevEnv" / "DEMO-002 Bare card.md"
-        bare.write_text("---\ntype: card\nstage: todo\n---\n\n# Bare card\n")
-
-        text = run_card("outline", KEY).stdout
-        result = run_card("outline", KEY, "--json")
-        bare_result = run_card("outline", "DEMO-002", "--json")
-
-        assert result.returncode == 0
-        from_text = [
-            {
-                "heading": words,
-                "level": len(hashes),
-                "start": int(start),
-                "end": int(end),
-            }
-            for start, end, hashes, words in re.findall(
-                r"^(\d+)-(\d+) +(#+) (.*)$",
-                text,
-                re.MULTILINE,
-            )
-        ]
-        assert json.loads(result.stdout) == {"key": KEY, "headings": from_text}
-        assert from_text[0] == {
-            "heading": "Context",
-            "level": 2,
-            "start": 21,
-            "end": 25,
-        }
-        assert json.loads(bare_result.stdout)["headings"] == []
-
-    @pytest.mark.cmd_outline
-    def test_outline_json_trims_nbsp_from_heading(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """outline --json gives a heading's words without a trailing U+00A0.
-
-        Agents pass these words to show --section, which finds the section
-        past the no-break space a paste can leave. Kept, the words name no
-        section.
-        """
-        path = write_card(projects, KEY, "active")
-        path.write_text(
-            path.read_text().replace("## Context\n", "## Context\u00a0\n"),
-        )
-
-        result = run_card("outline", KEY, "--json")
-
-        assert result.returncode == 0
-        headings = json.loads(result.stdout)["headings"]
-        assert "Context" in [heading["heading"] for heading in headings]
-
-    @pytest.mark.cmd_name
-    def test_name_reads_rules_from_home_config(
-        self,
-        run_card: RunCard,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Without PDE_NAMES_FILE, card reads ~/.config/pde/names.toml.
-
-        The installer puts the rules there, and the Go card has no
-        checkout copy to fall back on. A wrong default would stop every
-        command on an installed computer.
-        """
-        monkeypatch.delenv("PDE_NAMES_FILE")
-        monkeypatch.setenv("HOME", str(tmp_path))
-        rules = tmp_path / ".config/pde/names.toml"
-        rules.parent.mkdir(parents=True)
-        rules.write_text(RULES_FILE.read_text())
-
-        result = run_card("name", "agent", "DEMO-KB-012", "build")
-
-        assert (result.returncode, result.stdout) == (0, "demo-kb-012-build\n")
-
-    @pytest.mark.cmd_name
-    def test_name_reports_missing_home_rules(
-        self,
-        run_card: RunCard,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """With no rules file at home, card names the path to fix.
-
-        The message keeps the ~ as the user would type it. A message
-        with no path, or an expanded one from another HOME, leaves the
-        user without the file to install.
-        """
-        monkeypatch.delenv("PDE_NAMES_FILE")
-        monkeypatch.setenv("HOME", str(tmp_path))
-
-        result = run_card("name", "agent", "DEMO-KB-012", "build")
-
-        assert result.returncode == 1
-        assert result.stderr == (
-            "card: no naming rules at ~/.config/pde/names.toml:"
-            " run pde-installer install\n"
-        )
 
 
 class TestHandEditedCard:
@@ -2690,41 +2631,6 @@ class TestHandEditedCard:
 
         assert result.returncode == 0
         assert "stage: in-review\n" in path.read_text()
-
-    @pytest.mark.python_card
-    def test_update_card_keeps_concurrent_hand_edit(
-        self,
-        projects: Path,
-    ) -> None:
-        """A save in Obsidian while card works survives card's change.
-
-        The user edits cards while agents run card. If card wrote over
-        a save made in between, the user's edit would be lost, and the
-        sync would copy the loss to every device.
-        """
-        path = write_card(projects, KEY, "draft")
-        saved = False
-
-        def change(text: str) -> str:
-            """Add a line, after the user saves an edit the first time."""
-            nonlocal saved
-            if not saved:
-                saved = True
-                path.write_text(
-                    text.replace(
-                        "## Open Questions",
-                        "Hand edit.\n\n## Open Questions",
-                    ),
-                )
-                # Some file systems keep coarse times, so force a change.
-                os.utime(path, ns=(1, 1))
-            return text + "- added by card\n"
-
-        card.update_card(card.load_card(path), change)
-
-        text = path.read_text()
-        assert "Hand edit." in text
-        assert text.endswith("- added by card\n")
 
     @pytest.mark.cmd_check
     def test_check_reports_card_note_without_type(
@@ -2788,7 +2694,7 @@ class TestHandEditedCard:
 
         A hand edit can leave a tab, a no-break space or a quote in a
         field. The hub and sweep parse these lines, so a raw tab would
-        split the line, and both versions must print the same bytes.
+        split the line.
         """
         path = write_card(projects, KEY, "to\tdo\u00a0soon")
         path.write_text(
@@ -2830,82 +2736,6 @@ class TestHandEditedCard:
         assert "Uploads fail on slow links." in result.stdout
 
 
-# Version 1 cards are migrated before the Go card installs, so only the
-# Python card reads them.
-@pytest.mark.python_card
-class TestVersionOneCard:
-    """Cards made before the version 2 layout keep working."""
-
-    @pytest.mark.cmd_check
-    def test_check_passes_without_new_sections(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """card check passes an old card that has no Notes or Appendix.
-
-        Cards made before version 2 have neither section. If card check
-        asked for them, it would flag every old card and hide the real
-        problems.
-        """
-        (projects / "DevEnv" / f"{KEY} Fix some bugs.md").write_text(V1_CARD)
-
-        result = run_card("check")
-
-        assert result.returncode == 0
-
-    @pytest.mark.cmd_show
-    def test_show_gives_old_cards_every_section(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """card show gives an old card every section, empty when missing.
-
-        Scripts read old cards through card show --json and --section.
-        An error or a missing entry for Notes or the Appendix would
-        break them on every old card.
-        """
-        (projects / "DevEnv" / f"{KEY} Fix some bugs.md").write_text(V1_CARD)
-
-        section = run_card("show", KEY, "--section", "notes")
-        whole = run_card("show", KEY, "--json")
-        shown = json.loads(whole.stdout)
-
-        assert (section.returncode, section.stdout) == (0, "## Notes\n\n")
-        assert whole.returncode == 0
-        assert shown["sections"] == {
-            "Context": "",
-            "Acceptance Criteria": "- [ ] Uploads retry.",
-            "Open Questions": "",
-            "Decisions": "",
-            "Notes": "",
-            "Log": "- 2026-11-01 active: by user",
-            "Appendix": "",
-            "Risks": "- The bucket may be full.",
-        }
-
-    @pytest.mark.cmd_note
-    def test_note_appends_exact_log_lines(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """card note adds a dated Log line and keeps an old card whole.
-
-        Agents and the hub record each step in these lines. The write
-        must also keep the sections a user added by hand to an old card.
-        """
-        path = projects / "DevEnv" / f"{KEY} Fix some bugs.md"
-        path.write_text(V1_CARD)
-
-        run_card("note", KEY, "bucket picked", "--by", "hub")
-
-        assert path.read_text() == V1_CARD + (
-            f"- {TODAY} note (hub): bucket picked\n"
-        )
-
-
 # Indexed by rule ID, such as RULES["branch"]["make"].
 RULES = tomllib.loads(RULES_FILE.read_text())
 
@@ -2941,48 +2771,6 @@ class TestNamingRules:
         result = run_card("name", case["rule"], *values)
 
         assert (result.returncode, result.stdout) == (0, f"{case['name']}\n")
-
-    @pytest.mark.parametrize(
-        "case",
-        [
-            pytest.param(case, id=f"{case['rule']}-{case['name']}")
-            for case in CASES["parse"]
-        ],
-    )
-    @pytest.mark.python_card
-    def test_parse_name_reads_shared_cases(self, case: dict[str, Any]) -> None:
-        """Each rule reads the fields the shared cases list, or nothing.
-
-        card finds cards by reading their file names. Reading a plan or
-        research note as a card, or missing a card, would change the
-        list, the board and the next key.
-        """
-        rule = card.find_rule(case["rule"])
-
-        assert card.parse_name(rule, case["name"]) == case.get("fields")
-
-    # The Go card has no checkout copy of the rules file.
-    @pytest.mark.python_card
-    @pytest.mark.cmd_name
-    def test_rules_file_defaults_to_checkout_copy(
-        self,
-        run_card: RunCard,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """card reads its checkout's rules when PDE_NAMES_FILE is unset.
-
-        card changes with git pull, before the installer copies the
-        rules file. Reading the checkout's copy keeps card and the hub
-        board working in between, with rules that match card's code.
-        """
-        monkeypatch.delenv("PDE_NAMES_FILE")
-        monkeypatch.setenv("HOME", str(tmp_path))
-
-        result = run_card("name", "agent", "PDEV-KB-012", "build")
-
-        assert result.returncode == 0
-        assert result.stdout == "pdev-kb-012-build\n"
 
     @pytest.mark.cmd_name
     def test_name_prints_branch_from_values(
@@ -3041,6 +2829,53 @@ class TestNamingRules:
             RULES["card_file"]["parse"],
             RULES["plan_file"]["parse"],
         ]
+
+    @pytest.mark.cmd_name
+    def test_name_reads_rules_from_home_config(
+        self,
+        run_card: RunCard,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Without PDE_NAMES_FILE, card reads ~/.config/pde/names.toml.
+
+        The installer puts the rules there, and card has no checkout
+        copy to fall back on. A wrong default would stop every
+        command on an installed computer.
+        """
+        monkeypatch.delenv("PDE_NAMES_FILE")
+        monkeypatch.setenv("HOME", str(tmp_path))
+        rules = tmp_path / ".config/pde/names.toml"
+        rules.parent.mkdir(parents=True)
+        rules.write_text(RULES_FILE.read_text())
+
+        result = run_card("name", "agent", "DEMO-KB-012", "build")
+
+        assert (result.returncode, result.stdout) == (0, "demo-kb-012-build\n")
+
+    @pytest.mark.cmd_name
+    def test_name_reports_missing_home_rules(
+        self,
+        run_card: RunCard,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """With no rules file at home, card names the path to fix.
+
+        The message keeps the ~ as the user would type it. A message
+        with no path, or an expanded one from another HOME, leaves the
+        user without the file to install.
+        """
+        monkeypatch.delenv("PDE_NAMES_FILE")
+        monkeypatch.setenv("HOME", str(tmp_path))
+
+        result = run_card("name", "agent", "DEMO-KB-012", "build")
+
+        assert result.returncode == 1
+        assert result.stderr == (
+            "card: no naming rules at ~/.config/pde/names.toml:"
+            " run pde-installer install\n"
+        )
 
 
 class TestTitleRules:
@@ -3250,6 +3085,117 @@ class TestTitleRules:
         assert result.stderr.startswith("card: title refused:\n")
 
 
+@pytest.mark.cmd_set
+class TestSet:
+    """card set changes a card's kind, or its title and file name."""
+
+    def test_set_title_renames_note_keeping_body(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card set title renames the note and changes only its heading.
+
+        Links and card itself find a card by its file name, so a heading
+        changed without the rename leaves the two apart, and any other
+        change would lose the user's words.
+        """
+        path = write_card(projects, KEY, "draft")
+        before = path.read_text()
+
+        result = run_card("set", KEY, "title", "Sort the photo albums by date")
+
+        new_path = path.with_name(f"{KEY} Sort the photo albums by date.md")
+        assert result.returncode == 0
+        assert result.stdout == f"{KEY} Sort the photo albums by date\n"
+        assert not path.exists()
+        assert new_path.read_text() == before.replace(
+            f"# {KEY} Fix some bugs\n",
+            f"# {KEY} Sort the photo albums by date\n",
+        )
+
+    def test_set_title_refuses_name_already_taken(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card set title refuses a file name another note already has.
+
+        The rename would replace that note, and its text would be lost on
+        every PC once sync runs.
+        """
+        path = write_card(projects, KEY, "draft")
+        taken = path.with_name(f"{KEY} Sort the photo albums by date.md")
+        taken.write_text("My own album notes.\n")
+        before = path.read_text()
+
+        result = run_card("set", KEY, "title", "Sort the photo albums by date")
+
+        assert result.returncode == 1
+        assert result.stderr == f"card: {taken.name} already exists\n"
+        assert path.read_text() == before
+        assert taken.read_text() == "My own album notes.\n"
+
+    def test_set_kind_writes_the_kind_field(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card set kind writes the new kind into the frontmatter.
+
+        card list --kind reads this field, so a kind that is printed but
+        not written leaves the card out of that list.
+        """
+        path = write_card(projects, KEY, "draft")
+
+        result = run_card("set", KEY, "kind", "research")
+
+        assert result.returncode == 0
+        assert result.stdout == f"{KEY} kind research\n"
+        assert "\nkind: research\n" in path.read_text()
+
+
+@pytest.mark.cmd_delete
+class TestDelete:
+    """card delete removes a card note, only when the user asks."""
+
+    def test_delete_refuses_without_user(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card delete without --user exits 2 and keeps the note.
+
+        A deleted note is gone from every PC once sync runs, so an agent
+        must not delete one unless the user asked.
+        """
+        path = write_card(projects, KEY, "draft")
+
+        result = run_card("delete", KEY)
+
+        assert result.returncode == 2
+        assert "the following arguments are required: --user" in result.stderr
+        assert path.exists()
+
+    def test_delete_removes_note_and_prints_name(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card delete --user removes the card's note and prints its name.
+
+        The user asked for the card to go, and the printed name tells them
+        which note sync will remove from every PC.
+        """
+        path = write_card(projects, KEY, "draft")
+
+        result = run_card("delete", KEY, "--user")
+
+        assert result.returncode == 0
+        assert result.stdout == f"deleted {path.name}\n"
+        assert not path.exists()
+
+
 @pytest.fixture
 def herdr_agents(tmp_path: Path, bin_dir: Path) -> Path:
     """A herdr on PATH that prints the returned JSON file for any command.
@@ -3301,27 +3247,6 @@ def read_tree(projects: Path) -> dict[str, bytes]:
 def format_agent_list(*agents: dict[str, Any]) -> str:
     """The JSON that herdr agent list prints while these agents run."""
     return json.dumps({"result": {"agents": list(agents)}})
-
-
-def edit_before_write(monkeypatch: pytest.MonkeyPatch, note: Path) -> None:
-    """Make rekey find one note edited by the user on its first write.
-
-    The real write_safely then refuses that write, since the note's
-    modified time moved on. Later writes go through.
-    """
-    real = card.write_safely
-
-    def write(path: Path, *args: Any) -> bool:
-        """Append a line before the note's first write, then write it."""
-        if path == note and not path.read_text().endswith("edited\n"):
-            with path.open("a") as handle:
-                handle.write("edited\n")
-            # A write within one clock tick of the read can keep the time.
-            stat = path.stat()
-            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
-        return real(path, *args)
-
-    monkeypatch.setattr(card, "write_safely", write)
 
 
 def write_rekeyed(
@@ -3445,34 +3370,69 @@ class TestRekey:
 
         assert read_tree(projects) == before
 
-    @pytest.mark.python_card
-    def test_undo_after_stop_keeps_later_edits(
+    def test_stopped_apply_prints_undo_that_restores(
         self,
         projects: Path,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        run_card: RunCard,
     ) -> None:
-        """After a stop, undo puts back only the notes rekey wrote.
+        """A stopped --apply exits 1 with an undo line that restores all.
 
-        The likeliest stop is the user editing a note during the run, and
-        undo must not copy the old note over that edit.
+        A folder rekey cannot write stops it after some notes changed.
+        Without the undo line, or with one that misses a note, the user
+        is left to fix a half-done rekey by hand.
+        """
+        if os.geteuid() == 0:
+            pytest.skip("root can write to a read-only folder")
+        write_rekey_vault(projects)
+        photos = projects / "Photos"
+        photos.mkdir()
+        (photos / "Album.md").write_text("See [[PDEV-KB-001]].\n")
+        before = read_tree(projects)
+
+        # Photos sorts after DevEnv, so the renames and DevEnv relinks go first.
+        photos.chmod(0o555)
+        try:
+            result = run_card("rekey", "--apply", "--user")
+        finally:
+            photos.chmod(0o755)
+
+        assert result.returncode == 1
+        assert "card: stopped at Album.md; " in result.stderr
+        assert (projects / "DevEnv" / "PDEV-411 Fix some bugs.md").exists()
+        undo_line = result.stdout.splitlines()[-1]
+        assert undo_line.startswith("undo (newest first): sh ")
+        subprocess.run(["sh", shlex.split(undo_line)[-1]], check=True)
+        assert read_tree(projects) == before
+
+    def test_apply_keeps_edit_made_during_herdr_call(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        bin_dir: Path,
+        herdr_agents: Path,
+    ) -> None:
+        """--apply keeps a line the user saves while card waits on herdr.
+
+        rekey asks herdr for live workers after it reads the cards. Writing
+        the text it read before that call would drop the user's line
+        without notice.
         """
         write_rekey_vault(projects)
-        before = read_tree(projects)
-        retry = "DevEnv/PDEV-KB-002 Retry failed uploads.md"
-        monkeypatch.setattr(card, "STATE_DIR", tmp_path / "state")
-        edit_before_write(monkeypatch, projects / retry)
+        old = projects / "DevEnv" / f"{KEY} Fix some bugs.md"
+        later = int(old.stat().st_mtime) + 1
+        # A herdr that saves a line in the card, with a later time, first.
+        (bin_dir / "herdr").write_text(
+            "#!/bin/sh\n"
+            f"echo 'Saved by hand.' >> {shlex.quote(str(old))}\n"
+            f"touch -d @{later} {shlex.quote(str(old))}\n"
+            f"cat {shlex.quote(str(herdr_agents))}\n",
+        )
 
-        # Only an in-process patch can edit the note between rekey's read
-        # and its write, so this test calls card.main.
-        stopped = card.main(["rekey", "--apply", "--user"], projects)
-        undo = shlex.split(capsys.readouterr().out.splitlines()[-1])[-1]
-        subprocess.run(["sh", undo], check=True)
+        result = run_card("rekey", "--apply", "--user")
 
-        assert stopped == 1
-        edited = {**before, retry: before[retry] + b"edited\n"}
-        assert read_tree(projects) == edited
+        assert result.returncode == 0
+        renamed = projects / "DevEnv" / "PDEV-411 Fix some bugs.md"
+        assert renamed.read_text().endswith("\nSaved by hand.\n")
 
     @pytest.mark.cmd_new
     def test_second_apply_finishes_stopped_run(
@@ -4043,6 +4003,63 @@ class TestArgumentShapes:
         assert result.returncode == 0
         assert read_section(path.read_text(), "Log").endswith(
             f"- {TODAY} note (tester): -x starts with a dash\n",
+        )
+
+    @pytest.mark.cmd_note
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("--user was missing, retried", id="double-dash"),
+            pytest.param("-5", id="negative-number"),
+        ],
+    )
+    def test_note_logs_text_shaped_like_option(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        text: str,
+    ) -> None:
+        """Note text shaped like an option is logged as typed, without --.
+
+        The Python card reads text that holds a space, or looks like a
+        negative number, as text. An agent's note such as "--user was
+        missing, retried" must not be refused as an unknown option.
+        """
+        path = write_card(projects, KEY, "active")
+
+        result = run_card("note", KEY, text, "--by", "tester")
+
+        assert result.returncode == 0
+        assert read_section(path.read_text(), "Log").endswith(
+            f"- {TODAY} note (tester): {text}\n",
+        )
+
+    @pytest.mark.cmd_move
+    def test_dashed_why_value_is_logged(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """A --why value that starts with "- " is logged as the reason.
+
+        The Python card reads it as the flag's value. Read as loose text,
+        it would leave --why without its reason and refuse the move.
+        """
+        path = write_card(projects, KEY, "active")
+
+        result = run_card(
+            "move",
+            KEY,
+            "blocked",
+            "--why",
+            "- waits on review",
+            "--by",
+            "hub",
+        )
+
+        assert result.returncode == 0
+        assert read_section(path.read_text(), "Log").endswith(
+            f"- {TODAY} blocked: by hub. - waits on review\n",
         )
 
     @pytest.mark.cmd_move
