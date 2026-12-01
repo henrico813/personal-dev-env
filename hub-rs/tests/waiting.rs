@@ -92,12 +92,12 @@ fn run_waiting_prints_every_question_oldest_first() {
     );
 }
 
-/// The user decided that only cards in todo, active, in-review or
-/// blocked wait on them. A question on a draft card is still being
-/// written, and one on a done or dropped card needs no answer, so
-/// listing either asks the user for nothing.
+/// A question can block releasing a draft card, so its item is listed
+/// with those on todo, active, in-review and blocked cards. A done or
+/// dropped card needs no answer, so listing it asks the user for
+/// nothing.
 #[test]
-fn run_waiting_skips_draft_and_closed_cards() {
+fn run_waiting_lists_draft_skips_done_dropped() {
     let mut test_tools = TestTools::new();
     let cards = &mut test_tools.cards;
     let stages = [
@@ -124,6 +124,7 @@ fn run_waiting_skips_draft_and_closed_cards() {
     assert_eq!(
         titles,
         [
+            "**Q1. Deploy tonight (DEMO-KB-001, asked 2026-11-21)**",
             "**Q1. Deploy tonight (DEMO-KB-002, asked 2026-11-21)**",
             "**Q1. Deploy tonight (DEMO-KB-003, asked 2026-11-21)**",
             "**Q1. Deploy tonight (DEMO-KB-004, asked 2026-11-21)**",

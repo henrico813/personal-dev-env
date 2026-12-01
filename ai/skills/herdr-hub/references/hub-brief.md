@@ -106,9 +106,10 @@ earlier decision, and name who made it.
 `hub ask` refuses a question with a part missing. Every part of the
 file above is needed except `Depends on:`: the `## ` title, the
 question, two or more `- ` choices, `Recommended:` and
-`If no reply:`. It also refuses a card that is not in todo, active,
-in-review or blocked, since the hub lists questions only on those
-cards, and a question whose title an open question on the card
+`If no reply:`. It also refuses a done or dropped
+card, since the hub lists questions only on draft, todo, active,
+in-review and blocked cards, and a question whose title an open
+question on the card
 already has. A card can hold several open
 questions, each with its own Q number. While a card has one,
 `hub status` shows the card's sessions as `flagged`.
