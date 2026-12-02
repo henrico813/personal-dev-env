@@ -28,7 +28,7 @@ installs skip them all.
 
 After `pde-installer` installs moshi-hook, pair once with `moshi-hook pair --token <token>`, run `moshi-hook install` to add the agent hooks, and run `moshi-hook service install` to start the background service.
 
-moshi-hook has no pin. Its background service updates it by default, and `moshi-hook update` does the same by hand. pde-installer installs the newest release only when moshi-hook is missing or does not run, and checks it against that release's own `checksums.txt`.
+moshi-hook has no pin. Its background service updates it by default, and `moshi-hook update` does the same by hand. Each `pde-installer install` runs `moshi-hook update` and `moshi-hook service restart`, so an old copy that still runs moves to the newest release. pde-installer downloads the newest release itself only when moshi-hook is missing or does not run, and checks it against that release's own `checksums.txt`.
 
 After a nobs upgrade, each vault's broker keeps running the old image
 until `nobs vault set` runs again for that vault, or until a stopped
