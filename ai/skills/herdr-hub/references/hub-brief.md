@@ -69,10 +69,8 @@ message, word for word.
   the question.
 - The echo line of `hub answer Q2` names the question it recorded,
   so show that line to the user.
-- Record a found or `moot:` answer as `hub answer Q2 "<answer>"` when
-  `hub waiting` shows the question as Q2. Otherwise, such as for a
-  held question, use its card key and card number from `hub brief` or
-  `card show`, as in `hub answer DEMO-516 Q4 "<answer>"`.
+- SKILL.md's "Questions for the user" says when `hub answer` takes a
+  question number and when it takes the card key and card number.
 - When `hub answer` says it added the answer but the question stays
   open, find its card number with `card show KEY`, since a hand edit
   can renumber a hand-typed item. Remove it with that number, as in

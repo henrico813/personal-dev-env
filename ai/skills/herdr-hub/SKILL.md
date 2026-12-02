@@ -341,11 +341,7 @@ you make any card.
   such as `kanban-hub-13`: a word for the run, then a number, 1 for
   the run's first hub. `hub go` and `hub gather` find hubs by this name.
   Follow [references/sidebar-names.md](references/sidebar-names.md) when
-  the name is wrong, or to place or rename a card's worker.
-- `hub handoff`, `hub adopt` and `hub auto now` move every hub's
-  workspace on this machine to the top of the sidebar, as `hub gather`
-  does. The user presses `ctrl+b shift+h`, or runs `hub go`, to show
-  the next hub in sidebar order, wrapping to the first.
+  the name is wrong, to place or rename a worker, or to switch hubs.
 - The workspace labelled `desk` is the user's. Never open a tab or pane
   in it or start an agent there. Use `hub desk add` and `hub desk rm`
   only when the user asks; to put a session in front of them, flag it.
@@ -382,8 +378,12 @@ a draft card's work is backlog: `card add` it to the draft's Context.
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's session
 panes, its Decisions and Log, `hub requests` and GitHub. Leave out what
-is settled; record its answer as `references/hub-brief.md` says. A plain
-reply in any of those places settles a question as fully as a reply key:
+is settled, and record its answer with `hub answer`. Name a question
+from a handoff, `hub brief` or `card show` by its card key and card
+number, the card's own `Q4`, as in `hub answer DEMO-516 Q4 "<answer>"`.
+Use `Q2` alone only after `hub waiting` showed the question as Q2. A
+plain reply in any of those places settles a question as fully as a
+reply key:
 
 - A direction, such as "do the small one first", makes the choice.
 - A reply that leaves the choice to you, such as "any order", picks
@@ -393,16 +393,16 @@ reply in any of those places settles a question as fully as a reply key:
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-When the user replies with a key such as `Q2A`, the question number
-`hub waiting` showed and a choice, run `hub answer Q2 "A"`, show its
-echo line, and `hub send` the answer to the card's worker. Record an
-answer that sets a rule for later work in `rules.md`. Bring the user
-approvals, pull requests and news with `hub brief --run "<run folder>"`.
-End every message to the user with `hub waiting --run "<run folder>"`
-output word for word, since a question higher up the chat goes unseen.
-Run it right before you send, after any `hub ask` or `hub answer`, and
-never ask a card's question in your own words as well. Read
-[references/hub-brief.md](references/hub-brief.md) for what both
+A reply key, such as `Q2A`, is a question number and a choice. For
+`Q2A`, run `hub answer Q2 "A"`, show its echo line, and `hub send` the
+answer to the card's worker. Record an answer that sets a rule for
+later work in `rules.md`. Bring the user approvals, pull requests and
+news with `hub brief --run "<run folder>"`. End each message to the
+user with `hub waiting --run "<run folder>"` output, word for word,
+since a question higher up the chat goes unseen. Run it again right
+before each message, after any `hub ask` or `hub answer`, even if you
+ran it earlier. Never restate a card's question in your own words.
+Read [references/hub-brief.md](references/hub-brief.md) for what both
 print, the question file, and what `hub ask` refuses.
 
 ## Merges
