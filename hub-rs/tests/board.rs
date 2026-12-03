@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::time::{Duration, SystemTime};
 
 use hub::board::{self, Hubs, ScreenSize};
-use hub::external::cards::{CardNote, OpenItem, Stage};
+use hub::external::cards::{BoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
 use hub::shared::HubError;
 use jiff::tz::TimeZone;
@@ -219,6 +219,44 @@ fn print_board_counts_working_from_fresh_status() {
     }
 }
 
+/// Research cards skip the active limit, so `card board` leaves them
+/// out of its active count. The ACTIVE row must use that count, or it
+/// shows active over its limit while `card board` and `hub status`
+/// show it within.
+#[test]
+fn print_board_active_uses_card_board_count() {
+    let mut test_tools = TestTools::new();
+    for key in ["DEMO-KB-001", "DEMO-KB-002"] {
+        test_tools
+            .cards
+            .stages
+            .insert(key.to_owned(), Stage::Active);
+        test_tools
+            .cards
+            .card_notes
+            .insert(key.to_owned(), CardNote::default());
+    }
+    test_tools.cards.board = Some(BoardCounts {
+        active: 1,
+        in_review: 0,
+        active_limit: 8,
+        in_review_limit: 6,
+    });
+
+    let outcome = board::print_board(
+        &test_tools.tools(),
+        &Hubs::Given(test_tools.run_path()),
+        &TimeZone::UTC,
+        PHONE,
+    )
+    .unwrap();
+
+    let screen = outcome.lines.join("\n");
+    let expected = "ACTIVE  1, max 8 · 0 working";
+    let found = outcome.lines.iter().any(|line| line.starts_with(expected));
+    assert!(found, "{screen}");
+}
+
 /// A `notes.md` entry from `ago` before now, under its UTC day's
 /// heading, such as `## 2026-11-15` and `- 0905 TEXT`.
 fn format_note_entry(ago: SignedDuration, text: &str) -> String {
@@ -270,8 +308,12 @@ fn print_board_away_starts_at_saved_time() {
 
 /// A live hub with a note from 20 minutes ago, and a gone hub, which
 /// Herdr no longer lists, with a note from 40 minutes ago that names a
-/// card.
+/// done card.
 fn make_live_and_gone_hubs(test_tools: &mut TestTools) -> Hubs {
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-001".to_owned(), Stage::Done);
     let runs = [
         ("herdr-hub.live", "kanban-hub-2", 20, "launched api-build"),
         (

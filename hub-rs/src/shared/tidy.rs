@@ -453,7 +453,7 @@ pub(crate) fn list_run_session_names(
 ) -> Result<BTreeSet<String>, HubError> {
     let mut names = run.list_started_names()?;
     names.extend(run.list_reported_names()?.any);
-    names.extend(memory.handed_off.iter().cloned());
+    names.extend(memory.handed_off_names.iter().cloned());
     Ok(names)
 }
 

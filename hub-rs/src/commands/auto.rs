@@ -137,7 +137,8 @@ pub fn run_auto_approve(
         .read_file_if_exists("run.md")?
         .ok_or_else(failed_check)?;
     let list = read_run_list(&text);
-    let number = check_run_list(&tools.cards.list_cards()?, &list).map_err(|_| failed_check())?;
+    let listed = tools.cards.list_cards()?;
+    let number = check_run_list(&listed, &list).map_err(|_| failed_check())?;
     if number != approval.number {
         return Err(HubError::NotDone(format!(
             "run.md is run {number}, not run {}",
@@ -145,7 +146,8 @@ pub fn run_auto_approve(
         )));
     }
     if approval.given {
-        let named: BTreeSet<CardKey> = CardKey::find_all_in_text(&approval.reply)
+        let board: BTreeSet<CardKey> = listed.into_iter().map(|card| card.key).collect();
+        let named: BTreeSet<CardKey> = CardKey::find_all_in_text(&approval.reply, &board)
             .into_iter()
             .collect();
         let run_keys: BTreeSet<CardKey> = list.run_keys().iter().cloned().collect();

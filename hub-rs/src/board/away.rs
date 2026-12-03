@@ -2,6 +2,8 @@
 //! YOU LEFT block, which lists worker reports and the hub's `notes.md`
 //! lines, each with its time. Read `read_events` first.
 
+use std::collections::BTreeSet;
+
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
@@ -51,13 +53,16 @@ pub(crate) fn read_events(
 
 /// Returns the card key in an event's text, such as `DEMO-KB-001` from
 /// `demo-kb-001-build reported`. An event has no card field, so the
-/// card key comes from the first word that holds one. An event whose
-/// words hold no card key gives `None`.
-pub(crate) fn find_event_card(event: &AwayEvent) -> Option<CardKey> {
+/// card key comes from the first word that holds one that `board` holds.
+/// An event whose words hold no such key gives `None`.
+pub(crate) fn find_event_card(event: &AwayEvent, board: &BTreeSet<CardKey>) -> Option<CardKey> {
     event.text.split_whitespace().find_map(|word| {
         // Skip a bracket before the card key, since a hub's note can hold
         // `(DEMO-KB-010 in-review)`.
-        CardKey::find_in_name(word.trim_start_matches(|letter: char| !letter.is_alphanumeric()))
+        CardKey::find_card_in_name(
+            word.trim_start_matches(|letter: char| !letter.is_alphanumeric()),
+            board,
+        )
     })
 }
 
@@ -156,5 +161,25 @@ mod tests {
                 ("23:50", "closed old-search (card done)"),
             ]
         );
+    }
+
+    /// A SINCE YOU LEFT row links to a card only when the board holds
+    /// the key an event's words hold. A word with a card shape that is
+    /// no card, such as `iso-8601`, must give no card, or the row
+    /// would open a note that does not exist.
+    #[test]
+    fn find_event_card_needs_board_card() {
+        let board: BTreeSet<CardKey> = ["DEMO-KB-001"].map(|key| key.parse().unwrap()).into();
+        let make_event = |text: &str| AwayEvent {
+            at: "2026-11-15T09:05:00Z".parse().unwrap(),
+            time: "09:05".to_owned(),
+            text: text.to_owned(),
+        };
+
+        let off_board = find_event_card(&make_event("iso-8601 reported"), &board);
+        let on_board = find_event_card(&make_event("demo-kb-001-build reported"), &board);
+
+        assert_eq!(off_board.as_ref().map(CardKey::as_str), None);
+        assert_eq!(on_board.as_ref().map(CardKey::as_str), Some("DEMO-KB-001"));
     }
 }

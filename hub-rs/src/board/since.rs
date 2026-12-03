@@ -3,6 +3,8 @@
 //! its newest event, such as `finished`. Read `group_events_by_card`
 //! first.
 
+use std::collections::BTreeSet;
+
 use super::away::{self, AwayEvent};
 use super::queue::CardLine;
 use crate::external::cards::CardKey;
@@ -52,11 +54,15 @@ impl CardEvents<'_> {
 /// Returns one entry per card named in `events`, which come newest
 /// first, so the card with the newest event comes first. Events that
 /// name no card share one entry per auto run whose hub they name, and
-/// one entry for the rest.
-pub(super) fn group_events_by_card(events: &[AwayEvent]) -> Vec<CardEvents<'_>> {
-    let mut rows: Vec<CardEvents<'_>> = Vec::new();
+/// one entry for the rest. `board` holds the keys of every card, so a
+/// done card still gets its row.
+pub(super) fn group_events_by_card<'a>(
+    events: &'a [AwayEvent],
+    board: &BTreeSet<CardKey>,
+) -> Vec<CardEvents<'a>> {
+    let mut rows: Vec<CardEvents<'a>> = Vec::new();
     for event in events {
-        let card = away::find_event_card(event);
+        let card = away::find_event_card(event, board);
         let run = match card {
             Some(_) => None,
             None => find_event_run(event),
@@ -128,7 +134,11 @@ mod tests {
             make_event("09:40", "demo-kb-002-build reported"),
         ];
 
-        let rows = group_events_by_card(&events);
+        let board = ["DEMO-KB-001", "DEMO-KB-002"]
+            .map(|key| key.parse().unwrap())
+            .into();
+
+        let rows = group_events_by_card(&events, &board);
 
         let shown: Vec<String> = rows
             .iter()
@@ -147,7 +157,7 @@ mod tests {
             make_event("09:50", "answer A sent to the worker"),
         ];
 
-        let rows = group_events_by_card(&events);
+        let rows = group_events_by_card(&events, &BTreeSet::new());
 
         let names: Vec<String> = rows.iter().map(|row| row.describe_card(&[])).collect();
         assert_eq!(names, ["Hub of auto run 24", "hub"]);

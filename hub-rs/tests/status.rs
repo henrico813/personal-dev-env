@@ -53,12 +53,12 @@ fn write_parked_record(test_tools: &TestTools, name: &str, card: &str) {
 /// hub itself, and a session left out is one nobody watches. Each
 /// source must reach its row. A pending approval from a worker's pane
 /// keeps it open. A message a killed process left half sent shows as
-/// unsure. A hub a handoff named closes. A parked record
-/// shows with its time. A worker whose card is not on the board stays
-/// kept, since no rule can tell whether its work is finished. A card
-/// needing the user's review, with an open question, shows its worker
-/// as `flagged`, or the tidy pass parks a worker whose question the
-/// user has not answered.
+/// unsure. A hub a handoff named closes. A parked record shows with
+/// its time. A worker whose name holds the key of no card on the board
+/// is a session with no card, so it closes once its report is read. A
+/// card needing the user's review, with an open question, shows its
+/// worker as `flagged`, or the tidy pass parks a worker whose question
+/// the user has not answered.
 #[test]
 fn run_status_rows_cover_sessions_not_hub() {
     // The hub's own pane, the old hub it took over from, a working
@@ -70,7 +70,10 @@ fn run_status_rows_cover_sessions_not_hub() {
     let plain_folder = test_tools.path().to_owned();
     test_tools.herdr.agents = vec![
         make_agent("kanban-hub-18", AgentStatus::Working),
-        make_agent("kanban-hub-16", AgentStatus::Idle),
+        Agent {
+            session_id: Some("ses_hub-16".to_owned()),
+            ..make_agent("kanban-hub-16", AgentStatus::Idle)
+        },
         make_agent("demo-kb-009-auto", AgentStatus::Working),
         Agent {
             session_id: Some("ses_007".to_owned()),
@@ -128,6 +131,7 @@ fn run_status_rows_cover_sessions_not_hub() {
         "at": "2026-11-11T22:08:00Z",
         "event": "handoff",
         "old": "kanban-hub-16",
+        "old_session": "ses_hub-16",
         "tab": "w1:t9",
         "new": "kanban-hub-18",
     });
@@ -169,8 +173,8 @@ fn run_status_rows_cover_sessions_not_hub() {
             ),
             (
                 "demo-kb-012-impl".to_owned(),
-                "kept".to_owned(),
-                "card unknown".to_owned(),
+                "to-close".to_owned(),
+                "report read".to_owned(),
             ),
             (
                 "kanban-hub-16".to_owned(),
@@ -259,6 +263,98 @@ fn run_status_keeps_rows_when_card_fails() {
     );
 }
 
+/// A session named `merge-553` looks like a worker, but the board has
+/// no such card. It is a session with no card, so `run_status` must
+/// show it as the user's own with no card, not tie it to a card.
+#[test]
+fn run_status_keeps_off_board_name_yours() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![make_agent("merge-553", AgentStatus::Idle)];
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "merge-553".to_owned(),
+            "kept".to_owned(),
+            "yours".to_owned()
+        )]
+    );
+    assert!(status["sessions"][0]["card"].is_null());
+}
+
+/// Work named `merge-553-impl` looks like a worker's name but has no
+/// card on the board. The tidy pass still closes nothing while its
+/// linked worktree holds uncommitted files, or the files would go with
+/// the tab.
+#[test]
+fn run_status_keeps_off_board_dirty_worktree() {
+    let mut test_tools = TestTools::new();
+    let worktree = make_card_repo(&test_tools.path().join("merge-repo"))
+        .join("../card-wt")
+        .canonicalize()
+        .unwrap();
+    fs::write(worktree.join("notes.txt"), "x").unwrap();
+    test_tools.herdr.agents = vec![Agent {
+        folders: vec![worktree.clone()],
+        ..make_agent("merge-553-impl", AgentStatus::Idle)
+    }];
+    fs::write(
+        test_tools
+            .run_path()
+            .join("report-merge-553-impl.2214.read"),
+        "Notes written.\n",
+    )
+    .unwrap();
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "merge-553-impl".to_owned(),
+            "kept".to_owned(),
+            format!("unsaved files in {}", worktree.display()),
+        )]
+    );
+}
+
+/// When `card list` fails, no name with a card shape can be checked
+/// against the board, such as `merge-553`. Its session must stay
+/// `kept` as `card unknown`, or the tidy pass closes a worker whose
+/// card the run cannot read.
+#[test]
+fn run_status_card_unknown_when_list_fails() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![make_agent("merge-553", AgentStatus::Idle)];
+    fs::write(
+        test_tools.run_path().join("report-merge-553.2214.read"),
+        "Notes done.\n",
+    )
+    .unwrap();
+    test_tools.cards.read_error = Some("card: no default vault".to_owned());
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "merge-553".to_owned(),
+            "kept".to_owned(),
+            "card unknown".to_owned(),
+        )]
+    );
+}
+
 /// A request file that does not parse may be the approval a finished
 /// session waits on. Every session must then stay `kept` until the
 /// file is fixed. Otherwise the tidy pass could close the tab whose
@@ -343,22 +439,32 @@ fn run_status_closes_every_handed_off_hub() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
         make_agent("kanban-hub-5", AgentStatus::Working),
-        make_agent("kanban-hub-4", AgentStatus::Idle),
-        make_agent("auto-hub-2", AgentStatus::Idle),
+        Agent {
+            session_id: Some("ses_hub-4".to_owned()),
+            ..make_agent("kanban-hub-4", AgentStatus::Idle)
+        },
+        Agent {
+            session_id: Some("ses_auto-2".to_owned()),
+            ..make_agent("auto-hub-2", AgentStatus::Idle)
+        },
     ];
     test_tools.own_pane = Some("w1:kanban-hub-5".to_owned());
-    let events = [("kanban-hub-4", "22:08"), ("auto-hub-2", "22:10")]
-        .map(|(old, time)| {
-            json!({
-                "at": format!("2026-11-11T{time}:00Z"),
-                "event": "handoff",
-                "old": old,
-                "tab": format!("w1:t-{old}"),
-                "new": "kanban-hub-5",
-            })
-            .to_string()
+    let events = [
+        ("kanban-hub-4", "ses_hub-4", "22:08"),
+        ("auto-hub-2", "ses_auto-2", "22:10"),
+    ]
+    .map(|(old, old_session, time)| {
+        json!({
+            "at": format!("2026-11-11T{time}:00Z"),
+            "event": "handoff",
+            "old": old,
+            "old_session": old_session,
+            "tab": format!("w1:t-{old}"),
+            "new": "kanban-hub-5",
         })
-        .join("\n");
+        .to_string()
+    })
+    .join("\n");
     fs::write(test_tools.run_path().join("events.jsonl"), events + "\n").unwrap();
 
     let status = read_status_json(&test_tools);

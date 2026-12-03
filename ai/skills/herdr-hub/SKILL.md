@@ -289,8 +289,8 @@ vault. A hub never reports to a hub on another machine.
   refused `card move` prints why. Never add criteria yourself to release
   a card; the user sets them. Only the user adopts running work or drops
   a card. Note each release as `references/hub-brief.md` says.
-- Two limits, each across every project: 8 cards in `active` and 6 in
-  `in-review`, as `card board` shows. `card` refuses a move into a full
+- Two limits, each across every project: 8 cards in `active`, research
+  cards aside, and 6 in `in-review`. `card` refuses a move into a full
   stage unless the move has `--user`. While active has room, start the
   oldest todo card, or the one the user names. Pass `--user` past a
   limit only when the user says so. When in-review is full, leave a
@@ -341,11 +341,7 @@ you make any card.
   such as `kanban-hub-13`: a word for the run, then a number, 1 for
   the run's first hub. `hub go` and `hub gather` find hubs by this name.
   Follow [references/sidebar-names.md](references/sidebar-names.md) when
-  the name is wrong, or to place or rename a card's worker.
-- `hub handoff`, `hub adopt` and `hub auto now` move every hub's
-  workspace on this machine to the top of the sidebar, as `hub gather`
-  does. The user presses `ctrl+b shift+h`, or runs `hub go`, to show
-  the next hub in sidebar order, wrapping to the first.
+  the name is wrong, to place or rename a worker, or to switch hubs.
 - The workspace labelled `desk` is the user's. Never open a tab or pane
   in it or start an agent there. Use `hub desk add` and `hub desk rm`
   only when the user asks; to put a session in front of them, flag it.
@@ -370,39 +366,43 @@ that report. Never ask the user to close a worker.
 
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
-to the card's Open Questions with a Q number and the date.
+to the card's Open Questions with a card number and the date.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
 blocks no card, such as a worker's session review, goes on its card
-with `hub ask`; when no card in todo, active, in-review or blocked
-fits, ask it in your own message, as `status-updates` says. A note on
-a draft card's work is backlog: `card add` it to the draft's Context.
+with `hub ask`; when no card that `hub ask` accepts fits, ask it in
+your own message, as `status-updates` says. A note on a draft card's
+work is backlog: `card add` it to the draft's Context.
 
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's session
 panes, its Decisions and Log, `hub requests` and GitHub. Leave out what
-is settled; record a found answer with `hub answer`. A plain reply in
-any of those places settles a question as fully as a reply key:
+is settled, and record its answer with `hub answer`. Name a question
+from a handoff, `hub brief` or `card show` by its card key and card
+number, the card's own `Q4`, as in `hub answer DEMO-516 Q4 "<answer>"`.
+Use `Q2` alone only after `hub waiting` showed the question as Q2. A
+plain reply in any of those places settles a question as fully as a
+reply key:
 
 - A direction, such as "do the small one first", makes the choice.
 - A reply that leaves the choice to you, such as "any order", picks
   the `Recommended:` choice. The user made that call, not you.
 - A premise correction, such as "that changed", can leave no
-  choice to make. Run `hub answer <key> <Q number> "moot: <why>"`.
+  choice to make. Record `moot: <why>` as its answer.
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-When the user answers, run `hub answer <key> <Q number> "<answer>"`,
-which moves the question to the card's Decisions, and `hub send` the
+A reply key, such as `Q2A`, is a question number and a choice. For
+`Q2A`, run `hub answer Q2 "A"`, show its echo line, and `hub send` the
 answer to the card's worker. Record an answer that sets a rule for
 later work in `rules.md`. Bring the user approvals, pull requests and
-other news with `hub brief --run "<run folder>"`. End every message
-to the user with the output of `hub waiting --run "<run folder>"`,
-word for word, since a question higher up the chat goes unseen. Run
-it right before you send, after any `hub ask` or `hub answer`, and
-never ask a card's question in your own words as well. Read
-[references/hub-brief.md](references/hub-brief.md) for what both
+news with `hub brief --run "<run folder>"`. End each message to the
+user with `hub waiting --run "<run folder>"` output, word for word,
+since a question higher up the chat goes unseen. Run it again right
+before each message, after any `hub ask` or `hub answer`, even if you
+ran it earlier. Never restate a card's question in your own words.
+Read [references/hub-brief.md](references/hub-brief.md) for what both
 print, the question file, and what `hub ask` refuses.
 
 ## Merges

@@ -1,12 +1,13 @@
-//! Runs `hub clean` and `hub park`, the only commands that close or
-//! park sessions. The tidy pass lives in `shared/tidy.rs`.
+//! Runs `hub clean`, `hub park` and `hub stop`, the only commands that
+//! close or park sessions. The tidy pass lives in `shared/tidy.rs`.
 
 use std::collections::BTreeSet;
 
 use jiff::Zoned;
 
 use super::Outcome;
-use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
+use crate::external::herdr::AgentStatus;
+use crate::shared::lifecycle::{Lifecycle, decide_lifecycle, is_hub_name};
 use crate::shared::parking::{self, ParkOutcome};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::tidy::{self, TAB_HOLDS_WORK, TidyAction, TidyOutcome, TidyScope};
@@ -155,4 +156,67 @@ pub fn run_park(
         ParkOutcome::Stays(verdict) => Err(make_stays_error(verdict.pick_why_or_state())),
         ParkOutcome::TabInUse => Err(make_stays_error(TAB_HOLDS_WORK)),
     }
+}
+
+/// Closes one worker's tab now and prints
+/// `stopped NAME, session saved on KEY`. The session is linked to its
+/// card first, so the work can go on from the card. A worker with no
+/// card still closes, with `stopped NAME, no card`.
+///
+/// # Errors
+///
+/// `HubError::NotDone` when NAME is no live session, is a hub, is
+/// working and `force` is not set, has a card that cannot be read, or
+/// shares its tab with other work.
+/// A Herdr or card failure otherwise. A card failure leaves the tab
+/// open.
+pub fn run_stop(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    name: &AgentName,
+    force: bool,
+) -> Result<Outcome, HubError> {
+    let name = name.as_str();
+    let _lock = tools.parked.take_tidy_lock()?;
+    let memory = events::load_memory(run)?;
+    let collected = facts::collect_session_facts(tools, run, &memory)?;
+    let found = collected
+        .sessions
+        .iter()
+        .find_map(|facts| match &facts.agent {
+            Some(agent) if facts.name == name => Some((facts, agent)),
+            _ => None,
+        });
+    let Some((facts, agent)) = found else {
+        return Err(HubError::NotDone(format!("no live session {name}")));
+    };
+    let make_stays_error = |why: &str| HubError::NotDone(format!("{name} stays: {why}"));
+    if is_hub_name(name) {
+        return Err(make_stays_error("it is a hub"));
+    }
+    // The agent's own status, since a flagged worker can still be in
+    // its turn.
+    let is_working = matches!(agent.status, AgentStatus::Working | AgentStatus::Unknown);
+    if is_working && !force {
+        return Err(make_stays_error("working, add --force to stop it"));
+    }
+    if facts.card.is_none() && facts.card_unknown {
+        return Err(make_stays_error("its card cannot be read"));
+    }
+    let (panes, quiet_shells) = tidy::read_tab_panes(tools, &agent.tab_id)?;
+    let holds_other_work = panes
+        .iter()
+        .any(|pane| pane.pane_id != agent.pane_id && !quiet_shells.contains(&pane.pane_id));
+    if holds_other_work {
+        return Err(make_stays_error(TAB_HOLDS_WORK));
+    }
+    let line = match &facts.card {
+        Some(card) => {
+            tools.cards.link_session(&card.key, name)?;
+            format!("stopped {name}, session saved on {}", card.key.as_str())
+        }
+        None => format!("stopped {name}, no card"),
+    };
+    tools.herdr.close_tab(&agent.tab_id)?;
+    Ok(Outcome::from_line(line))
 }
