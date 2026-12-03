@@ -272,8 +272,8 @@ oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
 then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` A pending request past pde-gh-write's
 four-hour expiry does not show. A question's section starts
-`Question KEY Q3, asked 2026-11-25: TITLE`, or `undated` in place of
-the date, then its lines as `hub ask` saved them. Right
+`Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
+number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
 names each session on the card where someone typed a message on or
 after the day the question was asked, other than `hub send` messages,
@@ -300,22 +300,27 @@ Blocked (no action needed)
 who reads it at the end of every hub message. An open question is an
 item under Open Questions on a draft, todo, active, in-review or
 blocked card; done and dropped cards are never listed. The first line
-is `2 questions wait on you.`, then each question oldest first, by
-the day it was asked, then card key and number, with undated items
-last. Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
+is `2 questions wait on you.`, counting held questions too, then each
+question in order of its question number. New questions take numbers oldest first, by the day
+asked, then card key and card number, with undated items last.
+Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
 `undated` in place of `asked DATE`, then its lines as `hub ask` saved
-them, and a `Reply like `KEY Q3A`.` line, with the first question's
-key and number, ends the list. With no open question it prints only
+them, and a `Reply like `Q3A`.` line, with the first question's
+number, ends the list. With no open question it prints only
 `No question waits on you.`
 
-- The number is the item's Q number on its card. `card` writes it
-  into the item and never gives it to another question on that card,
-  even after the answer, so a reply key from an older message still
-  names one question. Two cards can each have a `Q1`, so a reply key
-  starts with the card key. `--run` is accepted and not used.
+- The number is a question number, Q1 to Q9, kept in
+  `~/.local/state/pde/questions.json`, so every hub on this PC shows
+  the same one. Numbers start again at Q1 only once no numbered
+  question waits, so a reply to an older message still names one
+  question. `--run` is accepted and not used.
+- Past Q9, a `Held: N questions, shown once Q1 to Q9 are answered.`
+  line above `Reply like` counts the rest.
+- When `questions.json` cannot be locked, read or written, it prints
+  only `Question numbers could not be saved: REASON`.
 - It labels the front hub's sidebar row `hub busy, N for you` or
-  `hub free, N for you`, or plain `hub busy` and `hub free` when
-  nothing waits. When that fails, a last line starts
+  `hub free, N for you`, where N counts held questions too, or plain
+  `hub busy` and `hub free` when nothing waits. When that fails, a last line starts
   `Sidebar count not set:`.
 - When `card` cannot list the questions, it prints only
   `Questions could not be read: REASON` and changes nothing.
@@ -324,7 +329,7 @@ key and number, ends the list. With no open question it prints only
 
 `hub ask KEY FILE` puts the question in FILE on card KEY. It adds the
 question as one item at the end of the card's Open Questions, where
-`card` gives it the next Q number and today's date, so `hub brief`,
+`card` gives it the next card number and today's date, so `hub brief`,
 `hub waiting` and `hub board` show it. A card can hold several open
 questions. Prints `KEY asks 'TITLE'`. FILE starts with `## TITLE`,
 then the question, two or more `- ` choices, a `Recommended:` line,
@@ -341,7 +346,16 @@ herdr-hub's Questions for the user shows.
 
 ### answer
 
-`hub answer KEY N ANSWER` adds open question QN of card KEY to its
+`hub answer Q2 ANSWER` records the user's reply to question number
+Q2 on the card that holds it, the same way `hub answer KEY N ANSWER`
+does, and prints the echo, such as
+`Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
+A bare choice label, such as `A`, shows with its choice's text.
+
+- Exits 3, changing nothing, when no question holds that number, or
+  its card no longer has it open under the title the user saw.
+
+`hub answer KEY N ANSWER` adds card number N of card KEY to its
 Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
 undated item, then its lines and `Answer: ANSWER` last. Then it
 removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
@@ -355,7 +369,7 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 - When the second read or the removal fails, or QN changed since the
   hub read the card, the error says the answer was added, and the
   question stays open. A hand edit can give a hand-typed item a new
-  number, so find the question in `hub waiting`, then run
+  number, so find its number with `card show KEY`, then run
   `card edit KEY "Open Questions" Q4 --remove` with its number in
   place of `Q4`. Never run `hub answer` for it again, since that adds
   a second answer.

@@ -12,10 +12,10 @@ own, ask for an approval, or list pull requests to review.
 
 The user answers on a phone. Every question to the user, from any
 agent, takes this form, in an update or on its own. Three cases skip
-it: the plain sentence that SKILL.md's "Question numbers" allows once
-the batch has a `Q9`, a list where the user picks any number of
-items, as the last item below says, and a hub's questions on its
-cards, which the hub shows as `herdr-hub` says. The form:
+it: each plain sentence that SKILL.md's "Question numbers" allows,
+a list where the user picks any number of items, as the last item
+below says, and a hub's questions on its cards, which the hub shows
+as `herdr-hub` says. The form:
 
 ```markdown
 **Q7. Lessons rework: how the repeat search survives squash merges**
