@@ -75,7 +75,7 @@ func printHelp() {
 Each command becomes an approval request for the user, and gh runs it once
 approved. Rerun the exact command to read the result. --retry asks again
 after a failed gh run. For gh's own options, run gh pr <command> --help.
-`, strings.Join(approval.WriteOperations(), "|"))
+`, strings.Join(approval.ListWriteOperations(), "|"))
 }
 
 // The lock stops two identical first requests from both creating a record;
