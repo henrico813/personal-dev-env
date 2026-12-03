@@ -289,8 +289,8 @@ vault. A hub never reports to a hub on another machine.
   refused `card move` prints why. Never add criteria yourself to release
   a card; the user sets them. Only the user adopts running work or drops
   a card. Note each release as `references/hub-brief.md` says.
-- Two limits, each across every project: 8 cards in `active` and 6 in
-  `in-review`, as `card board` shows. `card` refuses a move into a full
+- Two limits, each across every project: 8 cards in `active`, research
+  cards aside, and 6 in `in-review`. `card` refuses a move into a full
   stage unless the move has `--user`. While active has room, start the
   oldest todo card, or the one the user names. Pass `--user` past a
   limit only when the user says so. When in-review is full, leave a
