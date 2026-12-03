@@ -116,6 +116,7 @@ func formatMovesHelp() string {
 			strings.Join(card.ChainStages[:last], ", "), card.ChainStages[last]),
 		fmt.Sprintf("the user moves a card past the limits of %d %s and %d %s with --user",
 			card.ActiveLimit, card.Active, card.ReviewLimit, card.InReview),
+		fmt.Sprintf("research cards skip the %s limit and do not count toward it", card.Active),
 		fmt.Sprintf("a move to %s needs --why, naming who the card waits on", card.Blocked),
 		"work already under way: card new --adopt STAGE --user",
 	)

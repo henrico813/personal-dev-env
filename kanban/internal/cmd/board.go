@@ -130,7 +130,7 @@ func runBoard(e *env, out io.Writer, asJSON bool) error {
 		fmt.Fprintln(&text, strings.Join(shown, "  "))
 	}
 	fmt.Fprintf(&text, "%s %d of %d, %s %d of %d\n",
-		card.Active, counts[card.Active], card.ActiveLimit,
+		card.Active, card.CountLimitedCards(cards, card.Active), card.ActiveLimit,
 		card.InReview, counts[card.InReview], card.ReviewLimit)
 	if len(blocked) > 0 {
 		fmt.Fprintf(&text, "%s %d, oldest %s\n", card.Blocked, len(blocked), formatDays(blocked[0].days))
