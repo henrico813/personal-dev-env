@@ -2,7 +2,8 @@
 //! and reads what it prints. Read the `Cards` trait first. This is the
 //! only file that reads card output.
 
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -16,17 +17,19 @@ use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// A card key in either shape, such as `DEMO-KB-007` or `DEMO-516`.
-/// A new key counts only when its code has exactly four characters, so
-/// words such as `ISO-8601` or `merge-553` are not keys. An old key's
-/// code may have any length and hold digits, such as `DEMO2-KB-001`.
-pub(crate) const KEY_PATTERN: &str = "[A-Z][A-Z0-9]*-KB-[0-9]{3,}|[A-Z][A-Z0-9]{3}-[0-9]{3,}";
+/// A card key in either shape, such as `DEMO-KB-007` or `AB-1`. A new
+/// key's code has 2 to 5 characters and its number 1 to 5 digits. An
+/// old key's code may have any length and hold digits, such as
+/// `DEMO2-KB-001`. Words such as `ISO-8601` have this shape too, so a
+/// key found in a name or in text counts only when the board holds it.
+pub(crate) const KEY_PATTERN: &str = "[A-Z][A-Z0-9]*-KB-[0-9]{3,}|[A-Z][A-Z0-9]{1,4}-[0-9]{1,5}";
 /// A whole card key.
 static CARD_KEY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!("^(?:{KEY_PATTERN})$")).unwrap());
 /// A card key at the start of a session name, such as `demo-516-impl`.
+/// The word boundary keeps `abcd-123456` from reading as `ABCD-12345`.
 static KEY_IN_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!("^(?i:{KEY_PATTERN})")).unwrap());
+    LazyLock::new(|| Regex::new(&format!(r"^(?i:{KEY_PATTERN})\b")).unwrap());
 /// A card key anywhere in free text, in any case, such as `demo-516,`.
 static KEY_IN_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"(?i)\b(?:{KEY_PATTERN})\b")).unwrap());
@@ -215,25 +218,36 @@ impl Cards for CardCli {
 /// A card key in upper case, such as `DEMO-516` or `DEMO-KB-007`.
 /// Reading one from JSON checks its form, so a parked record cannot
 /// hold a bad key.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct CardKey(String);
 
 impl CardKey {
-    /// Returns the key a session name starts with, such as
-    /// `DEMO-516` for `demo-516-impl`.
+    /// Returns the key a session name starts with when `board` holds
+    /// it, such as `DEMO-516` for `demo-516-impl`. `board` holds the
+    /// keys `Cards::list_cards` gave, so `merge-553` gives `None` unless
+    /// a card has the key `MERGE-553`.
+    pub(crate) fn find_card_in_name(name: &str, board: &BTreeSet<CardKey>) -> Option<CardKey> {
+        CardKey::find_in_name(name).filter(|key| board.contains(key))
+    }
+
+    /// Returns the start of a session name that has a key's shape, such
+    /// as `MERGE-553` for `merge-553`, without asking the board. Only a
+    /// caller that checks the key itself uses it, such as by reading the
+    /// card or comparing it with a run's keys.
     pub(crate) fn find_in_name(name: &str) -> Option<CardKey> {
         KEY_IN_NAME
             .find(name)
             .map(|found| CardKey(found.as_str().to_uppercase()))
     }
 
-    /// Returns every key named in free text, in any case, such as the
-    /// user's own words approving an auto run.
-    pub(crate) fn find_all_in_text(text: &str) -> Vec<CardKey> {
+    /// Returns every key named in free text, in any case, that `board`
+    /// holds, such as the user's own words approving an auto run.
+    pub(crate) fn find_all_in_text(text: &str, board: &BTreeSet<CardKey>) -> Vec<CardKey> {
         KEY_IN_TEXT
             .find_iter(text)
             .map(|found| CardKey(found.as_str().to_uppercase()))
+            .filter(|key| board.contains(key))
             .collect()
     }
 
@@ -245,6 +259,31 @@ impl CardKey {
     /// it.
     pub(crate) fn to_lowercase(&self) -> String {
         self.0.to_lowercase()
+    }
+
+    /// Returns the code and the number, such as `("DEMO-KB", 7)` for
+    /// `DEMO-KB-007`. A number too long for `u64` sorts last.
+    fn split_code_and_number(&self) -> (&str, u64) {
+        // Every key ends in a dash and its digits.
+        let (code, number) = self.0.rsplit_once('-').unwrap_or((&self.0, ""));
+        (code, number.parse().unwrap_or(u64::MAX))
+    }
+}
+
+/// Sorts by code, then by number as a number, so `ABC-99` comes
+/// before `ABC-100`.
+impl Ord for CardKey {
+    fn cmp(&self, other: &CardKey) -> Ordering {
+        self.split_code_and_number()
+            .cmp(&other.split_code_and_number())
+            // Keys such as `ABC-07` and `ABC-7` differ only in text.
+            .then_with(|| self.0.cmp(&other.0))
+    }
+}
+
+impl PartialOrd for CardKey {
+    fn partial_cmp(&self, other: &CardKey) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -687,36 +726,91 @@ fn is_list_heading(line: &str, stage: Stage) -> bool {
 mod tests {
     use super::*;
 
-    /// The hub finds a worker's card from its name to launch, message
-    /// and report on it. Missing `demo-516-impl` cuts the worker off from
-    /// its card, and reading `merge-553` as a card makes `hub launch`
-    /// refuse it.
+    /// The hub finds a worker's card from its name to show it, tidy it
+    /// and send it timed messages. Missing a key of any length cuts the
+    /// worker off from its card. Reading `abcd-123456` as `ABCD-12345`,
+    /// or `merge-553` as a card the board lacks, ties a session to the
+    /// wrong card.
     #[test]
-    fn find_in_name_reads_only_card_keys() {
+    fn find_card_in_name_reads_every_form() {
+        let board: BTreeSet<CardKey> = [
+            "AB-1",
+            "ABC-12",
+            "ABCD-1234",
+            "ABCDE-12345",
+            "ABCD-12345",
+            "DEMO-KB-007",
+        ]
+        .map(|key| key.parse().unwrap())
+        .into();
         let cases = [
-            ("demo-516-impl", Some("DEMO-516")),
+            ("ab-1-impl", Some("AB-1")),
+            ("abc-12-impl", Some("ABC-12")),
+            ("abcd-1234-impl", Some("ABCD-1234")),
+            ("abcde-12345-impl", Some("ABCDE-12345")),
             ("demo-kb-007-impl", Some("DEMO-KB-007")),
+            ("abcd-123456-impl", None),
             ("merge-553", None),
         ];
 
         for (name, key) in cases {
-            let found = CardKey::find_in_name(name);
+            let found = CardKey::find_card_in_name(name, &board);
 
             assert_eq!(found.as_ref().map(CardKey::as_str), key, "{name}");
         }
     }
 
-    /// The hub reads card keys from the user's own approval words. A
-    /// name such as `ISO-8601` or `Windows-1252` read as a key names a
-    /// card the run lacks, which blocks the approval.
+    /// The hub reads card keys from the user's own approval words and
+    /// from reports. A word such as `ISO-8601` read as a key names a
+    /// card the run lacks, which blocks the approval, but a card that
+    /// really has such a key must still count.
     #[test]
-    fn find_all_in_text_skips_non_key_words() {
-        let text = "Run demo-516 per ISO-8601, RFC-2119 and Windows-1252.";
+    fn find_all_in_text_keeps_board_keys() {
+        let text = "Run demo-516 per ISO-8601 after merge-553.";
+        let boards: [&[&str]; 2] = [&["DEMO-516"], &["DEMO-516", "ISO-8601", "MERGE-553"]];
 
-        let found = CardKey::find_all_in_text(text);
+        for board_keys in boards {
+            let board = board_keys.iter().map(|key| key.parse().unwrap()).collect();
 
-        let keys: Vec<&str> = found.iter().map(CardKey::as_str).collect();
-        assert_eq!(keys, ["DEMO-516"]);
+            let found = CardKey::find_all_in_text(text, &board);
+
+            let found: Vec<&str> = found.iter().map(CardKey::as_str).collect();
+            assert_eq!(found, board_keys);
+        }
+    }
+
+    /// Status, the board and the run brief list cards in key order. A
+    /// number sorted as text puts `ABC-100` before `ABC-99`, which hides
+    /// the newest card among the oldest. A `-KB-` code past three
+    /// digits must keep the whole number, and a leading zero must not
+    /// pull `ABC-07` apart from `ABC-7`.
+    #[test]
+    fn card_keys_sort_by_code_then_number() {
+        let mut keys: Vec<CardKey> = [
+            "ABC-100",
+            "DEMO-KB-1000",
+            "ABC-99",
+            "DEMO-KB-999",
+            "ABC-7",
+            "ABC-07",
+        ]
+        .map(|key| key.parse().unwrap())
+        .into();
+
+        keys.sort();
+
+        let sorted: Vec<&str> = keys.iter().map(CardKey::as_str).collect();
+        assert_eq!(
+            sorted,
+            [
+                "ABC-07",
+                "ABC-7",
+                "ABC-99",
+                "ABC-100",
+                "DEMO-KB-999",
+                "DEMO-KB-1000"
+            ]
+        );
     }
 
     /// `run_status` and `run_brief` show the days and reason of each

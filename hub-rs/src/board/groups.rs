@@ -236,7 +236,7 @@ pub(super) fn list_waiting_items(queue: &Queue) -> Vec<Item> {
         rows.entry(id).or_default().0.push(index);
     }
     for (index, session) in queue.waiting.iter().enumerate() {
-        let id = CardKey::find_in_name(&session.name)
+        let id = CardKey::find_card_in_name(&session.name, &queue.card_keys)
             .map_or_else(|| session.name.clone(), |key| key.as_str().to_owned());
         rows.entry(id).or_default().1.push(index);
     }
@@ -828,6 +828,34 @@ mod tests {
 
         let texts: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
         assert_eq!(texts, ["Hub of auto run 24", "DEMO-KB-001 Faster search"]);
+    }
+
+    /// A waiting session named after a card the board lacks, such as
+    /// `merge-553`, keeps its own name for its row. Folding it under a
+    /// card key would point the user at a card that does not exist.
+    #[test]
+    fn list_waiting_items_off_board_keeps_name() {
+        let mut queue = make_sample_queue();
+        queue.waiting.push(SessionLine {
+            name: "merge-553".to_owned(),
+            why: "needs you".to_owned(),
+            card: None,
+        });
+
+        let items = list_waiting_items(&queue);
+
+        let rows: Vec<(&str, &str)> = items
+            .iter()
+            .map(|item| (item.id.as_str(), item.text.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("blocked-fix", "blocked-fix"),
+                ("merge-553", "merge-553"),
+                ("DEMO-KB-001", "DEMO-KB-001 Faster search"),
+            ]
+        );
     }
 
     /// A card with several questions keeps one row that says how many

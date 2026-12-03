@@ -55,6 +55,10 @@ pub(crate) struct Queue {
     /// The cards `is_on_board` keeps, in the order `Cards::list_cards`
     /// gives.
     pub cards: Vec<CardLine>,
+    /// The key of every card `Cards::list_cards` gave, done and dropped
+    /// cards included. Only these count when a session name or an
+    /// event names a card.
+    pub card_keys: BTreeSet<CardKey>,
     /// Every open question, oldest first, as `read_open_questions` gives them.
     pub questions: Vec<OpenQuestion>,
     /// Sessions that wait on the user, by name.
@@ -229,6 +233,7 @@ pub(crate) fn read_queue(
         faults.extend(find_stalled_runs(
             &all_runs, &agents, &cards, &questions, &now,
         ));
+        let card_keys = cards.iter().map(|card| card.key.clone()).collect();
         let cards = cards
             .into_iter()
             .filter(|card| is_on_board(card.stage))
@@ -244,6 +249,7 @@ pub(crate) fn read_queue(
             read_on: now.date(),
             took: started.elapsed(),
             cards: cards.collect(),
+            card_keys,
             questions,
             waiting: Vec::new(),
             sessions: Vec::new(),
@@ -321,6 +327,11 @@ pub(crate) fn read_queue(
         &questions,
         &now,
     ));
+    let card_keys = collected
+        .cards
+        .iter()
+        .map(|card| card.key.clone())
+        .collect();
     let cards = collected
         .cards
         .into_iter()
@@ -338,6 +349,7 @@ pub(crate) fn read_queue(
         read_on: now.date(),
         took: started.elapsed(),
         cards,
+        card_keys,
         questions,
         waiting,
         sessions,

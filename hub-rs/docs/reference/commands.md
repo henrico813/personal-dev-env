@@ -446,7 +446,9 @@ as `gather` does. When that fails, they add
 `hub launch [--run DIR] NAME HANDOFF --model MODEL [--workspace LABEL]`
 starts a worker named NAME on MODEL in the current folder, prompts it
 to read HANDOFF, and records the start. A card key at the start of
-NAME, such as `demo-007-impl`, makes it that card's worker. The
+NAME, such as `demo-007-impl`, makes it that card's worker when
+`card list` holds that card. A name such as `merge-553` whose key no
+card has starts work with no card, with a warning line. The
 worker opens in a new tab of the workspace whose label starts with
 the key, else in a new workspace such as `demo-007 impl`. Work
 with no card opens in the hub's workspace, so run it in the hub's
@@ -460,13 +462,15 @@ The card gets a `Handoff PATH` note and the worker's session, and
 ```text
 started NAME (PANE) on MODEL
 new workspace LABEL
+card list shows no KEY, so no card is linked
 ```
 
-The second line comes only when it made a workspace.
+The second line comes only when it made a workspace, and the third
+only when NAME holds a key that no card has.
 
 - Exits 3 before it changes anything when HANDOFF does not exist, a
-  live agent is named NAME, `card list` shows no card for the key, or
-  work with no card runs outside the hub's pane.
+  live agent is named NAME, or work with no card runs outside the
+  hub's pane.
 - Exits 1 with `card`'s message, and changes nothing, when `card`
   refuses the move to active, such as past the active limit.
 - A failure after the move begins `moved KEY to active, but REASON`.
@@ -664,8 +668,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - A row about a card starts with its card key, the ID at the start
   of the card's name, such as `DEMO-KB-001`. An event and a waiting
   session have no card field, so the board takes the card key from
-  the first word that holds one, such as `DEMO-KB-001` from the
-  session name `demo-kb-001-build`.
+  the first word that holds the key of a card on the board, such as
+  `DEMO-KB-001` from the session name `demo-kb-001-build`.
 - Keys 1 to 5 open the pages, each under a breadcrumb such as
   `< 3 ACTIVE`: 1 WAITING ON YOU, 2 SINCE YOU LEFT, 3 ACTIVE,
   4 SESSIONS AND MACHINE and 5 IN REVIEW AND PULL REQUESTS. Tab steps
