@@ -88,28 +88,27 @@ fn run_ask_refuses_incomplete_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// A question can block releasing a draft card, so it must ride the
-/// card and reach the user through `hub waiting`, as on the other
-/// listed stages.
+/// `hub waiting` lists no question on a draft card, so a question
+/// saved there would never reach the user. `hub ask` refuses it and
+/// writes nothing.
 #[test]
-fn run_ask_adds_question_to_draft_card() {
+fn run_ask_refuses_draft_card() {
     let test_tools = make_tools_with_card(CardNote {
         stage: Some(Stage::Draft),
         ..CardNote::default()
     });
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap_err();
 
-    assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Deploy tonight?'"]);
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
     assert_eq!(
-        *test_tools.cards.writes.borrow(),
-        ["add DEMO-KB-007 Open Questions: Deploy tonight?\n  \
-          Deploy the new model tonight?\n  \
-          - A. Deploy from the branch.\n  \
-          - B. Wait until you return.\n  \
-          Recommended: A, since you test in the morning.\n  \
-          If no reply: B."]
+        message,
+        "DEMO-KB-007 is in draft; the hub lists questions only on todo, \
+         active, in-review or blocked cards"
     );
+    assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
 /// A done or dropped card needs no answer, so `hub ask` refuses it and
@@ -128,8 +127,8 @@ fn run_ask_refuses_done_card() {
     };
     assert_eq!(
         message,
-        "DEMO-KB-007 is in done; the hub lists questions only on draft, \
-         todo, active, in-review or blocked cards"
+        "DEMO-KB-007 is in done; the hub lists questions only on todo, \
+         active, in-review or blocked cards"
     );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
