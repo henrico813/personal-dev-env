@@ -88,13 +88,36 @@ fn run_ask_refuses_incomplete_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// The hub lists no question on a draft card, so a question asked
-/// there would never reach the user. `hub ask` refuses and writes
-/// nothing.
+/// A question can block releasing a draft card, so it must ride the
+/// card and reach the user through `hub waiting`, as on the other
+/// listed stages.
 #[test]
-fn run_ask_refuses_draft_card() {
+fn run_ask_adds_question_to_draft_card() {
     let test_tools = make_tools_with_card(CardNote {
         stage: Some(Stage::Draft),
+        ..CardNote::default()
+    });
+
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap();
+
+    assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Deploy tonight?'"]);
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        ["add DEMO-KB-007 Open Questions: Deploy tonight?\n  \
+          Deploy the new model tonight?\n  \
+          - A. Deploy from the branch.\n  \
+          - B. Wait until you return.\n  \
+          Recommended: A, since you test in the morning.\n  \
+          If no reply: B."]
+    );
+}
+
+/// A done or dropped card needs no answer, so `hub ask` refuses it and
+/// writes nothing, naming the stages whose cards list questions.
+#[test]
+fn run_ask_refuses_done_card() {
+    let test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Done),
         ..CardNote::default()
     });
 
@@ -105,8 +128,8 @@ fn run_ask_refuses_draft_card() {
     };
     assert_eq!(
         message,
-        "DEMO-KB-007 is in draft; the hub lists questions only on todo, \
-         active, in-review or blocked cards"
+        "DEMO-KB-007 is in done; the hub lists questions only on draft, \
+         todo, active, in-review or blocked cards"
     );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }

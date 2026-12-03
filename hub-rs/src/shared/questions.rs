@@ -23,10 +23,15 @@ static OLD_AGENT_TEXT: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// The stages whose cards' Open Questions items wait on the user. A
-/// draft card is still being written, and a done or dropped card needs
-/// nothing more.
-pub(crate) const LISTED_STAGES: [Stage; 4] =
-    [Stage::Todo, Stage::Active, Stage::InReview, Stage::Blocked];
+/// question can block releasing a draft card, so draft is listed too.
+/// A done or dropped card needs nothing more.
+pub(crate) const LISTED_STAGES: [Stage; 5] = [
+    Stage::Draft,
+    Stage::Todo,
+    Stage::Active,
+    Stage::InReview,
+    Stage::Blocked,
+];
 
 /// One Open Questions item that waits on the user.
 #[derive(Debug, Serialize, Deserialize)]

@@ -371,9 +371,9 @@ to the card's Open Questions with a card number and the date.
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
 blocks no card, such as a worker's session review, goes on its card
-with `hub ask`; when no card in todo, active, in-review or blocked
-fits, ask it in your own message, as `status-updates` says. A note on
-a draft card's work is backlog: `card add` it to the draft's Context.
+with `hub ask`; when no card that `hub ask` accepts fits, ask it in
+your own message, as `status-updates` says. A note on a draft card's
+work is backlog: `card add` it to the draft's Context.
 
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's session
