@@ -17,8 +17,8 @@ const DECISIONS: &str = "Decisions";
 ///
 /// `HubError::NotDone`, changing nothing, when `text` lacks a part the
 /// user needs to decide, the card is in a stage the hub lists no
-/// questions from, such as draft, or the card already asks a question
-/// with the same title.
+/// questions from, such as done or dropped, or the card already asks
+/// a question with the same title.
 pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, HubError> {
     let question = read_question(text)?;
     let note = tools.cards.read_card(key)?;
@@ -26,7 +26,8 @@ pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, 
     let is_listed = stage.is_some_and(|stage| LISTED_STAGES.contains(&stage));
     if !is_listed {
         return Err(HubError::NotDone(format!(
-            "{} is in {}; the hub lists questions only on todo, active, in-review or blocked cards",
+            "{} is in {}; the hub lists questions only on draft, todo, \
+             active, in-review or blocked cards",
             key.as_str(),
             stage.map_or("an unknown stage", Stage::as_str)
         )));

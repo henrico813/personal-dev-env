@@ -462,7 +462,7 @@ fn check_card_worktrees(agent: &Agent, key: Option<&CardKey>) -> Unsaved {
 }
 
 /// Tells whether the card holds an open question that hub waiting
-/// lists, which needs a listed stage such as active, not draft.
+/// lists, which needs a card in one of `LISTED_STAGES`.
 fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
     LISTED_STAGES.contains(&stage) && note.is_some_and(|note| !note.open_questions.is_empty())
 }
