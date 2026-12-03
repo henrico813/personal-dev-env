@@ -305,6 +305,9 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             clean::run_clean(&tools, &find_run(run)?, *dry_run, &now)
         }
         Command::Park { run, name } => clean::run_park(&tools, &find_run(run)?, name, &now),
+        Command::Stop { run, name, force } => {
+            clean::run_stop(&tools, &find_run(run)?, name, *force)
+        }
         Command::Auto { step } => match step {
             AutoStep::Todo { run } => auto::run_auto_todo(&tools, &find_auto_run(run)?),
             AutoStep::Check { run } => auto::run_auto_check(&tools, &find_auto_run(run)?),

@@ -67,6 +67,7 @@ one used last.
   adopt*   Take on an old hub or worker
   clean*   Close and park finished tabs
   park*    Close one tab, keep its ID
+  stop*    Close one worker's tab now
   auto     The steps of an auto run
   flag     Mark a pane \"needs you\"
   unflag   Clear the \"needs you\" mark
@@ -436,6 +437,21 @@ pub enum Command {
         /// The session's agent name
         name: AgentName,
     },
+    /// Close one worker's tab now
+    ///
+    /// Saves the worker's session on its card, then closes its tab. A
+    /// worker in its turn stays unless --force is given. A hub stays,
+    /// and so does a tab that holds other work.
+    #[command(after_help = "Example: hub stop docs-fix")]
+    Stop {
+        #[command(flatten)]
+        run: RunArg,
+        /// The worker's agent name
+        name: AgentName,
+        /// Stop the worker even in its turn
+        #[arg(long)]
+        force: bool,
+    },
     /// The steps of an auto run
     ///
     /// An auto run works a list of cards the user approved, without the
@@ -713,6 +729,7 @@ impl Command {
             Command::Adopt { .. } => "adopt",
             Command::Clean { .. } => "clean",
             Command::Park { .. } => "park",
+            Command::Stop { .. } => "stop",
             Command::Auto { .. } => "auto",
             Command::Flag { .. } => "flag",
             Command::Unflag { .. } => "unflag",
@@ -956,6 +973,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Adopt { .. }
         | Command::Clean { .. }
         | Command::Park { .. }
+        | Command::Stop { .. }
         | Command::Auto { .. }
         | Command::Alive { .. }
         | Command::Requests { .. }
