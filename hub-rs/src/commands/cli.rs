@@ -59,11 +59,12 @@ one used last.
   wait*    Wake me after a job (workers)
   note*    Add a timed line to notes.md
   brief*   What waits on the user
+  waiting* Open questions, Q1 to Q9
   ask      Put a question on a card
   answer   Save the user's answer
   handoff* Start the next hub
   launch*  Start a worker from a handoff
-  adopt*   Take over an older open hub
+  adopt*   Take on an old hub or worker
   clean*   Close and park finished tabs
   park*    Close one tab, keep its ID
   auto     The steps of an auto run
@@ -236,14 +237,13 @@ pub enum Command {
     ///
     /// A worker runs it to give its report to the hub. It writes
     /// report-NAME.md in the run folder in one step, so the hub never
-    /// reads half of it. FILE or standard input gives the text, and hub
-    /// next tells the hub. Empty text writes nothing.
-    #[command(after_help = "Example: hub report docs-fix \\\n  /tmp/report.md")]
+    /// reads half of it. NAME is your agent name, which hub asks Herdr
+    /// for. FILE or standard input gives the text, and hub next tells
+    /// the hub. Empty text writes nothing.
+    #[command(after_help = "Example: hub report /tmp/report.md")]
     Report {
         #[command(flatten)]
         run: RunArg,
-        /// Your agent name
-        name: AgentName,
         /// The report file, or - for standard input
         // `None` reads standard input too.
         file: Option<PathBuf>,
@@ -296,7 +296,7 @@ pub enum Command {
     },
     /// What waits on the user
     ///
-    /// Prints the board line, reviews.md and each card's open question
+    /// Prints the board line, reviews.md and each open question
     /// in full, so the user can answer without asking what a question
     /// was. Run it when the user asks what waits on them.
     #[command(after_help = "Example: hub brief")]
@@ -304,13 +304,27 @@ pub enum Command {
         #[command(flatten)]
         run: RunArg,
     },
+    /// Open questions, Q1 to Q9
+    ///
+    /// Prints every open question on todo, active, in-review and blocked
+    /// cards in full, each with a question number Q1 to Q9 that every
+    /// hub on this PC shares. A number stays with its question until no
+    /// numbered question waits; past Q9, a Held line counts the rest.
+    /// It also shows the count on the hub's sidebar row. The hub ends
+    /// every message to the user with this output.
+    #[command(after_help = "Example: hub waiting")]
+    Waiting {
+        #[command(flatten)]
+        run: RunArg,
+    },
     /// Put a question on a card
     ///
-    /// Adds the question in FILE to the card's Open Questions and marks
-    /// the card needs-you, so hub brief and hub board show it. FILE
-    /// starts with a ## title, then the question, two or more choices
-    /// that each start with -, a Recommended line and an If no reply
-    /// line. It refuses a card that already waits on the user.
+    /// Adds the question in FILE to the card's Open Questions, where
+    /// card gives it a Q number and date, so hub waiting, hub brief and
+    /// hub board show it. FILE starts with a ## title, then the
+    /// question, two or more choices that each start with -, a
+    /// Recommended line and an If no reply line. It refuses a card that
+    /// is not todo, active, in-review or blocked.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
         /// The card's key, such as DEMO-KB-007
@@ -320,15 +334,15 @@ pub enum Command {
     },
     /// Save the user's answer
     ///
-    /// Moves the card's open question to its Decisions, with ANSWER as
-    /// the last line, and marks the card answered. Run it when the user
-    /// answers.
-    #[command(after_help = "Example: hub answer DEMO-KB-007 \\\n  \"A, deploy tonight\"")]
+    /// With Q2 ANSWER, records the reply to question number Q2 and prints
+    /// the question's title and the answer. With KEY Q3 ANSWER, moves
+    /// the card's own question Q3 to its Decisions. Run it when the
+    /// user answers.
+    #[command(after_help = "Example: hub answer Q2 \"A\"")]
     Answer {
-        /// The card's key
-        key: CardKey,
-        /// What the user chose, such as "A, deploy tonight"
-        answer: String,
+        /// Q2 ANSWER, or KEY Q3 ANSWER
+        #[arg(num_args = 2..=3, required = true, value_name = "VALUES")]
+        values: Vec<String>,
     },
     /// Start the next hub
     ///
@@ -372,19 +386,20 @@ pub enum Command {
         #[arg(long, conflicts_with_all = ["model", "workspace"])]
         successor: bool,
     },
-    /// Take over an older open hub
+    /// Take on an old hub or worker
     ///
-    /// Run it when hub next prints no hub handoff for OLD, or when an
-    /// auto run is over. OLD is an older hub of this run that no hub
+    /// Run it when hub next prints no hub handoff for NAME, or when an
+    /// auto run is over. NAME is an older hub of this run that no hub
     /// handoff named, or an auto hub such as auto-hub-2. It writes the
-    /// handoff for OLD's session review, so hub clean closes OLD once
-    /// it is idle.
+    /// handoff for NAME's session review, so hub clean closes NAME once
+    /// it is idle. When NAME is a worker that hub launch did not
+    /// start, hub watch watches it from now on.
     #[command(after_help = "Example: hub adopt kanban-hub-3")]
     Adopt {
         #[command(flatten)]
         run: RunArg,
-        /// The older hub's agent name
-        old: AgentName,
+        /// The older hub's or worker's agent name
+        name: AgentName,
     },
     /// Close and park finished tabs
     ///
@@ -392,9 +407,14 @@ pub enum Command {
     /// one, the states hub status shows. Kept sessions stay. Only tabs
     /// with this run's sessions change, the ones hub launch started from
     /// it, that reported to it, or that it handed off from. A to-close
-    /// session of another run closes with such a tab. Run it after hub
-    /// next names to-close or to-park sessions. --dry-run shows what it
-    /// would do.
+    /// session of another run closes with such a tab. One exception is
+    /// an auto hub it adopted. Once that hub is to-close, every tab in
+    /// its workspace and in the workspaces of the sessions its run
+    /// started can close too. A workspace where this hub or another open
+    /// hub runs keeps its tabs, and so does the desk. Herdr closes each
+    /// workspace with its last tab. Run it after hub next names to-close
+    /// or to-park sessions.
+    /// --dry-run shows what it would do.
     #[command(after_help = "Example: hub clean --dry-run")]
     Clean {
         #[command(flatten)]
@@ -483,7 +503,7 @@ pub enum Command {
     ///
     /// Moves every hub's workspace on this machine to the top of the
     /// sidebar. Hubs named kanban-hub-N come first, then the desk, then
-    /// the other hubs. It also cuts the agent list to the front hub,
+    /// the other hubs. It also cuts the agent list to the front hubs,
     /// the agents on the desk and the sessions that wait on the user.
     /// A hub runs it when it starts.
     #[command(after_help = "Example: hub gather")]
@@ -685,6 +705,7 @@ impl Command {
             Command::Wait { .. } => "wait",
             Command::Note { .. } => "note",
             Command::Brief { .. } => "brief",
+            Command::Waiting { .. } => "waiting",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Handoff { .. } => "handoff",
@@ -723,6 +744,36 @@ pub fn parse_command() -> Result<Cli, HubError> {
         ),
         _ => error.exit(),
     })
+}
+
+/// Reads a question's Q number, given as `3`, `Q3` or `q3`.
+fn parse_question_number(text: &str) -> Result<u32, String> {
+    let digits = text.strip_prefix(['Q', 'q']).unwrap_or(text);
+    match digits.parse::<u32>() {
+        Ok(number) if number > 0 => Ok(number),
+        _ => Err(format!("'{text}' is not a Q number, such as Q3 or 3")),
+    }
+}
+
+/// Splits `hub answer`'s values, `Q2 ANSWER` or `KEY Q3 ANSWER`, into
+/// the card key, if any, the number and the answer. The number is a
+/// question number for `Q2 ANSWER` and a card number for `KEY Q3 ANSWER`.
+///
+/// # Errors
+///
+/// `HubError::Usage` for a bad number or card key.
+pub fn read_answer_values(values: &[String]) -> Result<(Option<CardKey>, u32, &str), HubError> {
+    let (key, number, answer) = match values {
+        [number, answer] => (None, number, answer),
+        [key, number, answer] => (Some(key.parse().map_err(HubError::Usage)?), number, answer),
+        _ => {
+            return Err(HubError::Usage(
+                "hub answer takes Q2 ANSWER or KEY Q3 ANSWER".to_owned(),
+            ));
+        }
+    };
+    let number = parse_question_number(number).map_err(HubError::Usage)?;
+    Ok((key, number, answer))
 }
 
 /// Returns the run folder from `--run`, else from `HUB_RUN`, else the
@@ -832,7 +883,7 @@ fn find_hub_folder(local_state: &Path) -> Result<RunFolder, HubError> {
             let mut own_hubs = Vec::new();
             let mut auto_runs = Vec::new();
             for run in running {
-                if is_auto_run(&run)? {
+                if run.is_approved_auto_run()? {
                     auto_runs.push(run);
                 } else {
                     own_hubs.push(run);
@@ -845,7 +896,7 @@ fn find_hub_folder(local_state: &Path) -> Result<RunFolder, HubError> {
             }
             if own_hubs.is_empty() {
                 for (_, run) in resting {
-                    if !is_auto_run(&run)? {
+                    if !run.is_approved_auto_run()? {
                         eprintln!(
                             "hub: only auto runs have hub next running, so using {}",
                             run.path().display()
@@ -866,12 +917,6 @@ fn find_hub_folder(local_state: &Path) -> Result<RunFolder, HubError> {
             )))
         }
     }
-}
-
-/// Tells whether `run` is an auto run's folder, which alone holds an
-/// `approved.md`.
-pub(crate) fn is_auto_run(run: &RunFolder) -> Result<bool, HubError> {
-    Ok(run.read_file_if_exists("approved.md")?.is_some())
 }
 
 /// Returns when the run's `events.jsonl` last changed, or `None` when
@@ -903,6 +948,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Inbox { .. }
         | Command::Note { .. }
         | Command::Brief { .. }
+        | Command::Waiting { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Handoff { .. }
@@ -1025,6 +1071,20 @@ mod tests {
             .collect();
 
         assert_eq!(listed, expected);
+    }
+
+    /// The user replies with the question number as the hub lists it, such
+    /// as `Q2`, and agents still name a card's own number, such as
+    /// `DEMO-KB-007 Q3`. Reading one form as the other records the
+    /// answer on the wrong question.
+    #[test]
+    fn read_answer_values_tells_forms_apart() {
+        let numbered = ["q2".to_owned(), "A".to_owned()];
+        let card = ["DEMO-KB-007".to_owned(), "3".to_owned(), "A".to_owned()];
+
+        let key: CardKey = "DEMO-KB-007".parse().unwrap();
+        assert_eq!(read_answer_values(&numbered).unwrap(), (None, 2, "A"));
+        assert_eq!(read_answer_values(&card).unwrap(), (Some(key), 3, "A"));
     }
 
     /// A remote hub lists, flags and messages sessions on another
