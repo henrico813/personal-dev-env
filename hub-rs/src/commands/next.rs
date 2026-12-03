@@ -201,7 +201,7 @@ fn check_for_news(
 ) -> Result<Option<News>, HubError> {
     let mut agents = tools.herdr.list_agents()?;
     agents.retain(|agent| Some(agent.pane_id.as_str()) != tools.own_pane);
-    at::hold_due_messages(run, &agents, now)?;
+    at::hold_due_messages(tools.cards, run, &agents, now)?;
     // Read after the holds, so a timed message held in this check can
     // print its line in this check.
     let mut memory = events::load_memory(run)?;

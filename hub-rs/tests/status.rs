@@ -54,8 +54,9 @@ fn write_parked_record(test_tools: &TestTools, name: &str, card: &str) {
 /// source must reach its row. A pending approval from a worker's pane
 /// keeps it open. A message a killed process left half sent shows as
 /// unsure. A hub a handoff named closes. A parked record
-/// shows with its time. A worker whose card is not on the board stays
-/// kept, since no rule can tell whether its work is finished. A card
+/// shows with its time. A worker whose name holds the key of no card on
+/// the board is a session with no card, so it closes once its report is
+/// read. A card
 /// needing the user's review, with an open question, shows its worker
 /// as `flagged`, or the tidy pass parks a worker whose question the
 /// user has not answered.
@@ -173,8 +174,8 @@ fn run_status_rows_cover_sessions_not_hub() {
             ),
             (
                 "demo-kb-012-impl".to_owned(),
-                "kept".to_owned(),
-                "card unknown".to_owned(),
+                "to-close".to_owned(),
+                "report read".to_owned(),
             ),
             (
                 "kanban-hub-16".to_owned(),

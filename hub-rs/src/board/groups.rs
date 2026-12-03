@@ -236,7 +236,7 @@ pub(super) fn list_waiting_items(queue: &Queue) -> Vec<Item> {
         rows.entry(id).or_default().0.push(index);
     }
     for (index, session) in queue.waiting.iter().enumerate() {
-        let id = CardKey::find_in_name(&session.name)
+        let id = CardKey::find_card_in_name(&session.name, &queue.card_keys)
             .map_or_else(|| session.name.clone(), |key| key.as_str().to_owned());
         rows.entry(id).or_default().1.push(index);
     }

@@ -133,8 +133,7 @@ pub(crate) struct SessionFacts {
     pub agent: Option<Agent>,
     pub parked: Option<ParkedRecord>,
     pub card: Option<CardFacts>,
-    /// The card cannot be read, because a `Cards` call failed or the
-    /// board has no stage for the key in the session's name.
+    /// The card cannot be read, because a `Cards` call failed.
     pub card_unknown: bool,
     pub reports: ReportFacts,
     pub messages: MessageCounts,

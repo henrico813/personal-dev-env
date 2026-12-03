@@ -270,8 +270,12 @@ fn print_board_away_starts_at_saved_time() {
 
 /// A live hub with a note from 20 minutes ago, and a gone hub, which
 /// Herdr no longer lists, with a note from 40 minutes ago that names a
-/// card.
+/// done card.
 fn make_live_and_gone_hubs(test_tools: &mut TestTools) -> Hubs {
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-001".to_owned(), Stage::Done);
     let runs = [
         ("herdr-hub.live", "kanban-hub-2", 20, "launched api-build"),
         (

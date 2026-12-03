@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use hub::commands::at::{AtRequest, Recipients, run_at};
 use hub::commands::next::{NextOptions, run_next};
+use hub::external::cards::Stage;
 use hub::external::herdr::AgentStatus;
 use hub::shared::HubError;
 
@@ -113,6 +114,10 @@ fn run_next_limits_timed_all_to_workers() {
         make_agent("docs-fix", AgentStatus::Idle),
         make_agent("notes-chat", AgentStatus::Idle),
     ];
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
     // A hub can report to the hub that started it, so a report alone
     // does not make a worker.
     for name in ["kanban-hub-3", "docs-fix"] {

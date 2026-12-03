@@ -6,6 +6,7 @@
 //! by its time and a number, such as `20261111-2000.1.json`. Deleting
 //! the file before its time cancels the message.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
 use super::Outcome;
-use crate::external::cards::CardKey;
+use crate::external::cards::{CardKey, Cards};
 use crate::external::herdr::Agent;
 use crate::shared::HubError;
 use crate::shared::events::{self, Event, EventKind};
@@ -93,8 +94,10 @@ pub fn run_at(run: &RunFolder, request: AtRequest, now: &Zoned) -> Result<Outcom
 /// Holds each timed message whose time has come for each of its
 /// sessions, logs `timed_held` and deletes its file. The held messages
 /// then go out through `deliver_held_messages`. A crash or an error after
-/// some holds holds the message again on the next check.
+/// some holds holds the message again on the next check. A message to
+/// every worker waits for a check where `card list` works.
 pub(crate) fn hold_due_messages(
+    cards: &dyn Cards,
     run: &RunFolder,
     agents: &[Agent],
     now: &Zoned,
@@ -109,7 +112,13 @@ pub(crate) fn hold_due_messages(
         }
         let names: Vec<String> = match message.to {
             Recipients::Names(names) => names,
-            Recipients::AllWorkers => list_live_workers(run, agents)?,
+            Recipients::AllWorkers => {
+                let Ok(listed) = cards.list_cards() else {
+                    continue;
+                };
+                let board = listed.into_iter().map(|card| card.key).collect();
+                list_live_workers(run, agents, &board)?
+            }
         };
         for name in &names {
             messages::hold_message(run, name, None, &message.text, now)?;
@@ -128,16 +137,21 @@ pub(crate) fn hold_due_messages(
     Ok(())
 }
 
-/// Returns the names of the live workers. A worker's name holds a card
-/// key, or it has reported in this run, and it is never a hub. Other
-/// sessions are the user's own.
-fn list_live_workers(run: &RunFolder, agents: &[Agent]) -> Result<Vec<String>, HubError> {
+/// Returns the names of the live workers. A worker's name holds the key
+/// of a card on the board, or it has reported in this run, and it is
+/// never a hub. Other sessions are the user's own.
+fn list_live_workers(
+    run: &RunFolder,
+    agents: &[Agent],
+    board: &BTreeSet<CardKey>,
+) -> Result<Vec<String>, HubError> {
     let reported = run.list_reported_names()?;
     Ok(agents
         .iter()
         .filter(|agent| !is_hub_name(&agent.name))
         .filter(|agent| {
-            CardKey::find_in_name(&agent.name).is_some() || reported.any.contains(&agent.name)
+            CardKey::find_card_in_name(&agent.name, board).is_some()
+                || reported.any.contains(&agent.name)
         })
         .map(|agent| agent.name.clone())
         .collect())
