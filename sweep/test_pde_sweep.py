@@ -19,8 +19,8 @@ NOW = datetime(2026, 11, 12, 18, 0, tzinfo=timezone.utc)
 COMMIT_DATE = "2026-11-01T12:00:00+00:00"
 # A fake hub that sees two cards with no session, as after a restart.
 FAKE_HUB = """#!/bin/sh
-echo '{"no_session": [{"card": "ABC-KB-001", "stage": "active"},
-  {"card": "ABC-KB-004", "stage": "active"}]}'
+echo '{"no_session": [{"card": "ABCD-001", "stage": "active"},
+  {"card": "ABCD-004", "stage": "active"}]}'
 """
 # A fake card with one stuck card, one card with a next step, and three
 # in-review cards. Two link to merged pull requests, one of them under
@@ -29,15 +29,15 @@ echo '{"no_session": [{"card": "ABC-KB-001", "stage": "active"},
 FAKE_CARD = """#!/bin/sh
 case "$*" in
   "list --stage in-review")
-    echo "ABC-KB-002 in-review   build    Some work"
-    echo "ABC-KB-003 in-review   build    More work"
+    echo "ABCD-002 in-review   build    Some work"
+    echo "ABCD-003 in-review   build    More work"
     echo "ABCD-005 in-review   build    New work" ;;
-  "show ABC-KB-001") printf -- '---\\nstage: active\\n---\\n# Work\\n' ;;
-  "show ABC-KB-002")
+  "show ABCD-001") printf -- '---\\nstage: active\\n---\\n# Work\\n' ;;
+  "show ABCD-002")
     printf -- '---\\nprs:\\n  - "https://github.com/o/r/pull/7"\\n---\\n' ;;
-  "show ABC-KB-003")
+  "show ABCD-003")
     printf -- '---\\nprs:\\n  - "https://github.com/o/r/pull/8"\\n---\\n' ;;
-  "show ABC-KB-004")
+  "show ABCD-004")
     printf -- '---\\nstage: active\\n---\\n- note (hub): next: wait\\n' ;;
   "show ABCD-005")
     printf -- '---\\nprs:\\n  - "https://github.com/o/r/pull/9"\\n---\\n' ;;
@@ -277,20 +277,20 @@ class TestMergeNoSessionCards:
         keeps a card from going missing or showing twice.
         """
         first = json.dumps(
-            {"no_session": [{"card": "B-KB-2", "stage": "in-review"}]}
+            {"no_session": [{"card": "BBBB-002", "stage": "in-review"}]}
         )
         second = json.dumps(
             {
                 "no_session": [
-                    {"card": "A-KB-1", "stage": "active"},
-                    {"card": "B-KB-2", "stage": "in-review"},
+                    {"card": "AAAA-001", "stage": "active"},
+                    {"card": "BBBB-002", "stage": "in-review"},
                 ]
             }
         )
 
         cards = pde_sweep.merge_no_session_cards([first, second])
 
-        assert cards == [("A-KB-1", "active"), ("B-KB-2", "in-review")]
+        assert cards == [("AAAA-001", "active"), ("BBBB-002", "in-review")]
 
 
 class TestFindCardPrUrls:
@@ -401,9 +401,9 @@ class TestRun:
         assert read_items(report, "lost-requests")[0].startswith(
             "- ab5246d8 pending"
         )
-        assert read_items(report, "stuck-cards") == ["- ABC-KB-001 active"]
+        assert read_items(report, "stuck-cards") == ["- ABCD-001 active"]
         assert read_items(report, "review-cards-pr-done") == [
-            "- ABC-KB-002 https://github.com/o/r/pull/7 MERGED",
+            "- ABCD-002 https://github.com/o/r/pull/7 MERGED",
             "- ABCD-005 https://github.com/o/r/pull/9 MERGED",
         ]
         assert read_items(report, "dirty-worktrees") == [
@@ -437,9 +437,9 @@ class TestRun:
         report = run_sweep(home, bin_folder)
 
         stuck = "\n".join(read_items(report, "stuck-cards"))
-        assert "ABC-KB-004" not in stuck
+        assert "ABCD-004" not in stuck
         done = "\n".join(read_items(report, "review-cards-pr-done"))
-        assert "ABC-KB-003" not in done
+        assert "ABCD-003" not in done
 
     def test_sweep_caps_each_kind_at_ten(
         self, home: Path, tmp_path: Path

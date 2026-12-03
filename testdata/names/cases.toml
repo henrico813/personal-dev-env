@@ -59,7 +59,6 @@ fields = { code = "PDEV", n = "516" }
 [[parse]]
 rule = "card_key"
 name = "PDEV-KB-012"
-fields = { code = "PDEV", n = "012" }
 
 [[parse]]
 rule = "card_file"
@@ -68,21 +67,20 @@ fields = { key = "PDEV-516", title = "Retry uploads" }
 
 [[parse]]
 rule = "card_file"
+name = "PDEV-516.md"
+fields = { key = "PDEV-516" }
+
+[[parse]]
+rule = "card_file"
 name = "PDEV-KB-012 Retry uploads.md"
-fields = { key = "PDEV-KB-012", title = "Retry uploads" }
 
 [[parse]]
 rule = "card_file"
-name = "PDEV-KB-012.md"
-fields = { key = "PDEV-KB-012" }
+name = "PDEV-516A Retry uploads.md"
 
 [[parse]]
 rule = "card_file"
-name = "PDEV-KB-012A Retry uploads.md"
-
-[[parse]]
-rule = "card_file"
-name = "RESEARCH-PDEV-KB-012 Notes.md"
+name = "RESEARCH-PDEV-516 Notes.md"
 
 [[parse]]
 rule = "card_file"
@@ -105,4 +103,3 @@ fields = { key = "pdev-516", role = "plan-3" }
 [[parse]]
 rule = "agent"
 name = "pdev-kb-012-plan-3"
-fields = { key = "pdev-kb-012", role = "plan-3" }

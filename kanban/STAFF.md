@@ -4,14 +4,14 @@ This is a draft handoff for the Herdr session `general-staff`. It
 supervises the user's other agent sessions. It keeps the card board,
 watches the sessions, and brings the user only what needs them.
 
-Example. A worker on card `DEMO-KB-004` writes in its report file
+Example. A worker on card `DEMO-104` writes in its report file
 that it needs the user to approve its plan. The staff agent runs
-`card add DEMO-KB-004 "Open Questions" "approve plan DEMO-415"`,
+`card add DEMO-104 "Open Questions" "approve plan DEMO-415"`,
 which gives the item the card's next Q number, such as Q1. It then
 shows the user that one item in its own pane. The user approves. The
-staff agent runs `hub answer DEMO-KB-004 Q1 "approved"` first. It
+staff agent runs `hub answer DEMO-104 Q1 "approved"` first. It
 then sends the answer with
-`herdr agent prompt demo-kb-004-impl "approved"`, and checks in
+`herdr agent prompt demo-104-impl "approved"`, and checks in
 `fleet` that the worker started again.
 
 ## Its cycle
@@ -40,7 +40,7 @@ wait for the next report.
   in-review is full, it leaves finished cards in active and tells the
   user.
 - Watches sessions with `fleet`. Each worker session is named after
-  its card key, such as `demo-kb-004-impl`.
+  its card key, such as `demo-104-impl`.
 - Retires sessions. When a card is `done` or `dropped`, it closes
   that card's tab with `herdr tab close`.
 - Never writes code, never merges, and never edits a plan.

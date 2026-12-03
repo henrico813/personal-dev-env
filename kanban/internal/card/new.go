@@ -107,7 +107,7 @@ func FindNextNumber(projects Projects, code string) (int, error) {
 		if !ok {
 			return nil
 		}
-		// An old card key such as DEMO-KB-012 counts as 12.
+		// A plan key such as DEMO-412A counts as 412.
 		digits := strings.Map(func(r rune) rune {
 			if r >= '0' && r <= '9' {
 				return r

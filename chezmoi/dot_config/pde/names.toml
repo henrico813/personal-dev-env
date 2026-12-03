@@ -25,19 +25,18 @@
 version = 1
 
 # A card's key, such as PDEV-516. {code} comes from the "Project
-# code:" line in the project folder's AGENTS.md. Older cards keep
-# keys such as PDEV-KB-012, which parse still reads. The hub and
-# sweep read a new key only when its code has exactly four characters.
+# code:" line in the project folder's AGENTS.md. The hub and sweep
+# read a key only when its code has exactly four characters.
 [card_key]
 make = "{code}-{n|pad3}"
-parse = '^(?P<code>[A-Z][A-Z0-9]*)-(?:KB-)?(?P<n>[0-9]{3,})$'
+parse = '^(?P<code>[A-Z][A-Z0-9]*)-(?P<n>[0-9]{3,})$'
 
 # A card note's file name, such as "PDEV-516 Retry uploads.md". A plan
 # note can have the same shape, so card also checks the note's type
 # field.
 [card_file]
 make = "{key} {title}.md"
-parse = '^(?P<key>[A-Z][A-Z0-9]*-(?:KB-)?[0-9]{3,})(?: (?P<title>.*))?\.md$'
+parse = '^(?P<key>[A-Z][A-Z0-9]*-[0-9]{3,})(?: (?P<title>.*))?\.md$'
 
 # A plan note's file name, such as "PDEV-412 Retry uploads.md".
 [plan_file]
@@ -60,7 +59,7 @@ parse = '^(?P<type>feat|fix|docs|test|refactor|perf|build|ci|chore|style|revert)
 # The Herdr agent working on a card, such as pdev-516-build.
 [agent]
 make = "{key|lower}-{role}"
-parse = '^(?P<key>[a-z][a-z0-9]*-(?:kb-)?[0-9]{3,})-(?P<role>[a-z0-9-]+)$'
+parse = '^(?P<key>[a-z][a-z0-9]*-[0-9]{3,})-(?P<role>[a-z0-9-]+)$'
 
 # A hub's Herdr agent, such as kanban-hub-7. A review agent's name
 # can fit this pattern too, so readers check review_agent first.

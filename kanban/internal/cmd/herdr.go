@@ -91,24 +91,6 @@ func findAgentSession(e *env, agent string) (card.AgentSession, error) {
 	return card.AgentSession{Name: name, Entry: got.Agent + " " + got.Session.Value}, nil
 }
 
-// Runs "herdr agent list" for card rekey, which refuses cards that a
-// running worker holds. An agent with no session gets an empty Entry.
-func listLiveAgents() ([]card.AgentSession, error) {
-	agents, err := listHerdrAgents()
-	if err != nil {
-		return nil, fmt.Errorf("herdr agent list failed (%w), so live workers are unknown", err)
-	}
-	live := make([]card.AgentSession, 0, len(agents))
-	for _, agent := range agents {
-		entry := ""
-		if agent.Session != nil && agent.Session.Value != "" {
-			entry = agent.Agent + " " + agent.Session.Value
-		}
-		live = append(live, card.AgentSession{Name: agent.Name, Entry: entry})
-	}
-	return live, nil
-}
-
 // Runs "herdr agent list" and reads its result.agents.
 func listHerdrAgents() ([]herdrAgent, error) {
 	stdout, _, err := runHerdr("agent", "list")
