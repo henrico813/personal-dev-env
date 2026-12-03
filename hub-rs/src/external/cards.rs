@@ -781,17 +781,36 @@ mod tests {
 
     /// Status, the board and the run brief list cards in key order. A
     /// number sorted as text puts `ABC-100` before `ABC-99`, which hides
-    /// the newest card among the oldest.
+    /// the newest card among the oldest. A `-KB-` code past three
+    /// digits must keep the whole number, and a leading zero must not
+    /// pull `ABC-07` apart from `ABC-7`.
     #[test]
     fn card_keys_sort_by_code_then_number() {
-        let mut keys: Vec<CardKey> = ["ABC-100", "DEMO-KB-010", "ABC-99", "DEMO-KB-009"]
-            .map(|key| key.parse().unwrap())
-            .into();
+        let mut keys: Vec<CardKey> = [
+            "ABC-100",
+            "DEMO-KB-1000",
+            "ABC-99",
+            "DEMO-KB-999",
+            "ABC-7",
+            "ABC-07",
+        ]
+        .map(|key| key.parse().unwrap())
+        .into();
 
         keys.sort();
 
         let sorted: Vec<&str> = keys.iter().map(CardKey::as_str).collect();
-        assert_eq!(sorted, ["ABC-99", "ABC-100", "DEMO-KB-009", "DEMO-KB-010"]);
+        assert_eq!(
+            sorted,
+            [
+                "ABC-07",
+                "ABC-7",
+                "ABC-99",
+                "ABC-100",
+                "DEMO-KB-999",
+                "DEMO-KB-1000"
+            ]
+        );
     }
 
     /// `run_status` and `run_brief` show the days and reason of each

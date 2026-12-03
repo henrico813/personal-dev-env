@@ -113,6 +113,9 @@ fn run_next_limits_timed_all_to_workers() {
         make_agent("demo-kb-007-impl", AgentStatus::Idle),
         make_agent("docs-fix", AgentStatus::Idle),
         make_agent("notes-chat", AgentStatus::Idle),
+        // A name with a card shape whose key the board lacks, so this
+        // is the user's own session, not a worker.
+        make_agent("merge-553-fix", AgentStatus::Idle),
     ];
     test_tools
         .cards
@@ -145,6 +148,50 @@ fn run_next_limits_timed_all_to_workers() {
             ("docs-fix".to_owned(), "hub: Resume work.".to_owned()),
         ]
     );
+}
+
+/// A timed message to every live worker waits for a check where
+/// `card list` works. On a failing list the hub cannot tell workers
+/// from the user's own sessions, so the message must stay stored.
+/// Sent early it would reach the wrong sessions, and dropped it would
+/// be lost.
+#[test]
+fn run_next_holds_message_when_list_fails() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![make_agent("demo-kb-007-impl", AgentStatus::Idle)];
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+    store_for_eight_pm(
+        &test_tools,
+        PAST_NOON,
+        Recipients::AllWorkers,
+        "Resume work.",
+    );
+    let timed = test_tools.run_path().join("timed");
+
+    // The list fails, so this check holds the message and sends none.
+    test_tools.cards.read_error = Some("card: no default vault".to_owned());
+    let first = check_once(&test_tools);
+
+    assert_eq!(first, "timeout (hub -)");
+    assert_eq!(fs::read_dir(&timed).unwrap().count(), 1);
+    assert!(test_tools.herdr.prompts.borrow().is_empty());
+
+    // The next check, with the list working, sends the held message.
+    test_tools.cards.read_error = None;
+    let second = check_once(&test_tools);
+
+    assert_eq!(second, "timed message to 1 session: /tmp/resume.md (hub -)");
+    assert_eq!(
+        *test_tools.herdr.prompts.borrow(),
+        [(
+            "demo-kb-007-impl".to_owned(),
+            "hub: Resume work.".to_owned()
+        )]
+    );
+    assert_eq!(fs::read_dir(&timed).unwrap().count(), 0);
 }
 
 /// A send problem wins the line of the check that held the message.

@@ -162,4 +162,24 @@ mod tests {
             ]
         );
     }
+
+    /// A SINCE YOU LEFT row links to a card only when the board holds
+    /// the key an event's words hold. A word with a card shape that is
+    /// no card, such as `iso-8601`, must give no card, or the row
+    /// would open a note that does not exist.
+    #[test]
+    fn find_event_card_needs_board_card() {
+        let board: BTreeSet<CardKey> = ["DEMO-KB-001"].map(|key| key.parse().unwrap()).into();
+        let make_event = |text: &str| AwayEvent {
+            at: "2026-11-15T09:05:00Z".parse().unwrap(),
+            time: "09:05".to_owned(),
+            text: text.to_owned(),
+        };
+
+        let off_board = find_event_card(&make_event("iso-8601 reported"), &board);
+        let on_board = find_event_card(&make_event("demo-kb-001-build reported"), &board);
+
+        assert_eq!(off_board.as_ref().map(CardKey::as_str), None);
+        assert_eq!(on_board.as_ref().map(CardKey::as_str), Some("DEMO-KB-001"));
+    }
 }
