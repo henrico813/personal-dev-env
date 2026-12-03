@@ -43,7 +43,9 @@ that the new session does not repeat a mistake.>
 
 1. <Each decision, in the user's words where the wording matters.
    For an answer to a question, add where the user gave it and the
-   question's Q number, such as "(Q3)".>
+   question's Q number, such as "(Q3)". For a question on a card,
+   give its card key and the card's own number for it, such as
+   "(DEMO-516 Q3)", as SKILL.md says.>
 
 ## Your work
 
@@ -76,10 +78,11 @@ and the time it checked them.
 
 Drop each question the user answered or made moot. A plain reply can
 settle a question, as "Questions for the user" in the `herdr-hub`
-skill says. Ask the rest first, with the same Q numbers, in the short form of the `status-updates` skill,
-since the user's replies name questions by these numbers. Give no Q
-number listed in What the user decided to a new question until its
-batch ends, as "Question numbers" in that skill says. When this
+skill says. Ask the rest first, with the same Q numbers, in the short
+form of the `status-updates` skill, since the user's replies name
+questions by these numbers. Give no Q number listed in What the user
+decided to a new question until its batch ends, as "Question numbers"
+in `status-updates` says. When this
 handoff names a report file, write the questions there in full
 instead, as Coordination says.
 
@@ -94,21 +97,21 @@ instead, as Coordination says.
 - Write progress-only news to <the new session's status file>.
   Report each question, blocker or finished work that "<this
   session's agent name>" waits on, such as a PR opening. Run
-  `hub report --run "<run folder>" <the new session's agent name>
-  <file>`, then end your turn. The command replaces <report file>
-  whole with <file>. Never prompt "<this session's agent name>"; it
-  learns of your report when your turn ends.
+  `hub report --run "<run folder>" <file>`, then end your turn. The
+  command finds your agent name itself and replaces
+  `report-<your agent name>.md` in <run folder> whole with <file>.
+  Never prompt "<this session's agent name>"; it learns of your
+  report when your turn ends.
 - <When this session keeps nothing and no hub runs: leave out the
   `hub report` bullet above, and say the new session asks the user in
   its own pane.>
-- <When a hub runs, change three things in the `hub report` bullet
+- <When a hub runs, change two things in the `hub report` bullet
   above. Put the hub's agent name in place of "<this session's agent
-  name>". Put the hub's run folder in place of <run folder>. Put a
-  file in that folder in place of <report file>. Then add the bullet
-  "You report only to the hub." to the handoff. Below it, turn the
-  rest of this placeholder into bullets. Each bullet speaks to the
-  new session as "you". To wait on a long job, such as a test run,
-  the new session first runs `hub wait` with
+  name>". Put the hub's run folder in place of <run folder>. Then add
+  the bullet "You report only to the hub." to the handoff. Below it,
+  turn the rest of this placeholder into bullets. Each bullet speaks
+  to the new session as "you". To wait on a long job, such as a test
+  run, the new session first runs `hub wait` with
   `--run "<run folder>"`, its agent name, `--file <summary file>` and
   `--deadline <minutes>`. Then it starts the job with
   `setsid nohup bash <script> > <log> 2>&1 &`, so the job outlives
