@@ -179,20 +179,35 @@ func checkMove(projects Projects, cardKey, text, current, target string, byUser 
 	if !hasLimit || byUser {
 		return nil
 	}
+	if isOutsideLimit(ReadFields(text)["kind"].Text, target) {
+		return nil
+	}
 	cards, err := LoadAll(projects)
 	if err != nil {
 		return err
 	}
-	count := 0
-	for _, c := range cards {
-		if c.ReadStage() == target {
-			count++
-		}
-	}
+	count := CountLimitedCards(cards, target)
 	if count >= limit {
 		return fmt.Errorf("%d cards are in %s, the limit is %d. Ask the user which to finish first.", count, target, limit) //nolint:staticcheck // the Python card's words
 	}
 	return nil
+}
+
+// Counts the cards in stage that its limit covers. Research cards run in
+// the background, so they never count toward the active limit.
+func CountLimitedCards(cards []Card, stage string) int {
+	count := 0
+	for _, c := range cards {
+		if c.ReadStage() == stage && !isOutsideLimit(c.ReadKind(), stage) {
+			count++
+		}
+	}
+	return count
+}
+
+// Reports whether a card of this kind skips the limit of stage.
+func isOutsideLimit(kind, stage string) bool {
+	return kind == "research" && stage == Active
 }
 
 // Reads the title from the first "# " heading without the card key, or ""

@@ -152,19 +152,20 @@ pub(crate) fn collect_session_facts(
         .iter()
         .map(|card| (card.key.clone(), card.stage))
         .collect();
+    let board: BTreeSet<CardKey> = stages.keys().cloned().collect();
     let reported = run.list_reported_names()?;
     // A worker may move on to another card, as when it merges several
     // pull requests, so the cards its newest report names are its too.
     let mut report_keys = BTreeMap::new();
     for agent in &agents {
         if reported.any.contains(&agent.name) {
-            let keys = read_reported_keys(run, &agent.name, &mut problems);
+            let keys = read_reported_keys(run, &agent.name, &board, &mut problems);
             report_keys.insert(agent.name.clone(), keys);
         }
     }
     let named_keys = agents
         .iter()
-        .filter_map(|agent| CardKey::find_in_name(&agent.name))
+        .filter_map(|agent| CardKey::find_card_in_name(&agent.name, &board))
         .chain(parked.iter().map(|record| record.card.clone()))
         .chain(report_keys.values().flatten().flatten().cloned());
     let open_keys: Vec<CardKey> = named_keys
@@ -231,7 +232,7 @@ pub(crate) fn collect_session_facts(
                 from_report: false,
             })
         };
-        let key = find_session_card(&agent.name, session_id, &notes);
+        let key = find_session_card(&agent.name, session_id, &board, &notes);
         let own_card = key.as_ref().and_then(read_card_facts);
         let reported_keys = report_keys.get(&agent.name);
         let reported_card = reported_keys
@@ -262,8 +263,8 @@ pub(crate) fn collect_session_facts(
         };
         let card_unknown = stages_failed
             || report_unknown
-            || CardKey::find_in_name(&agent.name)
-                .is_some_and(|key| !stages.contains_key(&key) || failed_keys.contains(&key));
+            || CardKey::find_card_in_name(&agent.name, &board)
+                .is_some_and(|key| failed_keys.contains(&key));
         let reports = read_report_facts(&agent.name, &reported, memory);
         let report_read = reports.ever_reported && !reports.unread;
         let stage = card.as_ref().map(|card| card.stage);
@@ -289,7 +290,10 @@ pub(crate) fn collect_session_facts(
                 || match_open_request(&agent, &open_requests.requests),
             filed_request_recently: match_open_request(&agent, &open_requests.recent),
             wait_open: open_waits.contains(&agent.name),
-            handed_off: memory.handed_off.contains(&agent.name),
+            handed_off: agent
+                .session_id
+                .as_deref()
+                .is_some_and(|session| memory.handed_off_sessions.contains(session)),
             messages: counts.get(&agent.name).copied().unwrap_or_default(),
             agent: Some(agent),
             parked: None,
@@ -370,14 +374,15 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
     }
 }
 
-/// Returns the card key in a session's name, else the key of a card
-/// read here whose `sessions` list holds its ID.
+/// Returns the key in a session's name when `board` holds it, else the
+/// key of a card read here whose `sessions` list holds its ID.
 fn find_session_card(
     name: &str,
     session_id: Option<&str>,
+    board: &BTreeSet<CardKey>,
     notes: &BTreeMap<CardKey, CardNote>,
 ) -> Option<CardKey> {
-    if let Some(key) = CardKey::find_in_name(name) {
+    if let Some(key) = CardKey::find_card_in_name(name, board) {
         return Some(key);
     }
     let session_id = session_id?;
@@ -387,15 +392,18 @@ fn find_session_card(
         .map(|(key, _)| key.clone())
 }
 
-/// Returns the card keys the session's newest report names, or `None`
-/// when that report cannot be read.
+/// Returns the keys of cards on `board` that the session's newest
+/// report names, or `None` when that report cannot be read.
 fn read_reported_keys(
     run: &RunFolder,
     name: &str,
+    board: &BTreeSet<CardKey>,
     problems: &mut Vec<String>,
 ) -> Option<Vec<CardKey>> {
     match run.read_newest_report(name) {
-        Ok(text) => Some(text.map_or_else(Vec::new, |text| CardKey::find_all_in_text(&text))),
+        Ok(text) => {
+            Some(text.map_or_else(Vec::new, |text| CardKey::find_all_in_text(&text, board)))
+        }
         Err(error) => {
             add_problem_once(problems, format!("reports: {error}"));
             None
@@ -462,7 +470,7 @@ fn check_card_worktrees(agent: &Agent, key: Option<&CardKey>) -> Unsaved {
 }
 
 /// Tells whether the card holds an open question that hub waiting
-/// lists, which needs a listed stage such as active, not draft.
+/// lists, which needs a card in one of `LISTED_STAGES`.
 fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
     LISTED_STAGES.contains(&stage) && note.is_some_and(|note| !note.open_questions.is_empty())
 }

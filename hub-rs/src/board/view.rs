@@ -509,7 +509,9 @@ impl Board {
         }
         match (&self.since_time, &self.queue) {
             (Some(time), Some(queue)) => {
-                let count = since::group_events_by_card(self.select_away_events(queue)).len();
+                let count =
+                    since::group_events_by_card(self.select_away_events(queue), &queue.card_keys)
+                        .len();
                 let cards = if count == 1 { "card" } else { "cards" };
                 format!("{title} AT {time}  {count} {cards}")
             }
@@ -542,7 +544,7 @@ impl Board {
             }
         };
         let mut lines = Vec::new();
-        for row in since::group_events_by_card(self.select_away_events(queue)) {
+        for row in since::group_events_by_card(self.select_away_events(queue), &queue.card_keys) {
             let id = row.format_row_id();
             let is_open = self.open_cards.contains(&id);
             let (mark, end) = if is_open {
@@ -1291,7 +1293,8 @@ impl Board {
             Line::Fault(number) => Some(LineId::Fault(number)),
             Line::Event(number) => {
                 let queue = self.queue.as_ref()?;
-                let rows = since::group_events_by_card(self.select_away_events(queue));
+                let rows =
+                    since::group_events_by_card(self.select_away_events(queue), &queue.card_keys);
                 Some(LineId::Event(rows.get(number)?.format_row_id()))
             }
         }
@@ -1401,6 +1404,18 @@ pub(super) mod tests {
                 make_card("DEMO-KB-020", Stage::Todo, "Sort ready cards", &[]),
                 make_card("OPS-KB-001", Stage::Draft, "Watch the disks", &[]),
             ],
+            // Cards 004 and 005 are done, and `make_fold_queue` names them.
+            card_keys: [
+                "DEMO-KB-001",
+                "DEMO-KB-002",
+                "DEMO-KB-004",
+                "DEMO-KB-005",
+                "DEMO-KB-010",
+                "DEMO-KB-020",
+                "OPS-KB-001",
+            ]
+            .map(|key| key.parse().unwrap())
+            .into(),
             questions: vec![OpenQuestion {
                 key: "DEMO-KB-001".parse().unwrap(),
                 project: "Demo".to_owned(),

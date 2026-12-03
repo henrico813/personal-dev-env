@@ -1,0 +1,135 @@
+//! Keeps the question numbers Q1 to Q9 in `questions.json` in the state
+//! folder, so every hub on this PC shows the same number for a
+//! question. Only `hub waiting` gives numbers out, through
+//! `give_question_numbers`.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::external::cards::CardKey;
+use crate::shared::HubError;
+use crate::shared::questions::OpenQuestion;
+use crate::shared::run_folder::{take_file_lock, write_file_whole};
+
+/// The highest question number, so each reply key has one digit.
+const MAX_NUMBER: u8 = 9;
+
+/// One question number of the open batch.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct NumberEntry {
+    /// 1 to 9.
+    pub number: u8,
+    pub key: CardKey,
+    /// The card number, the one `card` gave the item, which `hub answer` records on.
+    pub card_number: u32,
+    /// The title the user saw. An item whose title changed counts as
+    /// another question, so a reply never lands on unseen text.
+    pub title: String,
+}
+
+impl NumberEntry {
+    /// Returns whether this number was given to `question`.
+    fn is_given_to(&self, question: &OpenQuestion) -> bool {
+        self.key == question.key
+            && self.card_number == question.number
+            && self.title == question.title
+    }
+}
+
+/// The questions that hold question numbers, Q1 first. The batch ends when
+/// none of them waits any more.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Batch {
+    pub numbers: Vec<NumberEntry>,
+}
+
+impl Batch {
+    /// Ends the batch when none of its questions is in `open`. Then gives
+    /// the next number to each question in `open` that has none, in list
+    /// order, up to Q9; the rest are held. A number freed by an answer is
+    /// not given again until the batch ends, so a reply to an older
+    /// message still names one question.
+    fn give_numbers(&mut self, open: &[OpenQuestion]) {
+        let is_settled = |entry: &NumberEntry| !open.iter().any(|q| entry.is_given_to(q));
+        if self.numbers.iter().all(is_settled) {
+            self.numbers.clear();
+        }
+        for question in open {
+            if self.find_question(question).is_some() {
+                continue;
+            }
+            let highest = self.numbers.iter().map(|entry| entry.number).max();
+            let next = highest.unwrap_or(0) + 1;
+            if next > MAX_NUMBER {
+                return;
+            }
+            self.numbers.push(NumberEntry {
+                number: next,
+                key: question.key.clone(),
+                card_number: question.number,
+                title: question.title.clone(),
+            });
+        }
+    }
+
+    /// Returns the entry that holds question number `number`, if any.
+    pub(crate) fn find_number(&self, number: u32) -> Option<&NumberEntry> {
+        self.numbers
+            .iter()
+            .find(|entry| u32::from(entry.number) == number)
+    }
+
+    /// Returns the entry given to `question`, if any.
+    pub(crate) fn find_question(&self, question: &OpenQuestion) -> Option<&NumberEntry> {
+        self.numbers
+            .iter()
+            .find(|entry| entry.is_given_to(question))
+    }
+}
+
+/// Reads the batch from `questions.json` in `state_folder`. A missing
+/// file is an empty batch. A reader needs no lock, since a write
+/// replaces the file by a rename.
+///
+/// # Errors
+///
+/// `HubError::File` when the file cannot be read or is not a batch.
+pub(crate) fn read_batch(state_folder: &Path) -> Result<Batch, HubError> {
+    let path = state_folder.join("questions.json");
+    let wrap_io_error = |source| HubError::File {
+        path: path.clone(),
+        source,
+    };
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|error| wrap_io_error(error.into())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Batch::default()),
+        Err(error) => Err(wrap_io_error(error)),
+    }
+}
+
+/// Gives question numbers to `open`, as `Batch::give_numbers` says, and
+/// saves the batch. It holds `questions.json.lock` from the read to the
+/// rename, so two hubs never give one number to two questions.
+///
+/// # Errors
+///
+/// `HubError::File`, with `questions.json` unchanged.
+pub(crate) fn give_question_numbers(
+    state_folder: &Path,
+    open: &[OpenQuestion],
+) -> Result<Batch, HubError> {
+    // The lock lasts until `_lock` drops at the end of this function.
+    let _lock = take_file_lock(&state_folder.join("questions.json.lock"))?;
+    let mut batch = read_batch(state_folder)?;
+    batch.give_numbers(open);
+    let path = state_folder.join("questions.json");
+    let text = serde_json::to_string_pretty(&batch).map_err(|error| HubError::File {
+        path: path.clone(),
+        source: error.into(),
+    })?;
+    write_file_whole(&path, &text)?;
+    Ok(batch)
+}

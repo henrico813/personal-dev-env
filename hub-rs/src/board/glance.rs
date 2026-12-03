@@ -492,7 +492,7 @@ fn format_heading_line(panel: Panel, glance: &Glance<'_>, width: usize) -> TextL
             }
             Panel::Since => {
                 let events = away::find_events_since(&queue.events, glance.since);
-                let count = since::group_events_by_card(events).len();
+                let count = since::group_events_by_card(events, &queue.card_keys).len();
                 match glance.since_time {
                     Some(time) => {
                         name = format!("{name} AT {time}");
@@ -561,7 +561,7 @@ fn list_block_rows(
         }
         Panel::Since => {
             let events = away::find_events_since(&queue.events, glance.since);
-            let cards = since::group_events_by_card(events);
+            let cards = since::group_events_by_card(events, &queue.card_keys);
             let rows = cards
                 .iter()
                 .map(|row| format_since_row(row, &queue.cards, width, glance.color))
@@ -615,7 +615,7 @@ fn list_detail_lines(
             .collect(),
         Panel::Active => {
             let events = away::find_events_since(&queue.events, glance.since);
-            let cards = since::group_events_by_card(events);
+            let cards = since::group_events_by_card(events, &queue.card_keys);
             find_items(glance.groups, list_block_groups(panel))
                 .iter()
                 .map(|item| {
@@ -654,7 +654,7 @@ fn list_row_lines(panel: Panel, glance: &Glance<'_>) -> Vec<Line> {
     if panel == Panel::Since {
         let count = glance.queue.map_or(0, |queue| {
             let events = away::find_events_since(&queue.events, glance.since);
-            since::group_events_by_card(events).len()
+            since::group_events_by_card(events, &queue.card_keys).len()
         });
         return (0..count).map(Line::Event).collect();
     }

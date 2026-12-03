@@ -228,7 +228,7 @@ stage: {stage}
 stage_date: {stage_date}
 template_version: 2
 project: DevEnv
-kind: build
+kind: {kind}
 date_created: 2026-11-01
 plans: []
 prs:{prs}
@@ -338,6 +338,7 @@ def write_card(
     title: str = "Fix some bugs",
     sessions: tuple[str, ...] = (),
     prs: tuple[str, ...] = (),
+    kind: str = "build",
 ) -> Path:
     """Write a card note at a stage, with optional criteria and title.
 
@@ -351,6 +352,7 @@ def write_card(
         stage_date=stage_date,
         prs=format_list_field(prs),
         sessions=format_list_field(sessions),
+        kind=kind,
     )
     if criteria:
         text = text.replace(
@@ -981,6 +983,43 @@ class TestMove:
 
         assert result.returncode == (0 if moved else 1)
         stage = target if moved else source
+        assert f"stage: {stage}\n" in path.read_text()
+
+    @pytest.mark.parametrize(
+        ("target", "limit", "moved"),
+        [
+            pytest.param("active", 8, True, id="active-skipped"),
+            pytest.param("in-review", 6, False, id="in-review-kept"),
+        ],
+    )
+    def test_research_card_skips_only_active_limit(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        target: str,
+        limit: int,
+        moved: bool,
+    ) -> None:
+        """A research card enters a full active but not a full in-review.
+
+        Research runs in the background, so a full active must not hold
+        it back. In-review waits on the user to read the findings, so
+        its limit still keeps that queue short.
+        """
+        for number in range(2, 2 + limit):
+            write_card(projects, f"PDEV-KB-{number:03d}", target)
+        path = write_card(
+            projects,
+            KEY,
+            "todo",
+            "- [ ] Done.",
+            kind="research",
+        )
+
+        result = run_card("move", KEY, target, "--by", "general-staff")
+
+        assert result.returncode == (0 if moved else 1)
+        stage = target if moved else "todo"
         assert f"stage: {stage}\n" in path.read_text()
 
     def test_review_limit_skips_blocked_cards(
@@ -2322,6 +2361,25 @@ class TestBoard:
 
         assert result.returncode == 0
         assert "active 1 of 8, in-review 2 of 6\n" in result.stdout
+
+    @pytest.mark.cmd_board
+    def test_board_active_limit_excludes_research_cards(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """The limits line counts no research card in active.
+
+        Research cards skip the active limit, so counting them would
+        show active over its limit and hold back build cards.
+        """
+        write_card(projects, "PDEV-KB-001", "active")
+        write_card(projects, "PDEV-KB-002", "active", kind="research")
+
+        result = run_card("board")
+
+        assert result.returncode == 0
+        assert "active 1 of 8, in-review 0 of 6\n" in result.stdout
 
     @pytest.mark.cmd_board
     def test_board_prints_blocked_lines_hub_reads(

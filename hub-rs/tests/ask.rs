@@ -1,6 +1,7 @@
 mod common;
 
-use hub::commands::ask::{run_answer, run_ask};
+use hub::commands::ask::{run_answer, run_answer_number, run_ask};
+use hub::commands::waiting::run_waiting;
 use hub::external::cards::{CardKey, CardNote, OpenItem, Stage};
 use hub::shared::HubError;
 
@@ -87,13 +88,36 @@ fn run_ask_refuses_incomplete_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// The hub lists no question on a draft card, so a question asked
-/// there would never reach the user. `hub ask` refuses and writes
-/// nothing.
+/// A question can block releasing a draft card, so it must ride the
+/// card and reach the user through `hub waiting`, as on the other
+/// listed stages.
 #[test]
-fn run_ask_refuses_draft_card() {
+fn run_ask_adds_question_to_draft_card() {
     let test_tools = make_tools_with_card(CardNote {
         stage: Some(Stage::Draft),
+        ..CardNote::default()
+    });
+
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap();
+
+    assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Deploy tonight?'"]);
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        ["add DEMO-KB-007 Open Questions: Deploy tonight?\n  \
+          Deploy the new model tonight?\n  \
+          - A. Deploy from the branch.\n  \
+          - B. Wait until you return.\n  \
+          Recommended: A, since you test in the morning.\n  \
+          If no reply: B."]
+    );
+}
+
+/// A done or dropped card needs no answer, so `hub ask` refuses it and
+/// writes nothing, naming the stages whose cards list questions.
+#[test]
+fn run_ask_refuses_done_card() {
+    let test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Done),
         ..CardNote::default()
     });
 
@@ -104,8 +128,8 @@ fn run_ask_refuses_draft_card() {
     };
     assert_eq!(
         message,
-        "DEMO-KB-007 is in draft; the hub lists questions only on todo, \
-         active, in-review or blocked cards"
+        "DEMO-KB-007 is in done; the hub lists questions only on draft, \
+         todo, active, in-review or blocked cards"
     );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
@@ -237,7 +261,7 @@ fn run_answer_keeps_question_changed_since_read() {
         error.to_string(),
         "added the answer to DEMO-KB-007 Decisions, but DEMO-KB-007 Q3 \
          changed since the hub read it, so 'Deploy tonight?' stays open; \
-         find its number in hub waiting, then run card edit DEMO-KB-007 \
+         find its number with card show, then run card edit DEMO-KB-007 \
          \"Open Questions\" Q<n> --remove, never hub answer"
     );
     assert_eq!(
@@ -285,4 +309,70 @@ fn run_answer_refuses_empty_or_multiline_answer() {
         assert_eq!(message, "the answer must be one line of text", "{name}");
         assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
     }
+}
+
+/// Doubles with card `DEMO-KB-007` in active, holding card numbers Q1
+/// and Q3, after `hub waiting` gave them question numbers Q1 and Q2.
+fn make_tools_after_waiting() -> TestTools {
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![
+            make_item(1, "Is the cache needed?", &["- A. Yes.", "- B. No."]),
+            make_item(3, "Deploy tonight?", &["- A. Now.", "- B. Wait."]),
+        ],
+        ..CardNote::default()
+    });
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+    run_waiting(&test_tools.tools()).unwrap();
+    test_tools
+}
+
+/// The user replies `Q2A` with the number `hub waiting` showed, not
+/// the card's own Q3, so the answer must land on the card's Q3. The
+/// echo names the question and the whole choice, so the user sees at
+/// once when a reply hit the wrong question.
+#[test]
+fn run_answer_number_records_and_echoes() {
+    let test_tools = make_tools_after_waiting();
+
+    let outcome = run_answer_number(&test_tools.tools(), 2, "A").unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["Q2 (DEMO-KB-007) Deploy tonight? -> A: Now."]
+    );
+    assert_eq!(
+        test_tools.cards.writes.borrow().last().unwrap(),
+        "remove DEMO-KB-007 Q3"
+    );
+}
+
+/// A hand edit can change a question after the user saw it. Recording
+/// the reply then would answer text the user never read, so nothing
+/// is written.
+#[test]
+fn run_answer_number_refuses_changed_question() {
+    let mut test_tools = make_tools_after_waiting();
+    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+    note.open_questions[1].text = "Deploy next week?".to_owned();
+
+    let result = run_answer_number(&test_tools.tools(), 2, "A");
+
+    assert!(matches!(result, Err(HubError::NotDone(_))));
+    assert!(test_tools.cards.writes.borrow().is_empty());
+}
+
+/// A typo or a number from an old batch must not answer some other
+/// question, so a number no question holds writes nothing.
+#[test]
+fn run_answer_number_refuses_unknown_number() {
+    let test_tools = make_tools_after_waiting();
+
+    let result = run_answer_number(&test_tools.tools(), 7, "A");
+
+    assert!(matches!(result, Err(HubError::NotDone(_))));
+    assert!(test_tools.cards.writes.borrow().is_empty());
 }

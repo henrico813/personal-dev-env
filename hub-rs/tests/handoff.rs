@@ -302,6 +302,7 @@ fn run_handoff_records_old_hub_and_review() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["event"], "handoff");
     assert_eq!(events[0]["old"], "kanban-hub");
+    assert_eq!(events[0]["old_session"], "ses_old");
     assert_eq!(events[0]["tab"], "w1:t1");
     assert_eq!(events[0]["new"], "kanban-hub-2");
     assert!(
@@ -383,6 +384,7 @@ fn run_adopt_records_handoff_with_review() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["event"], "handoff");
     assert_eq!(events[0]["old"], "kanban-hub-3");
+    assert_eq!(events[0]["old_session"], "ses_old");
     assert_eq!(events[0]["tab"], "w1:t-kanban-hub-3");
     assert_eq!(events[0]["new"], "kanban-hub-4");
     let review = events[0]["review"].as_str().unwrap();

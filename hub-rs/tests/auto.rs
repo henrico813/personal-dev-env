@@ -318,6 +318,22 @@ fn run_auto_approve_given_reads_both_shapes() {
     assert!(test_tools.run_path().join("approved.md").exists());
 }
 
+/// The user's own words can hold a card-shaped word that is no card,
+/// such as `ISO-8601`. Only keys the board holds may stand for a card
+/// of the run, or a date standard would block the approval.
+#[test]
+fn run_auto_approve_given_ignores_off_board() {
+    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
+    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
+    let approval = make_approval(2, "Run demo-kb-001 in the order given in ISO-8601.", true);
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome =
+        run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now).unwrap();
+
+    assert_eq!(outcome.lines, ["approved run 2: 1 cards"]);
+}
+
 /// Later sessions check their work against `approved.md`. A second
 /// approval must not replace it, or the record would show a list or
 /// words other than the ones the user approved first.

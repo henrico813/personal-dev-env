@@ -43,8 +43,9 @@ that the new session does not repeat a mistake.>
 
 1. <Each decision, in the user's words where the wording matters.
    For an answer to a question, add where the user gave it and the
-   question's Q number, such as "(Q3)", with its card key for a
-   question on a card, such as "(DEMO-516 Q3)".>
+   question's Q number, such as "(Q3)". For a question on a card,
+   give its card key and the card's own number for it, such as
+   "(DEMO-516 Q3)", as SKILL.md says.>
 
 ## Your work
 
@@ -77,10 +78,11 @@ and the time it checked them.
 
 Drop each question the user answered or made moot. A plain reply can
 settle a question, as "Questions for the user" in the `herdr-hub`
-skill says. Ask the rest first, with the same Q numbers, in the short form of the `status-updates` skill,
-since the user's replies name questions by these numbers. Give no Q
-number listed in What the user decided to a new question until its
-batch ends, as "Question numbers" in that skill says. When this
+skill says. Ask the rest first, with the same Q numbers, in the short
+form of the `status-updates` skill, since the user's replies name
+questions by these numbers. Give no Q number listed in What the user
+decided to a new question until its batch ends, as "Question numbers"
+in `status-updates` says. When this
 handoff names a report file, write the questions there in full
 instead, as Coordination says.
 

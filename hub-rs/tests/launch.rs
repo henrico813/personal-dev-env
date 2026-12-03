@@ -273,14 +273,6 @@ fn run_launch_changes_nothing_when_check_fails() {
             in_hub_pane: true,
         },
         Case {
-            name: "missing-card",
-            worker: "demo-kb-404-impl",
-            handoff: "impl.md",
-            live: &[],
-            move_error: None,
-            in_hub_pane: true,
-        },
-        Case {
             name: "refused-move",
             worker: "demo-kb-007-impl",
             handoff: "impl.md",
@@ -337,6 +329,27 @@ fn run_launch_changes_nothing_when_check_fails() {
             case.name
         );
     }
+}
+
+/// A name such as `demo-kb-404-impl` may be a typo for a card's worker,
+/// or work such as `merge-553` that only looks like one. It starts with
+/// no card, and the warning tells the hub which it got. The missing
+/// card only warns, so the worker still starts, gets the handoff and
+/// links nothing.
+#[test]
+fn run_launch_warns_when_card_is_missing() {
+    let (test_tools, handoff) = make_launch_tools();
+
+    let lines = launch_worker(&test_tools, "demo-kb-404-impl", &handoff, None).unwrap();
+
+    assert_eq!(
+        lines[1],
+        "card list shows no DEMO-KB-404, so no card is linked"
+    );
+    assert!(test_tools.cards.links.borrow().is_empty());
+    assert_eq!(test_tools.herdr.created_tabs.borrow().len(), 1);
+    assert_eq!(test_tools.herdr.started.borrow().len(), 1);
+    assert_eq!(test_tools.herdr.prompts.borrow()[0].0, "demo-kb-404-impl");
 }
 
 /// A failure after the card moved or the worker started names each step

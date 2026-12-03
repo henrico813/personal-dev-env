@@ -77,27 +77,27 @@ fn run_waiting_prints_every_question_oldest_first() {
             "- A. Yes.",
             "- B. No.",
             "",
-            "**Q1. Pick a name (DEMO-KB-002, asked 2026-11-24)**",
+            "**Q2. Pick a name (DEMO-KB-002, asked 2026-11-24)**",
             "- A. Yes.",
             "- B. No.",
             "",
-            "**Q5. Keep the old logs (DEMO-KB-009, asked 2026-11-25)**",
+            "**Q3. Keep the old logs (DEMO-KB-009, asked 2026-11-25)**",
             "",
-            "**Q1. Drop the old page (DEMO-KB-001, undated)**",
+            "**Q4. Drop the old page (DEMO-KB-001, undated)**",
             "- A. Yes.",
             "- B. No.",
             "",
-            "Reply like `DEMO-KB-009 Q1A`.",
+            "Reply like `Q1A`.",
         ]
     );
 }
 
-/// The user decided that only cards in todo, active, in-review or
-/// blocked wait on them. A question on a draft card is still being
-/// written, and one on a done or dropped card needs no answer, so
-/// listing either asks the user for nothing.
+/// A question can block releasing a draft card, so its item is listed
+/// with those on todo, active, in-review and blocked cards. A done or
+/// dropped card needs no answer, so listing it asks the user for
+/// nothing.
 #[test]
-fn run_waiting_skips_draft_and_closed_cards() {
+fn run_waiting_lists_draft_skips_done_dropped() {
     let mut test_tools = TestTools::new();
     let cards = &mut test_tools.cards;
     let stages = [
@@ -124,10 +124,11 @@ fn run_waiting_skips_draft_and_closed_cards() {
     assert_eq!(
         titles,
         [
-            "**Q1. Deploy tonight (DEMO-KB-002, asked 2026-11-21)**",
-            "**Q1. Deploy tonight (DEMO-KB-003, asked 2026-11-21)**",
-            "**Q1. Deploy tonight (DEMO-KB-004, asked 2026-11-21)**",
-            "**Q1. Deploy tonight (DEMO-KB-005, asked 2026-11-21)**",
+            "**Q1. Deploy tonight (DEMO-KB-001, asked 2026-11-21)**",
+            "**Q2. Deploy tonight (DEMO-KB-002, asked 2026-11-21)**",
+            "**Q3. Deploy tonight (DEMO-KB-003, asked 2026-11-21)**",
+            "**Q4. Deploy tonight (DEMO-KB-004, asked 2026-11-21)**",
+            "**Q5. Deploy tonight (DEMO-KB-005, asked 2026-11-21)**",
         ]
     );
 }
@@ -197,5 +198,69 @@ fn run_waiting_counts_on_older_runs_hub() {
     assert_eq!(
         *test_tools.herdr.waiting_counts.borrow(),
         [("w1:kanban-hub-7".to_owned(), 1)]
+    );
+}
+
+/// Returns the bold title lines of `hub waiting`'s output.
+fn find_title_lines(lines: &[String]) -> Vec<&str> {
+    lines
+        .iter()
+        .filter(|line| line.starts_with("**Q"))
+        .map(String::as_str)
+        .collect()
+}
+
+/// The user may reply to an older message, so an answered question's
+/// number must not go to a new question while others in its batch
+/// still wait. Once none waits, numbering starts again at Q1, so keys
+/// stay one digit.
+#[test]
+fn run_waiting_keeps_numbers_until_batch_ends() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Deploy", Some(21));
+    add_question_card(cards, "DEMO-KB-002", Stage::Active, "Name", Some(22));
+    run_waiting(&test_tools.tools()).unwrap();
+
+    let cards = &mut test_tools.cards;
+    cards.card_notes.remove("DEMO-KB-002");
+    add_question_card(cards, "DEMO-KB-003", Stage::Active, "Logs", Some(23));
+    let mid_batch = run_waiting(&test_tools.tools()).unwrap();
+    let cards = &mut test_tools.cards;
+    cards.card_notes.clear();
+    add_question_card(cards, "DEMO-KB-004", Stage::Active, "Rename", Some(24));
+    let next_batch = run_waiting(&test_tools.tools()).unwrap();
+
+    assert_eq!(
+        find_title_lines(&mid_batch.lines),
+        [
+            "**Q1. Deploy (DEMO-KB-001, asked 2026-11-21)**",
+            "**Q3. Logs (DEMO-KB-003, asked 2026-11-23)**",
+        ]
+    );
+    assert_eq!(
+        find_title_lines(&next_batch.lines),
+        ["**Q1. Rename (DEMO-KB-004, asked 2026-11-24)**"]
+    );
+}
+
+/// A reply key has one digit, so at most nine questions show. The
+/// count and the Held line tell the user that more wait, so none is
+/// forgotten.
+#[test]
+fn run_waiting_holds_questions_past_q9() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    for day in 1..=10 {
+        let key = format!("DEMO-KB-{day:03}");
+        add_question_card(cards, &key, Stage::Active, "Pick", Some(day));
+    }
+
+    let outcome = run_waiting(&test_tools.tools()).unwrap();
+
+    assert_eq!(outcome.lines[0], "10 questions wait on you.");
+    assert_eq!(
+        outcome.lines[outcome.lines.len() - 2],
+        "Held: 1 question, shown once Q1 to Q9 are answered."
     );
 }

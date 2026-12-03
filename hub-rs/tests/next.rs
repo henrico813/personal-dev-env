@@ -119,6 +119,7 @@ fn add_due_review(test_tools: &mut TestTools) -> PathBuf {
         "at": "2026-11-11T22:14:00Z",
         "event": "handoff",
         "old": "kanban-hub-1",
+        "old_session": "ses_kanban-hub-1",
         "tab": "w1:t-kanban-hub-1",
         "new": "kanban-hub-2",
         "review": review,
@@ -598,10 +599,10 @@ fn run_next_starts_no_review_without_flag() {
 fn run_next_starts_review_once_old_closes() {
     let mut test_tools = TestTools::new();
     let review = add_due_review(&mut test_tools);
-    test_tools
-        .herdr
-        .agents
-        .push(make_agent("kanban-hub-1", AgentStatus::Working));
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_kanban-hub-1".to_owned()),
+        ..make_agent("kanban-hub-1", AgentStatus::Working)
+    });
 
     let while_open = check_once_starting_reviews(&test_tools);
     test_tools

@@ -1,7 +1,13 @@
 # Sidebar names
 
-Read this when your agent's name is wrong, or when a card's
-worker needs a workspace or a rename.
+Read this when your agent's name is wrong, when a card's worker
+needs a workspace or a rename, or for the order of hubs in the
+sidebar.
+
+- `hub handoff`, `hub adopt` and `hub auto now` move every hub's
+  workspace on this machine to the top of the sidebar, as `hub gather`
+  does. The user presses `ctrl+b shift+h`, or runs `hub go`, to show
+  the next hub in sidebar order, wrapping to the first.
 
 - A card's worker gets its own workspace, named
   `<card key> <one word>`, such as `demo-007 approvals`. Cards that

@@ -272,8 +272,8 @@ oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
 then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` A pending request past pde-gh-write's
 four-hour expiry does not show. A question's section starts
-`Question KEY Q3, asked 2026-11-25: TITLE`, or `undated` in place of
-the date, then its lines as `hub ask` saved them. Right
+`Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
+number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
 names each session on the card where someone typed a message on or
 after the day the question was asked, other than `hub send` messages,
@@ -298,24 +298,29 @@ Blocked (no action needed)
 
 `hub waiting [--run DIR]` prints every open question for the user,
 who reads it at the end of every hub message. An open question is an
-item under Open Questions on a todo, active, in-review or blocked
-card; draft, done and dropped cards are never listed. The first line
-is `2 questions wait on you.`, then each question oldest first, by
-the day it was asked, then card key and number, with undated items
-last. Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
+item under Open Questions on a draft, todo, active, in-review or
+blocked card; done and dropped cards are never listed. The first line
+is `2 questions wait on you.`, counting held questions too, then each
+question in order of its question number. New questions take numbers oldest first, by the day
+asked, then card key and card number, with undated items last.
+Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
 `undated` in place of `asked DATE`, then its lines as `hub ask` saved
-them, and a `Reply like `KEY Q3A`.` line, with the first question's
-key and number, ends the list. With no open question it prints only
+them, and a `Reply like `Q3A`.` line, with the first question's
+number, ends the list. With no open question it prints only
 `No question waits on you.`
 
-- The number is the item's Q number on its card. `card` writes it
-  into the item and never gives it to another question on that card,
-  even after the answer, so a reply key from an older message still
-  names one question. Two cards can each have a `Q1`, so a reply key
-  starts with the card key. `--run` is accepted and not used.
+- The number is a question number, Q1 to Q9, kept in
+  `~/.local/state/pde/questions.json`, so every hub on this PC shows
+  the same one. Numbers start again at Q1 only once no numbered
+  question waits, so a reply to an older message still names one
+  question. `--run` is accepted and not used.
+- Past Q9, a `Held: N questions, shown once Q1 to Q9 are answered.`
+  line above `Reply like` counts the rest.
+- When `questions.json` cannot be locked, read or written, it prints
+  only `Question numbers could not be saved: REASON`.
 - It labels the front hub's sidebar row `hub busy, N for you` or
-  `hub free, N for you`, or plain `hub busy` and `hub free` when
-  nothing waits. When that fails, a last line starts
+  `hub free, N for you`, where N counts held questions too, or plain
+  `hub busy` and `hub free` when nothing waits. When that fails, a last line starts
   `Sidebar count not set:`.
 - When `card` cannot list the questions, it prints only
   `Questions could not be read: REASON` and changes nothing.
@@ -324,7 +329,7 @@ key and number, ends the list. With no open question it prints only
 
 `hub ask KEY FILE` puts the question in FILE on card KEY. It adds the
 question as one item at the end of the card's Open Questions, where
-`card` gives it the next Q number and today's date, so `hub brief`,
+`card` gives it the next card number and today's date, so `hub brief`,
 `hub waiting` and `hub board` show it. A card can hold several open
 questions. Prints `KEY asks 'TITLE'`. FILE starts with `## TITLE`,
 then the question, two or more `- ` choices, a `Recommended:` line,
@@ -334,14 +339,23 @@ herdr-hub's Questions for the user shows.
 - Exits 3 with `the question must start with a ## title line`, with
   `question 'TITLE': PROBLEMS` when FILE lacks the question, two or
   more `- ` choices, `Recommended:` or `If no reply:`, and with
-  `KEY is in STAGE; the hub lists questions only on todo, active,
-  in-review or blocked cards` for a draft, done or dropped card, and
+  `KEY is in STAGE; the hub lists questions only on draft, todo,
+  active, in-review or blocked cards` for a done or dropped card, and
   with `KEY already asks 'TITLE' as QN` when an open question on the
   card has the same title. None writes to the card.
 
 ### answer
 
-`hub answer KEY N ANSWER` adds open question QN of card KEY to its
+`hub answer Q2 ANSWER` records the user's reply to question number
+Q2 on the card that holds it, the same way `hub answer KEY N ANSWER`
+does, and prints the echo, such as
+`Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
+A bare choice label, such as `A`, shows with its choice's text.
+
+- Exits 3, changing nothing, when no question holds that number, or
+  its card no longer has it open under the title the user saw.
+
+`hub answer KEY N ANSWER` adds card number N of card KEY to its
 Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
 undated item, then its lines and `Answer: ANSWER` last. Then it
 removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
@@ -355,7 +369,7 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 - When the second read or the removal fails, or QN changed since the
   hub read the card, the error says the answer was added, and the
   question stays open. A hand edit can give a hand-typed item a new
-  number, so find the question in `hub waiting`, then run
+  number, so find its number with `card show KEY`, then run
   `card edit KEY "Open Questions" Q4 --remove` with its number in
   place of `Q4`. Never run `hub answer` for it again, since that adds
   a second answer.
@@ -432,7 +446,9 @@ as `gather` does. When that fails, they add
 `hub launch [--run DIR] NAME HANDOFF --model MODEL [--workspace LABEL]`
 starts a worker named NAME on MODEL in the current folder, prompts it
 to read HANDOFF, and records the start. A card key at the start of
-NAME, such as `demo-007-impl`, makes it that card's worker. The
+NAME, such as `demo-007-impl`, makes it that card's worker when
+`card list` holds that card. A name such as `merge-553` whose key no
+card has starts work with no card, with a warning line. The
 worker opens in a new tab of the workspace whose label starts with
 the key, else in a new workspace such as `demo-007 impl`. Work
 with no card opens in the hub's workspace, so run it in the hub's
@@ -446,13 +462,15 @@ The card gets a `Handoff PATH` note and the worker's session, and
 ```text
 started NAME (PANE) on MODEL
 new workspace LABEL
+card list shows no KEY, so no card is linked
 ```
 
-The second line comes only when it made a workspace.
+The second line comes only when it made a workspace, and the third
+only when NAME holds a key that no card has.
 
 - Exits 3 before it changes anything when HANDOFF does not exist, a
-  live agent is named NAME, `card list` shows no card for the key, or
-  work with no card runs outside the hub's pane.
+  live agent is named NAME, or work with no card runs outside the
+  hub's pane.
 - Exits 1 with `card`'s message, and changes nothing, when `card`
   refuses the move to active, such as past the active limit.
 - A failure after the move begins `moved KEY to active, but REASON`.
@@ -650,8 +668,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - A row about a card starts with its card key, the ID at the start
   of the card's name, such as `DEMO-KB-001`. An event and a waiting
   session have no card field, so the board takes the card key from
-  the first word that holds one, such as `DEMO-KB-001` from the
-  session name `demo-kb-001-build`.
+  the first word that holds the key of a card on the board, such as
+  `DEMO-KB-001` from the session name `demo-kb-001-build`.
 - Keys 1 to 5 open the pages, each under a breadcrumb such as
   `< 3 ACTIVE`: 1 WAITING ON YOU, 2 SINCE YOU LEFT, 3 ACTIVE,
   4 SESSIONS AND MACHINE and 5 IN REVIEW AND PULL REQUESTS. Tab steps

@@ -201,7 +201,7 @@ fn check_for_news(
 ) -> Result<Option<News>, HubError> {
     let mut agents = tools.herdr.list_agents()?;
     agents.retain(|agent| Some(agent.pane_id.as_str()) != tools.own_pane);
-    at::hold_due_messages(run, &agents, now)?;
+    at::hold_due_messages(tools.cards, run, &agents, now)?;
     // Read after the holds, so a timed message held in this check can
     // print its line in this check.
     let mut memory = events::load_memory(run)?;
@@ -466,16 +466,20 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
         return Some(News::OldSendFile { path: path.clone() });
     }
     let own = facts.hub.name.as_deref()?;
-    let handed_off = &facts.memory.handed_off;
+    let handed_off_sessions = &facts.memory.handed_off_sessions;
     facts
         .agents
         .iter()
         .find(|agent| {
-            lifecycle::is_unadopted_hub(own, &agent.name, handed_off)
-                && !facts
-                    .memory
-                    .unadopted_seen
-                    .contains(&(own.to_owned(), agent.name.clone()))
+            lifecycle::is_unadopted_hub(
+                own,
+                &agent.name,
+                agent.session_id.as_deref(),
+                handed_off_sessions,
+            ) && !facts
+                .memory
+                .unadopted_seen
+                .contains(&(own.to_owned(), agent.name.clone()))
         })
         .map(|agent| News::UnadoptedHub {
             old: agent.name.clone(),

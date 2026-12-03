@@ -54,10 +54,9 @@ pub enum LaunchMode {
 /// # Errors
 ///
 /// `HubError::NotDone` before anything changes, for a missing handoff,
-/// a live agent named NAME, a card `Cards::list_cards` does not give,
-/// or no workspace to open in. For a successor, also when no live agent
-/// runs the caller's session or the session has no reply to take the
-/// model from. `HubError::Card` when
+/// a live agent named NAME, or no workspace to open in. For a
+/// successor, also when no live agent runs the caller's session or the
+/// session has no reply to take the model from. `HubError::Card` when
 /// `Cards::move_to_active` refuses the move, also before the start. A
 /// start that fails after the move is `HubError::PartlyDone` worded
 /// `moved KEY to active, but ...`. After the start,
@@ -87,17 +86,16 @@ pub fn run_launch(
     if agents.iter().any(|agent| agent.name == name) {
         return Err(HubError::NotDone(format!("{name} already runs")));
     }
-    let card = match CardKey::find_in_name(name) {
-        Some(key) => {
-            let listed = tools.cards.list_cards()?;
-            let Some(found) = listed.into_iter().find(|card| card.key == key) else {
-                return Err(HubError::NotDone(format!(
-                    "card list shows no {}",
-                    key.as_str()
-                )));
-            };
-            Some((key, found.stage))
-        }
+    // A name such as `merge-553` has a key's shape, so only a card on
+    // the board makes it a card session.
+    let named_key = CardKey::find_in_name(name);
+    let card = match &named_key {
+        Some(key) => tools
+            .cards
+            .list_cards()?
+            .into_iter()
+            .find(|card| card.key == *key)
+            .map(|card| (card.key, card.stage)),
         None => None,
     };
     let (place, model, caller) = match &request.mode {
@@ -158,6 +156,12 @@ pub fn run_launch(
     let mut lines = vec![format!("started {name} ({}) on {model}", ids.root_pane_id)];
     if let SessionPlace::Workspace { label } = &place {
         lines.push(format!("new workspace {label}"));
+    }
+    if let (Some(key), None) = (&named_key, &card) {
+        lines.push(format!(
+            "card list shows no {}, so no card is linked",
+            key.as_str()
+        ));
     }
     if let Some((key, _)) = &card {
         let note = format!("Handoff {}", handoff.display());
