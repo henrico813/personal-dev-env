@@ -22,16 +22,17 @@ FAKE_HUB = """#!/bin/sh
 echo '{"no_session": [{"card": "ABCD-001", "stage": "active"},
   {"card": "ABCD-004", "stage": "active"}]}'
 """
-# A fake card with one stuck card, one card with a next step, and three
-# in-review cards. Two link to merged pull requests, one of them under
-# a new key, and one links to an open one. It lists cards only for the
-# in-review stage.
+# A fake card that lists only in-review cards, two with merged pull
+# requests, one with an open one, and ABCD-KB-006, whose old key sweep
+# must skip though its pull request merged. It also shows one stuck card
+# and one card with a next step.
 FAKE_CARD = """#!/bin/sh
 case "$*" in
   "list --stage in-review")
     echo "ABCD-002 in-review   build    Some work"
     echo "ABCD-003 in-review   build    More work"
-    echo "ABCD-005 in-review   build    New work" ;;
+    echo "ABCD-005 in-review   build    New work"
+    echo "ABCD-KB-006 in-review   build    Old work" ;;
   "show ABCD-001") printf -- '---\\nstage: active\\n---\\n# Work\\n' ;;
   "show ABCD-002")
     printf -- '---\\nprs:\\n  - "https://github.com/o/r/pull/7"\\n---\\n' ;;
@@ -41,6 +42,8 @@ case "$*" in
     printf -- '---\\nstage: active\\n---\\n- note (hub): next: wait\\n' ;;
   "show ABCD-005")
     printf -- '---\\nprs:\\n  - "https://github.com/o/r/pull/9"\\n---\\n' ;;
+  "show ABCD-KB-006")
+    printf -- '---\\nprs:\\n  - "https://github.com/o/r/pull/7"\\n---\\n' ;;
 esac
 """
 # A fake gh where pull request 8 is open, every other one merged, and

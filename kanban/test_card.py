@@ -1545,6 +1545,29 @@ class TestShow:
         assert result.returncode == 0
         assert "# PDEV-005 Build the retries\n" in result.stdout
 
+    def test_show_refuses_old_card_key(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card show finds no card by an old -KB- key, even in old_key.
+
+        Every card has a new key now. A command that still found a card
+        by its old key would act on it under a key no other tool reads.
+        """
+        path = write_card(projects, "PDEV-411", "draft")
+        path.write_text(
+            path.read_text().replace(
+                'topics:\n  - "[[DevEnv]]"\n',
+                'topics:\n  - "[[DevEnv]]"\nold_key: PDEV-KB-001\n',
+            ),
+        )
+
+        result = run_card("show", "pdev-kb-001")
+
+        assert result.returncode == 1
+        assert "no card PDEV-KB-001" in result.stderr
+
     def test_show_json_gives_section_and_fields(
         self,
         projects: Path,
@@ -2109,16 +2132,15 @@ class TestList:
         assert first_line == f"{NEW_KEY}\tdraft\tbuild\tDevEnv\t{title}"
 
     @pytest.mark.cmd_list
-    def test_list_shows_both_shapes_without_plans(
+    def test_list_omits_plans_sharing_card_names(
         self,
         projects: Path,
         run_card: RunCard,
     ) -> None:
-        """card list shows old and new card keys, and not a plan's.
+        """card list shows each card once, and not a plan's note.
 
-        Older cards keep their old keys, so the board must still show
-        them. A plan made for a card has the same name shape; listed as
-        a card, it would add a row for every plan.
+        A plan made for a card has the same name shape; listed as a
+        card, it would add a row for every plan.
         """
         write_card(projects, KEY, "draft")
         write_card(projects, "PDEV-005", "draft", title="Build the retries")
