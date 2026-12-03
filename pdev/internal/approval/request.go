@@ -43,6 +43,9 @@ var commentIsBody = map[string]bool{"close": true, "reopen": true}
 
 var writeOperations = []string{"create", "edit", "comment", "review", "merge", "ready", "close", "reopen"}
 
+// Returns the gh pr commands pde-gh-write accepts.
+func WriteOperations() []string { return slices.Clone(writeOperations) }
+
 // Body files are read once and sent to gh on standard input, so gh posts the
 // approved text.
 func Parse(args []string, stdin io.Reader) (Request, error) {

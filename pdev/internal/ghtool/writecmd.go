@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,10 @@ func requestWrite(args []string) int {
 	retry := len(args) > 0 && args[0] == retryOption
 	if retry {
 		args = args[1:]
+	}
+	if asksForHelp(args) {
+		printHelp()
+		return 0
 	}
 	req, err := approval.Parse(args, os.Stdin)
 	if err != nil {
@@ -54,6 +59,23 @@ func requestWrite(args []string) int {
 		return waitForAnswer(req.ID, gh)
 	}
 	return reportOrRun(req.ID, gh)
+}
+
+// A help option anywhere wins, even as another option's value, so asking for
+// help never files a request.
+func asksForHelp(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		return arg == "-h" || arg == "--help"
+	})
+}
+
+func printHelp() {
+	fmt.Fprintf(stdout, `usage: pde-gh-write [--retry] pr {%s} [gh arguments...]
+
+Each command becomes an approval request for the user, and gh runs it once
+approved. Rerun the exact command to read the result. --retry asks again
+after a failed gh run. For gh's own options, run gh pr <command> --help.
+`, strings.Join(approval.WriteOperations(), "|"))
 }
 
 // The lock stops two identical first requests from both creating a record;
