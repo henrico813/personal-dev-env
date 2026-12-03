@@ -70,7 +70,10 @@ fn run_status_rows_cover_sessions_not_hub() {
     let plain_folder = test_tools.path().to_owned();
     test_tools.herdr.agents = vec![
         make_agent("kanban-hub-18", AgentStatus::Working),
-        make_agent("kanban-hub-16", AgentStatus::Idle),
+        Agent {
+            session_id: Some("ses_hub-16".to_owned()),
+            ..make_agent("kanban-hub-16", AgentStatus::Idle)
+        },
         make_agent("demo-kb-009-auto", AgentStatus::Working),
         Agent {
             session_id: Some("ses_007".to_owned()),
@@ -128,6 +131,7 @@ fn run_status_rows_cover_sessions_not_hub() {
         "at": "2026-11-11T22:08:00Z",
         "event": "handoff",
         "old": "kanban-hub-16",
+        "old_session": "ses_hub-16",
         "tab": "w1:t9",
         "new": "kanban-hub-18",
     });
@@ -343,22 +347,32 @@ fn run_status_closes_every_handed_off_hub() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
         make_agent("kanban-hub-5", AgentStatus::Working),
-        make_agent("kanban-hub-4", AgentStatus::Idle),
-        make_agent("auto-hub-2", AgentStatus::Idle),
+        Agent {
+            session_id: Some("ses_hub-4".to_owned()),
+            ..make_agent("kanban-hub-4", AgentStatus::Idle)
+        },
+        Agent {
+            session_id: Some("ses_auto-2".to_owned()),
+            ..make_agent("auto-hub-2", AgentStatus::Idle)
+        },
     ];
     test_tools.own_pane = Some("w1:kanban-hub-5".to_owned());
-    let events = [("kanban-hub-4", "22:08"), ("auto-hub-2", "22:10")]
-        .map(|(old, time)| {
-            json!({
-                "at": format!("2026-11-11T{time}:00Z"),
-                "event": "handoff",
-                "old": old,
-                "tab": format!("w1:t-{old}"),
-                "new": "kanban-hub-5",
-            })
-            .to_string()
+    let events = [
+        ("kanban-hub-4", "ses_hub-4", "22:08"),
+        ("auto-hub-2", "ses_auto-2", "22:10"),
+    ]
+    .map(|(old, old_session, time)| {
+        json!({
+            "at": format!("2026-11-11T{time}:00Z"),
+            "event": "handoff",
+            "old": old,
+            "old_session": old_session,
+            "tab": format!("w1:t-{old}"),
+            "new": "kanban-hub-5",
         })
-        .join("\n");
+        .to_string()
+    })
+    .join("\n");
     fs::write(test_tools.run_path().join("events.jsonl"), events + "\n").unwrap();
 
     let status = read_status_json(&test_tools);

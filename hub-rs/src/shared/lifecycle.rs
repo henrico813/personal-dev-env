@@ -152,7 +152,8 @@ pub(crate) struct SessionFacts {
     /// The run folder holds a wait record of this session that the watch
     /// has not ended, as while the worker waits on CI before a merge.
     pub wait_open: bool,
-    /// A `handoff` event of this run named the session as the old hub.
+    /// A `handoff` event of this run named this session's OpenCode
+    /// session ID as the old hub.
     pub handed_off: bool,
     pub context_tokens: Option<u64>,
 }
@@ -286,27 +287,42 @@ pub(crate) fn is_hub_name(name: &str) -> bool {
         })
 }
 
-/// Tells whether `name` is a hub older than `own` that no `handoff`
-/// event named, such as `kanban-hub-3` left open when the user started
-/// `kanban-hub-4` by hand. Only hubs of the same run count, which share
-/// the word before `-hub-`. `handed_off` holds the old hubs of the
-/// run's `handoff` events.
-pub(crate) fn is_unadopted_hub(own: &str, name: &str, handed_off: &BTreeSet<String>) -> bool {
+/// Tells whether `name`, run as live session `live_session`, is a hub
+/// older than `own` that no `handoff` event named, such as
+/// `kanban-hub-3` left open when the user started `kanban-hub-4` by
+/// hand. Only hubs of the same run count, which share the word before
+/// `-hub-`. A live session is named once a `handoff` event recorded
+/// its ID in `handed_off_sessions`, so one whose name an older hub
+/// once had still counts.
+pub(crate) fn is_unadopted_hub(
+    own: &str,
+    name: &str,
+    live_session: Option<&str>,
+    handed_off_sessions: &BTreeSet<String>,
+) -> bool {
     let (Some((own_word, own_number)), Some((word, number))) =
         (split_hub_name(own), split_hub_name(name))
     else {
         return false;
     };
-    word == own_word && number < own_number && !handed_off.contains(name)
+    let handed_off = live_session.is_some_and(|session| handed_off_sessions.contains(session));
+    word == own_word && number < own_number && !handed_off
 }
 
 /// Tells whether `run_adopt`, run by `own`, may take over `name`, an
 /// unadopted hub, or an auto run's hub, such as `auto-hub-13`, that no
 /// `handoff` event named. An auto hub hands off to no one, so the front
-/// hub adopts it once its run is over, and Rule 6 can close it.
-pub(crate) fn can_adopt_hub(own: &str, name: &str, handed_off: &BTreeSet<String>) -> bool {
-    is_unadopted_hub(own, name, handed_off)
-        || (is_auto_hub(name) && name != own && !handed_off.contains(name))
+/// hub adopts it once its run is over, and Rule 6 can close it. The
+/// check is by the live session's ID, so a hub that reuses a name an
+/// adopted hub once had stays adoptable itself.
+pub(crate) fn can_adopt_hub(
+    own: &str,
+    name: &str,
+    live_session: &str,
+    handed_off_sessions: &BTreeSet<String>,
+) -> bool {
+    is_unadopted_hub(own, name, Some(live_session), handed_off_sessions)
+        || (is_auto_hub(name) && name != own && !handed_off_sessions.contains(live_session))
 }
 
 /// Tells whether `name` is an auto run's hub, such as `auto-hub-13`.
@@ -838,17 +854,28 @@ mod tests {
     /// another run's hub or a running review.
     #[test]
     fn is_unadopted_hub_matches_older_unnamed_hubs() {
-        let handed_off = BTreeSet::from(["kanban-hub-2".to_owned()]);
+        let handed_off_sessions = BTreeSet::from(["ses_kanban-hub-2".to_owned()]);
         let cases = [
-            ("older-same-run", "kanban-hub-3", true),
-            ("handed-off", "kanban-hub-2", false),
-            ("other-run", "auto-hub-3", false),
-            ("newer", "kanban-hub-5", false),
-            ("review", "review-kanban-hub-3", false),
+            (
+                "older-same-run",
+                "kanban-hub-3",
+                Some("ses_kanban-hub-3"),
+                true,
+            ),
+            (
+                "handed-off",
+                "kanban-hub-2",
+                Some("ses_kanban-hub-2"),
+                false,
+            ),
+            ("other-run", "auto-hub-3", Some("ses_auto-hub-3"), false),
+            ("newer", "kanban-hub-5", Some("ses_kanban-hub-5"), false),
+            ("review", "review-kanban-hub-3", None, false),
         ];
 
-        for (case_name, name, expected) in cases {
-            let unadopted = is_unadopted_hub("kanban-hub-4", name, &handed_off);
+        for (case_name, name, live_session, expected) in cases {
+            let unadopted =
+                is_unadopted_hub("kanban-hub-4", name, live_session, &handed_off_sessions);
 
             assert_eq!(unadopted, expected, "{case_name}");
         }
@@ -857,19 +884,52 @@ mod tests {
     /// The front hub adopts an auto hub once its run is over, since an
     /// auto hub hands off to no one and would stay open for good. A
     /// wrong match would adopt the running hub itself or adopt one
-    /// hub twice, which starts a second review of it.
+    /// hub twice, which starts a second review of it. A live session
+    /// that only reuses the name of an adopted hub stays adoptable,
+    /// because the already-adopted one is told apart by session ID.
     #[test]
     fn can_adopt_hub_accepts_auto_hubs_once() {
-        let handed_off = BTreeSet::from(["auto-hub-2".to_owned()]);
+        let handed_off_sessions = BTreeSet::from(["ses_auto-hub-2".to_owned()]);
         let cases = [
-            ("auto-hub", "kanban-hub-4", "auto-hub-3", true),
-            ("auto-hub-adopted", "kanban-hub-4", "auto-hub-2", false),
-            ("own-auto-hub", "auto-hub-3", "auto-hub-3", false),
-            ("unadopted-hub", "kanban-hub-4", "kanban-hub-3", true),
+            (
+                "auto-hub",
+                "kanban-hub-4",
+                "auto-hub-3",
+                "ses_auto-hub-3",
+                true,
+            ),
+            (
+                "auto-hub-adopted",
+                "kanban-hub-4",
+                "auto-hub-2",
+                "ses_auto-hub-2",
+                false,
+            ),
+            (
+                "own-auto-hub",
+                "auto-hub-3",
+                "auto-hub-3",
+                "ses_auto-hub-3",
+                false,
+            ),
+            (
+                "unadopted-hub",
+                "kanban-hub-4",
+                "kanban-hub-3",
+                "ses_kanban-hub-3",
+                true,
+            ),
+            (
+                "reused-name",
+                "kanban-hub-4",
+                "auto-hub-2",
+                "ses_new-hub-27",
+                true,
+            ),
         ];
 
-        for (case_name, own, name, expected) in cases {
-            let adoptable = can_adopt_hub(own, name, &handed_off);
+        for (case_name, own, name, live_session, expected) in cases {
+            let adoptable = can_adopt_hub(own, name, live_session, &handed_off_sessions);
 
             assert_eq!(adoptable, expected, "{case_name}");
         }

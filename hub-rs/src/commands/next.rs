@@ -466,16 +466,20 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
         return Some(News::OldSendFile { path: path.clone() });
     }
     let own = facts.hub.name.as_deref()?;
-    let handed_off = &facts.memory.handed_off;
+    let handed_off_sessions = &facts.memory.handed_off_sessions;
     facts
         .agents
         .iter()
         .find(|agent| {
-            lifecycle::is_unadopted_hub(own, &agent.name, handed_off)
-                && !facts
-                    .memory
-                    .unadopted_seen
-                    .contains(&(own.to_owned(), agent.name.clone()))
+            lifecycle::is_unadopted_hub(
+                own,
+                &agent.name,
+                agent.session_id.as_deref(),
+                handed_off_sessions,
+            ) && !facts
+                .memory
+                .unadopted_seen
+                .contains(&(own.to_owned(), agent.name.clone()))
         })
         .map(|agent| News::UnadoptedHub {
             old: agent.name.clone(),
