@@ -19,7 +19,7 @@ use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    send, sidebar, status,
+    send, sidebar, status, waiting,
 };
 use hub::external::cards::CardCli;
 use hub::external::herdr::HerdrCli;
@@ -99,6 +99,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         own_session: env::var("OPENCODE_SESSION_ID").ok(),
         state_folder,
         runs_folder: local_state.clone(),
+        pr_list: find_pr_list(&home),
         reopen_poll: REOPEN_POLL,
     };
     let tools = owned_tools.lend();
@@ -242,10 +243,10 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             };
             reports::run_read(&tools, &run, &request, &now)
         }
-        Command::Report { run, name, file } => {
+        Command::Report { run, file } => {
             let run = find_run(run)?;
             let text = read_report_text(file.as_deref())?;
-            let mut outcome = reports::run_report(&run, name, &text)?;
+            let mut outcome = reports::run_report(&tools, &run, &text)?;
             outcome
                 .lines
                 .extend(restart_watch(&run, tools.state_folder));
@@ -253,6 +254,8 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         }
         Command::Note { run, text } => reports::run_note(&find_run(run)?, text, &now),
         Command::Brief { run } => brief::run_brief(&tools, &find_run(run)?, now.timestamp()),
+        // Every hub on this PC shares the question numbers, so `--run` goes unread.
+        Command::Waiting { run: _ } => waiting::run_waiting(&tools),
         Command::Ask { key, file } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
                 path: file.clone(),
@@ -260,7 +263,10 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             })?;
             ask::run_ask(&tools, key, &text)
         }
-        Command::Answer { key, answer } => ask::run_answer(&tools, key, answer),
+        Command::Answer { values } => match cli::read_answer_values(values)? {
+            (Some(key), number, answer) => ask::run_answer(&tools, &key, number, answer),
+            (None, number, answer) => ask::run_answer_number(&tools, number, answer),
+        },
         Command::Handoff { run, name, handoff } => {
             let run = find_run(run)?;
             let poll = read_poll_interval()?;
@@ -294,7 +300,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             };
             launch::run_launch(&tools, &run, &request, &now)
         }
-        Command::Adopt { run, old } => handoff::run_adopt(&tools, &find_run(run)?, old, &now),
+        Command::Adopt { run, name } => handoff::run_adopt(&tools, &find_run(run)?, name, &now),
         Command::Clean { run, dry_run } => {
             clean::run_clean(&tools, &find_run(run)?, *dry_run, &now)
         }
@@ -386,16 +392,35 @@ fn find_request_folder(home: &Path) -> PathBuf {
     state_home.join("pde/pr-write")
 }
 
+/// Returns the list the `prs` tool caches. Like Go's
+/// `os.UserCacheDir`, which `prs` uses, it looks in `XDG_CACHE_HOME`
+/// when that is set and not empty, else in `~/.cache`.
+fn find_pr_list(home: &Path) -> PathBuf {
+    let cache_home = env::var_os("XDG_CACHE_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(|| home.join(".cache"), PathBuf::from);
+    cache_home.join("prs/list.json")
+}
+
 /// Returns the report text from FILE, or from standard input when FILE
-/// is `-` or left out.
+/// is `-` or left out. A missing FILE with no `/` is most likely an
+/// agent name from the old `hub report NAME` form, and gets a usage
+/// error that says so.
 fn read_report_text(file: Option<&Path>) -> Result<String, HubError> {
     match file {
-        Some(path) if path != Path::new("-") => {
-            fs::read_to_string(path).map_err(|source| HubError::File {
+        Some(path) if path != Path::new("-") => fs::read_to_string(path).map_err(|source| {
+            let is_bare_word = !path.to_string_lossy().contains('/');
+            if source.kind() == io::ErrorKind::NotFound && is_bare_word {
+                return HubError::Usage(format!(
+                    "no file {}; hub report takes no name, so pass FILE or -",
+                    path.display()
+                ));
+            }
+            HubError::File {
                 path: path.to_owned(),
                 source,
-            })
-        }
+            }
+        }),
         _ => {
             let mut text = String::new();
             io::stdin()
