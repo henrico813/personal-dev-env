@@ -392,15 +392,20 @@ pub(super) fn format_page_title(panel: Panel) -> String {
 /// Returns the ACTIVE counts, such as `23, max 8 · 2 working`, which
 /// the glance block and page 3 show. The count turns yellow over the
 /// limit, and `max` is left out when `card board` gave no limits.
+/// The count is `card board`'s when it answered, which leaves out
+/// research cards.
 pub(super) fn format_active_spans(
     groups: &[(Group, Vec<Item>)],
     board: Option<&BoardCounts>,
     color: bool,
 ) -> Vec<Span<'static>> {
-    let active: usize = [Group::Working, Group::NoWorker, Group::Idle]
+    let listed: usize = [Group::Working, Group::NoWorker, Group::Idle]
         .into_iter()
         .map(|group| find_group_items(groups, group).len())
         .sum();
+    let active = board.map_or(listed, |board| {
+        usize::try_from(board.active).unwrap_or(usize::MAX)
+    });
     let working = find_group_items(groups, Group::Working).len();
     let mut spans = format_limit_spans(active, board.map(|board| board.active_limit), color);
     spans.push(Span::raw(COUNT_GAP));

@@ -133,8 +133,10 @@ stage after `done`, is refused. Only `draft` -> `todo` needs a
 checkbox, so paused work with no criteria can still go back to
 `todo`. The **limits** are 8 cards in `active` and 6 in `in-review`,
 each counted across every project. `blocked` cards count against
-neither. Adoption skips the limits and the Acceptance Criteria
-check.
+neither. Research cards run in the background, so they move into
+`active` with no limit check and do not count toward its limit. The
+in-review limit counts them. Adoption skips the limits and the
+Acceptance Criteria check.
 
 `card merged URL` runs after a merge the user approved, so it moves
 cards to `done` as the user's move. It looks at each open card whose
