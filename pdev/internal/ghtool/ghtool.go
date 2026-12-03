@@ -42,7 +42,10 @@ func Main(args []string) int {
 	return requestWrite(args[1:])
 }
 
-var stderr io.Writer = os.Stderr
+var (
+	stdout io.Writer = os.Stdout
+	stderr io.Writer = os.Stderr
+)
 
 func printError(err error) int {
 	fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
