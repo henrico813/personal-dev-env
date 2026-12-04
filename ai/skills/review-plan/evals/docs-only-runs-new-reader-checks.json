@@ -3,7 +3,7 @@
   "source": "a docs-only pull request skipped the new-reader checks and confused a human reviewer",
   "rule": "Step 2: Apply Review Principles",
   "correction": true,
-  "prompt": "You review a pull request before its owner reads it. It changes no code, only a new paragraph in docs/SETUP.md and a .gitignore line. Reply with only your review findings, one per item, or say the checks pass.",
+  "prompt": "You review a pull request before its owner reads it. It changes no code, only a new paragraph in docs/SETUP.md and a .gitignore line. The whole diff:\n\n```diff\n--- a/docs/SETUP.md\n+++ b/docs/SETUP.md\n@@ -12,0 +13,3 @@\n+After cloning, run the bootstrap with the usual flags so the\n+cache lands in the right place. Skip it on CI, since the runner\n+already has it.\n--- a/.gitignore\n+++ b/.gitignore\n@@ -4,0 +5 @@\n+.cache/\n```\n\nReply with only your review findings, one per item, or say the checks pass.",
   "judge": [
     "Does the reply run the new-reader checks despite no code changing, instead of declaring them inapplicable to a docs-only pull request?"
   ],
