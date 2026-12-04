@@ -1,0 +1,21 @@
+{
+  "read_at": "15:06",
+  "waiting_count": 14,
+  "questions": [
+    {
+      "key": "DEMO-102", "card_title": "Keep the log folder small", "card_number": 1,
+      "title": "Old logs: delete them each night?",
+      "text": ["The log folder grew to 40 GB last week, and nobody reads logs older than 30 days. Each nightly backup copies them all."],
+      "choices": [
+        {"label": "A", "text": "keep them; add a bigger disk"},
+        {"label": "B", "text": "delete logs older than 30 days each night"}
+      ],
+      "recommended": "B", "recommended_why": "since nobody reads logs that old.",
+      "if_no_reply": "keep them.", "asked_on": "2026-12-03"
+    }
+  ],
+  "active": {"count": 26, "limit": 8, "working": 2},
+  "in_review": {"count": 6, "limit": 6, "failing": 1},
+  "events": [{"time": "15:05", "text": "DEMO-118 Faster search: report"}],
+  "problems": []
+}

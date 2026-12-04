@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, test } from "node:test";
+import { drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard } from "./board.ts";
+
+/** The sample `hub board --json` reply, with one question on DEMO-102. */
+const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
+
+/** Paints nothing, so rows compare as plain text. */
+const paintNothing = (_kind, text) => text;
+
+/** Cuts ASCII text to `width` columns with `~` in the last one, as pi-tui does. */
+const cutAscii = (text, width) => (text.length <= width ? text : `${text.slice(0, width - 1)}~`);
+
+/** A `hub board --json` run that printed `stdout` and exited 0. */
+const makeExitZeroRun = (stdout) => ({ stdout, stderr: "", code: 0, killed: false });
+
+/** An exec that gives the next of `runs` on each call. */
+const makeExecFromRuns = (runs) => async () => runs.shift();
+
+/** A state read once from `reply`, as after the extension's first read. */
+async function readState(reply = SAMPLE) {
+  const state = makeBoardState(() => {});
+  await readBoard(makeExecFromRuns([makeExitZeroRun(reply)]), state);
+  return state;
+}
+
+describe("drawStrip", () => {
+  /** The strip must fit a phone's 40 columns, and use the board's words when wider. */
+  test("drawStrip uses short words below 80", async () => {
+    const state = await readState();
+    const cases = [
+      { width: 40, first: "14 wait on you /q · act 26/8 · rev 6/6" },
+      { width: 80, first: "14 wait on you (/q) · active 26, max 8 · 2 working · review 6, max 6 · 1 PR fai~" },
+    ];
+
+    for (const { width, first } of cases) {
+      const rows = drawStrip(state, width, paintNothing, cutAscii);
+      assert.deepEqual(rows, [first, "15:05 DEMO-118 Faster search: report"], `width ${width}`);
+    }
+  });
+
+  /** A failed `card` call empties the list, so the strip must not say nothing waits. */
+  test("drawStrip shows why questions went unread", async () => {
+    const reply = {
+      ...JSON.parse(SAMPLE),
+      waiting_count: 0,
+      questions: [],
+      problems: ["questions: card: no default vault"],
+    };
+    const state = await readState(JSON.stringify(reply));
+
+    const [first] = drawStrip(state, 40, paintNothing, cutAscii);
+
+    assert.equal(first, "questions not read: card: no default va~");
+  });
+
+  /** After a failed or killed read the user still sees the last counts, how old they are, and why. */
+  test("drawStrip shows last counts and read error", async () => {
+    const cases = [
+      {
+        id: "hub failed",
+        run: { stdout: "", stderr: "hub: card: timed out\n", code: 1, killed: false },
+        second: "board not read since 15:06: card: timed~",
+      },
+      {
+        id: "killed at the timeout",
+        run: { stdout: SAMPLE, stderr: "", code: 0, killed: true },
+        second: "board not read since 15:06: timed out a~",
+      },
+    ];
+
+    for (const { id, run, second } of cases) {
+      const state = makeBoardState(() => {});
+      const exec = makeExecFromRuns([makeExitZeroRun(SAMPLE), run]);
+
+      await readBoard(exec, state);
+      await readBoard(exec, state);
+
+      const rows = drawStrip(state, 40, paintNothing, cutAscii);
+      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6", second], id);
+    }
+  });
+});
+
+describe("readBoard", () => {
+  /** Pi throws from a stale `pi.exec`; a read must fail, not stop every later read. */
+  test("readBoard keeps reading after exec throws", async () => {
+    const state = makeBoardState(() => {});
+    let runs = 0;
+    const exec = async () => {
+      runs += 1;
+      if (runs === 1) throw new Error("extension is no longer active");
+      return makeExitZeroRun(SAMPLE);
+    };
+
+    const failed = await readBoard(exec, state);
+    const read = await readBoard(exec, state);
+
+    assert.equal(failed.kind, "failed");
+    assert.equal(read.kind, "read");
+  });
+
+  /** Two reads at once double the load on card and Herdr, but the asked-for read must still run. */
+  test("readBoard runs a queued read afterwards", async () => {
+    const state = makeBoardState(() => {});
+    let finishFirstRead;
+    let runs = 0;
+    const exec = () => {
+      runs += 1;
+      if (runs > 1) return Promise.resolve(makeExitZeroRun(SAMPLE));
+      return new Promise((resolve) => {
+        finishFirstRead = resolve;
+      });
+    };
+
+    const first = readBoard(exec, state);
+    const second = await readBoard(exec, state);
+    assert.equal(second.kind, "queued");
+    assert.equal(runs, 1);
+
+    finishFirstRead(makeExitZeroRun(SAMPLE));
+    await first;
+    assert.equal(runs, 2);
+  });
+});
+
+describe("listVisibleQuestions", () => {
+  /** An answered question must not come back from a read that began before the save. */
+  test("listVisibleQuestions hides saves until reread", async () => {
+    const clock = { now: 1000 };
+    const state = makeBoardState(() => {}, () => clock.now);
+    const [question] = JSON.parse(SAMPLE).questions;
+    let finishSlowRead;
+    const slowRead = new Promise((resolve) => {
+      finishSlowRead = resolve;
+    });
+    const exec = makeExecFromRuns([slowRead, Promise.resolve(makeExitZeroRun(SAMPLE))]);
+
+    const first = readBoard(exec, state);
+    clock.now = 2000;
+    hideSaved(state, question);
+    finishSlowRead(makeExitZeroRun(SAMPLE));
+    await first;
+    assert.deepEqual(listVisibleQuestions(state), []);
+
+    clock.now = 3000;
+    await readBoard(exec, state);
+    assert.deepEqual(listVisibleQuestions(state), [question]);
+  });
+});

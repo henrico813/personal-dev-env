@@ -1,0 +1,358 @@
+/**
+ * Reads the board with `hub board --json` in the background and draws
+ * the two-line board strip from the last good read. It writes nothing
+ * to disk. It imports nothing from Pi at run time, so `node --test`
+ * runs its tests. Start with `readBoard` and `drawStrip`.
+ */
+
+/** One choice of a waiting question, from a line such as `- A: keep them`. */
+export interface Choice { label: string; text: string }
+
+/** One waiting question, as `hub board --json` gives it. */
+export interface Question {
+  key: string;
+  card_title: string;
+  /** The card's own number, `1` for `Q1`. Used in `hub answer`, never shown. */
+  card_number: number;
+  title: string;
+  text: string[];
+  choices: Choice[];
+  /** A choice's label, or null when the `Recommended:` line names none. */
+  recommended: string | null;
+  recommended_why: string;
+  if_no_reply: string | null;
+  /** Such as `2026-12-03`, or null for a hand-typed item. */
+  asked_on: string | null;
+}
+
+/** A stage's count and limit. `limit` is null when `card board` failed. */
+export interface StageCount { count: number; limit: number | null }
+
+/** One card's newest event, such as `DEMO-118 Faster search: report`. */
+export interface BoardEvent { time: string; text: string }
+
+/** The whole reply of `hub board --json`. */
+export interface Board {
+  read_at: string;
+  waiting_count: number;
+  questions: Question[];
+  active: StageCount & { working: number };
+  in_review: StageCount & { failing: number };
+  events: BoardEvent[];
+  /** Fault rows, then failed reads, such as `questions: card: no default vault`. */
+  problems: string[];
+}
+
+/** Names one question across reads by its card key and card number. */
+export type QuestionId = `${string} Q${number}`;
+
+/** What one `pi.exec` run gives. */
+export interface ExecResult { stdout: string; stderr: string; code: number; killed: boolean }
+
+/**
+ * `pi.exec`, passed in so tests can fake it. A program that cannot start
+ * gives code 1, and a run killed at its timeout gives `killed` true.
+ * `pi.exec` throws once Pi has torn the extension down, so answer-path.ts
+ * turns a throw into code 1 too.
+ */
+export type Exec = (command: string, args: string[], options?: { timeout?: number }) => Promise<ExecResult>;
+
+/** The extension's memory between reads. */
+export interface BoardState {
+  /** The last good read, or null before the first one. */
+  last: Board | null;
+  /** Why the newest read failed, or null after a good one. */
+  error: string | null;
+  /** True while `hub board --json` runs. */
+  running: boolean;
+  /** True when a read was asked for while one ran. */
+  again: boolean;
+  /** True after the session ends, so no read starts or redraws. */
+  stopped: boolean;
+  /** Questions saved in this session, with the save time in ms. */
+  hidden: Map<QuestionId, number>;
+  /** The open `/q` screen, which redraws from each new read, or null. */
+  screen: { refresh(): void } | null;
+  /** Called after each good or failed read. */
+  onRead: (state: BoardState) => void;
+  /** The clock, in ms. Tests pass their own. */
+  now: () => number;
+}
+
+/** What one call of `readBoard` did. */
+export type ReadResult = { kind: "read"; board: Board } | { kind: "failed"; reason: string } | { kind: "queued" };
+
+/** Applies a theme color to text. Tests pass `(_kind, text) => text`. */
+export type Paint = (kind: "warning" | "dim", text: string) => string;
+
+/**
+ * Cuts text to a number of columns with `~` in the last one. index.ts
+ * passes pi-tui's `truncateToWidth`, which skips color codes.
+ */
+export type Cut = (text: string, width: number) => string;
+
+/** Reads took up to 63 s; this allows about three times that. */
+const READ_TIMEOUT_MS = 180_000;
+
+/** At this width and wider, the strip uses the board's own words. */
+const WIDE_COLUMNS = 80;
+
+/** The start of the `problems` line that says `card` failed. */
+const QUESTIONS_PROBLEM = "questions:";
+
+/** The fields `parseBoard` checks, with the kind each must be. */
+const REQUIRED_FIELDS = {
+  read_at: "string", waiting_count: "number", questions: "array", active: "object",
+  in_review: "object", events: "array", problems: "array",
+} as const;
+
+/** Makes an empty state. */
+export function makeBoardState(onRead: (state: BoardState) => void, now = Date.now): BoardState {
+  const flags = { running: false, again: false, stopped: false };
+  return { last: null, error: null, ...flags, hidden: new Map(), screen: null, onRead, now };
+}
+
+/**
+ * Runs `hub board --json` once and keeps its reply as the last good
+ * read. When a read is already running, it asks that read to start one
+ * more when it ends, and returns `queued`. A failed run keeps the last
+ * good read and sets `state.error`.
+ */
+export async function readBoard(exec: Exec, state: BoardState): Promise<ReadResult> {
+  if (state.running) {
+    state.again = true;
+    return { kind: "queued" };
+  }
+  state.running = true;
+  let result: ReadResult;
+  try {
+    const startedAt = state.now();
+    const run = await exec("hub", ["board", "--json"], { timeout: READ_TIMEOUT_MS });
+    result = takeReply(state, run, startedAt);
+  } catch (error) {
+    result = failRead(state, String(error));
+  } finally {
+    // A read left running would stop every later read.
+    state.running = false;
+  }
+  if (state.stopped) return result;
+  try {
+    state.onRead(state);
+  } catch {
+    // The timer's loop waits on this read, so a throw would stop every
+    // later read. The next read redraws again.
+  }
+  if (state.again) {
+    state.again = false;
+    void readBoard(exec, state);
+  }
+  return result;
+}
+
+/** Hides `question` from every read that started before now. */
+export function hideSaved(state: BoardState, question: Question): void {
+  state.hidden.set(formatQuestionId(question), state.now());
+}
+
+/** Returns the last read's questions minus those hidden since a save. */
+export function listVisibleQuestions(state: BoardState): Question[] {
+  const questions = state.last?.questions ?? [];
+  return questions.filter((question) => !state.hidden.has(formatQuestionId(question)));
+}
+
+/**
+ * Returns what to tell a user who opens an answer screen with nothing
+ * to show, or null when a question waits.
+ */
+export function describeNoQuestions(state: BoardState): string | null {
+  if (state.last === null) return "board not read yet; try again soon";
+  if (listVisibleQuestions(state).length > 0) return null;
+  const failure = findQuestionsFailure(state.last);
+  return failure === null ? "No questions wait" : `questions not read: ${failure}`;
+}
+
+/**
+ * Returns the strip's two rows for `width` columns. Below 80 columns it
+ * uses short words, such as `act 5/8`, and from 80 the board's, such as
+ * `active 5, max 8`.
+ */
+export function drawStrip(
+  state: BoardState,
+  width: number,
+  paint: Paint,
+  cut: Cut,
+): [string, string] {
+  const board = state.last;
+  if (board === null) {
+    const second = state.error === null ? "" : `board not read: ${state.error}`;
+    return [cut("reading the board...", width), cut(second, width)];
+  }
+  const parts = width >= WIDE_COLUMNS ? describeWide(board, paint) : describeNarrow(board, paint);
+  return [cut(parts.join(" · "), width), cut(describeNews(state, board, paint), width)];
+}
+
+/** Returns the first line of a failed run's stderr without `hub: `. */
+export function readErrorLine(stderr: string): string | null {
+  const line = stderr.trim().split("\n")[0]?.replace(/^hub: /, "") ?? "";
+  return line === "" ? null : line;
+}
+
+/** Returns the id of `question`, such as `DEMO-102 Q1`. */
+function formatQuestionId(question: Question): QuestionId {
+  return `${question.key} Q${question.card_number}`;
+}
+
+/** Records the outcome of one run in `state` and returns it. */
+function takeReply(state: BoardState, run: ExecResult, startedAt: number): ReadResult {
+  // A killed run can still report code 0, so `killed` comes first.
+  if (run.killed) return failRead(state, `timed out after ${READ_TIMEOUT_MS / 1000} s`);
+  if (run.code !== 0) return failRead(state, readErrorLine(run.stderr) ?? `exit ${run.code}`);
+  const board = parseBoard(run.stdout);
+  if (typeof board === "string") return failRead(state, `bad reply: ${board}`);
+  state.last = board;
+  state.error = null;
+  // This read started after those saves, so its list shows the truth.
+  for (const [id, savedAt] of state.hidden) {
+    if (savedAt < startedAt) state.hidden.delete(id);
+  }
+  return { kind: "read", board };
+}
+
+/** Sets `state.error` and returns the failed result. */
+function failRead(state: BoardState, reason: string): ReadResult {
+  state.error = reason;
+  return { kind: "failed", reason };
+}
+
+/**
+ * Returns the reply, or a reason such as `no field waiting_count` when
+ * `stdout` is not the reply of a `hub` new enough to have `--json`.
+ */
+function parseBoard(stdout: string): Board | string {
+  let reply: unknown;
+  try {
+    reply = JSON.parse(stdout);
+  } catch {
+    return "not JSON";
+  }
+  if (typeof reply !== "object" || reply === null) return "not a JSON object";
+  const fields: Record<string, unknown> = { ...reply };
+  for (const [field, kind] of Object.entries(REQUIRED_FIELDS)) {
+    if (fields[field] === undefined) return `no field ${field}`;
+    if (describeKind(fields[field]) !== kind) return `bad field ${field}`;
+  }
+  // `drawStrip` reads inside these, so a bad one would throw on each redraw.
+  if (!isStage(fields.active, "working")) return "bad field active";
+  if (!isStage(fields.in_review, "failing")) return "bad field in_review";
+  if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad field events";
+  if (!isStringArray(fields.problems)) return "bad field problems";
+  // A question the screens cannot draw is left out, and a problem line
+  // says so. The rest of the shape comes from `hub`, which hub-rs tests pin.
+  const listed: unknown[] = Array.isArray(fields.questions) ? fields.questions : [];
+  const questions = listed.filter(isQuestion);
+  const board = { ...fields, questions } as unknown as Board;
+  const dropped = listed.length - questions.length;
+  if (dropped > 0) board.problems = [...board.problems, `reply: left out ${dropped} unreadable questions`];
+  return board;
+}
+
+/** Returns true when `value` has every question field the screens read. */
+function isQuestion(value: unknown): value is Question {
+  if (typeof value !== "object" || value === null) return false;
+  const fields: Record<string, unknown> = { ...value };
+  const isText = (field: unknown): boolean => field === null || typeof field === "string";
+  const { key, card_title, card_number, title, text, choices } = fields;
+  const hasNames = typeof key === "string" && typeof card_title === "string" && typeof title === "string";
+  const hasLines = isStringArray(text);
+  const hasChoices = Array.isArray(choices) && choices.every(isChoice);
+  const hasFields = isText(fields.recommended) && typeof fields.recommended_why === "string" && isText(fields.if_no_reply);
+  return hasNames && typeof card_number === "number" && hasLines && hasChoices && hasFields;
+}
+
+/** Returns true for a choice such as `{"label": "A", "text": "keep them"}`. */
+function isChoice(value: unknown): value is Choice {
+  if (typeof value !== "object" || value === null) return false;
+  const choice: Record<string, unknown> = { ...value };
+  return typeof choice.label === "string" && typeof choice.text === "string";
+}
+
+/** Returns true for a stage such as `{"count": 5, "limit": 8, "working": 2}`. */
+function isStage(value: unknown, extra: "working" | "failing"): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const stage: Record<string, unknown> = { ...value };
+  const hasLimit = stage.limit === null || typeof stage.limit === "number";
+  return typeof stage.count === "number" && hasLimit && typeof stage[extra] === "number";
+}
+
+/** Returns true for an event such as `{"time": "15:05", "text": "DEMO-118 Faster search: report"}`. */
+function isEvent(value: unknown): value is BoardEvent {
+  if (typeof value !== "object" || value === null) return false;
+  const event: Record<string, unknown> = { ...value };
+  return typeof event.time === "string" && typeof event.text === "string";
+}
+
+/** Returns true for an array whose items are all strings. */
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/** Returns `null`, `array`, `object`, `string` and so on for a JSON value. */
+function describeKind(value: unknown): string {
+  if (value === null) return "null";
+  return Array.isArray(value) ? "array" : typeof value;
+}
+
+/** Returns why the question list was not read, such as `card: no default vault`. */
+function findQuestionsFailure(board: Board): string | null {
+  const line = board.problems.find((problem) => problem.startsWith(QUESTIONS_PROBLEM));
+  return line === undefined ? null : line.slice(QUESTIONS_PROBLEM.length).trim();
+}
+
+/** Returns the strip's first row in short words, such as `act 5/8`. */
+function describeNarrow(board: Board, paint: Paint): string[] {
+  return [
+    describeWaiting(board, "/q"),
+    paintOverLimit(`act ${formatCount(board.active)}`, board.active, paint),
+    paintOverLimit(`rev ${formatCount(board.in_review)}`, board.in_review, paint),
+  ];
+}
+
+/** Returns the strip's first row in the board's own words. */
+function describeWide(board: Board, paint: Paint): string[] {
+  const { active, in_review: review } = board;
+  const parts = [
+    describeWaiting(board, "(/q)"),
+    paintOverLimit(`active ${formatCount(active, ", max ")}`, active, paint),
+    `${active.working} working`,
+    paintOverLimit(`review ${formatCount(review, ", max ")}`, review, paint),
+  ];
+  if (review.failing > 0) {
+    parts.push(review.failing === 1 ? "1 PR fails" : `${review.failing} PRs fail`);
+  }
+  return parts;
+}
+
+/** Returns the waiting part, such as `3 wait on you /q`. */
+function describeWaiting(board: Board, command: string): string {
+  const failure = findQuestionsFailure(board);
+  if (failure !== null) return `questions not read: ${failure}`;
+  if (board.waiting_count === 0) return "nothing waits on you";
+  return `${board.waiting_count} wait on you ${command}`;
+}
+
+/** Returns `5/8`, or `5` when the limit is unknown. */
+function formatCount(stage: StageCount, between = "/"): string {
+  return stage.limit === null ? String(stage.count) : `${stage.count}${between}${stage.limit}`;
+}
+
+/** Paints `text` in the warning color when the stage is over its limit. */
+function paintOverLimit(text: string, stage: StageCount, paint: Paint): string {
+  return stage.limit !== null && stage.count > stage.limit ? paint("warning", text) : text;
+}
+
+/** Returns the strip's second row, the failed read or the newest event. */
+function describeNews(state: BoardState, board: Board, paint: Paint): string {
+  if (state.error !== null) return `board not read since ${board.read_at}: ${state.error}`;
+  const newest = board.events[0];
+  return newest === undefined ? "" : `${paint("dim", newest.time)} ${newest.text}`;
+}
