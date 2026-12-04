@@ -1007,7 +1007,7 @@ class TestMove:
         its limit still keeps that queue short.
         """
         for number in range(2, 2 + limit):
-            write_card(projects, f"PDEV-KB-{number:03d}", target)
+            write_card(projects, f"PDEV-{number:03d}", target)
         path = write_card(
             projects,
             KEY,
@@ -2371,8 +2371,8 @@ class TestBoard:
         Research cards skip the active limit, so counting them would
         show active over its limit and hold back build cards.
         """
-        write_card(projects, "PDEV-KB-001", "active")
-        write_card(projects, "PDEV-KB-002", "active", kind="research")
+        write_card(projects, "PDEV-201", "active")
+        write_card(projects, "PDEV-202", "active", kind="research")
 
         result = run_card("board")
 
