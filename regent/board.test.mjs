@@ -26,17 +26,47 @@ async function readState(reply = SAMPLE) {
 }
 
 describe("drawStrip", () => {
-  /** The strip must fit a phone's 40 columns, and use the board's words when wider. */
-  test("drawStrip uses short words below 80", async () => {
+  /** The strip must fit a phone's 40 columns with short words, use the board's words when wider, and keep four rows. */
+  test("drawStrip fills four rows per width", async () => {
     const state = await readState();
     const cases = [
-      { width: 40, first: "14 wait on you /q · act 26/8 · rev 6/6" },
-      { width: 80, first: "14 wait on you (/q) · active 26, max 8 · 2 working · review 6, max 6 · 1 PR fai~" },
+      { width: 40, first: "14 wait on you /q · act 26/8 · rev 6/6 !" },
+      { width: 80, first: "14 wait on you (/q) · active 26, max 8 · 2 working · in review 6, max 6 · 1 PR ~" },
     ];
 
     for (const { width, first } of cases) {
       const rows = drawStrip(state, width, paintNothing, cutAscii);
-      assert.deepEqual(rows, [first, "15:05 DEMO-118 Faster search: report"], `width ${width}`);
+      const question = cutAscii("DEMO-102 Old logs: delete them each night?", width);
+      assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", ""], `width ${width}`);
+    }
+  });
+
+  /** Colors must match hub board's, so a count or time reads the same in both. */
+  test("drawStrip paints counts and times", async () => {
+    const state = await readState();
+    const paintTags = (kind, text) => `<${kind}>${text}</>`;
+
+    const [first, , event] = drawStrip(state, 40, paintTags, (text) => text);
+
+    assert.equal(first, "<waits>14</> wait on you /q · act <held>26</>/8 · rev 6/6 <problem>!</>");
+    assert.equal(event, "<quiet>15:05</> DEMO-118 Faster search: report");
+  });
+
+  /** Row 2 must show the most urgent news first, or a stalled run hides behind a question. */
+  test("drawStrip row 2 shows most urgent news", async () => {
+    const sample = JSON.parse(SAMPLE);
+    const cases = [
+      { id: "problem", reply: { ...sample, problems: ["auto run 7 stalled"] }, second: "! auto run 7 stalled" },
+      { id: "question", reply: sample, second: "DEMO-102 Old logs: delete them each nig~" },
+      { id: "neither", reply: { ...sample, questions: [] }, second: "read 15:06" },
+    ];
+
+    for (const { id, reply, second } of cases) {
+      const state = await readState(JSON.stringify(reply));
+
+      const rows = drawStrip(state, 40, paintNothing, cutAscii);
+
+      assert.equal(rows[1], second, id);
     }
   });
 
@@ -78,7 +108,8 @@ describe("drawStrip", () => {
       await readBoard(exec, state);
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
-      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6", second], id);
+      const event = "15:05 DEMO-118 Faster search: report";
+      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6 !", second, event, ""], id);
     }
   });
 });

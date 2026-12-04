@@ -10,11 +10,16 @@ import { openAnswerList } from "./answer-list.ts";
 import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
 import { PROMPT_LINE, saveAnswer, sendAnswerMessage } from "./answers.ts";
 import { type BoardState, drawStrip, type Exec, hideSaved, makeBoardState, readBoard } from "./board.ts";
+import { paint } from "./colors.ts";
+import { isHelpRequest, showHelp } from "./help.ts";
 
-/** How long the timer waits after a board read ends before the next. */
-const READ_GAP_MS = 30_000;
+/** How long the timer waits after a board read ends, as hub board waits. */
+const READ_GAP_MS = 10_000;
 
-/** Registers the board strip, `/q`, `/ql`, the answer line and the prompt line. */
+/**
+ * Registers the board strip, `/q`, `/ql`, the answer line and the prompt
+ * line. Their help is `ANSWER_HELP` in answer-help.ts.
+ */
 export function registerAnswerPath(pi: ExtensionAPI): void {
   // After a reload or a new session, the old `pi.exec` throws at once.
   const exec: Exec = async (command, args, options) => {
@@ -24,7 +29,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       return { stdout: "", stderr: String(error), code: 1, killed: false };
     }
   };
-  let redrawStrip = (): void => {};
+  let redrawStrip = (_full?: boolean): void => {};
   const state = makeBoardState((read) => {
     redrawStrip();
     read.screen?.refresh();
@@ -47,6 +52,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       return outcome;
     },
     readBoardNow: () => void readBoard(exec, state),
+    showHelp: (command) => showHelp(pi, command),
   };
 
   // Each session start bumps `session`, so an older loop stops.
@@ -72,26 +78,37 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
 
   pi.registerCommand("q", {
     description: "Answer waiting questions, one per screen",
-    handler: (_args, ctx) => openAnswerScreen(ctx, state, actions),
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "q");
+      await openAnswerScreen(ctx, state, actions);
+      // Pi leaves the screen blank after a full-height screen closes, until the next redraw.
+      redrawStrip(true);
+    },
   });
   pi.registerCommand("ql", {
     description: "Answer a waiting question from a list",
-    handler: (_args, ctx) => openAnswerList(ctx, state, actions),
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "ql");
+      await openAnswerList(ctx, state, actions);
+      redrawStrip(true);
+    },
   });
   registerAnswerLine(pi);
   pi.on("before_agent_start", (event) => ({ systemPrompt: `${event.systemPrompt}\n\n${PROMPT_LINE}` }));
 }
 
-/** Sets the two-line strip above the input, and returns its redraw. */
-function showStrip(ctx: ExtensionContext, state: BoardState): () => void {
-  let redraw = (): void => {};
-  ctx.ui.setWidget("hub-board", (tui, theme) => {
-    redraw = () => tui.requestRender();
+/**
+ * Sets the four-row strip above the input, and returns its redraw. A
+ * full redraw draws the whole screen again, not only what changed.
+ */
+function showStrip(ctx: ExtensionContext, state: BoardState): (full?: boolean) => void {
+  let redraw = (_full?: boolean): void => {};
+  ctx.ui.setWidget("hub-board", (tui) => {
+    redraw = (full) => tui.requestRender(full);
     return {
-      render: (width: number) =>
-        drawStrip(state, width, (kind, text) => theme.fg(kind, text), (text, columns) => truncateToWidth(text, columns, "~")),
+      render: (width: number) => drawStrip(state, width, paint, (text, columns) => truncateToWidth(text, columns, "~")),
       invalidate: () => {},
     };
   });
-  return () => redraw();
+  return (full) => redraw(full);
 }

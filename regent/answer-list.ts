@@ -4,10 +4,11 @@
  * before it saves. Start with `openAnswerList`.
  */
 import { type ExtensionCommandContext, getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { Container, SelectList, Text } from "@earendil-works/pi-tui";
+import { Container, decodeKittyPrintable, SelectList, Text } from "@earendil-works/pi-tui";
 import type { AnswerActions } from "./answer-screen.ts";
 import type { PickedAnswer } from "./answers.ts";
 import { type BoardState, describeNoQuestions, listVisibleQuestions, type Question } from "./board.ts";
+import { paint } from "./colors.ts";
 
 /** Rows of the question list, so the picked row stays on a phone screen. */
 const LIST_ROWS = 5;
@@ -26,7 +27,7 @@ export async function openAnswerList(
     ctx.ui.notify(notice, "info");
     return;
   }
-  const question = await pickQuestion(ctx, listVisibleQuestions(state));
+  const question = await pickQuestion(ctx, listVisibleQuestions(state), actions);
   if (question === null) return;
   const pick = await pickAnswer(ctx, question);
   if (pick === null) return;
@@ -38,8 +39,8 @@ export async function openAnswerList(
   if (outcome.kind === "saved-with-note") ctx.ui.notify(outcome.note, "warning");
 }
 
-/** Shows the questions as card key and title, a few rows at a time. */
-function pickQuestion(ctx: ExtensionCommandContext, questions: Question[]): Promise<Question | null> {
+/** Shows the questions as card key and title, a few rows at a time. `?` closes it and prints the help. */
+function pickQuestion(ctx: ExtensionCommandContext, questions: Question[], actions: AnswerActions): Promise<Question | null> {
   const items = questions.map((question, place) => ({
     value: String(place),
     label: `${question.key} ${question.title}`,
@@ -51,12 +52,16 @@ function pickQuestion(ctx: ExtensionCommandContext, questions: Question[]): Prom
     list.onSelect = (item) => done(questions[Number(item.value)] ?? null);
     list.onCancel = () => done(null);
     container.addChild(list);
-    container.addChild(new Text(theme.fg("dim", "Up/Down pick, Enter answer, Esc back")));
+    container.addChild(new Text(paint("quiet", "Up/Down pick  Enter answer  ?  Esc")));
     return {
       render: (width: number) => container.render(width),
       invalidate: () => container.invalidate(),
       handleInput(data: string): void {
-        list.handleInput(data);
+        // The list would hide help printed into the chat, so `?` closes it first.
+        if ((decodeKittyPrintable(data) ?? data) === "?") {
+          done(null);
+          actions.showHelp("ql");
+        } else list.handleInput(data);
         tui.requestRender();
       },
     };

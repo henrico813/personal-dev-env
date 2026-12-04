@@ -1,9 +1,10 @@
 /**
  * Reads the board with `hub board --json` in the background and draws
- * the two-line board strip from the last good read. It writes nothing
+ * the four-row board strip from the last good read. It writes nothing
  * to disk. It imports nothing from Pi at run time, so `node --test`
  * runs its tests. Start with `readBoard` and `drawStrip`.
  */
+import type { ColorKind } from "./colors.ts";
 
 /** One choice of a waiting question, from a line such as `- A: keep them`. */
 export interface Choice { label: string; text: string }
@@ -82,8 +83,8 @@ export interface BoardState {
 /** What one call of `readBoard` did. */
 export type ReadResult = { kind: "read"; board: Board } | { kind: "failed"; reason: string } | { kind: "queued" };
 
-/** Applies a theme color to text. Tests pass `(_kind, text) => text`. */
-export type Paint = (kind: "warning" | "dim", text: string) => string;
+/** Paints text in one of hub board's colors. Tests pass `(_kind, text) => text`. */
+export type Paint = (kind: ColorKind, text: string) => string;
 
 /**
  * Cuts text to a number of columns with `~` in the last one. index.ts
@@ -172,23 +173,21 @@ export function describeNoQuestions(state: BoardState): string | null {
 }
 
 /**
- * Returns the strip's two rows for `width` columns. Below 80 columns it
- * uses short words, such as `act 5/8`, and from 80 the board's, such as
- * `active 5, max 8`.
+ * Returns the strip's four rows for `width` columns, which hold the
+ * counts, the most urgent news, and the two newest events. It always gives four
+ * rows, some of them empty, so the chat below does not jump. Below 80
+ * columns the counts use short words, such as `act 5/8`, and from 80
+ * the board's, such as `active 5, max 8`.
  */
-export function drawStrip(
-  state: BoardState,
-  width: number,
-  paint: Paint,
-  cut: Cut,
-): [string, string] {
+export function drawStrip(state: BoardState, width: number, paint: Paint, cut: Cut): string[] {
   const board = state.last;
   if (board === null) {
-    const second = state.error === null ? "" : `board not read: ${state.error}`;
-    return [cut("reading the board...", width), cut(second, width)];
+    const failed = state.error === null ? "" : paint("problem", `board not read: ${state.error}`);
+    return ["reading the board...", failed, "", ""].map((row) => cut(row, width));
   }
-  const parts = width >= WIDE_COLUMNS ? describeWide(board, paint) : describeNarrow(board, paint);
-  return [cut(parts.join(" · "), width), cut(describeNews(state, board, paint), width)];
+  const counts = width >= WIDE_COLUMNS ? describeWide(board, paint) : describeNarrow(board, paint);
+  const events = [board.events[0], board.events[1]].map((event) => describeEvent(event, paint));
+  return [counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
 }
 
 /** Returns the first line of a failed run's stderr without `hub: `. */
@@ -308,12 +307,17 @@ function findQuestionsFailure(board: Board): string | null {
   return line === undefined ? null : line.slice(QUESTIONS_PROBLEM.length).trim();
 }
 
-/** Returns the strip's first row in short words, such as `act 5/8`. */
+/**
+ * Returns the strip's first row in short words, such as `act 5/8`. A
+ * red `!` after the review count says a pull request fails a check.
+ */
 function describeNarrow(board: Board, paint: Paint): string[] {
+  const { active, in_review: review } = board;
+  const fails = review.failing > 0 ? ` ${paint("problem", "!")}` : "";
   return [
-    describeWaiting(board, "/q"),
-    paintOverLimit(`act ${formatCount(board.active)}`, board.active, paint),
-    paintOverLimit(`rev ${formatCount(board.in_review)}`, board.in_review, paint),
+    describeWaiting(board, "/q", paint),
+    `act ${formatCount(active, "/", paint)}`,
+    `rev ${formatCount(review, "/", paint)}${fails}`,
   ];
 }
 
@@ -321,38 +325,49 @@ function describeNarrow(board: Board, paint: Paint): string[] {
 function describeWide(board: Board, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const parts = [
-    describeWaiting(board, "(/q)"),
-    paintOverLimit(`active ${formatCount(active, ", max ")}`, active, paint),
-    `${active.working} working`,
-    paintOverLimit(`review ${formatCount(review, ", max ")}`, review, paint),
+    describeWaiting(board, "(/q)", paint),
+    `active ${formatCount(active, ", max ", paint)}`,
+    paint("works", `${active.working} working`),
+    `in review ${formatCount(review, ", max ", paint)}`,
   ];
   if (review.failing > 0) {
-    parts.push(review.failing === 1 ? "1 PR fails" : `${review.failing} PRs fail`);
+    parts.push(paint("problem", review.failing === 1 ? "1 PR fails" : `${review.failing} PRs fail`));
   }
   return parts;
 }
 
-/** Returns the waiting part, such as `3 wait on you /q`. */
-function describeWaiting(board: Board, command: string): string {
+/** Returns the waiting part, such as `3 wait on you /q`, its count magenta. */
+function describeWaiting(board: Board, command: string, paint: Paint): string {
   const failure = findQuestionsFailure(board);
-  if (failure !== null) return `questions not read: ${failure}`;
+  if (failure !== null) return paint("problem", `questions not read: ${failure}`);
   if (board.waiting_count === 0) return "nothing waits on you";
-  return `${board.waiting_count} wait on you ${command}`;
+  return `${paint("waits", String(board.waiting_count))} wait on you ${command}`;
 }
 
-/** Returns `5/8`, or `5` when the limit is unknown. */
-function formatCount(stage: StageCount, between = "/"): string {
-  return stage.limit === null ? String(stage.count) : `${stage.count}${between}${stage.limit}`;
+/**
+ * Returns `5/8`, or `5` when the limit is unknown. Over the limit only
+ * the count turns yellow, as on hub board.
+ */
+function formatCount(stage: StageCount, between: string, paint: Paint): string {
+  if (stage.limit === null) return String(stage.count);
+  const count = stage.count > stage.limit ? paint("held", String(stage.count)) : String(stage.count);
+  return `${count}${between}${stage.limit}`;
 }
 
-/** Paints `text` in the warning color when the stage is over its limit. */
-function paintOverLimit(text: string, stage: StageCount, paint: Paint): string {
-  return stage.limit !== null && stage.count > stage.limit ? paint("warning", text) : text;
-}
-
-/** Returns the strip's second row, the failed read or the newest event. */
+/**
+ * Returns the strip's second row, the first of a failed read, a problem
+ * line, the newest waiting question and the read time.
+ */
 function describeNews(state: BoardState, board: Board, paint: Paint): string {
-  if (state.error !== null) return `board not read since ${board.read_at}: ${state.error}`;
-  const newest = board.events[0];
-  return newest === undefined ? "" : `${paint("dim", newest.time)} ${newest.text}`;
+  if (state.error !== null) return paint("problem", `board not read since ${board.read_at}: ${state.error}`);
+  const problem = board.problems[0];
+  if (problem !== undefined) return paint("problem", `! ${problem}`);
+  const question = listVisibleQuestions(state)[0];
+  if (question !== undefined) return `${paint("waits", question.key)} ${question.title}`;
+  return paint("quiet", `read ${board.read_at}`);
+}
+
+/** Returns one event row, such as `15:05 DEMO-118 Faster search: report`, its time dim. */
+function describeEvent(event: BoardEvent | undefined, paint: Paint): string {
+  return event === undefined ? "" : `${paint("quiet", event.time)} ${event.text}`;
 }

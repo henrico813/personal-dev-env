@@ -10,6 +10,7 @@ import { Text, type TUI, truncateToWidth, visibleWidth, wrapTextWithAnsi } from 
 import { ANSWER_MESSAGE_TYPE, type AnswerDetails, findChoiceByKey } from "./answers.ts";
 import type { PickedAnswer, SaveOutcome } from "./answers.ts";
 import { type BoardState, describeNoQuestions, listVisibleQuestions, type Question } from "./board.ts";
+import { type ColorKind, paint } from "./colors.ts";
 
 /** What the screens ask of the rest of the extension. */
 export interface AnswerActions {
@@ -17,6 +18,8 @@ export interface AnswerActions {
   saveAndTellHub(question: Question, pick: PickedAnswer): Promise<SaveOutcome>;
   /** Asks for a board read now. */
   readBoardNow(): void;
+  /** Prints a command's help into the chat, such as `q` for `/q --help`. */
+  showHelp(command: string): void;
 }
 
 /** Where the screen is in one question's answer. */
@@ -55,11 +58,11 @@ export async function openAnswerScreen(
 
 /** Draws the answer message in chat as one answer line. */
 export function registerAnswerLine(pi: ExtensionAPI): void {
-  pi.registerMessageRenderer<AnswerDetails>(ANSWER_MESSAGE_TYPE, (message, _options, theme) => {
+  pi.registerMessageRenderer<AnswerDetails>(ANSWER_MESSAGE_TYPE, (message) => {
     const details = message.details;
     if (details === undefined) return undefined;
     const line = `answered '${details.title}' (${details.key}): ${details.label ?? details.text}`;
-    const note = details.note === null ? "" : `\n${theme.fg("warning", details.note)}`;
+    const note = details.note === null ? "" : `\n${paint("held", details.note)}`;
     return new Text(line + note, 0, 0);
   });
 }
@@ -79,6 +82,8 @@ class AnswerScreen implements Component, Focusable {
   private pick: PickedAnswer | null = null;
   /** One line for the last row in place of the keys, such as an error. */
   private status = "";
+  /** The color of `status`, red for a failed save and yellow for a note. */
+  private statusKind: ColorKind = "quiet";
   private hasFocus = false;
   private closed = false;
 
@@ -125,7 +130,8 @@ class AnswerScreen implements Component, Focusable {
       rows.push(...wrapTextWithAnsi(`If no reply: ${question.if_no_reply}`, width));
     }
     if (this.mode === "typing") rows.push(...this.input.render(width));
-    rows.push(...wrapTextWithAnsi(this.theme.fg("dim", this.describeKeys(question)), width));
+    const kind = this.mode !== "saving" && this.status !== "" ? this.statusKind : "quiet";
+    rows.push(...wrapTextWithAnsi(paint(kind, this.describeKeys(question)), width));
     return rows;
   }
 
@@ -163,7 +169,7 @@ class AnswerScreen implements Component, Focusable {
       this.index = kept;
     } else if (current !== undefined) {
       this.showQuestion(Math.min(this.index, questions.length - 1));
-      this.status = `'${current.title}' was answered elsewhere`;
+      this.setStatus(`'${current.title}' was answered elsewhere`, "quiet");
     }
     // The last row's message, such as a save's note, goes out as the closing notice.
     if (questions.length === 0) this.closeOnce(this.status === "" ? "No questions wait" : this.status);
@@ -208,15 +214,15 @@ class AnswerScreen implements Component, Focusable {
     }
     const labels = question.choices.map((choice) => choice.label.toLowerCase()).join(" ");
     const rec = question.recommended === null ? "" : "  Enter rec";
-    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  n p  t type  Esc`.
-    return `${labels}${rec}  n p  t type  Esc`;
+    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  n p  t type  ?  Esc`.
+    return `${labels}${rec}  n p  t type  ?  Esc`;
   }
 
   /** Picks a choice, starts typing, moves, or closes. */
   private handleChoiceKey(data: string): void {
     const question = this.questions[this.index];
     if (question === undefined) return;
-    this.status = "";
+    this.setStatus("", "quiet");
     const key = readPrintableKey(data);
     // A choice label wins over the keys below, so a choice N stays pickable.
     const choice = key === null ? null : findChoiceByKey(question, key);
@@ -229,6 +235,7 @@ class AnswerScreen implements Component, Focusable {
     else if (key === "p" || matchesKey(data, Key.left)) this.showQuestion(this.index - 1);
     else if (key === "t") this.startTyping();
     else if (key === "r") this.actions.readBoardNow();
+    else if (key === "?") this.closeWithHelp();
   }
 
   /** Saves on Enter, or drops the pick on Esc. */
@@ -240,6 +247,12 @@ class AnswerScreen implements Component, Focusable {
     }
   }
 
+  /** Closes the screen and prints its help, which the screen would hide. */
+  private closeWithHelp(): void {
+    this.closeOnce(null);
+    this.actions.showHelp("q");
+  }
+
   /** Closes the screen once, even when a read and a key both ask. */
   private closeOnce(closing: string | null): void {
     if (this.closed) return;
@@ -249,14 +262,19 @@ class AnswerScreen implements Component, Focusable {
 
   private chooseRecommended(question: Question): void {
     const choice = question.choices.find((option) => option.label === question.recommended);
-    if (choice === undefined) this.status = "no recommended choice; press a letter";
+    if (choice === undefined) this.setStatus("no recommended choice; press a letter", "quiet");
     else this.choosePick({ kind: "choice", choice });
   }
 
   private choosePick(pick: PickedAnswer): void {
     this.pick = pick;
     this.mode = "confirm";
-    this.status = "";
+    this.setStatus("", "quiet");
+  }
+
+  private setStatus(text: string, kind: ColorKind): void {
+    this.status = text;
+    this.statusKind = kind;
   }
 
   private startTyping(): void {
@@ -286,7 +304,7 @@ class AnswerScreen implements Component, Focusable {
     try {
       this.showOutcome(question, await this.actions.saveAndTellHub(question, pick));
     } catch (error) {
-      this.status = `save failed: ${String(error)}; press r`;
+      this.setStatus(`save failed: ${String(error)}; press r`, "problem");
     } finally {
       // A screen left in "saving" ignores every key, Esc included.
       this.pick = null;
@@ -298,13 +316,13 @@ class AnswerScreen implements Component, Focusable {
   /** Drops a saved question from the list, or says why it was kept. */
   private showOutcome(question: Question, outcome: SaveOutcome): void {
     if (outcome.kind === "kept") {
-      this.status = `not saved: ${outcome.reason}; press r`;
+      this.setStatus(`not saved: ${outcome.reason}; press r`, "problem");
       return;
     }
     this.questions = this.questions.filter((other) => other !== question);
     this.index = Math.min(this.index, Math.max(0, this.questions.length - 1));
     this.scroll = 0;
-    this.status = outcome.kind === "saved-with-note" ? outcome.note : "";
+    this.setStatus(outcome.kind === "saved-with-note" ? outcome.note : "", "held");
   }
 }
 
