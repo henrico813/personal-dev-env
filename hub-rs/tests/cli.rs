@@ -20,7 +20,9 @@ use common::{TempFolder, read_script_calls};
 /// The `auto-other-reply` case also checks that `hub auto approve`
 /// takes the run number before the reply. The `auto-no-run` case
 /// checks that `hub auto` steps never search for a folder, since a
-/// search would write into the user's usual hub's folder.
+/// search would write into the user's usual hub's folder. The
+/// `board-json-card` case checks that `hub board --json` still exits 0
+/// when `card` fails, since the failure goes into its reply instead.
 #[test]
 fn hub_exit_code_follows_failure_kind() {
     struct Case {
@@ -141,6 +143,15 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: true,
             exit_code: 1,
             says: "hub: card: no default vault\n",
+        },
+        Case {
+            name: "board-json-card",
+            herdr_stdout: r#"{"result":{"agents":[],"workspaces":[]}}"#,
+            herdr_exit_code: 0,
+            args: &["board", "--json"],
+            hub_run: false,
+            exit_code: 0,
+            says: "",
         },
         Case {
             name: "auto-other-reply",

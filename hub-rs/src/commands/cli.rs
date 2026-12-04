@@ -555,12 +555,13 @@ pub enum Command {
     ///
     /// --print, --dump and --control each draw
     /// a new board, not the one that listens.
+    /// --json prints one read for the Pi hub.
     // The parent Cli sets max_term_width, and clap does not re-wrap this
     // subcommand's help by a subcommand-level one, so use term_width: its
     // built-in -h line otherwise reaches 40 columns.
     #[command(term_width = 39)]
     #[command(after_help = "Example: hub board --listen")]
-    #[command(group(ArgGroup::new("output").args(["print", "dump", "control"])))]
+    #[command(group(ArgGroup::new("output").args(["print", "dump", "control", "json"])))]
     Board {
         /// Show only one run's sessions
         #[arg(long = "run", value_name = "DIR", hide = true)]
@@ -574,6 +575,9 @@ pub enum Command {
         /// Read steps from stdin
         #[arg(long, hide = true)]
         control: bool,
+        /// One read as JSON
+        #[arg(long)]
+        json: bool,
         /// Also take steps from --send
         #[arg(long, conflicts_with = "output")]
         listen: bool,
@@ -590,7 +594,8 @@ pub enum Command {
             value_name = "COLSxROWS",
             default_value = "40x16",
             hide_default_value = true,
-            requires = "output"
+            requires = "output",
+            conflicts_with = "json"
         )]
         size: ScreenSize,
     },

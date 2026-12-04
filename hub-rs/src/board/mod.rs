@@ -3,14 +3,15 @@
 //! first screen of what waits on the user, what happened since the
 //! last visit, what is at work and what is in review. Read `run_board`
 //! and `print_board` first, `control.rs` for the JSON that agents read,
-//! and `listen.rs` for the socket an agent drives the live board
-//! through.
+//! `board_json.rs` for the one read `--json` prints, and `listen.rs`
+//! for the socket an agent drives the live board through.
 //!
 //! Only the live board saves when the user last used it, in `seen.rs`.
-//! `--print`, `--dump` and `--control` read that time but never write
-//! it, so an agent's look at the board does not hide news from the
-//! user. The live board also saves each read, in `snapshot.rs`, and
-//! draws the last saved one while its first read runs.
+//! `--print`, `--dump`, `--control` and `--json` read that time but
+//! never write it, so an agent's look at the board does not hide news
+//! from the user. The live board also saves each read, in
+//! `snapshot.rs`, and draws the last saved one while its first read
+//! runs.
 //!
 //! A second thread reads the hubs' state every 10 seconds, or at once
 //! when the user presses r. A read calls Herdr, `card` and OpenCode
@@ -21,6 +22,7 @@
 //! and y.
 
 mod away;
+mod board_json;
 mod control;
 mod draw;
 mod elements;
@@ -63,6 +65,7 @@ use seen::Visits;
 use terminal::Screen;
 use view::{Board, Step};
 
+pub use board_json::print_board_json;
 pub use control::{control_board, dump_board};
 pub use listen::send_step;
 pub use queue::Hubs;

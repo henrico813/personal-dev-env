@@ -88,6 +88,23 @@ fn run_ask_refuses_incomplete_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
+/// Workers already write questions whose choices have no labels, such
+/// as `- yes` and `- no`. `hub ask` must keep taking them, or a worker's
+/// question never reaches the user.
+#[test]
+fn run_ask_accepts_unlabelled_choices() {
+    let test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        ..CardNote::default()
+    });
+    let text = "## Ship it?\nShip the build today?\n- yes\n- no\n\
+                Recommended: yes\nIf no reply: no\n";
+
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), text).unwrap();
+
+    assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Ship it?'"]);
+}
+
 /// `hub waiting` lists no question on a draft card, so a question
 /// saved there would never reach the user. `hub ask` refuses it and
 /// writes nothing.
@@ -448,6 +465,46 @@ fn run_answer_number_records_and_echoes() {
     assert_eq!(
         test_tools.cards.writes.borrow().last().unwrap(),
         "remove DEMO-KB-007 Q3"
+    );
+}
+
+/// Workers end a choice's label with `.`, `:` or `)`, as in `- B.`,
+/// `- B:` or `- B)`. The echo must give the chosen text after each
+/// form's label, or the user cannot see which choice the reply saved.
+#[test]
+fn run_answer_number_echoes_each_separator_form() {
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![
+            make_item(1, "Dot choices?", &["- A. Memory.", "- B. Disk."]),
+            make_item(2, "Colon choices?", &["- A: Memory.", "- B: Disk."]),
+            make_item(3, "Paren choices?", &["- A) Memory.", "- B) Disk."]),
+        ],
+        ..CardNote::default()
+    });
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+    run_waiting(&test_tools.tools()).unwrap();
+
+    let echoes: Vec<String> = [1, 2, 3]
+        .into_iter()
+        .map(|number| {
+            run_answer_number(&test_tools.tools(), number, "B")
+                .unwrap()
+                .lines
+                .join("\n")
+        })
+        .collect();
+
+    assert_eq!(
+        echoes,
+        [
+            "Q1 (DEMO-KB-007) Dot choices? -> B: Disk.",
+            "Q2 (DEMO-KB-007) Colon choices? -> B: Disk.",
+            "Q3 (DEMO-KB-007) Paren choices? -> B: Disk.",
+        ]
     );
 }
 

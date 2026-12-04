@@ -399,14 +399,7 @@ pub(super) fn format_active_spans(
     board: Option<&BoardCounts>,
     color: bool,
 ) -> Vec<Span<'static>> {
-    let listed: usize = [Group::Working, Group::NoWorker, Group::Idle]
-        .into_iter()
-        .map(|group| find_group_items(groups, group).len())
-        .sum();
-    let active = board.map_or(listed, |board| {
-        usize::try_from(board.active).unwrap_or(usize::MAX)
-    });
-    let working = find_group_items(groups, Group::Working).len();
+    let (active, working) = count_active(groups, board);
     let mut spans = format_limit_spans(active, board.map(|board| board.active_limit), color);
     spans.push(Span::raw(COUNT_GAP));
     spans.push(Span::styled(
@@ -424,7 +417,7 @@ pub(super) fn format_review_spans(
     queue: Option<&Queue>,
     color: bool,
 ) -> Vec<Span<'static>> {
-    let count = find_group_items(groups, Group::InReview).len();
+    let count = count_in_review(groups);
     let limit = queue
         .and_then(|queue| queue.board.as_ref())
         .map(|board| board.in_review_limit);
@@ -441,6 +434,29 @@ pub(super) fn format_review_spans(
         ));
     }
     spans
+}
+
+/// Returns the ACTIVE heading's count of cards, and how many of them
+/// have a session at work. The count is `card board`'s when it
+/// answered, which leaves out research cards.
+pub(super) fn count_active(
+    groups: &[(Group, Vec<Item>)],
+    board: Option<&BoardCounts>,
+) -> (usize, usize) {
+    let listed: usize = [Group::Working, Group::NoWorker, Group::Idle]
+        .into_iter()
+        .map(|group| find_group_items(groups, group).len())
+        .sum();
+    let active = board.map_or(listed, |board| {
+        usize::try_from(board.active).unwrap_or(usize::MAX)
+    });
+    let working = find_group_items(groups, Group::Working).len();
+    (active, working)
+}
+
+/// Returns the IN REVIEW heading's count of cards.
+pub(super) fn count_in_review(groups: &[(Group, Vec<Item>)]) -> usize {
+    find_group_items(groups, Group::InReview).len()
 }
 
 /// Returns `count` with its limit, such as `23, max 8`, the count
@@ -463,7 +479,7 @@ fn format_limit_spans(count: usize, limit: Option<u32>, color: bool) -> Vec<Span
 
 /// Returns how many listed pull requests fail a check, 0 without the
 /// `prs` tool's list.
-fn count_failing_prs(queue: Option<&Queue>) -> usize {
+pub(super) fn count_failing_prs(queue: Option<&Queue>) -> usize {
     queue
         .and_then(|queue| queue.pull_requests.as_deref())
         .unwrap_or_default()
