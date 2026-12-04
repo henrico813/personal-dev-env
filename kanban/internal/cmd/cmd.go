@@ -214,7 +214,6 @@ func newRootCommand(e *env) *cobra.Command {
 		newLinkCommand(e),
 		newMergedCommand(e),
 		newDeleteCommand(e),
-		newRekeyCommand(e),
 		newCheckCommand(e),
 		newNameCommand(e),
 		newTemplateCommand(e),
@@ -305,7 +304,7 @@ func openProjects(e *env) (card.Projects, error) {
 }
 
 // Returns a path in card's state folder, ~/.local/state/card, such as the
-// new.lock that card new and card rekey hold.
+// new.lock that card new holds.
 func joinStatePath(e *env, name string) string {
 	return filepath.Join(e.home, ".local", "state", "card", name)
 }

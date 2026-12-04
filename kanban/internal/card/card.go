@@ -89,8 +89,8 @@ func LoadAll(projects Projects) ([]Card, error) {
 	return cards, nil
 }
 
-// Returns the one card with this card key, in any case, or the one that
-// held it before a rekey. It fails with "no card <card key>".
+// Returns the one card with this card key, in any case. It fails with
+// "no card <card key>".
 func Find(projects Projects, cardKey string) (Card, error) {
 	cardKey = strings.ToUpper(cardKey)
 	paths, err := filepath.Glob(filepath.Join(projects.Dir, "*", cardKey+"*.md"))
@@ -108,18 +108,6 @@ func Find(projects Projects, cardKey string) (Card, error) {
 		}
 		if ok {
 			cards = append(cards, found)
-		}
-	}
-	if len(cards) == 0 {
-		// card rekey keeps a card's old card key in old_key.
-		all, err := LoadAll(projects)
-		if err != nil {
-			return Card{}, err
-		}
-		for _, c := range all {
-			if old := ReadFields(c.Text)["old_key"]; !old.IsList && old.Text == cardKey {
-				cards = append(cards, c)
-			}
 		}
 	}
 	switch len(cards) {
@@ -150,8 +138,8 @@ func FilterCards(cards []Card, filter Filter) []Card {
 }
 
 // Lists the file names of notes that are named like cards but are not
-// cards, so every command skips them. A note counts when its name has
-// -KB- or its frontmatter has a stage and no type.
+// cards, so every command skips them. A note counts when its frontmatter
+// has a stage and no type.
 func ListUntypedCardNotes(projects Projects, cards []Card) ([]string, error) {
 	paths, err := filepath.Glob(filepath.Join(projects.Dir, "*", "*.md"))
 	if err != nil {
@@ -167,11 +155,9 @@ func ListUntypedCardNotes(projects Projects, cards []Card) ([]string, error) {
 		if _, ok := ReadCardKey(projects.Rules, name); cardPaths[path] || !ok {
 			continue
 		}
-		untyped := strings.Contains(name, "-KB-")
-		if !untyped {
-			if untyped, err = isCardWithoutType(path); err != nil {
-				return nil, err
-			}
+		untyped, err := isCardWithoutType(path)
+		if err != nil {
+			return nil, err
 		}
 		if untyped {
 			names = append(names, name)

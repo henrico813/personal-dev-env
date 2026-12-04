@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-KEY = "PDEV-KB-001"
+KEY = "PDEV-101"
 # The key card new gives the first card in an empty project.
 NEW_KEY = "PDEV-001"
 TODAY = "2026-11-07"
@@ -46,7 +46,7 @@ plans: ["[[PDEV-400 Old plan]]"]
 prs: []
 ---
 
-# PDEV-KB-001 Kanban demo
+# PDEV-101 Kanban demo
 ---
 
 ## Context
@@ -410,7 +410,7 @@ class TestNew:
         [
             pytest.param(
                 [
-                    "DevEnv/PDEV-KB-010 Old card.md",
+                    "DevEnv/PDEV-310 Old card.md",
                     "Other/PDEV-412 A plan.md",
                     "Other/Archive/PDEV-415 Old plan.md",
                     "Other/HOME-900 A plan.md",
@@ -420,11 +420,11 @@ class TestNew:
             ),
             pytest.param(
                 [
-                    "DevEnv/PDEV-KB-450 Old card.md",
+                    "DevEnv/PDEV-450 Old card.md",
                     "DevEnv/PDEV-412 A plan.md",
                 ],
                 "PDEV-451 Fix hub files drift.md",
-                id="old-card-highest",
+                id="card-highest",
             ),
         ],
     )
@@ -439,8 +439,8 @@ class TestNew:
 
         A plan made for a card shares the card's key, and plans sit in
         any project folder or archive. Missing a plan gives a new card
-        the key of an unrelated plan. Missing an old card puts PDEV-300
-        beside PDEV-KB-300. Other codes must not count.
+        the key of an unrelated plan. Missing a card gives two cards one
+        key. Other codes must not count.
         """
         for file in files:
             path = projects / file
@@ -969,7 +969,7 @@ class TestMove:
         limits, or it would be a way around them.
         """
         for number in range(2, 2 + limit):
-            write_card(projects, f"PDEV-KB-{number:03d}", target)
+            write_card(projects, f"PDEV-{100 + number}", target)
         path = write_card(projects, KEY, source, "- [ ] Done.")
 
         result = run_card(
@@ -1034,7 +1034,7 @@ class TestMove:
         reach them. Counting blocked cards would bring that back.
         """
         for number in range(2, 2 + 6):
-            write_card(projects, f"PDEV-KB-{number:03d}", "blocked")
+            write_card(projects, f"PDEV-{100 + number}", "blocked")
         path = write_card(projects, KEY, "active")
 
         result = run_card(
@@ -1161,17 +1161,17 @@ class TestSessions:
         wrong card. A worker that serves a second card is told to log it
         with card note instead.
         """
-        write_card(projects, "PDEV-KB-001", "active")
-        run_card("link", "PDEV-KB-001", "--session")
-        other = write_card(projects, "PDEV-KB-002", "active")
+        write_card(projects, "PDEV-101", "active")
+        run_card("link", "PDEV-101", "--session")
+        other = write_card(projects, "PDEV-102", "active")
         before = other.read_text()
 
-        result = run_card("link", "PDEV-KB-002", "--session")
+        result = run_card("link", "PDEV-102", "--session")
 
         assert result.returncode == 1
         err = result.stderr
-        assert "session ID already on PDEV-KB-001" in err
-        assert "run card note PDEV-KB-002 TEXT" in err
+        assert "session ID already on PDEV-101" in err
+        assert "run card note PDEV-102 TEXT" in err
         assert other.read_text() == before
 
     @pytest.mark.cmd_link
@@ -1186,7 +1186,7 @@ class TestSessions:
         refusal would fail every park of a worker whose session another
         card also holds.
         """
-        for key in ("PDEV-KB-001", "PDEV-KB-002"):
+        for key in ("PDEV-101", "PDEV-102"):
             path = write_card(
                 projects,
                 key,
@@ -1195,11 +1195,11 @@ class TestSessions:
             )
         before = path.read_text()
 
-        result = run_card("link", "PDEV-KB-002", "--session")
+        result = run_card("link", "PDEV-102", "--session")
 
         assert result.returncode == 0
         assert result.stdout == (
-            "PDEV-KB-002 sessions: opencode ses_abc (already)\n"
+            "PDEV-102 sessions: opencode ses_abc (already)\n"
         )
         assert path.read_text() == before
 
@@ -1215,7 +1215,7 @@ class TestSessions:
         can put a session on two cards. card check is where the user
         finds it.
         """
-        for key in ("PDEV-KB-001", "PDEV-KB-002"):
+        for key in ("PDEV-101", "PDEV-102"):
             path = write_card(
                 projects,
                 key,
@@ -1227,7 +1227,7 @@ class TestSessions:
 
         assert result.returncode == 1
         assert result.stdout == (
-            "PDEV-KB-002 session also on PDEV-KB-001: opencode ses_abc\n"
+            "PDEV-102 session also on PDEV-101: opencode ses_abc\n"
             "1 problems in 2 cards\n"
         )
 
@@ -1244,7 +1244,7 @@ class TestSessions:
         ID to find the session, and the exit code to know a problem exists.
         """
         session = "opencode ses_e4dc27c20ffeJkm3JZ8dwLh7rW"
-        for key in ("PDEV-KB-001", "PDEV-KB-002"):
+        for key in ("PDEV-101", "PDEV-102"):
             write_card(projects, key, "active", sessions=(session,))
 
         result = run_card("check", "--json")
@@ -1253,7 +1253,7 @@ class TestSessions:
         assert json.loads(result.stdout) == {
             "cards": 2,
             "problems": [
-                f"PDEV-KB-002 session also on PDEV-KB-001: {session}",
+                f"PDEV-102 session also on PDEV-101: {session}",
             ],
         }
 
@@ -1584,29 +1584,28 @@ class TestShow:
         assert result.returncode == 0
         assert "# PDEV-005 Build the retries\n" in result.stdout
 
-    def test_show_finds_card_by_old_key(
+    def test_show_refuses_old_card_key(
         self,
         projects: Path,
         run_card: RunCard,
     ) -> None:
-        """card show finds a rekeyed card by the key it had before.
+        """card show finds no card by an old -KB- key, even in old_key.
 
-        Log lines, notes outside Projects and agents' memories still name
-        old keys after card rekey, and every card command finds its card
-        the way show does.
+        Every card has a new key now. A command that still found a card
+        by its old key would act on it under a key no other tool reads.
         """
         path = write_card(projects, "PDEV-411", "draft")
         path.write_text(
             path.read_text().replace(
                 'topics:\n  - "[[DevEnv]]"\n',
-                f'topics:\n  - "[[DevEnv]]"\nold_key: {KEY}\n',
+                'topics:\n  - "[[DevEnv]]"\nold_key: PDEV-KB-001\n',
             ),
         )
 
         result = run_card("show", "pdev-kb-001")
 
-        assert result.returncode == 0
-        assert "# PDEV-411 Fix some bugs\n" in result.stdout
+        assert result.returncode == 1
+        assert "no card PDEV-KB-001" in result.stderr
 
     def test_show_json_gives_section_and_fields(
         self,
@@ -2172,16 +2171,15 @@ class TestList:
         assert first_line == f"{NEW_KEY}\tdraft\tbuild\tDevEnv\t{title}"
 
     @pytest.mark.cmd_list
-    def test_list_shows_both_shapes_without_plans(
+    def test_list_omits_plans_sharing_card_names(
         self,
         projects: Path,
         run_card: RunCard,
     ) -> None:
-        """card list shows old and new card keys, and not a plan's.
+        """card list shows each card once, and not a plan's note.
 
-        Older cards keep their old keys, so the board must still show
-        them. A plan made for a card has the same name shape; listed as
-        a card, it would add a row for every plan.
+        A plan made for a card has the same name shape; listed as a
+        card, it would add a row for every plan.
         """
         write_card(projects, KEY, "draft")
         write_card(projects, "PDEV-005", "draft", title="Build the retries")
@@ -2192,7 +2190,7 @@ class TestList:
         assert result.returncode == 0
         assert result.stdout == (
             "PDEV-005\tdraft\tbuild\tDevEnv\tBuild the retries\n"
-            "PDEV-KB-001\tdraft\tbuild\tDevEnv\tFix some bugs\n"
+            "PDEV-101\tdraft\tbuild\tDevEnv\tFix some bugs\n"
             "2 cards\n"
         )
 
@@ -2323,13 +2321,13 @@ class TestBoard:
         """
         write_card(
             projects,
-            "PDEV-KB-001",
+            "PDEV-101",
             "in-review",
             stage_date="2026-11-05",
         )
         write_card(
             projects,
-            "PDEV-KB-002",
+            "PDEV-102",
             "in-review",
             stage_date="2026-11-01",
         )
@@ -2338,8 +2336,8 @@ class TestBoard:
 
         assert result.returncode == 0
         out = result.stdout
-        assert out.index("PDEV-KB-002 2026-11-01") < out.index(
-            "PDEV-KB-001 2026-11-05",
+        assert out.index("PDEV-102 2026-11-01") < out.index(
+            "PDEV-101 2026-11-05",
         )
 
     @pytest.mark.cmd_board
@@ -2353,9 +2351,9 @@ class TestBoard:
         The hub reads this line to tell the user a stage is over its
         limit. A combined count would hide a long review queue.
         """
-        write_card(projects, "PDEV-KB-001", "active")
-        write_card(projects, "PDEV-KB-002", "in-review")
-        write_card(projects, "PDEV-KB-003", "in-review")
+        write_card(projects, "PDEV-101", "active")
+        write_card(projects, "PDEV-102", "in-review")
+        write_card(projects, "PDEV-103", "in-review")
 
         result = run_card("board")
 
@@ -2396,13 +2394,13 @@ class TestBoard:
         """
         write_card(
             projects,
-            "PDEV-KB-001",
+            "PDEV-101",
             "in-review",
             stage_date="2026-11-02",
         )
         path = write_card(
             projects,
-            "PDEV-KB-003",
+            "PDEV-103",
             "blocked",
             stage_date="2026-10-30",
         )
@@ -2412,7 +2410,7 @@ class TestBoard:
             "in-review: by hub",
             "blocked: by hub. release review",
         )
-        write_card(projects, "PDEV-KB-009", "blocked")
+        write_card(projects, "PDEV-109", "blocked")
 
         result = run_card("board")
 
@@ -2425,14 +2423,14 @@ class TestBoard:
             "blocked 2, oldest 8 days\n"
             "\n"
             "IN-REVIEW, oldest first (1)\n"
-            "- PDEV-KB-001 2026-11-02\n"
+            "- PDEV-101 2026-11-02\n"
             "  Fix some bugs\n"
             "\n"
             "BLOCKED, oldest first (2)\n"
-            "- PDEV-KB-003 8 days\n"
+            "- PDEV-103 8 days\n"
             "  Fix some bugs\n"
             "  release review\n"
-            "- PDEV-KB-009 1 day\n"
+            "- PDEV-109 1 day\n"
             "  Fix some bugs\n"
         )
 
@@ -2448,7 +2446,7 @@ class TestBoard:
         wording. A missing limit, wait or reason would hide an over-full
         stage or send the user to chase the wrong blocker.
         """
-        path = write_card(projects, "PDEV-KB-003", "blocked", stage_date=TODAY)
+        path = write_card(projects, "PDEV-103", "blocked", stage_date=TODAY)
         add_log_lines(path, "blocked: by hub. release review")
 
         result = run_card("board", "--json")
@@ -2459,7 +2457,7 @@ class TestBoard:
         assert board["counts"]["blocked"] == 1
         [blocked] = board["blocked"]
         assert (blocked["key"], blocked["days"], blocked["reason"]) == (
-            "PDEV-KB-003",
+            "PDEV-103",
             0,
             "release review",
         )
@@ -2520,7 +2518,7 @@ class TestGrep:
         assert result.stdout == (
             "DEMO-002 Acceptance Criteria: - [ ] Uploads retry after a t…\n"
             "DEMO-002 Acceptance Criteria: - [ ] Retry 3 times.\n"
-            "PDEV-KB-001 Title: PDEV-KB-001 Retry uploads\n"
+            "PDEV-101 Title: PDEV-101 Retry uploads\n"
             "3 matches in 2 cards\n"
         )
 
@@ -2689,30 +2687,6 @@ class TestHandEditedCard:
 
         assert result.returncode == 0
         assert "stage: in-review\n" in path.read_text()
-
-    @pytest.mark.cmd_check
-    def test_check_reports_card_note_without_type(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """card check names an old-shape card note that lost its type.
-
-        Every other command skips a note without ``type: card``, so a
-        card whose front matter was deleted by hand drops off the board
-        with no message. card check is where the user finds it.
-        """
-        (projects / "DevEnv" / f"{KEY} Lost type.md").write_text(
-            f"# {KEY} Lost type\n",
-        )
-
-        result = run_card("check")
-
-        assert result.returncode == 1
-        assert result.stdout == (
-            f"{KEY} Lost type.md has a card name but no type: card\n"
-            "1 problems in 0 cards\n"
-        )
 
     @pytest.mark.cmd_check
     def test_check_reports_new_card_missing_type(
@@ -2907,9 +2881,9 @@ class TestNamingRules:
         rules.parent.mkdir(parents=True)
         rules.write_text(RULES_FILE.read_text())
 
-        result = run_card("name", "agent", "DEMO-KB-012", "build")
+        result = run_card("name", "agent", "DEMO-112", "build")
 
-        assert (result.returncode, result.stdout) == (0, "demo-kb-012-build\n")
+        assert (result.returncode, result.stdout) == (0, "demo-112-build\n")
 
     @pytest.mark.cmd_name
     def test_name_reports_missing_home_rules(
@@ -2927,7 +2901,7 @@ class TestNamingRules:
         monkeypatch.delenv("PDE_NAMES_FILE")
         monkeypatch.setenv("HOME", str(tmp_path))
 
-        result = run_card("name", "agent", "DEMO-KB-012", "build")
+        result = run_card("name", "agent", "DEMO-112", "build")
 
         assert result.returncode == 1
         assert result.stderr == (
@@ -2976,7 +2950,7 @@ class TestTitleRules:
             pytest.param("Hubs read the approval state", [], id="noun-first"),
             pytest.param("Fix: board rows drift", ["T2"], id="verb-label"),
             pytest.param(
-                "Fix the DEMO-KB-004 board rows",
+                "Fix the DEMO-104 board rows",
                 ["T3"],
                 id="card-key",
             ),
@@ -2986,7 +2960,7 @@ class TestTitleRules:
                 id="plan-key",
             ),
             pytest.param(
-                "Fix the board rows (DEMO-KB-004)",
+                "Fix the board rows (DEMO-104)",
                 ["T3"],
                 id="wrapped-key",
             ),
@@ -3094,15 +3068,15 @@ class TestTitleRules:
         Staff find the titles to fix from this list. A done or dropped
         card keeps its title, so listing it would bury the open ones.
         """
-        write_card(projects, "PDEV-KB-001", "draft", title="Some work.")
-        write_card(projects, "PDEV-KB-002", "done", title="Some work.")
-        write_card(projects, "PDEV-KB-003", "active")
+        write_card(projects, "PDEV-101", "draft", title="Some work.")
+        write_card(projects, "PDEV-102", "done", title="Some work.")
+        write_card(projects, "PDEV-103", "active")
 
         result = run_card("check")
 
         assert result.returncode == 1
         assert result.stdout == (
-            "PDEV-KB-001 T4 form: ends with a period\n1 problems in 3 cards\n"
+            "PDEV-101 T4 form: ends with a period\n1 problems in 3 cards\n"
         )
 
     @pytest.mark.parametrize(
@@ -3268,410 +3242,9 @@ def herdr_agents(tmp_path: Path, bin_dir: Path) -> Path:
     return agents
 
 
-def write_rekey_vault(projects: Path) -> None:
-    """Open, done and dropped old-key cards, PDEV-410 with its plan, links.
-
-    PDEV-410 is the highest number, so the open cards take PDEV-411 and
-    PDEV-412. The first card has session ses_abc; the second links the
-    first.
-    """
-    write_card(projects, KEY, "draft", sessions=("opencode ses_abc",))
-    second = write_card(
-        projects,
-        "PDEV-KB-002",
-        "todo",
-        title="Retry failed uploads",
-    )
-    second.write_text(second.read_text() + "See [[PDEV-KB-001]].\n")
-    write_card(projects, "PDEV-KB-003", "done", title="Old done work")
-    write_card(projects, "PDEV-KB-004", "dropped", title="Dropped idea")
-    write_card(projects, "PDEV-410", "active", title="Build the retries")
-    (projects / "DevEnv" / "PDEV-410 Plan the retries.md").write_text(PLAN)
-    (projects / "DevEnv" / "Links.md").write_text(
-        "[[PDEV-KB-001]], [[PDEV-KB-002 Retry failed uploads|uploads]]"
-        " and [[PDEV-KB-003 Old done work]]\n",
-    )
-
-
-def read_tree(projects: Path) -> dict[str, bytes]:
-    """Every file under Projects, by its path relative to Projects."""
-    return {
-        str(path.relative_to(projects)): path.read_bytes()
-        for path in projects.rglob("*")
-        if path.is_file()
-    }
-
-
 def format_agent_list(*agents: dict[str, Any]) -> str:
     """The JSON that herdr agent list prints while these agents run."""
     return json.dumps({"result": {"agents": list(agents)}})
-
-
-def write_rekeyed(
-    projects: Path,
-    old_key: str,
-    new_key: str,
-    title: str,
-) -> None:
-    """Give a card its new key as a stopped rekey leaves it.
-
-    For example, ``PDEV-KB-001 Fix some bugs.md`` becomes
-    ``PDEV-411 Fix some bugs.md``, with the new heading and
-    ``old_key: PDEV-KB-001``.
-    """
-    old = projects / "DevEnv" / f"{old_key} {title}.md"
-    text = old.read_text().replace(
-        f"# {old_key} {title}\n",
-        f"# {new_key} {title}\n",
-    )
-    text = text.replace(
-        'topics:\n  - "[[DevEnv]]"\n',
-        f'topics:\n  - "[[DevEnv]]"\nold_key: {old_key}\n',
-    )
-    (projects / "DevEnv" / f"{new_key} {title}.md").write_text(text)
-    old.unlink()
-
-
-@pytest.mark.cmd_rekey
-@pytest.mark.usefixtures("herdr_agents")
-class TestRekey:
-    """card rekey gives open cards with old keys new keys."""
-
-    def test_dry_run_prints_keys_writes_nothing(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """Without --apply, rekey prints old and new keys and writes nothing.
-
-        The user reviews this list before running --apply. Done and
-        dropped cards and cards that already have new keys must not be on
-        it, and each note whose links change is named.
-        """
-        write_rekey_vault(projects)
-        before = read_tree(projects)
-
-        result = run_card("rekey")
-
-        assert result.returncode == 0
-        assert result.stdout == (
-            "PDEV-KB-001 PDEV-411\n"
-            "PDEV-KB-002 PDEV-412\n"
-            "relink DevEnv/Links.md\n"
-            "relink DevEnv/PDEV-KB-002 Retry failed uploads.md\n"
-            "2 cards to rekey, 2 notes to relink\n"
-        )
-        assert read_tree(projects) == before
-
-    def test_apply_renames_cards_keeping_old_key(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """--apply renames open cards and writes old_key and the new heading.
-
-        A card without old_key cannot be found by the key in its Log and in
-        other notes.
-        """
-        write_rekey_vault(projects)
-        devenv = projects / "DevEnv"
-
-        result = run_card("rekey", "--apply", "--user")
-
-        assert result.returncode == 0
-        assert not (devenv / "PDEV-KB-001 Fix some bugs.md").exists()
-        text = (devenv / "PDEV-411 Fix some bugs.md").read_text()
-        assert "\nold_key: PDEV-KB-001\n" in text
-        assert "\n# PDEV-411 Fix some bugs\n" in text
-        assert (devenv / "PDEV-412 Retry failed uploads.md").exists()
-
-    def test_apply_relinks_only_open_cards(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """--apply points links to open cards at their new names.
-
-        A link left on the old name breaks in Obsidian, also in a card that
-        was renamed itself. Done cards keep their names, so links to them
-        stay.
-        """
-        write_rekey_vault(projects)
-        devenv = projects / "DevEnv"
-
-        result = run_card("rekey", "--apply", "--user")
-
-        assert result.returncode == 0
-        assert (devenv / "Links.md").read_text() == (
-            "[[PDEV-411]], [[PDEV-412 Retry failed uploads|uploads]]"
-            " and [[PDEV-KB-003 Old done work]]\n"
-        )
-        retry = (devenv / "PDEV-412 Retry failed uploads.md").read_text()
-        assert "See [[PDEV-411]].\n" in retry
-
-    def test_undo_script_restores_every_note(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """The printed undo.sh puts every renamed and relinked note back.
-
-        It is the user's way back from a rekey they do not want, so it
-        must restore the notes that only had links changed too.
-        """
-        write_rekey_vault(projects)
-        before = read_tree(projects)
-        result = run_card("rekey", "--apply", "--user")
-
-        undo = shlex.split(result.stdout.splitlines()[-1])[-1]
-        subprocess.run(["sh", undo], check=True)
-
-        assert read_tree(projects) == before
-
-    def test_stopped_apply_prints_undo_that_restores(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """A stopped --apply exits 1 with an undo line that restores all.
-
-        A folder rekey cannot write stops it after some notes changed.
-        Without the undo line, or with one that misses a note, the user
-        is left to fix a half-done rekey by hand.
-        """
-        if os.geteuid() == 0:
-            pytest.skip("root can write to a read-only folder")
-        write_rekey_vault(projects)
-        photos = projects / "Photos"
-        photos.mkdir()
-        (photos / "Album.md").write_text("See [[PDEV-KB-001]].\n")
-        before = read_tree(projects)
-
-        # Photos sorts after DevEnv, so the renames and DevEnv relinks go first.
-        photos.chmod(0o555)
-        try:
-            result = run_card("rekey", "--apply", "--user")
-        finally:
-            photos.chmod(0o755)
-
-        assert result.returncode == 1
-        assert "card: stopped at Album.md; " in result.stderr
-        assert (projects / "DevEnv" / "PDEV-411 Fix some bugs.md").exists()
-        undo_line = result.stdout.splitlines()[-1]
-        assert undo_line.startswith("undo (newest first): sh ")
-        subprocess.run(["sh", shlex.split(undo_line)[-1]], check=True)
-        assert read_tree(projects) == before
-
-    def test_apply_keeps_edit_made_during_herdr_call(
-        self,
-        projects: Path,
-        run_card: RunCard,
-        bin_dir: Path,
-        herdr_agents: Path,
-    ) -> None:
-        """--apply keeps a line the user saves while card waits on herdr.
-
-        rekey asks herdr for live workers after it reads the cards. Writing
-        the text it read before that call would drop the user's line
-        without notice.
-        """
-        write_rekey_vault(projects)
-        old = projects / "DevEnv" / f"{KEY} Fix some bugs.md"
-        later = int(old.stat().st_mtime) + 1
-        # A herdr that saves a line in the card, with a later time, first.
-        (bin_dir / "herdr").write_text(
-            "#!/bin/sh\n"
-            f"echo 'Saved by hand.' >> {shlex.quote(str(old))}\n"
-            f"touch -d @{later} {shlex.quote(str(old))}\n"
-            f"cat {shlex.quote(str(herdr_agents))}\n",
-        )
-
-        result = run_card("rekey", "--apply", "--user")
-
-        assert result.returncode == 0
-        renamed = projects / "DevEnv" / "PDEV-411 Fix some bugs.md"
-        assert renamed.read_text().endswith("\nSaved by hand.\n")
-
-    @pytest.mark.cmd_new
-    def test_second_apply_finishes_stopped_run(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """A second --apply after a stop renames the rest and fixes links.
-
-        The first run renames PDEV-KB-001 and stops at PDEV-KB-002, then
-        card new takes PDEV-412, so the second run gives PDEV-KB-002 the
-        key PDEV-413. Each link must name the card it meant, never the new
-        card, and PDEV-411 must not get yet another key.
-        """
-        write_rekey_vault(projects)
-        devenv = projects / "DevEnv"
-        # A first --apply stopped here, since the user edited the second
-        # card while rekey wrote it.
-        write_rekeyed(projects, KEY, "PDEV-411", "Fix some bugs")
-        retry = devenv / "PDEV-KB-002 Retry failed uploads.md"
-        retry.write_text(retry.read_text() + "edited\n")
-        run_card("new", "DevEnv", "Add a retry button", "--by", "user")
-
-        result = run_card("rekey", "--apply", "--user")
-
-        assert result.returncode == 0
-        assert sorted(path.name for path in devenv.glob("PDEV-*")) == [
-            "PDEV-410 Build the retries.md",
-            "PDEV-410 Plan the retries.md",
-            "PDEV-411 Fix some bugs.md",
-            "PDEV-412 Add a retry button.md",
-            "PDEV-413 Retry failed uploads.md",
-            "PDEV-KB-003 Old done work.md",
-            "PDEV-KB-004 Dropped idea.md",
-        ]
-        assert (devenv / "Links.md").read_text() == (
-            "[[PDEV-411]], [[PDEV-413 Retry failed uploads|uploads]]"
-            " and [[PDEV-KB-003 Old done work]]\n"
-        )
-        retry = devenv / "PDEV-413 Retry failed uploads.md"
-        assert "See [[PDEV-411]].\n" in retry.read_text()
-
-    def test_second_apply_finishes_stopped_relink(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """A second --apply after a stop while relinking rewrites the links.
-
-        The first run renames every card and stops at Links.md, its first
-        link write, so the second run has no card left to rename. It must
-        still rewrite the links, or they stay on old names while rekey
-        reports success.
-        """
-        write_rekey_vault(projects)
-        # A first --apply renamed both cards, then stopped, since the user
-        # edited Links.md while rekey wrote it.
-        write_rekeyed(projects, KEY, "PDEV-411", "Fix some bugs")
-        write_rekeyed(
-            projects,
-            "PDEV-KB-002",
-            "PDEV-412",
-            "Retry failed uploads",
-        )
-        links = projects / "DevEnv" / "Links.md"
-        links.write_text(links.read_text() + "edited\n")
-
-        result = run_card("rekey", "--apply", "--user")
-
-        assert result.returncode == 0
-        assert links.read_text() == (
-            "[[PDEV-411]], [[PDEV-412 Retry failed uploads|uploads]]"
-            " and [[PDEV-KB-003 Old done work]]\n"
-            "edited\n"
-        )
-
-    @pytest.mark.parametrize(
-        ("argv", "herdr_output", "notes", "reason"),
-        [
-            pytest.param(
-                ["--apply", "--user"],
-                format_agent_list(
-                    {
-                        "name": "pdev-kb-002-build",
-                        "agent": "opencode",
-                        "agent_session": {"value": "ses_xyz"},
-                    },
-                ),
-                {},
-                "live workers on PDEV-KB-002 (pdev-kb-002-build)",
-                id="worker-name",
-            ),
-            pytest.param(
-                ["--apply", "--user"],
-                format_agent_list(
-                    {
-                        "name": "worker-1",
-                        "agent": "opencode",
-                        "agent_session": {"value": "ses_abc"},
-                    },
-                ),
-                {},
-                "live workers on PDEV-KB-001 (worker-1)",
-                id="worker-session",
-            ),
-            pytest.param(
-                ["--apply", "--user"],
-                '{"error": "no server"}',
-                {},
-                "live workers are unknown",
-                id="herdr-failed",
-            ),
-            pytest.param(
-                ["--apply", "--user"],
-                format_agent_list(),
-                {"Other/PDEV-KB-001 Kanban demo.md": HAND_EDITED},
-                "two cards hold PDEV-KB-001",
-                id="shared-key",
-            ),
-            pytest.param(
-                ["--apply", "--user"],
-                format_agent_list(),
-                {
-                    "Other/PDEV-400 Kanban demo.md": HAND_EDITED.replace(
-                        "prs: []\n",
-                        "prs: []\nold_key: PDEV-KB-002\n",
-                    ),
-                },
-                "two cards hold PDEV-KB-002",
-                id="old-key-reused",
-            ),
-            pytest.param(
-                ["--apply", "--user"],
-                format_agent_list(),
-                {
-                    "Other/PDEV-KB-005 Kanban demo.md": HAND_EDITED.replace(
-                        "prs: []\n",
-                        "prs: []\nold_key: PDEV-KB-005\n",
-                    ),
-                },
-                "PDEV-KB-005 written but not renamed",
-                id="stuck-card",
-            ),
-            pytest.param(
-                ["--apply"],
-                format_agent_list(),
-                {},
-                "--apply needs --user",
-                id="no-user",
-            ),
-        ],
-    )
-    def test_refuses_and_changes_nothing(
-        self,
-        projects: Path,
-        run_card: RunCard,
-        herdr_agents: Path,
-        argv: list[str],
-        herdr_output: str,
-        notes: dict[str, str],
-        reason: str,
-    ) -> None:
-        """Rekey refuses, with its reason, before it changes any note.
-
-        A running worker on a card must end first, Herdr without an agent
-        list may hide one, two cards with one key cannot both get the new
-        one, a card written but not renamed would give its number to
-        another card, and only the user runs --apply.
-        """
-        write_rekey_vault(projects)
-        for name, text in notes.items():
-            (projects / name).parent.mkdir(exist_ok=True)
-            (projects / name).write_text(text)
-        herdr_agents.write_text(herdr_output)
-        before = read_tree(projects)
-
-        result = run_card("rekey", *argv)
-
-        assert result.returncode == 1
-        assert reason in result.stderr
-        assert read_tree(projects) == before
 
 
 MERGED_PR = "https://github.com/me/repo/pull/7"
@@ -3760,14 +3333,14 @@ class TestMerged:
         others = [
             write_card(
                 projects,
-                "PDEV-KB-002",
+                "PDEV-102",
                 "active",
                 "- [x] Done.",
                 prs=("https://github.com/me/repo/pull/70",),
             ),
             write_card(
                 projects,
-                "PDEV-KB-003",
+                "PDEV-103",
                 "active",
                 "- [x] Done.",
                 prs=("https://github.com/me/other/pull/7",),
@@ -3905,7 +3478,7 @@ class TestMerged:
         )
         path = write_card(
             projects,
-            "PDEV-KB-002",
+            "PDEV-102",
             "active",
             "- [x] Done.",
             prs=(MERGED_PR,),
@@ -3918,7 +3491,7 @@ class TestMerged:
         assert failing.read_text() == before
         assert "stage: done\n" in path.read_text()
         out = result.stdout
-        assert out == "PDEV-KB-002 active -> in-review -> done\n"
+        assert out == "PDEV-102 active -> in-review -> done\n"
 
     @pytest.mark.parametrize("stage", ["done", "dropped"])
     def test_skips_done_or_dropped_exits_zero(
