@@ -2,7 +2,7 @@
 //! on its card. `find_problems` names the parts a question file needs.
 
 use super::Outcome;
-use crate::external::cards::{CardKey, OPEN_QUESTIONS, Stage};
+use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::shared::question_numbers::read_batch;
 use crate::shared::questions::LISTED_STAGES;
 use crate::shared::{HubError, Tools};
@@ -110,13 +110,19 @@ pub fn run_answer(
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),
         error: Box::new(error),
     };
-    // A hand edit can shift a hand-typed item's number, so read again
-    // and remove Q`number` only while it is still the answered item.
+    // A hand-typed item has no `Q1:` head, so `card` numbers it after
+    // every numbered item, the new Decisions line included: Q1 becomes
+    // Q2. Read again and remove the item by its text, at whatever
+    // number it holds now, only when exactly one item matches.
     let now = tools
         .cards
         .read_card(key)
         .map_err(|error| make_partly_done(HubError::Card(error)))?;
-    if !now.open_questions.contains(&item) {
+    let is_same = |open: &&OpenItem| {
+        open.asked == item.asked && open.text == item.text && open.lines == item.lines
+    };
+    let mut matches = now.open_questions.iter().filter(is_same);
+    let (Some(current), None) = (matches.next(), matches.next()) else {
         return Err(make_partly_done(HubError::NotDone(format!(
             "{} Q{number} changed since the hub read it, so '{}' stays open; \
              find its number with card show, then run \
@@ -125,10 +131,10 @@ pub fn run_answer(
             item.text,
             key.as_str()
         ))));
-    }
+    };
     tools
         .cards
-        .remove_question(key, item.number)
+        .remove_question(key, current.number)
         .map_err(|error| make_partly_done(HubError::Card(error)))?;
     Ok(Outcome::from_line(format!(
         "{} Q{number} answered '{}': {answer}",

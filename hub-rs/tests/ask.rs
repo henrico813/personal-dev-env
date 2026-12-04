@@ -269,6 +269,47 @@ fn run_answer_keeps_question_changed_since_read() {
     );
 }
 
+/// A hand-typed item has no `Q1:` head, so the answer's own `Q1:` line
+/// in Decisions takes number 1 and the item becomes Q2. The hub must
+/// still remove the answered item, or every hand-typed question stays
+/// open after the user answers it.
+#[test]
+fn run_answer_removes_hand_typed_item_after_renumber() {
+    let mut hand_typed = make_item(1, "Deploy tonight?", &[]);
+    hand_typed.asked = None;
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![hand_typed.clone()],
+        ..CardNote::default()
+    });
+    let renumbered = OpenItem {
+        number: 2,
+        ..hand_typed
+    };
+    test_tools.cards.notes_after_write.insert(
+        "DEMO-KB-007".to_owned(),
+        CardNote {
+            stage: Some(Stage::Active),
+            open_questions: vec![renumbered],
+            ..CardNote::default()
+        },
+    );
+
+    let outcome = run_answer(&test_tools.tools(), &make_demo_key(), 1, "A").unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["DEMO-KB-007 Q1 answered 'Deploy tonight?': A"]
+    );
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        [
+            "add DEMO-KB-007 Decisions: Q1: Deploy tonight?\n  Answer: A",
+            "remove DEMO-KB-007 Q2",
+        ]
+    );
+}
+
 /// A mistyped or already answered number must not record a decision
 /// for a question that is not open.
 #[test]
