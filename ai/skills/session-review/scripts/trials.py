@@ -51,7 +51,7 @@ TRIALS = Path.home() / ".local/state/pde/session-reviews/trials"
 REQUIRED = {"id", "source", "prompt"}
 OPTIONAL = {"pass", "fail", "judge", "correction", "good", "bad"}
 # Keep the first Review model in model-routing's Models list, at medium.
-SCORER = "claude-code/claude-sonnet-5#medium"
+SCORER = "claude-code/claude-sonnet-5-5#medium"
 # The scorer gets no rules, skill text or model name, so it can judge
 # only what the answer says.
 SCORER_NOTE = (
