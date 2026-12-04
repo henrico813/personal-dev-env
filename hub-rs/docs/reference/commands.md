@@ -298,8 +298,8 @@ Blocked (no action needed)
 
 `hub waiting [--run DIR]` prints every open question for the user,
 who reads it at the end of every hub message. An open question is an
-item under Open Questions on a draft, todo, active, in-review or
-blocked card; done and dropped cards are never listed. The first line
+item under Open Questions on a todo, active, in-review or blocked
+card; draft, done and dropped cards are never listed. The first line
 is `2 questions wait on you.`, counting held questions too, then each
 question in order of its question number. New questions take numbers oldest first, by the day
 asked, then card key and card number, with undated items last.
@@ -339,8 +339,8 @@ herdr-hub's Questions for the user shows.
 - Exits 3 with `the question must start with a ## title line`, with
   `question 'TITLE': PROBLEMS` when FILE lacks the question, two or
   more `- ` choices, `Recommended:` or `If no reply:`, and with
-  `KEY is in STAGE; the hub lists questions only on draft, todo,
-  active, in-review or blocked cards` for a done or dropped card, and
+  `KEY is in STAGE; the hub lists questions only on todo, active,
+  in-review or blocked cards` for a draft, done or dropped card, and
   with `KEY already asks 'TITLE' as QN` when an open question on the
   card has the same title. None writes to the card.
 

@@ -20,7 +20,8 @@ that waits on the user, read fresh from the request files, with its
 reference, time before it expires, repository, number and action,
 such as `approval A0016cd 1h12m left personal-dev-env #515 merge`.
 `hub requests` lists the same reference. Then come
-`reviews.md` and every open question of each card, each starting
+`reviews.md` and every open question of each todo, active,
+in-review or blocked card, each starting
 `Question KEY Q3, asked DATE: TITLE`, and last the "Blocked (no
 action needed)" list, with each card's days in the stage, title and
 reason. That list is news for the user, such as for a standup, never
@@ -112,9 +113,11 @@ earlier decision, and name who made it.
 `hub ask` refuses a question with a part missing. Every part of the
 file above is needed except `Depends on:`: the `## ` title, the
 question, two or more `- ` choices, `Recommended:` and
-`If no reply:`. It also refuses a card in the done or dropped stage,
-since the hub lists questions only on draft, todo, active, in-review
-and blocked cards. It refuses a question whose title an open question
-on the card already has. A card can hold several open questions, each
-with its own card number. While a card has one,
-`hub status` shows the card's sessions as `flagged`.
+`If no reply:`. It also refuses a card in the draft, done or dropped
+stage, since the hub lists questions only on todo, active, in-review
+and blocked cards. A draft is the user's backlog, so after that
+refusal `card add` the question to the draft's Context, as SKILL.md
+says for a note on a draft card's work. It refuses a question whose
+title an open question on the card already has. A card can hold
+several open questions, each with its own card number. While a card
+has one, `hub status` shows the card's sessions as `flagged`.

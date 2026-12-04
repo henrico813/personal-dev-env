@@ -22,16 +22,11 @@ static OLD_AGENT_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:From (?:the hub|\S+-hub-\d+)\b|Your context is about )").unwrap()
 });
 
-/// The stages whose cards' Open Questions items wait on the user. A
-/// question can block releasing a draft card, so draft is listed too.
-/// A done or dropped card needs nothing more.
-pub(crate) const LISTED_STAGES: [Stage; 5] = [
-    Stage::Draft,
-    Stage::Todo,
-    Stage::Active,
-    Stage::InReview,
-    Stage::Blocked,
-];
+/// The stages whose cards' Open Questions items wait on the user.
+/// Draft cards are the user's backlog, so their questions wait until
+/// the card is released. A done or dropped card needs nothing more.
+pub(crate) const LISTED_STAGES: [Stage; 4] =
+    [Stage::Todo, Stage::Active, Stage::InReview, Stage::Blocked];
 
 /// One Open Questions item that waits on the user.
 #[derive(Debug, Serialize, Deserialize)]

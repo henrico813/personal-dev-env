@@ -92,12 +92,11 @@ fn run_waiting_prints_every_question_oldest_first() {
     );
 }
 
-/// A question can block releasing a draft card, so its item is listed
-/// with those on todo, active, in-review and blocked cards. A done or
-/// dropped card needs no answer, so listing it asks the user for
-/// nothing.
+/// Only questions on todo, active, in-review and blocked cards wait on
+/// the user. Draft cards are the user's backlog, and done or dropped
+/// cards need no answer, so listing them buries the questions that do.
 #[test]
-fn run_waiting_lists_draft_skips_done_dropped() {
+fn run_waiting_skips_draft_done_dropped_cards() {
     let mut test_tools = TestTools::new();
     let cards = &mut test_tools.cards;
     let stages = [
@@ -124,11 +123,10 @@ fn run_waiting_lists_draft_skips_done_dropped() {
     assert_eq!(
         titles,
         [
-            "**Q1. Deploy tonight (DEMO-KB-001, asked 2026-11-21)**",
-            "**Q2. Deploy tonight (DEMO-KB-002, asked 2026-11-21)**",
-            "**Q3. Deploy tonight (DEMO-KB-003, asked 2026-11-21)**",
-            "**Q4. Deploy tonight (DEMO-KB-004, asked 2026-11-21)**",
-            "**Q5. Deploy tonight (DEMO-KB-005, asked 2026-11-21)**",
+            "**Q1. Deploy tonight (DEMO-KB-002, asked 2026-11-21)**",
+            "**Q2. Deploy tonight (DEMO-KB-003, asked 2026-11-21)**",
+            "**Q3. Deploy tonight (DEMO-KB-004, asked 2026-11-21)**",
+            "**Q4. Deploy tonight (DEMO-KB-005, asked 2026-11-21)**",
         ]
     );
 }
