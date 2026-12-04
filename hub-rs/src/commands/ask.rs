@@ -67,7 +67,8 @@ pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, 
 /// has a line break, or the card has no open question Q`number`.
 /// `HubError::PartlyDone` when the answer was added and the question
 /// still shows as open, since the second read or the removal failed,
-/// or Q`number` changed after the first read.
+/// or the answered item changed or cannot be told apart from another
+/// open item after the first read.
 pub fn run_answer(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -111,9 +112,9 @@ pub fn run_answer(
         error: Box::new(error),
     };
     // A hand-typed item has no `Q1:` head, so `card` numbers it after
-    // every numbered item, the new Decisions line included: Q1 becomes
-    // Q2. Read again and remove the item by its text, at whatever
-    // number it holds now, only when exactly one item matches.
+    // every numbered item, the new Decisions line included, and Q1
+    // becomes Q2. Read again and find the item by its text. Among equal
+    // items, only the one that kept its number is surely the answered one.
     let now = tools
         .cards
         .read_card(key)
@@ -121,8 +122,12 @@ pub fn run_answer(
     let is_same = |open: &&OpenItem| {
         open.asked == item.asked && open.text == item.text && open.lines == item.lines
     };
-    let mut matches = now.open_questions.iter().filter(is_same);
-    let (Some(current), None) = (matches.next(), matches.next()) else {
+    let matches: Vec<&OpenItem> = now.open_questions.iter().filter(is_same).collect();
+    let current = match matches.as_slice() {
+        [only] => Some(*only),
+        _ => matches.iter().copied().find(|open| open.number == number),
+    };
+    let Some(current) = current else {
         return Err(make_partly_done(HubError::NotDone(format!(
             "{} Q{number} changed since the hub read it, so '{}' stays open; \
              find its number with card show, then run \
