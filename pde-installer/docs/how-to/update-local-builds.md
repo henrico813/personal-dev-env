@@ -7,7 +7,8 @@ as `gh`, `pde-gh-guard` and `pde-gh-write`), `pde-pr-approve`, `glimmer`,
 `skill-lessons` and `skill-fix` each have a `build.py` that packs the tool into
 one file run by `/usr/bin/python3`. Client builds only these two, and terminal
 builds no local applications. Full also builds `pde-x-watch` from
-`pdev/cmd/pde-x-watch`.
+`pdev/cmd/pde-x-watch`, and `dev-helpers` from `pdev/cmd/dev-helpers`,
+linked as `pde-check-branch` and checked with `--help`.
 
 The installer builds `glimmer` from the Rust source in `glimmer/`
 with Cargo and checks it with `help` after activation. It builds

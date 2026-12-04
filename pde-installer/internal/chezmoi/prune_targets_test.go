@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -374,4 +375,33 @@ func runPruneTargets(t *testing.T, home, scratch string) string {
 		)
 	}
 	return string(output)
+}
+
+// Runs git in dir without the user's git config and stops the test when it
+// fails.
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	command := exec.Command(
+		"git",
+		args...,
+	)
+	command.Dir = dir
+	command.Env = isolateGitEnv(os.Environ())
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf(
+			"git %s: %v\n%s",
+			strings.Join(args, " "),
+			err,
+			output,
+		)
+	}
+}
+
+// Returns env with the user's global and system git config turned off.
+func isolateGitEnv(env []string) []string {
+	return append(
+		env,
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
+	)
 }

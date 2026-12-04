@@ -148,8 +148,10 @@ words, such as `login-timeout`, instead.
 
 A new branch must be `<type>/<words>`: a commit type or `vibe`, then lowercase
 letters and digits joined by hyphens. Existing branches and pull request
-branches are not checked. A repository can replace the rule in its own Git
-config with an extended regular expression, as used by `grep -E`:
+branches are not checked. Only full installs check, since the other install
+profiles have no `pde-check-branch`. A repository can replace the rule in its
+own Git config with a regular expression in Go's syntax, which accepts most
+`grep -E` patterns, including `\w` and `\s`:
 
 ```bash
 git config pde.branchPattern '^[A-Z]+-[0-9]+-[a-z0-9-]+$'
@@ -164,8 +166,8 @@ plan names none. Vibe keys and run folders keep using `planner key`.
 `wt remove`: changes merge through pull requests, and `wt remove` deletes
 ignored files such as `.env` without asking. After each Worktrunk upgrade, check
 in a fresh `zsh -c` that `wt switch --create docs/x` makes `worktrees/docs-x`
-and `wt switch --create Bad_Name` is refused, since a renamed setting would
-otherwise go unnoticed.
+and, on a full install, `wt switch --create Bad_Name` is refused, since a
+renamed setting would otherwise go unnoticed.
 
 Every worktree of a clone shares your approved comments in the clone's
 `.git/pde/code-comments.json`, so removing a worktree loses none of them.

@@ -277,6 +277,8 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".local/bin/prs",
 		".local/bin/pde-x-watch",
 		".local/bin/card",
+		".local/bin/dev-helpers",
+		".local/bin/pde-check-branch",
 	}
 	retiredAgentFiles := []string{
 		".config/opencode/plugins/pde-approval-session.js",

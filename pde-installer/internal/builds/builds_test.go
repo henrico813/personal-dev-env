@@ -49,12 +49,11 @@ func TestReconcileBuildsAndRollsBack(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "build.log")
 	manager := newFixtureManager(t, home, repoRoot, logPath)
 
-	// Files from the previous install, including plain-file pde-gh-write and gh,
-	// which become links to pde-gh.
-	// hub-next is a dropped name, so the rollback also restores a deleted file.
+	// Includes plain-file tools that become links, and hub-next, a dropped
+	// name, so the rollback also restores a deleted file.
 	for _, name := range []string{
 		"planner", "opencode-inline-shim", "vibe", "pde-gh-write", "pde-pr-approve", "gh", "glimmer", "hub-next",
-		"skill-lessons", "hub", "prs",
+		"skill-lessons", "hub", "prs", "pde-check-branch",
 	} {
 		writeBuildFile(t, filepath.Join(home, ".local", "bin", name), "old "+name+"\n", 0o755)
 	}
@@ -65,13 +64,18 @@ func TestReconcileBuildsAndRollsBack(t *testing.T) {
 		t.Fatalf("Reconcile() error = %v", err)
 	}
 	assertBuildOutputs(t, home)
-	for _, name := range []string{"gh", "pde-gh-guard", "pde-gh-write"} {
+	for name, program := range map[string]string{
+		"gh":               "pde-gh",
+		"pde-gh-guard":     "pde-gh",
+		"pde-gh-write":     "pde-gh",
+		"pde-check-branch": "dev-helpers",
+	} {
 		alias, err := os.Readlink(filepath.Join(home, ".local", "bin", name))
 		if err != nil {
 			t.Fatalf("%s is not a symlink: %v", name, err)
 		}
-		if alias != filepath.Join(home, ".local", "bin", "pde-gh") {
-			t.Fatalf("%s -> %q, want pde-gh", name, alias)
+		if alias != filepath.Join(home, ".local", "bin", program) {
+			t.Fatalf("%s -> %q, want %s", name, alias, program)
 		}
 	}
 	assertBuildArtifactsRemoved(t, filepath.Join(home, ".local", "state", "pde", "build-stage"))
@@ -81,7 +85,7 @@ func TestReconcileBuildsAndRollsBack(t *testing.T) {
 	}
 	for _, name := range []string{
 		"planner", "opencode-inline-shim", "vibe", "pde-gh-write", "pde-pr-approve", "gh", "glimmer", "hub-next",
-		"skill-lessons", "hub", "prs",
+		"skill-lessons", "hub", "prs", "pde-check-branch",
 	} {
 		assertBuildFile(t, filepath.Join(home, ".local", "bin", name), "old "+name+"\n")
 	}
@@ -814,6 +818,7 @@ func assertBuildOutputs(t *testing.T, home string) {
 		"skill-fix":            "python",
 		"prs":                  "go",
 		"pde-x-watch":          "go",
+		"dev-helpers":          "go",
 	} {
 		assertBuildFile(t, filepath.Join(home, ".local", "bin", name), "#!/bin/sh\nexit 0\n# built by "+tool+"\n")
 	}

@@ -132,6 +132,7 @@ func TestEachProfileAddsRecordedItems(t *testing.T) {
 				"hub",
 				"prs",
 				"pde-x-watch",
+				"dev-helpers",
 				"go",
 				"rust",
 				"keychain",
