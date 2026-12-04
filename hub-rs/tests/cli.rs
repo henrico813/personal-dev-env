@@ -199,7 +199,12 @@ fn hub_exit_code_follows_failure_kind() {
 #[test]
 fn hub_next_newer_watcher_replaces_older() {
     let folder = TempFolder::new();
-    folder.write_script("herdr", r#"{"result":{"agents":[]}}"#, "", 0);
+    folder.write_script(
+        "herdr",
+        r#"{"result":{"agents":[],"workspaces":[]}}"#,
+        "",
+        0,
+    );
     let run = folder.path().join("run");
     fs::create_dir(&run).unwrap();
     // The children get only these variables, so the user's own Herdr

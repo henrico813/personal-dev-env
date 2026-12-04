@@ -389,9 +389,10 @@ that sets a rule for later work in `rules.md`. Bring the user approvals,
 pull requests and news with `hub brief --run "<run folder>"`. Run
 `hub waiting --run "<run folder>"` right before each message to the
 user, after any `hub ask` or `hub answer`, even if you ran it earlier.
-End your reply to the user with its output, word for word and not
-quoted, and add no text after it, since a question higher up the chat
-goes unseen. Never restate a card's question in your own words.
+End your reply to the user with its output, word for word through its
+last `Reply like` line, not quoted, with no text after it, since a
+question higher up the chat goes unseen. Never restate a card's
+question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
 questions. It still runs `hub waiting` before each message, since that
@@ -406,13 +407,13 @@ print, the question file and what `hub ask` refuses.
 Each card's worker opens its own pull request by `pull-request`. Keep
 one list of the pull requests that wait for the user's review, in
 `<run folder>/reviews.md`, and bring the whole list to the user in
-one message. Show each pull request with the checks list that ends
-its Testing section, as `git-messages` item 5 says. Add a pull
-request to the list only after its reviews, tests and tries ran. A
-`not run` line may stay only when its reason shows the check cannot
-apply. When a check is missing, or `not run` for any other reason,
-send the pull request back to its worker before you add it. Name it
-in that same message to the user, with the check it waits on.
+one message, each with the checks list ending its Testing section, as
+`git-messages` item 5 says. List one only after its reviews, tests and
+tries ran; a `not run` line stays only when its reason shows the check
+cannot apply. Otherwise send it back to its worker, and name it in
+that message with the check it waits on. Name there too each `review`
+card in `card board` with no entry, and give it a `next:` card note,
+even when you also message its worker, so it is not silently stuck.
 
 A merge or pull request edit request is never a routine step. A
 worker sends an edit request after you say the user reviewed the pull
