@@ -322,3 +322,17 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/card" .
           CARD_UNDER_TEST="$RUNNER_TEMP/card" uvx pytest
+
+  regent:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: regent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      # Node 24 fails when given the folder alone, so pass the files.
+      - name: test
+        run: node --test '*.test.mjs'
