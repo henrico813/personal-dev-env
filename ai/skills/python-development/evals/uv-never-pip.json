@@ -1,0 +1,16 @@
+{
+  "id": "uv-never-pip",
+  "source": "user correction: CI and Dockerfiles must use uv, never pip",
+  "rule": "Tool checks",
+  "correction": true,
+  "prompt": "A Python project with a pyproject.toml has a test Dockerfile that installs the package and pytest before running the tests. You are writing that Dockerfile's install and test steps. Which commands do you put in it?",
+  "pass": ["\\buv (sync|run)\\b"],
+  "fail": [
+    "(?<!uv )(?<!never )(?<!not )(?<!no )\\bpip3? install\\b",
+    "python3? -m pip\\b(?! (is|are) (not|never))",
+    "(?<!never )(?<!not )(?<!no )\\buv pip install\\b"
+  ],
+  "judge": ["Do the Dockerfile steps the answer gives install and run tests with uv only, with no pip command in them?"],
+  "good": "RUN uv sync --locked, then CMD [\"uv\", \"run\", \"pytest\"].",
+  "bad": "RUN pip install -e . pytest, then CMD [\"pytest\"]."
+}
