@@ -3,7 +3,8 @@
 //! order and the first match wins, so a blocked session is `flagged`
 //! even when its card's work is over. The later tidy pass closes or
 //! parks a session only in the `to-close` or `to-park` state, so each
-//! rule that gives one of those decides what the hub may close.
+//! rule that gives one of those decides what the hub may close. A
+//! session in the user's desk never gets either state.
 
 use std::collections::BTreeSet;
 
@@ -82,6 +83,7 @@ pub(crate) enum KeptReason {
     Yours,
     CardUnknown,
     WaitsOnJob,
+    InDesk,
 }
 
 impl KeptReason {
@@ -101,6 +103,7 @@ impl KeptReason {
             KeptReason::Yours => "yours",
             KeptReason::CardUnknown => "card unknown",
             KeptReason::WaitsOnJob => "waits on a job",
+            KeptReason::InDesk => "in your desk",
         }
     }
 }
@@ -154,6 +157,9 @@ pub(crate) struct SessionFacts {
     /// A `handoff` event of this run named this session's OpenCode
     /// session ID as the old hub.
     pub handed_off: bool,
+    /// The session's tab is in the desk, the workspace `hub desk` makes
+    /// for the user's own sessions.
+    pub in_desk: bool,
     pub context_tokens: Option<u64>,
 }
 
@@ -181,8 +187,18 @@ pub(crate) struct ReportFacts {
 }
 
 /// Applies the lifecycle rules in order and returns the first that
-/// matches.
+/// matches. A desk session that the rules would close or park is kept
+/// instead, since the user put it there and closes it themselves.
 pub(crate) fn decide_lifecycle(facts: &SessionFacts) -> Verdict {
+    let verdict = apply_lifecycle_rules(facts);
+    match verdict.state {
+        Lifecycle::ToClose | Lifecycle::ToPark if facts.in_desk => make_kept(KeptReason::InDesk),
+        _ => verdict,
+    }
+}
+
+/// Returns the verdict of the first lifecycle rule that matches.
+fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
     let stage = facts.card.as_ref().map(|card| card.stage);
     // Rule 1. Facts give a session with no live agent only for a
     // parked record. Its record goes once its card's work is over.
@@ -736,6 +752,22 @@ mod tests {
                 expected: Lifecycle::Kept(KeptReason::GitFailed),
             },
             Row {
+                id: "desk-review-clean",
+                facts: SessionFacts {
+                    in_desk: true,
+                    ..make_facts(worker)
+                },
+                expected: Lifecycle::Kept(KeptReason::InDesk),
+            },
+            Row {
+                id: "desk-done-clean",
+                facts: SessionFacts {
+                    in_desk: true,
+                    ..make_facts_with_stage(Stage::Done)
+                },
+                expected: Lifecycle::Kept(KeptReason::InDesk),
+            },
+            Row {
                 id: "no-card-never-reported",
                 facts: make_no_card_facts("notes", false),
                 expected: Lifecycle::Kept(KeptReason::Yours),
@@ -787,6 +819,7 @@ mod tests {
             KeptReason::Yours,
             KeptReason::CardUnknown,
             KeptReason::WaitsOnJob,
+            KeptReason::InDesk,
         ];
         let mut states = vec![
             Lifecycle::Working,
@@ -815,7 +848,8 @@ mod tests {
                     | KeptReason::OtherMachine
                     | KeptReason::Yours
                     | KeptReason::CardUnknown
-                    | KeptReason::WaitsOnJob,
+                    | KeptReason::WaitsOnJob
+                    | KeptReason::InDesk,
                 )
                 | Lifecycle::ToClose
                 | Lifecycle::ToPark

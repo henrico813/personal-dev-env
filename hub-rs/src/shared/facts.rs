@@ -12,6 +12,7 @@ use super::parking::ParkedRecord;
 use super::questions::LISTED_STAGES;
 use super::run_folder::{ReportedNames, RunFolder};
 use super::{HubError, Tools};
+use crate::commands::sidebar;
 use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentKind, AgentStatus};
@@ -216,6 +217,8 @@ pub(crate) fn collect_session_facts(
         .iter()
         .filter_map(|agent| agent.session_id.clone())
         .collect();
+    let workspaces = tools.herdr.list_workspaces()?;
+    let desk_id = sidebar::find_desk(&workspaces).map(|desk| desk.workspace_id.as_str());
 
     let mut sessions = Vec::new();
     for agent in agents {
@@ -294,6 +297,7 @@ pub(crate) fn collect_session_facts(
                 .session_id
                 .as_deref()
                 .is_some_and(|session| memory.handed_off_sessions.contains(session)),
+            in_desk: desk_id == Some(agent.workspace_id.as_str()),
             messages: counts.get(&agent.name).copied().unwrap_or_default(),
             agent: Some(agent),
             parked: None,
@@ -324,6 +328,7 @@ pub(crate) fn collect_session_facts(
             filed_request_recently: false,
             wait_open: false,
             handed_off: false,
+            in_desk: false,
             context_tokens: None,
             parked: Some(record),
         });

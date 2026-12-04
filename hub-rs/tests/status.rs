@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use hub::commands::status::run_status;
 use hub::external::cards::{CardNote, OpenItem, Stage};
-use hub::external::herdr::{Agent, AgentStatus};
+use hub::external::herdr::{Agent, AgentStatus, Workspace};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
@@ -760,6 +760,36 @@ fn run_status_ignores_expired_pending_request() {
             "demo-kb-007-impl".to_owned(),
             "to-close".to_owned(),
             "card done".to_owned(),
+        )]
+    );
+}
+
+/// The hub runs clean when status shows a session `to-close`. A
+/// finished session the user keeps in the desk must show as kept, with
+/// the reason, or the hub would offer to close the user's own tab.
+#[test]
+fn run_status_shows_desk_session_as_kept() {
+    let mut test_tools = TestTools::new();
+    // A folder outside any repository, where git finds nothing to keep.
+    let plain_folder = test_tools.path().to_owned();
+    test_tools.herdr.agents = vec![Agent {
+        folders: vec![plain_folder],
+        ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
+    }];
+    test_tools.herdr.workspaces = vec![Workspace {
+        workspace_id: "w1".to_owned(),
+        label: "desk".to_owned(),
+    }];
+    test_tools.cards.stages = [("DEMO-KB-007".to_owned(), Stage::Done)].into();
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "demo-kb-007-impl".to_owned(),
+            "kept".to_owned(),
+            "in your desk".to_owned(),
         )]
     );
 }
