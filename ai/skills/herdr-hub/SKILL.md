@@ -389,10 +389,10 @@ A reply key, such as `Q2A`, is a question number and a choice. For
 answer to the card's worker. Record an answer that sets a rule for
 later work in `rules.md`. Bring the user approvals, pull requests and
 news with `hub brief --run "<run folder>"`. End each message to the
-user with `hub waiting --run "<run folder>"` output, word for word,
-since a question higher up the chat goes unseen. Run it again right
-before each message, after any `hub ask` or `hub answer`, even if you
-ran it earlier. Never restate a card's question in your own words.
+user with `hub waiting --run "<run folder>"` output, word for word
+through its last `Reply like` line, since a question higher up the
+chat goes unseen. Run it again right before each message, after any
+`hub ask` or `hub answer`. Never restate a card's question yourself.
 Read [references/hub-brief.md](references/hub-brief.md) for what both
 print, the question file, and what `hub ask` refuses.
 
@@ -401,13 +401,13 @@ print, the question file, and what `hub ask` refuses.
 Each card's worker opens its own pull request by `pull-request`. Keep
 one list of the pull requests that wait for the user's review, in
 `<run folder>/reviews.md`, and bring the whole list to the user in
-one message. Show each pull request with the checks list that ends
-its Testing section, as `git-messages` item 5 says. Add a pull
-request to the list only after its reviews, tests and tries ran. A
-`not run` line may stay only when its reason shows the check cannot
-apply. When a check is missing, or `not run` for any other reason,
-send the pull request back to its worker before you add it. Name it
-in that same message to the user, with the check it waits on.
+one message, each with the checks list ending its Testing section, as
+`git-messages` item 5 says. List one only after its reviews, tests and
+tries ran; a `not run` line stays only when its reason shows the check
+cannot apply. Otherwise send it back to its worker, and name it in
+that message with the check it waits on. Name there too each `review`
+card in `card board` with no entry, and give it a `next:` card note,
+even when you also message its worker, so it is not silently stuck.
 
 A merge or pull request edit request is never a routine step. A
 worker sends an edit request after you say the user reviewed the pull

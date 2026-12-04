@@ -66,8 +66,8 @@ Written: none
 
 ## Tomorrow
 
-1. Review the retry pull request. Next step: read the reviewer's
-   comment on the timeout test.
+1. Review the retry pull request. Start with the comment
+   on the timeout test.
 ```
 
 - `Approved:` turns to `yes` when the user approves the text.
@@ -139,13 +139,14 @@ has not approved. Write these blocks in this order:
 1. Tomorrow: a numbered list of tasks. Give each task its next
    step, such as the command to run or the file to open first. Carry
    over each task from the last approved draft's Tomorrow list that
-   today's notes do not show as done.
+   today's notes do not show as done, and write it by the
+   plain-words rules below.
 2. Evening ideas: ideas from today's notes that the user may think
    over after work. Leave it empty when there are none.
 3. Learned today: one bullet per thing learned. End each bullet with
    its source, such as a pull request, a doc or a command's output.
 4. Handoff: notes for whoever picks the work up next, such as a
-   session that waits on a review. Leave it empty when there are
+   change that waits on a review. Leave it empty when there are
    none.
 5. Usage: one line per session review from step 2, in this form,
    with no other words:
@@ -158,6 +159,20 @@ has not approved. Write these blocks in this order:
    parentheses. Leave the block empty when today has no review.
 
 Keep each block within the Block Rules of `obsidian-daily-note`.
+
+Write every block except Usage in plain words, as `plain-direct-english`
+says for a reader who followed none of the task. The draft is
+stricter, since the user reads it later, when the sessions are gone
+and their names, labels and keys mean nothing:
+
+- Leave out a session's name, such as `abc-12-impl-2`.
+- Drop an item that only names a session.
+- Leave out the short labels a source file puts at the start of a
+  line, such as N1.
+- Let a card or plan key appear only inside a command the user runs,
+  such as `n p ABC-12`, which opens a plan. Otherwise drop the key.
+- Put a task's next step in its own sentence, not after a `Next step:`
+  or `next:` label, since the label repeats on every line.
 
 ### 4. Get approval
 
@@ -207,9 +222,9 @@ Written: none
 
 ## Tomorrow
 
-1. Review the retry pull request. Next step: read the reviewer's
-   comment on the timeout test.
-2. Finish the backup script. Next step: run it with `--dry-run`.
+1. Review the retry pull request. Start with the comment
+   on the timeout test.
+2. Finish the backup script. Try it first with `--dry-run`.
 
 ## Evening ideas
 
@@ -220,7 +235,7 @@ Written: none
 
 ## Handoff
 
-- The docs session waits on a review of its pull request.
+- The docs change waits on a review of its pull request.
 
 ## Usage
 
@@ -264,6 +279,12 @@ and why, the draft's `Written:` line, and the draft's path.
 - `Written:` lists each block that was added.
 - You read no daily note yourself.
 - The usage numbers match the session reviews they came from.
+- Outside Usage, each item says what it is in words a reader who missed
+  the day understands.
+- Outside Usage, no line holds a session name, a label such as N1 or a
+  `Next step:` or `next:` label, and no item only names a session.
+- Outside Usage, a card or plan key appears only inside a command the
+  user runs.
 
 ## References
 

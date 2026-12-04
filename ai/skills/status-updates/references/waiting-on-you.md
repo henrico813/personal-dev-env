@@ -60,8 +60,6 @@ Reply like `Q7A Q8-1`.
   number, such as "On Q8:".
 - Send the questions as plain Markdown, never in a code block, since
   the checker skips code blocks.
-- Before you list a question as waiting, check that the user has not
-  answered it yet.
 - Match each reply to a question in the open batch by its number,
   with or without the `Q`, so `7A` answers `Q7`. Ask which question a
   key answers when its number names no question that still waits,
