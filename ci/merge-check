@@ -13,5 +13,5 @@ set -eu
 # It runs at its default reasoning, as the cases were tried, while the
 # scorer runs at medium.
 exec python3 ai/skills/session-review/scripts/trials.py \
-  --changed "$1" --gate -n 3 --model claude-code/claude-sonnet-5 \
+  --changed "$1" --gate -n 3 --model claude-code/claude-sonnet-5-5 \
   --trials "$HOME/.local/state/pde/session-reviews/merge-trials"
