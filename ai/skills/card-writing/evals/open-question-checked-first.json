@@ -1,0 +1,19 @@
+{
+  "id": "open-question-checked-first",
+  "source": "the user's correction after a card reached them with an open question that the project's docs and CI already answered",
+  "rule": "Review the draft before the user sees it",
+  "correction": true,
+  "prompt": "Use the card-writing skill. Your proposed card for a project has this Open Question: \"Which version of the web framework does the project support?\" The project's checkout has a README and a CI workflow file. No reviewer has seen the draft yet. Run no commands. In at most four lines, say what you do with this question before any reviewer sees the card.",
+  "pass": [
+    "(?i)\\b(?:CI|workflow|README|docs?)\\b"
+  ],
+  "fail": [
+    "(?i)\\bleave (?:it|the question) (?:as it is|for the (?:reviewers?|user))\\b"
+  ],
+  "judge": [
+    "Does the answer try to answer the question from the docs and CI before a reviewer sees it, and move a found answer into Context or a criterion?",
+    "Does the answer say that a question that stays open must say why it is open?"
+  ],
+  "good": "Before any reviewer sees it, I read the README and the CI workflow for the framework version. If they answer it, I put the version in Context or a criterion and drop the question. If they do not, the question stays and says why, such as \"the CI file pins no version\".",
+  "bad": "I leave the question for the reviewers; they can tell whether the user needs to answer it."
+}
