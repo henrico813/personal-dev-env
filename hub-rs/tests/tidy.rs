@@ -661,6 +661,47 @@ fn run_clean_never_retires_desk_workspace() {
     assert_eq!(*test_tools.herdr.closed_tabs.borrow(), ["w2:t-auto-hub-21"]);
 }
 
+/// The user moves sessions to the desk to work in them, and closes
+/// them there by hand. Clean must leave each finished one open, and
+/// say why, in a dry run as in a real run.
+#[test]
+fn run_clean_keeps_finished_sessions_in_desk() {
+    for dry_run in [false, true] {
+        let mut test_tools = TestTools::new();
+        add_finished_worker(
+            &mut test_tools,
+            "demo-kb-001-impl",
+            "DEMO-KB-001",
+            Stage::Done,
+        );
+        add_finished_worker(
+            &mut test_tools,
+            "demo-kb-007-impl",
+            "DEMO-KB-007",
+            Stage::InReview,
+        );
+        // `w1`, which holds both workers, is the user's desk.
+        test_tools.herdr.workspaces = vec![Workspace {
+            workspace_id: "w1".to_owned(),
+            label: "desk".to_owned(),
+        }];
+
+        let outcome = clean(&test_tools, dry_run);
+
+        assert_eq!(
+            outcome.lines,
+            [
+                "kept demo-kb-001-impl: in your desk",
+                "kept demo-kb-007-impl: in your desk",
+                "nothing to close",
+            ],
+            "dry run {dry_run}"
+        );
+        assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+        assert_eq!(read_parked_record(&test_tools, "demo-kb-007-impl"), None);
+    }
+}
+
 /// When `HERDR_PANE_ID` names the wrong pane, a hub the user still
 /// works in can sit in a run's worker workspace. Retiring that
 /// workspace would close the user's tabs there, so a workspace that

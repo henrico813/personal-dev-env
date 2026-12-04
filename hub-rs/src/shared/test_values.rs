@@ -60,6 +60,7 @@ pub(crate) fn make_facts(name: &str) -> SessionFacts {
         filed_request_recently: false,
         wait_open: false,
         handed_off: false,
+        in_desk: false,
         context_tokens: None,
     }
 }
