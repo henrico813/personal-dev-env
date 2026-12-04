@@ -106,8 +106,8 @@ says its screen shows the questions. Pasting `hub waiting` output
 there repeats the screen, so:
 
 - Still run `hub waiting --run "<run folder>"` right before each
-  message, since it sets the count on your sidebar row. Do not paste
-  its output.
+  message, even if you ran it a turn ago, since it sets the count on
+  your sidebar row. Do not paste its output.
 - Leave the questions out of your text. When a message to the user
   needs one, name it by its quoted title and card key, such as
   "'Tent size: two people or four?' on DEMO-77". Never use a `Q`
@@ -135,6 +135,7 @@ there repeats the screen, so:
 
   The card's worker is the session named after the card key, such as
   `demo-77-build`, which `hub status` lists even when it is parked.
+  Send to it even then, as SKILL.md's "Questions for the user" says.
   When it lists no worker for the card, send nothing; its next worker
   reads the answer on the card. In an auto run, send it to the hub of
   the auto run instead, as the `auto-run` skill says.

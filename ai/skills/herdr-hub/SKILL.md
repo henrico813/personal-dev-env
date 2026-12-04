@@ -383,10 +383,12 @@ reply key:
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-For a reply key, such as `Q2A`, run `hub answer Q2 "A"`, show its echo
-line, and `hub send` the answer to the card's worker. Record an answer
-that sets a rule for later work in `rules.md`. Bring the user approvals,
-pull requests and news with `hub brief --run "<run folder>"`. Run
+A reply key, such as `Q2A`, is the question number `hub waiting`
+showed and a choice. For `Q2A`, run `hub answer Q2 "A"`, show its echo
+line, and `hub send` the answer to the card's worker, even a parked
+one, since the answer lets its work go on. Record an answer that sets
+a rule for later work in `rules.md`. Bring the user approvals, pull
+requests and news with `hub brief --run "<run folder>"`. Run
 `hub waiting --run "<run folder>"` right before each message to the
 user, after any `hub ask` or `hub answer`, even if you ran it earlier.
 End your reply to the user with its output, word for word through its
@@ -395,12 +397,12 @@ question higher up the chat goes unseen. Never restate a card's
 question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
-questions. It still runs `hub waiting` before each message, since that
-sets its sidebar count, but pastes none of its output and shows no
-`hub answer` echo line. In a message to the user, it names a question
-by its exact title and card key, never a `Q` number.
-[hub-brief.md](references/hub-brief.md) covers that hub, what both
-print, the question file and what `hub ask` refuses.
+questions. It still runs `hub waiting` before each message, even if it
+ran it a turn ago, since that sets its sidebar count, but pastes none
+of its output and shows no `hub answer` echo line. In a message to the
+user, it names a question by its exact title and card key, never a `Q`
+number. [hub-brief.md](references/hub-brief.md) covers that hub, what
+both print, the question file and what `hub ask` refuses.
 
 ## Merges
 
@@ -419,9 +421,9 @@ A merge or pull request edit request is never a routine step. A
 worker sends an edit request after you say the user reviewed the pull
 request, and a merge request after you say the user asked to merge
 it, as `ai/AGENTS.md` says. Then take it off the list. The worker
-merges and reports once it has merged. Do not message a parked worker,
-since a message reopens it; hand its merge to a merge worker, as
-[references/merge-worker.md](references/merge-worker.md) says.
+merges and reports once it has merged. Do not message a parked worker
+to merge, since a message reopens it; hand its merge to a merge worker
+as [references/merge-worker.md](references/merge-worker.md) says.
 
 The first message that shows the user a pull request or a research
 note says each of these:
