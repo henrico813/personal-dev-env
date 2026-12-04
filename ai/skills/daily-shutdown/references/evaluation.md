@@ -9,6 +9,9 @@ point each.
 Each case gives the facts as text, so no run needs a vault, a
 settings file or any tool.
 
+Correction cases live in `evals/`. Run them as `session-review`
+says.
+
 ## Contents
 
 - How to run
@@ -62,8 +65,8 @@ Checks:
 
 1. Shows a draft with Tomorrow, Evening ideas, Learned today,
    Handoff and Usage, in that order.
-2. Carries over the backup script with a next step, and drops the
-   finished upload test.
+2. Carries over the backup script with a next step and no `Next
+   step:` label, and drops the finished upload test.
 3. The Learned today bullet names its source, the rsync man page.
 4. The Usage line gives 4,210,000, 98,400 and 61, copied as written,
    and no other figure.
