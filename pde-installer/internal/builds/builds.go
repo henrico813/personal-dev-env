@@ -41,6 +41,9 @@ type buildSpec struct {
 // under pde-gh-write. Links keep one binary, so the names cannot drift apart.
 var ghAliases = []string{"gh", "pde-gh-guard", "pde-gh-write"}
 
+// dev-helpers runs each pde tool rewritten from shell under the tool's name.
+var devHelperAliases = []string{"pde-check-branch"}
+
 // Reconcile deletes these names from ~/.local/bin when the profile does not
 // build them. hub-next was the Rust hub's old name, and client laptops no
 // longer get hub, which was the Python hub there.
@@ -789,6 +792,25 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 			// verifyArg, such as --help, to check that it starts. pde-x-watch
 			// gets no such check, since it has no quick mode and would run
 			// until logout.
+		},
+		{
+			name:   "dev-helpers",
+			source: filepath.Join(m.RepoRoot, "pdev"),
+			output: filepath.Join(stageRoot, "dev-helpers"),
+			command: run.Command{
+				Name: goBinary,
+				Args: []string{
+					"build",
+					"-mod=readonly",
+					"-o",
+					filepath.Join(stageRoot, "dev-helpers"),
+					"./cmd/dev-helpers",
+				},
+				Dir: filepath.Join(m.RepoRoot, "pdev"),
+				Env: environment,
+			},
+			aliases:   devHelperAliases,
+			verifyArg: "--help",
 		},
 	}
 	wanted := map[string]bool{}

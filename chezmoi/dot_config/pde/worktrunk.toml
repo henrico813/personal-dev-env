@@ -10,6 +10,8 @@ delete-branch = false
 
 # Refuse a badly named new branch, but not a pull request's (wt switch
 # pr:N), which its author named. Worktrunk shell-escapes {{ branch }}, so
-# no quotes.
+# no quotes, and -- keeps a branch name from being read as a flag. Only
+# full installs have pde-check-branch, and wt refuses to switch when a
+# hook's command is missing, so the check is skipped where it is missing.
 [pre-switch]
-branch-name = "{% if branch and not pr_number %}pde-check-branch {{ branch }}{% endif %}"
+branch-name = "{% if branch and not pr_number %}if command -v pde-check-branch >/dev/null; then pde-check-branch -- {{ branch }}; fi{% endif %}"

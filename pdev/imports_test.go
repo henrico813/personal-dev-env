@@ -25,6 +25,10 @@ var toolFamilies = map[string]toolFamily{
 		allowed:  []string{"pdev/internal/approval"},
 		importer: "pdev/cmd/pde-gh",
 	},
+	"pdev/internal/branchcheck": {
+		allowed:  []string{"pdev/internal/toolcli"},
+		importer: "pdev/cmd/dev-helpers",
+	},
 }
 
 // The gh tool decides which gh commands an agent may run, so a change to

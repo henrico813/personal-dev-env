@@ -129,6 +129,7 @@ func TestDryRunKeepsEachProfilesDecisions(t *testing.T) {
 				"build and atomically activate skill-fix",
 				"build and atomically activate prs",
 				"build and atomically activate pde-x-watch",
+				"build and atomically activate dev-helpers",
 				"migrate legacy PDE configuration",
 				"install and atomically activate opencode-inline.nvim",
 				"preview chezmoi changes",
