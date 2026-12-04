@@ -216,18 +216,8 @@ running `hub next` sends it later, oldest first. A second message
 waits behind the first. A message to a parked session reopens it.
 Use `--file` for any message that names a tool or holds quotes. For a
 session on another machine, put `--machine <label>` after `hub`.
-
-A message to a parked session prints
-`reopening <name>; held until it starts`. A message to a session that
-handed off goes to the newest live session on its card, and prints
-`sent <new name> (<name> handed off to it)`.
-
-`hub send` exits 1 with `not sent` when Herdr turned the message
-down or the session is gone, and with `unsure` when it may have
-arrived. For `unsure`, read the pane with
-`herdr agent read <name> --source recent-unwrapped --lines 40`, then
-delete the `.sending` file it names and send again only if the
-message did not arrive.
+When `hub send` prints anything else or exits 1, follow
+[references/send-results.md](references/send-results.md).
 
 To send a message later today, such as when a rule ends at 20:00, store
 it with `hub at`:
@@ -393,17 +383,23 @@ reply key:
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-A reply key, such as `Q2A`, is a question number and a choice. For
-`Q2A`, run `hub answer Q2 "A"`, show its echo line, and `hub send` the
-answer to the card's worker. Record an answer that sets a rule for
-later work in `rules.md`. Bring the user approvals, pull requests and
-news with `hub brief --run "<run folder>"`. End each message to the
-user with `hub waiting --run "<run folder>"` output, word for word,
-since a question higher up the chat goes unseen. Run it again right
-before each message, after any `hub ask` or `hub answer`, even if you
-ran it earlier. Never restate a card's question in your own words.
-Read [references/hub-brief.md](references/hub-brief.md) for what both
-print, the question file, and what `hub ask` refuses.
+For a reply key, such as `Q2A`, run `hub answer Q2 "A"`, show its echo
+line, and `hub send` the answer to the card's worker. Record an answer
+that sets a rule for later work in `rules.md`. Bring the user approvals,
+pull requests and news with `hub brief --run "<run folder>"`. Run
+`hub waiting --run "<run folder>"` right before each message to the
+user, after any `hub ask` or `hub answer`, even if you ran it earlier.
+End your reply to the user with its output, word for word and not
+quoted, and add no text after it, since a question higher up the chat
+goes unseen. Never restate a card's question in your own words.
+
+The one exception is a hub whose prompt says its screen shows the
+questions. It still runs `hub waiting` before each message, since that
+sets its sidebar count, but pastes none of its output and shows no
+`hub answer` echo line. In a message to the user, it names a question
+by its exact title and card key, never a `Q` number.
+[hub-brief.md](references/hub-brief.md) covers that hub, what both
+print, the question file and what `hub ask` refuses.
 
 ## Merges
 

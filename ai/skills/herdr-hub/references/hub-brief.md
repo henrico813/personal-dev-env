@@ -1,14 +1,17 @@
 # What hub brief and hub waiting print, and hub ask takes
 
 Read this when you run `hub brief` to bring the user what waits on
-them, when you end a message with `hub waiting`, or when you write a
-question for `hub ask`.
+them, when you end a message with `hub waiting`, when your prompt says
+your screen shows the questions, or when you write a question for
+`hub ask`.
 
 ## Contents
 
 - What `hub brief` prints: right below.
 - [End each message with hub
   waiting](#end-each-message-with-hub-waiting)
+- [A screen that shows the
+  questions](#a-screen-that-shows-the-questions)
 - [A question file](#a-question-file)
 - [What hub ask refuses](#what-hub-ask-refuses)
 
@@ -42,7 +45,10 @@ show the line to the user.
 
 Show `reviews.md` as printed. Leave the questions out of your own
 text, since the `hub waiting` output that ends each message shows
-them.
+them. A hub whose screen shows the questions leaves them out too,
+and names one only when its message needs to, as
+[A screen that shows the questions](#a-screen-that-shows-the-questions)
+says.
 
 When you release a draft, as SKILL.md's Cards section allows, record it
 with a `hub note` line that starts `released KEY`. `hub brief` does not
@@ -58,7 +64,8 @@ add a `hub note` line `brief shown`.
 
 SKILL.md's "Questions for the user" says when to run
 `hub waiting --run "<run folder>"` and that its output ends every
-message, word for word.
+message, word for word, unless your prompt says your screen shows the
+questions.
 
 - It prints each question whole, oldest first, with its card key and
   its question number, such as `Q2`. Every hub on this PC shows the
@@ -88,6 +95,62 @@ message, word for word.
 - Ask about a reply, such as which question it answers, in one plain
   sentence with no number, so its number never clashes with one that
   `hub waiting` gives.
+
+## A screen that shows the questions
+
+A hub can run in a program that shows the waiting questions itself.
+A hub in Pi (an agent program) with its regent extension does: regent
+draws a strip of the board above the chat, and its `/q` and `/ql`
+answer screens let the user pick an answer. Its system prompt then
+says its screen shows the questions. Pasting `hub waiting` output
+there repeats the screen, so:
+
+- Still run `hub waiting --run "<run folder>"` right before each
+  message, since it sets the count on your sidebar row. Do not paste
+  its output.
+- Leave the questions out of your text. When a message to the user
+  needs one, name it by its quoted title and card key, such as
+  "'Tent size: two people or four?' on DEMO-77". Never use a `Q`
+  number, the card's own or the one `hub waiting` gave, since the
+  user sees neither.
+- The user may answer in your chat, such as `B` after you named one
+  question. Record it with `hub answer` by card key and card number,
+  such as `hub answer DEMO-77 Q4 "B"`, as SKILL.md's "Questions for
+  the user" says. Find the card number with `card show KEY`. Do not
+  show its echo line, since it may hold a `Q` number; name the
+  question by its title instead. Then `hub send` the answer to the
+  card's worker.
+- An answer screen runs `hub answer` itself. It then sends your chat
+  a message that starts "The user answered a card question", with
+  `Card:`, `Question:` and `Answer:` lines. A `Note:` line follows
+  when the save may have gone wrong. Never run `hub answer` for that
+  message, since the answer is already on the card and a second run
+  adds a second answer.
+- Relay an answer message with no `Note:` line: `hub send` the card's
+  worker a message that quotes the question's title and the answer.
+  Send it with `--file`, as SKILL.md's "Send to a session" says for a
+  message that holds quotes:
+
+      hub send --run "<run folder>" <worker> --file <path>
+
+  The card's worker is the session named after the card key, such as
+  `demo-77-build`, which `hub status` lists even when it is parked.
+  When it lists no worker for the card, send nothing; its next worker
+  reads the answer on the card. In an auto run, send it to the hub of
+  the auto run instead, as the `auto-run` skill says.
+- Check a message with a `Note:` line before you relay it. A `Note:`
+  line that contains:
+  - `hub answer timed out`: read `card show KEY`. Relay the answer
+    only when the card shows it. Otherwise tell the user it is
+    missing.
+  - `saved on a different question`: relay nothing. Tell the user the
+    answer went to the question the note names, and quote both
+    titles.
+  - `still shows it open`: relay the answer, then remove the question
+    with `card edit`, as "End each message with hub waiting" says for
+    an answer that stays open.
+- A hub whose prompt does not say its screen shows the questions
+  pastes `hub waiting` output as SKILL.md says, even in Pi.
 
 ## A question file
 
