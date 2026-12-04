@@ -4,7 +4,7 @@
 use super::Outcome;
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, Stage};
 use crate::shared::question_numbers::read_batch;
-use crate::shared::questions::LISTED_STAGES;
+use crate::shared::questions::{FIELDS, IF_NO_REPLY, LISTED_STAGES, RECOMMENDED, split_question};
 use crate::shared::{HubError, Tools};
 
 /// The card section an answered question moves to.
@@ -185,12 +185,9 @@ pub fn run_answer_number(
 /// other answer, such as `A, but test first`, stays as given.
 fn find_choice(lines: &[String], answer: &str) -> String {
     let label = answer.trim();
-    let text = lines.iter().find_map(|line| {
-        let rest = line.strip_prefix("- ")?.strip_prefix(label)?;
-        rest.strip_prefix(['.', ':', ')'])
-    });
-    match text {
-        Some(text) => format!("{label}: {}", text.trim()),
+    let choices = split_question(lines).choices;
+    match choices.iter().find(|choice| choice.label == label) {
+        Some(choice) => format!("{label}: {}", choice.text),
         None => answer.to_owned(),
     }
 }
@@ -228,7 +225,6 @@ fn read_question(text: &str) -> Result<Vec<String>, HubError> {
 /// `no Recommended: line`. Lines that start with a space carry on the
 /// line above, so they are not parts.
 fn find_problems(lines: &[String]) -> Vec<String> {
-    const FIELDS: [&str; 3] = ["Recommended:", "If no reply:", "Depends on:"];
     let starts: Vec<&str> = lines
         .iter()
         .map(String::as_str)
@@ -245,7 +241,7 @@ fn find_problems(lines: &[String]) -> Vec<String> {
     if choice_count < 2 {
         problems.push("fewer than 2 choices".to_owned());
     }
-    for field in ["Recommended:", "If no reply:"] {
+    for field in [RECOMMENDED, IF_NO_REPLY] {
         if !starts.iter().any(|line| line.starts_with(field)) {
             problems.push(format!("no {field} line"));
         }

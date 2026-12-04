@@ -793,8 +793,9 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   SINCE YOU LEFT lists what came after that time. Taps while the
   user reads do not start a new visit. The live board writes the
   file at most once a minute, and once more as it quits. `--print`,
-  `--dump` and `--control` read that time but never write it, so an
-  agent's look at the board does not hide news from the user.
+  `--dump`, `--control` and `--json` read that time but never write
+  it, so an agent's look at the board does not hide news from the
+  user.
 - The live board saves each read in
   `~/.local/state/pde/hub/board-snapshot.json`. A new board draws
   the saved read at once, with `saved HH:MM · reading` on top,
@@ -803,6 +804,16 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - `--print` prints one screen as text, and `--dump` prints its
   elements as one JSON line. Both draw a new board, starting on
   the first screen, at `--size`, default 40x16.
+- `--json` prints one read as one JSON line, for the Pi hub's
+  board strip and answer screen. It holds `read_at`,
+  `waiting_count`, each waiting question split into `text`,
+  `choices`, `recommended`, `recommended_why` and `if_no_reply`,
+  the ACTIVE and IN REVIEW counts with their limits, the five
+  newest SINCE YOU LEFT rows over all events, and `problems`. Its
+  counts are the ones the headings show. A failed `card` read of
+  questions or cards still exits 0, with a `questions:` or
+  `cards:` line in `problems`. When `card board` fails, both
+  limits are null. It draws nothing, so it takes no `--size`.
 - The first screen's element ids are `status`, `fault:N`, and for
   each block `block:SLUG` on its heading, `SLUG:N` on its rows and
   `more:SLUG` on its fold row, where SLUG is `waiting`, `since`,

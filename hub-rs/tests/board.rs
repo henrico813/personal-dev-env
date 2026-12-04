@@ -541,3 +541,424 @@ fn print_board_counts_failing_prs_in_review() {
         "{screen}"
     );
 }
+
+/// Runs `board::print_board_json` on one run and returns its one line,
+/// parsed.
+fn print_json(test_tools: &TestTools) -> Value {
+    let outcome = board::print_board_json(
+        &test_tools.tools(),
+        &Hubs::Given(test_tools.run_path()),
+        &TimeZone::UTC,
+    )
+    .unwrap();
+    assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
+    serde_json::from_str(&outcome.lines[0]).unwrap()
+}
+
+/// Doubles where card `key` is active and holds `questions`.
+fn add_card_with_questions(test_tools: &mut TestTools, key: &str, questions: Vec<OpenItem>) {
+    test_tools
+        .cards
+        .stages
+        .insert(key.to_owned(), Stage::Active);
+    test_tools.cards.card_notes.insert(
+        key.to_owned(),
+        CardNote {
+            title: "Keep the log folder small".to_owned(),
+            open_questions: questions,
+            ..CardNote::default()
+        },
+    );
+}
+
+/// Returns open question Q`number`, asked on `asked` or typed by hand
+/// when it is `None`, with `lines` after its title.
+fn make_question(number: u32, asked: Option<&str>, lines: &[&str]) -> OpenItem {
+    OpenItem {
+        number,
+        asked: asked.map(|day| day.parse().unwrap()),
+        text: format!("Question {number}?"),
+        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+    }
+}
+
+/// The Pi hub's answer screen draws a question from its text, its
+/// choices' labels and texts, and the recommended label alone. A part
+/// put in the wrong place shows the user a wrong choice, or marks
+/// none, so each form workers write must split the way `hub answer`
+/// reads it.
+#[test]
+fn board_json_splits_each_question_form() {
+    let cases = [
+        (
+            "labelled-drops-depends-on",
+            vec![
+                "The folder grew to 40 GB.",
+                "- A: keep them",
+                "- B: delete them each night",
+                "Recommended: B, since nobody reads them.",
+                "If no reply: keep them.",
+                "Depends on: DEMO-KB-002",
+            ],
+            json!({
+                "text": ["The folder grew to 40 GB."],
+                "choices": [
+                    {"label": "A", "text": "keep them"},
+                    {"label": "B", "text": "delete them each night"},
+                ],
+                "recommended": "B",
+                "recommended_why": "since nobody reads them.",
+                "if_no_reply": "keep them.",
+            }),
+        ),
+        (
+            "continuation",
+            vec![
+                "Pick one.",
+                "- A: keep them",
+                "  on the old disk",
+                "- B: delete them",
+                "Recommended: A",
+                "If no reply: A.",
+            ],
+            json!({
+                "text": ["Pick one."],
+                "choices": [
+                    {"label": "A", "text": "keep them on the old disk"},
+                    {"label": "B", "text": "delete them"},
+                ],
+                "recommended": "A",
+                "recommended_why": "",
+                "if_no_reply": "A.",
+            }),
+        ),
+        (
+            "unlabelled-dash-stays-text",
+            vec![
+                "Pick one.",
+                "- see the PR first",
+                "- A. merge",
+                "- B. wait",
+                "Recommended: B",
+                "If no reply: B.",
+            ],
+            json!({
+                "text": ["Pick one.", "- see the PR first"],
+                "choices": [
+                    {"label": "A", "text": "merge"},
+                    {"label": "B", "text": "wait"},
+                ],
+                "recommended": "B",
+                "recommended_why": "",
+                "if_no_reply": "B.",
+            }),
+        ),
+        (
+            "lowercase-recommended",
+            vec![
+                "Pick one.",
+                "- A. merge",
+                "- B. wait",
+                "Recommended: b",
+                "If no reply: A.",
+            ],
+            json!({
+                "text": ["Pick one."],
+                "choices": [
+                    {"label": "A", "text": "merge"},
+                    {"label": "B", "text": "wait"},
+                ],
+                "recommended": "B",
+                "recommended_why": "",
+                "if_no_reply": "A.",
+            }),
+        ),
+        (
+            "numbered",
+            vec![
+                "Which size?",
+                "- 1) small",
+                "- 2) large",
+                "Recommended: 2",
+                "If no reply: 1.",
+            ],
+            json!({
+                "text": ["Which size?"],
+                "choices": [
+                    {"label": "1", "text": "small"},
+                    {"label": "2", "text": "large"},
+                ],
+                "recommended": "2",
+                "recommended_why": "",
+                "if_no_reply": "1.",
+            }),
+        ),
+        (
+            "recommends-no-label",
+            vec![
+                "Which size?",
+                "- A. small",
+                "- B. large",
+                "Recommended: the smaller one",
+                "If no reply: A.",
+            ],
+            json!({
+                "text": ["Which size?"],
+                "choices": [
+                    {"label": "A", "text": "small"},
+                    {"label": "B", "text": "large"},
+                ],
+                "recommended": null,
+                "recommended_why": "the smaller one",
+                "if_no_reply": "A.",
+            }),
+        ),
+    ];
+
+    for (case_name, lines, expected) in cases {
+        let mut test_tools = TestTools::new();
+        let question = make_question(1, Some("2026-11-24"), &lines);
+        add_card_with_questions(&mut test_tools, "DEMO-KB-007", vec![question]);
+
+        let reply = print_json(&test_tools);
+
+        let question = &reply["questions"][0];
+        let parts: serde_json::Map<String, Value> = expected
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|field| (field.clone(), question[field].clone()))
+            .collect();
+        assert_eq!(Value::Object(parts), expected, "{case_name}");
+    }
+}
+
+/// The answer screen opens on the first question, so the newest must
+/// come first and a hand-typed one, with no date, last. Each keeps its
+/// card's own number, since `hub answer KEY Qn` saves to that number.
+#[test]
+fn board_json_lists_card_numbers_newest_first() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-007",
+        vec![
+            make_question(3, Some("2026-11-20"), &[]),
+            make_question(5, Some("2026-11-24"), &[]),
+        ],
+    );
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-009",
+        vec![
+            make_question(1, Some("2026-11-24"), &[]),
+            make_question(2, None, &[]),
+        ],
+    );
+
+    let reply = print_json(&test_tools);
+
+    let order: Vec<(&str, u64, &Value)> = reply["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|question| {
+            let key = question["key"].as_str().unwrap();
+            let number = question["card_number"].as_u64().unwrap();
+            (key, number, &question["asked_on"])
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("DEMO-KB-007", 5, &json!("2026-11-24")),
+            ("DEMO-KB-009", 1, &json!("2026-11-24")),
+            ("DEMO-KB-007", 3, &json!("2026-11-20")),
+            ("DEMO-KB-009", 2, &Value::Null),
+        ]
+    );
+}
+
+/// The answer screen heads a question with its card's title, so the
+/// user knows which work it holds up. The title must come from the
+/// question's own card, not the first card listed.
+#[test]
+fn board_json_question_carries_its_card_title() {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-001".to_owned(), Stage::Active);
+    test_tools.cards.card_notes.insert(
+        "DEMO-KB-001".to_owned(),
+        CardNote {
+            title: "Faster search".to_owned(),
+            ..CardNote::default()
+        },
+    );
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-007",
+        vec![make_question(1, Some("2026-11-24"), &[])],
+    );
+
+    let reply = print_json(&test_tools);
+
+    let question = &reply["questions"][0];
+    assert_eq!(question["key"], "DEMO-KB-007");
+    assert_eq!(question["card_title"], "Keep the log folder small");
+}
+
+/// The Pi hub's strip shows SINCE YOU LEFT's five newest rows, each a
+/// card named by its newest event. A card listed twice, or by an older
+/// event, shows the user stale news. Here DEMO-KB-001 has two events
+/// and DEMO-KB-006, the sixth card, is too old to show.
+#[test]
+fn board_json_lists_newest_event_per_card() {
+    let mut test_tools = TestTools::new();
+    for number in 1..=6 {
+        let key = format!("DEMO-KB-00{number}");
+        test_tools.cards.stages.insert(key.clone(), Stage::Active);
+        test_tools.cards.card_notes.insert(
+            key,
+            CardNote {
+                title: format!("Card {number}"),
+                ..CardNote::default()
+            },
+        );
+    }
+    let notes = [
+        (10, "parked demo-kb-001-build (DEMO-KB-001 in-review)"),
+        (20, "started demo-kb-002-build (w2) from brief.md"),
+        (30, "started demo-kb-003-build (w3) from brief.md"),
+        (40, "started demo-kb-004-build (w4) from brief.md"),
+        (50, "started demo-kb-005-build (w5) from brief.md"),
+        (60, "started demo-kb-006-build (w6) from brief.md"),
+        (70, "started demo-kb-001-build (w1) from brief.md"),
+    ]
+    .map(|(minutes_ago, text)| format_note_entry(SignedDuration::from_mins(minutes_ago), text))
+    .concat();
+    fs::write(test_tools.run_path().join("notes.md"), notes).unwrap();
+
+    let reply = print_json(&test_tools);
+
+    let texts: Vec<&str> = reply["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "DEMO-KB-001 Card 1: finished",
+            "DEMO-KB-002 Card 2: new worker",
+            "DEMO-KB-003 Card 3: new worker",
+            "DEMO-KB-004 Card 4: new worker",
+            "DEMO-KB-005 Card 5: new worker",
+        ]
+    );
+}
+
+/// The Pi hub's strip shows the same numbers as the board's headings.
+/// A strip that disagrees with the board makes the user doubt both.
+/// WAITING ON YOU counts rows, so three questions on one card count
+/// once, and a blocked session with no card counts as its own row.
+/// ACTIVE shows `card board`'s count, which here is more than the
+/// board lists.
+#[test]
+fn board_json_counts_match_board_headings() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-001",
+        vec![
+            make_question(1, Some("2026-11-24"), &[]),
+            make_question(2, Some("2026-11-24"), &[]),
+            make_question(3, Some("2026-11-24"), &[]),
+        ],
+    );
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-002",
+        vec![make_question(1, Some("2026-11-24"), &[])],
+    );
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-002".to_owned(), Stage::Todo);
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-003".to_owned(), Stage::InReview);
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Blocked));
+    test_tools.cards.board = Some(BoardCounts {
+        active: 2,
+        in_review: 1,
+        active_limit: 8,
+        in_review_limit: 6,
+    });
+    let failing = json!({"pullRequests": [{
+        "number": 2,
+        "title": "Demo change",
+        "repository": {"nameWithOwner": "demo/app"},
+        "statusCheckRollup": [{"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "FAILURE"}],
+    }]});
+    fs::create_dir_all(test_tools.pr_list.parent().unwrap()).unwrap();
+    fs::write(&test_tools.pr_list, failing.to_string()).unwrap();
+
+    let reply = print_json(&test_tools);
+    let screen = board::print_board(
+        &test_tools.tools(),
+        &Hubs::Given(test_tools.run_path()),
+        &TimeZone::UTC,
+        ScreenSize {
+            columns: 40,
+            rows: 40,
+        },
+    )
+    .unwrap()
+    .lines;
+
+    let counts = json!({
+        "waiting_count": reply["waiting_count"],
+        "active": reply["active"],
+        "in_review": reply["in_review"],
+    });
+    assert_eq!(
+        counts,
+        json!({
+            "waiting_count": 3,
+            "active": {"count": 2, "limit": 8, "working": 0},
+            "in_review": {"count": 1, "limit": 6, "failing": 1},
+        })
+    );
+    assert_eq!(reply["questions"].as_array().unwrap().len(), 4);
+    let text = screen.join("\n");
+    for heading in [
+        "WAITING ON YOU  3 ",
+        "ACTIVE  2, max 8 · 0 working ",
+        "IN REVIEW  1, max 6 · 1 PR fails ",
+    ] {
+        let found = screen.iter().any(|line| line.starts_with(heading));
+        assert!(found, "{heading}: {text}");
+    }
+}
+
+/// When `card` fails, no question can be listed, yet the read must
+/// still print. The failure must show in `problems`, or the strip says
+/// nothing waits on the user when it cannot know.
+#[test]
+fn board_json_card_failure_becomes_problem() {
+    let mut test_tools = TestTools::new();
+    test_tools.cards.read_error = Some("card: no default vault".to_owned());
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(reply["questions"], json!([]));
+    let first_problem = reply["problems"][0].as_str().unwrap();
+    assert!(first_problem.starts_with("questions: card:"), "{reply}");
+}

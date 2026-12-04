@@ -347,6 +347,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             print,
             dump,
             control,
+            json,
             listen,
             send,
             size,
@@ -364,6 +365,8 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                 board::print_board(&tools, &hubs, &time_zone, *size)
             } else if *dump {
                 board::dump_board(&tools, &hubs, &time_zone, *size)
+            } else if *json {
+                board::print_board_json(&tools, &hubs, &time_zone)
             } else if *control {
                 let mut input = std::io::stdin().lock();
                 let mut output = std::io::stdout().lock();

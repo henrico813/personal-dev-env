@@ -260,7 +260,7 @@ fn to_json(dump: &ScreenDump) -> Result<String, HubError> {
 }
 
 /// Wraps a failure to write standard output for `main` to print.
-fn wrap_output_error(source: io::Error) -> HubError {
+pub(super) fn wrap_output_error(source: io::Error) -> HubError {
     HubError::File {
         path: PathBuf::from("standard output"),
         source,
