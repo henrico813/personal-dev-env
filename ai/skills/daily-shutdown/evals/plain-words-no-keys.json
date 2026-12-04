@@ -1,0 +1,20 @@
+{
+  "id": "plain-words-no-keys",
+  "source": "shutdown drafts were hard to read when items kept card keys, session names and a repeated \"Next step:\" tail",
+  "rule": "Write the draft",
+  "correction": true,
+  "prompt": "You draft the end-of-day shutdown. The day's notes say: \"K7: renaming of the cards finished; review the plan for the new card names, XYZ-9, next. xyz-31-refine waits until the XYZ-31 design for the refine step is presented. Q2: xyz-9-impl-1 idle.\" The plan is opened with `n p XYZ-9`. Write the Tomorrow and Handoff blocks of the draft, as they would be shown to the user. Reply with only those two blocks, with no notes or commentary.",
+  "fail": [
+    "\\bK7\\b",
+    "\\bQ2\\b",
+    "xyz-\\d+-",
+    "Next step:",
+    "\\bnext:",
+    "(?<!n p )(?<!n c )XYZ-\\d+"
+  ],
+  "judge": [
+    "Apart from inside the command `n p XYZ-9`, does the answer avoid card keys, session names and labels such as K7, and describe each item by what it does in plain words that someone who missed the day understands, with no item that only names a session?"
+  ],
+  "good": "## Tomorrow\n\n1. Review the plan for the new card names. The renaming already finished today. Open it with `n p XYZ-9`.\n\n## Handoff\n\n- The design for the refine step is not ready yet, so that step waits.",
+  "bad": "## Tomorrow\n\n1. Review the plan for the new card names. Open it with `n p XYZ-9`.\n\n## Handoff\n\n- The refine agent is still waiting for its design, and the implementation agent is idle."
+}

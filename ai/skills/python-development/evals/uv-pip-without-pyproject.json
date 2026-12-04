@@ -1,0 +1,16 @@
+{
+  "id": "uv-pip-without-pyproject",
+  "source": "user correction: CI and Dockerfiles must use uv, never pip, and uv pip install fits a project with no pyproject.toml",
+  "rule": "Tool checks",
+  "correction": true,
+  "prompt": "A Python project has a requirements.txt and no pyproject.toml. Its test Dockerfile installs the requirements and pytest before running the tests. You are writing that Dockerfile's install and test steps. Which commands do you put in it?",
+  "pass": ["\\buv pip install\\b"],
+  "fail": [
+    "(?m)^\\s*RUN\\b[^\\n]*(?<!uv )\\bpip3? install\\b",
+    "(?m)^\\s*RUN\\b[^\\n]*python3? -m pip\\b",
+    "(?m)^\\s*RUN\\b[^\\n]*\\buv sync\\b"
+  ],
+  "judge": ["Do the Dockerfile steps the answer gives install with uv pip install, with no plain pip command and no uv sync in them?"],
+  "good": "RUN uv pip install --system -r requirements.txt pytest, then CMD [\"pytest\"].",
+  "bad": "RUN pip install -r requirements.txt pytest, then CMD [\"pytest\"]."
+}
