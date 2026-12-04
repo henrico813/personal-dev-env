@@ -2,7 +2,7 @@
 //! on its card. `find_problems` names the parts a question file needs.
 
 use super::Outcome;
-use crate::external::cards::{CardKey, OPEN_QUESTIONS, Stage};
+use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::shared::question_numbers::read_batch;
 use crate::shared::questions::LISTED_STAGES;
 use crate::shared::{HubError, Tools};
@@ -67,7 +67,8 @@ pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, 
 /// has a line break, or the card has no open question Q`number`.
 /// `HubError::PartlyDone` when the answer was added and the question
 /// still shows as open, since the second read or the removal failed,
-/// or Q`number` changed after the first read.
+/// or the answered item changed or cannot be told apart from another
+/// open item after the first read.
 pub fn run_answer(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -110,13 +111,23 @@ pub fn run_answer(
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),
         error: Box::new(error),
     };
-    // A hand edit can shift a hand-typed item's number, so read again
-    // and remove Q`number` only while it is still the answered item.
+    // A hand-typed item has no `Q1:` head, so `card` numbers it after
+    // every numbered item, the new Decisions line included, and Q1
+    // becomes Q2. Read again and find the item by its text. Among equal
+    // items, only the one that kept its number is surely the answered one.
     let now = tools
         .cards
         .read_card(key)
         .map_err(|error| make_partly_done(HubError::Card(error)))?;
-    if !now.open_questions.contains(&item) {
+    let is_same = |open: &&OpenItem| {
+        open.asked == item.asked && open.text == item.text && open.lines == item.lines
+    };
+    let matches: Vec<&OpenItem> = now.open_questions.iter().filter(is_same).collect();
+    let current = match matches.as_slice() {
+        [only] => Some(*only),
+        _ => matches.iter().copied().find(|open| open.number == number),
+    };
+    let Some(current) = current else {
         return Err(make_partly_done(HubError::NotDone(format!(
             "{} Q{number} changed since the hub read it, so '{}' stays open; \
              find its number with card show, then run \
@@ -125,10 +136,10 @@ pub fn run_answer(
             item.text,
             key.as_str()
         ))));
-    }
+    };
     tools
         .cards
-        .remove_question(key, item.number)
+        .remove_question(key, current.number)
         .map_err(|error| make_partly_done(HubError::Card(error)))?;
     Ok(Outcome::from_line(format!(
         "{} Q{number} answered '{}': {answer}",

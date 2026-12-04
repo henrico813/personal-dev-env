@@ -269,6 +269,108 @@ fn run_answer_keeps_question_changed_since_read() {
     );
 }
 
+/// A hand-typed item has no `Q1:` head, so the answer's own `Q1:` line
+/// in Decisions takes number 1 and the item becomes Q2. The hub must
+/// still remove the answered item, or every hand-typed question stays
+/// open after the user answers it.
+#[test]
+fn run_answer_removes_renumbered_hand_typed_item() {
+    let mut hand_typed = make_item(1, "Deploy tonight?", &[]);
+    hand_typed.asked = None;
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![hand_typed.clone()],
+        ..CardNote::default()
+    });
+    let renumbered = OpenItem {
+        number: 2,
+        ..hand_typed
+    };
+    test_tools.cards.notes_after_write.insert(
+        "DEMO-KB-007".to_owned(),
+        CardNote {
+            stage: Some(Stage::Active),
+            open_questions: vec![renumbered],
+            ..CardNote::default()
+        },
+    );
+
+    let outcome = run_answer(&test_tools.tools(), &make_demo_key(), 1, "A").unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["DEMO-KB-007 Q1 answered 'Deploy tonight?': A"]
+    );
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        [
+            "add DEMO-KB-007 Decisions: Q1: Deploy tonight?\n  Answer: A",
+            "remove DEMO-KB-007 Q2",
+        ]
+    );
+}
+
+/// Two numbered items can hold the same text. Their numbers never
+/// shift, so the hub must still remove the one the user answered.
+#[test]
+fn run_answer_removes_numbered_duplicate_by_number() {
+    let items = vec![
+        make_item(2, "Deploy tonight?", &[]),
+        make_item(4, "Deploy tonight?", &[]),
+    ];
+    let test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: items,
+        ..CardNote::default()
+    });
+
+    run_answer(&test_tools.tools(), &make_demo_key(), 4, "A").unwrap();
+
+    assert_eq!(
+        test_tools.cards.writes.borrow().last().map(String::as_str),
+        Some("remove DEMO-KB-007 Q4")
+    );
+}
+
+/// Two equal hand-typed items both shift after the answer, so the hub
+/// cannot tell which one was answered and must remove neither.
+#[test]
+fn run_answer_keeps_equal_hand_typed_items() {
+    let mut first = make_item(1, "Deploy tonight?", &[]);
+    first.asked = None;
+    let second = OpenItem {
+        number: 2,
+        ..first.clone()
+    };
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![first.clone(), second.clone()],
+        ..CardNote::default()
+    });
+    test_tools.cards.notes_after_write.insert(
+        "DEMO-KB-007".to_owned(),
+        CardNote {
+            stage: Some(Stage::Active),
+            open_questions: vec![
+                OpenItem { number: 2, ..first },
+                OpenItem {
+                    number: 3,
+                    ..second
+                },
+            ],
+            ..CardNote::default()
+        },
+    );
+
+    let error = run_answer(&test_tools.tools(), &make_demo_key(), 1, "A").unwrap_err();
+
+    assert!(matches!(error, HubError::PartlyDone { .. }));
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        ["add DEMO-KB-007 Decisions: Q1: Deploy tonight?\n  Answer: A"]
+    );
+}
+
 /// A mistyped or already answered number must not record a decision
 /// for a question that is not open.
 #[test]
