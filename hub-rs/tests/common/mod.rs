@@ -14,6 +14,7 @@ use hub::commands::next::{NextOptions, run_next};
 use hub::external::cards::{
     BlockedCard, Board, BoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
 };
+use hub::external::github::PullRequests;
 use hub::external::herdr::{
     Agent, AgentKind, AgentStart, AgentStatus, DeskBoard, Herdr, HerdrCode, HerdrError, NewPlace,
     Pane, PaneDestination, PlaceIds, ProcessInfo, Workspace,
@@ -633,6 +634,19 @@ impl InMemoryCards {
     }
 }
 
+/// GitHub, as the `PullRequests` trait. A pull request in `merged`,
+/// written `owner/name#number`, merged; any other is open.
+#[derive(Default)]
+pub struct InMemoryPullRequests {
+    pub merged: Vec<String>,
+}
+
+impl PullRequests for InMemoryPullRequests {
+    fn is_merged(&self, repo: &str, number: u32) -> Result<bool, String> {
+        Ok(self.merged.contains(&format!("{repo}#{number}")))
+    }
+}
+
 impl Cards for InMemoryCards {
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError> {
         self.check_read_error()?;
@@ -743,6 +757,7 @@ impl Cards for InMemoryCards {
 pub struct TestTools {
     pub herdr: InMemoryHerdr,
     pub cards: InMemoryCards,
+    pub pull_requests: InMemoryPullRequests,
     /// The hub's own pane, as `HERDR_PANE_ID` gives it.
     pub own_pane: Option<String>,
     /// The hub's own session, as `OPENCODE_SESSION_ID` gives it.
@@ -765,6 +780,7 @@ impl TestTools {
         TestTools {
             herdr: InMemoryHerdr::default(),
             cards: InMemoryCards::default(),
+            pull_requests: InMemoryPullRequests::default(),
             own_pane: None,
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
@@ -781,6 +797,7 @@ impl TestTools {
         Tools {
             herdr: &self.herdr,
             cards: &self.cards,
+            pull_requests: &self.pull_requests,
             opencode: &self.opencode,
             requests: &self.requests,
             parked: &self.parked,

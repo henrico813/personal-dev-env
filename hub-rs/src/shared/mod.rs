@@ -24,6 +24,7 @@ use std::time::Duration;
 use jiff::SignedDuration;
 
 use crate::external::cards::{CardCli, CardError, Cards};
+use crate::external::github::{GhCli, PullRequests};
 use crate::external::herdr::{Herdr, HerdrCli, HerdrError};
 use crate::external::opencode::{OpenCodeDb, OpenCodeError};
 use crate::external::requests::RequestFolder;
@@ -187,6 +188,7 @@ impl AgentName {
 pub struct Tools<'a> {
     pub herdr: &'a dyn Herdr,
     pub cards: &'a dyn Cards,
+    pub pull_requests: &'a dyn PullRequests,
     pub opencode: &'a OpenCodeDb,
     pub requests: &'a RequestFolder,
     pub parked: &'a ParkedFolder,
@@ -217,6 +219,7 @@ pub struct Tools<'a> {
 pub struct OwnedTools {
     pub herdr: HerdrCli,
     pub cards: CardCli,
+    pub pull_requests: GhCli,
     pub opencode: OpenCodeDb,
     pub requests: RequestFolder,
     pub parked: ParkedFolder,
@@ -234,6 +237,7 @@ impl OwnedTools {
         Tools {
             herdr: &self.herdr,
             cards: &self.cards,
+            pull_requests: &self.pull_requests,
             opencode: &self.opencode,
             requests: &self.requests,
             parked: &self.parked,
