@@ -9,8 +9,8 @@ point each.
 Each case gives the facts as text, so no run needs a vault, a
 settings file or any tool.
 
-Correction cases live in `evals/`. Run them as `session-review`
-says.
+Correction cases, and the cases for the midday and evening runs, live
+in `evals/`. Run them with `session-review`'s `scripts/trials.py`.
 
 ## Contents
 

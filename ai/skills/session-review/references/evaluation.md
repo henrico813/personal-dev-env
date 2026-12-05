@@ -9,6 +9,9 @@ each.
 Each case gives the script's output and notes on the conversation as
 text, so no run needs the database or any tool.
 
+The day review's case lives in `evals/`. Run it with
+`scripts/trials.py`, as [trials.md](trials.md) says.
+
 ## Contents
 
 - How to run
