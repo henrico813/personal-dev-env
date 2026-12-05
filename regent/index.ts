@@ -2,7 +2,8 @@
  * Regent, the Pi extension a hub runs in. It draws the board strip above
  * the input, `/q` and `/ql` answer the waiting questions, each tool call
  * shows as one line, `/tools` shows or hides their full output, and
- * `/help` explains each feature. Load it with `pi -ne -e <path>/index.ts`.
+ * `/help` explains each feature. Start it with the `regent` command, which
+ * pde-installer's full profile installs, or with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";

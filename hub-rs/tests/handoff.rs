@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hub::commands::handoff::{run_adopt, run_handoff};
-use hub::external::herdr::{Agent, AgentStatus, HerdrCode};
-use hub::shared::{AgentName, HubError};
+use hub::commands::handoff::{HandoffRequest, Harness, run_adopt, run_handoff};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode};
+use hub::shared::HubError;
 use serde_json::json;
 
 use common::{
@@ -70,20 +70,56 @@ fn write_first_reply(test_tools: &TestTools, effort: &str) {
     );
 }
 
+/// The arguments the stand-in `regent --pi-args` prints.
+const REGENT_ARGS: [&str; 3] = ["-ne", "-e", "/opt/regent/index.ts"];
+
 /// Runs `hub handoff kanban-hub-2 HANDOFF` without waiting between
 /// checks.
 fn run_next_hub(test_tools: &TestTools, handoff: &Path) -> Result<Vec<String>, HubError> {
-    let name: AgentName = "kanban-hub-2".parse().unwrap();
+    run_next_hub_in(test_tools, handoff, None)
+}
+
+/// Runs `hub handoff kanban-hub-2 HANDOFF`, with `--harness` when
+/// given, and the stand-in `regent` of `write_regent_hub` as regent.
+fn run_next_hub_in(
+    test_tools: &TestTools,
+    handoff: &Path,
+    harness: Option<Harness>,
+) -> Result<Vec<String>, HubError> {
+    let request = HandoffRequest {
+        name: "kanban-hub-2".parse().unwrap(),
+        handoff: handoff.to_owned(),
+        harness,
+        cwd: test_tools.path().to_owned(),
+        regent: test_tools.path().join("regent"),
+    };
     run_handoff(
         &test_tools.tools(),
         &test_tools.run(),
-        &name,
-        handoff,
-        test_tools.path(),
+        &request,
         &make_time("2026-11-11T22:14:00+00:00[UTC]"),
         Duration::ZERO,
     )
     .map(|outcome| outcome.lines)
+}
+
+/// Gets the run ready for a regent hub: a `--regent-model` line at
+/// medium thinking, a stand-in `regent` that prints `REGENT_ARGS`, and a
+/// Pi session file for `kanban-hub-2` whose first reply ran at medium.
+fn write_regent_hub(test_tools: &mut TestTools) {
+    let rules = test_tools.run_path().join("rules.md");
+    let mut text = fs::read_to_string(&rules).unwrap();
+    text.push_str("- regent: --regent-model 'opencode-go/claude-haiku-5-5#medium'\n");
+    fs::write(&rules, text).unwrap();
+    test_tools.write_script("regent", &format!("{}\n", REGENT_ARGS.join("\n")), "", 0);
+    let session_file = test_tools.path().join("pi-session.jsonl");
+    let entries = [
+        r#"{"type":"session","version":3,"id":"s1"}"#,
+        r#"{"type":"thinking_level_change","thinkingLevel":"medium"}"#,
+        r#"{"type":"message","message":{"role":"assistant","usage":{"input":10}}}"#,
+    ];
+    fs::write(&session_file, entries.join("\n")).unwrap();
+    test_tools.herdr.agents[1].session_id = Some(session_file.display().to_string());
 }
 
 /// Runs `hub adopt NAME`.
@@ -110,11 +146,51 @@ fn run_handoff_reports_effort_of_rules_model() {
 
     assert_eq!(
         lines[0],
-        format!("started kanban-hub-2 on {MODEL}; its first reply ran at medium")
+        format!("started kanban-hub-2 in opencode on {MODEL}; its first reply ran at medium")
     );
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started.len(), 1);
+    assert_eq!(started[0].kind, "opencode");
     assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
+}
+
+/// The user picks regent for the next hub. It must start in Pi with
+/// the extensions `regent` loads, on the `--regent-model` line's model
+/// and thinking level, and the effort check must read Pi's session.
+#[test]
+fn run_handoff_starts_regent_on_regent_model() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    write_regent_hub(&mut test_tools);
+
+    let lines = run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap();
+
+    assert_eq!(
+        lines[0],
+        "started kanban-hub-2 in regent on opencode-go/claude-haiku-5-5#medium; its first reply ran at medium"
+    );
+    let started = test_tools.herdr.started.borrow();
+    assert_eq!(started[0].kind, "pi");
+    let mut expected_args = REGENT_ARGS.to_vec();
+    expected_args.extend([
+        "--model",
+        "opencode-go/claude-haiku-5-5",
+        "--thinking",
+        "medium",
+    ]);
+    assert_eq!(started[0].args, expected_args);
+}
+
+/// A regent hub that hands off without `--harness` must start a regent
+/// hub, not an OpenCode one, so a hub in Pi stays in Pi.
+#[test]
+fn run_handoff_keeps_pi_hub_in_regent() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    write_regent_hub(&mut test_tools);
+    test_tools.herdr.agents[0].kind = AgentKind::Other("pi".to_owned());
+
+    run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert_eq!(test_tools.herdr.started.borrow()[0].kind, "pi");
 }
 
 /// The next hub runs `hub` commands without `--run`, which works only
@@ -354,7 +430,7 @@ fn run_handoff_warns_when_gather_fails() {
 
     let lines = run_next_hub(&test_tools, &handoff).unwrap();
 
-    assert!(lines[0].starts_with("started kanban-hub-2 on "));
+    assert!(lines[0].starts_with("started kanban-hub-2 in opencode on "));
     assert_eq!(
         lines[2],
         "could not put the hubs on top: Herdr said no; hub gather tries again"

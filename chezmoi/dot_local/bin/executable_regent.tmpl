@@ -1,0 +1,36 @@
+{{- /* Renders empty outside full, which alone runs hubs, so chezmoi removes it there. */ -}}
+{{- if has "development" .pde.tiers -}}
+#!/usr/bin/env bash
+# Starts Pi as a hub, with the regent extension from the checkout that
+# pde-installer ran from. Pi's own extension search and project files
+# stay off, so neither the packages in Pi's settings nor a repository's
+# .pi folder can change regent's screen or ask a question at start.
+# Herdr's and Moshi's Pi hooks still load when installed, so Herdr sees
+# the hub's state and session, and the phone gets its alerts.
+#
+#   regent                          # Pi's default model
+#   regent --model opencode-go/claude-haiku-5-5 --thinking medium
+#   regent --pi-args                # print Pi's arguments, one a line
+#
+# hub handoff runs regent --pi-args for a regent hub, since Herdr can
+# start only the pi program itself.
+set -euo pipefail
+hooks="$HOME/.pi/agent/extensions"
+args=(-ne -na -e "{{ env "PDE_REPO_ROOT" }}/regent/index.ts")
+for hook in herdr-agent-state.ts moshi-hooks.ts; do
+	if [[ -f "$hooks/$hook" ]]; then
+		args+=(-e "$hooks/$hook")
+	fi
+done
+if [[ "${1-}" == --pi-args ]]; then
+	# Without the hook, a hub that hub handoff starts never reports its
+	# session, so the handoff cannot check it and the hub cannot hand off.
+	if [[ ! -f "$hooks/herdr-agent-state.ts" ]]; then
+		echo "regent: Herdr's Pi hook is missing; run herdr integration install pi" >&2
+		exit 1
+	fi
+	printf '%s\n' "${args[@]}"
+	exit 0
+fi
+exec pi "${args[@]}" "$@"
+{{ end -}}

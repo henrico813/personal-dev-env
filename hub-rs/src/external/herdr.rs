@@ -83,7 +83,7 @@ pub trait Herdr {
     fn create_tab(&self, workspace_id: &str, place: &NewPlace) -> Result<PlaceIds, HerdrError>;
     /// Runs a command line at a pane's shell prompt, as if typed.
     fn run_in_pane(&self, pane_id: &str, command: &str) -> Result<(), HerdrError>;
-    /// Starts an OpenCode agent at a pane's shell prompt.
+    /// Starts an agent at a pane's shell prompt.
     fn start_agent(&self, start: &AgentStart) -> Result<(), HerdrError>;
     /// Closes one tab and every pane in it.
     fn close_tab(&self, tab_id: &str) -> Result<(), HerdrError>;
@@ -436,7 +436,7 @@ impl Herdr for HerdrCli {
             "start",
             start.name.as_str(),
             "--kind",
-            "opencode",
+            start.kind,
             "--pane",
             start.pane_id.as_str(),
             "--timeout",
@@ -573,6 +573,15 @@ pub enum AgentKind {
     Other(String),
 }
 
+impl AgentKind {
+    /// Tells whether the program is Pi, which Herdr names `pi`. Pi has
+    /// no variant of its own, so a message to a busy Pi waits, as for
+    /// any other program.
+    pub fn is_pi(&self) -> bool {
+        matches!(self, AgentKind::Other(kind) if kind == "pi")
+    }
+}
+
 /// One pane as `pane list` shows it. Herdr's pane list holds no agent
 /// names, so a session's pane is found by its pane ID.
 #[derive(Clone, Debug)]
@@ -637,11 +646,14 @@ pub struct PlaceIds {
     pub workspace_id: String,
 }
 
-/// An OpenCode agent to start in a pane.
+/// An agent to start in a pane.
 #[derive(Clone, Debug)]
 pub struct AgentStart {
     pub name: String,
     pub pane_id: String,
+    /// Herdr's name for the program, `opencode` or `pi`. Herdr runs the
+    /// program of that name.
+    pub kind: &'static str,
     /// The agent's own arguments, after `--`.
     pub args: Vec<String>,
 }

@@ -206,6 +206,7 @@ mod herdr_cli {
             .start_agent(&AgentStart {
                 name: "kanban-hub-2".to_owned(),
                 pane_id: ids.root_pane_id,
+                kind: "opencode",
                 args: vec!["--model".to_owned(), "m#medium".to_owned()],
             })
             .unwrap();

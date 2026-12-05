@@ -4,6 +4,7 @@
 //! needs.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use super::events::Memory;
 use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
@@ -16,6 +17,7 @@ use crate::commands::sidebar;
 use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentKind, AgentStatus};
+use crate::external::pi;
 use crate::external::requests::PrRequest;
 use crate::watch::wait;
 
@@ -369,7 +371,7 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
     let context_tokens = agent
         .session_id
         .as_deref()
-        .and_then(|session| tools.opencode.read_context_tokens(session).ok().flatten());
+        .and_then(|session| read_hub_context(tools, &agent.kind, session));
     let named = !agent.name.is_empty();
     HubLine {
         name: named.then_some(agent.name),
@@ -377,6 +379,16 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
         context_tokens,
         unnamed_pane: (!named).then(|| pane.to_owned()),
     }
+}
+
+/// Returns the hub's context from the OpenCode database, or for a Pi
+/// hub from the session file that `session` names. A failed read gives
+/// `None`.
+fn read_hub_context(tools: &Tools<'_>, kind: &AgentKind, session: &str) -> Option<u64> {
+    if kind.is_pi() {
+        return pi::read_context_tokens(Path::new(session)).ok().flatten();
+    }
+    tools.opencode.read_context_tokens(session).ok().flatten()
 }
 
 /// Returns the key in a session's name when `board` holds it, else the

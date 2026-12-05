@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
 
+use super::handoff::Harness;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
 use crate::shared::run_folder::RunFolder;
@@ -347,11 +348,13 @@ pub enum Command {
     },
     /// Start the next hub
     ///
-    /// Starts the next hub in a new tab, on the model rules.md names,
-    /// and gives it the handoff file. Then it checks the reasoning
-    /// effort of its first reply. Run it when hub next or hub status
-    /// says hand off now.
-    #[command(after_help = "Example: hub handoff kanban-hub-14 \\\n  /tmp/hub-14.md")]
+    /// Starts the next hub in a new tab, in OpenCode or regent, on the
+    /// model rules.md names for it, and gives it the handoff file. Then
+    /// it checks the reasoning effort of its first reply. Run it when
+    /// hub next or hub status says hand off now.
+    #[command(
+        after_help = "Example: hub handoff kanban-hub-14 \\\n  /tmp/hub-14.md --harness regent"
+    )]
     Handoff {
         #[command(flatten)]
         run: RunArg,
@@ -359,6 +362,9 @@ pub enum Command {
         name: AgentName,
         /// The handoff file for the next hub
         handoff: PathBuf,
+        /// The program the next hub runs in; the default is this hub's
+        #[arg(long, value_enum)]
+        harness: Option<Harness>,
     },
     /// Start a worker from a handoff
     ///
