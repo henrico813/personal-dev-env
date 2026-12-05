@@ -9,7 +9,7 @@ does not list, or when a session runs on another machine.
   you have sent it again, or decided not to, delete that `.notsent`
   file, since the session waits on you while it stays.
 - `unsure <name>: <reason>`: a held message may have arrived. Handle
-  it as an `unsure` send, as SKILL.md's Send to a session says.
+  it as an `unsure` send, as [send-results.md](send-results.md) says.
 - `timed message to <N> sessions: <path>`: a message stored with
   `hub at` has reached its time and is held for N sessions. `<path>` is
   the `--file` given to `hub at`. A session that is gone or turns it

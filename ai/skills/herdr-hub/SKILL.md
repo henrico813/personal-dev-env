@@ -215,21 +215,10 @@ idles or is done, when the user is not in its pane, and prints
 running `hub next` sends it later, oldest first. A second message
 waits behind the first. A message to a parked session reopens it.
 Use `--file` for any message that names a tool or holds quotes. For a
-session on another machine, put `--machine <label>` after `hub`. To
-send a message later today, read
-[references/hub-at.md](references/hub-at.md).
-
-A message to a parked session prints
-`reopening <name>; held until it starts`. A message to a session that
-handed off goes to the newest live session on its card, and prints
-`sent <new name> (<name> handed off to it)`.
-
-`hub send` exits 1 with `not sent` when Herdr turned the message
-down or the session is gone, and with `unsure` when it may have
-arrived. For `unsure`, read the pane with
-`herdr agent read <name> --source recent-unwrapped --lines 40`, then
-delete the `.sending` file it names and send again only if the
-message did not arrive.
+session on another machine, put `--machine <label>` after `hub`.
+When `hub send` prints anything else or exits 1, follow
+[references/send-results.md](references/send-results.md). To send a
+message later today, read [references/hub-at.md](references/hub-at.md).
 
 ## Waiting on the user
 
@@ -384,17 +373,26 @@ reply key:
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-A reply key, such as `Q2A`, is a question number and a choice. For
-`Q2A`, run `hub answer Q2 "A"`, show its echo line, and `hub send` the
-answer to the card's worker. Record an answer that sets a rule for
-later work in `rules.md`. Bring the user approvals, pull requests and
-news with `hub brief --run "<run folder>"`. End each message to the
-user with `hub waiting --run "<run folder>"` output, word for word
-through its last `Reply like` line, since a question higher up the
-chat goes unseen. Run it again right before each message, after any
-`hub ask` or `hub answer`. Never restate a card's question yourself.
-Read [references/hub-brief.md](references/hub-brief.md) for what both
-print, the question file, and what `hub ask` refuses.
+A reply key, such as `Q2A`, is the question number `hub waiting`
+showed and a choice. For `Q2A`, run `hub answer Q2 "A"`, show its echo
+line, and `hub send` the answer to the card's worker, even a parked
+one, since the answer lets its work go on. Record an answer that sets
+a rule for later work in `rules.md`. Bring the user approvals, pull
+requests and news with `hub brief --run "<run folder>"`. Run
+`hub waiting --run "<run folder>"` right before each message to the
+user, after any `hub ask` or `hub answer`, even if you ran it earlier.
+End your reply to the user with its output, word for word through its
+last `Reply like` line, not quoted, with no text after it, since a
+question higher up the chat goes unseen. Never restate a card's
+question in your own words.
+
+The one exception is a hub whose prompt says its screen shows the
+questions. It still runs `hub waiting` before each message, even if it
+ran it a turn ago, since that sets its sidebar count, but pastes none
+of its output and shows no `hub answer` echo line. In a message to the
+user, it names a question by its exact title and card key, never a `Q`
+number. [hub-brief.md](references/hub-brief.md) covers that hub, what
+both print, the question file and what `hub ask` refuses.
 
 ## Merges
 
@@ -413,9 +411,9 @@ A merge or pull request edit request is never a routine step. A
 worker sends an edit request after you say the user reviewed the pull
 request, and a merge request after you say the user asked to merge
 it, as `ai/AGENTS.md` says. Then take it off the list. The worker
-merges and reports once it has merged. Do not message a parked worker,
-since a message reopens it; hand its merge to a merge worker, as
-[references/merge-worker.md](references/merge-worker.md) says.
+merges and reports once it has merged. Do not message a parked worker
+to merge, since a message reopens it; hand its merge to a merge worker
+as [references/merge-worker.md](references/merge-worker.md) says.
 
 The first message that shows the user a pull request or a research
 note says each of these:
