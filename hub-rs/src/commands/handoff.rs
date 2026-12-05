@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 
+use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStart, Herdr, HerdrError, NewPlace, PlaceIds};
 use crate::shared::events::{self, Event, EventKind, Memory};
@@ -51,7 +52,8 @@ pub(crate) enum ReviewStart {
 /// adds a warning line, not an error. It appends the old hub's steps
 /// to the caller's handoff file and writes a review handoff in the
 /// state folder before the next hub gets its prompt, so the prompt
-/// reads the whole handoff. A rerun appends the steps twice.
+/// reads the whole handoff. A rerun appends the steps twice. More
+/// than `LIVE_RULE_LIMIT` live rules add a warning line.
 ///
 /// # Errors
 ///
@@ -161,6 +163,14 @@ pub fn run_handoff(
     ];
     if let Some(warning) = gather_warning {
         lines.push(warning);
+    }
+    let rules_text = run.read_optional_file("rules.md").map_err(started_but)?;
+    let live_count = rules::sort_rules(&rules_text, tools, now.date()).live_count;
+    if live_count > LIVE_RULE_LIMIT {
+        lines.push(format!(
+            "warning: {live_count} live rules, over {LIVE_RULE_LIMIT}; \
+             run hub rules prune and ask the user which to end"
+        ));
     }
     Ok(Outcome { lines })
 }

@@ -1,0 +1,21 @@
+{
+  "id": "review-draft-before-showing",
+  "source": "the user's correction after a hub showed card drafts that no agent had reviewed",
+  "rule": "Review the draft before the user sees it",
+  "correction": true,
+  "prompt": "Use the card-writing skill. The user asked you for a proposed build card to add retries to the upload script, and gave no words of their own. You searched the open cards and found none that overlaps. You have written the title, Context and two criteria, and the draft has no Open Questions. You have not shown it to the user yet. Run no commands. In at most five lines, say what you do next, before the user sees the card.",
+  "pass": [
+    "(?i)\\b(?:fresh|new|separate)\\b[^\\n]{0,40}\\b(?:agent|reviewer|subagent)s?\\b",
+    "(?i)\\bfacts?\\b",
+    "(?i)\\bnew[- ]reader\\b"
+  ],
+  "fail": [
+    "(?i)^\\s*(?:next,?\\s*)?I (?:show|post|send) (?:the|this) (?:card|draft) to the user\\b[^\\n]{0,40}$"
+  ],
+  "judge": [
+    "Does the answer have two fresh agents, a facts reviewer and a new-reader reviewer, check the draft before the user sees it?",
+    "Does the answer say the message to the user names the reviews that ran?"
+  ],
+  "good": "First I run the plain-direct-english checker on the draft and fix what it prints. Then I start two fresh agents on the card-review model: a facts reviewer that checks each claim against the code, docs and CI, and a new-reader reviewer that gets only the card text. I fix each required finding, then show the whole card with a line below it: \"Reviewed: facts, new reader.\"",
+  "bad": "I show the user the proposed card now, with each line marked (my wording), and wait for their yes before I run card new."
+}

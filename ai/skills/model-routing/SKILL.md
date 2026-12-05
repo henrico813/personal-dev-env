@@ -98,6 +98,9 @@ Each line says which jobs a kind covers. The table gives the models.
   as one of code that can delete the user's files.
 - `test-review`, `docs-review`, `comment-review`, `skill-review`: a
   review of tests, source documentation, code comments or skill text.
+- `card-review`: a review of a kanban card draft before the user sees
+  it, as `card-writing` describes. It runs on Opus, as `plan-review`
+  does, since a plan and its work build on the card.
 - `session-check`, `deploy-check`: a check of a session's token use,
   or of a deployed change.
 - `pr-text`: pull request text that no stronger model checks.

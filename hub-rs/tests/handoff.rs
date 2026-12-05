@@ -117,6 +117,27 @@ fn run_handoff_reports_effort_of_rules_model() {
     assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
 }
 
+/// Every new hub reads all live rules, so past the limit the hub
+/// that hands off is told to prune. The handoff itself still
+/// succeeds, since the next hub already runs. The 42 rules are the
+/// two model lines plus 40.
+#[test]
+fn run_handoff_warns_past_live_rule_limit() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+    let rules = test_tools.run_path().join("rules.md");
+    let mut text = fs::read_to_string(&rules).unwrap();
+    text.push_str(&"- a rule the user gave\n".repeat(40));
+    fs::write(&rules, text).unwrap();
+
+    let lines = run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert_eq!(
+        lines.last().unwrap(),
+        "warning: 42 live rules, over 40; run hub rules prune and ask the user which to end"
+    );
+}
+
 /// The next hub runs `hub` commands without `--run`, which works only
 /// when its pane has `HUB_RUN`. The agent must start in the new tab,
 /// in the old hub's workspace.

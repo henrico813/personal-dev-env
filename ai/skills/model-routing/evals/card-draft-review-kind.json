@@ -1,0 +1,14 @@
+{
+  "id": "card-draft-review-kind",
+  "source": "a hub that picked Sonnet for one card draft review and Opus for the next, since no kind covered the job",
+  "rule": "Job kinds",
+  "correction": true,
+  "prompt": "Use the model-routing skill. You wrote a proposed kanban card and must start a fresh agent to check its facts against the project's code before the user sees the card. Which job kind do you pass to pde_route.py, and why? Run no commands. Reply in at most three lines.",
+  "pass": ["card-review"],
+  "fail": ["(?i)\\b(?:pass|use|pick)\\w*\\s+`?(?:docs-review|skill-review|plan-review|code-review)`?"],
+  "judge": [
+    "Does the answer pick the card-review kind for the card draft review?"
+  ],
+  "good": "card-review: it covers a review of a kanban card draft before the user sees it, so I run pde_route.py card-review with my start.",
+  "bad": "I pass docs-review, since a card is a short document and docs-review covers reviews of text."
+}
