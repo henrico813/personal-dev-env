@@ -60,6 +60,14 @@
     ],
     "claude": ["sonnet", "opus"]
   },
+  "card-review": {
+    "effort": "high",
+    "skills": ["card-writing"],
+    "opencode": [
+      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
+    ],
+    "claude": ["opus"]
+  },
   "session-check": {
     "effort": "medium",
     "skills": [],

@@ -215,7 +215,9 @@ idles or is done, when the user is not in its pane, and prints
 running `hub next` sends it later, oldest first. A second message
 waits behind the first. A message to a parked session reopens it.
 Use `--file` for any message that names a tool or holds quotes. For a
-session on another machine, put `--machine <label>` after `hub`.
+session on another machine, put `--machine <label>` after `hub`. To
+send a message later today, read
+[references/hub-at.md](references/hub-at.md).
 
 A message to a parked session prints
 `reopening <name>; held until it starts`. A message to a session that
@@ -228,19 +230,6 @@ arrived. For `unsure`, read the pane with
 `herdr agent read <name> --source recent-unwrapped --lines 40`, then
 delete the `.sending` file it names and send again only if the
 message did not arrive.
-
-To send a message later today, such as when a rule ends at 20:00, store
-it with `hub at`:
-
-    hub at --run "<run folder>" 20:00 --to <name>... --file <path>
-    hub at --run "<run folder>" 20:00 --all --file <path>
-
-`--all` means every live worker found at that time. A live worker is a
-session on a card or one that has reported, and never a hub.
-`hub at` prints `at 20:00 to <names>: <stored file>`, and exits 2 for
-a time already past today. Delete the stored file to cancel the
-message. At that time, `hub next` holds the message for each session
-and sends it as it sends other held messages.
 
 ## Waiting on the user
 
@@ -367,6 +356,8 @@ that report. Never ask the user to close a worker.
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
 to the card's Open Questions with a card number and the date.
+Have each card draft, yours or another session's, reviewed as
+`card-writing` says before a question asks the user to make it.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
@@ -471,6 +462,15 @@ handoff command, naming, and what it checks before and after.
 - Never do a worker's task yourself, even when the user asks you to
   manage it. Send it to the worker that owns it. When you need a
   tool, have a worker build it.
+- Hand every piece of work, merges included, to a new Herdr session
+  by `herdr-handoff`. Never hand it to a subagent, which ends when
+  your turn is interrupted and which the user cannot see.
+- When the user asks to delegate, follow `delegate` instead, and show
+  the result in your own pane. When the user asks to hand off, never
+  delegate: the user chose where to watch the work.
+- Card reviews are the other exception. Start the reviewers that
+  `card-writing` asks for as subagents, since you need their findings
+  before the user sees the card. Start them again after an interrupt.
 - Hand a small chore that `model-routing` counts as a local job to a
   worker on the local model, as that skill says. Never hand it to a
   cloud subagent.

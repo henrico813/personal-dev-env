@@ -61,17 +61,27 @@ card list --project PROJECT --tabs
   owns the title rules: `card new` refuses a title that breaks them
   and prints why. When that happens after the user approved the
   card, show the refusal and a new title, and get approval again.
-- Context states the problem in one or two sentences. Start each
+- Context says why the user should care: the problem, and what it
+  costs them or what they gain once the work is done. Start each
   Context line with `- `, as `card new --help` shows, since the hub
-  reads only such lines. Add the benefit only when the problem alone
-  shows no cost. Never justify a card by citing another card, a plan
-  or who chose it: the reader needs the reason itself.
+  reads only such lines.
+- Context gives the reason for each criterion, in as many lines as
+  that takes. A reader who cannot see why a criterion matters cannot
+  tell whether it is done or safe to drop.
+- Each Context line makes one claim. Split a line that packs the
+  problem, its cause and its cost, as `plain-direct-english` says.
+- Never justify a card by citing another card, a plan or who chose
+  it: the reader needs the reason itself.
 - The user sets the acceptance criteria, as `herdr-hub` says. Propose
   two or three short, checkable ones only when the user gave none,
   and mark each one as your wording, like a title you wrote.
 - Each criterion is one line the card's own work finishes alone: a
   `build` card's names a result in use, a `research` card's the
-  document or decision it ends in. Leave mechanisms to plans.
+  document or decision it ends in.
+- A criterion whose result is used through an existing public
+  command, flag, config key or API names it exactly, such as
+  `card move --user`. The user and other programs depend on that
+  name. Leave new designs and internal mechanisms to plans.
 - No criterion is a README: a README is detail about the work, while
   a how-to doc is a result the user uses, so a how-to may be one.
 - A card about work shared between harnesses, the programs that run
@@ -105,6 +115,86 @@ card list --project PROJECT --tabs
 - A title, Context line or criterion you wrote is your wording.
   Write "(my wording)" after it in the review message, never in the
   file for `card new`, since `card` copies section text as written.
+
+## Review the draft before the user sees it
+
+Two fresh reviewers check each proposed card before you first show
+it to the user. A review the user has to ask for costs them a round,
+and so does each wrong fact or unexplained term they find
+themselves. This section covers proposed cards only; "Review an
+existing card" needs no reviewers.
+
+When you ask the user to make a card another session drafted, such
+as a draft a planner reported to the hub, you run these reviews
+first, since that session started none.
+
+1. Try to answer each Open Question, and each question you would ask
+   below the card, from the code, docs and CI it is about. Move each
+   answer into Context or a criterion, and drop the question. A
+   question that stays open says why in its own text, such as "the
+   docs do not say which version CI tests". A reviewer who finds the
+   answer in a minute has wasted a turn.
+2. Run the sentence checker of `plain-direct-english` on the file
+   for `card new`, and fix each line it prints, so no reviewer spends
+   a turn on filler:
+
+   ```sh
+   python3 ~/.agents/skills/plain-direct-english/scripts/check_sentences.py <card file>
+   ```
+
+3. Start two fresh agents. Neither one wrote the draft, since an
+   author reads past the gaps in their own text. Pick each one's
+   model as a `card-review` job. `<start>` names the tool you start
+   them with; "Pick the model" in `model-routing` lists the values,
+   and says how to start each agent with the printed model:
+
+   ```sh
+   python3 ~/.agents/skills/model-routing/scripts/pde_route.py card-review --start <start>
+   ```
+
+   Brief each one to find faults, not to approve the card, since a
+   reviewer asked to approve tends to approve. Neither one edits a
+   file or starts an agent. Each one reports its findings, marks
+   each one required or optional, and names the line it is about:
+   - The facts reviewer gets the file for `card new`, the path to
+     this skill and the path to the project's checkout. It checks
+     each claim against the code, docs, CI and open cards, such as a
+     file or command that does not exist. It checks the card against
+     this skill's rules. It tries to answer each question from the
+     code, docs and CI, and reports each answer with its source.
+   - The new-reader reviewer gets only the text of the file for
+     `card new`, and loads `plain-direct-english`. It reports each
+     term it does not know, each line with more than one claim, each
+     criterion whose reason it cannot find in Context, and each
+     question that does not say why it is open.
+
+   A wrong fact, a broken rule of this skill, or a line the new
+   reader cannot follow is a required finding.
+4. Fix each required finding before you show the card. Fix an
+   optional finding when it is quick, and drop the rest. A finding on
+   words the user dictated becomes a question below the card instead,
+   since "Keep the user's words" still holds.
+5. Name each review below the card, the skipped ones too, such as
+   "Reviewed: facts, new reader." or "Reviewed: facts; new reader
+   skipped, dictated card."
+
+After the first show, start a fresh facts reviewer on each line you
+add in your own wording, before you show the card again. A line the
+user dictated needs no new review.
+
+Some cards skip a review:
+
+- A hub question card or adopted card skips this whole section. Its
+  text holds a question for the user or describes work already
+  running, so it sets no new scope.
+- A card whose title, Context and criteria the user dictated gets
+  the facts review only. The user's words stay as given, so only a
+  wrong fact can change them. A card with any line in your own
+  wording gets both reviews.
+- When another agent gave you this task, such as a hub that asked
+  you for a card draft, start no reviewers unless it asked you to.
+  Say in your report that the reviews did not run, so that agent
+  runs them before the user sees the card.
 
 ## Show the proposed card and get approval
 
@@ -172,14 +262,17 @@ kind: build
 ---
 
 ## Context
-- Uploads fail on a slow link, and a failed upload never runs again.
+- Uploads fail on a slow link.
+- A failed upload never runs again.
+- The user now sends each failed upload again by hand.
+- The user reads the log to learn whether an upload still runs.
 
 ## Acceptance Criteria
 - [ ] A failed upload retries on its own.
 - [ ] The user sees each retry in the log.
 
 ## Open Questions
-- Does the upload code already queue a failed item?
+- How many retries does a slow link need? No log records how often uploads fail.
 ```
 
 The review message shows that card, marks each line you wrote, and
@@ -190,15 +283,19 @@ Proposed card, project DevEnv, kind build:
 title: Retry failed uploads (my wording)
 
 ## Context
-- Uploads fail on a slow link, and a failed upload never runs again. (my wording)
+- Uploads fail on a slow link. (my wording)
+- A failed upload never runs again. (my wording)
+- The user now sends each failed upload again by hand. (my wording)
+- The user reads the log to learn whether an upload still runs. (my wording)
 
 ## Acceptance Criteria
 - [ ] A failed upload retries on its own. (my wording)
 - [ ] The user sees each retry in the log. (my wording)
 
 ## Open Questions
-- Does the upload code already queue a failed item? (my wording)
+- How many retries does a slow link need? No log records how often uploads fail. (my wording)
 
+Reviewed: facts, new reader.
 Nothing is made yet; say yes and I run `card new` for this card.
 
 Not part of the card:
@@ -224,6 +321,10 @@ Reply like `Q1A`.
   card as usual. After the user's yes, write the approved text file from
   "Make the card" step 2 and give its path, so a later session or the
   user can run `card new --from` once `card` is installed.
+- When you cannot start another agent, check the draft yourself
+  against both reviewer briefs in "Review the draft before the user
+  sees it". Write below the card "Reviewed: none; no agent could
+  start." in place of the usual line.
 
 ## Final checks
 
@@ -231,11 +332,17 @@ Reply like `Q1A`.
   before writing the card, unless `card` is not installed.
 - Dictated words are kept as given, each in the field it was dictated
   for. Your lines are marked "(my wording)" in the message only.
-- Each Context line starts with `- `.
+- Each Context line starts with `- ` and makes one claim, and
+  Context gives each criterion's reason.
 - The criteria are the user's, or yours and marked as yours. None is
   a README, and each names the card's own result.
-- The message shows the whole card, notes go under "Not part of the
-  card", and its questions take the `status-updates` form.
+- Before the user saw the card, you and the facts reviewer tried to
+  answer each question from code, docs and CI.
+- Each review this card needs ran before the user saw it, and the
+  message names each review, the skipped ones too.
+- Every message about the card shows the whole card, also after a
+  review or a worker's answer changed it. Notes go under "Not part
+  of the card", and its questions take the `status-updates` form.
 - The user approved the exact text shown before `card new` ran.
 
 ## References
