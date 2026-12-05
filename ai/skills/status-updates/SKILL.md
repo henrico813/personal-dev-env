@@ -27,10 +27,47 @@ short form in
 [references/waiting-on-you.md](references/waiting-on-you.md), except
 each plain sentence that Question numbers allows, and
 each reply to one is matched to its question as that file says. A
-hub shows the questions on its cards as `herdr-hub` says instead. A
-question on its own also passes the checker in Review before sending.
-It names the project only when the user may not know which work it
-is about.
+hub shows the questions on its cards as `herdr-hub` says instead.
+Before you ask or pass on any question, check it as "Check a
+question before you ask it" below says. A question on its own also
+passes the checker in Review before sending. A question names the
+project only when the user may not know which work it is about.
+
+## Check a question before you ask it
+
+Check each question you ask, and each one you pass on from
+another session's report, recap or handoff. A hub's questions on
+its cards get these checks too. They add to the rule in
+`ai/AGENTS.md` to decide minor choices yourself.
+
+- Ask only what the user alone can decide. First read the work's
+  plan, its card's Decisions section, the repository's `AGENTS.md`
+  and the user's standing decisions, such as a hub run's
+  `rules.md`. When one of them answers the question, follow it and
+  ask nothing, since following a decision the user made is not
+  answering for them. Quote the line you followed in your report.
+- Ask only when the user could reasonably pick any of the choices.
+  When one choice is plainly right, such as fixing a doc sentence
+  a change made false, do it or have its worker do it, and report
+  it.
+- An offer of extra work is an optional side item, not a question.
+  Leave it out when the plan rules that work out. Otherwise raise
+  it once, as Restraint says.
+- Quote what the question is about, with its file name when it is
+  in a file: the sentence, the line, or the text you ask the user
+  to approve, in `>` lines as Order says. The user answers on a
+  phone and cannot open the file. A line number, a count or a word
+  such as "something" is not a quote.
+- Say what each choice changes and what it costs, in the detail
+  that follows the choices.
+- Keep another session's words and quotes when you pass its
+  question on, and change only what the short form needs. When you
+  hold only a summary, read the report it came from first, or ask
+  the session that wrote it, since a summary drops the part the
+  user needs.
+- Before you list a question as waiting, check that the user has
+  not answered it yet. A hub checks each place that `herdr-hub`'s
+  Questions for the user lists.
 
 ## Question numbers
 
@@ -107,6 +144,13 @@ path or command. Say where to run each command.
   board that links it does not count. Check that the file exists
   with `test -f <path>`. Do not run `nvim` itself, since it waits
   for keys.
+- Quote content the user must approve, such as a patch or a diff,
+  in the message itself, one `>` line per changed line. The user
+  answers from a phone and cannot open a file there, so a path or
+  command alone leaves nothing to approve. A `>` quote wraps on a
+  phone; a code block does not, and the checker refuses its long
+  lines. This content needs no command to open it; its path may
+  follow, to find it again later.
 
 ## Real results
 
@@ -156,10 +200,12 @@ message, fix each miss, and send it only when every check passes:
 
 3. A new reader knows every label in the update.
 4. The user's actions come early, each with its link. Each file's
-   command opens that file, not its card.
+   command opens that file, not its card. Content to approve is
+   quoted in the message, not only linked.
 5. Every question and approval still waiting is in the update, and
-   each question is in the short form. Held questions show only as
-   a count, as Question numbers says. A hub's questions on its cards
+   each question is in the short form and passed "Check a question
+   before you ask it". Held questions show only as a count, as
+   Question numbers says. A hub's questions on its cards
    show as `herdr-hub` says instead.
 6. You checked every number, and the update names what you did not.
 7. The update repeats no side item that an earlier message raised.

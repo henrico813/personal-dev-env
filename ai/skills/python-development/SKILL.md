@@ -219,6 +219,20 @@ project solely for style. See [packaging](references/packaging.md).
 
 ## 10. Tool checks
 
+Use uv for all Python work, not only checks, so local runs, CI and
+containers install packages the same way. This rule wins over the
+repository commands rule below.
+
+- Use `uv sync`, `uv run` and `uvx`. Use `uv pip install` only in a
+  project with no `pyproject.toml`, such as one with only
+  `requirements.txt`.
+- Never run `pip` or `python -m pip`. Never write either into a
+  script, CI file, Dockerfile or doc, or into a command you give the
+  user.
+- When a file the task changes runs pip, switch those steps to uv.
+- When a repository command runs pip, run its uv form instead. Report
+  pip in files the task does not change; do not rewrite them.
+
 Use repository commands first. Never add tool configuration or dependencies
 unless tooling setup is the task. When the repository configures none:
 
@@ -232,8 +246,8 @@ uv run pytest  # only when the repository runs pytest
 For changed files in an unconfigured repository, fix Ruff findings on touched
 lines only and report the rest; never reformat whole existing files. Run mypy in
 the project environment so imports resolve, and separate new errors from existing
-ones. Use `python -m pytest` when the project does not use uv. Use pyright or
-basedpyright only when configured by the repository.
+ones. Use pyright or basedpyright only when configured by the
+repository.
 
 To run tests once on another Python version, use:
 
@@ -246,8 +260,10 @@ the project's `.venv`. Later `uv run` calls then test on that version
 too.
 
 If `uv` or `uvx` is unavailable, use the repository's existing environment and
-configured commands, and run `python -m pytest` when possible. Report checks
-that cannot run. Never install tools globally without permission.
+configured commands, and run `python -m pytest` when possible. When
+those commands need pip, report the check as blocked instead of
+running pip. Report checks that cannot run. Never install tools
+globally without permission.
 
 ## Before finishing
 
