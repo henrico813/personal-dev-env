@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use jiff::Zoned;
 
 use super::Outcome;
-use super::handoff::{SessionPlace, make_handoff_prompt, start_session};
+use super::handoff::{Program, SessionPlace, make_handoff_prompt, start_session};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
 use crate::shared::events::{self, Event, EventKind};
@@ -120,7 +120,10 @@ pub fn run_launch(
         _ => None,
     };
 
-    let started = start_session(tools.herdr, &place, name, &model, run, &request.cwd);
+    let program = Program::OpenCode {
+        model: model.clone(),
+    };
+    let started = start_session(tools.herdr, &place, name, &program, run, &request.cwd);
     let ids = match (started, moved) {
         (Ok(ids), _) => ids,
         (Err(error), Some(key)) => {

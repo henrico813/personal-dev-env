@@ -299,6 +299,7 @@ pub(crate) fn reopen_session(
     tools.herdr.start_agent(&AgentStart {
         name: name.to_owned(),
         pane_id: ids.root_pane_id.clone(),
+        kind: "opencode",
         args: build_resume_args(&record),
     })?;
     let started = wait_for_session_id(tools, name)?;

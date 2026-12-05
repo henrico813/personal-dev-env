@@ -18,6 +18,11 @@ use super::{AgentName, HubError};
 /// The model in `rules.md`, written as `--model '<provider>/<model>#<effort>'`.
 static RULES_MODEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"--model '([^']+)'").unwrap());
 
+/// A regent hub's Pi model in `rules.md`, written as
+/// `--regent-model '<provider>/<model>#<thinking level>'`.
+static RULES_REGENT_MODEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"--regent-model '([^']+)'").unwrap());
+
 /// The file that keeps the last minute pass's mark.
 const MINUTE_MARK_FILE: &str = ".minute-pass.json";
 /// The file that names the hub that last ran `hub next` or
@@ -315,6 +320,14 @@ impl RunFolder {
     pub(crate) fn read_rules_model(&self) -> Result<Option<String>, HubError> {
         let rules = self.read_optional_file("rules.md")?;
         let last = RULES_MODEL.captures_iter(&rules).last();
+        Ok(last.map(|found| found[1].to_owned()))
+    }
+
+    /// Returns the model of the last `--regent-model '...'` line in
+    /// `rules.md`, or `None`.
+    pub(crate) fn read_rules_regent_model(&self) -> Result<Option<String>, HubError> {
+        let rules = self.read_optional_file("rules.md")?;
+        let last = RULES_REGENT_MODEL.captures_iter(&rules).last();
         Ok(last.map(|found| found[1].to_owned()))
     }
 

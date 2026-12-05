@@ -398,18 +398,31 @@ request. With no rows it prints
 
 ### handoff
 
-`hub handoff [--run DIR] NAME FILE` starts the next hub, named NAME,
-in a new tab with `HUB_RUN` set, and gives it FILE to follow. Run it
-in the hub's own pane. Prints:
+`hub handoff [--run DIR] NAME FILE [--harness opencode|regent]`
+starts the next hub, named NAME, in a new tab with `HUB_RUN` set, and
+gives it FILE to follow. Run it in the hub's own pane. The harness is
+the program the next hub runs in: OpenCode, or regent, which starts
+the Pi coding agent with the regent extension. Prints:
 
 ```text
-started NAME on MODEL; its first reply ran at EFFORT
+started NAME in HARNESS on MODEL; its first reply ran at EFFORT
 review handoff PATH
 ```
 
-- Exits 3 before it starts anything when `rules.md` has no
-  `--model '...'` line, FILE does not exist, or it runs outside the
-  hub's pane.
+- `--harness opencode` starts OpenCode on the model of the last
+  `--model '...'` line in `rules.md`.
+- `--harness regent` starts Pi with the arguments `regent --pi-args`
+  prints, on the model and thinking level of the last
+  `--regent-model '...'` line, such as
+  `--regent-model 'opencode-go/claude-haiku-5-5#medium'`. The effort
+  check reads the Pi session file Herdr names. Keep the `--model` line
+  too, since the old hub's session review still starts in OpenCode.
+- Without `--harness`, the next hub runs in the program this hub runs
+  in.
+- Exits 3 before it starts anything when `rules.md` has no line for
+  the harness, the regent model names no thinking level, `regent` is
+  missing or fails, as when Herdr's Pi hook is not installed, FILE
+  does not exist, or it runs outside the hub's pane.
 - Exits 3 with `started NAME, but REASON` when a step after the start
   failed. Do not run it again, since the next hub already runs.
 
