@@ -12,16 +12,19 @@ use std::time::Duration;
 use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
-use hub::commands::cli::{self, AutoRunArg, AutoStep, Cli, Command, DeskStep, RunArg, WatchStep};
+use hub::commands::cli::{
+    self, AutoRunArg, AutoStep, Cli, Command, DeskStep, RulesAction, RunArg, WatchStep,
+};
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    send, sidebar, status, waiting,
+    rules, send, sidebar, status, waiting,
 };
 use hub::external::cards::CardCli;
+use hub::external::github::GhCli;
 use hub::external::herdr::HerdrCli;
 use hub::external::opencode::OpenCodeDb;
 use hub::external::requests::RequestFolder;
@@ -92,6 +95,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             find_socket(&home),
         ),
         cards: CardCli::new(PathBuf::from("card")),
+        pull_requests: GhCli::new(PathBuf::from("gh")),
         opencode: OpenCodeDb::new(home.join(".local/share/opencode/opencode.db")),
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
@@ -256,6 +260,12 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Brief { run } => brief::run_brief(&tools, &find_run(run)?, now.timestamp()),
         // Every hub on this PC shares the question numbers, so `--run` goes unread.
         Command::Waiting { run: _ } => waiting::run_waiting(&tools),
+        Command::Rules { run, action } => rules::run_rules(
+            &tools,
+            &find_run(run)?,
+            now.date(),
+            matches!(action, Some(RulesAction::Prune)),
+        ),
         Command::Ask { key, file } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
                 path: file.clone(),
