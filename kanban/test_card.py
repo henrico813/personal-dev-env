@@ -91,6 +91,10 @@ kind: research
 
 ## acceptance criteria
 - [ ] A failed upload retries.
+
+## Appendix
+### Agent Notes on Context
+- The upload log shows each failure.
 """
 # A card as card wrote it before the version 2 layout, with a Risks
 # section the user added by hand.
@@ -585,6 +589,10 @@ class TestNew:
         assert read_section(text, "Acceptance Criteria") == (
             "\n- [ ] A failed upload retries.\n"
         )
+        assert read_section(text, "Appendix") == (
+            "\n### Agent Notes on Context\n"
+            "- The upload log shows each failure.\n"
+        )
         assert run_card("check").returncode == 0
 
     @pytest.mark.parametrize(
@@ -604,6 +612,21 @@ class TestNew:
                 CARD_FILE + "\n## Context\n- Again.\n",
                 ["--from", "FILE"],
                 id="duplicate-section",
+            ),
+            pytest.param(
+                CARD_FILE + "\n## Notes\n- Mine.\n",
+                ["--from", "FILE"],
+                id="notes-section",
+            ),
+            pytest.param(
+                CARD_FILE.replace("### Agent Notes on Context\n", ""),
+                ["--from", "FILE"],
+                id="appendix-text-outside-part",
+            ),
+            pytest.param(
+                CARD_FILE.replace("Agent Notes on Context", "Risks"),
+                ["--from", "FILE"],
+                id="appendix-other-part",
             ),
             pytest.param(
                 CARD_FILE.replace("kind: research", "kind: chore"),
@@ -641,7 +664,9 @@ class TestNew:
 
         A typo such as ## Criteria, or a section written twice, would
         otherwise drop that text from the card without notice, and the
-        worker would build without it. A TITLE or --kind beside the file
+        worker would build without it. Notes stays the user's own text,
+        and the Appendix holds only Agent Notes parts, so agent text
+        lands only there. A TITLE or --kind beside the file
         leaves unclear which one the user meant. FILE in args
         stands for the card file, which is not written when file_text is
         None.
