@@ -18,15 +18,19 @@ import (
 // `Project code: DEMO`, with or without backticks around the code.
 var projectCodePattern = regexp.MustCompile("Project code:[" + spaceClass + "]*`?([A-Z][A-Z0-9]*)`?")
 
+// The sections a card new --from file may fill. Notes is among them, since
+// the user approves the whole file before card new runs.
+var NewCardSections = append(slices.Clone(WritableSections), "Notes")
+
 // What card new needs to write a card, from its arguments or a --from
-// file. Sections maps a name from WritableSections to its text.
+// file. Sections maps a name from NewCardSections to its text.
 type NewCard struct {
 	Title, Kind string
 	Sections    map[string]string
 }
 
 // Reads a new card's title, kind and section text from a file laid out as
-// card new --help shows. Text outside the writable sections is refused,
+// card new --help shows. Text outside NewCardSections is refused,
 // so no line is dropped without notice.
 func ReadNewCardFile(path string) (NewCard, error) {
 	data, err := os.ReadFile(path)
@@ -58,15 +62,15 @@ func ReadNewCardFile(path string) (NewCard, error) {
 			continue
 		}
 		name := strings.ToLower(heading[2])
-		allowed := slices.ContainsFunc(WritableSections, func(s string) bool { return strings.ToLower(s) == name })
+		allowed := slices.ContainsFunc(NewCardSections, func(s string) bool { return strings.ToLower(s) == name })
 		if heading[1] != "##" || !allowed || seen[name] {
 			return NewCard{}, fmt.Errorf("%s has the heading %s. Each section may appear once: %s",
-				path, quotePythonRepr(strings.TrimSpace(line)), strings.Join(WritableSections, ", "))
+				path, quotePythonRepr(strings.TrimSpace(line)), strings.Join(NewCardSections, ", "))
 		}
 		seen[name] = true
 	}
 	sections := map[string]string{}
-	for _, name := range WritableSections {
+	for _, name := range NewCardSections {
 		if body, ok := ReadSection(text, name); ok && strings.TrimSpace(body) != "" {
 			sections[name] = strings.Trim(body, "\n")
 		}

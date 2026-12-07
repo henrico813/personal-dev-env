@@ -91,6 +91,9 @@ kind: research
 
 ## acceptance criteria
 - [ ] A failed upload retries.
+
+## Notes
+- The upload log shows each failure.
 """
 # A card as card wrote it before the version 2 layout, with a Risks
 # section the user added by hand.
@@ -584,6 +587,9 @@ class TestNew:
         )
         assert read_section(text, "Acceptance Criteria") == (
             "\n- [ ] A failed upload retries.\n"
+        )
+        assert read_section(text, "Notes") == (
+            "\n- The upload log shows each failure.\n"
         )
         assert run_card("check").returncode == 0
 

@@ -150,7 +150,7 @@ func formatCardFileHelp() string {
 		"",
 		"kind is optional, " + card.Kinds[0] + " by default. Each of these",
 		"sections may appear once, in any letter case:",
-		"  " + strings.Join(card.WritableSections, ", "),
+		"  " + strings.Join(card.NewCardSections, ", "),
 		"Section text is copied as written, so criteria need - [ ].",
 	}, "\n")
 }
