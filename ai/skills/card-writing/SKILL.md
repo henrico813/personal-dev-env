@@ -70,8 +70,9 @@ stay short. Detail that only an agent needs goes in Notes.
   "Uploads that fail on a slow link never run again."
 - Start each Context line with `- `, as `card new --help` shows,
   since the hub reads only such lines.
-- Context you write has at most three lines. Add a line on what the
-  work gains only when the problem alone shows no cost.
+- Context you write has at most three lines.
+- Add a line on what the work gains only when the problem does not
+  show what it costs the user, such as time or lost work.
 - Write no framing sentence, such as "This card proposes ...": the
   problem itself tells the user why the card matters.
 - Each Context line makes one claim. Split a line that packs the
@@ -156,10 +157,10 @@ first, since that session started none.
 1. Try to answer each Open Question, and each question you would ask
    below the card, from the code, docs and CI it is about. Move each
    answer into the card, as a checked fact in Notes or as a change to
-   Context or a criterion, and drop the question. A
-   question that stays open says why in its own text, such as "the
-   docs do not say which version CI tests". A reviewer who finds the
-   answer in a minute has wasted a turn.
+   Context or a criterion, and drop the question. A question that
+   stays open says why in its own text, such as "the docs do not say
+   which version CI tests". A reviewer who finds the answer in a
+   minute has wasted a turn.
 2. Run the sentence checker of `plain-direct-english` on the file
    for `card new`, and fix each line it prints, so no reviewer spends
    a turn on filler:
@@ -186,21 +187,25 @@ first, since that session started none.
      this skill and the path to the project's checkout. It checks
      each claim in Context, criteria and Notes against the code,
      docs, CI and open cards, such as a file or command that does
-     not exist. It checks the card against
-     this skill's rules. It tries to answer each question from the
-     code, docs and CI, and reports each answer with its source.
+     not exist. It checks the card against this skill's rules. It
+     tries to answer each question from the code, docs and CI, and
+     reports each answer with its source.
    - The new-reader reviewer gets only the title, Context, criteria
-     and Open Questions of the file for `card new`, not Notes, since
-     the user reads the card without Notes. It loads
-     `plain-direct-english`. It reports each term it does not know,
-     each line with more than one claim, each criterion that does not
-     follow from the problem in Context, and each question that does
-     not say why it is open.
+     and Open Questions of the file for `card new`, not Notes. The
+     user may skip Notes, so these parts must make sense without it.
+     It loads `plain-direct-english`. It reports each term it does
+     not know, each line with more than one claim, each criterion
+     that does not follow from the problem in Context, and each
+     question that does not say why it is open.
 
    A wrong fact, a broken rule of this skill, or a line the new
-   reader cannot follow is a required finding. A name the project
-   already uses, such as an app's name, is optional when Notes
-   explains it: the user knows the name, and an agent reads Notes.
+   reader cannot follow is a required finding. Two findings of the
+   new reader are optional when Notes covers them, since an agent
+   reads Notes:
+   - a name the project already uses, such as an app's name, when
+     Notes explains it, since the user knows the name;
+   - a criterion that does not follow from Context, when Notes gives
+     its reason.
 4. Fix each required finding before you show the card. Fix an
    optional finding when it is quick, and drop the rest. A finding on
    words the user dictated becomes a question below the card instead,
@@ -280,6 +285,9 @@ skill: that skill owns proposing and writing the line.
   no `--by`. SECTION is one of Context, `Acceptance Criteria`, `Open
   Questions` and Decisions, quoted when it has a space, and N is the
   item's number in `card show KEY --section SECTION`, counting from 1.
+- These commands cannot change Notes. For a Notes finding, show the
+  user the Notes text you propose, and the user edits the card's
+  note.
 
 ## Output format
 
@@ -376,6 +384,8 @@ Reply like `Q1A`.
 - Reasons, term meanings and checked facts sit in Notes, not in
   Context or the criteria. Notes holds no remark about the card and
   no words dictated for another field.
+- A card about work shared between harnesses names none, in the
+  card or below it.
 - Before the user saw the card, you and the facts reviewer tried to
   answer each question from code, docs and CI.
 - Each review this card needs ran before the user saw it, and the

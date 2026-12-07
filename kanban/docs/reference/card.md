@@ -318,7 +318,7 @@ only, with no hint or placeholder text.
 
 | Section | What it holds |
 | --- | --- |
-| Context | Why does this work matter? Describe the problem, motivation, relevant background, and constraints. Include links to relevant code, documentation, issues, or prior work. |
+| Context | Why does this work matter? State the problem in a few short lines. |
 | Acceptance Criteria | What must be true for this issue to be considered complete? Each item is an observable, verifiable condition; relevant tests and validation pass. |
 | Open Questions | What remains unresolved that could affect the implementation or outcome? |
 | Decisions | Record significant decisions made while working on this issue, including rationale when useful. |
