@@ -5,7 +5,7 @@ description: Writes and reviews the kanban cards that the `card`
   the open cards first, keeps the user's words as given, marks its
   own wording, and proposes acceptance criteria only when the user
   gave none. It keeps Context to a short problem statement and puts
-  detail for agents in Notes. It shows the whole proposed card
+  detail for agents in the Appendix. It shows the whole proposed card
   before `card new` runs. Use when a session needs a card written,
   or a card's title, Context or criteria reviewed. Not for stages,
   releases or board limits, which the `herdr-hub` skill owns.
@@ -59,7 +59,7 @@ card list --project PROJECT --tabs
 ## Write the proposed card
 
 The user reads a card on a phone, so the title, Context and criteria
-stay short. Detail that only an agent needs goes in Notes.
+stay short. Detail that only an agent needs goes in the Appendix.
 
 - The title names the outcome in 4 to 8 words and reads like a
   commit title, often starting with a verb. `card` owns the other
@@ -96,12 +96,13 @@ stay short. Detail that only an agent needs goes in Notes.
 - No criterion asks for docs, such as a README: docs come with the
   work. A card whose whole result is a how-to doc is the exception.
 - The title and criteria name no repository, file, function or other
-  code detail, and use no jargon. Put such detail in Notes. The
+  code detail, and use no jargon. Put such detail in the Appendix. The
   public names in the rule above are the exception.
 - A card about work shared between harnesses, the programs that run
-  an agent, says nothing about harnesses anywhere in the card, Notes
-  included, not even "any harness" or "every harness": a name ties
-  the work to one, and any mention drags harnesses into the card.
+  an agent, says nothing about harnesses anywhere in the card, the
+  Appendix included, not even "any harness" or "every harness": a
+  name ties the work to one, and any mention drags harnesses into
+  the card.
   Name none below the card either, not even to say you left them
   out, since the user already knows which ones they run.
 - Use the names the project already uses: a term its reader has not
@@ -109,16 +110,27 @@ stay short. Detail that only an agent needs goes in Notes.
 - A card that lists steps of its own numbers them 1 to N in the
   work's order, with no phases or letters: one numbering lets a
   reader match one step across the card.
-- Notes holds what an agent needs and the user may skip, one item
-  per line: the reason for a criterion when Context does not show
-  it, the meaning of a term a new reader may not know, and each fact
-  you checked, with its source. A reader who cannot see why a
+- The Appendix holds what an agent needs and the user may skip, one
+  item per line: the reason for a criterion when Context does not
+  show it, the meaning of a term a new reader may not know, and each
+  fact you checked, with its source. An agent who cannot see why a
   criterion matters cannot tell whether it is done or safe to drop.
-- Notes adds no work: the criteria alone say when the card is done.
-- Notes is part of the card and holds facts about the work only. A
-  remark about the card itself, such as an open card that may cover
-  the same work or which lines you wrote, goes under "Not part of
-  the card".
+- Each Appendix item sits under a heading `### Agent Notes on`
+  followed by the name of the card section it explains, as the
+  Output format shows: a criterion's reason under `### Agent Notes on
+  Acceptance Criteria`, a fact about the problem under `### Agent
+  Notes on Context`. `card outline` lists each such part, so an
+  agent reads only the one it needs. `card new` refuses Appendix text
+  outside such a part.
+- The Appendix adds no work: the criteria alone say when the card is
+  done.
+- The Appendix is part of the card and holds facts about the work
+  only. A remark about the card itself, such as an open card that
+  may cover the same work or which lines you wrote, goes under "Not
+  part of the card".
+- Leave the `## Notes` section out of the file for `card new`; the
+  Agent Notes parts belong to the Appendix. Notes is the user's own
+  text, so `card new` refuses it.
 
 ## Keep the user's words
 
@@ -129,16 +141,20 @@ stay short. Detail that only an agent needs goes in Notes.
 - Never shorten a dictated title. Everything the user dictates after a
   field name, such as "Context:", stays there until the next field
   name, even a sentence that reads like a request, a reminder or
-  another topic. Never move it to Notes or to "Not part of the
-  card": the user dictated it for that field, so moving it out
+  another topic. Never move it to the Appendix or to "Not part of
+  the card": the user dictated it for that field, so moving it out
   changes what the user asked for. Ask below the card instead.
+- Words the user dictates for Notes stay theirs to add, since `card
+  new` refuses Notes. Quote them in a question below the card, which
+  says the user adds them to the card's file in the vault after
+  `card new` runs.
 - After the user's yes, a plain fix such as a capital first letter
   or no final period needs no new approval; any other change does.
 - Wrong user text means a fact or name you can show is wrong, such
   as a file name that does not exist. Propose changing only the
   wrong words. Show the old text and the new text below the card.
   Change the card only after the user says yes to that change.
-- A title, Context line or criterion you wrote is your wording.
+- A title or any section line you wrote is your wording.
   Write "(my wording)" after it in the review message, never in the
   file for `card new`, since `card` copies section text as written.
 
@@ -156,11 +172,11 @@ first, since that session started none.
 
 1. Try to answer each Open Question, and each question you would ask
    below the card, from the code, docs and CI it is about. Move each
-   answer into the card, as a checked fact in Notes or as a change to
-   Context or a criterion, and drop the question. A question that
-   stays open says why in its own text, such as "the docs do not say
-   which version CI tests". A reviewer who finds the answer in a
-   minute has wasted a turn.
+   answer into the card, as a checked fact in the Appendix or as a
+   change to Context or a criterion, and drop the question. A
+   question that stays open says why in its own text, such as "the
+   docs do not say which version CI tests". A reviewer who finds the
+   answer in a minute has wasted a turn.
 2. Run the sentence checker of `plain-direct-english` on the file
    for `card new`, and fix each line it prints, so no reviewer spends
    a turn on filler:
@@ -185,27 +201,29 @@ first, since that session started none.
    each one required or optional, and names the line it is about:
    - The facts reviewer gets the file for `card new`, the path to
      this skill and the path to the project's checkout. It checks
-     each claim in Context, criteria and Notes against the code,
+     each claim in Context, criteria and the Appendix against the code,
      docs, CI and open cards, such as a file or command that does
      not exist. It checks the card against this skill's rules. It
      tries to answer each question from the code, docs and CI, and
      reports each answer with its source.
    - The new-reader reviewer gets only the title, Context, criteria
-     and Open Questions of the file for `card new`, not Notes. The
-     user may skip Notes, so these parts must make sense without it.
+     and Open Questions of the file for `card new`, not the
+     Appendix. The user may skip the Appendix, so these parts must
+     make sense without it.
      It loads `plain-direct-english`. It reports each term it does
      not know, each line with more than one claim, each criterion
      that does not follow from the problem in Context, and each
      question that does not say why it is open.
 
    A wrong fact, a broken rule of this skill, or a line the new
-   reader cannot follow is a required finding. Two findings of the
-   new reader are optional when Notes covers them, since an agent
-   reads Notes:
+   reader cannot follow is a required finding. Two kinds of new
+   reader finding are optional when the Appendix covers them, since
+   an agent reads the Appendix. The new reader does not see the
+   Appendix, so you check whether it covers them:
    - a name the project already uses, such as an app's name, when
-     Notes explains it, since the user knows the name;
-   - a criterion that does not follow from Context, when Notes gives
-     its reason.
+     the Appendix explains it, since the user knows the name;
+   - a criterion that does not follow from Context, when the
+     Appendix gives its reason.
 4. Fix each required finding before you show the card. Fix an
    optional finding when it is quick, and drop the rest. A finding on
    words the user dictated becomes a question below the card instead,
@@ -226,7 +244,7 @@ Some cards skip a review:
 - A card whose title, Context and criteria the user dictated gets
   the facts review only. The user's words stay as given, so only a
   wrong fact can change them. A card with any line in your own
-  wording gets both reviews.
+  wording outside the Appendix gets both reviews.
 - When another agent gave you this task, such as a hub that asked
   you for a card draft, start no reviewers unless it asked you to.
   Say in your report that the reviews did not run, so that agent
@@ -235,7 +253,7 @@ Some cards skip a review:
 ## Show the proposed card and get approval
 
 - The proposed card shows the project, the kind, the title and every
-  section the card file will have, Open Questions and Notes
+  section the card file will have, Open Questions and the Appendix
   included, as the Output format shows.
 - Each later message about the card shows the whole card again, so
   the user reads one current text. An answer to a question is not
@@ -266,7 +284,8 @@ Some cards skip a review:
    its key. Read the card back with `card show KEY`, and check it
    against the approved text. When it differs, show the user the
    difference, and after they say yes fix it with the commands in
-   "Review an existing card" (title with `card set`).
+   "Review an existing card" (title with `card set`), or for the
+   Appendix as that section says.
 
 When `card new` refuses the project because its folder has no
 `Project code:` line, follow the Cards section of the `herdr-hub`
@@ -285,9 +304,9 @@ skill: that skill owns proposing and writing the line.
   no `--by`. SECTION is one of Context, `Acceptance Criteria`, `Open
   Questions` and Decisions, quoted when it has a space, and N is the
   item's number in `card show KEY --section SECTION`, counting from 1.
-- These commands cannot change Notes. For a Notes finding, show the
-  user the Notes text you propose, and the user edits the card's
-  note.
+- These commands cannot change the Appendix. For an Appendix
+  finding, show the user the Appendix text you propose, and the user
+  edits the card's file in the vault by hand.
 
 ## Output format
 
@@ -311,9 +330,13 @@ kind: build
 ## Open Questions
 - How many retries does a slow link need? No log records how often uploads fail.
 
-## Notes
+## Appendix
+### Agent Notes on Context
+- Checked in upload.sh: the upload command has no retry.
+- Checked in the upload log: it has one line per failed upload.
+
+### Agent Notes on Acceptance Criteria
 - The log criterion matters because the user reads the log to learn whether an upload still runs.
-- Checked: the upload command has no retry, and its log has one line per failed upload.
 ```
 
 The review message shows that card, marks each line you wrote, and
@@ -334,9 +357,13 @@ title: Retry failed uploads (my wording)
 ## Open Questions
 - How many retries does a slow link need? No log records how often uploads fail. (my wording)
 
-## Notes
+## Appendix
+### Agent Notes on Context
+- Checked in upload.sh: the upload command has no retry. (my wording)
+- Checked in the upload log: it has one line per failed upload. (my wording)
+
+### Agent Notes on Acceptance Criteria
 - The log criterion matters because the user reads the log to learn whether an upload still runs. (my wording)
-- Checked: the upload command has no retry, and its log has one line per failed upload. (my wording)
 
 Reviewed: facts, new reader.
 Nothing is made yet; say yes and I run `card new` for this card.
@@ -381,9 +408,10 @@ Reply like `Q1A`.
 - The card has at most three criteria. They are the user's, or
   yours and marked as yours. None asks for docs, and each names the
   card's own result.
-- Reasons, term meanings and checked facts sit in Notes, not in
-  Context or the criteria. Notes holds no remark about the card and
-  no words dictated for another field.
+- Reasons, term meanings and checked facts sit in the Appendix's
+  `### Agent Notes on SECTION` parts, not in Context, the criteria
+  or Notes. The Appendix holds no remark about the card and no words
+  dictated for another field.
 - A card about work shared between harnesses names none, in the
   card or below it.
 - Before the user saw the card, you and the facts reviewer tried to

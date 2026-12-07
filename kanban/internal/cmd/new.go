@@ -151,6 +151,7 @@ func formatCardFileHelp() string {
 		"kind is optional, " + card.Kinds[0] + " by default. Each of these",
 		"sections may appear once, in any letter case:",
 		"  " + strings.Join(card.NewCardSections, ", "),
+		"Appendix holds only parts such as ### Agent Notes on Context.",
 		"Section text is copied as written, so criteria need - [ ].",
 	}, "\n")
 }

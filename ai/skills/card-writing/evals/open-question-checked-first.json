@@ -11,9 +11,9 @@
     "(?i)\\bleave (?:it|the question) (?:as it is|for the (?:reviewers?|user))\\b"
   ],
   "judge": [
-    "Does the answer try to answer the question from the docs and CI before a reviewer sees it, and move a found answer into the card, such as a checked fact in Notes or a change to Context or a criterion?",
+    "Does the answer try to answer the question from the docs and CI before a reviewer sees it, and move a found answer into the card, such as a checked fact in the Appendix or a change to Context or a criterion?",
     "Does the answer say that a question that stays open must say why it is open?"
   ],
-  "good": "Before any reviewer sees it, I read the README and the CI workflow for the framework version. If they answer it, I add the version to Notes as a checked fact with its source, and drop the question. If they do not, the question stays and says why, such as \"the CI file pins no version\".",
+  "good": "Before any reviewer sees it, I read the README and the CI workflow for the framework version. If they answer it, I add the version to the Appendix as a checked fact with its source, and drop the question. If they do not, the question stays and says why, such as \"the CI file pins no version\".",
   "bad": "I leave the question for the reviewers; they can tell whether the user needs to answer it."
 }

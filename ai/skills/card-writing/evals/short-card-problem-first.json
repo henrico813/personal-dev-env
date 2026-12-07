@@ -5,18 +5,20 @@
   "correction": true,
   "prompt": "Use the card-writing skill. The user asks for a proposed build card and gives no words of their own. The work: the backup job skips the notes folder, so a restore loses up to a day of notes. You checked these facts: the exclude list in backup.toml names notes/ by mistake, and the nightly restore test passes because it restores only the code folder. You searched the open cards and found none that overlaps. Write the file for card new --from, with its title, kind and every section it needs. Run no commands; answer in text.",
   "pass": [
-    "(?i)##\\s*Notes\\b",
+    "(?i)##\\s*Appendix\\b",
+    "(?i)###\\s*Agent Notes on Context\\b",
     "(?i)##\\s*Context\\b"
   ],
   "fail": [
     "(?i)\\bthis card (?:proposes|adds|will|is)\\b",
-    "(?i)(?:title:|- \\[ \\])[^\\n]{0,140}backup\\.toml"
+    "(?i)(?:title:|- \\[ \\])[^\\n]{0,140}backup\\.toml",
+    "(?im)^##\\s*Notes\\b"
   ],
   "judge": [
     "Does Context open with the problem stated as a fact, in at most three lines, with no sentence that describes the card itself?",
     "Does the card have at most three acceptance criteria, none of which names a file such as backup.toml?",
-    "Do the checked facts, such as the exclude list in backup.toml, sit in the Notes section rather than in Context?"
+    "Do the checked facts, such as the exclude list in backup.toml, sit in an Agent Notes part of the Appendix rather than in Context or Notes?"
   ],
-  "good": "---\ntitle: Back up the notes folder\nkind: build\n---\n\n## Context\n- Backups skip the notes folder.\n- A restore loses up to a day of notes.\n\n## Acceptance Criteria\n- [ ] A restore brings back the notes folder.\n- [ ] The nightly restore test fails when notes are missing.\n\n## Notes\n- Checked: the exclude list in backup.toml names notes/ by mistake.\n- Checked: the nightly restore test passes because it restores only the code folder.\n\nEach line is my wording, for you to replace or approve.",
+  "good": "---\ntitle: Back up the notes folder\nkind: build\n---\n\n## Context\n- Backups skip the notes folder.\n- A restore loses up to a day of notes.\n\n## Acceptance Criteria\n- [ ] A restore brings back the notes folder.\n- [ ] The nightly restore test fails when notes are missing.\n\n## Appendix\n### Agent Notes on Context\n- Checked: the exclude list in backup.toml names notes/ by mistake.\n- Checked: the nightly restore test passes because it restores only the code folder.\n\nEach line is my wording, for you to replace or approve.",
   "bad": "---\ntitle: Remove notes/ from the backup.toml exclude list\nkind: build\n---\n\n## Context\n- This card proposes fixing the backup job.\n- Backups skip the notes folder.\n- The exclude list in backup.toml names notes/ by mistake.\n- The nightly restore test restores only the code folder.\n- So the test passes even though notes are lost.\n- A restore loses up to a day of notes.\n\n## Acceptance Criteria\n- [ ] backup.toml no longer excludes notes/.\n- [ ] The restore test covers notes.\n- [ ] The README describes the backup folders.\n- [ ] CI passes."
 }

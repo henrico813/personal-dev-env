@@ -18,9 +18,12 @@ import (
 // `Project code: DEMO`, with or without backticks around the code.
 var projectCodePattern = regexp.MustCompile("Project code:[" + spaceClass + "]*`?([A-Z][A-Z0-9]*)`?")
 
-// The sections a card new --from file may fill. Notes is among them, since
-// the user approves the whole file before card new runs.
-var NewCardSections = append(slices.Clone(WritableSections), "Notes")
+// The sections a card new --from file may fill. Notes stays the user's own
+// text, so a file cannot fill it.
+var NewCardSections = append(slices.Clone(WritableSections), "Appendix")
+
+// A "###" heading, such as "### Agent Notes on Context".
+var partHeadingPattern = regexp.MustCompile(`^###[` + spaceClass + `]+(.*?)[` + spaceClass + `]*$`)
 
 // What card new needs to write a card, from its arguments or a --from
 // file. Sections maps a name from NewCardSections to its text.
@@ -75,7 +78,29 @@ func ReadNewCardFile(path string) (NewCard, error) {
 			sections[name] = strings.Trim(body, "\n")
 		}
 	}
+	if line, ok := findLineOutsideAgentNotes(sections["Appendix"]); ok {
+		return NewCard{}, fmt.Errorf("%s has the Appendix line %s. The Appendix holds only parts such as ### Agent Notes on Context",
+			path, quotePythonRepr(strings.TrimSpace(line)))
+	}
 	return NewCard{Title: title, Kind: kind, Sections: sections}, nil
+}
+
+// Returns the first Appendix line that sits outside an "### Agent Notes on
+// SECTION" part, such as loose text above the first part or another "###"
+// heading.
+func findLineOutsideAgentNotes(appendix string) (string, bool) {
+	inPart := false
+	for _, line := range strings.Split(appendix, "\n") {
+		if heading := partHeadingPattern.FindStringSubmatch(line); heading != nil {
+			inPart = slices.ContainsFunc(Sections, func(s string) bool {
+				return strings.EqualFold(heading[1], "Agent Notes on "+s)
+			})
+		}
+		if !inPart && strings.TrimSpace(line) != "" {
+			return line, true
+		}
+	}
+	return "", false
 }
 
 // Returns one more than the highest card or plan number of a project code,
