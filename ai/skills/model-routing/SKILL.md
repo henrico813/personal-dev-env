@@ -100,11 +100,13 @@ Each line says which jobs a kind covers. The table gives the models.
   review of tests, source documentation, code comments or skill text.
 - `card-facts-review`, `card-reader-review`: the facts review and the
   new-reader review of a kanban card draft before the user sees it,
-  as `card-writing` describes. Neither falls back to Opus, which
-  costs too much for a review of every card, or to a local model,
-  which writes no review. The new-reader review runs on a
-  cheap model, since it only checks that the card's words make sense
-  to someone new to the work.
+  as `card-writing` describes. The facts review runs on Sonnet only.
+  The new-reader review runs on Luna or Haiku, then Sonnet, since it
+  only checks that the card's words make sense to someone new to the
+  work. Neither falls back to Opus, which costs too much for a
+  review of every card, or to a local model, as Guardrails says.
+  When no model is left, stop and report, as "When a model fails to
+  start" says.
 - `session-check`, `deploy-check`: a check of a session's token use,
   or of a deployed change.
 - `pr-text`: pull request text that no stronger model checks.

@@ -225,10 +225,13 @@ first, since that session started none.
      that does not follow from the problem in Context, and each
      question that does not say why it is open.
 
-   A wrong fact, a broken rule of this skill, or a line the new
-   reader cannot follow is a required finding. Two kinds of new
-   reader finding are optional when the Appendix covers them, since
-   an agent reads the Appendix. The new reader does not see the
+   A wrong fact, a broken rule of this skill or of a skill the work
+   follows, a gap that would stop a worker, or a line the new reader
+   cannot follow is a required finding. A usability or UI/UX finding
+   is required when it names a criterion the card lacks, such as how
+   a new screen fits a phone; otherwise it is optional. Two kinds of
+   new reader finding are optional when the Appendix covers them,
+   since an agent reads the Appendix. The new reader does not see the
    Appendix, so you check whether it covers them:
    - a name the project already uses, such as an app's name, when
      the Appendix explains it, since the user knows the name;
@@ -243,8 +246,9 @@ first, since that session started none.
    skipped, dictated card."
 
 After the first show, start a fresh facts reviewer on each line you
-add in your own wording, before you show the card again. A line the
-user dictated needs no new review.
+add in your own wording, before you show the card again. Pick its
+model as a `card-facts-review` job, and give it the brief in step 3.
+A line the user dictated needs no new review.
 
 Some cards skip a review:
 
@@ -252,9 +256,11 @@ Some cards skip a review:
   text holds a question for the user or describes work already
   running, so it sets no new scope.
 - A card whose title, Context and criteria the user dictated gets
-  the facts review only. The user's words stay as given, so only a
-  wrong fact can change them. A card with any line in your own
-  wording outside the Appendix gets both reviews.
+  the facts review only. The new-reader review finds only faults in
+  how the card reads, and the user's words stay as given. Each facts
+  finding on those words becomes a question, as step 4 says. A card
+  with any line in your own wording outside the Appendix gets both
+  reviews.
 - When another agent gave you this task, such as a hub that asked
   you for a card draft, start no reviewers unless it asked you to.
   Say in your report that the reviews did not run, so that agent
