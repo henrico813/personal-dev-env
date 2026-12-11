@@ -4,10 +4,13 @@ description: Reviews an OpenCode session for token use, corrections
   worth writing into skill text, and work a local model could take.
   Scripts read a session's numbers and list-price cost, or a whole
   day's usage, from the OpenCode database, so the review spends
-  tokens only on judgment. Proposes at most three changes and
-  changes nothing until the user picks. Use when the user asks what
-  a day of sessions cost, or asks to review this session for cost,
-  token usage, efficiency, skill
+  tokens only on judgment. A session review proposes at most three
+  changes and changes nothing until the user picks. A day review
+  saves a file with a day's list-price cost by token kind and by
+  model, a table of its ten costliest sessions and at most three
+  patterns, and sends a short summary. Use when
+  the user asks for a day review or what a day of sessions cost, or
+  asks to review this session for cost, token usage, efficiency, skill
   lessons or local model handoff. Do not use it to close out a
   session; conclude-session owns that. Do not use it for the
   shutdown's Usage block; daily-shutdown owns that.
@@ -66,23 +69,16 @@ price, often a model run on this PC that costs nothing, are counted as
 unpriced, not as free. Give their count next to the total, since the
 total leaves them out.
 
-For a whole day across all sessions, such as when the user asks what
-a day cost, run the day script. It prints the day's cost line, cost
-by model and the ten costliest sessions. `--date` defaults to today.
-It counts each step on the day it ran, so a session that crosses
-midnight is split between two days. Answer a day question with its
-lines alone; the review steps below are for one session. The day
-script is not mining: it reads token counts, not conversations.
-
-    python3 ~/.agents/skills/session-review/scripts/day_usage.py --date <YYYY-MM-DD>
+For a whole day across all sessions, follow "Day review" below
+instead of these steps.
 
 Query the database yourself only for a fact the scripts do not
 print. Open it read-only with `python3` (there is no `sqlite3`
 binary), and name the query in the review. Never use the database's
 `cost` column: it is 0 for claude-code sessions.
 
-If the script exits non-zero, review from the conversation alone and
-say so at the top of the review and the message.
+If the session script exits non-zero, review from the conversation
+alone and say so at the top of the review and the message.
 
 ### 2. Judge
 
@@ -189,8 +185,8 @@ to prepare it for a cheaper model.
 
 ### 6. Report
 
-Send one short message by the `status-updates` skill, in the format
-below. Then wait. Change nothing until the user answers.
+Send one short message by the `status-updates` skill, in the session
+review format below. Then wait. Change nothing until the user answers.
 
 A narrow question, such as "what could a local model have done?",
 still gets the Fallback, Efficiency and Trials lines at the end. A
@@ -198,7 +194,109 @@ trial is a rerun from step 4, not work the session already did on a
 local model. The reply to a narrow question also keeps the line that
 points to the `model-routing` skill.
 
+## Day review
+
+A day review covers all of one day's sessions, such as when the user
+asks what today cost so far, or `daily-shutdown` asks for one. It
+reads only the day script's lines and proposes no change, so it
+skips the steps above and their fresh check.
+
+1. Run the day script. `--date` defaults to today. A day is this
+   PC's local calendar day, up to now when it is today.
+
+       python3 ~/.agents/skills/session-review/scripts/day_usage.py --date <YYYY-MM-DD>
+
+   It prints:
+
+   - a `day` line with the day's model steps and sessions;
+   - the list-price cost line by token kind, which ends with the
+     count of unpriced steps when there are any;
+   - a `by model` list with each model's steps, tokens read and
+     cost, costliest first;
+   - a `costliest sessions` list of at most ten lines, costliest
+     first, each with a session ID, its cost and its title.
+
+   Each step counts on the day it ran, so a session that crosses
+   midnight shows on both days, with each day's share of its cost.
+   The script reads token counts only, not conversations.
+2. Write at most three patterns, so the user reads only the largest
+   causes. A pattern is one fact that
+   explains the cost, such as one token kind or one model that makes
+   up most of the cost. It may compare printed numbers, such as
+   "cache writes were $11.20 of the $18.40", but gives no number the
+   script did not print. Say nothing about sessions the list leaves
+   out, since the script prints only ten, and nothing the lines do
+   not show, since you read no conversation. When no fact stands
+   out, leave out the Patterns heading in the file and the message.
+3. Save the day review file as
+   `~/.local/state/pde/day-reviews/<YYYYMMDD>.md`, named for the
+   reviewed day, in the format below. Make the folder when it is
+   missing. A later review of the same day replaces the file, since
+   it holds more of the day. Keep it out of `session-reviews/`,
+   since `daily-shutdown` reads each file there as a session review.
+4. Send the day review message in the format below, by the
+   `status-updates` skill. It leaves out the by-model list and the
+   table to keep the message short on a phone; the file holds
+   them. Copy each number as the script
+   printed it.
+
+Change nothing but the day review file. When the user asks what to
+change, offer a session review of the costliest session, since only
+a session's own numbers can show a saving.
+
+If the day script exits non-zero, send its error and stop, since a
+day review has nothing else to work from. When its `day` line shows
+0 model steps, send one line saying the day, with its date, has no
+model steps, and leave any earlier file for that day as it is.
+
 ## Output format
+
+A day review file. `<date>` is the reviewed day as YYYY-MM-DD, and
+every other `<...>` is copied from the day script:
+
+    # Day review: <date>
+
+    <model steps> model steps, <sessions> sessions.
+
+    <the list-price cost line, as printed>
+
+    ## By model
+
+    - <provider/model>: <cost>, <tokens read> tokens read
+
+    ## Costliest sessions
+
+    | # | Cost | Session |
+    | --- | --- | --- |
+    | 1 | $<n> | <title> (<session ID>) |
+
+    ## Patterns
+
+    - <fact with its numbers>
+
+The table has one row per session line the script printed, in its
+order, numbered from 1. A model the script prints as unpriced keeps
+the word `unpriced` in place of a cost.
+
+A day review message:
+
+    Day review of <date>: <model steps> model steps, <sessions>
+    sessions.
+
+    <the list-price cost line, as printed>
+
+    Costliest session: <title> (<session ID>) at $<n>.
+
+    Patterns
+    - <fact with its numbers>
+
+    Full table, in two commands:
+
+        cd ~/.local/state/pde/day-reviews
+
+        nvim <YYYYMMDD>.md
+
+A session review message:
 
     Session review of <title>, saved to <review file path>.
 
@@ -224,8 +322,8 @@ points to the `model-routing` skill.
 ## Guardrails
 
 - Change nothing, including skills, fixes and rules files, until
-  the user picks. The review file and new trial cases
-  are review data, so write them before the pick.
+  the user picks. The review file, the day review file and new
+  trial cases are review data, so write them before the pick.
 - Edit a shared rules file only when this session owns it or the
   user says so. Otherwise send the change to its owner, such as the
   session that coordinates the run.
@@ -245,13 +343,16 @@ as a fix. It holds in every review once the fix merges.
 
 ## When a tool is missing
 
-- The script fails or the database is missing: review from the
-  conversation alone and say so.
+- The session script fails or the database is missing: review the
+  session from the conversation alone and say so. A failed day
+  script ends a day review, as Day review says.
 - No subagent tool: check the review yourself and say so.
 - `skill-fix` is not installed: list the fixes, and say they hold
   only in this session.
 
 ## Final checks
+
+For a session review:
 
 - The review's Numbers section matches the script's output.
 - At most three proposals, ranked by list-price dollars saved, each
@@ -266,10 +367,24 @@ as a fix. It holds in every review once the fix merges.
 - The fresh check ran, or the message says it did not.
 - Nothing was changed except the review file and new trial cases.
 
+For a day review:
+
+- The day review file sits in `day-reviews/` and has the cost line,
+  cost by model, a table of at most ten sessions and at most three
+  patterns.
+- The message has no table, at most three patterns, and the
+  commands that open the file.
+- When the day script failed or found 0 steps, the user got one
+  message and no new file was saved.
+- Each number in the file and the message is one the day script
+  printed.
+- Nothing was changed except the day review file.
+
 ## References
 
 - [references/example.md](references/example.md): read before
-  writing the review file.
+  writing a session review file. The day review's formats are in
+  Output format above.
 - [references/trials.md](references/trials.md): read before running
   or adding trials in step 4.
 - [references/evaluation.md](references/evaluation.md): read only

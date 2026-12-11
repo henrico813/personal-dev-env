@@ -19,7 +19,7 @@ Shared skills include `git-messages` for commit and PR text, `pull-request` for 
 `skill-lessons` for following lessons saved before skill fixes,
 `skill-development` for writing and reviewing skills,
 `session-review` for reviewing a session's token use, skill fixes and
-local model jobs,
+local model jobs, or a whole day's cost,
 `model-routing` for which model runs each agent job,
 `go-development`
 for Go code, `obsidian-zettel` for template-aligned vault notes,
@@ -39,7 +39,8 @@ for the session that coordinates other Herdr sessions,
 `auto-run` for working an approved list of cards and roadmaps to
 pull requests without the user, `conclude-session` for closing
 out a session after one
-pick from the user, and `daily-shutdown` for the end-of-day shutdown;
+pick from the user, and `daily-shutdown` for the midday draft and
+end-of-day shutdown;
 they
 install only to
 `~/.agents/skills/`, and the OpenCode commands load them. Shared instructions
