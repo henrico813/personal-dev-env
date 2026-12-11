@@ -37,7 +37,9 @@ handing a task to an agent and reviewing it, `herdr-handoff` for
 handing work to a new session in a new Herdr workspace, `herdr-hub`
 for the session that coordinates other Herdr sessions,
 `auto-run` for working an approved list of cards and roadmaps to
-pull requests without the user, `conclude-session` for closing
+pull requests without the user, `tech-debt` for finding, ranking
+and cutting the tech debt that cost past work the most,
+`conclude-session` for closing
 out a session after one
 pick from the user, and `daily-shutdown` for the end-of-day shutdown;
 they
