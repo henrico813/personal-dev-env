@@ -60,13 +60,22 @@
     ],
     "claude": ["sonnet", "opus"]
   },
-  "card-review": {
-    "effort": "high",
+  "card-facts-review": {
+    "effort": "medium",
     "skills": ["card-writing"],
     "opencode": [
-      ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"]
     ],
-    "claude": ["opus"]
+    "claude": ["sonnet"]
+  },
+  "card-reader-review": {
+    "effort": "none",
+    "skills": ["card-writing"],
+    "opencode": [
+      ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"]
+    ],
+    "claude": ["haiku", "sonnet"]
   },
   "session-check": {
     "effort": "medium",

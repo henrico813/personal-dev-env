@@ -186,13 +186,15 @@ first, since that session started none.
    ```
 
 3. Start two fresh agents. Neither one wrote the draft, since an
-   author reads past the gaps in their own text. Pick each one's
-   model as a `card-review` job. `<start>` names the tool you start
-   them with; "Pick the model" in `model-routing` lists the values,
-   and says how to start each agent with the printed model:
+   author reads past the gaps in their own text. Pick the facts
+   reviewer's model as a `card-facts-review` job, and the new-reader
+   reviewer's as a `card-reader-review` job. `<start>` names the tool
+   you start them with; "Pick the model" in `model-routing` lists the
+   values, and says how to start each agent with the printed model:
 
    ```sh
-   python3 ~/.agents/skills/model-routing/scripts/pde_route.py card-review --start <start>
+   python3 ~/.agents/skills/model-routing/scripts/pde_route.py card-facts-review --start <start>
+   python3 ~/.agents/skills/model-routing/scripts/pde_route.py card-reader-review --start <start>
    ```
 
    Brief each one to find faults, not to approve the card, since a
@@ -203,9 +205,17 @@ first, since that session started none.
      this skill and the path to the project's checkout. It checks
      each claim in Context, criteria and the Appendix against the code,
      docs, CI and open cards, such as a file or command that does
-     not exist. It checks the card against this skill's rules. It
+     not exist. It checks the card against this skill's rules, and
+     against each skill the card's work would change or follow. It
      tries to answer each question from the code, docs and CI, and
-     reports each answer with its source.
+     reports each answer with its source. It also asks:
+     - Usability: is the result easy for the user to use, with few
+       steps they run by hand?
+     - UI/UX: when the work changes a screen, a message or a command
+       the user sees, do the criteria say how it should look and
+       behave?
+     - Development: could a worker build the card from its text, and
+       which gap, risk or missing criterion would stop the work?
    - The new-reader reviewer gets only the title, Context, criteria
      and Open Questions of the file for `card new`, not the
      Appendix. The user may skip the Appendix, so these parts must

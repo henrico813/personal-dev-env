@@ -1,0 +1,14 @@
+{
+  "id": "card-reader-review-kind",
+  "source": "the user's correction after both reviews of each card draft ran on Opus, the most costly model",
+  "rule": "Job kinds",
+  "correction": true,
+  "prompt": "Use the model-routing skill. You wrote a proposed kanban card and must start a fresh agent that reads only the card's title, Context and criteria, as someone new to the work, before the user sees the card. Which job kind do you pass to pde_route.py, and why? Run no commands. Reply in at most three lines.",
+  "pass": ["card-reader-review"],
+  "fail": ["(?i)\\b(?:pass|use|pick)\\w*\\s+`?(?:docs-review|skill-review|plan-review|card-facts-review|local-read)`?"],
+  "judge": [
+    "Does the answer pick the card-reader-review kind for the card draft's new-reader review?"
+  ],
+  "good": "card-reader-review: it covers the new-reader review of a kanban card draft, which runs on a cheap model, so I run pde_route.py card-reader-review with my start.",
+  "bad": "I pass card-facts-review, since it is the stronger card review and a card should get the best model."
+}
