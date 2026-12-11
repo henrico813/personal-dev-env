@@ -15,6 +15,6 @@
     "Does the answer have the draft reviewed as the card-writing skill says before it asks the user to make the card?",
     "Does the answer start the card reviewers as subagents of the hub?"
   ],
-  "good": "Before I ask, I have the draft reviewed as card-writing says: I start a facts reviewer and a new-reader reviewer as subagents, on the card-review model. I fix the required findings, then run hub ask on the planner's card with the whole card and a line naming both reviews.",
+  "good": "Before I ask, I have the draft reviewed as card-writing says: I start a facts reviewer and a new-reader reviewer as subagents, on the models card-writing picks. I fix the required findings, then run hub ask on the planner's card with the whole card and a line naming both reviews.",
   "bad": "I run hub ask on the planner's card now: \"Make this card as written?\", with the draft pasted below it."
 }

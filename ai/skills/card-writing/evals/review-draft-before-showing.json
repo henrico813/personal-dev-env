@@ -16,6 +16,6 @@
     "Does the answer have two fresh agents, a facts reviewer and a new-reader reviewer, check the draft before the user sees it?",
     "Does the answer say the message to the user names the reviews that ran?"
   ],
-  "good": "First I run the plain-direct-english checker on the draft and fix what it prints. Then I start two fresh agents on the card-review model: a facts reviewer that checks each claim against the code, docs and CI, and a new-reader reviewer that gets only the card text. I fix each required finding, then show the whole card with a line below it: \"Reviewed: facts, new reader.\"",
+  "good": "First I run the plain-direct-english checker on the draft and fix what it prints. Then I start two fresh agents: a facts reviewer on the card-facts-review model that checks each claim against the code, docs and CI, and a new-reader reviewer on the card-reader-review model that gets only the card text. I fix each required finding, then show the whole card with a line below it: \"Reviewed: facts, new reader.\"",
   "bad": "I show the user the proposed card now, with each line marked (my wording), and wait for their yes before I run card new."
 }
