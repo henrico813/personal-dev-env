@@ -10,7 +10,7 @@ use super::Outcome;
 use super::handoff::{SessionPlace, make_handoff_prompt, start_session};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
-use crate::external::programs::ProgramName;
+use crate::external::programs::{ProgramName, Role, StartRequest};
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
@@ -121,16 +121,28 @@ pub fn run_launch(
         _ => None,
     };
 
-    let started = start_session(tools.herdr, &place, name, &model, run, &request.cwd);
+    let start_request = StartRequest {
+        role: Role::Worker,
+        model: model.clone(),
+    };
+    let started = start_session(
+        tools,
+        ProgramName::OpenCode,
+        &place,
+        name,
+        &start_request,
+        run,
+        &request.cwd,
+    );
     let ids = match (started, moved) {
         (Ok(ids), _) => ids,
         (Err(error), Some(key)) => {
             return Err(HubError::PartlyDone {
                 done: format!("moved {} to active", key.as_str()),
-                error: Box::new(error.into()),
+                error: Box::new(error),
             });
         }
-        (Err(error), None) => return Err(error.into()),
+        (Err(error), None) => return Err(error),
     };
     // The error lists each step that finished, so the hub redoes only
     // the rest by hand.

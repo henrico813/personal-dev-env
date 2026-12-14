@@ -115,6 +115,7 @@ fn run_handoff_reports_effort_of_rules_model() {
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started.len(), 1);
     assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
+    assert_eq!(started[0].kind, "opencode");
 }
 
 /// Every new hub reads all live rules, so past the limit the hub

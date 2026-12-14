@@ -1,7 +1,7 @@
 //! Reads sessions from this machine's OpenCode database, read-only,
-//! for `OpenCodeProgram`. Read `count_trusted_context` and
-//! `judge_activity` for the two rules this file holds; the rest are
-//! queries.
+//! and builds OpenCode's start arguments, for `OpenCodeProgram`. Read
+//! `count_trusted_context` and `judge_activity` for the two rules this
+//! file holds; the rest are queries.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -10,11 +10,17 @@ use jiff::{Timestamp, Zoned};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
-use super::{Activity, ActivityWord, Program, ProgramError, SessionTimes, UserMessage};
+use super::{
+    Activity, ActivityWord, Program, ProgramError, ProgramStart, Role, SessionTimes, StartRequest,
+    UserMessage,
+};
 
 /// A session with no tool running that changed nothing for this long
 /// has stopped.
 const QUIET_MS: i64 = 2 * 60 * 1000;
+
+/// The `--kind` Herdr knows OpenCode by.
+const HERDR_KIND: &str = "opencode";
 
 /// The OpenCode `Program`. A machine with no OpenCode database reads
 /// as one with no sessions.
@@ -63,6 +69,36 @@ impl Program for OpenCodeProgram {
         since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError> {
         Ok(self.database.read_user_messages_since(session, since)?)
+    }
+
+    fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError> {
+        let args = vec![
+            "--model".to_owned(),
+            request.model.clone(),
+            "--auto".to_owned(),
+        ];
+        Ok(ProgramStart {
+            kind: HERDR_KIND,
+            args,
+        })
+    }
+
+    /// `--session` with an ID OpenCode does not have starts an empty
+    /// session, so `reopen_session` finds the session first.
+    fn build_reopen(&self, session: &str) -> Result<ProgramStart, ProgramError> {
+        let args = vec![
+            "--session".to_owned(),
+            session.to_owned(),
+            "--auto".to_owned(),
+        ];
+        Ok(ProgramStart {
+            kind: HERDR_KIND,
+            args,
+        })
+    }
+
+    fn can_start(&self, _role: Role) -> bool {
+        true
     }
 }
 

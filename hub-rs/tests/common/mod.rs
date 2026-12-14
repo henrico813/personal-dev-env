@@ -21,7 +21,8 @@ use hub::external::herdr::{
 };
 use hub::external::programs::opencode::OpenCodeProgram;
 use hub::external::programs::{
-    Activity, Program, ProgramError, Programs, SessionTimes, UserMessage,
+    Activity, Program, ProgramError, ProgramStart, Programs, Role, SessionTimes, StartRequest,
+    UserMessage,
 };
 use hub::external::requests::RequestFolder;
 use hub::shared::Tools;
@@ -749,9 +750,12 @@ impl Cards for InMemoryCards {
 }
 
 /// A program adapter that gives `context_tokens` for every session
-/// and has no other data, like a program whose sessions are new.
+/// and has no other data, like a program whose sessions are new. It
+/// builds no starts.
 pub struct InMemoryProgram {
     pub context_tokens: Option<u64>,
+    /// The answer `can_start` gives for every role.
+    pub can_start: bool,
 }
 
 impl Program for InMemoryProgram {
@@ -789,6 +793,22 @@ impl Program for InMemoryProgram {
         _since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError> {
         Ok(Vec::new())
+    }
+
+    fn build_start(&self, _request: &StartRequest) -> Result<ProgramStart, ProgramError> {
+        Err(ProgramError::Read(
+            "the fake program starts nothing".to_owned(),
+        ))
+    }
+
+    fn build_reopen(&self, _session: &str) -> Result<ProgramStart, ProgramError> {
+        Err(ProgramError::Read(
+            "the fake program reopens nothing".to_owned(),
+        ))
+    }
+
+    fn can_start(&self, _role: Role) -> bool {
+        self.can_start
     }
 }
 

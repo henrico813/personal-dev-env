@@ -1,7 +1,8 @@
-//! Answers the hub's questions about agent sessions, with one adapter
-//! per agent program. Commands ask `Programs` for an adapter, by
-//! program name or by the kind Herdr reports for a pane, and never
-//! read a program's own files. OpenCode is the only program so far.
+//! Answers the hub's questions about agent sessions, and builds the
+//! arguments that start them, with one adapter per agent program.
+//! Commands ask `Programs` for an adapter, by program name or by the
+//! kind Herdr reports for a pane, and never read a program's own files
+//! or write its arguments. OpenCode is the only program so far.
 
 pub mod opencode;
 
@@ -53,8 +54,9 @@ impl fmt::Display for ProgramError {
 
 impl std::error::Error for ProgramError {}
 
-/// Reads one agent program's sessions. Each read gives `None`, or no
-/// messages, when the program has no data for the session yet.
+/// Reads one agent program's sessions and builds its starts. Each read
+/// gives `None`, or no messages, when the program has no data for the
+/// session yet.
 pub trait Program {
     /// Returns the context the session's newest trusted step sent.
     fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError>;
@@ -82,6 +84,18 @@ pub trait Program {
         session: &str,
         since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError>;
+
+    /// Returns how Herdr starts a new session for `request`.
+    fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError>;
+
+    /// Returns how Herdr reopens the saved session `session`.
+    fn build_reopen(&self, session: &str) -> Result<ProgramStart, ProgramError>;
+
+    /// Tells whether `hub` can start a session of this program in
+    /// `role`. The watch asks a session to hand off only when its
+    /// program can start a worker, since the ask has the session run
+    /// `hub launch --successor`.
+    fn can_start(&self, role: Role) -> bool;
 }
 
 /// The adapters one command may ask, lent by `Tools::programs`.
@@ -110,6 +124,32 @@ impl<'a> Programs<'a> {
             AgentKind::Claude | AgentKind::Other(_) => None,
         }
     }
+}
+
+/// Whether a session runs a hub or runs under one. Reviews and
+/// successors start as workers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Hub,
+    Worker,
+}
+
+/// The session `start_session` asks a program to start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartRequest {
+    pub role: Role,
+    /// The model and effort as `--model` takes them, such as
+    /// `claude-code/claude-opus-5-5[1m]#high`.
+    pub model: String,
+}
+
+/// How Herdr starts a program in a pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramStart {
+    /// Herdr's `--kind` for the program, such as `opencode`.
+    pub kind: &'static str,
+    /// The program's own arguments, after `--`.
+    pub args: Vec<String>,
 }
 
 /// What `run_alive` shows about a session.

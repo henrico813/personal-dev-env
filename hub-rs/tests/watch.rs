@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 
 use hub::commands::handoff::run_adopt;
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Workspace};
+use hub::external::programs::Programs;
+use hub::shared::Tools;
 use hub::shared::run_folder::RunFolder;
 use hub::watch::background::start_in_background;
 use hub::watch::wait::{WaitRequest, run_wait};
@@ -21,8 +23,8 @@ use jiff::{SignedDuration, Zoned};
 use serde_json::{Value, json};
 
 use common::{
-    InMemoryHerdr, OpenCodeRow, TempFolder, TestTools, make_agent, make_time, read_events,
-    read_script_calls, write_opencode_db,
+    InMemoryHerdr, InMemoryProgram, OpenCodeRow, TempFolder, TestTools, make_agent, make_time,
+    read_events, read_script_calls, write_opencode_db,
 };
 
 /// The worker most tests watch, named after its card as hubs name
@@ -596,6 +598,44 @@ fn check_once_skips_busy_hub_desk_sessions() {
         assert!(read_prompts(&test_tools, name).is_empty(), "{name}");
     }
     assert!(test_tools.herdr.marks.borrow().is_empty());
+}
+
+/// The ask has the session run `hub launch --successor`, which starts
+/// a worker of the session's program. A session whose program cannot
+/// start one, such as the user's own chat in another program, gets no
+/// ask, even at 191k.
+#[test]
+fn check_once_skips_program_without_worker_starts() {
+    for (can_start, asks) in [(true, 1), (false, 0)] {
+        let mut test_tools = TestTools::new();
+        test_tools.herdr.agents.push(Agent {
+            session_id: Some("ses_007".to_owned()),
+            ..make_agent(WORKER, AgentStatus::Idle)
+        });
+        let program = InMemoryProgram {
+            context_tokens: Some(191_000),
+            can_start,
+        };
+        let tools = Tools {
+            programs: Programs::new(&program),
+            ..test_tools.tools()
+        };
+        let notifier = test_tools.path().join("moshi-hook");
+        let options = make_options(&test_tools, &notifier, 1);
+
+        let failures = check_once(
+            &tools,
+            &options,
+            &mut IdleClock::default(),
+            &mut PhoneBackoff::default(),
+            &Zoned::now(),
+        )
+        .unwrap();
+
+        assert!(failures.is_empty(), "{failures:?}");
+        let prompts = read_prompts(&test_tools, WORKER);
+        assert_eq!(prompts.len(), asks, "can_start {can_start}: {prompts:?}");
+    }
 }
 
 /// An ask that cannot go now, while the user is in the pane or after a
