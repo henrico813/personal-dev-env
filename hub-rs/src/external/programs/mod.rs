@@ -1,8 +1,8 @@
-//! Answers the hub's questions about agent sessions, and builds the
-//! arguments that start them, with one adapter per agent program.
-//! Commands ask `Programs` for an adapter, by program name or by the
-//! kind Herdr reports for a pane, and never read a program's own files
-//! or write its arguments. The programs are OpenCode and Pi. Pi's
+//! The program layer answers the hub's questions about agent sessions,
+//! and builds the arguments that start them, with one adapter per agent
+//! program. Commands ask `Programs` for an adapter, by program name or
+//! by the kind Herdr reports for a pane, and never read a program's own
+//! files or write its arguments. The programs are OpenCode and Pi. Pi's
 //! adapter answers every question with `ProgramError::NotSupported`
 //! until the hub can read Pi sessions.
 
@@ -245,6 +245,8 @@ pub enum Role {
 /// The session `start_session` asks a program to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequest {
+    /// No adapter reads `role` yet, since OpenCode starts hubs and
+    /// workers the same way.
     pub role: Role,
     /// The model and effort as `--model` takes them, such as
     /// `claude-code/claude-opus-5-5[1m]#high`.

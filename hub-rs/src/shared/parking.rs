@@ -281,6 +281,7 @@ pub(crate) fn reopen_session(
         Err(error) if error.is_agent_not_found() => {}
         Err(error) => return Err(error.into()),
     }
+    // Only workers park, and workers always run OpenCode.
     let opencode = tools.programs.get(ProgramName::OpenCode);
     let Some(folder) = opencode.find_session_folder(&record.session_id)? else {
         return Err(make_not_sent_error("the session is not in the database"));
@@ -372,6 +373,7 @@ fn find_launched_session(
     herdr_id: &str,
 ) -> Result<String, HubError> {
     let note = tools.cards.read_card(card)?;
+    // Only workers park, and workers always run OpenCode.
     let opencode = tools.programs.get(ProgramName::OpenCode);
     let Some(herdr) = opencode.read_session_times(herdr_id)? else {
         return Ok(herdr_id.to_owned());
