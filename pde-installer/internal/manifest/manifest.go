@@ -105,7 +105,7 @@ func ListItems() []Item {
 		},
 		{
 			Name:    "@earendil-works/pi-coding-agent",
-			Version: "0.85.1",
+			Version: "1.10.0",
 			Owner:   NPM,
 			Tier:    profile.Workstation,
 		},
