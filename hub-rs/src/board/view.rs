@@ -61,10 +61,10 @@ pub(crate) enum Step {
     /// Show this session in Herdr, through `Herdr::focus_agent`.
     Jump(String),
     /// Close and park these sessions, the ones the clean dialog
-    /// listed, in the run they were read from, through
-    /// `run_clean_listed`.
+    /// listed, through `run_clean_listed`. They clean in the first of
+    /// the runs they were read from.
     Clean {
-        run: PathBuf,
+        runs: Vec<PathBuf>,
         names: Vec<String>,
     },
     Quit,
@@ -143,8 +143,8 @@ enum Page {
 struct Confirm {
     /// When c opened it, for `CONFIRM_WAIT`.
     opened: Instant,
-    /// The run the rows were read from, where y cleans.
-    run: PathBuf,
+    /// The runs the rows were read from. y cleans in the first.
+    runs: Vec<PathBuf>,
     /// The top line, such as `close 1  park 1`.
     title: String,
     /// One row per session, such as `old-search          close`.
@@ -1037,10 +1037,10 @@ impl Board {
         let Some(queue) = &self.queue else {
             return;
         };
-        let Some(run) = &queue.run else {
+        if queue.runs.is_empty() {
             self.status = NO_HUB.to_owned();
             return;
-        };
+        }
         let names: Vec<String> = queue
             .sessions
             .iter()
@@ -1053,7 +1053,7 @@ impl Board {
             let (title, rows) = sessions::format_clean_dialog_lines(&queue.sessions);
             self.page = Page::Confirm(Confirm {
                 opened: now,
-                run: run.clone(),
+                runs: queue.runs.clone(),
                 title,
                 rows,
                 names,
@@ -1078,9 +1078,9 @@ impl Board {
             return Step::Stay;
         }
         let names = confirm.names.clone();
-        let run = confirm.run.clone();
+        let runs = confirm.runs.clone();
         self.show_clean_output(vec!["cleaning".to_owned()]);
-        Step::Clean { run, names }
+        Step::Clean { runs, names }
     }
 
     /// Draws the clean dialog over the whole frame.
@@ -1502,7 +1502,7 @@ pub(super) mod tests {
                 make_event("10:12", "docs-fix reported"),
             ],
             no_hub: false,
-            run: Some(PathBuf::from("/runs/sample")),
+            runs: vec![PathBuf::from("/runs/sample")],
             notes: [("DEMO-KB-010".parse().unwrap(), reviewed_note)].into(),
             problems: Vec::new(),
             pull_requests: None,
@@ -2727,7 +2727,7 @@ pub(super) mod tests {
                 "y-after-wait",
                 vec![CONFIRM_WAIT],
                 Step::Clean {
-                    run: PathBuf::from("/runs/sample"),
+                    runs: vec![PathBuf::from("/runs/sample")],
                     names: listed,
                 },
                 "clean",
@@ -2788,7 +2788,7 @@ pub(super) mod tests {
         let start = Instant::now();
         board.handle_input_at(&press(KeyCode::Char('c')), start);
         let mut later = make_sample_queue();
-        later.run = Some(PathBuf::from("/runs/other"));
+        later.runs = vec![PathBuf::from("/runs/other")];
         later.sessions.push(SessionRow {
             name: "late-close".to_owned(),
             state: Lifecycle::ToClose,
@@ -2807,7 +2807,7 @@ pub(super) mod tests {
         assert_eq!(
             step,
             Step::Clean {
-                run: PathBuf::from("/runs/sample"),
+                runs: vec![PathBuf::from("/runs/sample")],
                 names: vec!["old-search".to_owned(), "ship-docs".to_owned()],
             }
         );

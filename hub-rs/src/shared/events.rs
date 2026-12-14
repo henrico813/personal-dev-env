@@ -244,6 +244,28 @@ pub(crate) struct Memory {
     pub unanswered_told: BTreeMap<String, Timestamp>,
 }
 
+impl Memory {
+    /// Adds the read and handoff times of another run's memory, keeping
+    /// the later time for each session. A worker reports only to its
+    /// own hub, so the board and its clean dialog need every live run's
+    /// times to tell how long ago each session finished.
+    pub(crate) fn add_finish_times(&mut self, other: Memory) {
+        keep_later_times(&mut self.last_read, other.last_read);
+        keep_later_times(&mut self.last_handoff, other.last_handoff);
+    }
+}
+
+/// Adds each time in `other` to `times`, keeping the later of the two
+/// when both hold the same key.
+fn keep_later_times(times: &mut BTreeMap<String, Timestamp>, other: BTreeMap<String, Timestamp>) {
+    for (key, at) in other {
+        times
+            .entry(key)
+            .and_modify(|kept| *kept = (*kept).max(at))
+            .or_insert(at);
+    }
+}
+
 /// A worker that `run_launch` or `run_adopt` added to the run.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AddedWorker {
