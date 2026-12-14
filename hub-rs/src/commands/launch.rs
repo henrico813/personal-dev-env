@@ -127,6 +127,7 @@ pub fn run_launch(
     };
     let started = start_session(
         tools,
+        // Workers always run OpenCode.
         ProgramName::OpenCode,
         &place,
         name,

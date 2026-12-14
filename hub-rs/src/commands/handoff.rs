@@ -394,6 +394,7 @@ fn start_review(
     };
     start_session(
         tools,
+        // Reviews start as workers, and workers always run OpenCode.
         ProgramName::OpenCode,
         &place,
         reviewer,

@@ -137,6 +137,8 @@ pub enum Role {
 /// The session `start_session` asks a program to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequest {
+    /// No adapter reads `role` yet, since OpenCode starts hubs and
+    /// workers the same way.
     pub role: Role,
     /// The model and effort as `--model` takes them, such as
     /// `claude-code/claude-opus-5-5[1m]#high`.
