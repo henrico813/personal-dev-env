@@ -5,6 +5,7 @@
 
 pub mod cards;
 pub mod git;
+pub mod github;
 pub mod herdr;
 pub mod opencode;
 pub mod processes;

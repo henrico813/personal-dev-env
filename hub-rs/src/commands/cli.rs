@@ -60,6 +60,7 @@ one used last.
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
+  rules*   Print only the live rules
   ask      Put a question on a card
   answer   Save the user's answer
   handoff* Start the next hub
@@ -317,6 +318,26 @@ pub enum Command {
     Waiting {
         #[command(flatten)]
         run: RunArg,
+    },
+    /// Print only the live rules
+    ///
+    /// Prints each rules.md line whose end has not come, then a count.
+    /// A rule ends at the tag at its line's end, as below. A rule with
+    /// no tag, or whose end cannot be checked, stays. prune moves ended
+    /// rules to rules-archive.md.
+    #[command(after_help = "Example: hub rules prune
+
+End tags, a date the rule holds through,
+a merge, a done card, or never
+(until: 2026-11-25)
+(until: pr owner/name#39 merged)
+(until: card DEMO-KB-007 done)
+(until: never)")]
+    Rules {
+        #[command(flatten)]
+        run: RunArg,
+        /// prune, to move ended rules to rules-archive.md
+        action: Option<RulesAction>,
     },
     /// Put a question on a card
     ///
@@ -601,6 +622,12 @@ pub enum Command {
     },
 }
 
+/// What `hub rules` does besides printing.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum RulesAction {
+    Prune,
+}
+
 #[derive(clap::Subcommand)]
 pub enum WatchStep {
     /// Name this hub and start the watch
@@ -727,6 +754,7 @@ impl Command {
             Command::Note { .. } => "note",
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
+            Command::Rules { .. } => "rules",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Handoff { .. } => "handoff",
@@ -971,6 +999,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Note { .. }
         | Command::Brief { .. }
         | Command::Waiting { .. }
+        | Command::Rules { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Handoff { .. }

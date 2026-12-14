@@ -34,11 +34,11 @@ Record the user's standing decisions in its `rules.md`, the pull
 requests that wait for the user's review in `reviews.md`, and detail
 the user need not read in `notes.md`. Each question that waits on the
 user goes on its card, as Questions for the user says.
-Add a rule to `rules.md` only when the user gave it. When you think
-of a rule yourself, such as a pattern in the user's answers, ask the
-user before you add it, since the hub follows every line there. Ask
-it plainly, such as "Should I add this to rules.md?", and leave
-`rules.md` unchanged until the user says yes.
+Add a rule only when the user gave it, since the hub follows every
+line. Ask before you add one you thought of, and change nothing until
+a yes. Put each rule on one line, ending in a tag from
+`hub rules --help`, such as `(until: never)`; an untagged rule stays
+live. Read them with `hub rules --run "<run folder>"`.
 
 Keep no list of sessions of your own. Herdr's session names and the
 kanban cards are the record: a card's worker is named after the card,
@@ -216,31 +216,9 @@ running `hub next` sends it later, oldest first. A second message
 waits behind the first. A message to a parked session reopens it.
 Use `--file` for any message that names a tool or holds quotes. For a
 session on another machine, put `--machine <label>` after `hub`.
-
-A message to a parked session prints
-`reopening <name>; held until it starts`. A message to a session that
-handed off goes to the newest live session on its card, and prints
-`sent <new name> (<name> handed off to it)`.
-
-`hub send` exits 1 with `not sent` when Herdr turned the message
-down or the session is gone, and with `unsure` when it may have
-arrived. For `unsure`, read the pane with
-`herdr agent read <name> --source recent-unwrapped --lines 40`, then
-delete the `.sending` file it names and send again only if the
-message did not arrive.
-
-To send a message later today, such as when a rule ends at 20:00, store
-it with `hub at`:
-
-    hub at --run "<run folder>" 20:00 --to <name>... --file <path>
-    hub at --run "<run folder>" 20:00 --all --file <path>
-
-`--all` means every live worker found at that time. A live worker is a
-session on a card or one that has reported, and never a hub.
-`hub at` prints `at 20:00 to <names>: <stored file>`, and exits 2 for
-a time already past today. Delete the stored file to cancel the
-message. At that time, `hub next` holds the message for each session
-and sends it as it sends other held messages.
+When `hub send` prints anything else or exits 1, follow
+[references/send-results.md](references/send-results.md). To send a
+message later today, read [references/hub-at.md](references/hub-at.md).
 
 ## Waiting on the user
 
@@ -367,6 +345,8 @@ that report. Never ask the user to close a worker.
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
 to the card's Open Questions with a card number and the date.
+Have each card draft, yours or another session's, reviewed as
+`card-writing` says before a question asks the user to make it.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
@@ -393,17 +373,26 @@ reply key:
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-A reply key, such as `Q2A`, is a question number and a choice. For
-`Q2A`, run `hub answer Q2 "A"`, show its echo line, and `hub send` the
-answer to the card's worker. Record an answer that sets a rule for
-later work in `rules.md`. Bring the user approvals, pull requests and
-news with `hub brief --run "<run folder>"`. End each message to the
-user with `hub waiting --run "<run folder>"` output, word for word
-through its last `Reply like` line, since a question higher up the
-chat goes unseen. Run it again right before each message, after any
-`hub ask` or `hub answer`. Never restate a card's question yourself.
-Read [references/hub-brief.md](references/hub-brief.md) for what both
-print, the question file, and what `hub ask` refuses.
+A reply key, such as `Q2A`, is the question number `hub waiting`
+showed and a choice. For `Q2A`, run `hub answer Q2 "A"`, show its echo
+line, and `hub send` the answer to the card's worker, even a parked
+one, since the answer lets its work go on. Record an answer that sets
+a rule for later work in `rules.md`. Bring the user approvals, pull
+requests and news with `hub brief --run "<run folder>"`. Run
+`hub waiting --run "<run folder>"` right before each message to the
+user, after any `hub ask` or `hub answer`, even if you ran it earlier.
+End your reply to the user with its output, word for word through its
+last `Reply like` line, not quoted, with no text after it, since a
+question higher up the chat goes unseen. Never restate a card's
+question in your own words.
+
+The one exception is a hub whose prompt says its screen shows the
+questions. It still runs `hub waiting` before each message, even if it
+ran it a turn ago, since that sets its sidebar count, but pastes none
+of its output and shows no `hub answer` echo line. In a message to the
+user, it names a question by its exact title and card key, never a `Q`
+number. [hub-brief.md](references/hub-brief.md) covers that hub, what
+both print, the question file and what `hub ask` refuses.
 
 ## Merges
 
@@ -422,9 +411,9 @@ A merge or pull request edit request is never a routine step. A
 worker sends an edit request after you say the user reviewed the pull
 request, and a merge request after you say the user asked to merge
 it, as `ai/AGENTS.md` says. Then take it off the list. The worker
-merges and reports once it has merged. Do not message a parked worker,
-since a message reopens it; hand its merge to a merge worker, as
-[references/merge-worker.md](references/merge-worker.md) says.
+merges and reports once it has merged. Do not message a parked worker
+to merge, since a message reopens it; hand its merge to a merge worker
+as [references/merge-worker.md](references/merge-worker.md) says.
 
 The first message that shows the user a pull request or a research
 note says each of these:
@@ -471,6 +460,15 @@ handoff command, naming, and what it checks before and after.
 - Never do a worker's task yourself, even when the user asks you to
   manage it. Send it to the worker that owns it. When you need a
   tool, have a worker build it.
+- Hand every piece of work, merges included, to a new Herdr session
+  by `herdr-handoff`. Never hand it to a subagent, which ends when
+  your turn is interrupted and which the user cannot see.
+- When the user asks to delegate, follow `delegate` instead, and show
+  the result in your own pane. When the user asks to hand off, never
+  delegate: the user chose where to watch the work.
+- Card reviews are the other exception. Start the reviewers that
+  `card-writing` asks for as subagents, since you need their findings
+  before the user sees the card. Start them again after an interrupt.
 - Hand a small chore that `model-routing` counts as a local job to a
   worker on the local model, as that skill says. Never hand it to a
   cloud subagent.

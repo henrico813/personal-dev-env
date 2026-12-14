@@ -55,6 +55,8 @@ The folder holds these files, among others:
 - `sends/`: messages that wait or may not have arrived.
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
+- `rules.md`: the user's rules, one `- ` line each.
+- `rules-archive.md`: rules that `hub rules prune` moved out.
 
 ## --machine
 
@@ -263,6 +265,27 @@ NAME's report, renames it to `report-NAME.HHMM.read`, and ends with
 `hub note [--run DIR] TEXT` adds `- HHMM TEXT` to `notes.md`, after a
 date heading on the day's first line. Prints `noted HHMM`.
 
+### rules
+
+`hub rules [--run DIR] [prune]` prints each line of `rules.md` but
+the rules that ended, then `N live rules, M ended`. A rule ends at a
+tag at the end of its line:
+
+- `(until: 2026-11-25)` ends after that day.
+- `(until: pr owner/name#39 merged)` ends when `gh` says it merged.
+- `(until: card DEMO-KB-007 done)` ends when the card is done or
+  dropped.
+- `(until: never)` never ends.
+
+A rule with no tag stays live. A rule whose end cannot be checked,
+such as when `gh` fails, the pull request closed without a merge, or
+the tag is unknown, stays live, and a line
+`unchecked, REASON: RULE` follows the count.
+
+`prune` appends the ended rules to `rules-archive.md`, rewrites
+`rules.md` without them, and prints
+`moved N ended rules to rules-archive.md; M live rules left`.
+
 ### brief
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
@@ -412,6 +435,8 @@ review handoff PATH
   hub's pane.
 - Exits 3 with `started NAME, but REASON` when a step after the start
   failed. Do not run it again, since the next hub already runs.
+- Adds `warning: N live rules, over 40; run hub rules prune and ask
+  the user which to end` when `hub rules` would count more than 40.
 
 ### adopt
 

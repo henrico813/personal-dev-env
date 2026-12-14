@@ -32,7 +32,7 @@ named vault. The shape of the key and the file name comes from the
 | Command | What it does |
 | --- | --- |
 | `card new PROJECT TITLE [--kind K] [--user] [--why TEXT]` | Makes a card in `draft` and prints its name. Refuses a title that breaks a [title rule](#title-rules). |
-| `card new PROJECT --from FILE [--user] [--why TEXT]` | Makes a card in `draft` with the title, kind and section text from FILE, laid out as `card new --help` shows. Refuses any other heading, a repeated heading, and text before the first heading, so no line is lost. |
+| `card new PROJECT --from FILE [--user] [--why TEXT]` | Makes a card in `draft` with the title, kind and section text from FILE, laid out as `card new --help` shows. FILE may fill the Appendix with `### Agent Notes on SECTION` parts, but not Notes, the user's own text. Refuses any other heading, a repeated heading, and text before the first heading, so no line is lost. |
 | `card new PROJECT TITLE --adopt STAGE --user [--why TEXT] [--session [AGENT]]` | Makes a card straight in `active`, `in-review` or `blocked`, for work already under way. `blocked` needs `--why`. `--session` also records the agent's session, as `card link --session` does, but skips its check for a session on another card. |
 | `card list [--stage S] [--project P] [--kind K] [--tabs \| --json]` | Prints one line per card: card key, stage, kind and title, in stage order. A long line is cut to 60 characters. With `--tabs`, each line holds the card key, stage, kind, project folder and whole title, split by tabs, for scripts such as `dream`. With `--json`, see [JSON output](#json-output). |
 | `card board [--json]` | Prints the count per stage, active and in-review each against its limit, and the in-review cards by `stage_date`, oldest first. When a card is blocked, it also prints their count and the oldest wait, and lists them, longest wait first, with days waited and the reason. See [Board](#board). |
@@ -318,7 +318,7 @@ only, with no hint or placeholder text.
 
 | Section | What it holds |
 | --- | --- |
-| Context | Why does this work matter? Describe the problem, motivation, relevant background, and constraints. Include links to relevant code, documentation, issues, or prior work. |
+| Context | Why does this work matter? State the problem in a few short lines. |
 | Acceptance Criteria | What must be true for this issue to be considered complete? Each item is an observable, verifiable condition; relevant tests and validation pass. |
 | Open Questions | What remains unresolved that could affect the implementation or outcome? |
 | Decisions | Record significant decisions made while working on this issue, including rationale when useful. |

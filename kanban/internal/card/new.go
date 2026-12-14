@@ -18,15 +18,22 @@ import (
 // `Project code: DEMO`, with or without backticks around the code.
 var projectCodePattern = regexp.MustCompile("Project code:[" + spaceClass + "]*`?([A-Z][A-Z0-9]*)`?")
 
+// The sections a card new --from file may fill. Notes stays the user's own
+// text, so a file cannot fill it.
+var NewCardSections = append(slices.Clone(WritableSections), "Appendix")
+
+// A "###" heading, such as "### Agent Notes on Context".
+var partHeadingPattern = regexp.MustCompile(`^###[` + spaceClass + `]+(.*?)[` + spaceClass + `]*$`)
+
 // What card new needs to write a card, from its arguments or a --from
-// file. Sections maps a name from WritableSections to its text.
+// file. Sections maps a name from NewCardSections to its text.
 type NewCard struct {
 	Title, Kind string
 	Sections    map[string]string
 }
 
 // Reads a new card's title, kind and section text from a file laid out as
-// card new --help shows. Text outside the writable sections is refused,
+// card new --help shows. Text outside NewCardSections is refused,
 // so no line is dropped without notice.
 func ReadNewCardFile(path string) (NewCard, error) {
 	data, err := os.ReadFile(path)
@@ -58,20 +65,42 @@ func ReadNewCardFile(path string) (NewCard, error) {
 			continue
 		}
 		name := strings.ToLower(heading[2])
-		allowed := slices.ContainsFunc(WritableSections, func(s string) bool { return strings.ToLower(s) == name })
+		allowed := slices.ContainsFunc(NewCardSections, func(s string) bool { return strings.ToLower(s) == name })
 		if heading[1] != "##" || !allowed || seen[name] {
 			return NewCard{}, fmt.Errorf("%s has the heading %s. Each section may appear once: %s",
-				path, quotePythonRepr(strings.TrimSpace(line)), strings.Join(WritableSections, ", "))
+				path, quotePythonRepr(strings.TrimSpace(line)), strings.Join(NewCardSections, ", "))
 		}
 		seen[name] = true
 	}
 	sections := map[string]string{}
-	for _, name := range WritableSections {
+	for _, name := range NewCardSections {
 		if body, ok := ReadSection(text, name); ok && strings.TrimSpace(body) != "" {
 			sections[name] = strings.Trim(body, "\n")
 		}
 	}
+	if line, ok := findLineOutsideAgentNotes(sections["Appendix"]); ok {
+		return NewCard{}, fmt.Errorf("%s has the Appendix line %s. The Appendix holds only parts such as ### Agent Notes on Context",
+			path, quotePythonRepr(strings.TrimSpace(line)))
+	}
 	return NewCard{Title: title, Kind: kind, Sections: sections}, nil
+}
+
+// Returns the first Appendix line that sits outside an "### Agent Notes on
+// SECTION" part, such as loose text above the first part or another "###"
+// heading.
+func findLineOutsideAgentNotes(appendix string) (string, bool) {
+	inPart := false
+	for _, line := range strings.Split(appendix, "\n") {
+		if heading := partHeadingPattern.FindStringSubmatch(line); heading != nil {
+			inPart = slices.ContainsFunc(Sections, func(s string) bool {
+				return strings.EqualFold(heading[1], "Agent Notes on "+s)
+			})
+		}
+		if !inPart && strings.TrimSpace(line) != "" {
+			return line, true
+		}
+	}
+	return "", false
 }
 
 // Returns one more than the highest card or plan number of a project code,

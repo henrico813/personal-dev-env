@@ -11,9 +11,18 @@ could hold, which you asked in your own message. Never paste
 `hub brief` output into the handoff: a copied question stays in the
 next hub's list after the user answers it. The new hub runs
 `hub brief` itself and checks each question and task as Questions
-for the user says before its first reply. Start it with:
+for the user says before its first reply. First move ended rules to
+`rules-archive.md` in the run folder:
+
+    hub rules prune --run "<run folder>"
+
+Then start the new hub with:
 
     hub handoff --run "<run folder>" <name> <handoff file>
+
+The handoff still runs when it warns of more than 40 live rules. Then
+ask the user which rules to end, and set each one's tag to a past
+date, such as `(until: 2026-01-01)`, so the next prune archives it.
 
 Name it as Sidebar names says, with `<n>` one higher than yours, such
 as `kanban-hub-14` after `kanban-hub-13`.
