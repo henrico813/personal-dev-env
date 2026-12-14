@@ -128,7 +128,7 @@ fn run_status_rows_cover_sessions_not_hub() {
     )
     .unwrap();
     let handoff = json!({
-        "at": "2026-11-11T22:08:00Z",
+        "at": "2026-11-11T21:08:00Z",
         "event": "handoff",
         "old": "kanban-hub-16",
         "old_session": "ses_hub-16",
@@ -189,6 +189,59 @@ fn run_status_rows_cover_sessions_not_hub() {
         ]
     );
     assert_eq!(status["sessions"][1]["unsure"], 1);
+}
+
+/// The user reads a finished session's last message in its tab, so a
+/// worker whose report the hub read 6 minutes ago stays open, and so
+/// does an old hub a handoff named 4 minutes ago. Each row shows the
+/// minutes left, so the hub knows when it will close.
+#[test]
+fn run_status_keeps_sessions_finished_minutes_ago() {
+    let mut test_tools = TestTools::new();
+    let plain_folder = test_tools.path().to_owned();
+    test_tools.herdr.agents = vec![
+        Agent {
+            folders: vec![plain_folder],
+            ..make_agent("docs-fix", AgentStatus::Idle)
+        },
+        Agent {
+            session_id: Some("ses_hub-4".to_owned()),
+            ..make_agent("kanban-hub-4", AgentStatus::Idle)
+        },
+    ];
+    let run_path = test_tools.run_path();
+    fs::write(run_path.join("report-docs-fix.2208.read"), "Done.\n").unwrap();
+    let read = json!({
+        "at": "2026-11-11T22:08:00Z",
+        "event": "read",
+        "name": "docs-fix",
+        "archive": "report-docs-fix.2208.read",
+    });
+    let handoff = json!({
+        "at": "2026-11-11T22:10:00Z",
+        "event": "handoff",
+        "old": "kanban-hub-4",
+        "old_session": "ses_hub-4",
+        "tab": "w1:t-kanban-hub-4",
+        "new": "kanban-hub-5",
+    });
+    fs::write(
+        run_path.join("events.jsonl"),
+        format!("{read}\n{handoff}\n"),
+    )
+    .unwrap();
+
+    let status = read_status_json(&test_tools);
+
+    let make_kept_row =
+        |name: &str, why: &str| (name.to_owned(), "kept".to_owned(), why.to_owned());
+    assert_eq!(
+        list_rows(&status),
+        [
+            make_kept_row("docs-fix", "finished, 4 min left"),
+            make_kept_row("kanban-hub-4", "finished, 6 min left"),
+        ]
+    );
 }
 
 /// The hub reads every unread report on start, and a run folder holds
@@ -450,8 +503,8 @@ fn run_status_closes_every_handed_off_hub() {
     ];
     test_tools.own_pane = Some("w1:kanban-hub-5".to_owned());
     let events = [
-        ("kanban-hub-4", "ses_hub-4", "22:08"),
-        ("auto-hub-2", "ses_auto-2", "22:10"),
+        ("kanban-hub-4", "ses_hub-4", "21:08"),
+        ("auto-hub-2", "ses_auto-2", "21:10"),
     ]
     .map(|(old, old_session, time)| {
         json!({

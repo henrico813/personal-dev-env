@@ -1,11 +1,12 @@
 mod common;
 
 use std::fs::{self, File};
+use std::io::Write;
 use std::time::{Duration, SystemTime};
 
 use hub::board::{self, Hubs, ScreenSize};
 use hub::external::cards::{BoardCounts, CardNote, OpenItem, Stage};
-use hub::external::herdr::AgentStatus;
+use hub::external::herdr::{Agent, AgentStatus};
 use hub::shared::HubError;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -169,6 +170,73 @@ fn print_board_gathers_live_hubs_and_questions() {
     );
     assert!(row.starts_with(" DEMO-KB-009"), "{screen}");
     assert!(row.ends_with(" answer"), "{screen}");
+}
+
+/// The board judges sessions with the first live hub's run, but a
+/// worker reports only to its own hub. A read in any live run must
+/// start the worker's 10 minutes, or the clean dialog offers to close
+/// it the moment its hub reads its report.
+#[test]
+fn control_board_clean_counts_other_hubs_reads() {
+    let mut test_tools = TestTools::new();
+    let worker = "demo-kb-001-impl";
+    for (folder, hub) in [
+        ("herdr-hub.one", "kanban-hub-1"),
+        ("herdr-hub.two", "auto-hub-2"),
+    ] {
+        let run = test_tools.path().join(folder);
+        fs::create_dir(&run).unwrap();
+        let started =
+            format!(r#"{{"at":"2026-11-12T08:00:00Z","event":"watch_started","hub":"{hub}"}}"#);
+        fs::write(run.join("events.jsonl"), started + "\n").unwrap();
+        test_tools
+            .herdr
+            .agents
+            .push(make_agent(hub, AgentStatus::Idle));
+    }
+    let two = test_tools.path().join("herdr-hub.two");
+    let archive = format!("report-{worker}.2214.read");
+    fs::write(two.join(&archive), "PR opened.\n").unwrap();
+    let read_at = Timestamp::now()
+        .checked_sub(SignedDuration::from_mins(5))
+        .unwrap();
+    let read = json!({"at": read_at, "event": "read", "name": worker, "archive": archive});
+    let mut log = File::options()
+        .append(true)
+        .open(two.join("events.jsonl"))
+        .unwrap();
+    writeln!(log, "{read}").unwrap();
+    let plain_folder = test_tools.path().to_owned();
+    test_tools.herdr.agents.push(Agent {
+        folders: vec![plain_folder],
+        ..make_agent(worker, AgentStatus::Idle)
+    });
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-001".to_owned(), Stage::Done);
+    test_tools
+        .cards
+        .card_notes
+        .insert("DEMO-KB-001".to_owned(), CardNote::default());
+    let mut output = Vec::new();
+
+    board::control_board(
+        &test_tools.tools(),
+        &Hubs::Live(test_tools.path().to_owned()),
+        &TimeZone::UTC,
+        PHONE,
+        &mut "press c\n".as_bytes(),
+        &mut output,
+    )
+    .unwrap();
+
+    let screens: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(screens[1]["page"], "list", "{:#?}", screens[1]["lines"]);
 }
 
 /// A worker sits idle in Herdr between steps, yet a status file it

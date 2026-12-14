@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::Zoned;
+use jiff::{Timestamp, Zoned};
 
 use super::Outcome;
 use crate::external::herdr::AgentStatus;
@@ -33,14 +33,15 @@ pub fn run_clean(
     dry_run: bool,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    clean_sessions(tools, run, None, dry_run, now)
+    clean_sessions(tools, run, &[], None, dry_run, now)
 }
 
 /// Runs the tidy pass as `run_clean` does, but on the sessions in
 /// `names` instead of this run's, such as the ones the board's clean
 /// dialog listed from every hub. A listed session the pass now keeps
 /// stays open, with a `kept` line. An unlisted agent keeps its tab, so
-/// the dialog's y key closes no session it did not name.
+/// the dialog's y key closes no session it did not name. A read or
+/// handoff in `other_runs` counts as a finish, as in `run`.
 ///
 /// # Errors
 ///
@@ -48,10 +49,11 @@ pub fn run_clean(
 pub fn run_clean_listed(
     tools: &Tools<'_>,
     run: &RunFolder,
+    other_runs: &[RunFolder],
     names: &[String],
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    clean_sessions(tools, run, Some(names), false, now)
+    clean_sessions(tools, run, other_runs, Some(names), false, now)
 }
 
 /// Runs the tidy pass with this run's sessions and the workspaces of
@@ -61,13 +63,17 @@ pub fn run_clean_listed(
 fn clean_sessions(
     tools: &Tools<'_>,
     run: &RunFolder,
+    other_runs: &[RunFolder],
     only: Option<&[String]>,
     dry_run: bool,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
     let lock = tools.parked.take_tidy_lock()?;
-    let memory = events::load_memory(run)?;
-    let mut collected = facts::collect_session_facts(tools, run, &memory)?;
+    let mut memory = events::load_memory(run)?;
+    for other_run in other_runs {
+        memory.add_finish_times(events::load_memory(other_run)?);
+    }
+    let mut collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
     let (scope, kept_workspaces) = match only {
         Some(names) => {
             let names = names.iter().cloned().collect();
@@ -121,7 +127,7 @@ pub fn run_park(
     let name = name.as_str();
     let _lock = tools.parked.take_tidy_lock()?;
     let memory = events::load_memory(run)?;
-    let collected = facts::collect_session_facts(tools, run, &memory)?;
+    let collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
     let Some(facts) = collected.sessions.iter().find(|facts| facts.name == name) else {
         return Err(HubError::NotDone(format!("no session {name}")));
     };
@@ -179,7 +185,7 @@ pub fn run_stop(
     let name = name.as_str();
     let _lock = tools.parked.take_tidy_lock()?;
     let memory = events::load_memory(run)?;
-    let collected = facts::collect_session_facts(tools, run, &memory)?;
+    let collected = facts::collect_session_facts(tools, run, &memory, Timestamp::now())?;
     let found = collected
         .sessions
         .iter()

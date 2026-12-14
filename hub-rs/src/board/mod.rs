@@ -42,7 +42,7 @@ mod view;
 
 use std::fs;
 use std::io::{self, IsTerminal};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -95,9 +95,12 @@ enum Job {
     Read,
     /// Show this session in Herdr.
     Jump(String),
-    /// Run the clean pass on these sessions only, in this run, as
-    /// `run_clean` does.
-    Clean { run: PathBuf, names: Vec<String> },
+    /// Run the clean pass on these sessions only, in the first of these
+    /// runs, as `run_clean_listed` does.
+    Clean {
+        runs: Vec<PathBuf>,
+        names: Vec<String>,
+    },
 }
 
 /// What the reader thread sends back to the board.
@@ -335,8 +338,8 @@ fn follow_step(
         Step::Jump(name) => {
             let _ = jobs.send(Job::Jump(name));
         }
-        Step::Clean { run, names } => {
-            let _ = jobs.send(Job::Clean { run, names });
+        Step::Clean { runs, names } => {
+            let _ = jobs.send(Job::Clean { runs, names });
         }
         Step::ReadCard(key) => read_card_aside(cards, key, notes),
         Step::Stay => {}
@@ -393,25 +396,30 @@ fn run_job(tools: &Tools<'_>, time_zone: &TimeZone, job: Job, replies: &Sender<R
             }
             false
         }
-        Job::Clean { run, names } => {
-            let lines = clean_listed_sessions(tools, time_zone, &run, &names);
+        Job::Clean { runs, names } => {
+            let lines = clean_listed_sessions(tools, time_zone, &runs, &names);
             let _ = replies.send(Reply::Cleaned(lines));
             true
         }
     }
 }
 
-/// Runs the clean pass on `names` in `run`, the run the clean dialog
-/// listed them from, and returns its lines or why it could not run.
+/// Runs the clean pass on `names` in the first of `runs`, the runs the
+/// clean dialog listed them from, and returns its lines or why it could
+/// not run.
 fn clean_listed_sessions(
     tools: &Tools<'_>,
     time_zone: &TimeZone,
-    run: &Path,
+    runs: &[PathBuf],
     names: &[String],
 ) -> Vec<String> {
     let now = Timestamp::now().to_zoned(time_zone.clone());
-    let cleaned =
-        RunFolder::open(run).and_then(|run| clean::run_clean_listed(tools, &run, names, &now));
+    let opened: Result<Vec<RunFolder>, HubError> =
+        runs.iter().map(|run| RunFolder::open(run)).collect();
+    let cleaned = opened.and_then(|opened| match opened.split_first() {
+        Some((run, other_runs)) => clean::run_clean_listed(tools, run, other_runs, names, &now),
+        None => Err(HubError::NotDone("no hub running".to_owned())),
+    });
     cleaned.map_or_else(
         |error| vec![format!("clean failed: {error}")],
         |outcome| outcome.lines,

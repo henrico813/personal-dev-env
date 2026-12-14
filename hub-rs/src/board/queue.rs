@@ -72,9 +72,10 @@ pub(crate) struct Queue {
     pub events: Vec<AwayEvent>,
     /// True when no hub ran at the read, so WAITING ON YOU says `NO_HUB`.
     pub no_hub: bool,
-    /// The run whose facts the board shows, where y in the clean dialog
-    /// cleans, or `None` with no hub running.
-    pub run: Option<PathBuf>,
+    /// The live runs, empty with no hub running. The board shows the
+    /// first one's facts, and y in the clean dialog cleans in it. The
+    /// others add when each session finished.
+    pub runs: Vec<PathBuf>,
     /// What `Cards::read_cards` gave for each open card a session, a
     /// parked record or a report names.
     /// The details page reads any other card when it opens, as it does
@@ -257,7 +258,7 @@ pub(crate) fn read_queue(
             gauges,
             events: away_events,
             no_hub: true,
-            run: None,
+            runs: Vec::new(),
             notes: BTreeMap::new(),
             problems: [faults, problems].concat(),
             pull_requests,
@@ -266,9 +267,13 @@ pub(crate) fn read_queue(
     };
     // Sessions come from Herdr for the whole machine, so one run's facts
     // cover every hub's workers. A worker reports only to its own hub,
-    // so a report in any live run counts as reported.
-    let memory = events::load_memory(first_run)?;
-    let mut collected = facts::collect_session_facts(tools, first_run, &memory)?;
+    // so a report in any live run counts as reported, and a read in any
+    // live run counts as its finish.
+    let mut memory = events::load_memory(first_run)?;
+    for run in &runs[1..] {
+        memory.add_finish_times(events::load_memory(run)?);
+    }
+    let mut collected = facts::collect_session_facts(tools, first_run, &memory, now.timestamp())?;
     let mut reported = BTreeSet::new();
     for run in &runs {
         reported.extend(run.list_reported_names()?.any);
@@ -357,7 +362,7 @@ pub(crate) fn read_queue(
         gauges,
         events: away_events,
         no_hub: false,
-        run: Some(first_run.path().to_owned()),
+        runs: runs.iter().map(|run| run.path().to_owned()).collect(),
         notes: collected.notes,
         problems: [faults, problems].concat(),
         pull_requests,

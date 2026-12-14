@@ -34,7 +34,7 @@ pub fn run_status(
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
     let memory = events::load_memory(run)?;
-    let collected = facts::collect_session_facts(tools, run, &memory)?;
+    let collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
     let hub = facts::read_hub_line(tools);
     let unadopted = hub.name.as_deref().and_then(|own| {
         collected

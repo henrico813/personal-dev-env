@@ -9,6 +9,7 @@ use hub::commands::clean::{run_clean, run_clean_listed, run_park, run_stop};
 use hub::external::cards::{CardNote, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Pane, Workspace};
 use hub::shared::HubError;
+use hub::shared::run_folder::RunFolder;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
@@ -188,6 +189,7 @@ fn run_clean_listed_keeps_unlisted_sessions_open() {
         let outcome = run_clean_listed(
             &test_tools.tools(),
             &test_tools.run(),
+            &[],
             &["demo-kb-001-impl".to_owned()],
             &now,
         )
@@ -200,6 +202,45 @@ fn run_clean_listed_keeps_unlisted_sessions_open() {
             "{case_name}"
         );
     }
+}
+
+/// The board's y cleans in the first live hub's run, but a worker
+/// reports only to its own hub. A read in another live run must count
+/// as the worker's finish too, or y closes the tab of a worker its hub
+/// read 5 minutes ago, before the user saw its last message.
+#[test]
+fn run_clean_listed_counts_other_runs_reads() {
+    let mut test_tools = TestTools::new();
+    let name = "demo-kb-001-impl";
+    add_finished_worker(&mut test_tools, name, "DEMO-KB-001", Stage::Done);
+    let other_run = test_tools.path().join("other-run");
+    fs::create_dir(&other_run).unwrap();
+    let read = json!({
+        "at": "2026-11-11T22:09:00Z",
+        "event": "read",
+        "name": name,
+        "archive": "report-demo-kb-001-impl.2214.read",
+    });
+    fs::write(other_run.join("events.jsonl"), format!("{read}\n")).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_listed(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &[RunFolder::open(&other_run).unwrap()],
+        &[name.to_owned()],
+        &now,
+    )
+    .unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "kept demo-kb-001-impl: finished, 5 min left",
+            "nothing to close"
+        ]
+    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
 }
 
 /// Every hub on the machine sees every Herdr agent, so `run_clean`

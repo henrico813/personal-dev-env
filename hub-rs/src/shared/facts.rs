@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use jiff::Timestamp;
+
 use super::events::Memory;
 use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
 use super::messages;
@@ -123,11 +125,13 @@ fn format_unnamed_pane_warning(pane: &str) -> String {
 /// session. A worker keeps its own card while `is_work_open` holds
 /// for it and no newer live session took it over. Otherwise it takes
 /// the first other card its newest report names that has not gone
-/// past the user's review in `Stage` order, if any.
+/// past the user's review in `Stage` order, if any. Finish times count
+/// back from `now`.
 pub(crate) fn collect_session_facts(
     tools: &Tools<'_>,
     run: &RunFolder,
     memory: &Memory,
+    now: Timestamp,
 ) -> Result<CollectedFacts, HubError> {
     let mut problems = Vec::new();
     let agents: Vec<Agent> = tools
@@ -298,6 +302,8 @@ pub(crate) fn collect_session_facts(
                 .as_deref()
                 .is_some_and(|session| memory.handed_off_sessions.contains(session)),
             in_desk: desk_id == Some(agent.workspace_id.as_str()),
+            finished_ago: find_finish_time(&agent, memory)
+                .map(|finished| now.duration_since(finished)),
             messages: counts.get(&agent.name).copied().unwrap_or_default(),
             agent: Some(agent),
             parked: None,
@@ -329,6 +335,7 @@ pub(crate) fn collect_session_facts(
             wait_open: false,
             handed_off: false,
             in_desk: false,
+            finished_ago: None,
             context_tokens: None,
             parked: Some(record),
         });
@@ -432,6 +439,17 @@ fn read_report_facts(name: &str, reported: &ReportedNames, memory: &Memory) -> R
         ever_reported: reported.any.contains(name),
         replied_since_report: last_delivered.is_some() && last_delivered > last_read,
     }
+}
+
+/// Returns when the hub last read the agent's report or, for an old
+/// hub, when a `handoff` event last named it, whichever is later.
+fn find_finish_time(agent: &Agent, memory: &Memory) -> Option<Timestamp> {
+    let read = memory.last_read.get(&agent.name);
+    let handoff = agent
+        .session_id
+        .as_ref()
+        .and_then(|session| memory.last_handoff.get(session));
+    read.max(handoff).copied()
 }
 
 /// Tells whether a session could be parked or closed, so git must

@@ -221,6 +221,9 @@ pub(crate) struct Memory {
     /// named, so a live session that reuses an old hub's name does not
     /// inherit that handoff.
     pub handed_off_sessions: BTreeSet<String>,
+    /// When a `handoff` event last named each old hub, by its OpenCode
+    /// session ID.
+    pub last_handoff: BTreeMap<String, Timestamp>,
     /// The run folder of each adopted auto hub, by hub name, so
     /// `run_clean` can close the workspaces of the sessions that run
     /// started.
@@ -239,6 +242,28 @@ pub(crate) struct Memory {
     /// The `since` of each name's last unanswered prod `run_next`
     /// printed.
     pub unanswered_told: BTreeMap<String, Timestamp>,
+}
+
+impl Memory {
+    /// Adds the read and handoff times of another run's memory, keeping
+    /// the later time for each session. A worker reports only to its
+    /// own hub, so the board and its clean dialog need every live run's
+    /// times to tell how long ago each session finished.
+    pub(crate) fn add_finish_times(&mut self, other: Memory) {
+        keep_later_times(&mut self.last_read, other.last_read);
+        keep_later_times(&mut self.last_handoff, other.last_handoff);
+    }
+}
+
+/// Adds each time in `other` to `times`, keeping the later of the two
+/// when both hold the same key.
+fn keep_later_times(times: &mut BTreeMap<String, Timestamp>, other: BTreeMap<String, Timestamp>) {
+    for (key, at) in other {
+        times
+            .entry(key)
+            .and_modify(|kept| *kept = (*kept).max(at))
+            .or_insert(at);
+    }
 }
 
 /// A worker that `run_launch` or `run_adopt` added to the run.
@@ -366,6 +391,7 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 }
                 memory.handed_off_names.insert(old);
                 if let Some(old_session) = old_session {
+                    memory.last_handoff.insert(old_session.clone(), event.at);
                     memory.handed_off_sessions.insert(old_session);
                 }
             }
