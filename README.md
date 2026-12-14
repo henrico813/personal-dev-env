@@ -107,9 +107,9 @@ Vibe binaries plus repo-managed AI config.
 | Herdr handoff | `ai/skills/herdr-handoff/` | `~/.agents/skills/herdr-handoff/` | Shared workflow skill for handing work to a new session in a new Herdr workspace |
 | Herdr hub | `ai/skills/herdr-hub/` | `~/.agents/skills/herdr-hub/` | Shared workflow skill for the session that coordinates other Herdr sessions |
 | Auto run | `ai/skills/auto-run/` | `~/.agents/skills/auto-run/` | Shared workflow skill for working an approved list of cards and roadmaps to pull requests without the user |
-| Session review | `ai/skills/session-review/` | `~/.agents/skills/session-review/` | Shared workflow skill for reviewing a session's token use, list-price cost, lessons and local model jobs, and a whole day's usage |
+| Session review | `ai/skills/session-review/` | `~/.agents/skills/session-review/` | Shared workflow skill for reviewing a session's token use, list-price cost, lessons and local model jobs, and a day review of a whole day's cost |
 | Conclude session | `ai/skills/conclude-session/` | `~/.agents/skills/conclude-session/` | Shared workflow skill for closing out a session after one pick from the user |
-| Daily shutdown | `ai/skills/daily-shutdown/` | `~/.agents/skills/daily-shutdown/` | Shared workflow skill for the end-of-day shutdown: drafts tomorrow's tasks and the day's lessons, then adds the approved blocks to the daily note |
+| Daily shutdown | `ai/skills/daily-shutdown/` | `~/.agents/skills/daily-shutdown/` | Shared workflow skill for the end-of-day shutdown: drafts tomorrow's tasks and the day's lessons, then adds the approved blocks to the daily note; a midday run drafts only |
 | Behavior-focused testing | `ai/skills/behavior-focused-testing/` | `~/.agents/skills/behavior-focused-testing/` | Shared test-writing guidance |
 | Screen check | `ai/skills/screen-check/` | `~/.agents/skills/screen-check/` | Agents run a changed TUI or CLI on a hidden phone-size screen and check it |
 | Model routing | `ai/skills/model-routing/` | `~/.agents/skills/model-routing/` | Shared table of job kinds and their models, the script that picks and logs each agent's model, and how local jobs are checked |
@@ -129,7 +129,7 @@ Vibe binaries plus repo-managed AI config.
 | Obsidian Zettel | `ai/skills/obsidian-zettel/` | `~/.agents/skills/obsidian-zettel/` | Template-aligned vault note creation |
 | Obsidian daily note | `ai/skills/obsidian-daily-note/` | `~/.agents/skills/obsidian-daily-note/` | Approved sections appended to today's daily note |
 | Card writing | `ai/skills/card-writing/` | `~/.agents/skills/card-writing/` | Shared skill for kanban cards: writes and reviews the cards the `card` command keeps, and waits for your approval before `card new` runs |
-| OpenCode | `ai/opencode/`, `chezmoi/` | `~/.config/opencode/{agents,commands,cli.json,pde-herdr-opencode,pde-usage}`, `opencode.json` permission merge | OpenCode commands, agents, synchronized TUI theme, bidirectional agent cycling (`Tab` next, `Shift+Tab` previous), a Herdr pane that stays working while background subagents run, and subagent usage above the prompt, in the sidebar and on a `/usage` screen |
+| OpenCode | `ai/opencode/`, `chezmoi/` | `~/.config/opencode/{agents,commands,cli.json,pde-herdr-opencode,pde-usage}`, `opencode.json` permission merge | OpenCode commands, agents, synchronized TUI theme, bidirectional agent cycling (`Tab` next, `Shift+Tab` previous), vim keys in the prompt and replies (opencode-vim; ctrl+d does not quit), a Herdr pane that stays working while background subagents run, and subagent usage above the prompt, in the sidebar and on a `/usage` screen |
 | Herdr layout | `chezmoi/dot_config/herdr/` | `~/.config/herdr/config.toml` (client and full) | Mobile-first agent workspace UI; Herdr is the installer-managed Herdr release |
 | OpenCode Inline | `nvim-plugins/opencode-inline.nvim/` | `~/.config/nvim/pack/plugins/start/opencode-inline.nvim`, `~/.local/bin/opencode-inline-shim` | CodeCompanion inline plugin and OpenAI-compatible bridge |
 | Pi | `ai/pi/agent/` | `~/.local/bin/pi`, `~/.pi/agent/` | Managed CLI plus settings |
@@ -141,12 +141,14 @@ Vibe binaries plus repo-managed AI config.
 | Skill lessons | `skill-lessons/` | `~/.local/bin/skill-lessons` (client and full) | Shows the lessons saved before `skill-fix` in the installed copy of a skill; see the [skill-lessons README](skill-lessons/README.md) |
 | Skill fix | `skill-fix/` | `~/.local/bin/skill-fix` (client and full) | Commits a fix to a skill's text in a separate worktree, then pushes it to one fix pull request per PC |
 | Hub | `hub-rs/`, `chezmoi/` | `~/.local/bin/hub`, `~/.local/share/pde/herdr-plugins/pde-hub/` (full only) | Shows, messages, parks and tidies the Herdr sessions a hub session runs, and puts the hubs and the desk back in Herdr's agent list after a restart; see the [hub README](hub-rs/README.md) |
+| Card | `kanban/` | `~/.local/bin/card` (full only) | Keeps kanban cards as notes in the Obsidian vault; run `card --help` for its commands, or see the [card docs](kanban/docs/README.md) |
 | Desktop slowdown guard | `chezmoi/`, `pdev/` | `~/.config/picom/picom.conf` and `~/.xinputrc` (i3), `~/.local/bin/pde-x-watch` (full only), `~/.config/autostart/pde-x-watch.desktop` (full with i3) | picom composites on the GPU, the i3 session starts no ibus, and a desktop notice names an X client that leaks windows or a busy Xorg; see [the how-to](pdev/docs/how-to/answer-an-x-watch-warning.md) |
 | prs | `prs/` | `~/.local/bin/prs` (full only) | Reads your open pull requests on a phone; see [GitHub Pull Request Reviews](chezmoi/README.md#github-pull-request-reviews) |
 | Automatic updates | `chezmoi/` | `~/.config/systemd/user/pde-update.{service,timer}` (full only) | Runs `pde-installer update` every hour; set `update_interval` in `~/.config/pde/config.json` to change it. See the [update reference](pde-installer/docs/reference/commands.md#pde-installer-update) |
 | pde-check | `chezmoi/` | `~/.local/bin/pde-check` (client and full) | Runs test and lint commands, saves each command's output to a log, and prints a summary of at most 10 lines. Run `pde-check` with no arguments to see how to use it |
 | pde-check-branch | `pdev/` | `~/.local/bin/pde-check-branch`, a link to `~/.local/bin/dev-helpers` (full only) | Refuses a badly named new branch before `wt switch` creates it; see `pde-check-branch --help`. Installs without Go builds skip the check |
 | pde-quota | `chezmoi/` | `~/.local/bin/pde-quota` (client and full) | Shows how much of each plan limit is used, such as `Claude weekly 48% used`, from numbers it saves in `~/.local/state/pde/quota/`; the OpenCode usage sidebar reads the same numbers. Run `pde-quota show` |
+| pde-context | `chezmoi/` | `~/.local/bin/pde-context` (full only) | Prints how much context an agent session uses and its share of the model's window, such as `250k of 1M (25%)`, and adds a note to hand off above 150k. Run `pde-context` in an OpenCode session, or `pde-context --session ID` for another |
 
 Shared configuration lives in `chezmoi/`, including local-file mappings for the complete `ai/` source tree and checksummed remote externals.
 
@@ -198,7 +200,7 @@ loads `~/.agents/skills/`.
 | `auto-run` | Brief the user on todo cards and roadmaps, then have a separate hub plan, build, review and file the approved list as PRs | "Set up an auto run", "Build the rest of the roadmap overnight" |
 | `session-review` | Review a session for token use and list-price cost, skill fixes to write and jobs a local model could run, then wait for your pick | "Review this session for token usage, skill lessons and local model handoff" |
 | `conclude-session` | Close out a session: review it, wait for your pick, then commit skill fixes, open one skill PR and hand off or report | "conclude-session" |
-| `daily-shutdown` | Draft the end-of-day shutdown from the day's notes, wait for your approval, then add each block to the daily note | "Do the shutdown" |
+| `daily-shutdown` | Draft the end-of-day shutdown from the day's notes, wait for your approval, then add each block to the daily note; on a midday request, draft only and show the day's cost | "Do the shutdown" |
 | `card-writing` | Write or review a kanban card, with your approval before `card new` makes it | "Draft a card: the nightly backup skips my notes folder" |
 | `model-routing` | Pick each agent's model from its job kind with `pde_route.py`, and retry a failed job on the next model | "Which model should run these test jobs?" |
 | `review-plan` | Review a plan, PR, commit, or diff for architecture, bugs, completeness | "Use review-plan on docs/design-auth.md with focus on security" |
