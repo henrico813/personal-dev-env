@@ -2,7 +2,8 @@
 
 ``OpenCodeSource`` is the ``UsageSource`` for OpenCode. It reads the
 local session database and prices models from OpenCode's models.json,
-so every OpenCode detail the cost lines need stays in this file.
+then from ``LISTED_PRICES``, so every OpenCode detail the cost lines
+need stays in this file.
 """
 
 import json
@@ -11,16 +12,35 @@ from datetime import datetime
 from functools import cache
 from pathlib import Path
 
-from usage_cost import Usage
+from usage_cost import TOKEN_KINDS, Usage
 
 DB = Path.home() / ".local/share/opencode/opencode.db"
 MODELS = Path.home() / ".cache/opencode/models.json"
 # The claude-code provider has no prices of its own; Anthropic's apply.
 PRICE_FALLBACK = {"claude-code": "anthropic"}
+# Anthropic list prices per million tokens for models that models.json
+# lacks; models.json wins once it lists them. Sonnet 5.5's prices come
+# from pages quoting Anthropic's pricing page, not from that page.
+LISTED_PRICES = {
+    ("anthropic", "claude-fable-5-2"): {
+        "cache write": 10.0,
+        "cache read": 0.2,
+        "uncached": 8.0,
+        "output": 40.0,
+    },
+    ("anthropic", "claude-sonnet-5-5"): {
+        "cache write": 2.5,
+        "cache read": 0.1,
+        "uncached": 2.0,
+        "output": 10.0,
+    },
+}
+# Providers of models that run locally and cost nothing.
+LOCAL_PROVIDERS = {"goog"}
 
 
 class OpenCodeSource:
-    """Model steps from OpenCode's database, priced by models.json."""
+    """Model steps from OpenCode's database, priced as ``find_rates`` says."""
 
     def __init__(self, db: sqlite3.Connection) -> None:
         """Keep a read-only connection to the OpenCode database."""
@@ -32,6 +52,8 @@ class OpenCodeSource:
         Only the model's own provider counts, plus Anthropic for
         claude-code, since other providers list the same ID at other
         prices. An ID suffix such as ``[1m]`` is tried without it too.
+        ``LISTED_PRICES`` fills in models that models.json lacks, and a
+        model of ``LOCAL_PROVIDERS`` gets zero rates.
 
         Args:
             provider: Provider ID, such as ``claude-code``.
@@ -41,6 +63,8 @@ class OpenCodeSource:
             Prices keyed by ``TOKEN_KINDS``, or None when the model has
             no price.
         """
+        if provider in LOCAL_PROVIDERS:
+            return {kind: 0.0 for kind in TOKEN_KINDS}
         for name in (provider, PRICE_FALLBACK.get(provider)):
             listed = (load_models().get(name) or {}).get("models") or {}
             for candidate in (model, model.split("[")[0]):
@@ -56,6 +80,10 @@ class OpenCodeSource:
                         "uncached": cost.get("input", 0),
                         "output": cost.get("output", 0),
                     }
+        for name in (provider, PRICE_FALLBACK.get(provider)):
+            listed_rates = LISTED_PRICES.get((name, model.split("[")[0]))
+            if listed_rates:
+                return listed_rates
         return None
 
     def list_subagent_usage(self, session: str) -> list[Usage]:

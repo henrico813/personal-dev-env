@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "ai/skills/session-review/scripts/day_usage.py"
 
 
-def make_db(home: Path, times: list[datetime]) -> None:
+def make_db(
+    home: Path, times: list[datetime], model: dict | None = None
+) -> None:
     """A database with one session and one model step at each time."""
     path = home / ".local/share/opencode/opencode.db"
     path.parent.mkdir(parents=True)
@@ -23,7 +25,7 @@ def make_db(home: Path, times: list[datetime]) -> None:
             " (session_id, type, data, time_created)"
         )
         db.execute("insert into session_v2 values ('ses_main', 'Main')")
-        step = json.dumps({"tokens": {"input": 10}})
+        step = json.dumps({"model": model or {}, "tokens": {"input": 10}})
         db.executemany(
             "insert into session_message"
             " values ('ses_main', 'assistant', ?, ?)",
@@ -60,4 +62,29 @@ def test_day_usage_skips_steps_outside_day(tmp_path: Path) -> None:
 
     assert result.stdout.splitlines()[0] == (
         "day 2026-11-24, model steps 2, sessions 1"
+    )
+
+
+def test_day_usage_shows_local_model_free(tmp_path: Path) -> None:
+    """List a local model's cost as free, not as unpriced.
+
+    A local model costs nothing; calling it unpriced makes the reader
+    think the day's total leaves out real cost.
+    """
+    make_db(
+        tmp_path,
+        [datetime(2026, 11, 24, 12, tzinfo=timezone.utc)],
+        {"id": "qwen3.8", "providerID": "goog"},
+    )
+    env = os.environ | {"HOME": str(tmp_path), "TZ": "UTC"}
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--date", "2026-11-24"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "  goog/qwen3.8 steps 1 tokens read 10 cost free" in (
+        result.stdout.splitlines()
     )
