@@ -26,16 +26,17 @@ pub enum ProgramName {
 
 impl ProgramName {
     /// Returns the name saved records use, such as `opencode`.
-    pub fn as_str(self) -> &'static str {
-        match self {
+    pub fn to_saved_name(self) -> String {
+        let name = match self {
             ProgramName::OpenCode => "opencode",
             ProgramName::Pi => "pi",
-        }
+        };
+        name.to_owned()
     }
 
-    /// Reads a name `as_str` wrote, or gives `None` for a program this
-    /// version does not know, so a newer record still loads.
-    pub fn parse(text: &str) -> Option<ProgramName> {
+    /// Reads a name `to_saved_name` wrote, or gives `None` for a program
+    /// this version does not know, so a newer record still loads.
+    pub fn from_saved_name(text: &str) -> Option<ProgramName> {
         match text {
             "opencode" => Some(ProgramName::OpenCode),
             "pi" => Some(ProgramName::Pi),
@@ -91,7 +92,7 @@ impl SessionRef {
     /// know.
     pub fn from_saved(id: String, program: Option<&str>) -> Option<SessionRef> {
         let program = match program {
-            Some(text) => ProgramName::parse(text)?,
+            Some(text) => ProgramName::from_saved_name(text)?,
             None => ProgramName::from_id_shape(&id)?,
         };
         Some(SessionRef { program, id })
@@ -336,6 +337,21 @@ mod tests {
             let session = SessionRef::from_saved(id.to_owned(), saved);
 
             assert_eq!(session.map(|session| session.program), expected, "{name}");
+        }
+    }
+
+    /// A saved name that `from_saved_name` cannot read makes `hub`
+    /// drop the saved line with no error. Add each new program here.
+    #[test]
+    fn from_saved_name_reads_every_saved_name() {
+        for program in [ProgramName::OpenCode, ProgramName::Pi] {
+            let saved = program.to_saved_name();
+
+            assert_eq!(
+                ProgramName::from_saved_name(&saved),
+                Some(program),
+                "{saved}"
+            );
         }
     }
 

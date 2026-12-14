@@ -147,7 +147,7 @@ pub fn run_next(
     run.claim_watcher(options.process_id)?;
     let recorded = RecordedHub {
         session_id: tools.own_session.map(|own| own.id.clone()),
-        program: tools.own_session.map(|own| own.program.as_str().to_owned()),
+        program: tools.own_session.map(|own| own.program.to_saved_name()),
         pane_id: tools.own_pane.map(str::to_owned),
     };
     run.record_hub(&recorded)?;
@@ -549,7 +549,7 @@ fn record_news(news: &News) -> Option<EventKind> {
         News::Timed { id, .. } => Some(EventKind::TimedTold { id: id.clone() }),
         News::HubHandOff { session, .. } => Some(EventKind::HubContextTold {
             session: session.id.clone(),
-            program: Some(session.program.as_str().to_owned()),
+            program: Some(session.program.to_saved_name()),
         }),
         News::BoardOver(counts) => Some(EventKind::BoardOver {
             counts: counts.clone(),

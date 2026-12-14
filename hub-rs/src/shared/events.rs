@@ -72,8 +72,9 @@ pub(crate) enum EventKind {
     /// `run_next` printed NAME's blocked state number `state_seq`.
     BlockedSeen { name: String, state_seq: u64 },
     /// `run_next` told the hub with this session ID to hand off.
-    /// `program` is the session's program as `ProgramName::as_str`
-    /// names it. Logs written before programs were saved have none.
+    /// `program` is the session's program as
+    /// `ProgramName::to_saved_name` names it. Logs written before
+    /// programs were saved have none.
     HubContextTold {
         session: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,8 +109,10 @@ pub(crate) enum EventKind {
     /// apart from a later session that reuses `old`'s name. Logs
     /// written before sessions were recorded have none. `old_program`
     /// is that session's program and `new_program` the one `new` runs
-    /// in, as `ProgramName::as_str` names them. Logs written before
-    /// programs were saved have neither.
+    /// in, as `ProgramName::to_saved_name` names them. Logs written
+    /// before programs were saved have neither. No code reads the two
+    /// programs yet. They are saved so a later `hub` can tell which
+    /// program ran the old hub.
     Handoff {
         old: String,
         tab: String,

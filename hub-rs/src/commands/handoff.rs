@@ -139,7 +139,7 @@ pub fn run_handoff(
             new: name.as_str().to_owned(),
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old),
-            new_program: Some(new_program.as_str().to_owned()),
+            new_program: Some(new_program.to_saved_name()),
             review: Some(review.clone()),
             run: None,
         },
@@ -300,7 +300,7 @@ pub fn run_adopt(
 /// reports in `agent`'s pane, such as `opencode`, or `None` for a
 /// program the hub does not read.
 fn name_agent_program(agent: &Agent) -> Option<String> {
-    ProgramName::from_kind(&agent.kind).map(|program| program.as_str().to_owned())
+    ProgramName::from_kind(&agent.kind).map(ProgramName::to_saved_name)
 }
 
 /// Records NAME as a worker of the run, so the watch watches it. A

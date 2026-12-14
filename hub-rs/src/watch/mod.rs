@@ -943,7 +943,7 @@ pub fn run_watch_start(
     }
     let recorded = RecordedHub {
         session_id: tools.own_session.map(|own| own.id.clone()),
-        program: tools.own_session.map(|own| own.program.as_str().to_owned()),
+        program: tools.own_session.map(|own| own.program.to_saved_name()),
         pane_id: tools.own_pane.map(str::to_owned),
     };
     run.record_hub(&recorded)?;

@@ -433,8 +433,9 @@ fn run_adopt_records_handoff_with_review() {
     );
 }
 
-/// The `handoff` event an adopt writes saves each hub's program from
-/// its pane, so the old hub's review starts in the program it ran.
+/// The `handoff` event an adopt writes reads each hub's program from
+/// the hub's own pane. `old_program` is saved so a later `hub` can tell
+/// which program ran the old hub.
 #[test]
 fn run_adopt_records_old_and_new_program() {
     let mut test_tools = TestTools::new();
@@ -442,7 +443,9 @@ fn run_adopt_records_old_and_new_program() {
         make_agent("kanban-hub-4", AgentStatus::Working),
         Agent {
             kind: AgentKind::Pi,
-            session_id: Some("ses_old".to_owned()),
+            session_id: Some(
+                "/tmp/pi/sessions/--tmp-demo--/2026-12-01T10-00-00-000Z_0a1b.jsonl".to_owned(),
+            ),
             ..make_agent("kanban-hub-3", AgentStatus::Working)
         },
     ];

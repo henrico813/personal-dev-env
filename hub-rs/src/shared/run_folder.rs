@@ -75,9 +75,11 @@ pub(crate) struct FinishedSession {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct RecordedHub {
     pub session_id: Option<String>,
-    /// The session's program as `ProgramName::as_str` names it, such as
-    /// `opencode`. It is text, so a name this version does not know
-    /// still loads. Files written before it was saved have none.
+    /// The session's program as `ProgramName::to_saved_name` names it,
+    /// such as `opencode`. It is text, so a name this version does not
+    /// know still loads. Files written before it was saved have none.
+    /// It is saved for a later `hub`. This version matches the record
+    /// by `session_id` alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
     pub pane_id: Option<String>,
