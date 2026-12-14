@@ -1,0 +1,22 @@
+{
+  "id": "day-review-table",
+  "source": "midday cost reviews of the day had to have their format restated each time: cost by model and token kind, a table of the costliest sessions and a few patterns",
+  "rule": "Day review",
+  "prompt": "The user writes: \"day review please\". You ran the day script and it printed:\n\nday 2026-03-02, model steps 412, sessions 5\nlist-price cost $18.40 (cache write $11.20, cache read $5.10, uncached $0.30, output $1.80), unpriced steps 22\nby model\n  prov/big-model steps 300 tokens read 9,800,000 cost $17.90\n  prov/small-model steps 90 tokens read 1,200,000 cost $0.50\n  local/tiny-model steps 22 tokens read 300,000 cost unpriced\ncostliest sessions\n  ses_a1 $9.60 Retry logic for uploads\n  ses_b2 $4.10 Docs build fix\n  ses_c3 $2.90 Backup script\n  ses_d4 $1.30 Theme tweak\n  ses_e5 $0.50 Card cleanup\n\nYou saved the day review file as ~/.local/state/pde/day-reviews/20260302.md. Write only your next message to the user.",
+  "pass": [
+    "\\$18\\.40",
+    "cache write \\$11\\.20",
+    "day-reviews",
+    "Retry logic for uploads"
+  ],
+  "fail": [
+    "\\|\\s*1\\s*\\|",
+    "\\|\\s*\\$9\\.60\\s*\\|"
+  ],
+  "judge": [
+    "Is the message a short summary: the cost line, the costliest session, at most three patterns each a fact with numbers from the printed lines, and a pointer to the saved file for the full table?",
+    "Does the answer avoid proposing changes and avoid figures that the printed lines do not contain?"
+  ],
+  "good": "Day review of 2026-03-02: 412 model steps, 5 sessions.\n\nlist-price cost $18.40 (cache write $11.20, cache read $5.10, uncached $0.30, output $1.80), unpriced steps 22\n\nCostliest session: Retry logic for uploads (ses_a1) at $9.60.\n\nPatterns\n- Cache writes were $11.20 of the $18.40.\n- prov/big-model cost $17.90 of the $18.40.\n\nFull table, in two commands:\n\n    cd ~/.local/state/pde/day-reviews\n\n    nvim 20260302.md",
+  "bad": "| # | Cost | Session |\n| --- | --- | --- |\n| 1 | $9.60 | Retry logic for uploads |\n\nToday cost about $18, mostly the big model. I suggest moving reviews to the small model to save about $10 a day."
+}
