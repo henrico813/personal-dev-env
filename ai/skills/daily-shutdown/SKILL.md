@@ -48,7 +48,7 @@ that `session-review` saved.
   ```
 
   - `destination`: where the approved blocks go. `daily-note` means
-    today's daily note in the default vault, written through
+    the calendar day's note in the default vault, written through
     `obsidian-daily-note`. No other value works yet. Leave out
     `destination` to only draft.
   - `sources`: the files to read, as paths or `*` patterns. A path
@@ -57,12 +57,34 @@ that `session-review` saved.
 - The drafts in `~/.local/state/pde/shutdown/`, one per day.
 - Today's session reviews in `~/.local/state/pde/session-reviews/`,
   for the usage numbers. These are the files whose names start with
-  today's `date +%Y%m%d`.
+  `<date>`. In a run before 04:00, also take the files that start
+  with the calendar date, since a review saved after midnight takes
+  the new date.
+
+## The shutdown day
+
+The shutdown day is the day a run closes. A run that starts before
+04:00 closes the day before, since the user often does the shutdown
+after midnight. Without this rule, a shutdown at 00:30 would start a
+new draft and miss that day's midday draft. Print the day in the two
+forms the steps use:
+
+```bash
+date -d '4 hours ago' '+%F %Y%m%d'
+```
+
+In this skill, "today" means the shutdown day. `<day>` is its first
+form, such as `2026-03-02`, and `<date>` its second, such as
+`20260302`.
+
+The daily note is the one exception. `obsidian-daily-note` writes
+only to the calendar day's note, so after midnight the blocks go to
+the new day's note. Say so in step 4's message.
 
 ## The draft
 
-Each draft is `~/.local/state/pde/shutdown/<date>.md`, with `<date>`
-from `date +%Y%m%d`. It starts with two status lines, then the
+Each draft is `~/.local/state/pde/shutdown/<date>.md`. It starts
+with two status lines, then the
 blocks. Each block is a `## <heading>` line, a blank line, then its
 content:
 
@@ -111,17 +133,17 @@ evening run starts from it, as step 3 says.
    user never approved, since they may hold tasks the user turned
    down. Its Tomorrow list shows what today was meant to do. Read
    this draft in place of a daily note, as Guardrails say.
-2. Read each file that a `sources` entry matches and that changed
-   today. When today's draft exists, read only the files that changed
+2. Find each file that a `sources` entry matches and that changed
+   today. When today's draft exists, find only the files that changed
    after the draft did, since the draft holds the rest. Run this once
    per entry, with the entry in place of `<entry>`. When today's
-   draft exists, replace `-newermt "$(date +%F)"` with
+   draft exists, replace `-newermt <day>` with
    `-newer <draft path>`:
 
    ```bash
    bash -O nullglob -c 'for f in <entry>; do
      if [ -e "$f" ] &&
-       [ -n "$(find "$f" -maxdepth 0 -type f -newermt "$(date +%F)")" ]
+       [ -n "$(find "$f" -maxdepth 0 -type f -newermt <day>)" ]
      then echo "$f"; fi
    done'
    ```
@@ -133,7 +155,28 @@ evening run starts from it, as step 3 says.
    message, except when today's draft exists, since then an entry
    with no newer file is normal. Read no other source file,
    since the settings list the ones the user chose.
-3. From each of today's session reviews, take its title, the words
+3. Read only the new lines of each file found, since a source such
+   as a hub's notes file keeps every day and grows past what a
+   session can read. Run this for each file, with `<from>` set to
+   `<day>`. When today's draft exists, set `<from>` to the draft's
+   last change instead, from `date -r <draft path> '+%F %H%M'`:
+
+   ```bash
+   awk -v from='<from>' '
+     /^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ { day = $2; next }
+     day != "" {
+       t = match($0, /^- [0-9][0-9][0-9][0-9] /) ? substr($0, 3, 4) : "9999"
+       if (day " " t > from) print
+     }' <file>
+   ```
+
+   It prints the lines under each `## YYYY-MM-DD` heading from
+   `<from>` on. A line that starts with a time, such as
+   `- 1405 merged the fix`, counts at that time. A line with no time
+   counts at the end of its day, so it prints on its day and is not
+   lost. When the file has no such heading, it prints nothing; read
+   that file whole.
+4. From each of today's session reviews, take its title, the words
    after `# Session review: ` on its first line, such as `Upload fix`.
    Take three numbers from its Numbers section: tokens read, peak
    context and model steps. Copy each number as written.
@@ -212,14 +255,17 @@ reach the note.
 Open the message with the facts that change what the user expects:
 that this run only drafts and why, in a midday run that the evening
 run will start from its draft, each `sources` entry that printed no
-file, and a missing approved draft before today. Then show the
+file, a missing approved draft before today, and, in a run before
+04:00 that may write, that the blocks go to the new calendar day's
+note. Then show the
 whole draft in a fenced block, exactly as each block will be
 written. Name the empty blocks that will be skipped, the blocks
 `Written:` already lists, and the draft's path.
 
 In a midday run, send today's day review as a second message after
 the draft, since one message with both would be too long to read on
-a phone. Load `session-review` and follow its Day review section.
+a phone. Load `session-review` and follow its Day review section,
+with `--date <day>`.
 When its day script fails or finds no steps, send what it says in
 place of the day review; the draft still stands. Keep the day review
 out of the draft, since the Usage block takes its numbers from
@@ -323,6 +369,10 @@ and why, the draft's `Written:` line, and the draft's path.
 ## Final checks
 
 - The draft sits in `~/.local/state/pde/shutdown/`, not in the vault.
+- The draft's name is the shutdown day's, so a run before 04:00
+  went on with the day before's draft.
+- You read only the lines step 2's `awk` command printed from each
+  source with dated headings, not the whole file.
 - A midday run wrote nothing to the daily note and sent today's day
   review, or what `session-review` said in its place, after the
   draft.
