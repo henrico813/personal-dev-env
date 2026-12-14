@@ -461,8 +461,8 @@ handoff command, naming, and what it checks before and after.
   manage it. Send it to the worker that owns it. When you need a
   tool, have a worker build it.
 - Hand every piece of work, merges included, to a new Herdr session
-  by `herdr-handoff`. Never hand it to a subagent, which ends when
-  your turn is interrupted and which the user cannot see.
+  by `herdr-handoff`. Never hand it to a subagent. The user cannot
+  watch or steer a subagent, and it dies if your process exits.
 - When the user asks to delegate, follow `delegate` instead, and show
   the result in your own pane. When the user asks to hand off, never
   delegate: the user chose where to watch the work.
