@@ -12,7 +12,7 @@ shows the user that one item in its own pane. The user approves. The
 staff agent runs `hub answer DEMO-104 Q1 "approved"` first. It
 then sends the answer with
 `herdr agent prompt demo-104-impl "approved"`, and checks in
-`fleet` that the worker started again.
+`hub status` that the worker started again.
 
 ## Its cycle
 ---
@@ -39,8 +39,8 @@ wait for the next report.
   is at its limit, it asks the user which card to finish first. When
   in-review is full, it leaves finished cards in active and tells the
   user.
-- Watches sessions with `fleet`. Each worker session is named after
-  its card key, such as `demo-104-impl`.
+- Watches sessions with `hub status` and `hub next`. Each agent
+  session is named after its card key, such as `demo-104-impl`.
 - Retires sessions. When a card is `done` or `dropped`, it closes
   that card's tab with `herdr tab close`.
 - Never writes code, never merges, and never edits a plan.
@@ -105,7 +105,7 @@ rebuilds its picture from five places:
 
 - The cards: `card list`, `card board`, `card show KEY` and
   `card grep PATTERN`.
-- The sessions: `fleet`, `fleet next` and `fleet show KEY`.
+- The sessions: `hub status` and `hub brief`.
 - Herdr: `herdr workspace list`, `herdr tab list` and
   `herdr agent list`, filtered with `jq`.
 - Unread worker reports, `report-<name>.md` in
@@ -134,7 +134,7 @@ when it is missing, then renames the report to `report-<name>.read`.
 | Start a worker's card | `card move KEY active --session WORKER` |
 | Link work | `card link KEY "DEMO-415 Title"`, `card link KEY URL`, `card link KEY --session WORKER` |
 | Check hand edits | `card check` |
-| Find who needs the user | `fleet next` |
+| Find who needs the user | `hub brief` |
 | Send a worker the user's answer | `herdr agent prompt NAME "..."` |
 | Name and close tabs | `herdr tab rename`, `herdr tab close` |
 
