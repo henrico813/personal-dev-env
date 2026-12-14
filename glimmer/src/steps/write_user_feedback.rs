@@ -782,6 +782,16 @@ fn nothing_to_write(reason: &str) -> Error {
 #[cfg(test)]
 pub(crate) static SIGNAL_TESTS: Mutex<()> = Mutex::new(());
 
+/// Returns the first stop signal this process does not ignore. Step 7
+/// leaves an ignored signal ignored, so a test that raises one sees nothing.
+#[cfg(test)]
+fn find_unignored_stop_signal() -> c_int {
+    STOP_SIGNALS
+        .into_iter()
+        .find(|&signal| read_earlier_action(signal) != EarlierAction::Ignored)
+        .expect("the parent ignores every stop signal, so no test can raise one")
+}
+
 #[cfg(test)]
 mod write_every_file {
     use std::process::Command;
@@ -805,9 +815,10 @@ mod write_every_file {
             }
         });
         let mut backup = FileBackup::save(&folder, folder.join("backup"), files.into()).unwrap();
-        // Raise SIGINT during the hold, so the write stops after its first file.
+        // Raise a stop signal during the hold, so the write stops after its first file.
+        let signal = find_unignored_stop_signal();
         let signals = hold_stop_signals();
-        low_level::raise(SIGINT).unwrap();
+        low_level::raise(signal).unwrap();
 
         let written = write_every_file(&mut backup, &signals);
 
@@ -816,7 +827,7 @@ mod write_every_file {
         let error = backup.undo(written.unwrap_err());
         let contents = ["a.go", "b.go"].map(|name| fs::read_to_string(folder.join(name)).unwrap());
         fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(caught, Some(SIGINT));
+        assert_eq!(caught, Some(signal));
         assert_eq!(error.code, ErrorCode::WriteFailed);
         assert_eq!(contents, ["// Old.\n", "// Old.\n"]);
     }
@@ -861,17 +872,18 @@ mod hold_stop_signals {
     #[test]
     fn keeps_signal_until_last_hold_ends() {
         let _one_signal_test = SIGNAL_TESTS.lock().unwrap();
+        let signal = find_unignored_stop_signal();
         let first = hold_stop_signals();
         let second = hold_stop_signals();
 
         let first_release = first.release();
-        low_level::raise(SIGINT).unwrap();
+        low_level::raise(signal).unwrap();
         let caught_by_second = second.was_caught();
         let second_release = second.release();
 
         assert_eq!(first_release, None);
         assert!(caught_by_second);
-        assert_eq!(second_release, Some(SIGINT));
+        assert_eq!(second_release, Some(signal));
     }
 }
 
