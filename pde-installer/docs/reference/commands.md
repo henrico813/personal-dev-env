@@ -59,10 +59,10 @@ named. Without the setting, no such skill is installed.
 Every selection renders tmux, Powerlevel10k, fzf, and bat colors. Client and
 full installs also render Alacritty, WezTerm, Neovim, and OpenCode; terminal
 installs leave any retained files unchanged until the next client or full
-install. The OpenCode modifier sets the selected theme and bidirectional agent
-cycling in `cli.json` while retaining other parsed values. It emits normalized
-JSON, so original formatting is not retained. Restart OpenCode after changing
-profiles because it reads CLI configuration at startup.
+install. The OpenCode modifier sets the selected theme, bidirectional agent
+cycling and the quit keys in `cli.json` while retaining other parsed values. It
+emits normalized JSON, so original formatting is not retained. Restart OpenCode
+after changing profiles because it reads CLI configuration at startup.
 
 When `cli.json` lists Herdr's `./herdr-opencode` plugin, the modifier adds
 `-herdr.opencode.session-selection` and `./pde-herdr-opencode` after it. The
@@ -75,9 +75,10 @@ or installing Herdr after PDE, lists Herdr's entry after the PDE entries, so
 both would report, and an uninstall leaves the wrapper without Herdr's plugin to
 load.
 
-The modifier also lists `./pde-usage` last in `plugins`, once. In an OpenCode
-session, that plugin adds a short line above a parent session's prompt with
-the number of subagents and their API price, such as `3 agents · $1.94 cost`.
+The modifier also lists `./pde-usage` once, just before opencode-vim at the end
+of `plugins`. In an OpenCode session, that plugin adds a short line above a
+parent session's prompt with the number of subagents and their API price, such
+as `3 agents · $1.94 cost`.
 Setting `PDE_USAGE_LINE=left`, or the plugin option `line: "left"`, shows the
 fullest subagent's context left instead. When a subagent finishes, a green
 line above it names the subagent, its tokens, run time and price for 10
@@ -116,6 +117,17 @@ OpenCode windows to one check, and `checks.log` beside the files records each
 check. A Claude Code status line can pipe its JSON into `pde-quota
 save-claude-status`, which saves its two plan windows, prints nothing and never
 fails. Deleting the folder is safe; the next refresh rebuilds it.
+
+Last in `plugins`, the modifier adds the opencode-vim plugin, pinned to 0.0.30,
+and drops any other opencode-vim entry. OpenCode downloads it from npm on first
+start. It adds vim keys to the prompt and a session mode for reading replies;
+the plugin's README lists them, and its `/vim` command turns them off or back
+on. The modifier sets the plugin's ctrl+/ terminal key and its alt+h and alt+l
+pane-focus keys to `passthrough`, which turns them off. It also sets `app.exit`
+to `ctrl+c,<leader>q`, in place of any `app.exit` the user set, so ctrl+d no
+longer quits OpenCode. `<leader>` is OpenCode's leader key, ctrl+x unless
+`cli.json` changes it. Each install writes the opencode-vim entry again, so
+options a user adds to it are lost.
 
 Rendering is static and does not emit terminal palette escape sequences. An SSH
 client keeps its local terminal palette while a remote PDE prompt and tmux
