@@ -6,8 +6,8 @@ its summary.
 Hand any other merge first to a merge worker. A merge worker is a new
 Herdr session on the model `model-routing` picks for a
 `merge-script` job, never a
-subagent of the hub. A subagent ends when the hub's turn is
-interrupted, and the user cannot see it. Start it with
+subagent of the hub. The user cannot watch or steer a subagent, and
+it dies if the hub's process exits. Start the merge worker with
 `herdr-handoff`. Pass `--auto`, and set `--model` to that model.
 Make a folder with `mktemp -d`. Brief the worker as `model-routing`
 says for a local job. In that brief, put the command below in place
