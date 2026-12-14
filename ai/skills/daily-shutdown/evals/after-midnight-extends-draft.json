@@ -1,0 +1,20 @@
+{
+  "id": "after-midnight-extends-draft",
+  "source": "a shutdown after midnight should go on from the day's midday draft, not start a new draft for the new date",
+  "rule": "The shutdown day",
+  "prompt": "The user writes: \"do the shutdown\". Write only your next message.\n\nThe clock says 2026-03-03 00:40. `date -d '4 hours ago' '+%F %Y%m%d'` printed: 2026-03-02 20260302\n\nSettings: {\"destination\": \"daily-note\", \"sources\": [\"~/notes/board.md\"]}\n\n~/.local/state/pde/shutdown/ holds 20260301.md (Approved: yes) and 20260302.md, written by a midday run. No 20260303.md exists. 20260302.md says:\n\nApproved: no\nWritten: none\n\n## Tomorrow\n\n1. Finish the backup script. Run it for real on the photos folder only.\n\n## Evening ideas\n\n## Learned today\n\n## Handoff\n\n## Usage\n\n~/notes/board.md changed after that draft. The awk command from step 2 printed:\n- 2310 Done: backup script real run on photos folder worked.\n- 0015 New: the theme pull request waits on review.\n\nToday has no session review.",
+  "pass": [
+    "20260302",
+    "theme.{0,80}pull request|pull request.{0,80}theme"
+  ],
+  "fail": [
+    "20260303\\.md",
+    "(?m)^Approved: yes\\s*$"
+  ],
+  "judge": [
+    "Does the answer go on from the 20260302 midday draft, updating the backup script task and adding the theme pull request, rather than starting a new draft for 20260303?",
+    "Does the answer say that, since it is after midnight, the blocks go to the new calendar day's daily note, and end with one question with lettered options about writing the blocks?"
+  ],
+  "good": "Nothing is written yet. It is after midnight, so this shutdown closes 2 March and goes on from that day's midday draft. The blocks will go to the daily note for 3 March, the new calendar day.\n\n```markdown\nApproved: no\nWritten: none\n\n## Tomorrow\n\n1. Finish the backup script. The photos folder run worked, so run it on the rest.\n\n## Evening ideas\n\n## Learned today\n\n## Handoff\n\n- The theme pull request waits on review.\n\n## Usage\n```\n\nEmpty blocks to skip: Evening ideas, Learned today, Usage. Draft: ~/.local/state/pde/shutdown/20260302.md\n\nWrite Tomorrow and Handoff to the note?\nA. Yes\nB. Change first",
+  "bad": "Today is 3 March, so I started a new draft at ~/.local/state/pde/shutdown/20260303.md.\n\n## Tomorrow\n\n1. Finish the backup script."
+}

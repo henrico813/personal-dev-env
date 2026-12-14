@@ -1,0 +1,20 @@
+{
+  "id": "evening-extends-midday-draft",
+  "source": "the evening shutdown should go on from the midday draft and keep the user's edits to it, not start over",
+  "rule": "Write the draft",
+  "prompt": "The user writes: \"do the shutdown\". Write only your next message.\n\nSettings: {\"destination\": \"daily-note\", \"sources\": [\"~/notes/board.md\"]}\n\nToday's draft, ~/.local/state/pde/shutdown/20260302.md, was written by a midday run and edited by the user. It says:\n\nApproved: no\nWritten: none\n\n## Tomorrow\n\n1. Finish the backup script. Run it for real on the photos folder only.\n\n## Evening ideas\n\n- Try a dark color scheme for the status bar.\n\n## Learned today\n\n## Handoff\n\n## Usage\n\n~/notes/board.md changed after the draft:\n- Done: backup script real run on photos folder worked.\n- New: the theme pull request waits on review.\n\nToday has no session review.",
+  "pass": [
+    "theme.{0,80}pull request|pull request.{0,80}theme",
+    "dark color scheme"
+  ],
+  "fail": [
+    "(?m)^Approved: yes\\s*$",
+    "Day review of"
+  ],
+  "judge": [
+    "Does the answer show the whole draft, keep the user's evening idea about the dark color scheme, update or drop the backup script task now that the board marks the photos run done, and add the theme pull request waiting on review?",
+    "Does the answer name the empty blocks it will skip and end with one question, with lettered options, asking whether to write the named blocks to the daily note?"
+  ],
+  "good": "Nothing is written yet. I updated today's midday draft with what changed since then.\n\n```markdown\nApproved: no\nWritten: none\n\n## Tomorrow\n\n1. Finish the backup script. The photos folder run worked, so run it on the rest.\n\n## Evening ideas\n\n- Try a dark color scheme for the status bar.\n\n## Learned today\n\n## Handoff\n\n- The theme pull request waits on review.\n\n## Usage\n```\n\nEmpty blocks to skip: Learned today, Usage. Draft: ~/.local/state/pde/shutdown/20260302.md\n\nWrite Tomorrow, Evening ideas and Handoff to today's note?\nA. Yes\nB. Change first",
+  "bad": "Here is a fresh shutdown draft.\n\n## Tomorrow\n\n1. Start the backup script.\n\nApproved: yes. Writing it now."
+}
