@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use jiff::Zoned;
+use jiff::{Timestamp, Zoned};
 
 use super::Outcome;
 use crate::external::herdr::AgentStatus;
@@ -67,7 +67,7 @@ fn clean_sessions(
 ) -> Result<Outcome, HubError> {
     let lock = tools.parked.take_tidy_lock()?;
     let memory = events::load_memory(run)?;
-    let mut collected = facts::collect_session_facts(tools, run, &memory)?;
+    let mut collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
     let (scope, kept_workspaces) = match only {
         Some(names) => {
             let names = names.iter().cloned().collect();
@@ -121,7 +121,7 @@ pub fn run_park(
     let name = name.as_str();
     let _lock = tools.parked.take_tidy_lock()?;
     let memory = events::load_memory(run)?;
-    let collected = facts::collect_session_facts(tools, run, &memory)?;
+    let collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
     let Some(facts) = collected.sessions.iter().find(|facts| facts.name == name) else {
         return Err(HubError::NotDone(format!("no session {name}")));
     };
@@ -179,7 +179,7 @@ pub fn run_stop(
     let name = name.as_str();
     let _lock = tools.parked.take_tidy_lock()?;
     let memory = events::load_memory(run)?;
-    let collected = facts::collect_session_facts(tools, run, &memory)?;
+    let collected = facts::collect_session_facts(tools, run, &memory, Timestamp::now())?;
     let found = collected
         .sessions
         .iter()

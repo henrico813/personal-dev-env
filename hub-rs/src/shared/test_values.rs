@@ -1,6 +1,8 @@
 //! Values the `mod tests` blocks in `src/` share. Tests in `tests/`
 //! cannot see this file and keep their own copy in `tests/common`.
 
+use jiff::SignedDuration;
+
 use crate::external::cards::{CardKey, Stage};
 use crate::external::git::Unsaved;
 use crate::external::herdr::{Agent, AgentKind, AgentStatus};
@@ -31,8 +33,9 @@ pub(crate) fn make_agent(name: &str, status: AgentStatus) -> Agent {
 
 /// One finished worker, the state table's base row, which parks. It is
 /// an idle OpenCode agent with session `ses_worker`, its card needing
-/// the user's review with no open question, its report read, nothing
-/// waiting, its worktree clean, no approval and no open wait.
+/// the user's review with no open question, its report read an hour
+/// ago, nothing waiting, its worktree clean, no approval and no open
+/// wait.
 pub(crate) fn make_facts(name: &str) -> SessionFacts {
     SessionFacts {
         name: name.to_owned(),
@@ -61,6 +64,7 @@ pub(crate) fn make_facts(name: &str) -> SessionFacts {
         wait_open: false,
         handed_off: false,
         in_desk: false,
+        finished_ago: Some(SignedDuration::from_hours(1)),
         context_tokens: None,
     }
 }

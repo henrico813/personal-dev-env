@@ -268,7 +268,7 @@ pub(crate) fn read_queue(
     // cover every hub's workers. A worker reports only to its own hub,
     // so a report in any live run counts as reported.
     let memory = events::load_memory(first_run)?;
-    let mut collected = facts::collect_session_facts(tools, first_run, &memory)?;
+    let mut collected = facts::collect_session_facts(tools, first_run, &memory, now.timestamp())?;
     let mut reported = BTreeSet::new();
     for run in &runs {
         reported.extend(run.list_reported_names()?.any);

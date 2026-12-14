@@ -298,7 +298,7 @@ fn run_minute_pass(
             board = None;
         }
     }
-    let collected = facts::collect_session_facts(tools, run, memory)?;
+    let collected = facts::collect_session_facts(tools, run, memory, now.timestamp())?;
     let finished = find_finished_sessions(&collected);
     forget_left_sessions(run, &finished, memory, now)?;
     run.write_minute_mark(&MinuteMark {

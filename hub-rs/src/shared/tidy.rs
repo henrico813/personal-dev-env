@@ -11,7 +11,9 @@ use jiff::Zoned;
 
 use super::events::{self, Event, EventKind, Memory};
 use super::facts::CollectedFacts;
-use super::lifecycle::{Lifecycle, SessionFacts, Verdict, decide_lifecycle, is_hub_name};
+use super::lifecycle::{
+    KeptReason, Lifecycle, SessionFacts, Verdict, decide_lifecycle, is_hub_name,
+};
 use super::parking::{self, ParkOutcome, TidyLock};
 use super::run_folder::RunFolder;
 use super::{HubError, Tools};
@@ -235,6 +237,13 @@ pub(crate) fn run_tidy_pass(
             .as_ref()
             .is_some_and(|agent| retiring_tabs.contains(agent.tab_id.as_str()));
         let reason = match verdict.state {
+            // The why of a session that just finished holds its minutes
+            // left, which its label leaves out.
+            Lifecycle::Kept(KeptReason::JustFinished)
+                if in_retiring_tab || scope.names.contains(&facts.name) =>
+            {
+                verdict.why.as_str()
+            }
             Lifecycle::Kept(reason) if in_retiring_tab || scope.names.contains(&facts.name) => {
                 reason.label()
             }

@@ -4,10 +4,12 @@
 //! even when its card's work is over. The later tidy pass closes or
 //! parks a session only in the `to-close` or `to-park` state, so each
 //! rule that gives one of those decides what the hub may close. A
-//! session in the user's desk never gets either state.
+//! session in the user's desk never gets either state, and neither
+//! does one that finished less than `FINISH_WAIT` ago.
 
 use std::collections::BTreeSet;
 
+use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};
 
 use super::messages::MessageCounts;
@@ -24,6 +26,9 @@ const AUTO_HUB_WORD: &str = "auto";
 /// The word before `-hub-` in the name of each hub the user works the
 /// kanban board with.
 const KANBAN_HUB_WORD: &str = "kanban";
+/// How long a finished session keeps its tab, so the user can still
+/// read its last message there.
+const FINISH_WAIT: SignedDuration = SignedDuration::from_mins(10);
 
 /// One session's place in its life. Each `match` on it must name
 /// every state. Code that forgets to handle a new state then fails to
@@ -84,6 +89,7 @@ pub(crate) enum KeptReason {
     CardUnknown,
     WaitsOnJob,
     InDesk,
+    JustFinished,
 }
 
 impl KeptReason {
@@ -104,6 +110,7 @@ impl KeptReason {
             KeptReason::CardUnknown => "card unknown",
             KeptReason::WaitsOnJob => "waits on a job",
             KeptReason::InDesk => "in your desk",
+            KeptReason::JustFinished => "finished under 10 min ago",
         }
     }
 }
@@ -160,6 +167,10 @@ pub(crate) struct SessionFacts {
     /// The session's tab is in the desk, the workspace `hub desk` makes
     /// for the user's own sessions.
     pub in_desk: bool,
+    /// How long ago the session finished. That is when the hub read
+    /// its last report or, for an old hub, when a `handoff` event named
+    /// it, whichever is later. `None` when neither happened.
+    pub finished_ago: Option<SignedDuration>,
     pub context_tokens: Option<u64>,
 }
 
@@ -188,13 +199,30 @@ pub(crate) struct ReportFacts {
 
 /// Applies the lifecycle rules in order and returns the first that
 /// matches. A desk session that the rules would close or park is kept
-/// instead, since the user put it there and closes it themselves.
+/// instead, since the user put it there and closes it themselves. So
+/// is one that finished less than `FINISH_WAIT` ago, with the minutes
+/// left in its why.
 pub(crate) fn decide_lifecycle(facts: &SessionFacts) -> Verdict {
     let verdict = apply_lifecycle_rules(facts);
-    match verdict.state {
-        Lifecycle::ToClose | Lifecycle::ToPark if facts.in_desk => make_kept(KeptReason::InDesk),
+    let wait_left = facts
+        .finished_ago
+        .map(|ago| FINISH_WAIT - ago)
+        .filter(|left| left.is_positive());
+    match (verdict.state, wait_left) {
+        (Lifecycle::ToClose | Lifecycle::ToPark, _) if facts.in_desk => {
+            make_kept(KeptReason::InDesk)
+        }
+        (Lifecycle::ToClose | Lifecycle::ToPark, Some(left)) => {
+            let why = format!("finished, {} min left", count_minutes_up(left));
+            make_kept_why(KeptReason::JustFinished, why)
+        }
         _ => verdict,
     }
+}
+
+/// Counts whole minutes, rounding up, so 30 seconds left shows as 1.
+fn count_minutes_up(duration: SignedDuration) -> i64 {
+    (duration.as_secs() + 59) / 60
 }
 
 /// Returns the verdict of the first lifecycle rule that matches.
@@ -768,6 +796,14 @@ mod tests {
                 expected: Lifecycle::Kept(KeptReason::InDesk),
             },
             Row {
+                id: "review-just-finished",
+                facts: SessionFacts {
+                    finished_ago: Some(SignedDuration::from_mins(9)),
+                    ..make_facts(worker)
+                },
+                expected: Lifecycle::Kept(KeptReason::JustFinished),
+            },
+            Row {
                 id: "no-card-never-reported",
                 facts: make_no_card_facts("notes", false),
                 expected: Lifecycle::Kept(KeptReason::Yours),
@@ -820,6 +856,7 @@ mod tests {
             KeptReason::CardUnknown,
             KeptReason::WaitsOnJob,
             KeptReason::InDesk,
+            KeptReason::JustFinished,
         ];
         let mut states = vec![
             Lifecycle::Working,
@@ -849,7 +886,8 @@ mod tests {
                     | KeptReason::Yours
                     | KeptReason::CardUnknown
                     | KeptReason::WaitsOnJob
-                    | KeptReason::InDesk,
+                    | KeptReason::InDesk
+                    | KeptReason::JustFinished,
                 )
                 | Lifecycle::ToClose
                 | Lifecycle::ToPark
@@ -858,6 +896,50 @@ mod tests {
             assert!(
                 rows.iter().any(|row| row.expected == state),
                 "{state:?} has no row"
+            );
+        }
+    }
+
+    /// The user reads a finished session's last message in its tab, so
+    /// the tidy pass must not close or park it for 10 minutes. The
+    /// status table and `hub clean --dry-run` show the minutes left,
+    /// rounded up, so the last minute never reads as 0.
+    #[test]
+    fn decide_lifecycle_waits_ten_minutes_after_finish() {
+        let finished_at = |seconds, stage| {
+            let mut facts = make_facts("demo-kb-007-impl");
+            facts.card.as_mut().unwrap().stage = stage;
+            facts.finished_ago = Some(SignedDuration::from_secs(seconds));
+            facts
+        };
+        let cases = [
+            (
+                "park-9-min-30-s",
+                finished_at(9 * 60 + 30, Stage::InReview),
+                Lifecycle::Kept(KeptReason::JustFinished),
+                "finished, 1 min left",
+            ),
+            (
+                "close-just-now",
+                finished_at(0, Stage::Done),
+                Lifecycle::Kept(KeptReason::JustFinished),
+                "finished, 10 min left",
+            ),
+            (
+                "close-10-min",
+                finished_at(10 * 60, Stage::Done),
+                Lifecycle::ToClose,
+                "card done",
+            ),
+        ];
+
+        for (case_name, facts, state, why) in cases {
+            let verdict = decide_lifecycle(&facts);
+
+            assert_eq!(
+                (verdict.state, verdict.why.as_str()),
+                (state, why),
+                "{case_name}"
             );
         }
     }

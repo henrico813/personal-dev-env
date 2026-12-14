@@ -221,6 +221,9 @@ pub(crate) struct Memory {
     /// named, so a live session that reuses an old hub's name does not
     /// inherit that handoff.
     pub handed_off_sessions: BTreeSet<String>,
+    /// When a `handoff` event last named each old hub, by its OpenCode
+    /// session ID.
+    pub last_handoff: BTreeMap<String, Timestamp>,
     /// The run folder of each adopted auto hub, by hub name, so
     /// `run_clean` can close the workspaces of the sessions that run
     /// started.
@@ -366,6 +369,7 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 }
                 memory.handed_off_names.insert(old);
                 if let Some(old_session) = old_session {
+                    memory.last_handoff.insert(old_session.clone(), event.at);
                     memory.handed_off_sessions.insert(old_session);
                 }
             }
