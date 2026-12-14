@@ -19,6 +19,7 @@ use super::at;
 use super::handoff::{self, ReviewStart};
 use crate::external::cards::BoardCounts;
 use crate::external::herdr::{Agent, AgentStatus};
+use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::facts::{self, CollectedFacts, HubLine};
@@ -88,7 +89,7 @@ enum News {
         sessions: usize,
     },
     HubHandOff {
-        session_id: String,
+        session: SessionRef,
         tokens: u64,
     },
     BoardOver(BoardCounts),
@@ -145,7 +146,8 @@ pub fn run_next(
 ) -> Result<Outcome, HubError> {
     run.claim_watcher(options.process_id)?;
     let recorded = RecordedHub {
-        session_id: tools.own_session.map(str::to_owned),
+        session_id: tools.own_session.map(|own| own.id.clone()),
+        program: tools.own_session.map(|own| own.program.as_str().to_owned()),
         pane_id: tools.own_pane.map(str::to_owned),
     };
     run.record_hub(&recorded)?;
@@ -440,12 +442,12 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
             sessions: untold.sessions,
         });
     }
-    if let (Some(session_id), Some(tokens)) = (&facts.hub.session_id, facts.hub.context_tokens)
+    if let (Some(session), Some(tokens)) = (&facts.hub.session, facts.hub.context_tokens)
         && tokens >= HANDOFF_TOKENS
-        && !facts.memory.hub_context_told.contains(session_id)
+        && !facts.memory.hub_context_told.contains(session)
     {
         return Some(News::HubHandOff {
-            session_id: session_id.clone(),
+            session: session.clone(),
             tokens,
         });
     }
@@ -545,8 +547,9 @@ fn record_news(news: &News) -> Option<EventKind> {
             since: *since,
         }),
         News::Timed { id, .. } => Some(EventKind::TimedTold { id: id.clone() }),
-        News::HubHandOff { session_id, .. } => Some(EventKind::HubContextTold {
-            session: session_id.clone(),
+        News::HubHandOff { session, .. } => Some(EventKind::HubContextTold {
+            session: session.id.clone(),
+            program: Some(session.program.as_str().to_owned()),
         }),
         News::BoardOver(counts) => Some(EventKind::BoardOver {
             counts: counts.clone(),

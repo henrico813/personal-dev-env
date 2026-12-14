@@ -1,11 +1,11 @@
-//! Runs `hub alive`, which tells whether an OpenCode session still
-//! works. It reads the database, so it sees workers and subagents that
-//! Herdr does not list.
+//! Runs `hub alive`, which tells whether a session still works. It
+//! reads the session's program's own data, such as OpenCode's
+//! database, so it sees workers and subagents that Herdr does not list.
 
 use jiff::Zoned;
 
 use super::Outcome;
-use crate::external::programs::{ProgramError, ProgramName};
+use crate::external::programs::{ProgramError, SessionRef};
 use crate::shared::{HubError, Tools};
 
 /// Prints the message count, the newest time, the last tool, and
@@ -14,14 +14,19 @@ use crate::shared::{HubError, Tools};
 ///
 /// # Errors
 ///
-/// `HubError::Program` when this machine's database has no such
-/// session, so a mistyped ID never reads as a stopped session.
-pub fn run_alive(tools: &Tools<'_>, session: &str, now: &Zoned) -> Result<Outcome, HubError> {
-    let opencode = tools.programs.get(ProgramName::OpenCode);
-    let Some(activity) = opencode.read_activity(session, now)? else {
+/// `HubError::Program` when this machine has no such session, so a
+/// mistyped ID never reads as a stopped session, and when the
+/// session's program cannot read activity yet.
+pub fn run_alive(
+    tools: &Tools<'_>,
+    session: &SessionRef,
+    now: &Zoned,
+) -> Result<Outcome, HubError> {
+    let program = tools.programs.get(session.program);
+    let Some(activity) = program.read_activity(&session.id, now)? else {
         return Err(ProgramError::NoSession {
-            program: ProgramName::OpenCode,
-            session: session.to_owned(),
+            program: session.program,
+            session: session.id.clone(),
         }
         .into());
     };

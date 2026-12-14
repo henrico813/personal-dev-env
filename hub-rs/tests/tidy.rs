@@ -320,7 +320,8 @@ fn run_clean_skips_sessions_outside_its_run() {
 /// A run also knows a worker by the `notes.md` line `run_launch`
 /// wrote, before it ever reports, and an old hub by the `handoff`
 /// event that replaced it. Missing either leaves finished tabs open
-/// for the user to close by hand.
+/// for the user to close by hand. The event counts with or without
+/// the programs a newer `hub` saves in it.
 #[test]
 fn run_clean_closes_sessions_this_run_knows() {
     struct Case {
@@ -343,6 +344,13 @@ fn run_clean_closes_sessions_this_run_knows() {
             session: "kanban-hub-3",
             file: "events.jsonl",
             text: r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#,
+            line: "closed kanban-hub-3: handed off",
+        },
+        Case {
+            name: "handed-off-hub-with-programs",
+            session: "kanban-hub-3",
+            file: "events.jsonl",
+            text: r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","old_program":"opencode","new_program":"pi","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#,
             line: "closed kanban-hub-3: handed off",
         },
     ];

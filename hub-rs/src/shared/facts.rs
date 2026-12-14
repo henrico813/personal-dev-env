@@ -18,7 +18,7 @@ use crate::commands::sidebar;
 use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus};
-use crate::external::programs::ProgramName;
+use crate::external::programs::{ProgramError, ProgramName, SessionRef};
 use crate::external::requests::PrRequest;
 use crate::watch::wait;
 
@@ -51,7 +51,10 @@ pub(crate) struct CollectedFacts {
 #[derive(Debug, Default)]
 pub(crate) struct HubLine {
     pub name: Option<String>,
-    pub session_id: Option<String>,
+    /// The hub's session, with the program Herdr reports for its pane,
+    /// else the one its ID's shape gives. `None` when Herdr knows no
+    /// session there, or neither gives a program.
+    pub session: Option<SessionRef>,
     pub context_tokens: Option<u64>,
     /// The hub's pane ID when Herdr gives that pane no name.
     pub unnamed_pane: Option<String>,
@@ -77,20 +80,20 @@ pub(crate) fn read_named_hub_agent(tools: &Tools<'_>, own_pane: &str) -> Result<
     Ok(agent)
 }
 
-/// Returns the agent that runs this command: the one whose OpenCode
-/// session is `session_id`, else the one in this pane. OpenCode's
+/// Returns the agent that runs this command. That is the one whose
+/// session is `session`, else the one in this pane. OpenCode's
 /// background service can give its tool commands the `HERDR_PANE_ID`
 /// of another pane, but sets `OPENCODE_SESSION_ID` for each tool call.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone` outside Herdr, for a pane with no name, and when
-/// the pane runs another OpenCode session than `session_id`. Any Herdr
-/// error.
+/// the pane runs another session than `session`. Any Herdr error.
 pub(crate) fn find_own_agent(
     tools: &Tools<'_>,
-    session_id: Option<&str>,
+    session: Option<&SessionRef>,
 ) -> Result<Agent, HubError> {
+    let session_id = session.map(|session| session.id.as_str());
     if let Some(session_id) = session_id {
         let agents = tools.herdr.list_agents()?;
         let own = agents
@@ -107,10 +110,16 @@ pub(crate) fn find_own_agent(
     };
     let agent = read_named_hub_agent(tools, own_pane)?;
     match (session_id, agent.session_id.as_deref()) {
-        (Some(wanted), Some(found)) if wanted != found => Err(HubError::NotDone(format!(
-            "HERDR_PANE_ID names {}, which runs another OpenCode session",
-            agent.name
-        ))),
+        (Some(wanted), Some(found)) if wanted != found => {
+            let other = match ProgramName::from_kind(&agent.kind) {
+                Some(program) => format!("another {program} session"),
+                None => "another session".to_owned(),
+            };
+            Err(HubError::NotDone(format!(
+                "HERDR_PANE_ID names {}, which runs {other}",
+                agent.name
+            )))
+        }
         _ => Ok(agent),
     }
 }
@@ -284,12 +293,16 @@ pub(crate) fn collect_session_facts(
         let program = tools.programs.find_for_kind(&agent.kind);
         let context_tokens = match (program, session_id, &agent.machine) {
             // Only this machine's session data can be read.
-            (Some(program), Some(session), None) => program
-                .read_context_tokens(session)
-                .unwrap_or_else(|error| {
+            (Some(program), Some(session), None) => match program.read_context_tokens(session) {
+                Ok(tokens) => tokens,
+                // A program that cannot read context yet, such as Pi,
+                // shows none, like a kind with no adapter.
+                Err(ProgramError::NotSupported { .. }) => None,
+                Err(error) => {
                     add_problem_once(&mut problems, format!("context: {error}"));
                     None
-                }),
+                }
+            },
             _ => None,
         };
         sessions.push(SessionFacts {
@@ -379,10 +392,17 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
         .session_id
         .as_deref()
         .and_then(|session| opencode.read_context_tokens(session).ok().flatten());
+    // Herdr reports a starting pane's kind as unknown, so the ID's shape
+    // names the program until Herdr detects it.
+    let session = agent.session_id.and_then(|id| {
+        let program =
+            ProgramName::from_kind(&agent.kind).or_else(|| ProgramName::from_id_shape(&id))?;
+        Some(SessionRef { program, id })
+    });
     let named = !agent.name.is_empty();
     HubLine {
         name: named.then_some(agent.name),
-        session_id: agent.session_id,
+        session,
         context_tokens,
         unnamed_pane: (!named).then(|| pane.to_owned()),
     }

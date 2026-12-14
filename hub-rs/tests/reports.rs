@@ -6,7 +6,7 @@ use hub::commands::reports::{CardChoice, ReadRequest, run_note, run_read, run_re
 use hub::external::herdr::{Agent, AgentStatus};
 use hub::shared::HubError;
 
-use common::{TestTools, make_agent, make_time, read_events};
+use common::{TestTools, make_agent, make_opencode_session, make_time, read_events};
 
 /// A `hub read` request for `name` with this note and card.
 fn make_read_request(name: &str, note: Option<&str>, card: CardChoice) -> ReadRequest {
@@ -265,7 +265,7 @@ fn run_report_writes_under_own_agent_name() {
         });
     }
     test_tools.own_pane = Some("w1:other-worker".to_owned());
-    test_tools.own_session = Some("ses_docs".to_owned());
+    test_tools.own_session = Some(make_opencode_session("ses_docs"));
 
     run_report(&test_tools.tools(), &test_tools.run(), "PR opened.\n").unwrap();
 

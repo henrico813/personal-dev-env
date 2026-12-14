@@ -11,7 +11,8 @@ use hub::shared::HubError;
 use serde_json::json;
 
 use common::{
-    OpenCodeRow, TestTools, make_agent, make_refusal, make_time, read_events, write_opencode_db,
+    OpenCodeRow, TestTools, make_agent, make_opencode_session, make_refusal, make_time,
+    read_events, write_opencode_db,
 };
 
 /// The model a hub passes for its workers.
@@ -213,12 +214,11 @@ fn run_launch_successor_takes_over_from_caller() {
         data: json!({"model": {"providerID": "claude-code", "id": "claude-opus-5-5", "variant": "high"}}),
     };
     write_opencode_db(&test_tools.build_opencode_path(), &[reply]);
+    test_tools.own_session = Some(make_opencode_session("ses_007"));
     let request = LaunchRequest {
         name: "demo-kb-007-impl-2".parse().unwrap(),
         handoff,
-        mode: LaunchMode::Successor {
-            session_id: Some("ses_007".to_owned()),
-        },
+        mode: LaunchMode::Successor,
         cwd: test_tools.path().to_owned(),
     };
     let now = make_time("2026-11-11T22:14:00+00:00[UTC]");

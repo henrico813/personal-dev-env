@@ -79,13 +79,16 @@ take it. The others exit 2 with `COMMAND works on this machine only`.
 `hub report [--run DIR] [FILE]` writes `report-NAME.md` whole, from
 FILE, or from standard input when FILE is `-` or left out. NAME is
 the agent name Herdr gives the session that runs it, found by
-`OPENCODE_SESSION_ID`, else by `HERDR_PANE_ID`.
+`OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`, else by
+`HERDR_PANE_ID`.
 
 - Prints `report NAME written, N lines`.
 - Exits 3 with `empty report; nothing written` for empty text.
 - Exits 3 with `run this command in your own Herdr pane` outside
   Herdr, or with `HERDR_PANE_ID names NAME, which runs another
-  OpenCode session` when no agent runs `OPENCODE_SESSION_ID`.
+  OpenCode session` when no agent runs that session. The line names
+  the pane's program, such as `Pi`, or none for a program `hub` does
+  not read.
 - Exits 2 with `no file FILE; hub report takes no name, so pass FILE
   or -` when FILE is missing and holds no `/`, as in the old form
   `hub report NAME`.
@@ -508,14 +511,16 @@ only when NAME holds a key that no card has.
 starts its own successor when `hub watch` asks it to hand off. NAME
 opens in a new tab of the caller's workspace, on the model and effort
 of the caller's newest reply, and the caller's "needs you" mark goes.
-The caller is the agent whose OpenCode session runs the command, from
-`OPENCODE_SESSION_ID`. The card steps and `notes.md` line are the
-same. The watch stops watching the caller, since NAME owes its report
-now. `--successor` takes no `--model` or `--workspace`.
+The caller is the agent whose session runs the command, found by
+`OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`. The card steps
+and `notes.md` line are the same. The watch stops watching the
+caller, since NAME owes its report now. `--successor` takes no
+`--model` or `--workspace`.
 
 - Exits 3 before it changes anything outside OpenCode, or when no
   live agent runs the caller's session or that session has no reply
-  to take its model from.
+  to take its model from. A Pi caller gets `hub cannot read the
+  model of a Pi session yet`.
 
 ### watch
 
@@ -892,7 +897,9 @@ The steps of an auto run, in order. Each takes `--run DIR`.
 - `hub alive SESSION` prints an OpenCode session's activity, such as
   `42 messages, newest 14:05:09, last tool bash, working`. The last
   word is `working`, `finished` or `stopped`. Exits 1 with
-  `no OpenCode session SESSION on this machine`.
+  `no OpenCode session SESSION on this machine`. A Pi session, given
+  as the absolute path of its `.jsonl` file, exits 3 with
+  `hub cannot read the activity of a Pi session yet`.
 - `hub go` shows the next hub in the sidebar and prints
   `showing NAME`. `hub gather` moves the hubs' workspaces, and the
   desk, to the top of the sidebar, sets Herdr's agent list as

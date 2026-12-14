@@ -21,8 +21,8 @@ use hub::external::herdr::{
 };
 use hub::external::programs::opencode::OpenCodeProgram;
 use hub::external::programs::{
-    Activity, Program, ProgramError, ProgramStart, Programs, Role, SessionTimes, StartRequest,
-    UserMessage,
+    Activity, Program, ProgramError, ProgramName, ProgramStart, Programs, Role, SessionRef,
+    SessionTimes, StartRequest, UserMessage,
 };
 use hub::external::requests::RequestFolder;
 use hub::shared::Tools;
@@ -827,8 +827,8 @@ pub struct TestTools {
     pub pull_requests: InMemoryPullRequests,
     /// The hub's own pane, as `HERDR_PANE_ID` gives it.
     pub own_pane: Option<String>,
-    /// The hub's own session, as `OPENCODE_SESSION_ID` gives it.
-    pub own_session: Option<String>,
+    /// The own session, as its program's variable gives it.
+    pub own_session: Option<SessionRef>,
     pub pr_list: PathBuf,
     opencode: OpenCodeProgram,
     requests: RequestFolder,
@@ -869,7 +869,7 @@ impl TestTools {
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),
-            own_session: self.own_session.as_deref(),
+            own_session: self.own_session.as_ref(),
             state_folder: &self.state_folder,
             runs_folder: self.folder.path(),
             pr_list: &self.pr_list,
@@ -1002,7 +1002,7 @@ pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) ->
     let path = test_tools.path().join(format!("herdr-hub.{word}"));
     fs::create_dir_all(&path).unwrap();
     let run = RunFolder::open(&path).unwrap();
-    test_tools.own_session = Some(session_id.to_owned());
+    test_tools.own_session = Some(make_opencode_session(session_id));
     let options = NextOptions {
         timeout: Some(Duration::ZERO),
         poll: Duration::ZERO,
@@ -1013,6 +1013,14 @@ pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) ->
     };
     run_next(&test_tools.tools(), &run, &options).unwrap();
     run
+}
+
+/// The OpenCode session `id`, as `OPENCODE_SESSION_ID` gives it.
+pub fn make_opencode_session(id: &str) -> SessionRef {
+    SessionRef {
+        program: ProgramName::OpenCode,
+        id: id.to_owned(),
+    }
 }
 
 /// One unfocused OpenCode agent in workspace `w1`, with pane

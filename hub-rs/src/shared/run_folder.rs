@@ -70,11 +70,16 @@ pub(crate) struct FinishedSession {
 }
 
 /// The hub that last ran `hub next` or `hub watch start` in the run,
-/// by its OpenCode session ID, else by its Herdr pane. Herdr may list
-/// that hub with no name, so its name is not kept.
+/// by its session ID, else by its Herdr pane. Herdr may list that hub
+/// with no name, so its name is not kept.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct RecordedHub {
     pub session_id: Option<String>,
+    /// The session's program as `ProgramName::as_str` names it, such as
+    /// `opencode`. It is text, so a name this version does not know
+    /// still loads. Files written before it was saved have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     pub pane_id: Option<String>,
 }
 

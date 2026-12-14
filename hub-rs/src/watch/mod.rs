@@ -117,10 +117,6 @@ pub struct WatchOptions {
 pub struct WatchStart {
     /// This program, which runs in the background as `hub watch run`.
     pub program: PathBuf,
-    /// The OpenCode session of the tool call that runs
-    /// `hub watch start`, from `OPENCODE_SESSION_ID`, or `None` outside
-    /// OpenCode.
-    pub session_id: Option<String>,
     /// The folder that holds the run folders, `~/.local/state`.
     pub runs_folder: PathBuf,
 }
@@ -946,11 +942,12 @@ pub fn run_watch_start(
         )));
     }
     let recorded = RecordedHub {
-        session_id: start.session_id.clone(),
+        session_id: tools.own_session.map(|own| own.id.clone()),
+        program: tools.own_session.map(|own| own.program.as_str().to_owned()),
         pane_id: tools.own_pane.map(str::to_owned),
     };
     run.record_hub(&recorded)?;
-    let hub = facts::find_own_agent(tools, start.session_id.as_deref())?;
+    let hub = facts::find_own_agent(tools, tools.own_session)?;
     let started = WatchEvent::WatchStarted {
         hub: hub.name.clone(),
     };

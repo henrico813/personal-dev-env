@@ -26,7 +26,7 @@ use hub::commands::{
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
 use hub::external::herdr::HerdrCli;
-use hub::external::programs::opencode::OpenCodeProgram;
+use hub::external::programs::{self, SessionRef, opencode::OpenCodeProgram};
 use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
@@ -100,7 +100,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),
-        own_session: env::var("OPENCODE_SESSION_ID").ok(),
+        own_session: programs::find_own_session(|variable| env::var(variable).ok()),
         state_folder,
         runs_folder: local_state.clone(),
         pr_list: find_pr_list(&home),
@@ -144,7 +144,6 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                 let run = find_run(run)?;
                 let start = WatchStart {
                     program: find_this_program()?,
-                    session_id: env::var("OPENCODE_SESSION_ID").ok(),
                     runs_folder: local_state.clone(),
                 };
                 watch::run_watch_start(&tools, &run, &start, &now)
@@ -298,9 +297,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     model: model.clone(),
                     workspace: workspace.clone(),
                 },
-                None => LaunchMode::Successor {
-                    session_id: env::var("OPENCODE_SESSION_ID").ok(),
-                },
+                None => LaunchMode::Successor,
             };
             let request = LaunchRequest {
                 name: name.clone(),
@@ -339,7 +336,9 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         },
         Command::Flag { name } => flag::run_flag(&tools, name, cli.machine.is_none()),
         Command::Unflag { name } => flag::run_unflag(&tools, name, cli.machine.is_none()),
-        Command::Alive { session } => alive::run_alive(&tools, session, &now),
+        Command::Alive { session } => {
+            alive::run_alive(&tools, &SessionRef::from_typed_id(session), &now)
+        }
         Command::Requests { json } => requests::run_requests(&tools, *json, now.timestamp()),
         Command::Go => sidebar::run_go(&tools),
         Command::Gather => sidebar::run_gather(&tools),

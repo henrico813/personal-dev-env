@@ -567,6 +567,7 @@ impl AgentStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentKind {
     OpenCode,
+    Pi,
     Claude,
     /// Any other, such as `codex`, by Herdr's name for it. Empty while
     /// Herdr has not yet detected the program.
@@ -787,6 +788,7 @@ fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, HerdrError> 
         _ => {
             let kind = match read_text(raw, "agent")?.as_str() {
                 "opencode" => AgentKind::OpenCode,
+                "pi" => AgentKind::Pi,
                 "claude" => AgentKind::Claude,
                 other => AgentKind::Other(other.to_owned()),
             };

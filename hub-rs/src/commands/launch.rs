@@ -10,7 +10,7 @@ use super::Outcome;
 use super::handoff::{SessionPlace, make_handoff_prompt, start_session};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
-use crate::external::programs::{ProgramName, Role, StartRequest};
+use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest};
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
@@ -38,9 +38,8 @@ pub enum LaunchMode {
         workspace: Option<String>,
     },
     /// A worker starts its own successor, in a new tab beside it on its
-    /// own model and effort. The session is the caller's, from
-    /// `OPENCODE_SESSION_ID`, or `None` outside OpenCode.
-    Successor { session_id: Option<String> },
+    /// own model and effort. The caller is `Tools::own_session`.
+    Successor,
 }
 
 /// Starts the worker NAME and gives it its handoff. A `worker_added`
@@ -105,8 +104,8 @@ pub fn run_launch(
             let place = choose_place(tools, name, workspace.as_deref(), card_key)?;
             (place, model.clone(), None)
         }
-        LaunchMode::Successor { session_id } => {
-            let (caller, model) = find_caller_and_model(tools, &agents, session_id.as_deref())?;
+        LaunchMode::Successor => {
+            let (caller, model) = find_caller_and_model(tools, &agents, tools.own_session)?;
             let place = SessionPlace::Tab {
                 workspace_id: caller.workspace_id.clone(),
             };
@@ -263,30 +262,29 @@ fn choose_place(
     })
 }
 
-/// Returns the agent that runs the caller's OpenCode session, and the
-/// model and effort of its newest reply.
+/// Returns the agent that runs the caller's session, and the model and
+/// effort of its newest reply, read by the session's program.
 fn find_caller_and_model(
     tools: &Tools<'_>,
     agents: &[Agent],
-    session_id: Option<&str>,
+    session: Option<&SessionRef>,
 ) -> Result<(Agent, String), HubError> {
-    let Some(session_id) = session_id else {
+    let Some(SessionRef { program, id }) = session else {
         return Err(HubError::NotDone(
             "run hub launch --successor from an OpenCode session".to_owned(),
         ));
     };
     let Some(caller) = agents
         .iter()
-        .find(|agent| agent.session_id.as_deref() == Some(session_id))
+        .find(|agent| agent.session_id.as_deref() == Some(id.as_str()))
     else {
         return Err(HubError::NotDone(format!(
-            "no live agent runs OpenCode session {session_id}"
+            "no live agent runs {program} session {id}"
         )));
     };
-    let opencode = tools.programs.get(ProgramName::OpenCode);
-    let Some(model) = opencode.read_model(session_id)? else {
+    let Some(model) = tools.programs.get(*program).read_model(id)? else {
         return Err(HubError::NotDone(format!(
-            "OpenCode session {session_id} has no reply to take its model from"
+            "{program} session {id} has no reply to take its model from"
         )));
     };
     Ok((caller.clone(), model))
