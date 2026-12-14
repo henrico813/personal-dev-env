@@ -160,7 +160,7 @@ pub(crate) fn read_open_questions(cards: &dyn Cards) -> Result<Vec<OpenQuestion>
 ///
 /// # Errors
 ///
-/// The first OpenCode read that fails.
+/// The first read from `program` that fails.
 pub(crate) fn find_typed_since_asked(
     program: &dyn Program,
     question: &OpenQuestion,

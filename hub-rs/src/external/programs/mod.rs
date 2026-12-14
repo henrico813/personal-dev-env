@@ -1,8 +1,8 @@
-//! Answers the hub's questions about agent sessions, and builds the
-//! arguments that start them, with one adapter per agent program.
-//! Commands ask `Programs` for an adapter, by program name or by the
-//! kind Herdr reports for a pane, and never read a program's own files
-//! or write its arguments. OpenCode is the only program so far.
+//! The program layer answers the hub's questions about agent sessions,
+//! and builds the arguments that start them, with one adapter per agent
+//! program. Commands ask `Programs` for an adapter, by program name or
+//! by the kind Herdr reports for a pane, and never read a program's own
+//! files or write its arguments. OpenCode is the only program so far.
 
 pub mod opencode;
 

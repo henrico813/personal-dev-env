@@ -141,8 +141,7 @@ impl fmt::Display for OpenCodeError {
     }
 }
 
-/// Keeps the message, so a failed read prints as it did before the
-/// session layer.
+/// Keeps only the message, which is all `hub` prints for a failed read.
 impl From<OpenCodeError> for ProgramError {
     fn from(error: OpenCodeError) -> ProgramError {
         ProgramError::Read(error.to_string())
