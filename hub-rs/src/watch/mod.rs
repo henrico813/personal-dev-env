@@ -44,7 +44,7 @@ use jiff::{SignedDuration, Timestamp, Zoned};
 
 use crate::commands::{Outcome, auto, sidebar};
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
-use crate::external::opencode::OpenCodeDb;
+use crate::external::programs::Program;
 use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
 use crate::shared::messages::{self, Delivery, MessageCounts, Target};
 use crate::shared::questions::read_open_questions;
@@ -159,7 +159,7 @@ impl IdleClock {
     /// every check of every session.
     fn read_idle_context(
         &mut self,
-        opencode: &OpenCodeDb,
+        program: &dyn Program,
         agent: &Agent,
         session: &str,
     ) -> Result<Option<u64>, HubError> {
@@ -168,7 +168,7 @@ impl IdleClock {
         {
             return Ok(*tokens);
         }
-        let tokens = opencode.read_context_tokens(session)?;
+        let tokens = program.read_context_tokens(session)?;
         self.context
             .insert(agent.name.clone(), (agent.state_seq, tokens));
         Ok(tokens)

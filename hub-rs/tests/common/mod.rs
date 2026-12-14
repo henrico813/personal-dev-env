@@ -19,12 +19,15 @@ use hub::external::herdr::{
     Agent, AgentKind, AgentStart, AgentStatus, DeskBoard, Herdr, HerdrCode, HerdrError, NewPlace,
     Pane, PaneDestination, PlaceIds, ProcessInfo, Workspace,
 };
-use hub::external::opencode::OpenCodeDb;
+use hub::external::programs::opencode::OpenCodeProgram;
+use hub::external::programs::{
+    Activity, Program, ProgramError, Programs, SessionTimes, UserMessage,
+};
 use hub::external::requests::RequestFolder;
 use hub::shared::Tools;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
-use jiff::Zoned;
+use jiff::{Timestamp, Zoned};
 use rusqlite::Connection;
 use serde_json::Value;
 
@@ -745,6 +748,50 @@ impl Cards for InMemoryCards {
     }
 }
 
+/// A program adapter that gives `context_tokens` for every session
+/// and has no other data, like a program whose sessions are new.
+pub struct InMemoryProgram {
+    pub context_tokens: Option<u64>,
+}
+
+impl Program for InMemoryProgram {
+    fn read_context_tokens(&self, _session: &str) -> Result<Option<u64>, ProgramError> {
+        Ok(self.context_tokens)
+    }
+
+    fn read_first_reply_effort(&self, _session: &str) -> Result<Option<String>, ProgramError> {
+        Ok(None)
+    }
+
+    fn read_model(&self, _session: &str) -> Result<Option<String>, ProgramError> {
+        Ok(None)
+    }
+
+    fn read_activity(
+        &self,
+        _session: &str,
+        _now: &Zoned,
+    ) -> Result<Option<Activity>, ProgramError> {
+        Ok(None)
+    }
+
+    fn find_session_folder(&self, _session: &str) -> Result<Option<PathBuf>, ProgramError> {
+        Ok(None)
+    }
+
+    fn read_session_times(&self, _session: &str) -> Result<Option<SessionTimes>, ProgramError> {
+        Ok(None)
+    }
+
+    fn read_user_messages_since(
+        &self,
+        _session: &str,
+        _since: Timestamp,
+    ) -> Result<Vec<UserMessage>, ProgramError> {
+        Ok(Vec::new())
+    }
+}
+
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
@@ -763,7 +810,7 @@ pub struct TestTools {
     /// The hub's own session, as `OPENCODE_SESSION_ID` gives it.
     pub own_session: Option<String>,
     pub pr_list: PathBuf,
-    opencode: OpenCodeDb,
+    opencode: OpenCodeProgram,
     requests: RequestFolder,
     parked: ParkedFolder,
     state_folder: PathBuf,
@@ -784,7 +831,7 @@ impl TestTools {
             own_pane: None,
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
-            opencode: OpenCodeDb::new(folder.path().join("opencode.db")),
+            opencode: OpenCodeProgram::new(folder.path().join("opencode.db")),
             requests: RequestFolder::new(state_folder.join("pr-write")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
@@ -798,7 +845,7 @@ impl TestTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            opencode: &self.opencode,
+            programs: Programs::new(&self.opencode),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),

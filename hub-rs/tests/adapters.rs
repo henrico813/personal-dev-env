@@ -893,7 +893,8 @@ mod requests {
 mod opencode {
     use std::path::Path;
 
-    use hub::external::opencode::OpenCodeDb;
+    use hub::external::programs::Program;
+    use hub::external::programs::opencode::OpenCodeProgram;
 
     use super::common::{TempFolder, write_opencode_session};
 
@@ -902,14 +903,14 @@ mod opencode {
     /// A wrong folder, or a missing session read as present, sends the
     /// review comments to a session that knows nothing of the work.
     #[test]
-    fn find_session_returns_folder_or_none() {
+    fn find_session_folder_returns_folder_or_none() {
         let folder = TempFolder::new();
         let database = folder.path().join("opencode.db");
         write_opencode_session(&database, "ses_007", Path::new("/home/u/wt/demo-kb-007"));
-        let opencode = OpenCodeDb::new(database);
+        let opencode = OpenCodeProgram::new(database);
 
-        let found = opencode.find_session("ses_007").unwrap();
-        let missing = opencode.find_session("ses_gone").unwrap();
+        let found = opencode.find_session_folder("ses_007").unwrap();
+        let missing = opencode.find_session_folder("ses_gone").unwrap();
 
         assert_eq!(found.as_deref(), Some(Path::new("/home/u/wt/demo-kb-007")));
         assert_eq!(missing, None);

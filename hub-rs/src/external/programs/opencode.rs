@@ -1,6 +1,7 @@
-//! Reads sessions from this machine's OpenCode database, read-only.
-//! Read `count_trusted_context` and `judge_activity` for the two rules
-//! this file holds; the rest are queries.
+//! Reads sessions from this machine's OpenCode database, read-only,
+//! for `OpenCodeProgram`. Read `count_trusted_context` and
+//! `judge_activity` for the two rules this file holds; the rest are
+//! queries.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -9,55 +10,65 @@ use jiff::{Timestamp, Zoned};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
+use super::{Activity, ActivityWord, Program, ProgramError, SessionTimes, UserMessage};
+
 /// A session with no tool running that changed nothing for this long
 /// has stopped.
 const QUIET_MS: i64 = 2 * 60 * 1000;
 
-/// The OpenCode database, opened read-only for each read.
-pub struct OpenCodeDb {
-    path: PathBuf,
+/// The OpenCode `Program`. A machine with no OpenCode database reads
+/// as one with no sessions.
+pub struct OpenCodeProgram {
+    database: OpenCodeDb,
 }
 
-/// What `run_alive` shows about a session.
-pub(crate) struct Activity {
-    pub message_count: usize,
-    pub newest: Timestamp,
-    /// The newest tool the session called, or `None` before any.
-    pub last_tool: Option<String>,
-    pub word: ActivityWord,
-}
-
-/// When a session started and last changed, in milliseconds since
-/// 1970.
-pub(crate) struct SessionTimes {
-    pub created_ms: i64,
-    pub updated_ms: i64,
-}
-
-/// A message OpenCode stores as the user's. It may come from the hub
-/// or the watch, which type into the session's pane too.
-pub(crate) struct UserMessage {
-    pub at: Timestamp,
-    pub text: String,
-}
-
-/// Whether a session works, finished its turn or stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ActivityWord {
-    Working,
-    Finished,
-    Stopped,
-}
-
-impl ActivityWord {
-    /// Returns the word `run_alive` ends its line with.
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            ActivityWord::Working => "working",
-            ActivityWord::Finished => "finished",
-            ActivityWord::Stopped => "stopped",
+impl OpenCodeProgram {
+    /// Reads the database at `path`, which `main` gives as
+    /// `~/.local/share/opencode/opencode.db`.
+    pub fn new(path: PathBuf) -> OpenCodeProgram {
+        OpenCodeProgram {
+            database: OpenCodeDb { path },
         }
     }
+}
+
+impl Program for OpenCodeProgram {
+    fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError> {
+        Ok(self.database.read_context_tokens(session)?)
+    }
+
+    fn read_first_reply_effort(&self, session: &str) -> Result<Option<String>, ProgramError> {
+        Ok(self.database.read_first_reply_effort(session)?)
+    }
+
+    fn read_model(&self, session: &str) -> Result<Option<String>, ProgramError> {
+        Ok(self.database.read_model(session)?)
+    }
+
+    fn read_activity(&self, session: &str, now: &Zoned) -> Result<Option<Activity>, ProgramError> {
+        Ok(self.database.read_activity(session, now)?)
+    }
+
+    fn find_session_folder(&self, session: &str) -> Result<Option<PathBuf>, ProgramError> {
+        Ok(self.database.find_session(session)?)
+    }
+
+    fn read_session_times(&self, session: &str) -> Result<Option<SessionTimes>, ProgramError> {
+        Ok(self.database.read_session_times(session)?)
+    }
+
+    fn read_user_messages_since(
+        &self,
+        session: &str,
+        since: Timestamp,
+    ) -> Result<Vec<UserMessage>, ProgramError> {
+        Ok(self.database.read_user_messages_since(session, since)?)
+    }
+}
+
+/// The OpenCode database, opened read-only for each read.
+struct OpenCodeDb {
+    path: PathBuf,
 }
 
 /// One model step's token counts.
@@ -76,13 +87,11 @@ struct MessageRow {
 
 /// A database read that failed.
 #[derive(Debug)]
-pub enum OpenCodeError {
+enum OpenCodeError {
     /// Locked, or its tables changed.
     Database(rusqlite::Error),
     /// A row whose JSON does not parse.
     BadRow(String),
-    /// `run_alive` asked for a session the database lacks.
-    NoSession(String),
 }
 
 impl fmt::Display for OpenCodeError {
@@ -92,31 +101,19 @@ impl fmt::Display for OpenCodeError {
                 write!(formatter, "cannot read the OpenCode database: {error}")
             }
             OpenCodeError::BadRow(message) => formatter.write_str(message),
-            OpenCodeError::NoSession(session) => {
-                write!(formatter, "no OpenCode session {session} on this machine")
-            }
         }
     }
 }
 
-/// Returns the `rusqlite` error behind a `Database` failure, and lets
-/// `HubError::source` return this one.
-impl std::error::Error for OpenCodeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            OpenCodeError::Database(error) => Some(error),
-            OpenCodeError::BadRow(_) | OpenCodeError::NoSession(_) => None,
-        }
+/// Keeps the message, so a failed read prints as it did before the
+/// session layer.
+impl From<OpenCodeError> for ProgramError {
+    fn from(error: OpenCodeError) -> ProgramError {
+        ProgramError::Read(error.to_string())
     }
 }
 
 impl OpenCodeDb {
-    /// Reads the database at `path`, which `main` gives as
-    /// `~/.local/share/opencode/opencode.db`.
-    pub fn new(path: PathBuf) -> OpenCodeDb {
-        OpenCodeDb { path }
-    }
-
     /// Returns the context of the newest trusted step, or `None` when
     /// there is none. A missing database file reads as no rows.
     pub(crate) fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, OpenCodeError> {
@@ -266,7 +263,7 @@ impl OpenCodeDb {
     /// Returns the folder a session works in, from the `session_v2`
     /// table, or `None` when the database lacks the session. OpenCode
     /// no longer writes new sessions to its older `session` table.
-    pub fn find_session(&self, session: &str) -> Result<Option<PathBuf>, OpenCodeError> {
+    fn find_session(&self, session: &str) -> Result<Option<PathBuf>, OpenCodeError> {
         let Some(connection) = self.open()? else {
             return Ok(None);
         };

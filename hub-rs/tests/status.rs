@@ -6,10 +6,12 @@ use std::time::{Duration, SystemTime};
 use hub::commands::status::run_status;
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus, Workspace};
+use hub::external::programs::Programs;
+use hub::shared::Tools;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use common::{TestTools, make_agent, make_card_repo, make_time};
+use common::{InMemoryProgram, TestTools, make_agent, make_card_repo, make_time};
 
 /// Runs `run_status` for JSON and returns what it printed.
 fn read_status_json(test_tools: &TestTools) -> Value {
@@ -481,6 +483,41 @@ fn run_status_warns_hub_pane_without_name() {
         status["problems"],
         json!(["hub pane has no name -> herdr agent rename w1:kanban-hub-4 NAME"])
     );
+}
+
+/// `run_status` must take each session's context from the program
+/// layer, for the hub line and for each row. Other programs plug in
+/// there, so a read around the layer would show no context for them.
+#[test]
+fn run_status_reads_context_from_program_layer() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        Agent {
+            session_id: Some("ses_hub".to_owned()),
+            ..make_agent("kanban-hub-4", AgentStatus::Working)
+        },
+        Agent {
+            session_id: Some("ses_docs".to_owned()),
+            ..make_agent("docs-fix", AgentStatus::Working)
+        },
+    ];
+    test_tools.own_pane = Some("w1:kanban-hub-4".to_owned());
+    let program = InMemoryProgram {
+        context_tokens: Some(131_204),
+    };
+    let tools = Tools {
+        programs: Programs::new(&program),
+        ..test_tools.tools()
+    };
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_status(&tools, &test_tools.run(), true, &now).unwrap();
+
+    let status: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    let rows = status["sessions"].as_array().unwrap();
+    let docs_row = rows.iter().find(|row| row["name"] == "docs-fix").unwrap();
+    assert_eq!(status["hub"]["context_tokens"], json!(131_204));
+    assert_eq!(docs_row["context_tokens"], json!(131_204));
 }
 
 /// A hub that adopts an old hub after a handoff must still close the

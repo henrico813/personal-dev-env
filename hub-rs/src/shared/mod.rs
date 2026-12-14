@@ -26,7 +26,8 @@ use jiff::SignedDuration;
 use crate::external::cards::{CardCli, CardError, Cards};
 use crate::external::github::{GhCli, PullRequests};
 use crate::external::herdr::{Herdr, HerdrCli, HerdrError};
-use crate::external::opencode::{OpenCodeDb, OpenCodeError};
+use crate::external::programs::opencode::OpenCodeProgram;
+use crate::external::programs::{ProgramError, Programs};
 use crate::external::requests::RequestFolder;
 use parking::ParkedFolder;
 
@@ -68,8 +69,8 @@ pub enum HubError {
     Herdr(HerdrError),
     /// Exit 1.
     Card(CardError),
-    /// Exit 1.
-    OpenCode(OpenCodeError),
+    /// A session read that failed. Exit 1.
+    Program(ProgramError),
     /// A run folder or state file the hub could not read or write.
     /// Exit 1.
     File { path: PathBuf, source: io::Error },
@@ -88,7 +89,7 @@ impl HubError {
             | HubError::Unsure { .. }
             | HubError::Herdr(_)
             | HubError::Card(_)
-            | HubError::OpenCode(_)
+            | HubError::Program(_)
             | HubError::File { .. } => 1,
             HubError::Usage(_) => 2,
             HubError::NotDone(_) => 3,
@@ -109,7 +110,7 @@ impl fmt::Display for HubError {
             }
             HubError::Herdr(error) => write!(formatter, "{error}"),
             HubError::Card(error) => write!(formatter, "{error}"),
-            HubError::OpenCode(error) => write!(formatter, "{error}"),
+            HubError::Program(error) => write!(formatter, "{error}"),
             HubError::File { path, source } => write!(formatter, "{}: {source}", path.display()),
             HubError::PartlyDone { done, error } => write!(formatter, "{done}, but {error}"),
         }
@@ -122,7 +123,7 @@ impl std::error::Error for HubError {
         match self {
             HubError::Herdr(error) => Some(error),
             HubError::Card(error) => Some(error),
-            HubError::OpenCode(error) => Some(error),
+            HubError::Program(error) => Some(error),
             HubError::File { source, .. } => Some(source),
             HubError::PartlyDone { error, .. } => Some(error.as_ref()),
             HubError::Usage(_)
@@ -145,9 +146,9 @@ impl From<CardError> for HubError {
     }
 }
 
-impl From<OpenCodeError> for HubError {
-    fn from(error: OpenCodeError) -> HubError {
-        HubError::OpenCode(error)
+impl From<ProgramError> for HubError {
+    fn from(error: ProgramError) -> HubError {
+        HubError::Program(error)
     }
 }
 
@@ -189,7 +190,9 @@ pub struct Tools<'a> {
     pub herdr: &'a dyn Herdr,
     pub cards: &'a dyn Cards,
     pub pull_requests: &'a dyn PullRequests,
-    pub opencode: &'a OpenCodeDb,
+    /// The adapter of each agent program, which every session read
+    /// goes through.
+    pub programs: Programs<'a>,
     pub requests: &'a RequestFolder,
     pub parked: &'a ParkedFolder,
     /// This hub's own pane, from `HERDR_PANE_ID`, or `None` outside
@@ -220,7 +223,7 @@ pub struct OwnedTools {
     pub herdr: HerdrCli,
     pub cards: CardCli,
     pub pull_requests: GhCli,
-    pub opencode: OpenCodeDb,
+    pub opencode: OpenCodeProgram,
     pub requests: RequestFolder,
     pub parked: ParkedFolder,
     pub own_pane: Option<String>,
@@ -238,7 +241,7 @@ impl OwnedTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            opencode: &self.opencode,
+            programs: Programs::new(&self.opencode),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),

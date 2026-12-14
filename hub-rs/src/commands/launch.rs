@@ -10,6 +10,7 @@ use super::Outcome;
 use super::handoff::{SessionPlace, make_handoff_prompt, start_session};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
+use crate::external::programs::ProgramName;
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
@@ -270,7 +271,8 @@ fn find_caller_and_model(
             "no live agent runs OpenCode session {session_id}"
         )));
     };
-    let Some(model) = tools.opencode.read_model(session_id)? else {
+    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let Some(model) = opencode.read_model(session_id)? else {
         return Err(HubError::NotDone(format!(
             "OpenCode session {session_id} has no reply to take its model from"
         )));

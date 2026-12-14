@@ -26,7 +26,7 @@ use hub::commands::{
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
 use hub::external::herdr::HerdrCli;
-use hub::external::opencode::OpenCodeDb;
+use hub::external::programs::opencode::OpenCodeProgram;
 use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
@@ -96,7 +96,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         ),
         cards: CardCli::new(PathBuf::from("card")),
         pull_requests: GhCli::new(PathBuf::from("gh")),
-        opencode: OpenCodeDb::new(home.join(".local/share/opencode/opencode.db")),
+        opencode: OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db")),
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),

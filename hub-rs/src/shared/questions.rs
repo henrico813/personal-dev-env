@@ -13,7 +13,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::external::cards::{CardError, CardKey, Cards, Stage};
-use crate::external::opencode::{OpenCodeDb, OpenCodeError};
+use crate::external::programs::{Program, ProgramError};
 use crate::shared::messages::SEND_PREFIX;
 use crate::watch::PROD_PREFIX;
 
@@ -162,10 +162,10 @@ pub(crate) fn read_open_questions(cards: &dyn Cards) -> Result<Vec<OpenQuestion>
 ///
 /// The first OpenCode read that fails.
 pub(crate) fn find_typed_since_asked(
-    opencode: &OpenCodeDb,
+    program: &dyn Program,
     question: &OpenQuestion,
     time_zone: &TimeZone,
-) -> Result<Vec<(String, Timestamp)>, OpenCodeError> {
+) -> Result<Vec<(String, Timestamp)>, ProgramError> {
     let Some(since) = question
         .asked_on
         .and_then(|date| date.to_zoned(time_zone.clone()).ok())
@@ -174,7 +174,7 @@ pub(crate) fn find_typed_since_asked(
     };
     let mut typed = Vec::new();
     for session in &question.sessions {
-        let newest = opencode
+        let newest = program
             .read_user_messages_since(session, since.timestamp())?
             .into_iter()
             .filter(|message| {
