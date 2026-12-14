@@ -18,7 +18,9 @@
 {{- /* A tap on the session tab bar from a phone switches the pane to
 another session, so the bar stays off. */ -}}
 {{- $config = $config | setValueAtPath "tabs.mode" "off" -}}
-{{- $keybinds = mergeOverwrite $keybinds (dict "agent.cycle" "tab" "agent.cycle.reverse" "shift+tab") -}}
+{{- /* OpenCode quits on ctrl+d when the prompt is empty. Vim users press ctrl+d
+to scroll down, so app.exit keeps only ctrl+c and <leader>q. */ -}}
+{{- $keybinds = mergeOverwrite $keybinds (dict "agent.cycle" "tab" "agent.cycle.reverse" "shift+tab" "app.exit" "ctrl+c,<leader>q") -}}
 {{- $config = set $config "keybinds" $keybinds -}}
 {{- /* Herdr's ./herdr-opencode stays so Herdr reports its integration current.
 "-herdr.opencode.session-selection" turns that plugin off, and
@@ -36,7 +38,27 @@ turns off plugins listed before it, so both go at the end. */ -}}
 {{- $config = set $config "plugins" $plugins -}}
 {{- end -}}
 {{- /* ./pde-usage shows subagent tokens, prices and context above the prompt
-and in the sidebar. Moving it to the end keeps one entry on every install. */ -}}
+and in the sidebar. Moving it to the end, before opencode-vim, keeps one entry
+on every install. */ -}}
 {{- $plugins := get $config "plugins" | default (list) -}}
-{{- $config = set $config "plugins" (append (without $plugins "./pde-usage") "./pde-usage") -}}
+{{- $plugins = append (without $plugins "./pde-usage") "./pde-usage" -}}
+{{- /* opencode-vim adds vim keys to the prompt and replies. It is pinned, so an
+update cannot change keys before someone tries it. "passthrough" turns off its
+ctrl+/ side-terminal key and its alt+h and alt+l pane keys. Any other
+opencode-vim entry, pinned or not, is dropped, so the pin replaces it. */ -}}
+{{- $vimPackage := "opencode-vim" -}}
+{{- $kept := list -}}
+{{- range $plugins -}}
+{{- $name := . -}}
+{{- if kindIs "map" . -}}
+{{- $name = get . "package" -}}
+{{- end -}}
+{{- $name = toString $name -}}
+{{- if not (or (eq $name $vimPackage) (hasPrefix (printf "%s@" $vimPackage) $name)) -}}
+{{- $kept = append $kept . -}}
+{{- end -}}
+{{- end -}}
+{{- $panes := dict "<C-/>" "passthrough" "<M-h>" "passthrough" "<M-l>" "passthrough" -}}
+{{- $vim := dict "package" (printf "%s@0.0.30" $vimPackage) "options" (dict "vim" (dict "keymaps" (dict "panes" $panes))) -}}
+{{- $config = set $config "plugins" (append $kept $vim) -}}
 {{ $config | toPrettyJson }}
