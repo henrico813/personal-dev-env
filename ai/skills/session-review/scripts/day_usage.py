@@ -17,7 +17,12 @@ from contextlib import closing
 from datetime import date, datetime, time, timedelta
 
 from opencode_source import DB, OpenCodeSource
-from usage_cost import UsageSource, calculate_step_cost, describe_cost
+from usage_cost import (
+    Usage,
+    UsageSource,
+    calculate_step_cost,
+    describe_cost,
+)
 
 SESSIONS_SHOWN = 10
 
@@ -41,16 +46,16 @@ def report_day(source: UsageSource, day: date) -> list[str]:
     for usage in usages:
         priced = calculate_step_cost(usage, source)
         dollars = sum(priced.values()) if priced else 0.0
-        totals = models.setdefault(
-            f"{usage.provider}/{usage.model}", [0, 0, 0.0, False]
-        )
+        name = f"{usage.provider}/{usage.model}"
+        if name not in models:
+            models[name] = [0, 0, 0.0, describe_price_kind(usage, source)]
+        totals = models[name]
         totals[0] += 1
         totals[1] += sum(
             usage.tokens.get(kind, 0)
             for kind in ("cache write", "cache read", "uncached")
         )
         totals[2] += dollars
-        totals[3] = totals[3] or priced is None
         sessions.setdefault(usage.session, [usage.title, 0.0])[1] += dollars
     lines = [
         f"day {day.isoformat()}, model steps {len(usages):,},"
@@ -58,10 +63,10 @@ def report_day(source: UsageSource, day: date) -> list[str]:
         describe_cost(usages, source),
         "by model",
     ]
-    for name, (count, read, dollars, unpriced) in sorted(
+    for name, (count, read, dollars, kind) in sorted(
         models.items(), key=lambda item: -item[1][2]
     ):
-        cost = "unpriced" if unpriced else f"${dollars:,.2f}"
+        cost = kind or f"${dollars:,.2f}"
         lines.append(
             f"  {name} steps {count:,} tokens read {read:,} cost {cost}"
         )
@@ -70,6 +75,17 @@ def report_day(source: UsageSource, day: date) -> list[str]:
     for session, (title, dollars) in ranked[:SESSIONS_SHOWN]:
         lines.append(f"  {session} ${dollars:,.2f} {title[:60]}".rstrip())
     return lines
+
+
+def describe_price_kind(usage: Usage, source: UsageSource) -> str:
+    """Return ``unpriced`` or ``free`` for a step's model, else ``""``.
+
+    A free model is one whose rates are all zero, such as a local one.
+    """
+    rates = source.find_rates(usage.provider, usage.model)
+    if rates is None:
+        return "unpriced"
+    return "" if any(rates.values()) else "free"
 
 
 def main() -> None:

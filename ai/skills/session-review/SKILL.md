@@ -58,16 +58,20 @@ zero tokens and adds them to the next step; the script leaves that
 next step out.
 
 It also prints a list-price cost line for the session's own steps,
-priced step by step from OpenCode's
-`~/.cache/opencode/models.json`, the session model's rates per
-million tokens, and a `subagents list-price cost` line for its direct
-subagents. The cost is an estimate at API list price, not a bill.
+the session model's rates per million tokens, and a `subagents
+list-price cost` line for its direct subagents. Each step is priced
+from OpenCode's `~/.cache/opencode/models.json`, or from
+`LISTED_PRICES` in `scripts/opencode_source.py` for models that file
+lacks. The cost is an estimate at API list price, not a bill.
 Cache writes cost more than ten times cache reads, so cost often
 follows tokens written to the cache, such as after a compaction or a
-cache that expired, more than tokens read. Steps whose model has no
-price, often a model run on this PC that costs nothing, are counted as
-unpriced, not as free. Give their count next to the total, since the
-total leaves them out.
+cache that expired, more than tokens read. Models of the providers
+in `LOCAL_PROVIDERS` run locally and cost nothing, so
+they add $0.00, and the day script's by-model list calls them
+`free`. The cost line ends with each other model that has no price,
+with its tokens of all four kinds. The total leaves those models
+out, so the first line of each review message names them, as Output
+format shows. To price one, add it to `LISTED_PRICES`.
 
 For a whole day across all sessions, follow "Day review" below
 instead of these steps.
@@ -209,8 +213,8 @@ skips the steps above and their fresh check.
    It prints:
 
    - a `day` line with the day's model steps and sessions;
-   - the list-price cost line by token kind, which ends with the
-     count of unpriced steps when there are any;
+   - the list-price cost line by token kind, which ends with each
+     unpriced model and its tokens when there are any;
    - a `by model` list with each model's steps, tokens read and
      cost, costliest first;
    - a `costliest sessions` list of at most ten lines, costliest
@@ -275,13 +279,13 @@ every other `<...>` is copied from the day script:
     - <fact with its numbers>
 
 The table has one row per session line the script printed, in its
-order, numbered from 1. A model the script prints as unpriced keeps
-the word `unpriced` in place of a cost.
+order, numbered from 1. A model the script prints as unpriced or
+free keeps that word in place of a cost.
 
 A day review message:
 
     Day review of <date>: <model steps> model steps, <sessions>
-    sessions.
+    sessions. Unpriced: <provider/model> <tokens> tokens, ...
 
     <the list-price cost line, as printed>
 
@@ -298,7 +302,7 @@ A day review message:
 
 A session review message:
 
-    Session review of <title>, saved to <review file path>.
+    Session review of <title>, saved to <review file path>. Unpriced: <provider/model> <tokens> tokens, ...
 
     <one line: list-price cost, tokens read, peak context, steps>
 
@@ -318,6 +322,11 @@ A session review message:
     To brief a local model, see the model-routing skill.
 
     Reply with the numbers to apply.
+
+In both messages, the `Unpriced:` sentence lists each model the
+cost line names after `unpriced`, in its order, with the tokens the
+cost line gives it. Leave the sentence out when the cost line names
+no model.
 
 ## Guardrails
 
@@ -365,6 +374,8 @@ For a session review:
   as step 4 asks.
 - Each dollar amount is list price, from the scripts.
 - The fresh check ran, or the message says it did not.
+- The message's first line names each unpriced model the cost
+  line names.
 - Nothing was changed except the review file and new trial cases.
 
 For a day review:
@@ -374,6 +385,8 @@ For a day review:
   patterns.
 - The message has no table, at most three patterns, and the
   commands that open the file.
+- The message's first line names each unpriced model the cost
+  line names.
 - When the day script failed or found 0 steps, the user got one
   message and no new file was saved.
 - Each number in the file and the message is one the day script
