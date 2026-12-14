@@ -34,7 +34,8 @@ pub enum Hubs {
     /// Every hub Herdr lists now, found among the `herdr-hub.*` folders
     /// in this folder, `~/.local/state`.
     Live(PathBuf),
-    /// Only the run in this folder, from the board's hidden run option.
+    /// Only the run in this folder, without Herdr's hub list or the
+    /// watch check. The board tests use it.
     Given(PathBuf),
 }
 
@@ -202,7 +203,7 @@ pub(crate) fn read_queue(
         }
     };
     let mut faults = Vec::new();
-    // The hidden run option reads one run with no watch to report on.
+    // The board tests pass a given run and start no watch.
     if matches!(hubs, Hubs::Live(_)) && !runs.is_empty() {
         match watch::is_watch_running(tools.state_folder) {
             Ok(true) => {}

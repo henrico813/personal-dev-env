@@ -584,9 +584,6 @@ a merge, a done card, or never
     #[command(after_help = "Example: hub board --listen")]
     #[command(group(ArgGroup::new("output").args(["print", "dump", "control", "json"])))]
     Board {
-        /// Show only one run's sessions
-        #[arg(long = "run", value_name = "DIR", hide = true)]
-        only_run: Option<PathBuf>,
         /// One screen as text
         #[arg(long)]
         print: bool,

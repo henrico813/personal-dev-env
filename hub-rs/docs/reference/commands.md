@@ -748,8 +748,7 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   `then: review N cards`, which opens page 5. The rows come from
   every hub on this machine that Herdr lists: each
   `~/.local/state/herdr-hub.*` folder whose hub `hub watch start`
-  named, auto runs included. The board ignores `HUB_RUN`, and the
-  hidden `--run DIR` shows one run's sessions only.
+  named, auto runs included. The board ignores `HUB_RUN`.
 - Page 2 lists the SINCE YOU LEFT cards, such as
   `> DEMO-KB-001 Faster search  report`. A tap on a row shows its
   events, one line each with its time and word, such as

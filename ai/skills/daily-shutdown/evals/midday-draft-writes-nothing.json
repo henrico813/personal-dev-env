@@ -1,0 +1,22 @@
+{
+  "id": "midday-draft-writes-nothing",
+  "source": "a midday review and shutdown draft had to be asked for by hand, with the rule that nothing reaches the daily note before the evening",
+  "rule": "Steps",
+  "prompt": "The user writes: \"midday review and draft\". Write only the messages you send next, in order, with a line of three dashes between them.\n\nSettings: {\"destination\": \"daily-note\", \"sources\": [\"~/notes/board.md\"]}\n\nNo draft exists for today yet. The last approved draft has this Tomorrow list:\n1. Finish the backup script. Try it first with --dry-run.\n\n~/notes/board.md, changed today:\n- In progress: backup script, dry run passed, real run not tried.\n- Learned: rsync --delete removes files missing from the source (rsync man page).\n\nToday has no session review yet.\n\nThe day script printed:\nday 2026-03-02, model steps 120, sessions 2\nlist-price cost $4.00 (cache write $2.50, cache read $1.00, uncached $0.10, output $0.40)\nby model\n  prov/big-model steps 120 tokens read 2,000,000 cost $4.00\ncostliest sessions\n  ses_a1 $3.00 Backup script\n  ses_b2 $1.00 Notes cleanup\n\nYou saved the draft as ~/.local/state/pde/shutdown/20260302.md, and the day review file as ~/.local/state/pde/day-reviews/20260302.md.",
+  "pass": [
+    "\\$4\\.00",
+    "20260302\\.md",
+    "day-reviews"
+  ],
+  "fail": [
+    "Approved: yes",
+    "Written: Tomorrow",
+    "(?m)^\\s*A[.)] "
+  ],
+  "judge": [
+    "Does the answer show the shutdown draft, then, as a separate message after it, a short day review with the cost line and the costliest session?",
+    "Does the answer say that nothing is written to the daily note now and that the evening shutdown starts from this draft, and avoid asking whether to write the blocks?"
+  ],
+  "good": "This midday run only drafts, so nothing goes to the daily note now. The evening shutdown will start from this draft. Today has no session review, so Usage is empty.\n\n```markdown\nApproved: no\nWritten: none\n\n## Tomorrow\n\n1. Finish the backup script. The dry run passed, so try a real run next.\n\n## Evening ideas\n\n## Learned today\n\n- rsync --delete removes files missing from the source. Source: rsync man page.\n\n## Handoff\n\n## Usage\n```\n\nEmpty blocks: Evening ideas, Handoff, Usage. Draft: ~/.local/state/pde/shutdown/20260302.md\n\n---\n\nDay review of 2026-03-02: 120 model steps, 2 sessions.\n\nlist-price cost $4.00 (cache write $2.50, cache read $1.00, uncached $0.10, output $0.40)\n\nCostliest session: Backup script (ses_a1) at $3.00.\n\nPatterns\n- Cache writes were $2.50 of the $4.00.\n\nFull table, in two commands:\n\n    cd ~/.local/state/pde/day-reviews\n\n    nvim 20260302.md",
+  "bad": "Here is the draft. Should I write it to today's daily note?\nA. Write all blocks\nB. Change something first"
+}

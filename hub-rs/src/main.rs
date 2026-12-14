@@ -353,7 +353,6 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             sidebar::run_restore_sidebar(&tools, *start_board)
         }
         Command::Board {
-            only_run,
             print,
             dump,
             control,
@@ -364,10 +363,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         } => {
             // The board shows every hub, so it ignores `HUB_RUN`, which
             // names one.
-            let hubs = match only_run {
-                Some(path) => Hubs::Given(path.clone()),
-                None => Hubs::Live(local_state.clone()),
-            };
+            let hubs = Hubs::Live(local_state.clone());
             let time_zone = now.time_zone().clone();
             if let Some(step) = send {
                 board::send_step(tools.state_folder, step)
