@@ -99,6 +99,7 @@ fn check_typed_replies(
     question: &OpenQuestion,
     time_zone: &TimeZone,
 ) -> Vec<String> {
+    // A card's sessions are workers, and workers always run OpenCode.
     let opencode = tools.programs.get(ProgramName::OpenCode);
     let typed = match find_typed_since_asked(opencode, question, time_zone) {
         Ok(typed) if typed.is_empty() => return Vec::new(),
