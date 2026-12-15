@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hub::commands::handoff::{run_adopt, run_handoff};
-use hub::external::herdr::{Agent, AgentStatus, HerdrCode};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode};
 use hub::shared::{AgentName, HubError};
 use serde_json::json;
 
@@ -335,6 +335,21 @@ fn run_handoff_records_old_hub_and_review() {
     );
 }
 
+/// The `handoff` event saves the old hub's program and the one the
+/// next hub starts in. Only this event tells the second, since
+/// `.recorded-hub.json` holds the newest hub alone.
+#[test]
+fn run_handoff_records_old_and_new_program() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "default");
+
+    run_next_hub(&test_tools, &handoff).unwrap_err();
+
+    let events = read_events(&test_tools.run_path());
+    assert_eq!(events[0]["old_program"], "opencode");
+    assert_eq!(events[0]["new_program"], "opencode");
+}
+
 /// Two hubs once started without anyone running `hub gather`, and the
 /// run's workspace sat at the bottom of the sidebar. A handoff puts the
 /// hubs' workspace above the workers' and tags the next hub for the
@@ -416,6 +431,31 @@ fn run_adopt_records_handoff_with_review() {
             .unwrap()
             .contains("--session ses_old")
     );
+}
+
+/// The `handoff` event an adopt writes reads each hub's program from
+/// the hub's own pane. `old_program` is saved so a later `hub` can tell
+/// which program ran the old hub.
+#[test]
+fn run_adopt_records_old_and_new_program() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        make_agent("kanban-hub-4", AgentStatus::Working),
+        Agent {
+            kind: AgentKind::Pi,
+            session_id: Some(
+                "/tmp/pi/sessions/--tmp-demo--/2026-12-01T10-00-00-000Z_0a1b.jsonl".to_owned(),
+            ),
+            ..make_agent("kanban-hub-3", AgentStatus::Working)
+        },
+    ];
+    test_tools.own_pane = Some("w1:kanban-hub-4".to_owned());
+
+    adopt_session(&test_tools, "kanban-hub-3").unwrap();
+
+    let events = read_events(&test_tools.run_path());
+    assert_eq!(events[0]["old_program"], "pi");
+    assert_eq!(events[0]["new_program"], "opencode");
 }
 
 /// Adopting the newer hub would make the tidy pass close the hub that

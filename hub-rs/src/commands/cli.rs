@@ -513,7 +513,8 @@ a merge, a done card, or never
     /// before you call a session dead.
     #[command(after_help = "Example: hub alive ses_0a1b2c3d4e5f")]
     Alive {
-        /// The OpenCode session ID
+        /// The OpenCode session ID, or a Pi session file, which hub
+        /// cannot read yet
         session: String,
     },
     /// Approval requests and state

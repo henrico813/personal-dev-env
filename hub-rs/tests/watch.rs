@@ -23,8 +23,8 @@ use jiff::{SignedDuration, Zoned};
 use serde_json::{Value, json};
 
 use common::{
-    InMemoryHerdr, InMemoryProgram, OpenCodeRow, TempFolder, TestTools, make_agent, make_time,
-    read_events, read_script_calls, write_opencode_db,
+    InMemoryHerdr, InMemoryProgram, OpenCodeRow, TempFolder, TestTools, make_agent,
+    make_opencode_session, make_time, read_events, read_script_calls, write_opencode_db,
 };
 
 /// The worker most tests watch, named after its card as hubs name
@@ -1098,10 +1098,10 @@ fn run_watch_start_trusts_session_over_pane() {
         });
     }
     test_tools.own_pane = Some("w1:docs-fix".to_owned());
+    test_tools.own_session = Some(make_opencode_session("ses_hub1"));
     let _lock = hold_watch_lock(&test_tools);
     let start = WatchStart {
         program: PathBuf::from("/usr/local/bin/hub"),
-        session_id: Some("ses_hub1".to_owned()),
         runs_folder: test_tools.path().to_owned(),
     };
 
@@ -1112,6 +1112,31 @@ fn run_watch_start_trusts_session_over_pane() {
         ["hub watch runs; it watches the workers of kanban-hub-1"]
     );
     assert_eq!(read_events(run.path())[0]["hub"], "kanban-hub-1");
+}
+
+/// Starting the watch rewrites `.recorded-hub.json`, so it must keep
+/// the hub's program, or a later `hub` loses a Pi hub's record.
+#[test]
+fn run_watch_start_records_hub_program() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_folder(&test_tools);
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_hub1".to_owned()),
+        ..make_agent("kanban-hub-1", AgentStatus::Idle)
+    });
+    test_tools.own_session = Some(make_opencode_session("ses_hub1"));
+    let _lock = hold_watch_lock(&test_tools);
+    let start = WatchStart {
+        program: PathBuf::from("/usr/local/bin/hub"),
+        runs_folder: test_tools.path().to_owned(),
+    };
+
+    run_watch_start(&test_tools.tools(), &run, &start, &Zoned::now()).unwrap();
+
+    let path = run.path().join(".recorded-hub.json");
+    let record: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(record["session_id"], "ses_hub1");
+    assert_eq!(record["program"], "opencode");
 }
 
 /// A watch that died comes back at a worker's next `hub report` or

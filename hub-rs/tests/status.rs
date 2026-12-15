@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use hub::commands::status::run_status;
 use hub::external::cards::{CardNote, OpenItem, Stage};
-use hub::external::herdr::{Agent, AgentStatus, Workspace};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, Workspace};
 use hub::external::programs::Programs;
 use hub::shared::Tools;
 use jiff::{SignedDuration, Timestamp};
@@ -519,6 +519,26 @@ fn run_status_reads_context_from_program_layer() {
     let docs_row = rows.iter().find(|row| row["name"] == "docs-fix").unwrap();
     assert_eq!(status["hub"]["context_tokens"], json!(131_204));
     assert_eq!(docs_row["context_tokens"], json!(131_204));
+}
+
+/// The user runs Pi sessions of their own in Herdr, and the hub cannot
+/// read Pi's context yet. A problem line for each would show on every
+/// status, so a Pi row shows no context and no problem, as before the
+/// hub knew Pi.
+#[test]
+fn run_status_shows_pi_session_without_problem() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![Agent {
+        kind: AgentKind::Pi,
+        session_id: Some(
+            "/tmp/pi/sessions/--tmp-demo--/2026-12-01T10-00-00-000Z_0a1b.jsonl".to_owned(),
+        ),
+        ..make_agent("pi-notes", AgentStatus::Idle)
+    }];
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(status["problems"], json!([]));
 }
 
 /// A hub that adopts an old hub after a handoff must still close the

@@ -27,7 +27,7 @@ use crate::external::cards::{CardCli, CardError, Cards};
 use crate::external::github::{GhCli, PullRequests};
 use crate::external::herdr::{Herdr, HerdrCli, HerdrError};
 use crate::external::programs::opencode::OpenCodeProgram;
-use crate::external::programs::{ProgramError, Programs};
+use crate::external::programs::{ProgramError, Programs, SessionRef};
 use crate::external::requests::RequestFolder;
 use parking::ParkedFolder;
 
@@ -69,7 +69,8 @@ pub enum HubError {
     Herdr(HerdrError),
     /// Exit 1.
     Card(CardError),
-    /// A session read that failed. Exit 1.
+    /// A session read that failed. Exit 1, or 3 when the program
+    /// cannot answer yet.
     Program(ProgramError),
     /// A run folder or state file the hub could not read or write.
     /// Exit 1.
@@ -85,6 +86,7 @@ impl HubError {
     /// work not done.
     pub fn exit_code(&self) -> u8 {
         match self {
+            HubError::Program(ProgramError::NotSupported { .. }) => 3,
             HubError::NotSent { .. }
             | HubError::Unsure { .. }
             | HubError::Herdr(_)
@@ -198,9 +200,9 @@ pub struct Tools<'a> {
     /// This hub's own pane, from `HERDR_PANE_ID`, or `None` outside
     /// Herdr. Nothing closes it, and it is never a status row.
     pub own_pane: Option<&'a str>,
-    /// This hub's own OpenCode session, from `OPENCODE_SESSION_ID`, or
-    /// `None` outside OpenCode.
-    pub own_session: Option<&'a str>,
+    /// The session this command runs in, from its program's variable,
+    /// such as `OPENCODE_SESSION_ID`, or `None` outside every program.
+    pub own_session: Option<&'a SessionRef>,
     /// This project's state folder, `~/.local/state/pde`, which holds
     /// the handoffs and session reviews.
     pub state_folder: &'a Path,
@@ -227,7 +229,7 @@ pub struct OwnedTools {
     pub requests: RequestFolder,
     pub parked: ParkedFolder,
     pub own_pane: Option<String>,
-    pub own_session: Option<String>,
+    pub own_session: Option<SessionRef>,
     pub state_folder: PathBuf,
     pub runs_folder: PathBuf,
     pub pr_list: PathBuf,
@@ -245,7 +247,7 @@ impl OwnedTools {
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),
-            own_session: self.own_session.as_deref(),
+            own_session: self.own_session.as_ref(),
             state_folder: &self.state_folder,
             runs_folder: &self.runs_folder,
             pr_list: &self.pr_list,

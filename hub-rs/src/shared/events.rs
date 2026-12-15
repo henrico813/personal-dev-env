@@ -15,6 +15,7 @@ use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
 use crate::external::cards::BoardCounts;
+use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
 const REASON_LIMIT: usize = 300;
@@ -71,7 +72,14 @@ pub(crate) enum EventKind {
     /// `run_next` printed NAME's blocked state number `state_seq`.
     BlockedSeen { name: String, state_seq: u64 },
     /// `run_next` told the hub with this session ID to hand off.
-    HubContextTold { session: String },
+    /// `program` is the session's program as
+    /// `ProgramName::to_saved_name` names it. Logs written before
+    /// programs were saved have none.
+    HubContextTold {
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<String>,
+    },
     /// `run_next` printed that the board went over its limit, or the
     /// run's first minute pass found it over and printed nothing.
     BoardOver {
@@ -97,15 +105,24 @@ pub(crate) enum EventKind {
     /// `start_reviews` set starts once that tab closes. Logs written
     /// before reviews started this way have none. `run` is the folder
     /// of the auto run whose hub `old` was, set only by `run_adopt`.
-    /// `old_session` is `old`'s OpenCode session ID, which tells this
-    /// handoff apart from a later session that reuses `old`'s name.
-    /// Logs written before sessions were recorded have none.
+    /// `old_session` is `old`'s session ID, which tells this handoff
+    /// apart from a later session that reuses `old`'s name. Logs
+    /// written before sessions were recorded have none. `old_program`
+    /// is that session's program and `new_program` the one `new` runs
+    /// in, as `ProgramName::to_saved_name` names them. Logs written
+    /// before programs were saved have neither. No code reads the two
+    /// programs yet. They are saved so a later `hub` can tell which
+    /// program ran the old hub.
     Handoff {
         old: String,
         tab: String,
         new: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         old_session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        old_program: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new_program: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         review: Option<PathBuf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,8 +211,9 @@ pub(crate) struct Memory {
     pub missed: BTreeMap<String, u64>,
     /// The `state_seq` of each name's last printed blocked state.
     pub blocked_seen: BTreeMap<String, u64>,
-    /// Hub session IDs told to hand off.
-    pub hub_context_told: BTreeSet<String>,
+    /// Hub sessions told to hand off. A line from an older log names
+    /// no program, so the session ID's shape gives it.
+    pub hub_context_told: BTreeSet<SessionRef>,
     /// The board was over its limit at the last crossing.
     pub board_over: bool,
     /// A minute pass saw the board, so a later pass can tell a
@@ -336,8 +354,12 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             EventKind::BlockedSeen { name, state_seq } => {
                 memory.blocked_seen.insert(name, state_seq);
             }
-            EventKind::HubContextTold { session } => {
-                memory.hub_context_told.insert(session);
+            EventKind::HubContextTold { session, program } => {
+                // A program this version does not know runs no hub it
+                // can tell, so its line is left out.
+                if let Some(told) = SessionRef::from_saved(session, program.as_deref()) {
+                    memory.hub_context_told.insert(told);
+                }
             }
             EventKind::Read { name, .. } => {
                 memory.last_read.insert(name, event.at);

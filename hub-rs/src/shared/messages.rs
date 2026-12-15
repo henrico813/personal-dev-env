@@ -179,6 +179,7 @@ pub(crate) fn choose_delivery(target: &Target, older_waiting: usize) -> Delivery
         (_, AgentStatus::Unknown) => HoldReason::StateUnknown,
         _ if older_waiting > 0 => HoldReason::OlderWaits(older_waiting),
         (AgentKind::Other(kind), AgentStatus::Working) => HoldReason::BusyOtherKind(kind.clone()),
+        (AgentKind::Pi, AgentStatus::Working) => HoldReason::BusyOtherKind("pi".to_owned()),
         _ => return Delivery::Now,
     };
     Delivery::Hold(hold)
@@ -793,6 +794,15 @@ mod tests {
                 target: Target::Live(make_codex_agent(AgentStatus::Idle)),
                 older_waiting: 0,
                 expected: Delivery::Now,
+            },
+            Case {
+                name: "pi-working",
+                target: Target::Live(Agent {
+                    kind: AgentKind::Pi,
+                    ..make_agent("docs-fix", AgentStatus::Working)
+                }),
+                older_waiting: 0,
+                expected: Delivery::Hold(HoldReason::BusyOtherKind("pi".to_owned())),
             },
             Case {
                 name: "unknown",

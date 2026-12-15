@@ -9,11 +9,11 @@ use hub::commands::send::{SendRequest, run_send};
 use hub::external::cards::{BoardCounts, CardNote, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrCode};
 use hub::watch::wait::{WaitRequest, run_wait};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use common::{
-    OpenCodeRow, TestTools, make_agent, make_refusal, make_time, read_events, write_opencode_db,
-    write_opencode_session,
+    OpenCodeRow, TestTools, make_agent, make_opencode_session, make_refusal, make_time,
+    read_events, write_opencode_db, write_opencode_session,
 };
 
 /// Runs one `run_next` check and returns its line.
@@ -304,6 +304,60 @@ fn run_next_tells_hub_hand_off_once() {
 
     assert_eq!(first, "hand off now: hub at 150k");
     assert_eq!(second, "timeout (hub 150k)");
+}
+
+/// A hub told to hand off before `hub` saved programs has a
+/// `hub_context_told` line with no program. It must still count for
+/// that OpenCode hub, or every hub past 150k is told again after an
+/// update.
+#[test]
+fn run_next_honors_told_line_without_program() {
+    let mut test_tools = TestTools::new();
+    set_hub_context(&mut test_tools, 150_000);
+    let told = r#"{"at":"2026-11-11T22:00:00Z","event":"hub_context_told","session":"ses_hub"}"#;
+    fs::write(
+        test_tools.run_path().join("events.jsonl"),
+        format!("{told}\n"),
+    )
+    .unwrap();
+
+    let line = check_once(&test_tools);
+
+    assert_eq!(line, "timeout (hub 150k)");
+}
+
+/// The `hub_context_told` line saves the hub's program beside its
+/// session, so a later `hub` reads a Pi hub's line without guessing
+/// from the ID.
+#[test]
+fn run_next_saves_program_with_told_session() {
+    let mut test_tools = TestTools::new();
+    set_hub_context(&mut test_tools, 150_000);
+
+    check_once(&test_tools);
+
+    let events = read_events(&test_tools.run_path());
+    let told = events
+        .iter()
+        .find(|event| event["event"] == "hub_context_told")
+        .unwrap();
+    assert_eq!(told["session"], "ses_hub");
+    assert_eq!(told["program"], "opencode");
+}
+
+/// `.recorded-hub.json` saves the hub's program beside its session, so
+/// a later `hub` finds a Pi hub's record without guessing from the ID.
+#[test]
+fn run_next_records_hub_program() {
+    let mut test_tools = TestTools::new();
+    test_tools.own_session = Some(make_opencode_session("ses_hub"));
+
+    check_once(&test_tools);
+
+    let path = test_tools.run_path().join(".recorded-hub.json");
+    let record: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(record["session_id"], "ses_hub");
+    assert_eq!(record["program"], "opencode");
 }
 
 /// Herdr can drop the hub pane's name after the hub's OpenCode

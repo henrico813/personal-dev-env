@@ -542,6 +542,32 @@ mod restore_sidebar {
         );
     }
 
+    /// A run folder from before `hub` saved programs has a
+    /// `.recorded-hub.json` with no `program`. Its hub must still be
+    /// found, or the user's main hub drops below the desk after an
+    /// update.
+    #[test]
+    fn run_restore_sidebar_reads_record_without_program() {
+        let mut test_tools = TestTools::new();
+        test_tools.herdr.agents = vec![Agent {
+            name: String::new(),
+            pane_id: "w2:p1".to_owned(),
+            session_id: Some("ses_front".to_owned()),
+            ..make_agent("", AgentStatus::Working)
+        }];
+        let run = test_tools.path().join("herdr-hub.old");
+        fs::create_dir(&run).unwrap();
+        let record = r#"{"session_id":"ses_front","pane_id":"w2:p1"}"#;
+        fs::write(run.join(".recorded-hub.json"), record).unwrap();
+
+        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+
+        assert_eq!(
+            *test_tools.herdr.tagged_hubs.borrow(),
+            [("w2:p1".to_owned(), "1-hub-1".to_owned())]
+        );
+    }
+
     /// The user can run a second hub of their own beside the main one.
     /// Each must keep a row at the top, the older run's first however
     /// the two take turns running `hub next`, or one hub drops out of

@@ -115,9 +115,10 @@ pub fn run_handoff(
         role: Role::Hub,
         model: model.clone(),
     };
+    let new_program = ProgramName::OpenCode;
     start_session(
         tools,
-        ProgramName::OpenCode,
+        new_program,
         &place,
         name.as_str(),
         &request,
@@ -137,6 +138,8 @@ pub fn run_handoff(
             tab: old.tab_id.clone(),
             new: name.as_str().to_owned(),
             old_session: Some(old_session.to_owned()),
+            old_program: name_agent_program(&old),
+            new_program: Some(new_program.to_saved_name()),
             review: Some(review.clone()),
             run: None,
         },
@@ -275,6 +278,8 @@ pub fn run_adopt(
             tab: old_hub.tab_id.clone(),
             new: hub.name.clone(),
             old_session: Some(old_session.to_owned()),
+            old_program: name_agent_program(&old_hub),
+            new_program: name_agent_program(&hub),
             review: Some(review),
             run: auto_run,
         },
@@ -289,6 +294,13 @@ pub fn run_adopt(
         outcome.lines.push(warning);
     }
     Ok(outcome)
+}
+
+/// Returns the name a `handoff` event saves for the program Herdr
+/// reports in `agent`'s pane, such as `opencode`, or `None` for a
+/// program the hub does not read.
+fn name_agent_program(agent: &Agent) -> Option<String> {
+    ProgramName::from_kind(&agent.kind).map(ProgramName::to_saved_name)
 }
 
 /// Records NAME as a worker of the run, so the watch watches it. A
