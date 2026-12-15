@@ -59,14 +59,19 @@ def describe_cost(usages: list[Usage], source: UsageSource) -> str:
     Returns:
         A line such as ``list-price cost $6.25 (cache write $6.25, cache
         read $0.00, uncached $0.00, output $0.00)``, ending with
-        ``, unpriced steps 2`` when some steps had no price.
+        ``, unpriced test/new tokens 1,500`` when some steps had no
+        price. Tokens count all four kinds; the model with the most
+        tokens comes first.
     """
     totals = dict.fromkeys(TOKEN_KINDS, 0.0)
-    unpriced = 0
+    unpriced: dict[str, int] = {}
     for usage in usages:
         dollars = calculate_step_cost(usage, source)
         if dollars is None:
-            unpriced += 1
+            name = f"{usage.provider}/{usage.model}"
+            unpriced[name] = unpriced.get(name, 0) + sum(
+                usage.tokens.values()
+            )
             continue
         for kind, amount in dollars.items():
             totals[kind] += amount
@@ -74,7 +79,9 @@ def describe_cost(usages: list[Usage], source: UsageSource) -> str:
         f"{kind} ${amount:,.2f}" for kind, amount in totals.items()
     )
     line = f"list-price cost ${sum(totals.values()):,.2f} ({parts})"
-    return line + (f", unpriced steps {unpriced}" if unpriced else "")
+    for name, tokens in sorted(unpriced.items(), key=lambda item: -item[1]):
+        line += f", unpriced {name} tokens {tokens:,}"
+    return line
 
 
 def calculate_step_cost(

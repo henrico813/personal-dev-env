@@ -216,24 +216,25 @@ class TestReportLines:
             "peak context about 120,000 tokens at seq 4"
         )
 
-    def test_cost_prices_writes_and_counts_unpriced(
+    def test_cost_prices_writes_and_names_unpriced(
         self, tmp_path: Path
     ) -> None:
-        """Price cache writes at their own rate, and count unpriced steps.
+        """Price cache writes at their own rate, and name unpriced models.
 
         Cache writes are most of a session's cost, so pricing them as
-        cheap reads would rank the wrong proposals first. A step whose
-        model has no price must show as unpriced, not as free.
+        cheap reads would rank the wrong proposals first. A cloud model
+        with no price must be named with its tokens, so the reader sees
+        how much the total leaves out.
         """
         make_models(tmp_path)
         priced = {"id": "opus", "providerID": "anthropic"}
-        local = {"id": "opus", "providerID": "local"}
+        unknown = {"id": "opus", "providerID": "newcloud"}
         tokens = {"input": 0, "cache": {"read": 0, "write": 1_000_000}}
         make_db(
             tmp_path,
             [
                 ("assistant", {"model": priced, "tokens": tokens}),
-                ("assistant", {"model": local, "tokens": tokens}),
+                ("assistant", {"model": unknown, "tokens": tokens}),
             ],
         )
 
@@ -241,8 +242,43 @@ class TestReportLines:
 
         assert find_line(lines, "list-price cost") == (
             "list-price cost $6.25 (cache write $6.25, cache read $0.00,"
-            " uncached $0.00, output $0.00), unpriced steps 1"
+            " uncached $0.00, output $0.00),"
+            " unpriced newcloud/opus tokens 1,000,000"
         )
+
+    @pytest.mark.parametrize(
+        ("model", "expected"),
+        [
+            pytest.param(
+                {"id": "claude-fable-5-2[1m]", "providerID": "claude-code"},
+                "list-price cost $10.00 (cache write $10.00,"
+                " cache read $0.00, uncached $0.00, output $0.00)",
+                id="listed-price",
+            ),
+            pytest.param(
+                {"id": "qwen3.8", "providerID": "goog"},
+                "list-price cost $0.00 (cache write $0.00,"
+                " cache read $0.00, uncached $0.00, output $0.00)",
+                id="local-free",
+            ),
+        ],
+    )
+    def test_cost_prices_models_missing_from_list(
+        self, tmp_path: Path, model: dict, expected: str
+    ) -> None:
+        """Price models that models.json lacks: listed ones and local ones.
+
+        OpenCode's list can lag new models, and local models cost
+        nothing. Without these, a day's costliest model drops out of
+        the total, or a free one shows as unpriced.
+        """
+        make_models(tmp_path)
+        tokens = {"input": 0, "cache": {"read": 0, "write": 1_000_000}}
+        make_db(tmp_path, [("assistant", {"model": model, "tokens": tokens})])
+
+        lines = run_stats(tmp_path).stdout.splitlines()
+
+        assert find_line(lines, "list-price cost") == expected
 
     def test_claude_code_steps_use_anthropic_price(
         self, tmp_path: Path
