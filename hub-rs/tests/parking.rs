@@ -163,6 +163,7 @@ fn run_send_reopens_parked_session() {
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started[0].pane_id, "w2:p-demo-kb-007-impl");
     assert_eq!(started[0].args, ["--session", "ses_007", "--auto"]);
+    assert_eq!(started[0].kind, "opencode");
     assert!(!has_parked_record(&test_tools));
     let events = read_events(&test_tools.run_path());
     let kinds: Vec<&str> = events

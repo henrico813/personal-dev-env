@@ -76,6 +76,7 @@ fn herdr_cli_starts_prompts_and_closes_tab() {
         .start_agent(&AgentStart {
             name: "hub-live-1".to_owned(),
             pane_id,
+            kind: "opencode",
             args: Vec::new(),
         })
         .unwrap();
@@ -111,6 +112,7 @@ fn herdr_cli_resumes_session_by_id() {
     let make_agent_start = |pane_id: String, args: Vec<String>| AgentStart {
         name: "hub-live-2".to_owned(),
         pane_id,
+        kind: "opencode",
         args,
     };
     herdr

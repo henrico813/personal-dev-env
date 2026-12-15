@@ -260,7 +260,7 @@ pub(crate) fn park_session(
 /// since `--session` with an unknown ID starts an empty session. Also
 /// `HubError::NotSent` when Herdr shows another session ID after the
 /// start, or none after ten reads, after closing the tab it made. A
-/// Herdr or file failure otherwise.
+/// Herdr, program or file failure otherwise.
 pub(crate) fn reopen_session(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -286,6 +286,7 @@ pub(crate) fn reopen_session(
     let Some(folder) = opencode.find_session_folder(&record.session_id)? else {
         return Err(make_not_sent_error("the session is not in the database"));
     };
+    let reopen = opencode.build_reopen(&record.session_id)?;
     let place = NewPlace {
         label: name.to_owned(),
         cwd: folder,
@@ -302,7 +303,8 @@ pub(crate) fn reopen_session(
     tools.herdr.start_agent(&AgentStart {
         name: name.to_owned(),
         pane_id: ids.root_pane_id.clone(),
-        args: build_resume_args(&record),
+        kind: reopen.kind,
+        args: reopen.args,
     })?;
     let started = wait_for_session_id(tools, name)?;
     let failure = match started.session_id.as_deref() {
@@ -406,16 +408,6 @@ fn wait_for_session_id(tools: &Tools<'_>, name: &str) -> Result<Agent, HubError>
         agent = tools.herdr.get_agent(name)?;
     }
     Ok(agent)
-}
-
-/// Returns the agent arguments that resume the session,
-/// `--session ses_x --auto`.
-fn build_resume_args(record: &ParkedRecord) -> Vec<String> {
-    vec![
-        "--session".to_owned(),
-        record.session_id.clone(),
-        "--auto".to_owned(),
-    ]
 }
 
 /// Returns the workspace whose label starts with the card key as its

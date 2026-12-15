@@ -504,6 +504,7 @@ fn run_status_reads_context_from_program_layer() {
     test_tools.own_pane = Some("w1:kanban-hub-4".to_owned());
     let program = InMemoryProgram {
         context_tokens: Some(131_204),
+        can_start: true,
     };
     let tools = Tools {
         programs: Programs::new(&program),

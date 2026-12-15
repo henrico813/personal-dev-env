@@ -18,8 +18,8 @@ use jiff::{Timestamp, Zoned};
 
 use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
-use crate::external::herdr::{Agent, AgentStart, Herdr, HerdrError, NewPlace, PlaceIds};
-use crate::external::programs::ProgramName;
+use crate::external::herdr::{Agent, AgentStart, NewPlace, PlaceIds};
+use crate::external::programs::{ProgramName, Role, StartRequest};
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
@@ -111,7 +111,19 @@ pub fn run_handoff(
     let place = SessionPlace::Tab {
         workspace_id: old.workspace_id.clone(),
     };
-    start_session(tools.herdr, &place, name.as_str(), &model, run, cwd)?;
+    let request = StartRequest {
+        role: Role::Hub,
+        model: model.clone(),
+    };
+    start_session(
+        tools,
+        ProgramName::OpenCode,
+        &place,
+        name.as_str(),
+        &request,
+        run,
+        cwd,
+    )?;
     // Before any step that can fail, since a hub without its tag is
     // missing from the "go to" list. Herdr reports a slow first prompt
     // as a failure.
@@ -372,12 +384,24 @@ fn start_review(
     let base = model
         .split_once('#')
         .map_or(model.as_str(), |(base, _)| base);
-    let model = format!("{base}#{REVIEW_EFFORT}");
+    let request = StartRequest {
+        role: Role::Worker,
+        model: format!("{base}#{REVIEW_EFFORT}"),
+    };
     let hub = tools.herdr.get_agent(own_pane)?;
     let place = SessionPlace::Tab {
         workspace_id: hub.workspace_id,
     };
-    start_session(tools.herdr, &place, reviewer, &model, run, cwd)?;
+    start_session(
+        tools,
+        // Reviews start as workers, and workers always run OpenCode.
+        ProgramName::OpenCode,
+        &place,
+        reviewer,
+        &request,
+        run,
+        cwd,
+    )?;
     tools.herdr.prompt(reviewer, &make_handoff_prompt(review))?;
     Ok(())
 }
@@ -549,17 +573,25 @@ pub(crate) enum SessionPlace {
     Workspace { label: String },
 }
 
-/// Starts an OpenCode session in a new tab or workspace, with
+/// Starts a session of `program` in a new tab or workspace, with
 /// `HUB_RUN` set in the pane, so the session's `hub` commands need no
 /// `--run`. Returns the IDs Herdr gave the new place.
+///
+/// # Errors
+///
+/// `HubError::Program` when the program cannot build this start, before
+/// any tab opens. `HubError::Herdr` when Herdr fails, which can leave
+/// an empty tab or workspace.
 pub(crate) fn start_session(
-    herdr: &dyn Herdr,
+    tools: &Tools<'_>,
+    program: ProgramName,
     place: &SessionPlace,
     name: &str,
-    model: &str,
+    request: &StartRequest,
     run: &RunFolder,
     cwd: &Path,
-) -> Result<PlaceIds, HerdrError> {
+) -> Result<PlaceIds, HubError> {
+    let program_start = tools.programs.get(program).build_start(request)?;
     let env = vec![("HUB_RUN".to_owned(), run.path().display().to_string())];
     let ids = match place {
         SessionPlace::Tab { workspace_id } => {
@@ -568,7 +600,7 @@ pub(crate) fn start_session(
                 cwd: cwd.to_owned(),
                 env,
             };
-            herdr.create_tab(workspace_id, &tab)?
+            tools.herdr.create_tab(workspace_id, &tab)?
         }
         SessionPlace::Workspace { label } => {
             let workspace = NewPlace {
@@ -576,15 +608,16 @@ pub(crate) fn start_session(
                 cwd: cwd.to_owned(),
                 env,
             };
-            herdr.create_workspace(&workspace)?
+            tools.herdr.create_workspace(&workspace)?
         }
     };
     let start = AgentStart {
         name: name.to_owned(),
         pane_id: ids.root_pane_id.clone(),
-        args: vec!["--model".to_owned(), model.to_owned(), "--auto".to_owned()],
+        kind: program_start.kind,
+        args: program_start.args,
     };
-    herdr.start_agent(&start)?;
+    tools.herdr.start_agent(&start)?;
     Ok(ids)
 }
 
