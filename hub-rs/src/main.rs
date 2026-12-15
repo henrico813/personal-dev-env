@@ -31,6 +31,7 @@ use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
 use hub::shared::{HubError, OwnedTools};
+use hub::watch::jobs::{self, JobPaths, RunBy};
 use hub::watch::wait::{self, WaitRequest};
 use hub::watch::{self, WatchOptions, WatchStart};
 use jiff::Zoned;
@@ -154,9 +155,23 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     checks: None,
                     runs_folder: local_state.clone(),
                     notifier: PathBuf::from("moshi-hook"),
+                    program: find_this_program()?,
+                    jobs: find_job_paths(&home, tools.state_folder),
                 };
                 // The watch log, or systemd's journal, gets this output.
                 watch::run_watch(&tools, &options, &mut io::stderr())
+            }
+            WatchStep::Job { name, by_watch } => {
+                let by = if *by_watch { RunBy::Watch } else { RunBy::Hand };
+                let stop = jobs::catch_stop_signals()?;
+                jobs::run_job(
+                    &find_job_paths(&home, tools.state_folder),
+                    Path::new("moshi-hook"),
+                    name,
+                    by,
+                    now.timestamp(),
+                    &stop,
+                )
             }
         },
         Command::Send {
@@ -308,8 +323,16 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             launch::run_launch(&tools, &run, &request, &now)
         }
         Command::Adopt { run, name } => handoff::run_adopt(&tools, &find_run(run)?, name, &now),
-        Command::Clean { run, dry_run } => {
-            clean::run_clean(&tools, &find_run(run)?, *dry_run, &now)
+        Command::Clean {
+            run,
+            dry_run,
+            open_runs,
+        } => {
+            if *open_runs {
+                clean::run_clean_open_runs(&tools, *dry_run, &now)
+            } else {
+                clean::run_clean(&tools, &find_run(run)?, *dry_run, &now)
+            }
         }
         Command::Park { run, name } => clean::run_park(&tools, &find_run(run)?, name, &now),
         Command::Stop { run, name, force } => {
@@ -393,6 +416,15 @@ fn find_socket(home: &Path) -> PathBuf {
     }
 }
 
+/// Returns the job file, which chezmoi installs, and the folder where
+/// `hub watch job` keeps each job's runs.
+fn find_job_paths(home: &Path, state_folder: &Path) -> JobPaths {
+    JobPaths {
+        job_file: home.join(".config/pde/hub-jobs.toml"),
+        folder: state_folder.join("hub/jobs"),
+    }
+}
+
 /// Returns the folder pde-gh-write writes its requests to. Like
 /// pde-gh-write, it uses `XDG_STATE_HOME` when that is set and not
 /// empty, else `~/.local/state`.
@@ -455,7 +487,7 @@ fn read_current_folder() -> Result<PathBuf, HubError> {
 }
 
 /// Returns this program's path, which `hub watch start` runs again in
-/// the background as `hub watch run`.
+/// the background as `hub watch run`, and the watch as `hub watch job NAME`.
 fn find_this_program() -> Result<PathBuf, HubError> {
     env::current_exe().map_err(|source| HubError::File {
         path: PathBuf::from("hub"),
