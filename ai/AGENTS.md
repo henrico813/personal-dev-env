@@ -26,6 +26,12 @@
   other commands that need root. Get Python tools with `uvx`, and
   other programs from release archives under `~/.local/share`. When a
   step needs root, give the user one short command to run.
+- Never write to `/tmp`: a restart wipes it, and every agent shares
+  it. Make each scratch folder under `~/.local/state`, such as with
+  `mktemp -d ~/.local/state/pde-work.XXXXXX`. No restart clears it,
+  so delete it when its task ends, unless a later session reads it,
+  as daily-shutdown reads a hub's run folder. A tool's own temp
+  folder, such as pytest's `tmp_path`, may stay in `/tmp`.
 - Print counts and the first few failures, never whole lists such as
   every worktree. Count or filter with `jq` or `awk` first, since every
   later turn re-reads what you print.

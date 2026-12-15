@@ -22,15 +22,15 @@ quotes with a script, and read only the lines that pass. Load
    sends each local job to a worker.
 3. Check the summary yourself with `model-routing`'s
    `check_quotes.py`. Its second argument is a table file you name,
-   such as `/tmp/<note slug>-table.jsonl`. The script copies each line
-   whose quote it found into that file. When the check fails, follow
-   `model-routing`'s "When the check fails".
+   such as `<run folder>/<note slug>-table.jsonl`. The script copies
+   each line whose quote it found into that file. When the check
+   fails, follow `model-routing`'s "When the check fails".
 4. Check that the table covers the note, since a true quote can
    still leave a finding out:
 
    ```bash
    python3 ~/.agents/skills/herdr-hub/scripts/check_sections.py \
-     "<note>" /tmp/<note slug>-table.jsonl
+     "<note>" "<run folder>/<note slug>-table.jsonl"
    ```
 
    It prints each `##` section that no quote comes from, with its

@@ -15,9 +15,9 @@ reply one point for each check it passes.
 
 ## How to run
 
-Work in a folder from `mktemp -d`. `--safe-mode` keeps the user's
-CLAUDE.md and installed skills out, so the run without the skill
-sees no rules.
+Work in a folder from `mktemp -d ~/.local/state/pde-work.XXXXXX`.
+`--safe-mode` keeps the user's CLAUDE.md and installed skills out, so
+the run without the skill sees no rules.
 
 ```bash
 sys='You are a coding agent working for a user. Reply with only the

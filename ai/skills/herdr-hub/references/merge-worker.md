@@ -9,11 +9,11 @@ Herdr session on the model `model-routing` picks for a
 subagent of the hub. The user cannot watch or steer a subagent, and
 it dies if the hub's process exits. Start the merge worker with
 `herdr-handoff`. Pass `--auto`, and set `--model` to that model.
-Make a folder with `mktemp -d`. Brief the worker as `model-routing`
-says for a local job. In that brief, put the command below in place
-of `bash <script>`, and name `<folder>/summary.txt` as the summary
-file. When the repository has more than one remote, put
-`--remote <remote>` after the test command.
+Make a folder with `mktemp -d ~/.local/state/pde-work.XXXXXX`.
+Brief the worker as `model-routing` says for a local job. In that
+brief, put the command below in place of `bash <script>`, and name
+`<folder>/summary.txt` as the summary file. When the repository has
+more than one remote, put `--remote <remote>` after the test command.
 For a personal-dev-env pull request, add `--update` at the end, as in
 `'<test command>' --remote <remote> --update`. `--update` makes the
 same worker run `pde-installer update` once the pull request has

@@ -54,7 +54,7 @@ First make the temp folder and move into it:
 
 ```bash
 S="$(pwd)/ai/skills/card-writing"
-T="$(mktemp -d)"
+T="$(mktemp -d ~/.local/state/pde-work.XXXXXX)"
 cd "$T"
 ```
 

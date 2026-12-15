@@ -67,8 +67,9 @@ commit your task started from.
    to review and stop.
    To change a comment the user approved, write a change request file
    in the form `glimmer help make-feedback-request-list` shows,
-   outside the repository, such as in a folder from `mktemp -d`, and
-   pass it with `--input FILE`. While a list waits for the user, list
+   outside the repository, such as in a folder from
+   `mktemp -d ~/.local/state/pde-work.XXXXXX`, and pass it with
+   `--input FILE`. While a list waits for the user, list
    the change in your final message instead.
 4. Save `result.list` to a file outside the repository, and give each
    request a `suggestion`, changing nothing else. Write each
