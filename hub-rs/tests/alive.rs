@@ -1,8 +1,6 @@
 mod common;
 
 use hub::commands::alive::run_alive;
-use hub::external::opencode::OpenCodeError;
-use hub::shared::HubError;
 use serde_json::json;
 
 use common::{OpenCodeRow, TestTools, make_time, write_opencode_db};
@@ -60,8 +58,8 @@ fn run_alive_unknown_session_fails() {
 
     let error = run_alive(&test_tools.tools(), "ses_b", &now).unwrap_err();
 
-    assert!(
-        matches!(error, HubError::OpenCode(OpenCodeError::NoSession(_))),
-        "{error:?}"
+    assert_eq!(
+        error.to_string(),
+        "no OpenCode session ses_b on this machine"
     );
 }

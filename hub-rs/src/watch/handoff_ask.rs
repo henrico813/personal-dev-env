@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::{IdleClock, WATCH_FOLDER, count_held, is_idle, prod_worker};
 use crate::commands::sidebar;
-use crate::external::herdr::{Agent, AgentKind, AgentStatus};
+use crate::external::herdr::{Agent, AgentStatus};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::lifecycle;
 use crate::shared::messages::MessageCounts;
@@ -117,14 +117,14 @@ fn find_due_asks<'a>(
         let Some(session) = agent.session_id.as_deref() else {
             continue;
         };
-        if agent.kind != AgentKind::OpenCode
-            || !is_idle(agent)
-            || is_hub
-            || prodded.contains(&(agent.name.clone(), agent.state_seq))
-        {
+        // Only a program the hub can read has a context to measure.
+        let Some(program) = tools.programs.find_for_kind(&agent.kind) else {
+            continue;
+        };
+        if !is_idle(agent) || is_hub || prodded.contains(&(agent.name.clone(), agent.state_seq)) {
             continue;
         }
-        let tokens = match clock.read_idle_context(tools.opencode, agent, session) {
+        let tokens = match clock.read_idle_context(program, agent, session) {
             Ok(Some(tokens)) => tokens,
             Ok(None) => continue,
             Err(error) => {

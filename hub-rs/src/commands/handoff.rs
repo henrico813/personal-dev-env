@@ -19,6 +19,7 @@ use jiff::{Timestamp, Zoned};
 use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStart, Herdr, HerdrError, NewPlace, PlaceIds};
+use crate::external::programs::ProgramName;
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
@@ -597,10 +598,11 @@ fn wait_for_reply_effort(
     poll: Duration,
 ) -> Result<Option<String>, HubError> {
     let deadline = Instant::now() + REPLY_TIME_LIMIT;
+    let opencode = tools.programs.get(ProgramName::OpenCode);
     loop {
         let agent = tools.herdr.get_agent(name.as_str())?;
         if let Some(session) = &agent.session_id
-            && let Some(effort) = tools.opencode.read_first_reply_effort(session)?
+            && let Some(effort) = opencode.read_first_reply_effort(session)?
         {
             return Ok(Some(effort));
         }

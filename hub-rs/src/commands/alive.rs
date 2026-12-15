@@ -5,7 +5,7 @@
 use jiff::Zoned;
 
 use super::Outcome;
-use crate::external::opencode::OpenCodeError;
+use crate::external::programs::{ProgramError, ProgramName};
 use crate::shared::{HubError, Tools};
 
 /// Prints the message count, the newest time, the last tool, and
@@ -14,11 +14,16 @@ use crate::shared::{HubError, Tools};
 ///
 /// # Errors
 ///
-/// `HubError::OpenCode` when this machine's database has no such
+/// `HubError::Program` when this machine's database has no such
 /// session, so a mistyped ID never reads as a stopped session.
 pub fn run_alive(tools: &Tools<'_>, session: &str, now: &Zoned) -> Result<Outcome, HubError> {
-    let Some(activity) = tools.opencode.read_activity(session, now)? else {
-        return Err(OpenCodeError::NoSession(session.to_owned()).into());
+    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let Some(activity) = opencode.read_activity(session, now)? else {
+        return Err(ProgramError::NoSession {
+            program: ProgramName::OpenCode,
+            session: session.to_owned(),
+        }
+        .into());
     };
     let newest = activity.newest.to_zoned(now.time_zone().clone());
     Ok(Outcome::from_line(format!(

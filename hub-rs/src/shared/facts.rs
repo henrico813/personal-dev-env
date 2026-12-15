@@ -17,7 +17,8 @@ use super::{HubError, Tools};
 use crate::commands::sidebar;
 use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
-use crate::external::herdr::{Agent, AgentKind, AgentStatus};
+use crate::external::herdr::{Agent, AgentStatus};
+use crate::external::programs::ProgramName;
 use crate::external::requests::PrRequest;
 use crate::watch::wait;
 
@@ -280,10 +281,10 @@ pub(crate) fn collect_session_facts(
         } else {
             Unsaved::NotChecked
         };
-        let context_tokens = match (&agent.kind, session_id, &agent.machine) {
-            // Only this machine's OpenCode database can be read.
-            (AgentKind::OpenCode, Some(session), None) => tools
-                .opencode
+        let program = tools.programs.find_for_kind(&agent.kind);
+        let context_tokens = match (program, session_id, &agent.machine) {
+            // Only this machine's session data can be read.
+            (Some(program), Some(session), None) => program
                 .read_context_tokens(session)
                 .unwrap_or_else(|error| {
                     add_problem_once(&mut problems, format!("context: {error}"));
@@ -373,10 +374,11 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
     let Ok(agent) = tools.herdr.get_agent(pane) else {
         return HubLine::default();
     };
+    let opencode = tools.programs.get(ProgramName::OpenCode);
     let context_tokens = agent
         .session_id
         .as_deref()
-        .and_then(|session| tools.opencode.read_context_tokens(session).ok().flatten());
+        .and_then(|session| opencode.read_context_tokens(session).ok().flatten());
     let named = !agent.name.is_empty();
     HubLine {
         name: named.then_some(agent.name),

@@ -20,6 +20,7 @@ use super::run_folder::{self, RunFolder};
 use super::{HubError, Tools, messages, tidy};
 use crate::external::cards::CardKey;
 use crate::external::herdr::{Agent, AgentStart, NewPlace, Pane, Workspace};
+use crate::external::programs::ProgramName;
 
 /// The most times reopening reads the new agent for its session ID.
 const SESSION_ID_READS: u32 = 10;
@@ -280,7 +281,9 @@ pub(crate) fn reopen_session(
         Err(error) if error.is_agent_not_found() => {}
         Err(error) => return Err(error.into()),
     }
-    let Some(folder) = tools.opencode.find_session(&record.session_id)? else {
+    // Only workers park, and workers always run OpenCode.
+    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let Some(folder) = opencode.find_session_folder(&record.session_id)? else {
         return Err(make_not_sent_error("the session is not in the database"));
     };
     let place = NewPlace {
@@ -368,7 +371,9 @@ fn find_launched_session(
     herdr_id: &str,
 ) -> Result<String, HubError> {
     let note = tools.cards.read_card(card)?;
-    let Some(herdr) = tools.opencode.read_session_times(herdr_id)? else {
+    // Only workers park, and workers always run OpenCode.
+    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let Some(herdr) = opencode.read_session_times(herdr_id)? else {
         return Ok(herdr_id.to_owned());
     };
     let logged = note
@@ -376,7 +381,7 @@ fn find_launched_session(
         .iter()
         .filter(|logged| logged.name == name && logged.session_id != herdr_id);
     for candidate in logged {
-        let Some(times) = tools.opencode.read_session_times(&candidate.session_id)? else {
+        let Some(times) = opencode.read_session_times(&candidate.session_id)? else {
             continue;
         };
         // Still running when Herdr's session began. This skips an old session
