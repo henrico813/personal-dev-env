@@ -131,3 +131,73 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 		t.Errorf("dismissing moved the last change from %v to %v", saved, got[0].Updated)
 	}
 }
+
+// An answer on the phone left the popup on a request that no longer waited.
+// The popup must move to the next waiting request, and its first key must
+// reach that request.
+func TestPopupMovesOnKeepingNextKey(t *testing.T) {
+	master, _ := queueTwoMerges(t)
+	done := make(chan int, 1)
+	go func() { done <- approvePopup("first") }()
+	approvaltest.ReadUntil(t, master, "1 of 2")
+
+	// A phone answer comes after many checks, so let the first check pass.
+	time.Sleep(1500 * time.Millisecond)
+	answerElsewhere(t, "first", approval.StateApproved)
+	approvaltest.ShownBeforeAnswer(t, master, "1 of 1", done)
+	// Let the first popup's reader pass its 100 ms wait, so a read it left
+	// behind would take the key below.
+	time.Sleep(300 * time.Millisecond)
+	// q dismisses the second request, which leaves nothing in the queue.
+	approvaltest.WriteTerminal(t, master, "q")
+	code := approvaltest.Receive(t, done)
+
+	second, err := approval.Load("second")
+	if code != 0 || err != nil || !second.Dismissed {
+		t.Fatalf("exit %d, second = %#v, %v; want exit 0 and second dismissed", code, second, err)
+	}
+}
+
+// With no other request waiting, the popup must close once its request
+// expires. Moving on must not dismiss or answer that request.
+func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
+	master, _ := queueTwoMerges(t)
+	answerElsewhere(t, "second", approval.StateDeclined)
+	done := make(chan int, 1)
+	go func() { done <- approvePopup("first") }()
+	approvaltest.ReadUntil(t, master, "Typed:")
+
+	// The first request was last changed five hours ago, past its expiry.
+	first, err := approval.Load("first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Updated = time.Now().Add(-5 * time.Hour)
+	if err := approval.Write(first); err != nil {
+		t.Fatal(err)
+	}
+	var code int
+	select {
+	case code = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the popup stayed open on an expired request")
+	}
+
+	first, err = approval.Load("first")
+	if code != 0 || err != nil || first.State != approval.StatePending || first.Dismissed {
+		t.Fatalf("exit %d, first = %#v, %v; want exit 0 and first pending, not dismissed", code, first, err)
+	}
+}
+
+// Saves state on request id, as an answer on the phone or in a terminal does.
+func answerElsewhere(t *testing.T, id, state string) {
+	t.Helper()
+	rec, err := approval.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.State = state
+	if err := approval.Save(rec); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -133,7 +133,7 @@ func TestPopupDiscardsEarlyInput(t *testing.T) {
 	// Start the popup in the background; it blocks until it gets an answer.
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0)
+		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0, nil)
 		result <- choice
 	}()
 	// Wait for the draw, so the answer below arrives after the early input is
@@ -159,7 +159,7 @@ func TestPopupDismissesWithoutAnswer(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0)
+		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0, nil)
 		result <- choice
 	}()
 	// Wait for the draw; a key sent earlier would be discarded as early input.
@@ -190,7 +190,7 @@ func TestPopupIgnoresEscKey(t *testing.T) {
 			approvaltest.SetPopupSize(t, terminal, 37, 14)
 			result := make(chan string, 1)
 			go func() {
-				choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0)
+				choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0, nil)
 				result <- choice
 			}()
 			// Wait for the draw; a key sent earlier would be discarded as early input.
@@ -218,7 +218,7 @@ func TestPopupRejectsLoneY(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0)
+		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0, nil)
 		result <- choice
 	}()
 	// Wait for the draw; a key sent earlier would be discarded as early input.
@@ -252,7 +252,7 @@ func TestPopupTapApproves(t *testing.T) {
 	_, layout := PopupScreen(View{Rec: approval.Record{ID: "id", ApprovalText: "command"}}, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0)
+		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", ApprovalText: "command"}, "1 of 1", 0, nil)
 		result <- choice
 	}()
 	// Wait for the draw before tapping, or the tap is discarded as early input.
@@ -280,7 +280,7 @@ func TestPopupRedrawsWhenResized(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", Args: []string{"pr", "create"}}, "1 of 1", 0)
+		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, approval.Record{ID: "id", Args: []string{"pr", "create"}}, "1 of 1", 0, nil)
 		result <- choice
 	}()
 	approvaltest.ReadUntil(t, master, "Typed:")
