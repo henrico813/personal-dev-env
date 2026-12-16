@@ -21,6 +21,7 @@ pub mod rules;
 pub mod send;
 pub mod sidebar;
 pub mod status;
+pub mod typed;
 pub mod waiting;
 
 /// The lines a command prints on standard output when it did its

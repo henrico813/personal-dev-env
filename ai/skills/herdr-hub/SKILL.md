@@ -356,14 +356,16 @@ your own message, as `status-updates` says. A note on a draft card's
 work is backlog: `card add` it to the draft's Context.
 
 Before you list a question or task as waiting, even one a handoff
-carries, check where the user answers: your chat, the card's session
-panes, its Decisions and Log, `hub requests` and GitHub. Leave out what
-is settled, and record its answer with `hub answer`. Name a question
+carries, check where the user answers: your chat, the card's sessions,
+its Decisions and Log, `hub requests`, GitHub and `hub typed`. Record
+each settled one with `hub answer` and leave it out. Name a question
 from a handoff, `hub brief` or `card show` by its card key and card
 number, the card's own `Q4`, as in `hub answer DEMO-516 Q4 "<answer>"`.
-Use `Q2` alone only after `hub waiting` showed the question as Q2. A
-plain reply in any of those places settles a question as fully as a
-reply key:
+Use `Q2` alone only after `hub waiting` showed the question as Q2. Of
+the lines `hub typed` prints, a plain reply settles a question only in
+your own chat or one of the card's sessions; a line from any other
+session settles it only when it names the card key or what the question
+asks about. A reply that settles one counts as fully as a reply key:
 
 - A direction, such as "do the small one first", makes the choice.
 - A reply that leaves the choice to you, such as "any order", picks
@@ -392,7 +394,7 @@ ran it a turn ago, since that sets its sidebar count, but pastes none
 of its output and shows no `hub answer` echo line. In a message to the
 user, it names a question by its exact title and card key, never a `Q`
 number. [hub-brief.md](references/hub-brief.md) covers that hub, what
-both print, the question file and what `hub ask` refuses.
+both print, `hub typed`, the question file and what `hub ask` refuses.
 
 ## Merges
 

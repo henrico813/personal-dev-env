@@ -400,6 +400,32 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
   place of `Q4`. Never run `hub answer` for it again, since that adds
   a second answer.
 
+### typed
+
+`hub typed --since TIME` prints each message the user typed in any
+top-level OpenCode session on this PC at or after TIME, oldest first,
+one line each, as local time, session ID and text:
+
+```text
+2026-12-16 09:14 ses_0a1b2c3d4e5f keep the old logs
+2026-12-16 11:02 ses_9f8e7d6c5b4a Q2A
+```
+
+A message's line breaks print as spaces. Subagent sessions are left
+out, since their parent agent types their later prompts. Hub and
+watch messages, their older `From the hub` and `Your context is
+about` forms, and each session's first prompt are left out too, by
+the same rule as `hub brief`'s `Check first` line. With no message
+it prints only `The user typed nothing since 2026-12-16 00:00.`
+
+- TIME is a local date, which means its midnight, such as
+  `2026-12-16`, or a local date and time, such as `2026-12-16T09:00`
+  or `2026-12-16 09:00`, the form each line starts with.
+- Exits 2 when TIME is neither, and 1 when the OpenCode database
+  cannot be read.
+- Pi sessions are not read yet, and sessions on another PC are not
+  in this PC's database.
+
 ### requests
 
 `hub requests [--json]` reads every pde-gh-write request file and

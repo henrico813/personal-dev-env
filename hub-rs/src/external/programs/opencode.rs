@@ -71,6 +71,13 @@ impl Program for OpenCodeProgram {
         Ok(self.database.read_user_messages_since(session, since)?)
     }
 
+    fn read_all_user_messages_since(
+        &self,
+        since: Timestamp,
+    ) -> Result<Vec<UserMessage>, ProgramError> {
+        Ok(self.database.read_all_user_messages_since(since)?)
+    }
+
     fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError> {
         let args = vec![
             "--model".to_owned(),
@@ -349,30 +356,43 @@ impl OpenCodeDb {
         let Some(connection) = self.open()? else {
             return Ok(Vec::new());
         };
-        let mut statement = connection
-            .prepare(
-                "select time_created, coalesce(json_extract(data, '$.text'), '') \
-                 from session_message \
-                 where session_id = ?1 and type = 'user' and time_created >= ?2 \
-                 and seq > (select min(seq) from session_message \
-                            where session_id = ?1 and type = 'user') \
-                 order by seq",
-            )
-            .map_err(OpenCodeError::Database)?;
-        let rows = statement
-            .query_map(params![session, since.as_millisecond()], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(OpenCodeError::Database)?;
-        let mut messages = Vec::new();
-        for row in rows {
-            let (created_ms, text) = row.map_err(OpenCodeError::Database)?;
-            let at = Timestamp::from_millisecond(created_ms).map_err(|error| {
-                OpenCodeError::BadRow(format!("an OpenCode message has a bad time: {error}"))
-            })?;
-            messages.push(UserMessage { at, text });
-        }
-        Ok(messages)
+        query_user_messages(
+            &connection,
+            "select session_id, time_created, coalesce(json_extract(data, '$.text'), '') \
+             from session_message \
+             where session_id = ?1 and type = 'user' and time_created >= ?2 \
+             and seq > (select min(seq) from session_message \
+                        where session_id = ?1 and type = 'user') \
+             order by seq",
+            params![session, since.as_millisecond()],
+        )
+    }
+
+    /// Returns every top-level session's user messages sent at or after
+    /// `since`, oldest first. Leaves out subagent sessions, since their
+    /// parent agent types their later prompts, and each session's first
+    /// message, the prompt that started it.
+    pub(crate) fn read_all_user_messages_since(
+        &self,
+        since: Timestamp,
+    ) -> Result<Vec<UserMessage>, OpenCodeError> {
+        let Some(connection) = self.open()? else {
+            return Ok(Vec::new());
+        };
+        query_user_messages(
+            &connection,
+            "select message.session_id, message.time_created, \
+             coalesce(json_extract(message.data, '$.text'), '') \
+             from session_message message \
+             left join session_v2 session on session.id = message.session_id \
+             where message.type = 'user' and message.time_created >= ?1 \
+             and session.parent_id is null \
+             and message.seq > (select min(opening.seq) from session_message opening \
+                                where opening.session_id = message.session_id \
+                                and opening.type = 'user') \
+             order by message.time_created, message.seq",
+            params![since.as_millisecond()],
+        )
     }
 
     /// Opens the database read-only, or returns `None` when this machine
@@ -385,6 +405,34 @@ impl OpenCodeDb {
             .map(Some)
             .map_err(OpenCodeError::Database)
     }
+}
+
+/// Runs `query`, whose rows hold a session ID, a time in milliseconds
+/// and a text, and returns the rows as messages.
+fn query_user_messages(
+    connection: &Connection,
+    query: &str,
+    query_params: impl rusqlite::Params,
+) -> Result<Vec<UserMessage>, OpenCodeError> {
+    let mut statement = connection.prepare(query).map_err(OpenCodeError::Database)?;
+    let rows = statement
+        .query_map(query_params, |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(OpenCodeError::Database)?;
+    let mut messages = Vec::new();
+    for row in rows {
+        let (session, created_ms, text) = row.map_err(OpenCodeError::Database)?;
+        let at = Timestamp::from_millisecond(created_ms).map_err(|error| {
+            OpenCodeError::BadRow(format!("an OpenCode message has a bad time: {error}"))
+        })?;
+        messages.push(UserMessage { session, at, text });
+    }
+    Ok(messages)
 }
 
 /// Reads one row's `data` column, which OpenCode stores as JSON.

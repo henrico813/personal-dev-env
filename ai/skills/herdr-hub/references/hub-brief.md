@@ -1,13 +1,13 @@
 # What hub brief and hub waiting print, and hub ask takes
 
-Read this when you run `hub brief` to bring the user what waits on
-them, when you end a message with `hub waiting`, when your prompt says
-your screen shows the questions, or when you write a question for
-`hub ask`.
+Read this when you run `hub brief` to bring the user what waits on them,
+when you end a message with `hub waiting`, when you run `hub typed` to
+look for answers before you list a question, when your prompt says your
+screen shows the questions, or when you write a question for `hub ask`.
 
 ## Contents
 
-- What `hub brief` prints: right below.
+- What `hub brief` prints, and `hub typed`: right below.
 - [End each message with hub
   waiting](#end-each-message-with-hub-waiting)
 - [A screen that shows the
@@ -42,6 +42,51 @@ the day the question was asked. Read that session's pane before you
 run `hub waiting`. When the user answered there, run `hub answer`
 with that answer, so `hub waiting` leaves the question out. Never
 show the line to the user.
+
+The user may also have answered in another hub's chat, which is on no
+card. `hub typed` prints what the user typed in every top-level session
+on this PC, one line each, and leaves out subagent sessions. Run it once
+before each message whose `hub waiting` output lists a question, from
+the last run's time, so each run reads only what is new. A week of its
+output can run past a thousand lines, so never read it whole:
+
+- Find the time to pass. When `notes.md` in your run folder has no
+  `hub typed run` line, even after a handoff, pass the oldest
+  `asked DATE` that `hub brief` prints, since `hub waiting` leaves out
+  its `Held:` questions. Otherwise pass the time on the newest
+  `hub typed run` line. `--since` takes a date, such as `2026-12-16`, or
+  a date and time, such as `2026-12-16 09:40`.
+- Right before each run, note its time with
+  `hub note --run "<run folder>" "hub typed run <time>"`, in the form
+  `date '+%F %H:%M'` prints. A message the user types during the run is
+  then in the next run.
+- Write the output to a file in your run folder, as in
+  `hub typed --since "<time>" > "<run folder>/typed.txt"`. Each run
+  overwrites the file, and it stays in the run folder.
+- Search that file with `rg` for each waiting question's card key and
+  words from its title, and read only the lines that match.
+- An undated question is one typed into a card's Open Questions by hand,
+  not added with `hub ask`, so `hub brief` shows it as `undated`. It has
+  no date to check from, so it gets only the other checks SKILL.md
+  lists. When only undated questions wait, skip `hub typed`.
+
+Of the lines `hub typed` prints, a plain reply settles a question only
+in your own chat or one of the card's sessions; a line from any other
+session settles it only when it names the card key or what the question
+asks about. The card's sessions are the ones SKILL.md's "Questions for
+the user" lists among the places to check. Record that answer with
+`hub answer` by card key and card number, then `hub send` it to the
+card's session, as SKILL.md says for a reply key.
+
+In a line such as `DEMO-516 Q2 A`, `Q2` is the card's own question
+number, since a card key comes before it. A `Q` number with no card key
+before it settles nothing. Nor does a bare or short reply from another
+session, such as `Q2A`, `q1a`, `yes`, `proceed` or "any order", so the
+question stays listed. The hub or session in that chat records its own
+answers, and a bare key there may use that chat's own numbers. A bare
+key may also name an older question, since numbers start again at Q1, as
+[End each message with hub waiting](#end-each-message-with-hub-waiting)
+says.
 
 Show `reviews.md` as printed. Leave the questions out of your own
 text, since the `hub waiting` output that ends each message shows
