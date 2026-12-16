@@ -67,13 +67,22 @@ without the plan and design commands or the plan reviewer agents. It removes
 those files and full's other skills if a full install left them. The installer
 also syncs `opencode/` and `pi/agent/` into their managed config homes. Pi
 extension packages referenced from `pi/agent/settings.json` remain unmanaged by
-the installer. Vibe relies on provider env vars or `~/.pi/agent/auth.json`
+the installer. The installer does pin one Pi extension that settings.json does
+not list, the Claude bridge `pi-claude-bridge`. A full install sets
+`~/.pi/agent/claude-bridge.json`, and Pi loads the bridge only when started
+with `pi -e ~/.local/share/pde/npm/node_modules/pi-claude-bridge`.
+Vibe relies on provider env vars or `~/.pi/agent/auth.json`
 rather than managed config under `ai/`. The installer copies the shared
 `AGENTS.md` into each harness config, backs up managed paths it replaces, and
 backs up `opencode.json` only when the permission merge changes it.
 
 The shared rules tell agents to save no memories. A full install also sets
-`autoMemoryEnabled` to false in `~/.claude/settings.json`. Claude sessions
+`autoMemoryEnabled` to false in `~/.claude/settings.json`. It also puts
+`[ -n "$PI_CODING_AGENT" ] && exit 0; ` in front of each hook command there.
+Pi sets that variable for every process it starts, so hooks, PreToolUse guards
+included, skip in any Claude Code that Pi starts, not only the bridge's. The
+modifier also drops a hook whose event, matcher and command repeat an earlier
+hook's. Claude sessions
 started from OpenCode read that file too. The chezmoi modifier
 `modify_opencode.json` removes `opencode-mem` from the OpenCode plugin list.
 Agents turn corrections into skill lessons or `AGENTS.md` rules instead of

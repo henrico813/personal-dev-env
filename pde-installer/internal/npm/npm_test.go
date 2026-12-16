@@ -66,7 +66,7 @@ func TestNPMCacheCleanupPreservesRollback(t *testing.T) {
 
 	root := manager.Root()
 	writeNPMFile(t, filepath.Join(root, "previous"), "old root\n", 0o644)
-	for _, spec := range listPackages() {
+	for _, spec := range listLaunchedPackages() {
 		writeNPMFile(t, filepath.Join(home, ".local", "bin", spec.Binary), "old "+spec.Binary+"\n", 0o755)
 	}
 
@@ -80,7 +80,7 @@ func TestNPMCacheCleanupPreservesRollback(t *testing.T) {
 		t.Fatalf("RollBack() error = %v", err)
 	}
 	assertNPMFile(t, filepath.Join(root, "previous"), "old root\n")
-	for _, spec := range listPackages() {
+	for _, spec := range listLaunchedPackages() {
 		assertNPMFile(t, filepath.Join(home, ".local", "bin", spec.Binary), "old "+spec.Binary+"\n")
 	}
 
@@ -122,6 +122,17 @@ func TestNPMCacheCleanupPreservesRollback(t *testing.T) {
 	}
 }
 
+// Lists the pinned packages that have a command in ~/.local/bin.
+func listLaunchedPackages() []packageSpec {
+	var launched []packageSpec
+	for _, spec := range listPackages() {
+		if spec.Binary != "" {
+			launched = append(launched, spec)
+		}
+	}
+	return launched
+}
+
 func writeNPMFixture(t *testing.T, path, logPath string) {
 	t.Helper()
 	var script strings.Builder
@@ -132,6 +143,9 @@ func writeNPMFixture(t *testing.T, path, logPath string) {
 		metadata := filepath.Join("node_modules", filepath.FromSlash(spec.Name), "package.json")
 		binary := filepath.Join("node_modules", ".bin", spec.Binary)
 		fmt.Fprintf(&script, "mkdir -p %q\nprintf '%%s\\n' '{\"version\":\"%s\"}' > %q\n", filepath.Dir(metadata), spec.Version, metadata)
+		if spec.Binary == "" {
+			continue
+		}
 		fmt.Fprintf(&script, "printf '%%s\\n' '#!/bin/sh' 'printf \"%%s\\\\n\" \"%s\"' > %q\nchmod +x %q\n", spec.Version, binary, binary)
 	}
 	testfile.WriteExecutable(t, path, script.String())
@@ -146,6 +160,9 @@ func assertNPMInstall(t *testing.T, manager Manager) {
 		}
 		if version != spec.Version {
 			t.Errorf("ReadVersion(%q) = %q, want %q", spec.Name, version, spec.Version)
+		}
+		if spec.Binary == "" {
+			continue
 		}
 		launcher := filepath.Join(manager.Home, ".local", "bin", spec.Binary)
 		target, err := os.Readlink(launcher)

@@ -7,11 +7,41 @@ if [ -z "$(printf '%s' "$input" | tr -d '[:space:]')" ]; then
 fi
 
 # Turn off Claude Code auto memory, since agents keep rules in AGENTS.md and
-# skill lessons.
+# skill lessons. Skip each hook inside Pi, whose own Moshi alerts it would
+# repeat, and drop the copy of a hook that a Herdr reinstall adds.
 printf '%s\n' "$input" | jq '
+    def skip_in_pi: "[ -n \"$PI_CODING_AGENT\" ] && exit 0; ";
+    def guard_command:
+        if type == "object" and (.command | type) == "string"
+            and (.command | startswith(skip_in_pi) | not)
+        then .command = skip_in_pi + .command
+        else . end;
+    def guard_group:
+        if type == "object" and (.hooks | type) == "array"
+        then .hooks |= map(guard_command)
+        else . end;
+    # A hook repeats an earlier one in the same event when the group matcher
+    # and command match; a group left empty by the drop is removed.
+    def drop_repeated_hooks:
+        reduce .[] as $group ({seen: [], groups: []};
+            if ($group | type) == "object" and ($group.hooks | type) == "array" then
+                (reduce $group.hooks[] as $hook ({seen: .seen, hooks: []};
+                    if ($hook | type) == "object" and ($hook.command | type) == "string" then
+                        {matcher: $group.matcher, command: $hook.command} as $key
+                        | if any(.seen[]; . == $key) then .
+                        else .seen += [$key] | .hooks += [$hook] end
+                    else .hooks += [$hook] end)) as $kept
+                | .seen = $kept.seen
+                | if ($kept.hooks | length) == 0 and ($group.hooks | length) > 0 then .
+                else .groups += [$group | .hooks = $kept.hooks] end
+            else .groups += [$group] end)
+        | .groups;
     if type != "object" then
         error("Claude Code settings must be an object")
     else
         .autoMemoryEnabled = false
+        | if (.hooks | type) == "object" then
+            .hooks |= map_values(if type == "array" then map(guard_group) | drop_repeated_hooks else . end)
+        else . end
     end
 '
