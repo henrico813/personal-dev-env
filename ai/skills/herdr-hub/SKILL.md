@@ -437,11 +437,11 @@ its lines, such as with `sed -n`. Follow
 [references/research-notes.md](references/research-notes.md) for
 these steps.
 
-When a pull request has a script for the user to try it, its worker
-writes it as `~/test-pr-<n>.sh`, where `<n>` is the pull request's
-number. The script prints a `You should see: ...` line before `ok`.
-It shows the before and after where it can. It never suggests a
-command that competes with the hub's own commands, such as `hub next`.
+When a pull request has a try script for the user, its worker runs it
+and reports its `You should see:` line and result. List both in
+`reviews.md`, with the command marked optional. Nothing waits for the
+user's run, but a failed result goes back to the worker. Read
+[references/try-scripts.md](references/try-scripts.md) first.
 
 Hand any merge the card's own worker cannot run, such as one whose
 worker is parked, to a merge worker, a new Herdr session. Read
