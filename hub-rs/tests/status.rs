@@ -521,23 +521,30 @@ fn run_status_reads_context_from_program_layer() {
     assert_eq!(docs_row["context_tokens"], json!(131_204));
 }
 
-/// The user runs Pi sessions of their own in Herdr, and the hub cannot
-/// read Pi's context yet. A problem line for each would show on every
-/// status, so a Pi row shows no context and no problem, as before the
-/// hub knew Pi.
+/// A Pi hub's line and a Pi session's row must show the context of
+/// their session files, read through Pi's adapter, with no problem
+/// line. A Pi hub whose line shows none never hears it should hand off.
 #[test]
-fn run_status_shows_pi_session_without_problem() {
+fn run_status_reads_context_of_pi_sessions() {
     let mut test_tools = TestTools::new();
-    test_tools.herdr.agents = vec![Agent {
-        kind: AgentKind::Pi,
-        session_id: Some(
-            "/tmp/pi/sessions/--tmp-demo--/2026-12-01T10-00-00-000Z_0a1b.jsonl".to_owned(),
-        ),
-        ..make_agent("pi-notes", AgentStatus::Idle)
-    }];
+    let reply = r#"{"type":"message","id":"a1","parentId":null,"message":{"role":"assistant","usage":{"input":1000,"output":234,"cacheRead":0,"cacheWrite":0},"stopReason":"stop"}}"#;
+    for name in ["pi-hub", "pi-notes"] {
+        let session = test_tools.path().join(format!("{name}.jsonl"));
+        fs::write(&session, format!("{reply}\n")).unwrap();
+        test_tools.herdr.agents.push(Agent {
+            kind: AgentKind::Pi,
+            session_id: Some(session.display().to_string()),
+            ..make_agent(name, AgentStatus::Idle)
+        });
+    }
+    test_tools.own_pane = Some("w1:pi-hub".to_owned());
 
     let status = read_status_json(&test_tools);
 
+    let rows = status["sessions"].as_array().unwrap();
+    let notes_row = rows.iter().find(|row| row["name"] == "pi-notes").unwrap();
+    assert_eq!(status["hub"]["context_tokens"], json!(1_234));
+    assert_eq!(notes_row["context_tokens"], json!(1_234));
     assert_eq!(status["problems"], json!([]));
 }
 

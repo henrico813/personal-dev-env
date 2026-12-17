@@ -25,8 +25,8 @@ use crate::watch;
 ///
 /// `HubError::Herdr` when Herdr cannot list the agents, since no row
 /// is left to print. A failed read of the run, parked or request
-/// folder also stops it. A failed `Cards` or OpenCode database read
-/// becomes a problem line instead.
+/// folder also stops it. A failed `Cards` or session read becomes a
+/// problem line instead.
 pub fn run_status(
     tools: &Tools<'_>,
     run: &RunFolder,

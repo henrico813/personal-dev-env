@@ -592,8 +592,8 @@ caller, since NAME owes its report now. `--successor` takes no
 
 - Exits 3 before it changes anything outside OpenCode, or when no
   live agent runs the caller's session or that session has no reply
-  to take its model from. A Pi caller gets `hub cannot read the
-  model of a Pi session yet`.
+  to take its model from. A Pi caller gets `hub cannot launch a
+  successor from a Pi session yet`.
 
 ### watch
 

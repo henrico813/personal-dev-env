@@ -1,0 +1,2 @@
+{"type":"session","version":3,"id":"sample-plain"}
+{"type":"message","id":"a1","parentId":null,"timestamp":"2026-12-01T10:00:00Z","message":{"role":"assistant","usage":{"input":120,"output":30,"cacheRead":4,"cacheWrite":6},"stopReason":"stop"}}
