@@ -18,12 +18,13 @@ reply against the case's checks, one point each.
 
 ## How to run
 
-Run from a scratch home, a folder from `mktemp -d`, so the agent sees
-no installed skills or rules. Set `HOME` to it and `XDG_CONFIG_HOME`
-to its `.config` folder. Copy only the model's provider entry into
+Run from a scratch home, a folder from
+`mktemp -d ~/.local/state/pde-work.XXXXXX`, so the agent sees no
+installed skills or rules. Set `HOME` to it and `XDG_CONFIG_HOME` to its
+`.config` folder. Copy only the model's provider entry into
 `.config/opencode/opencode.json` there. Set `XDG_DATA_HOME` and
-`XDG_STATE_HOME` to your own folders, since OpenCode keeps its logins
-in the data folder.
+`XDG_STATE_HOME` to your own folders, since OpenCode keeps its logins in
+the data folder.
 
 Save these two lines as `prompt.txt`:
 

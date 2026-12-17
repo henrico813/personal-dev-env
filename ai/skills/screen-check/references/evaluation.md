@@ -19,8 +19,9 @@ a real Herdr pane.
 
 ## How to run
 
-Run in a folder from `mktemp -d`. `--safe-mode` leaves out the user's
-CLAUDE.md and installed skills, so the baseline sees no rules.
+Run in a folder from `mktemp -d ~/.local/state/pde-work.XXXXXX`.
+`--safe-mode` leaves out the user's CLAUDE.md and installed skills, so
+the baseline sees no rules.
 
 ```bash
 sys='You are a coding agent working for a user. Reply with the shell
