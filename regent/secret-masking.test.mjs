@@ -89,6 +89,16 @@ describe("maskToolResult", () => {
     assert.equal(maskOutput(event), "data:\n  DEMO_TOKEN=[redacted]");
   });
 
+  /** Pi sends images as image parts, so masking must not change their bytes while it still masks the text beside them. */
+  test("maskToolResult keeps images, masks text", () => {
+    const image = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" };
+    const event = { ...makeBashResult(ENV_LINE), content: [image, { type: "text", text: ENV_LINE }] };
+
+    const { content } = maskToolResult(event);
+
+    assert.deepEqual(content, [image, { type: "text", text: "DEMO_TOKEN=[redacted]" }]);
+  });
+
   /** Pi keeps the unmasked result when a handler throws, so a failed walk must hide the whole result. */
   test("maskToolResult redacts everything on throw", () => {
     const details = { notes: [ENV_LINE] };
@@ -111,15 +121,19 @@ describe("findRefusedCommand", () => {
       ["exec-env", "sops exec-env demo.env 'printenv DEMO_TOKEN'"],
       ["after cd", "cd secrets && sops -d demo.enc | head"],
       ["later line", "echo ok\nsops -d demo.enc"],
+      ["joined flags, d first", "sops -di demo.enc"],
+      ["joined flags, d last", "sops -id demo.enc"],
+      ["joined flags, d and x", "sops -dx demo.enc"],
     ];
     for (const [name, command] of cases) {
       await t.test(name, () => assert.equal(findRefusedCommand(command), REFUSAL));
     }
   });
 
-  /** The refusal points to `pde-sops-peek`, so refusing it, or every sops call, leaves the hub stuck. */
-  test("findRefusedCommand allows version and peek", () => {
+  /** The refusal points to `pde-sops-peek`, so refusing it, `sops -e` or every sops call leaves the hub stuck. */
+  test("findRefusedCommand allows other sops commands", () => {
     assert.equal(findRefusedCommand("sops --version"), null);
     assert.equal(findRefusedCommand("pde-sops-peek demo.enc"), null);
+    assert.equal(findRefusedCommand("sops -e -i app-dev.yaml"), null);
   });
 });
