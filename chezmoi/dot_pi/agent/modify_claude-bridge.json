@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+input=$(cat)
+if [ -z "$(printf '%s' "$input" | tr -d '[:space:]')" ]; then
+    input='{}'
+fi
+
+# Without this path the Claude bridge runs the Claude Code that its own SDK
+# brings, a different version from pde's claude.
+printf '%s\n' "$input" | jq --arg claude "$HOME/.local/bin/claude" '
+    if type != "object" then
+        error("Claude bridge config must be an object")
+    elif ((.provider // {}) | type) != "object" then
+        error("Claude bridge provider must be an object")
+    else
+        .provider.pathToClaudeCodeExecutable = $claude
+    end
+'
