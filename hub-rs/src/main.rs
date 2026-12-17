@@ -21,7 +21,7 @@ use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    rules, send, sidebar, status, waiting,
+    rules, send, sidebar, status, typed, waiting,
 };
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
@@ -359,6 +359,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         },
         Command::Flag { name } => flag::run_flag(&tools, name, cli.machine.is_none()),
         Command::Unflag { name } => flag::run_unflag(&tools, name, cli.machine.is_none()),
+        Command::Typed { since } => typed::run_typed(&tools, *since, now.time_zone()),
         Command::Alive { session } => {
             alive::run_alive(&tools, &SessionRef::from_typed_id(session), &now)
         }

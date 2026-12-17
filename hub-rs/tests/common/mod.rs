@@ -795,6 +795,13 @@ impl Program for InMemoryProgram {
         Ok(Vec::new())
     }
 
+    fn read_all_user_messages_since(
+        &self,
+        _since: Timestamp,
+    ) -> Result<Vec<UserMessage>, ProgramError> {
+        Ok(Vec::new())
+    }
+
     fn build_start(&self, _request: &StartRequest) -> Result<ProgramStart, ProgramError> {
         Err(ProgramError::Read(
             "the fake program starts nothing".to_owned(),
@@ -969,6 +976,18 @@ pub fn write_opencode_times(path: &Path, session: &str, created_ms: i64, updated
         .unwrap();
 }
 
+/// Adds a `session_v2` row for a subagent session that the session
+/// `parent` started.
+pub fn write_opencode_subagent(path: &Path, session: &str, parent: &str) {
+    let database = open_session_table(path);
+    database
+        .execute(
+            "insert into session_v2 (id, parent_id) values (?1, ?2)",
+            rusqlite::params![session, parent],
+        )
+        .unwrap();
+}
+
 /// Opens the database at `path` with the columns of `session_v2` the
 /// hub reads, making the table first when it is missing.
 fn open_session_table(path: &Path) -> Connection {
@@ -976,7 +995,7 @@ fn open_session_table(path: &Path) -> Connection {
     database
         .execute(
             "create table if not exists session_v2 (id text primary key, directory text, \
-             time_created integer, time_updated integer)",
+             time_created integer, time_updated integer, parent_id text)",
             [],
         )
         .unwrap();

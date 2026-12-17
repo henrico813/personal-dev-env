@@ -4,25 +4,14 @@
 //! into the text, choices and fields the user reads, for `hub ask`,
 //! `hub answer` and `hub board --json` alike.
 
-use std::sync::LazyLock;
-
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::external::cards::{CardError, CardKey, Cards, Stage};
 use crate::external::programs::{Program, ProgramError};
-use crate::shared::messages::SEND_PREFIX;
-use crate::watch::PROD_PREFIX;
-
-/// How hubs and the watch started their messages before `SEND_PREFIX`,
-/// such as `From the hub: ...`, `From auto-hub-6. ...` or `Your
-/// context is about 168k. ...`. Older sessions still hold them.
-static OLD_AGENT_TEXT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:From (?:the hub|\S+-hub-\d+)\b|Your context is about )").unwrap()
-});
+use crate::shared::typed::is_typed_by_user;
 
 /// The stages whose cards' Open Questions items wait on the user.
 /// Draft cards are the user's backlog, so their questions wait until
@@ -153,10 +142,9 @@ pub(crate) fn read_open_questions(cards: &dyn Cards) -> Result<Vec<OpenQuestion>
 /// Returns each of the question's sessions where a person typed a
 /// message on or after the day it was asked, with the newest such
 /// message's time. The user may have answered there, so the hub reads
-/// that pane before it asks again. Messages that start like the hub's
-/// or the watch's, now or in older builds, are not a person's. The
-/// item gives only the day, so a message typed earlier that day counts
-/// too.
+/// that pane before it asks again. `is_typed_by_user` decides which
+/// messages are a person's. The item gives only the day, so a message
+/// typed earlier that day counts too.
 ///
 /// # Errors
 ///
@@ -177,12 +165,7 @@ pub(crate) fn find_typed_since_asked(
         let newest = program
             .read_user_messages_since(session, since.timestamp())?
             .into_iter()
-            .filter(|message| {
-                !message.text.trim().is_empty()
-                    && !message.text.starts_with(SEND_PREFIX)
-                    && !message.text.starts_with(PROD_PREFIX)
-                    && !OLD_AGENT_TEXT.is_match(&message.text)
-            })
+            .filter(|message| is_typed_by_user(&message.text))
             .map(|message| message.at)
             .max();
         typed.extend(newest.map(|at| (session.clone(), at)));

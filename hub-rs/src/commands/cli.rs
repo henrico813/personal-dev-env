@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
+use jiff::civil::{Date, DateTime, Time};
 
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
@@ -63,6 +64,7 @@ one used last.
   rules*   Print only the live rules
   ask      Put a question on a card
   answer   Save the user's answer
+  typed    Print what the user typed
   handoff* Start the next hub
   launch*  Start a worker from a handoff
   adopt*   Take on an old hub or worker
@@ -365,6 +367,21 @@ a merge, a done card, or never
         /// Q2 ANSWER, or KEY Q3 ANSWER
         #[arg(num_args = 2..=3, required = true, value_name = "VALUES")]
         values: Vec<String>,
+    },
+    /// Print what the user typed
+    ///
+    /// Prints each message the user typed in any top-level OpenCode
+    /// session on this machine since TIME, oldest first, with its time
+    /// and session ID. Subagent sessions, hub and watch messages and
+    /// each session's first prompt are left out. Pi sessions are not
+    /// read yet. A hub runs it before it lists a question as waiting,
+    /// since the user may have answered in another chat.
+    #[command(after_help = "Example: hub typed --since 2026-12-16")]
+    Typed {
+        /// A local date, which means its midnight, or a local date and
+        /// time, such as 2026-12-16T09:00
+        #[arg(long, value_name = "TIME", value_parser = parse_since)]
+        since: DateTime,
     },
     /// Start the next hub
     ///
@@ -769,6 +786,7 @@ impl Command {
             Command::Rules { .. } => "rules",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
+            Command::Typed { .. } => "typed",
             Command::Handoff { .. } => "handoff",
             Command::Launch { .. } => "launch",
             Command::Adopt { .. } => "adopt",
@@ -815,6 +833,22 @@ fn parse_question_number(text: &str) -> Result<u32, String> {
         Ok(number) if number > 0 => Ok(number),
         _ => Err(format!("'{text}' is not a Q number, such as Q3 or 3")),
     }
+}
+
+/// Reads `--since` as a local date, which means its midnight, or a
+/// local date and time, such as `2026-12-16T09:00` or
+/// `2026-12-16 09:00`, the form `hub typed` prints.
+fn parse_since(text: &str) -> Result<DateTime, String> {
+    let with_time = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"]
+        .into_iter()
+        .find_map(|format| DateTime::strptime(format, text).ok());
+    with_time
+        .or_else(|| {
+            Date::strptime("%Y-%m-%d", text)
+                .ok()
+                .map(|date| date.to_datetime(Time::midnight()))
+        })
+        .ok_or_else(|| format!("'{text}' is not a date such as 2026-12-16 or 2026-12-16T09:00"))
 }
 
 /// Splits `hub answer`'s values, `Q2 ANSWER` or `KEY Q3 ANSWER`, into
@@ -1014,6 +1048,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Rules { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
+        | Command::Typed { .. }
         | Command::Handoff { .. }
         | Command::Launch { .. }
         | Command::Adopt { .. }
@@ -1149,6 +1184,24 @@ mod tests {
         let key: CardKey = "DEMO-KB-007".parse().unwrap();
         assert_eq!(read_answer_values(&numbered).unwrap(), (None, 2, "A"));
         assert_eq!(read_answer_values(&card).unwrap(), (Some(key), 3, "A"));
+    }
+
+    /// A hub passes the day a question was asked, or a time `hub
+    /// typed` printed, to `--since`. Refusing either form, or reading a
+    /// date and time as the date alone, shows the wrong messages.
+    #[test]
+    fn parse_since_reads_date_or_date_time() {
+        let cases = [
+            ("date", "2026-12-16", "2026-12-16T00:00:00"),
+            ("date-and-time", "2026-12-16T09:30", "2026-12-16T09:30:00"),
+            ("printed-time", "2026-12-16 09:30", "2026-12-16T09:30:00"),
+        ];
+
+        for (case_name, text, expected) in cases {
+            let parsed = parse_since(text).map(|time| time.to_string());
+
+            assert_eq!(parsed.as_deref(), Ok(expected), "{case_name}");
+        }
     }
 
     /// A remote hub lists, flags and messages sessions on another

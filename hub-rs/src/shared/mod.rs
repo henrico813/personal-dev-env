@@ -14,6 +14,7 @@ pub mod run_folder;
 #[cfg(test)]
 pub(crate) mod test_values;
 pub(crate) mod tidy;
+pub(crate) mod typed;
 
 use std::fmt;
 use std::io;

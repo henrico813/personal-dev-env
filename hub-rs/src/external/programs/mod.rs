@@ -191,6 +191,14 @@ pub trait Program {
         since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError>;
 
+    /// Returns the user messages of every top-level session, sent at or
+    /// after `since`, oldest first, without subagent sessions or each
+    /// session's starting prompt.
+    fn read_all_user_messages_since(
+        &self,
+        since: Timestamp,
+    ) -> Result<Vec<UserMessage>, ProgramError>;
+
     /// Returns how Herdr starts a new session for `request`.
     fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError>;
 
@@ -283,6 +291,8 @@ pub struct SessionTimes {
 /// A message the program stores as the user's. It may come from the
 /// hub or the watch, which type into the session's pane too.
 pub struct UserMessage {
+    /// The session's ID, such as `ses_0a1b2c3d4e5f`.
+    pub session: String,
     pub at: Timestamp,
     pub text: String,
 }

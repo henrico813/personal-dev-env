@@ -51,6 +51,13 @@ impl Program for PiProgram {
         refuse("read the messages of")
     }
 
+    fn read_all_user_messages_since(
+        &self,
+        _since: Timestamp,
+    ) -> Result<Vec<UserMessage>, ProgramError> {
+        refuse("read the messages of")
+    }
+
     fn build_start(&self, _request: &StartRequest) -> Result<ProgramStart, ProgramError> {
         refuse("start")
     }
