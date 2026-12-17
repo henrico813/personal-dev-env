@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
+	"time"
+	"unsafe"
 
 	"pdev/internal/approval"
 )
@@ -108,12 +111,49 @@ type popupInput struct {
 func readPopupInput(in *os.File, want <-chan struct{}, inputs chan<- popupInput) {
 	reader := bufio.NewReader(in)
 	for range want {
+		if reader.Buffered() == 0 && !waitForInput(in, want) {
+			return
+		}
 		var input popupInput
 		input.b, input.err = reader.ReadByte()
 		if input.err == nil && input.b == keyEscape {
 			input.mouse, input.isMouse, input.err = readMouse(reader)
 		}
-		inputs <- input
+		select {
+		case inputs <- input:
+		case <-want:
+			// The popup moved on while this was read, so it was meant for
+			// the old request.
+			return
+		}
+	}
+}
+
+// How long the reader of a closed popup may wait before it stops.
+const inputPollInterval = 100 * time.Millisecond
+
+// Returns true once the terminal has input to read, or false once the popup
+// closes. A read left blocked after the popup moved on would take the next
+// popup's first key or tap.
+func waitForInput(in *os.File, want <-chan struct{}) bool {
+	fd := int(in.Fd())
+	wordBits := int(8 * unsafe.Sizeof(syscall.FdSet{}.Bits[0]))
+	for {
+		var readable syscall.FdSet
+		readable.Bits[fd/wordBits] |= 1 << uint(fd%wordBits)
+		timeout := syscall.NsecToTimeval(int64(inputPollInterval))
+		ready, err := syscall.Select(fd+1, &readable, nil, nil, &timeout)
+		select {
+		case <-want:
+			// Callers send on want only after they get the last input, so this
+			// receive means want closed.
+			return false
+		default:
+		}
+		if ready > 0 || (err != nil && err != syscall.EINTR) {
+			// On an error, ReadByte reports it to the popup.
+			return true
+		}
 	}
 }
 

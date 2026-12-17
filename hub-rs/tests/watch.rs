@@ -14,6 +14,7 @@ use hub::external::programs::Programs;
 use hub::shared::Tools;
 use hub::shared::run_folder::RunFolder;
 use hub::watch::background::start_in_background;
+use hub::watch::jobs::JobPaths;
 use hub::watch::wait::{WaitRequest, run_wait};
 use hub::watch::{
     IdleClock, PhoneBackoff, WatchOptions, WatchStart, check_once, restart_stopped_watch,
@@ -77,6 +78,11 @@ fn make_options(test_tools: &TestTools, notifier: &Path, checks: usize) -> Watch
         checks: Some(checks),
         runs_folder: test_tools.path().to_owned(),
         notifier: notifier.to_owned(),
+        program: test_tools.path().join("hub"),
+        jobs: JobPaths {
+            job_file: test_tools.path().join("hub-jobs.toml"),
+            folder: test_tools.state_folder().join("hub/jobs"),
+        },
     }
 }
 

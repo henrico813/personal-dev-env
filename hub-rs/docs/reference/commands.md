@@ -599,6 +599,69 @@ each saved machine too, for a machine whose Herdr runs without the
 `pde.hub` plugin, and clears none there. The user's Herdr lists those
 machines' agents through its own filter.
 
+The watch also runs the jobs in `~/.config/pde/hub-jobs.toml`.
+chezmoi installs that file from `chezmoi/dot_config/pde/hub-jobs.toml`
+with one job, `clean`, which runs `hub clean --open-runs` every 30
+minutes. An edit to the installed file is lost at the next
+`pde-installer install`, so edit the repository's copy and install
+it. The watch reads the file again each minute, so a change needs no
+restart. Each `[[job]]` table has these fields, and no others:
+
+- `name`: 1 to 32 lowercase letters, digits and hyphens. No two jobs
+  may share a name.
+- `every`: how often the job runs, such as `30m` or `2h`. Write a day
+  as `24h`, since `1d` does not parse.
+- `run`: the program and its arguments, run with no shell. The
+  watch's runs look the program up on the `hub-watch` unit's `PATH`,
+  `~/.local/bin:/usr/local/bin:/usr/bin:/bin`, so a program in any
+  other folder needs its full path.
+- `timeout`: how long a run may take, `10m` when left out.
+
+A file that does not parse, an unknown field, a bad value or a name
+that comes twice stops every job, not just one. The watch log says
+why, and the phone gets `hub job file is broken` once for each broken
+version of the file, and once more after the watch restarts. A missing file holds no jobs. Removing a table stops later
+runs of its job; a run already going goes on until it ends or
+reaches its timeout.
+
+Once a minute the watch starts `hub watch job NAME --by-watch` for
+each due job whose run is not still going. A job is due when it never
+ran, or when its last run started at least `every` ago, less 30
+seconds, so a 30m job runs every 30 minutes and not every 31. The
+watch starts at most 2 jobs in one check, and the rest at the next
+minute. When it starts, the watch removes the runs that started more
+than 90 days ago from `runs.jsonl`.
+
+`hub watch job NAME` runs one job now and prints how it ended, such
+as `job clean ok`. It exits 0 however the job ends. When the job
+already runs, it prints `job NAME already runs`. The job's command gets the
+runner's environment with `HUB_JOB=NAME` added and `HERDR_PANE_ID`
+removed. It runs in a process group of its own. A run past its
+timeout gets SIGTERM, then SIGKILL 10 seconds later, and ends
+`timed_out`. When the runner gets SIGINT, SIGTERM or SIGHUP, as from
+Ctrl-C or an install that restarts the watch, it passes the signal on
+to the job, sends SIGKILL 10 seconds later, and records the run as
+`interrupted`.
+
+The runner's files are in `~/.local/state/pde/hub/jobs/`:
+
+- `runs.jsonl` gets one line per run, with `job`, `by` (`watch` or
+  `hand`), `started`, `ended`, `result` (`ok`, `failed`, `timed_out`
+  or `interrupted`), `exit` when the command exited, `tail` with the
+  last 5 lines of output, and `log`.
+- `logs/NAME.log`, the line's `log`, holds the last run's whole
+  output.
+- `running/NAME.json` marks a run that is going. A runner killed with
+  SIGKILL leaves it, and the job's next run records that run as
+  `interrupted`.
+- `runner.log` gets the output of each runner the watch starts, such
+  as a phone notification that failed.
+
+The first run that does not end `ok` sends the phone
+`hub job NAME failed`, and the first `ok` run after that sends
+`hub job NAME works again`. A job that keeps failing sends nothing
+more.
+
 ### clean
 
 `hub clean [--run DIR] [--dry-run]` closes the tab of each `to-close`
@@ -644,6 +707,20 @@ the old hub's tab closes.
   be read.
 - `--dry-run` prints `would close`, `would park` and `would forget`
   and changes nothing.
+
+`hub clean --open-runs [--dry-run]` cleans each run whose hub this
+machine's Herdr lists now, as that hub would from its own pane, and
+leaves the runs of hubs that ended. It prints each run folder, then
+that run's lines, or `no open hub`. A run folder whose log cannot be
+read prints `skipped DIR: why` and is left alone, since its hub is
+unknown. When two run folders name the same hub, the one that named
+it last is that hub's run, and the other prints
+`skipped DIR: hub NAME belongs to a newer run`. An
+auto run, a run folder with `approved.md`, prints
+`skipped DIR: auto run under way` and is left alone until its auto hub
+writes its end brief, `report-auto-hub-N.md`. A run that fails does
+not stop the others. The command then exits with the
+failure, after the other runs' lines.
 
 ### park
 

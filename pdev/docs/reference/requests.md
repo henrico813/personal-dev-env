@@ -162,7 +162,9 @@ draws is discarded, and taps and Enter are ignored for 600 ms after each
 request appears, while the popup shows `one moment...`. The popup
 redraws when its size changes. The first line shows the queue position, such
 as `1 of 2`; after an answer or dismissal the popup moves to the oldest
-request still waiting.
+request still waiting. It moves on the same way, saving nothing, once the
+request it shows is answered on the phone or in a terminal, or expires. It
+checks each second, except while `v` shows the full text.
 
 The popup is 40x16 in
 `chezmoi/dot_local/share/pde/herdr-plugins/pde-approval/herdr-plugin.toml.tmpl`,
@@ -444,5 +446,6 @@ the number, the write still works, but:
 | Each `gh` and Herdr lookup while creating a request | 3 seconds |
 | Each other-machine check by the inbox popup | 20 seconds |
 | Runner check interval | 1 second |
+| Popup check that its request still waits | 1 second |
 | Saved `gh` output | 64 KiB |
 | Settle pause after each popup request appears | 600 milliseconds |

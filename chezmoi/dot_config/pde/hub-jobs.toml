@@ -1,0 +1,17 @@
+# The jobs that hub watch runs on a schedule. The watch reads this
+# file again each minute, so a change needs no restart. Each [[job]]
+# table has:
+#   name     lowercase letters, digits and hyphens, at most 32, and
+#            no two jobs with the same name
+#   every    how often it runs, such as "30m", "2h" or "24h"
+#   run      the program and its arguments, run with no shell
+#   timeout  how long a run may take, "10m" when left out
+# Remove a job's table to stop it. Each run is a line in
+# ~/.local/state/pde/hub/jobs/runs.jsonl.
+
+# Closes and parks finished tabs in each run whose hub is open.
+[[job]]
+name = "clean"
+every = "30m"
+run = ["hub", "clean", "--open-runs"]
+timeout = "10m"
