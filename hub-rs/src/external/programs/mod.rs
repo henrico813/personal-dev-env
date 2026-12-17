@@ -213,6 +213,7 @@ pub trait Program {
 }
 
 /// The adapters one command may ask, lent by `Tools::programs`.
+#[derive(Clone, Copy)]
 pub struct Programs<'a> {
     opencode: &'a dyn Program,
     pi: &'a dyn Program,

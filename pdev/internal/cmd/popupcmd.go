@@ -14,9 +14,10 @@ import (
 // The inbox sets this for a popup with no request, to show other machines.
 const checkMachinesEnv = "PDE_CHECK_MACHINES"
 
-// Answering or dismissing moves on to the oldest request still waiting, so one
-// popup can work through several requests. Without id, when the inbox sets
-// PDE_CHECK_MACHINES, it shows where approvals wait on other machines.
+// After an answer or dismissal, or once the shown request stops waiting,
+// the popup moves to the oldest request still waiting. Without id, when the
+// inbox sets PDE_CHECK_MACHINES, it shows where approvals wait on other
+// machines.
 func approvePopup(id string) int {
 	if id == "" {
 		if os.Getenv(checkMachinesEnv) != "1" {
@@ -51,6 +52,8 @@ func approvePopup(id string) int {
 			}
 		case approval.ChoiceDismiss:
 			dismissRequest(rec.ID)
+		case approval.ChoiceGone:
+			// Answered elsewhere or expired, so there is nothing to save.
 		case approval.ChoiceFocus:
 			focusRequest(rec)
 			return 0
@@ -103,7 +106,11 @@ var popupIn, popupOut = os.Stdin, os.Stdout
 // A terminal error closes the popup without an answer; the request keeps
 // waiting for one on the phone or in a terminal.
 func popupAnswer(rec approval.Record, queue string, settle time.Duration) string {
-	choice, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle)
+	stillWaiting := func() bool {
+		current, err := approval.Load(rec.ID)
+		return err == nil && current.State == approval.StatePending && !approval.Expired(current)
+	}
+	choice, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle, stillWaiting)
 	if err != nil {
 		return ""
 	}
