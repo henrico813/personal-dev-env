@@ -15,6 +15,7 @@ use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
     self, AutoRunArg, AutoStep, Cli, Command, DeskStep, RulesAction, RunArg, WatchStep,
 };
+use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
@@ -26,7 +27,7 @@ use hub::commands::{
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
 use hub::external::herdr::HerdrCli;
-use hub::external::programs::{self, SessionRef, opencode::OpenCodeProgram};
+use hub::external::programs::{self, SessionRef, opencode::OpenCodeProgram, pi::PiProgram};
 use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
@@ -98,6 +99,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         cards: CardCli::new(PathBuf::from("card")),
         pull_requests: GhCli::new(PathBuf::from("gh")),
         opencode: OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db")),
+        pi: PiProgram::new(PathBuf::from("regent"), PathBuf::from("pi")),
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),
@@ -291,11 +293,21 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             (Some(key), number, answer) => ask::run_answer(&tools, &key, number, answer),
             (None, number, answer) => ask::run_answer_number(&tools, number, answer),
         },
-        Command::Handoff { run, name, handoff } => {
+        Command::Handoff {
+            run,
+            name,
+            handoff,
+            harness,
+        } => {
             let run = find_run(run)?;
             let poll = read_poll_interval()?;
-            let cwd = read_current_folder()?;
-            handoff::run_handoff(&tools, &run, name, handoff, &cwd, &now, poll)
+            let request = HandoffRequest {
+                name: name.clone(),
+                handoff: handoff.clone(),
+                harness: *harness,
+                cwd: read_current_folder()?,
+            };
+            handoff::run_handoff(&tools, &run, &request, &now, poll)
         }
         Command::Launch {
             run,

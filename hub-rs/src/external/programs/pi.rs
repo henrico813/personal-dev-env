@@ -1,7 +1,8 @@
 //! Pi's adapter. It reads a session's context and first-reply effort
-//! from its session file, whose path is the Pi session ID. Every other
-//! question gets `ProgramError::NotSupported`, which callers tell apart
-//! from a session with no data.
+//! from its session file, whose path is the Pi session ID, and starts a
+//! hub through the `regent` launcher. Every other question gets
+//! `ProgramError::NotSupported`, which callers tell apart from a session
+//! with no data.
 //!
 //! Pi saves a session as a tree: each entry names its parent in
 //! `parentId`, and going back to an earlier entry starts a new branch.
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::process::Command;
 
 use jiff::{Timestamp, Zoned};
 use serde::Deserialize;
@@ -21,9 +23,57 @@ use super::{
     UserMessage,
 };
 
-/// Reads Pi session files. A file that does not exist yet gives no
-/// data, like a session with no reply.
-pub struct PiProgram;
+/// Herdr's `--kind` for a Pi pane.
+const HERDR_KIND: &str = "pi";
+
+/// The exit code of `regent` when its regent copy or the Claude bridge
+/// is missing. Its message names the file and the install that adds it.
+const MISSING_FILE_EXIT: i32 = 3;
+
+/// Reads Pi session files and starts Pi hubs. A file that does not
+/// exist yet gives no data, like a session with no reply.
+pub struct PiProgram {
+    regent: PathBuf,
+    pi: PathBuf,
+}
+
+impl PiProgram {
+    /// Holds the `regent` command, which prints Pi's start arguments,
+    /// and the `pi` command, which lists models.
+    pub fn new(regent: PathBuf, pi: PathBuf) -> PiProgram {
+        PiProgram { regent, pi }
+    }
+
+    /// Returns the arguments the launcher gives Pi, one a line of
+    /// `regent --pi-args`, such as `-e` and the regent extension's path.
+    /// A missing installed file is `ProgramError::Refused` with regent's
+    /// message, and any other failure is `ProgramError::Read`.
+    fn read_regent_pi_args(&self) -> Result<Vec<String>, ProgramError> {
+        let output = Command::new(&self.regent)
+            .arg("--pi-args")
+            .output()
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => ProgramError::Read(
+                    "regent is not installed; a full pde-installer install adds it".to_owned(),
+                ),
+                _ => ProgramError::Read(format!("cannot run {}: {error}", self.regent.display())),
+            })?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() == Some(MISSING_FILE_EXIT) {
+            return Err(ProgramError::Refused(stderr.trim().to_owned()));
+        }
+        if !output.status.success() {
+            return Err(ProgramError::Read(format!(
+                "{} --pi-args ended with {}: {}",
+                self.regent.display(),
+                output.status,
+                stderr.trim()
+            )));
+        }
+        let printed = String::from_utf8_lossy(&output.stdout);
+        Ok(printed.lines().map(str::to_owned).collect())
+    }
+}
 
 impl Program for PiProgram {
     /// Returns the context Pi sends with its next request. The walk starts
@@ -108,17 +158,81 @@ impl Program for PiProgram {
         refuse("read the messages of")
     }
 
-    fn build_start(&self, _request: &StartRequest) -> Result<ProgramStart, ProgramError> {
-        refuse("start")
+    /// Builds a hub's start from the launcher's arguments, then `--model`
+    /// and `--thinking` from the request's model, such as
+    /// `claude-bridge/claude-sonnet-5-5#medium`. A worker is refused.
+    fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError> {
+        if request.role == Role::Worker {
+            return refuse("start");
+        }
+        let mut args = self.read_regent_pi_args()?;
+        let (model, level) = match request.model.split_once('#') {
+            Some((model, level)) => (model, Some(level)),
+            None => (request.model.as_str(), None),
+        };
+        args.extend(["--model".to_owned(), model.to_owned()]);
+        if let Some(level) = level {
+            args.extend(["--thinking".to_owned(), level.to_owned()]);
+        }
+        Ok(ProgramStart {
+            kind: HERDR_KIND,
+            args,
+        })
     }
 
     fn build_reopen(&self, _session: &str) -> Result<ProgramStart, ProgramError> {
         refuse("reopen")
     }
 
-    fn can_start(&self, _role: Role) -> bool {
-        false
+    fn can_start(&self, role: Role) -> bool {
+        role == Role::Hub
     }
+
+    /// Refuses a model that `pi --list-models` does not print with the
+    /// launcher's arguments, which load the bridge and its models. The
+    /// `#level` part is left out of the comparison.
+    fn check_model(&self, model: &str) -> Result<(), ProgramError> {
+        let model = model.split_once('#').map_or(model, |(name, _)| name);
+        let output = Command::new(&self.pi)
+            .args(self.read_regent_pi_args()?)
+            .arg("--list-models")
+            .output()
+            .map_err(|error| {
+                ProgramError::Read(format!("cannot run {}: {error}", self.pi.display()))
+            })?;
+        if !output.status.success() {
+            return Err(ProgramError::Read(format!(
+                "{} --list-models ended with {}: {}",
+                self.pi.display(),
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let table = String::from_utf8_lossy(&output.stdout);
+        if read_listed_models(&table)
+            .iter()
+            .any(|listed| listed == model)
+        {
+            return Ok(());
+        }
+        Err(ProgramError::Refused(format!(
+            "pi does not list the model {model}; fix the --regent-model line in rules.md"
+        )))
+    }
+}
+
+/// Returns the models a `pi --list-models` table names, as
+/// `provider/model`. The first line is the column header, and the first
+/// two columns of each other line are the provider and the model.
+fn read_listed_models(table: &str) -> Vec<String> {
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut columns = line.split_whitespace();
+            Some(format!("{}/{}", columns.next()?, columns.next()?))
+        })
+        .collect()
 }
 
 /// Returns Pi's refusal for `ability`, such as `read the activity of`.

@@ -290,7 +290,12 @@ pub(crate) fn reopen_session(
     let place = NewPlace {
         label: name.to_owned(),
         cwd: folder,
-        env: vec![("HUB_RUN".to_owned(), run.path().display().to_string())],
+        // Empty, as in `start_session`, so Claude Code hooks still run in a
+        // worker that a Pi hub reopens.
+        env: vec![
+            ("HUB_RUN".to_owned(), run.path().display().to_string()),
+            ("PI_CODING_AGENT".to_owned(), String::new()),
+        ],
     };
     let workspaces = tools.herdr.list_workspaces()?;
     let ids = match find_card_workspace(&workspaces, &record.card) {

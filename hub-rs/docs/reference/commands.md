@@ -497,18 +497,36 @@ request. With no rows it prints
 
 ### handoff
 
-`hub handoff [--run DIR] NAME FILE` starts the next hub, named NAME,
-in a new tab with `HUB_RUN` set, and gives it FILE to follow. Run it
-in the hub's own pane. Prints:
+`hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
+starts the next hub, named NAME, in a new tab with `HUB_RUN` set and
+`PI_CODING_AGENT` empty, and gives it FILE to follow. Run it in the
+hub's own pane. `--harness opencode` starts OpenCode on the newest
+`--model '...'` line of `rules.md`. `--harness regent` starts Pi
+through `regent` on the newest `--regent-model '...'` line, such as
+`--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
+part after `#` is Pi's thinking level. Without `--harness`, the next
+hub runs in the program this hub runs in. Prints:
 
 ```text
 started NAME on MODEL; its first reply ran at EFFORT
 review handoff PATH
 ```
 
-- Exits 3 before it starts anything when `rules.md` has no
-  `--model '...'` line, FILE does not exist, or it runs outside the
-  hub's pane.
+The first line depends on the next hub. When it is a regent hub, the
+line reads `started NAME in regent on MODEL; ...`. The second line
+depends on this hub. When this hub runs in Pi, the line is
+`no session review: session-review cannot read a pi session yet`,
+and no review handoff is written.
+
+- Exits 3 before it starts anything when `rules.md` has no line for
+  the harness, the `--regent-model` line names no thinking level,
+  FILE does not exist, or it runs outside the hub's pane.
+- Exits 3 before it starts anything with `pi does not list the model
+  MODEL; fix the --regent-model line in rules.md`, or with
+  `regent: FILE is missing; run pde-installer install` when the
+  regent copy or the Claude bridge is missing.
+- Exits 1 before it starts anything when `regent --pi-args` or
+  `pi --list-models` fails for another reason.
 - Exits 3 with `started NAME, but REASON` when a step after the start
   failed. Do not run it again, since the next hub already runs.
 - Adds `warning: N live rules, over 40; run hub rules prune and ask
@@ -525,6 +543,10 @@ folder whose event log names OLD as its hub. When none or more than
 one does, it names no run, and `clean` closes only OLD's tab. Run it
 in the hub's own pane. Prints `adopted OLD; hub clean closes its tab
 once it is idle, then hub next --start-reviews starts review-OLD`.
+When OLD runs in Pi, it writes no review handoff and prints
+
+`adopted OLD; hub clean closes its tab once it is idle` and
+`no session review: session-review cannot read a pi session yet`.
 
 - Exits 3 with `OLD is not an auto hub or an older hub left without
   hub handoff`.

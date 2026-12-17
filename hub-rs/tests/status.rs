@@ -1,12 +1,14 @@
 mod common;
 
 use std::fs::{self, File};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use hub::commands::status::run_status;
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, Workspace};
 use hub::external::programs::Programs;
+use hub::external::programs::pi::PiProgram;
 use hub::shared::Tools;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -506,8 +508,9 @@ fn run_status_reads_context_from_program_layer() {
         context_tokens: Some(131_204),
         can_start: true,
     };
+    let pi = PiProgram::new(PathBuf::from("unused-regent"), PathBuf::from("unused-pi"));
     let tools = Tools {
-        programs: Programs::new(&program),
+        programs: Programs::new(&program, &pi),
         ..test_tools.tools()
     };
     let now = make_time("2026-11-11T22:14:00+00:00[UTC]");

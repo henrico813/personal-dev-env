@@ -139,6 +139,7 @@ func TestDryRunKeepsEachProfilesDecisions(t *testing.T) {
 				"preview chezmoi changes",
 				"download and verify",
 				"build, verify, and atomically activate complete blink.cmp plugin tree",
+				"install and atomically activate regent",
 				"render skill lessons when skill-lessons is installed",
 				"check that each model-routing job kind has a model",
 				"restart hub-watch.service if it runs a replaced hub",

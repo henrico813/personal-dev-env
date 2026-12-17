@@ -1,5 +1,6 @@
-//! Tests of Pi's session reads. Each sample in `tests/samples/pi` is a
-//! made-up session in the file format of Pi 1.10.0.
+//! Tests of Pi's session reads and model check. Each sample in
+//! `tests/samples/pi` is a made-up session in the file format of Pi
+//! 1.10.0.
 
 mod common;
 
@@ -7,9 +8,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hub::external::programs::opencode::OpenCodeProgram;
+use hub::external::programs::pi::PiProgram;
 use hub::external::programs::{Program, ProgramName, Programs};
 
-use common::TempFolder;
+use common::{TempFolder, read_script_calls};
 
 /// Returns the sample `name` as a Pi session ID, the absolute path of
 /// its file. The sample `missing` has no file.
@@ -21,7 +23,41 @@ fn find_sample(name: &str) -> String {
 /// Runs `read` on Pi's adapter, taken from `Programs` as commands take it.
 fn ask_pi<T>(read: impl FnOnce(&dyn Program) -> T) -> T {
     let opencode = OpenCodeProgram::new(PathBuf::from("unused.db"));
-    read(Programs::new(&opencode).get(ProgramName::Pi))
+    let pi = PiProgram::new(PathBuf::from("unused-regent"), PathBuf::from("unused-pi"));
+    read(Programs::new(&opencode, &pi).get(ProgramName::Pi))
+}
+
+/// `hub handoff` refuses a Pi hub's model with this check before any
+/// tab opens. Pi must list models with the launcher's arguments, since
+/// only those load the bridge, whose models a regent hub runs on. The
+/// `#level` the rules.md line carries is not part of Pi's model name.
+#[test]
+fn check_model_passes_regent_args_ignores_level() {
+    let folder = TempFolder::new();
+    let regent = folder.write_script("regent", "-ne\n-e\n/x/regent.ts\n-e\n/x/bridge.ts\n", "", 0);
+    let pi_command = folder.write_script(
+        "pi",
+        "provider       model              context  max-out  thinking  images\n\
+         claude-bridge  claude-sonnet-5-5  200K     64K      yes       yes\n",
+        "",
+        0,
+    );
+    let pi = PiProgram::new(regent, pi_command.clone());
+
+    let checked = pi.check_model("claude-bridge/claude-sonnet-5-5#medium");
+
+    assert!(checked.is_ok(), "{checked:?}");
+    assert_eq!(
+        read_script_calls(&pi_command),
+        [[
+            "-ne",
+            "-e",
+            "/x/regent.ts",
+            "-e",
+            "/x/bridge.ts",
+            "--list-models"
+        ]],
+    );
 }
 
 /// Returns Pi's context tokens for the sample `name`.

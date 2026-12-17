@@ -20,6 +20,7 @@ use hub::external::herdr::{
     Pane, PaneDestination, PlaceIds, ProcessInfo, Workspace,
 };
 use hub::external::programs::opencode::OpenCodeProgram;
+use hub::external::programs::pi::PiProgram;
 use hub::external::programs::{
     Activity, Program, ProgramError, ProgramName, ProgramStart, Programs, Role, SessionRef,
     SessionTimes, StartRequest, UserMessage,
@@ -817,15 +818,20 @@ impl Program for InMemoryProgram {
     fn can_start(&self, _role: Role) -> bool {
         self.can_start
     }
+
+    fn check_model(&self, _model: &str) -> Result<(), ProgramError> {
+        Ok(())
+    }
 }
 
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
 /// folder `state`, with its request folder `pr-write` and parked folder
-/// `hub/parked`; the OpenCode database `opencode.db`; and the `prs`
-/// tool's list `prs/list.json`. The request and parked folders and the
-/// list do not exist until a test writes to them. A test that uses
+/// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
+/// `pi` commands of the Pi adapter; and the `prs` tool's list
+/// `prs/list.json`. The request and parked folders, the commands and
+/// the list do not exist until a test writes them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
 /// holds the process lock, so a second one would wait for it forever.
 pub struct TestTools {
@@ -838,6 +844,7 @@ pub struct TestTools {
     pub own_session: Option<SessionRef>,
     pub pr_list: PathBuf,
     opencode: OpenCodeProgram,
+    pi: PiProgram,
     requests: RequestFolder,
     parked: ParkedFolder,
     state_folder: PathBuf,
@@ -859,6 +866,7 @@ impl TestTools {
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
             opencode: OpenCodeProgram::new(folder.path().join("opencode.db")),
+            pi: PiProgram::new(folder.path().join("regent"), folder.path().join("pi")),
             requests: RequestFolder::new(state_folder.join("pr-write")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
@@ -872,7 +880,7 @@ impl TestTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            programs: Programs::new(&self.opencode),
+            programs: Programs::new(&self.opencode, &self.pi),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),

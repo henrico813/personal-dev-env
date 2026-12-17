@@ -707,6 +707,25 @@ fn run_next_starts_review_once_old_closes() {
     assert!(prompts[0].1.contains(&review.display().to_string()));
 }
 
+/// session-review cannot read a Pi session yet, and an older `hub`
+/// still recorded reviews of Pi hubs. Such a review must never start,
+/// or its reviewer fails on the session.
+#[test]
+fn start_due_review_skips_pi_session() {
+    let mut test_tools = TestTools::new();
+    add_due_review(&mut test_tools);
+    let events = test_tools.run_path().join("events.jsonl");
+    let mut handoff: Value = serde_json::from_str(&fs::read_to_string(&events).unwrap()).unwrap();
+    handoff["old_session"] = json!("/x/sessions/2026-11-11T22-00-00-000Z_0a1b.jsonl");
+    handoff["old_program"] = json!("pi");
+    fs::write(&events, format!("{handoff}\n")).unwrap();
+
+    let line = check_once_starting_reviews(&test_tools);
+
+    assert_eq!(line, "timeout (hub -)");
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
+}
+
 /// A review that cannot start must reach the hub once, with the file
 /// to start it from, or nobody reviews that hub. Trying again on every
 /// check would print the same failure every 5 seconds.

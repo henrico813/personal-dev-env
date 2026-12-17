@@ -28,6 +28,7 @@ use crate::external::cards::{CardCli, CardError, Cards};
 use crate::external::github::{GhCli, PullRequests};
 use crate::external::herdr::{Herdr, HerdrCli, HerdrError};
 use crate::external::programs::opencode::OpenCodeProgram;
+use crate::external::programs::pi::PiProgram;
 use crate::external::programs::{ProgramError, Programs, SessionRef};
 use crate::external::requests::RequestFolder;
 use parking::ParkedFolder;
@@ -87,7 +88,7 @@ impl HubError {
     /// work not done.
     pub fn exit_code(&self) -> u8 {
         match self {
-            HubError::Program(ProgramError::NotSupported { .. }) => 3,
+            HubError::Program(ProgramError::NotSupported { .. } | ProgramError::Refused(_)) => 3,
             HubError::NotSent { .. }
             | HubError::Unsure { .. }
             | HubError::Herdr(_)
@@ -227,6 +228,7 @@ pub struct OwnedTools {
     pub cards: CardCli,
     pub pull_requests: GhCli,
     pub opencode: OpenCodeProgram,
+    pub pi: PiProgram,
     pub requests: RequestFolder,
     pub parked: ParkedFolder,
     pub own_pane: Option<String>,
@@ -244,7 +246,7 @@ impl OwnedTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            programs: Programs::new(&self.opencode),
+            programs: Programs::new(&self.opencode, &self.pi),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),

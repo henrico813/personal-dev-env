@@ -15,7 +15,7 @@ use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
 use crate::external::cards::BoardCounts;
-use crate::external::programs::SessionRef;
+use crate::external::programs::{ProgramName, SessionRef};
 
 /// The longest reason a line keeps, so each line stays one small write.
 const REASON_LIMIT: usize = 300;
@@ -110,9 +110,9 @@ pub(crate) enum EventKind {
     /// written before sessions were recorded have none. `old_program`
     /// is that session's program and `new_program` the one `new` runs
     /// in, as `ProgramName::to_saved_name` names them. Logs written
-    /// before programs were saved have neither. No code reads the two
-    /// programs yet. They are saved so a later `hub` can tell which
-    /// program ran the old hub.
+    /// before programs were saved have neither. `fold_events` reads
+    /// `old_program`, or the shape of `old_session` without it, to
+    /// drop a due review of a Pi old hub.
     Handoff {
         old: String,
         tab: String,
@@ -247,7 +247,8 @@ pub(crate) struct Memory {
     /// started.
     pub auto_runs: BTreeMap<String, PathBuf>,
     /// The review handoff of each old hub whose review has neither
-    /// started nor failed.
+    /// started nor failed. An old hub that ran in Pi has none, since
+    /// session-review cannot read a Pi session yet.
     pub reviews_due: BTreeMap<String, PathBuf>,
     /// Each pair of a hub and an older hub that `run_next`, run by
     /// that hub, already named as left without a handoff. Each new hub
@@ -401,11 +402,17 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             EventKind::Handoff {
                 old,
                 old_session,
+                old_program,
                 review,
                 run,
                 ..
             } => {
-                if let Some(review) = review {
+                // Older versions of hub also wrote a review for a Pi old hub.
+                let old_ran_pi = old_session
+                    .as_ref()
+                    .and_then(|id| SessionRef::from_saved(id.clone(), old_program.as_deref()))
+                    .is_some_and(|session| session.program == ProgramName::Pi);
+                if let Some(review) = review.filter(|_| !old_ran_pi) {
                     memory.reviews_due.insert(old.clone(), review);
                 }
                 if let Some(run) = run {

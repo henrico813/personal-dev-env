@@ -1,6 +1,7 @@
-//! Runs `hub handoff`, which starts the next hub and checks its
-//! effort, and `hub adopt`, which takes over an older hub left open
-//! without a handoff, or records a worker the hub did not launch.
+//! Runs `hub handoff`, which starts the next hub in OpenCode or in Pi
+//! through regent and checks its effort. Also runs `hub adopt`, which
+//! takes over an older hub left open without a handoff, or records a
+//! worker the hub did not launch.
 //! `start_due_review` starts the old hub's session review for
 //! `run_next` with `start_reviews` set. Read
 //! `run_handoff` first. A hub once told the user the wrong effort
@@ -26,11 +27,36 @@ use crate::shared::{AgentName, HubError, Tools};
 use crate::shared::{facts, lifecycle};
 use crate::watch;
 
+/// The line `hub handoff` and `hub adopt` print in place of a review
+/// handoff when the old hub ran in Pi.
+const NO_PI_REVIEW: &str = "no session review: session-review cannot read a pi session yet";
+
 /// How long the next hub has to give its first reply.
 const REPLY_TIME_LIMIT: Duration = Duration::from_secs(120);
 
 /// The effort a session review runs at, whatever the hub's own effort.
 const REVIEW_EFFORT: &str = "high";
+
+/// The program `hub handoff` starts the next hub in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Harness {
+    /// Runs the next hub in OpenCode, on the --model '...' line of rules.md
+    #[value(name = "opencode")]
+    OpenCode,
+    /// Runs the next hub in Pi with the regent extension, on the
+    /// --regent-model '...' line of rules.md
+    Regent,
+}
+
+/// What `run_handoff` starts, from its command line.
+pub struct HandoffRequest {
+    pub name: AgentName,
+    pub handoff: PathBuf,
+    /// `None` starts the next hub in the program this hub runs in.
+    pub harness: Option<Harness>,
+    /// The folder the next hub opens in.
+    pub cwd: PathBuf,
+}
 
 /// What `start_due_review` did, for the line `run_next` prints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,38 +72,37 @@ pub(crate) enum ReviewStart {
     },
 }
 
-/// Starts the next hub on the model `rules.md` names, with `HUB_RUN`
-/// set, records the handoff, and reads back its first reply's effort.
-/// Checks every input before it starts anything. Right after the start
-/// it puts the hubs at the top of the sidebar, and a failure there
-/// adds a warning line, not an error. It appends the old hub's steps
-/// to the caller's handoff file and writes a review handoff in the
-/// state folder before the next hub gets its prompt, so the prompt
-/// reads the whole handoff. A rerun appends the steps twice. More
-/// than `LIVE_RULE_LIMIT` live rules add a warning line.
+/// Starts the next hub in the program `--harness` picks, on the model
+/// `rules.md` names for that program, with `HUB_RUN` set. Then it
+/// records the handoff and reads back its first reply's effort.
+/// Checks every input, and that the program can start the model,
+/// before it starts anything. Right after the start it puts the hubs
+/// at the top of the sidebar, and a failure there adds a warning line,
+/// not an error. It appends the old hub's steps to the caller's
+/// handoff file and writes a review handoff in the state folder before
+/// the next hub gets its prompt, so the prompt reads the whole
+/// handoff. An old hub that ran in Pi gets no review handoff, since
+/// session-review cannot read a Pi session yet. A rerun appends the
+/// steps twice. More than `LIVE_RULE_LIMIT` live rules add a warning
+/// line.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone` for a missing input, before anything starts.
+/// `HubError::Program` when the program refuses the model, which exits
+/// 3, or cannot list its models, also before anything starts.
 /// `HubError::NotDone` also for a failure after the start, worded
 /// `started NAME, but ...` because the next hub already runs and a
 /// rerun would start a second one.
 pub fn run_handoff(
     tools: &Tools<'_>,
     run: &RunFolder,
-    name: &AgentName,
-    handoff: &Path,
-    cwd: &Path,
+    request: &HandoffRequest,
     now: &Zoned,
     poll: Duration,
 ) -> Result<Outcome, HubError> {
-    let Some(model) = run.read_rules_model()? else {
-        let rules = run.path().join("rules.md");
-        return Err(HubError::NotDone(format!(
-            "{} has no --model '...' line",
-            rules.display()
-        )));
-    };
+    let name = &request.name;
+    let handoff = request.handoff.as_path();
     if !handoff.is_file() {
         return Err(HubError::NotDone(format!(
             "{} does not exist",
@@ -92,38 +117,46 @@ pub fn run_handoff(
     let old = facts::read_named_hub_agent(tools, own_pane)?;
     let Some(old_session) = old.session_id.as_deref() else {
         return Err(HubError::NotDone(
-            "Herdr does not know this hub's OpenCode session".to_owned(),
+            "Herdr does not know this hub's session".to_owned(),
         ));
     };
+    let old_ran_pi = is_pi_session(&old, old_session);
+    let default_harness = if old_ran_pi {
+        Harness::Regent
+    } else {
+        Harness::OpenCode
+    };
+    let harness = request.harness.unwrap_or(default_harness);
+    let (new_program, start) = choose_hub_program(tools, run, harness)?;
+    let model = &start.model;
     let handoff = std::path::absolute(handoff).map_err(|source| HubError::File {
         path: handoff.to_owned(),
         source,
     })?;
 
-    let review = write_review_handoff(
-        tools.state_folder,
-        run,
-        &old,
-        old_session,
-        name.as_str(),
-        now.date(),
-    )?;
+    let review = if old_ran_pi {
+        None
+    } else {
+        Some(write_review_handoff(
+            tools.state_folder,
+            run,
+            &old,
+            old_session,
+            name.as_str(),
+            now.date(),
+        )?)
+    };
     let place = SessionPlace::Tab {
         workspace_id: old.workspace_id.clone(),
     };
-    let request = StartRequest {
-        role: Role::Hub,
-        model: model.clone(),
-    };
-    let new_program = ProgramName::OpenCode;
     start_session(
         tools,
         new_program,
         &place,
         name.as_str(),
-        &request,
+        &start,
         run,
-        cwd,
+        &request.cwd,
     )?;
     // Before any step that can fail, since a hub without its tag is
     // missing from the "go to" list. Herdr reports a slow first prompt
@@ -140,17 +173,17 @@ pub fn run_handoff(
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old),
             new_program: Some(new_program.to_saved_name()),
-            review: Some(review.clone()),
+            review: review.clone(),
             run: None,
         },
     };
     events::append_event(run, &handoff_event).map_err(started_but)?;
-    append_old_hub_steps(&handoff, &old, &review).map_err(started_but)?;
+    append_old_hub_steps(&handoff, &old, review.as_deref()).map_err(started_but)?;
     tools
         .herdr
         .prompt(name.as_str(), &make_handoff_prompt(&handoff))
         .map_err(|error| started_but(error.into()))?;
-    let effort = wait_for_reply_effort(tools, name, poll).map_err(started_but)?;
+    let effort = wait_for_reply_effort(tools, name, new_program, poll).map_err(started_but)?;
 
     let expected = model
         .split_once('#')
@@ -170,12 +203,19 @@ pub fn run_handoff(
             name.as_str()
         )));
     }
+    let in_harness = match harness {
+        Harness::OpenCode => "",
+        Harness::Regent => " in regent",
+    };
     let mut lines = vec![
         format!(
-            "started {} on {model}; its first reply ran at {effort}",
+            "started {}{in_harness} on {model}; its first reply ran at {effort}",
             name.as_str()
         ),
-        format!("review handoff {}", review.display()),
+        match &review {
+            Some(review) => format!("review handoff {}", review.display()),
+            None => NO_PI_REVIEW.to_owned(),
+        },
     ];
     if let Some(warning) = gather_warning {
         lines.push(warning);
@@ -191,24 +231,73 @@ pub fn run_handoff(
     Ok(Outcome { lines })
 }
 
+/// Returns the program the next hub runs in for `harness`, and its
+/// start on the model `rules.md` names for it, such as
+/// `claude-bridge/claude-sonnet-5-5#medium` for regent. The program
+/// checks the model here, so a refusal comes before anything starts.
+///
+/// # Errors
+///
+/// `HubError::NotDone` when `rules.md` has no line for `harness`, or
+/// when the regent model names no thinking level. `HubError::Program`
+/// when the program refuses the model or cannot list its models.
+fn choose_hub_program(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    harness: Harness,
+) -> Result<(ProgramName, StartRequest), HubError> {
+    let rules = run.path().join("rules.md");
+    let missing =
+        |line: &str| HubError::NotDone(format!("{} has no {line} '...' line", rules.display()));
+    let (program, model) = match harness {
+        Harness::OpenCode => {
+            let model = run.read_rules_model()?.ok_or_else(|| missing("--model"))?;
+            (ProgramName::OpenCode, model)
+        }
+        Harness::Regent => {
+            let model = run
+                .read_rules_regent_model()?
+                .ok_or_else(|| missing("--regent-model"))?;
+            // Pi always records a thinking level, so a model without one
+            // would fail the effort check after the hub started.
+            let has_level = model
+                .split_once('#')
+                .is_some_and(|(_, level)| !level.is_empty());
+            if !has_level {
+                return Err(HubError::NotDone(format!(
+                    "--regent-model '{model}' in {} names no thinking level, such as #medium",
+                    rules.display()
+                )));
+            }
+            (ProgramName::Pi, model)
+        }
+    };
+    tools.programs.get(program).check_model(&model)?;
+    let start = StartRequest {
+        role: Role::Hub,
+        model,
+    };
+    Ok((program, start))
+}
+
 /// Makes this hub take over `name`, an older hub of the run that no
 /// `run_handoff` named, or an auto hub whose run is over. Writes the
-/// handoff for the old hub's session review and records a `handoff`
-/// event, so `run_clean` closes the old hub once it is idle and
-/// `run_next` with `start_reviews` set then starts the review. For an
-/// auto hub, the event also names its run folder when exactly one
-/// folder names it as hub, so `run_clean` can close that run's
-/// workspaces.
-/// Then puts the hubs at the top of the sidebar, and a failure there
-/// adds a warning line, not an error. When `name` is a worker, not a
-/// hub, it only records the worker, so the watch watches it.
+/// handoff for the old hub's session review, unless the old hub runs
+/// in Pi. Records a `handoff` event, so `run_clean` closes the old hub
+/// once it is idle, and `run_next` with `start_reviews` set then
+/// starts any review. For an auto hub, the event also names its run
+/// folder when exactly one folder names it as hub, so `run_clean` can
+/// close that run's workspaces. Then puts the hubs at the top of the
+/// sidebar, and a failure there adds a warning line, not an error.
+/// When `name` is a worker, not a hub, it only records the worker, so
+/// the watch watches it.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone` outside the hub's own pane, when `hub adopt`
 /// may not take over the hub `name`, when an auto hub has written no
 /// end brief to this run folder, or when Herdr does not know the old
-/// hub's OpenCode session.
+/// hub's session.
 pub fn run_adopt(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -228,7 +317,7 @@ pub fn run_adopt(
     let memory = events::load_memory(run)?;
     let Some(old_session) = old_hub.session_id.as_deref() else {
         return Err(HubError::NotDone(format!(
-            "Herdr does not know the OpenCode session of {}",
+            "Herdr does not know the session of {}",
             old_hub.name
         )));
     };
@@ -263,14 +352,18 @@ pub fn run_adopt(
         None
     };
 
-    let review = write_review_handoff(
-        tools.state_folder,
-        run,
-        &old_hub,
-        old_session,
-        &hub.name,
-        now.date(),
-    )?;
+    let review = if is_pi_session(&old_hub, old_session) {
+        None
+    } else {
+        Some(write_review_handoff(
+            tools.state_folder,
+            run,
+            &old_hub,
+            old_session,
+            &hub.name,
+            now.date(),
+        )?)
+    };
     let adopted = Event {
         at: now.timestamp(),
         kind: EventKind::Handoff {
@@ -280,20 +373,39 @@ pub fn run_adopt(
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old_hub),
             new_program: name_agent_program(&hub),
-            review: Some(review),
+            review: review.clone(),
             run: auto_run,
         },
     };
     events::append_event(run, &adopted)?;
-    let mut outcome = Outcome::from_line(format!(
-        "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
-        old_hub.name,
-        name_reviewer(&old_hub.name)
-    ));
+    let mut outcome = match review {
+        Some(_) => Outcome::from_line(format!(
+            "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
+            old_hub.name,
+            name_reviewer(&old_hub.name)
+        )),
+        None => Outcome {
+            lines: vec![
+                format!(
+                    "adopted {}; hub clean closes its tab once it is idle",
+                    old_hub.name
+                ),
+                NO_PI_REVIEW.to_owned(),
+            ],
+        },
+    };
     if let Some(warning) = sidebar::gather_after_hub_start(tools) {
         outcome.lines.push(warning);
     }
     Ok(outcome)
+}
+
+/// Tells whether `agent` runs `session` in Pi. Herdr reports a
+/// starting pane's kind as unknown, so the ID's shape decides then.
+fn is_pi_session(agent: &Agent, session: &str) -> bool {
+    let program =
+        ProgramName::from_kind(&agent.kind).or_else(|| ProgramName::from_id_shape(session));
+    program == Some(ProgramName::Pi)
 }
 
 /// Returns the name a `handoff` event saves for the program Herdr
@@ -548,24 +660,33 @@ fn name_reviewer(old: &str) -> String {
     format!("review-{old}").chars().take(32).collect()
 }
 
-/// Adds to the next hub's handoff how the old hub's tab closes and how
-/// its session review starts when reviews are on.
-fn append_old_hub_steps(handoff: &Path, old: &Agent, review: &Path) -> Result<(), HubError> {
-    let steps = format!(
+/// Adds to the next hub's handoff how the old hub's tab closes and,
+/// when it has a `review` handoff, how its session review starts.
+fn append_old_hub_steps(
+    handoff: &Path,
+    old: &Agent,
+    review: Option<&Path>,
+) -> Result<(), HubError> {
+    let mut steps = format!(
         r#"
 ## The old hub
 
 `{old}` handed off to you. Once it is idle or done, `hub next` lists
-it as to-close; run `hub clean` to close its tab. Session reviews are
-off unless the user asks for them. If the user does, run
-`hub next --start-reviews`, which starts `{reviewer}` from `{review}`
-once that tab has closed, and bring the review's pick list to the
-user.
+it as to-close; run `hub clean` to close its tab.
 "#,
         old = old.name,
-        reviewer = name_reviewer(&old.name),
-        review = review.display(),
     );
+    if let Some(review) = review {
+        steps.push_str(&format!(
+            r#"Session reviews are off unless the user asks for them. If the user
+does, run `hub next --start-reviews`, which starts `{reviewer}` from
+`{review}` once that tab has closed, and bring the review's pick list
+to the user.
+"#,
+            reviewer = name_reviewer(&old.name),
+            review = review.display(),
+        ));
+    }
     OpenOptions::new()
         .append(true)
         .open(handoff)
@@ -585,9 +706,9 @@ pub(crate) enum SessionPlace {
     Workspace { label: String },
 }
 
-/// Starts a session of `program` in a new tab or workspace, with
-/// `HUB_RUN` set in the pane, so the session's `hub` commands need no
-/// `--run`. Returns the IDs Herdr gave the new place.
+/// Starts a session of `program` in a new tab or workspace. The pane
+/// gets `HUB_RUN`, so the session's `hub` commands need no `--run`, and
+/// an empty `PI_CODING_AGENT`. Returns the IDs Herdr gave the new place.
 ///
 /// # Errors
 ///
@@ -604,7 +725,13 @@ pub(crate) fn start_session(
     cwd: &Path,
 ) -> Result<PlaceIds, HubError> {
     let program_start = tools.programs.get(program).build_start(request)?;
-    let env = vec![("HUB_RUN".to_owned(), run.path().display().to_string())];
+    // Claude Code hooks skip a pane whose PI_CODING_AGENT is not empty,
+    // and Herdr can set a variable but not unset it. Pi sets it to true
+    // again in its own pane.
+    let env = vec![
+        ("HUB_RUN".to_owned(), run.path().display().to_string()),
+        ("PI_CODING_AGENT".to_owned(), String::new()),
+    ];
     let ids = match place {
         SessionPlace::Tab { workspace_id } => {
             let tab = NewPlace {
@@ -633,21 +760,23 @@ pub(crate) fn start_session(
     Ok(ids)
 }
 
-/// Waits up to two minutes for the session's first reply, and returns
-/// its effort, or `None` when no reply came in time. Herdr learns the
-/// session's OpenCode ID only after the session starts. So each `poll`
-/// asks Herdr for the ID and the database for the reply again.
+/// Waits up to two minutes for the first reply of the session that
+/// `program` runs, and returns its effort, or `None` when no reply came
+/// in time. Herdr learns the session's ID only after the session
+/// starts. So each `poll` asks Herdr for the ID and the program for the
+/// reply again.
 fn wait_for_reply_effort(
     tools: &Tools<'_>,
     name: &AgentName,
+    program: ProgramName,
     poll: Duration,
 ) -> Result<Option<String>, HubError> {
     let deadline = Instant::now() + REPLY_TIME_LIMIT;
-    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let adapter = tools.programs.get(program);
     loop {
         let agent = tools.herdr.get_agent(name.as_str())?;
         if let Some(session) = &agent.session_id
-            && let Some(effort) = opencode.read_first_reply_effort(session)?
+            && let Some(effort) = adapter.read_first_reply_effort(session)?
         {
             return Ok(Some(effort));
         }

@@ -130,7 +130,8 @@ fn park_and_read_record(test_tools: &TestTools) -> Value {
 
 /// A message to a parked worker, such as review comments, must reach
 /// the same session in its own folder, with `HUB_RUN` set so its
-/// report reaches this hub. A wrong ID starts an empty session that
+/// report reaches this hub and `PI_CODING_AGENT` empty so its Claude
+/// Code hooks run. A wrong ID starts an empty session that
 /// knows nothing of the work, and a record left behind reopens it
 /// twice.
 #[test]
@@ -155,10 +156,13 @@ fn run_send_reopens_parked_session() {
     assert_eq!(place.cwd, PathBuf::from("/home/u/wt/demo-kb-007"));
     assert_eq!(
         place.env,
-        [(
-            "HUB_RUN".to_owned(),
-            test_tools.run().path().display().to_string()
-        )]
+        [
+            (
+                "HUB_RUN".to_owned(),
+                test_tools.run().path().display().to_string()
+            ),
+            ("PI_CODING_AGENT".to_owned(), String::new()),
+        ]
     );
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started[0].pane_id, "w2:p-demo-kb-007-impl");
