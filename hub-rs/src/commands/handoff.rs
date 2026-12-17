@@ -706,9 +706,9 @@ pub(crate) enum SessionPlace {
     Workspace { label: String },
 }
 
-/// Starts a session of `program` in a new tab or workspace. The pane
-/// gets `HUB_RUN`, so the session's `hub` commands need no `--run`, and
-/// an empty `PI_CODING_AGENT`. Returns the IDs Herdr gave the new place.
+/// Starts a session of `program` in a new tab or workspace, with
+/// `HUB_RUN` set in the pane, so the session's `hub` commands need no
+/// `--run`. Returns the IDs Herdr gave the new place.
 ///
 /// # Errors
 ///
@@ -725,13 +725,7 @@ pub(crate) fn start_session(
     cwd: &Path,
 ) -> Result<PlaceIds, HubError> {
     let program_start = tools.programs.get(program).build_start(request)?;
-    // Claude Code hooks skip a pane whose PI_CODING_AGENT is not empty,
-    // and Herdr can set a variable but not unset it. Pi sets it to true
-    // again in its own pane.
-    let env = vec![
-        ("HUB_RUN".to_owned(), run.path().display().to_string()),
-        ("PI_CODING_AGENT".to_owned(), String::new()),
-    ];
+    let env = vec![("HUB_RUN".to_owned(), run.path().display().to_string())];
     let ids = match place {
         SessionPlace::Tab { workspace_id } => {
             let tab = NewPlace {

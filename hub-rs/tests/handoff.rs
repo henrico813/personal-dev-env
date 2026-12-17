@@ -290,11 +290,10 @@ fn run_handoff_warns_past_live_rule_limit() {
 }
 
 /// The next hub runs `hub` commands without `--run`, which works only
-/// when its pane has `HUB_RUN`. Its Claude Code hooks skip a pane whose
-/// `PI_CODING_AGENT` is not empty. The agent must start in the new tab,
+/// when its pane has `HUB_RUN`. The agent must start in the new tab,
 /// in the old hub's workspace.
 #[test]
-fn run_handoff_sets_new_tab_environment() {
+fn run_handoff_gives_new_tab_run_folder() {
     let (test_tools, handoff) = make_handoff_tools();
     write_first_reply(&test_tools, "medium");
 
@@ -305,13 +304,7 @@ fn run_handoff_sets_new_tab_environment() {
     assert_eq!(workspace_id, "w1");
     assert_eq!(place.label, "kanban-hub-2");
     let run_path = test_tools.run().path().display().to_string();
-    assert_eq!(
-        place.env,
-        [
-            ("HUB_RUN".to_owned(), run_path),
-            ("PI_CODING_AGENT".to_owned(), String::new()),
-        ]
-    );
+    assert_eq!(place.env, [("HUB_RUN".to_owned(), run_path)]);
     assert_eq!(
         test_tools.herdr.started.borrow()[0].pane_id,
         "w1:p-kanban-hub-2"

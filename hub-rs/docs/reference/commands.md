@@ -498,9 +498,9 @@ request. With no rows it prints
 ### handoff
 
 `hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
-starts the next hub, named NAME, in a new tab with `HUB_RUN` set and
-`PI_CODING_AGENT` empty, and gives it FILE to follow. Run it in the
-hub's own pane. `--harness opencode` starts OpenCode on the newest
+starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
+and gives it FILE to follow. Run it in the hub's own pane.
+`--harness opencode` starts OpenCode on the newest
 `--model '...'` line of `rules.md`. `--harness regent` starts Pi
 through `regent` on the newest `--regent-model '...'` line, such as
 `--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
