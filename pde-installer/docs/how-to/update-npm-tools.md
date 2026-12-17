@@ -15,10 +15,12 @@
    go run . install --repo-root ..
    ```
 
-The installer requires exactly the five declared top-level packages. It uses
-the managed Node.js and npm release, runs `npm ci` from the complete lock, runs
-required install scripts in staging, verifies each command's version, and then
-activates the prefix and launchers.
+The installer requires exactly the top-level packages that
+`internal/npm/npm.go` lists. It uses the managed Node.js and npm release, runs
+`npm ci` from the complete lock, runs required install scripts in staging,
+verifies each command's version, and then activates the prefix and launchers.
+A package with no command, such as the Pi extension `pi-claude-bridge`, gets no
+launcher and no `--version` run.
 
-npm owns npm-native command-line tools. Individual npm tools cannot be selected
-for reconciliation.
+npm owns npm-native command-line tools and the Claude bridge Pi extension.
+Individual npm tools cannot be selected for reconciliation.

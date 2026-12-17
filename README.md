@@ -163,7 +163,8 @@ with `claude auth login --claudeai`. The supported pairing is:
 The managed-plugin merge removes stale entries for managed Claude and memory
 plugins, preserves unrelated plugins and settings, and appends the pinned
 adapter. A full install also sets `autoMemoryEnabled` to false in
-`~/.claude/settings.json`, so Claude Code saves no memories.
+`~/.claude/settings.json`, so Claude Code saves no memories. It also drops a
+repeated Claude Code hook there.
 
 ## Using OpenCode Commands
 

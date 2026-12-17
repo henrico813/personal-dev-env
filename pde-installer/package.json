@@ -6,6 +6,7 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@openai/codex": "0.157.0",
     "obsidian-headless": "0.0.14",
-    "@opencode/cli": "2.0.26"
+    "@opencode/cli": "2.0.26",
+    "pi-claude-bridge": "0.13.3"
   }
 }
