@@ -41,6 +41,12 @@ does not list, or when a session runs on another machine.
 - `review not started for <old>: <reason>; start it from <file> with
   herdr-handoff`: `hub next` tries no more. Start that review with
   `herdr-handoff` from that file.
+- `hand off now: hub at <N>k`: your context passed 150k. Hand off
+  the hub now, as SKILL.md's Hand off the hub says.
+- `timeout`: only an auto hub gets it, from the `--timeout` that
+  `auto-run` gives as a timer. Start it again and tell the user nothing.
+- `replaced by a newer hub next`: start nothing, since a newer
+  `hub next` runs.
 
 ## Sessions on another machine
 
