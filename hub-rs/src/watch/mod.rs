@@ -14,18 +14,21 @@
 //! new failed or skipped `pde-installer update`, and of each auto run
 //! that stalls. It puts back the hubs and the desk that a Herdr restart
 //! dropped from the sidebar's "go to" list, on this machine in every
-//! check and on saved machines every 5 minutes.
+//! check and on saved machines every 5 minutes. Once a minute it starts
+//! the jobs of the job file that are due.
 //!
 //! Its parts live beside it. `events` keeps its own kinds of line in
 //! the run's log, `wait` keeps workers' waits, `handoff_ask` asks for
 //! handoffs, `stall` finds a stalled auto run for the watch and for
-//! `hub auto now`, `update` reads the update's result,
+//! `hub auto now`, `update` reads the update's result, `jobs` runs the
+//! job file's jobs,
 //! and `background`, `process` and `phone` start the watch, check a PID
 //! and alert the phone.
 
 pub mod background;
 mod events;
 pub(crate) mod handoff_ask;
+pub mod jobs;
 mod phone;
 mod process;
 pub(crate) mod stall;
@@ -52,6 +55,7 @@ use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames,
 use crate::shared::{HubError, Tools};
 use crate::shared::{facts, lifecycle};
 use events::{STALL_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
+use jobs::{JobPaths, JobsMemory};
 use wait::WaitFile;
 
 pub use phone::PhoneBackoff;
@@ -72,6 +76,9 @@ const PHONE_ALERT_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the watch puts back the sidebar rows of saved machines.
 /// Each call to another machine's Herdr goes over SSH and takes seconds.
 const REMOTE_RESTORE_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// How often the watch starts the jobs that are due.
+const JOBS_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the phone hears again of a stall that lasts.
 const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
@@ -110,6 +117,10 @@ pub struct WatchOptions {
     pub runs_folder: PathBuf,
     /// The program that sends a phone notification, `moshi-hook`.
     pub notifier: PathBuf,
+    /// This program, which runs each due job as `hub watch job NAME`.
+    pub program: PathBuf,
+    /// The job file and the folder where each job's runs are kept.
+    pub jobs: JobPaths,
 }
 
 /// How `hub watch start` names its hub and starts the watch, built by
@@ -217,7 +228,9 @@ struct RunWorkers {
 /// Takes the watch lock, then runs `check_once` and passes on the last
 /// update's result every `poll`. Each check also sets this machine's
 /// sidebar rows again, and fills in those of saved machines in the
-/// first check and every `REMOTE_RESTORE_EVERY` after. A second watch, such as one systemd
+/// first check and every `REMOTE_RESTORE_EVERY` after. It removes old
+/// job runs once at start, and starts the due jobs in the first check
+/// and every `JOBS_EVERY` after. A second watch, such as one systemd
 /// started while `restart_stopped_watch` started another, waits here
 /// and takes over if the first ends. Each failure goes to `log` once
 /// while it lasts, and the next check runs, so a Herdr or file failure
@@ -244,6 +257,12 @@ pub fn run_watch(
     // Kept until the next try, so a machine that stays off is logged
     // once.
     let mut remote_failures = Vec::new();
+    if let Err(error) = jobs::prune_old_runs(&options.jobs.folder, Timestamp::now()) {
+        let _ = writeln!(log, "hub watch: {error}");
+    }
+    let mut last_jobs_check: Option<Instant> = None;
+    let mut job_failures = Vec::new();
+    let mut jobs_memory = JobsMemory::default();
     let mut checks = 0;
     while options.checks.is_none_or(|limit| checks < limit) {
         let now = Zoned::now();
@@ -259,6 +278,19 @@ pub fn run_watch(
             last_remote_restore = Some(Instant::now());
         }
         failures.extend(remote_failures.iter().cloned());
+        if last_jobs_check.is_none_or(|checked| checked.elapsed() >= JOBS_EVERY) {
+            // Read the time again, since the check and the sidebar
+            // restore may have taken seconds since `now`.
+            job_failures = jobs::start_due_jobs(
+                &options.jobs,
+                &options.program,
+                &options.notifier,
+                Timestamp::now(),
+                &mut jobs_memory,
+            );
+            last_jobs_check = Some(Instant::now());
+        }
+        failures.extend(job_failures.iter().cloned());
         // The update's notice needs no Herdr, so it goes out while Herdr
         // is down too.
         if let Err(error) = update::pass_on_update_result(
@@ -831,6 +863,48 @@ pub(crate) fn find_hub_runs(runs_folder: &Path, agents: &[Agent]) -> Result<HubR
         gone,
         failures,
     })
+}
+
+/// Returns each `herdr-hub.*` folder in `runs_folder` whose hub Herdr
+/// lists in `agents`, with that hub, in folder order. A folder whose
+/// log cannot be read, or whose hub a newer folder names too, adds a
+/// line `DIR: why` to `skipped`.
+///
+/// # Errors
+///
+/// `HubError::File` when `runs_folder` cannot be read.
+pub(crate) fn find_open_hub_runs(
+    runs_folder: &Path,
+    agents: &[Agent],
+    skipped: &mut Vec<String>,
+) -> Result<Vec<(RunFolder, Agent)>, HubError> {
+    let runs = find_watched_runs(runs_folder, agents, skipped)?;
+    // Each run numbers its hubs from 1, so an ended run can name the
+    // hub that a newer run has now.
+    let is_newest: Vec<bool> = runs
+        .iter()
+        .map(|watched| !runs.iter().any(|other| names_hub_later(other, watched)))
+        .collect();
+    let mut open = Vec::new();
+    for (watched, is_newest) in runs.into_iter().zip(is_newest) {
+        let Some(hub) = watched.hub else {
+            continue;
+        };
+        if is_newest {
+            open.push((watched.run, hub));
+        } else {
+            let folder = watched.run.path().display();
+            skipped.push(format!("{folder}: hub {} belongs to a newer run", hub.name));
+        }
+    }
+    Ok(open)
+}
+
+/// Tells whether `other` names the same hub as `run` and named it
+/// later, with the folder name breaking a tie.
+fn names_hub_later(other: &WatchedRun, run: &WatchedRun) -> bool {
+    other.watch.hub == run.watch.hub
+        && (other.watch.hub_since, other.run.path()) > (run.watch.hub_since, run.run.path())
 }
 
 /// Returns the one `herdr-hub.*` folder in `runs_folder` whose log

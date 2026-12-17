@@ -456,6 +456,27 @@ pub(crate) fn take_file_lock(path: &Path) -> Result<FileLock, HubError> {
     }
 }
 
+/// Takes the lock on the file at `path` when no process holds it,
+/// making the file when it is missing. Returns `None` when another
+/// process holds it, without waiting.
+pub(crate) fn try_take_file_lock(path: &Path) -> Result<Option<FileLock>, HubError> {
+    let wrap_file_error = |source| HubError::File {
+        path: path.to_owned(),
+        source,
+    };
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .map_err(wrap_file_error)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(FileLock { _file: file })),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(source)) => Err(wrap_file_error(source)),
+    }
+}
+
 /// Tells whether a process holds the lock on the file at `path` now,
 /// by trying it. A missing file is not locked.
 pub(crate) fn is_file_locked(path: &Path) -> Result<bool, HubError> {
