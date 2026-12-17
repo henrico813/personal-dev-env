@@ -102,6 +102,7 @@ func TestEachProfileAddsRecordedItems(t *testing.T) {
 				"@earendil-works/pi-coding-agent",
 				"obsidian-headless",
 				"@anthropic-ai/claude-code",
+				"pi-claude-bridge",
 				"skill-lessons",
 				"skill-fix",
 				"FiraCode",

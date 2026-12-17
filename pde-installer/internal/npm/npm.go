@@ -13,8 +13,10 @@ import (
 )
 
 type packageSpec struct {
-	Name      string `json:"name"`
-	Version   string `json:"version"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// The command linked into ~/.local/bin, or empty for a package with no
+	// command, such as a Pi extension.
 	Binary    string `json:"binary"`
 	Integrity string `json:"integrity"`
 }
@@ -29,6 +31,10 @@ func listPackages() []packageSpec {
 			Name:      "@anthropic-ai/claude-code",
 			Binary:    "claude",
 			Integrity: "sha512-E6IE7pon8YAtlzIBB0yhhQgopGvsYuSjnCaoP9ATw64T/f3I4ZfwVcj5jWV9yD7XkrSQZCwO7PgS+qMcP817gA==",
+		},
+		{
+			Name:      "pi-claude-bridge",
+			Integrity: "sha512-bkieoHT7BODs1htHVNd1NXTV1K2VsphmKEVZbi8l8jb+fqf1u5zXP9xENYQ0QZm2VIjWbRdiXFYoVUPXqMc4iQ==",
 		},
 	}
 	for index := range specs {
@@ -149,6 +155,9 @@ func (m Manager) Reconcile() (*fsutil.Journal, error) {
 	}
 	tracked = true
 	for _, pkg := range listPackages() {
+		if pkg.Binary == "" {
+			continue
+		}
 		destination := filepath.Join(m.Home, ".local", "bin", pkg.Binary)
 		if err := fsutil.GuardHome(m.Home, filepath.Dir(destination)); err != nil {
 			return nil, journal.Revert(err)
@@ -239,6 +248,9 @@ func (m Manager) verify(root string) error {
 		if err != nil || version != pkg.Version {
 			return fmt.Errorf("%s version is %q, want %s", pkg.Name, version, pkg.Version)
 		}
+		if pkg.Binary == "" {
+			continue
+		}
 		binary := filepath.Join(root, "node_modules", ".bin", pkg.Binary)
 		info, err := os.Stat(binary)
 		if err != nil {
@@ -263,6 +275,9 @@ func (m Manager) verify(root string) error {
 
 func (m Manager) verifyLaunchers() error {
 	for _, pkg := range listPackages() {
+		if pkg.Binary == "" {
+			continue
+		}
 		binary := filepath.Join(m.Home, ".local", "bin", pkg.Binary)
 		info, err := os.Stat(binary)
 		if err != nil {

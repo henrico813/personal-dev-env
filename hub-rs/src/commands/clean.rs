@@ -6,12 +6,13 @@ use std::collections::BTreeSet;
 use jiff::{Timestamp, Zoned};
 
 use super::Outcome;
-use crate::external::herdr::AgentStatus;
+use crate::external::herdr::{Agent, AgentStatus};
 use crate::shared::lifecycle::{Lifecycle, decide_lifecycle, is_hub_name};
 use crate::shared::parking::{self, ParkOutcome};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::tidy::{self, TAB_HOLDS_WORK, TidyAction, TidyOutcome, TidyScope};
 use crate::shared::{AgentName, HubError, Tools, events, facts};
+use crate::watch::{self, stall};
 
 /// Runs the tidy pass now on the sessions this run knows, as
 /// `tidy::list_run_session_names` finds them. A tab with none of them
@@ -34,6 +35,89 @@ pub fn run_clean(
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
     clean_sessions(tools, run, &[], None, dry_run, now)
+}
+
+/// Runs `run_clean` in each run whose hub this machine's Herdr lists, as
+/// from that hub's pane, so each hub keeps its tab and workspace. When
+/// two runs name one hub, only the newer is cleaned. An auto run is
+/// left alone until its auto hub sends its end brief. A run that fails
+/// leaves the others to go on.
+///
+/// # Errors
+///
+/// A Herdr failure, or a runs folder it cannot read. When a run failed,
+/// `HubError::PartlyDone` with the other runs' lines.
+pub fn run_clean_open_runs(
+    tools: &Tools<'_>,
+    dry_run: bool,
+    now: &Zoned,
+) -> Result<Outcome, HubError> {
+    let mut skipped = Vec::new();
+    let runs =
+        watch::find_open_hub_runs(tools.runs_folder, &list_local_agents(tools)?, &mut skipped)?;
+    // A run whose log cannot be read is skipped, not failed. The hub's
+    // name is in that log, so whether that hub is open is unknown.
+    let mut lines: Vec<String> = skipped.iter().map(|why| format!("skipped {why}")).collect();
+    let mut failures = Vec::new();
+    for (run, hub) in &runs {
+        // An earlier run's clean can close this hub, as a kanban hub's
+        // clean closes the auto hub it adopted.
+        let is_open = list_local_agents(tools)?
+            .iter()
+            .any(|agent| agent.pane_id == hub.pane_id);
+        if !is_open {
+            continue;
+        }
+        match clean_open_run(tools, run, hub, dry_run, now) {
+            Ok(run_lines) => lines.extend(run_lines),
+            Err(error) => failures.push(format!("{}: {error}", run.path().display())),
+        }
+    }
+    if runs.is_empty() {
+        lines.push("no open hub".to_owned());
+    }
+    if failures.is_empty() {
+        return Ok(Outcome { lines });
+    }
+    Err(HubError::PartlyDone {
+        done: lines.join("\n"),
+        error: Box::new(HubError::NotDone(failures.join("\n"))),
+    })
+}
+
+/// Runs `run_clean` in RUN as from HUB's pane and returns the run
+/// folder, then its lines, or one `skipped` line while RUN's auto run
+/// is under way.
+fn clean_open_run(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    hub: &Agent,
+    dry_run: bool,
+    now: &Zoned,
+) -> Result<Vec<String>, HubError> {
+    let folder = run.path().display();
+    if stall::is_auto_run_under_way(run)? {
+        return Ok(vec![format!("skipped {folder}: auto run under way")]);
+    }
+    let hub_tools = Tools {
+        own_pane: Some(hub.pane_id.as_str()),
+        ..*tools
+    };
+    let outcome = run_clean(&hub_tools, run, dry_run, now)?;
+    let mut lines = vec![format!("{folder}:")];
+    lines.extend(outcome.lines.iter().map(|line| format!("  {line}")));
+    Ok(lines)
+}
+
+/// Lists this machine's agents. Another machine's hubs keep their run
+/// folders on that machine.
+fn list_local_agents(tools: &Tools<'_>) -> Result<Vec<Agent>, HubError> {
+    Ok(tools
+        .herdr
+        .list_agents()?
+        .into_iter()
+        .filter(|agent| agent.machine.is_none())
+        .collect())
 }
 
 /// Runs the tidy pass as `run_clean` does, but on the sessions in

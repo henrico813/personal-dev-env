@@ -468,6 +468,7 @@ a merge, a done card, or never
     /// workspace with its last tab. Run it after hub next names to-close
     /// or to-park sessions.
     /// --dry-run shows what it would do.
+    /// --open-runs cleans each run whose hub is open, as the clean job does.
     #[command(after_help = "Example: hub clean --dry-run")]
     Clean {
         #[command(flatten)]
@@ -475,6 +476,9 @@ a merge, a done card, or never
         /// Print what it would do, and change nothing
         #[arg(long)]
         dry_run: bool,
+        /// Clean each run whose hub is open
+        #[arg(long, conflicts_with = "run")]
+        open_runs: bool,
     },
     /// Close one tab, keep its ID
     ///
@@ -673,6 +677,16 @@ pub enum WatchStep {
     // hand.
     #[command(hide = true)]
     Run,
+    // The runner the watch starts for each due job of
+    // `~/.config/pde/hub-jobs.toml`. A person may run it to try a job.
+    #[command(hide = true)]
+    Job {
+        /// The job's name in the job file
+        name: String,
+        /// Records the run as started by the watch, not by hand
+        #[arg(long, hide = true)]
+        by_watch: bool,
+    },
 }
 
 // The steps run in the order the `auto-run` skill gives.
@@ -1251,6 +1265,7 @@ mod tests {
                 Command::Clean {
                     run: RunArg { run: None },
                     dry_run: false,
+                    open_runs: false,
                 },
                 false,
             ),

@@ -2,10 +2,10 @@ mod common;
 
 use std::cell::Cell;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use hub::commands::Outcome;
-use hub::commands::clean::{run_clean, run_clean_listed, run_park, run_stop};
+use hub::commands::clean::{run_clean, run_clean_listed, run_clean_open_runs, run_park, run_stop};
 use hub::external::cards::{CardNote, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Pane, Workspace};
 use hub::shared::HubError;
@@ -275,6 +275,282 @@ fn run_clean_leaves_other_runs_workers_open() {
     assert_eq!(
         *test_tools.herdr.closed_tabs.borrow(),
         ["w1:t-demo-kb-001-impl"]
+    );
+}
+
+/// Makes the run folder `herdr-hub.WORD` with HUB named in its log, as
+/// `hub watch start` names it, and moves NAME's read report into it.
+fn make_hub_run(test_tools: &TestTools, word: &str, hub: &str, name: &str) -> PathBuf {
+    let run = test_tools.path().join(format!("herdr-hub.{word}"));
+    fs::create_dir(&run).unwrap();
+    let started = json!({"at": "2026-11-11T08:00:00Z", "event": "watch_started", "hub": hub});
+    fs::write(run.join("events.jsonl"), format!("{started}\n")).unwrap();
+    let archive = format!("report-{name}.2214.read");
+    fs::rename(test_tools.run_path().join(&archive), run.join(archive)).unwrap();
+    run
+}
+
+/// The clean job cleans only runs whose hub is open, so a run whose
+/// hub ended keeps its finished tabs for the user to look at. A run
+/// left out would keep its finished tabs forever.
+#[test]
+fn run_clean_open_runs_skips_ended_hubs() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-002-impl",
+        "DEMO-KB-002",
+        Stage::Done,
+    );
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("kanban-hub-1", AgentStatus::Idle));
+    let open_run = make_hub_run(&test_tools, "open", "kanban-hub-1", "demo-kb-001-impl");
+    make_hub_run(&test_tools, "ended", "kanban-hub-2", "demo-kb-002-impl");
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_open_runs(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            format!("{}:", open_run.display()),
+            "  closed demo-kb-001-impl: DEMO-KB-001 done".to_owned(),
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-001-impl"]
+    );
+}
+
+/// A hub on another machine can carry the name of an ended local run's
+/// hub, since each machine numbers its own hubs. That run must stay as
+/// the user left it, as any run whose hub ended does.
+#[test]
+fn run_clean_open_runs_skips_remote_hubs() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    test_tools.herdr.agents.push(Agent {
+        machine: Some("other-pc".to_owned()),
+        ..make_agent("kanban-hub-2", AgentStatus::Idle)
+    });
+    make_hub_run(&test_tools, "ended", "kanban-hub-2", "demo-kb-001-impl");
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_open_runs(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(outcome.lines, ["no open hub"]);
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// Each run numbers its hubs from 1, so an ended run can name the hub a
+/// newer run has now. The ended run must stay as the user left it, so
+/// only the run that named the hub last is cleaned.
+#[test]
+fn run_clean_open_runs_skips_older_runs() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-002-impl",
+        "DEMO-KB-002",
+        Stage::Done,
+    );
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("kanban-hub-1", AgentStatus::Idle));
+    // The newer run comes first in folder order, so only the time of
+    // the event that named the hub can tell the runs apart.
+    let newer_run = make_hub_run(&test_tools, "aanew", "kanban-hub-1", "demo-kb-002-impl");
+    let started = r#"{"at":"2026-11-11T09:00:00Z","event":"watch_started","hub":"kanban-hub-1"}"#;
+    fs::write(newer_run.join("events.jsonl"), format!("{started}\n")).unwrap();
+    let older_run = make_hub_run(&test_tools, "zzold", "kanban-hub-1", "demo-kb-001-impl");
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_open_runs(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            format!(
+                "skipped {}: hub kanban-hub-1 belongs to a newer run",
+                older_run.display()
+            ),
+            format!("{}:", newer_run.display()),
+            "  closed demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
+    );
+}
+
+/// One run that cannot be cleaned must not stop the clean of the other
+/// runs, and the job must still fail, so the phone hears of it.
+#[test]
+fn run_clean_open_runs_survives_failed_run() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-002-impl",
+        "DEMO-KB-002",
+        Stage::Done,
+    );
+    for hub in ["kanban-hub-1", "kanban-hub-2"] {
+        test_tools
+            .herdr
+            .agents
+            .push(make_agent(hub, AgentStatus::Idle));
+    }
+    let broken_run = make_hub_run(&test_tools, "broken", "kanban-hub-1", "demo-kb-001-impl");
+    // A folder where the notes file belongs makes this run's clean fail.
+    fs::create_dir(broken_run.join("notes.md")).unwrap();
+    let open_run = make_hub_run(&test_tools, "open", "kanban-hub-2", "demo-kb-002-impl");
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let result = run_clean_open_runs(&test_tools.tools(), false, &now);
+
+    let Err(HubError::PartlyDone { done, error }) = result else {
+        panic!("expected PartlyDone");
+    };
+    assert_eq!(
+        done,
+        format!(
+            "{}:\n  closed demo-kb-002-impl: DEMO-KB-002 done",
+            open_run.display()
+        )
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&broken_run.display().to_string()),
+        "{error}"
+    );
+}
+
+/// The job has no pane of its own, so it must clean each run as from
+/// its hub's pane. Without that, a finished auto run's workspaces never
+/// close, and the sidebar fills up again.
+#[test]
+fn run_clean_open_runs_retires_auto_workspaces() {
+    let mut test_tools = TestTools::new();
+    add_adopted_auto_run(&mut test_tools, AgentStatus::Idle, "w1");
+    test_tools.herdr.quiet_shells = vec!["w3:p-shell".to_owned()];
+    test_tools.own_pane = None;
+    // The adopt in this run's log names kanban-hub-4 as its hub. Only
+    // `herdr-hub.*` folders count as runs.
+    fs::rename(
+        test_tools.run_path(),
+        test_tools.path().join("herdr-hub.kanban"),
+    )
+    .unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_open_runs(&test_tools.tools(), false, &now).unwrap();
+
+    let retired = "  closed workspace auto run 21: run over".to_owned();
+    assert!(outcome.lines.contains(&retired), "{:?}", outcome.lines);
+}
+
+/// A kanban hub's clean closes the auto hub it adopted. The auto run is
+/// then not cleaned as from that closed hub's pane, which would judge
+/// its sessions with no hub to keep.
+#[test]
+fn run_clean_open_runs_rechecks_each_hub() {
+    let mut test_tools = TestTools::new();
+    add_adopted_auto_run(&mut test_tools, AgentStatus::Idle, "w1");
+    test_tools.own_pane = None;
+    // This folder comes before `herdr-hub.auto21`, so its clean closes
+    // auto-hub-21 before the auto run's turn.
+    fs::rename(
+        test_tools.run_path(),
+        test_tools.path().join("herdr-hub.akanban"),
+    )
+    .unwrap();
+    let auto_run = test_tools.path().join("herdr-hub.auto21");
+    let started = r#"{"at":"2026-11-11T08:00:00Z","event":"watch_started","hub":"auto-hub-21"}"#;
+    fs::write(auto_run.join("events.jsonl"), format!("{started}\n")).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_open_runs(&test_tools.tools(), false, &now).unwrap();
+
+    let closed_hub = "  closed auto-hub-21: handed off".to_owned();
+    assert!(outcome.lines.contains(&closed_hub), "{:?}", outcome.lines);
+    let auto_header = format!("{}:", auto_run.display());
+    assert!(!outcome.lines.contains(&auto_header), "{:?}", outcome.lines);
+}
+
+/// An auto run's hub runs its cards without the user, so the clean job
+/// must leave that run alone until the auto hub sends its end brief.
+/// After it, the run is cleaned like any other, or its finished tabs
+/// stay open for good.
+#[test]
+fn run_clean_open_runs_awaits_end_brief() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-002-impl",
+        "DEMO-KB-002",
+        Stage::Done,
+    );
+    for hub in ["auto-hub-21", "auto-hub-22"] {
+        test_tools
+            .herdr
+            .agents
+            .push(make_agent(hub, AgentStatus::Idle));
+    }
+    let under_way = make_hub_run(&test_tools, "auto21", "auto-hub-21", "demo-kb-001-impl");
+    fs::write(under_way.join("approved.md"), "# Auto run 21\n").unwrap();
+    let ended = make_hub_run(&test_tools, "auto22", "auto-hub-22", "demo-kb-002-impl");
+    fs::write(ended.join("approved.md"), "# Auto run 22\n").unwrap();
+    fs::write(ended.join("report-auto-hub-22.md"), "End brief\n").unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_open_runs(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            format!("skipped {}: auto run under way", under_way.display()),
+            format!("{}:", ended.display()),
+            "  closed demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
     );
 }
 

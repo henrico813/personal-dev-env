@@ -14,12 +14,13 @@ use jiff::civil::DateTime;
 use jiff::{SignedDuration, Timestamp, Zoned};
 
 use super::wait;
+use crate::commands::auto;
 use crate::external::cards::{CardKey, ListedCard, Stage};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::shared::events::{self, Memory};
 use crate::shared::lifecycle;
 use crate::shared::questions::OpenQuestion;
-use crate::shared::run_folder::RunFolder;
+use crate::shared::run_folder::{APPROVED_FILE, RunFolder};
 use crate::shared::{HubError, Tools};
 
 /// How long a run goes with no news from its cards before it counts as
@@ -226,15 +227,36 @@ pub(crate) fn find_quiet_run(
     if now.timestamp().duration_since(since) < QUIET_AFTER {
         return Ok(None);
     }
-    let end_brief_sent = match &auto_hub {
-        Some(name) => run.find_newest_report_time(name)?.is_some(),
-        None => false,
-    };
+    let end_brief_sent = has_sent_end_brief(run, number)?;
     Ok(Some(QuietRun {
         since,
         cards,
         end_brief_sent,
     }))
+}
+
+/// Tells whether RUN holds an auto run the user approved whose auto
+/// hub has not sent its end brief yet.
+///
+/// # Errors
+///
+/// `HubError::File` when the run folder cannot be read.
+pub(crate) fn is_auto_run_under_way(run: &RunFolder) -> Result<bool, HubError> {
+    let Some(approved_text) = run.read_file_if_exists(APPROVED_FILE)? else {
+        return Ok(false);
+    };
+    let number = auto::read_run_list(&approved_text).number;
+    Ok(!has_sent_end_brief(run, number)?)
+}
+
+/// Tells whether auto hub `auto-hub-<N>`, N being NUMBER, wrote
+/// `report-auto-hub-<N>.md`, which it does for its end brief.
+fn has_sent_end_brief(run: &RunFolder, number: Option<u32>) -> Result<bool, HubError> {
+    let Some(number) = number else {
+        return Ok(false);
+    };
+    let auto_hub = format!("auto-hub-{number}");
+    Ok(run.find_newest_report_time(&auto_hub)?.is_some())
 }
 
 /// Judges a quiet run from its cards' stages and open questions. A

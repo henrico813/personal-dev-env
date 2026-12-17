@@ -63,6 +63,8 @@ pub(crate) struct WatchMemory {
     /// The run's hub, from the last `handoff` or `watch_started` event.
     /// The watch checks a run's workers only while this hub runs.
     pub hub: Option<String>,
+    /// When the event that named `hub` was written.
+    pub hub_since: Option<Timestamp>,
     /// The Herdr state number of each worker's last prod.
     pub prodded: BTreeMap<String, u64>,
     /// When each worker's last stall prod went out.
@@ -99,8 +101,10 @@ pub(crate) fn load_watch_memory(run: &RunFolder) -> Result<WatchMemory, HubError
         .filter_map(|line| serde_json::from_str::<WatchLine>(line).ok());
     for line in lines {
         match line.event {
-            WatchEvent::Handoff { new } => memory.hub = Some(new),
-            WatchEvent::WatchStarted { hub } => memory.hub = Some(hub),
+            WatchEvent::Handoff { new: hub } | WatchEvent::WatchStarted { hub } => {
+                memory.hub = Some(hub);
+                memory.hub_since = Some(line.at);
+            }
             WatchEvent::WorkerProdded {
                 name,
                 state_seq,

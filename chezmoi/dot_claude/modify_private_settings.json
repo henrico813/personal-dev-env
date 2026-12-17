@@ -7,11 +7,31 @@ if [ -z "$(printf '%s' "$input" | tr -d '[:space:]')" ]; then
 fi
 
 # Turn off Claude Code auto memory, since agents keep rules in AGENTS.md and
-# skill lessons.
+# skill lessons. Drop a hook that repeats an earlier one, so it runs once.
 printf '%s\n' "$input" | jq '
+    # A hook repeats an earlier one in the same event when the group matcher,
+    # the if filter and the command match; a group left empty by the drop is
+    # removed.
+    def drop_repeated_hooks:
+        reduce .[] as $group ({seen: [], groups: []};
+            if ($group | type) == "object" and ($group.hooks | type) == "array" then
+                (reduce $group.hooks[] as $hook ({seen: .seen, hooks: []};
+                    if ($hook | type) == "object" and ($hook.command | type) == "string" then
+                        {matcher: $group.matcher, "if": $hook["if"], command: $hook.command} as $key
+                        | if any(.seen[]; . == $key) then .
+                        else .seen += [$key] | .hooks += [$hook] end
+                    else .hooks += [$hook] end)) as $kept
+                | .seen = $kept.seen
+                | if ($kept.hooks | length) == 0 and ($group.hooks | length) > 0 then .
+                else .groups += [$group | .hooks = $kept.hooks] end
+            else .groups += [$group] end)
+        | .groups;
     if type != "object" then
         error("Claude Code settings must be an object")
     else
         .autoMemoryEnabled = false
+        | if (.hooks | type) == "object" then
+            .hooks |= map_values(if type == "array" then drop_repeated_hooks else . end)
+        else . end
     end
 '
