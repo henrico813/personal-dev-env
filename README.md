@@ -164,8 +164,7 @@ The managed-plugin merge removes stale entries for managed Claude and memory
 plugins, preserves unrelated plugins and settings, and appends the pinned
 adapter. A full install also sets `autoMemoryEnabled` to false in
 `~/.claude/settings.json`, so Claude Code saves no memories. It also drops a
-Claude Code hook there that repeats an earlier one under the same event and
-matcher.
+repeated Claude Code hook there.
 
 ## Using OpenCode Commands
 

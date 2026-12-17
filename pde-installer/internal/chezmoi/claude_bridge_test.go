@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// The Claude bridge must run pde's claude, the version OpenCode runs, and keep
-// keys the user added to its config by hand.
+// The Claude bridge must run pde's claude and keep keys the user added to its
+// config by hand.
 func TestBridgeModifierSetsOnlyClaudePath(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

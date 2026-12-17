@@ -71,8 +71,8 @@ func TestSettingsModifierDisablesAutoMemory(t *testing.T) {
 }
 
 // A hook listed twice under one event and matcher would run twice. Another
-// command, or the same command under another matcher, is a separate hook and
-// stays.
+// command, or the same command under another matcher or event, is a separate
+// hook and stays.
 func TestClaudeSettingsDropsSameMatcherRepeats(t *testing.T) {
 	t.Parallel()
 	input := `{"hooks":{
@@ -83,7 +83,8 @@ func TestClaudeSettingsDropsSameMatcherRepeats(t *testing.T) {
 		"PreToolUse":[
 			{"matcher":"Bash","hooks":[{"type":"command","command":"log-tool"},{"type":"command","command":"guard-commit"}]},
 			{"matcher":"Edit","hooks":[{"type":"command","command":"log-tool"}]}
-		]
+		],
+		"Stop":[{"hooks":[{"type":"command","command":"herdr-hook session"}]}]
 	}}`
 
 	settings := runClaudeSettingsModifier(t, input)
@@ -91,6 +92,7 @@ func TestClaudeSettingsDropsSameMatcherRepeats(t *testing.T) {
 	want := map[string][]string{
 		"PreToolUse":   {"log-tool", "guard-commit", "log-tool"},
 		"SessionStart": {"herdr-hook session"},
+		"Stop":         {"herdr-hook session"},
 	}
 	if got := listHookCommands(settings); !reflect.DeepEqual(got, want) {
 		t.Fatalf("hook commands = %q, want %q", got, want)
@@ -100,7 +102,7 @@ func TestClaudeSettingsDropsSameMatcherRepeats(t *testing.T) {
 // The modifier rewrites the user's own settings file, so it must keep each
 // hook's matcher, fields and shape, and every other key. A hook with its own if
 // filter, or with no command, is not a repeat.
-func TestClaudeSettingsKeepsEveryHookField(t *testing.T) {
+func TestSettingsModifierKeepsDistinctHooksWhole(t *testing.T) {
 	t.Parallel()
 	input := `{"model":"opus","hooks":{
 		"PreToolUse":[
