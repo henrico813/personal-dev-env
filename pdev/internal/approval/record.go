@@ -35,6 +35,9 @@ const (
 	ChoiceNo      = "no"
 	ChoiceDismiss = "dismiss"
 	ChoiceFocus   = "focus"
+	// The request shown stopped waiting, as after a phone answer, so the popup
+	// moves on without an answer.
+	ChoiceGone = "gone"
 )
 
 // Record is a request saved as JSON in $XDG_STATE_HOME/pde/pr-write/ID.json.
