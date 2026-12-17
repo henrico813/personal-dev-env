@@ -65,12 +65,10 @@ steps' defaults.
    - When the setting is off, skip the fresh-agent review in the
      items below. Each step in any skill that waits on its zero hits
      goes on as if the review passed.
-   - With the review off, add `not run  privacy review: off in
-     settings` to the checks list with the other Testing lines, in
-     the form `git-messages` item 5 gives. A report that asks for the
-     review's `Hits:` line, such as one from `skill-fix`, gives
-     `Hits: skipped`. Name no machine in either line, since the
-     brief counts a line that sets one machine apart as a hit.
+   - With the review off, write nothing about it: no Testing line,
+     and no `Hits:` line in a report that asks for one, such as a
+     `skill-fix` report. The user does not want a skipped review
+     mentioned.
    - The term scan below runs either way.
    - A commit that merges the base in and resolves a conflict needs
      the review too, since the resolution adds new lines.
