@@ -425,8 +425,8 @@ these steps.
 When a pull request has a try script for the user, its worker runs it
 and reports its `You should see:` line and result. List both in
 `reviews.md`, with the command marked optional. Nothing waits for the
-user's run, but a failed result goes back to the worker. Read
-[references/try-scripts.md](references/try-scripts.md) first.
+user's run. Send a failed result back. When you hand a worker a pull
+request, read [references/try-scripts.md](references/try-scripts.md).
 
 Hand any merge the card's own worker cannot run, such as one whose
 worker is parked, to a merge worker, a new Herdr session. Read
