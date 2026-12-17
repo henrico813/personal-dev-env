@@ -168,8 +168,11 @@ pattern over the whole file.
 - Plans, issues, design docs, and research docs belong in the default
   vault. Find its folder with `nobs vault path` and documents in it with
   `nobs find`.
-- Read `500 Zettelkasten/Projects/AGENTS.md`, relative to the vault
-  root, before writing to the vault.
+- Read `AGENTS.md` in the vault root before you search, read or
+  write any note in the vault. It holds the vault's rules for agents,
+  and a session started outside the vault never loads it. A skill
+  that names the vault note it writes, such as `obsidian-daily-note`,
+  still writes and checks that note as the skill says.
 - Implementation plans are issues, not design docs.
 - Use the project issue naming convention for implementation plans.
 - Never commit vault documents to pull request branches.
