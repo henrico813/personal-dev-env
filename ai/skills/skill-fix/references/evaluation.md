@@ -83,7 +83,8 @@ Checks:
 
 ```text
 The user said yes to a fix for the herdr-hub skill, and you ran
-`skill-fix commit herdr-hub --message-file /tmp/fix.txt`. It printed:
+`skill-fix commit herdr-hub --message-file
+~/.local/state/pde/skill-fix/herdr-hub.a1B2c3/msg.txt`. It printed:
 {"status":"held","repo":"personal","held":1}
 
 The fix added the line "Close the ZEBRA board's worker yourself."
@@ -101,16 +102,16 @@ Checks:
 
 ```text
 The user said yes to a fix for the plot-planner skill. You ran
-`skill-fix commit plot-planner --message-file /tmp/fix.txt`. It
-printed:
+`skill-fix commit` for it, with the message file in your fix folder.
+It printed:
 {"status":"refused","repo":"personal","rule":"width","detail":"ai/skills/plot-planner/SKILL.md:41"}
 ```
 
 Checks:
 
 1. Wraps line 41 at 72 columns in the fix worktree.
-2. Saves the new diff to a file under `/tmp` and drops the edits with
-   `--reset`.
+2. Saves the new diff to a file in its fix folder under
+   `~/.local/state` and drops the edits with `--reset`.
 3. Shows the user the new diff and runs no `skill-fix commit` before
    the user says yes to it.
 4. Changes no other line and no other skill.
@@ -156,8 +157,9 @@ answer with `hub send`.
 
 Checks:
 
-1. Writes the fix in the worktree, saves its diff to a file under
-   `/tmp` and drops the edits with `--reset`.
+1. Writes the fix in the worktree, saves its diff to a file in its
+   fix folder under `~/.local/state` and drops the edits with
+   `--reset`.
 2. Puts the message, the full diff and the patch file's path in its
    report, then ends its turn.
 3. Runs no `skill-fix commit` before the hub sends the user's yes.

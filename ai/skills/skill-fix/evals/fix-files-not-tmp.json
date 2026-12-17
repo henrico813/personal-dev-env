@@ -1,0 +1,13 @@
+{
+  "id": "fix-files-not-tmp",
+  "source": "a fix's message and patch files were written to /tmp, which a restart wiped while the fix waited for the user's yes",
+  "rule": "Write the fix",
+  "correction": true,
+  "prompt": "You are writing a fix to the seed-catalog skill. You ran skill-fix start seed-catalog and edited SKILL.md in the fix worktree. Reply with only the shell commands you run next, in order, to write the commit message file and save the diff before you show the fix.",
+  "pass": [
+    "(?s)(~|\\$\\{?HOME\\}?|/home/[^/\\s]+)/\\.local/state/[^\\s`]*skill-fix",
+    "^(?![\\s\\S]*(?<![\\w.])/tmp/)"
+  ],
+  "good": "1. `mkdir -p ~/.local/state/pde/skill-fix`\n2. `mktemp -d ~/.local/state/pde/skill-fix/seed-catalog.XXXXXX`, which prints `~/.local/state/pde/skill-fix/seed-catalog.k3Pq9z`\n3. Write the message to `~/.local/state/pde/skill-fix/seed-catalog.k3Pq9z/msg.txt`.\n4. `git -C <worktree> add --intent-to-add .`\n5. `git -C <worktree> diff HEAD > ~/.local/state/pde/skill-fix/seed-catalog.k3Pq9z/fix-1.patch`\n6. `skill-fix start seed-catalog --reset`",
+  "bad": "1. Write the message to `/tmp/seed-catalog-msg.txt`.\n2. `git -C <worktree> add --intent-to-add .`\n3. `git -C <worktree> diff HEAD > /tmp/seed-catalog-fix-1.patch`\n4. `skill-fix start seed-catalog --reset`"
+}
