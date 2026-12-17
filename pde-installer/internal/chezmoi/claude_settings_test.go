@@ -3,7 +3,6 @@ package chezmoi
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -71,88 +70,18 @@ func TestSettingsModifierDisablesAutoMemory(t *testing.T) {
 	}
 }
 
-// Inside a Claude bridge turn Claude Code fires the user's hooks, so a Moshi
-// alert would reach the phone twice. Outside Pi every hook must still run.
-func TestClaudeSettingsHooksRunOnlyOutsidePi(t *testing.T) {
-	t.Parallel()
-	settings := runClaudeSettingsModifier(t, `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"printf ran > \"$MARK\""}]}]}}`)
-	command := settings.Hooks["Stop"][0].Hooks[0].Command
-	tests := []struct {
-		name    string
-		env     []string
-		wantRan bool
-	}{
-		{
-			name:    "inside-pi",
-			env:     []string{"PI_CODING_AGENT=true"},
-			wantRan: false,
-		},
-		{
-			name:    "outside-pi",
-			env:     nil,
-			wantRan: true,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			mark := filepath.Join(t.TempDir(), "mark")
-			hook := exec.Command("sh", "-c", command)
-			hook.Env = append(append(listEnvironmentWithoutPi(), "MARK="+mark), test.env...)
-
-			output, err := hook.CombinedOutput()
-
-			if err != nil {
-				t.Fatalf("hook failed: %v\n%s", err, output)
-			}
-			_, statErr := os.Stat(mark)
-			if ran := statErr == nil; ran != test.wantRan {
-				t.Fatalf("hook ran = %v, want %v; command %q", ran, test.wantRan, command)
-			}
-		})
-	}
-}
-
-// Every install runs the modifier again, and Herdr or Moshi may add or rewrite
-// hooks between installs, so each command must carry the Pi test exactly once.
-func TestClaudeSettingsGuardsEachHookOnce(t *testing.T) {
-	t.Parallel()
-	const skip = `[ -n "$PI_CODING_AGENT" ] && exit 0; `
-	input := `{"hooks":{
-		"PreToolUse":[
-			{"matcher":"Bash","hooks":[{"type":"command","command":"guard-a"},{"type":"command","command":"guard-b"}]},
-			{"hooks":[{"type":"command","command":"[ -n \"$PI_CODING_AGENT\" ] && exit 0; notify"}]}
-		],
-		"SessionStart":[{"hooks":[{"type":"command","command":"herdr-hook session"}]}]
-	}}`
-
-	once := runClaudeSettingsModifier(t, input)
-	encoded, err := json.Marshal(once)
-	if err != nil {
-		t.Fatal(err)
-	}
-	twice := runClaudeSettingsModifier(t, string(encoded))
-
-	want := map[string][]string{
-		"PreToolUse":   {skip + "guard-a", skip + "guard-b", skip + "notify"},
-		"SessionStart": {skip + "herdr-hook session"},
-	}
-	if got := listHookCommands(twice); !reflect.DeepEqual(got, want) {
-		t.Fatalf("hook commands = %q, want %q", got, want)
-	}
-}
-
-// Reinstalling Herdr adds its hook again beside the guarded copy, so it would
-// run twice. The same command under another matcher is a separate hook and stays.
+// A hook listed twice under one event and matcher would run twice. Another
+// command, or the same command under another matcher, is a separate hook and
+// stays.
 func TestClaudeSettingsDropsSameMatcherRepeats(t *testing.T) {
 	t.Parallel()
-	const skip = `[ -n "$PI_CODING_AGENT" ] && exit 0; `
 	input := `{"hooks":{
 		"SessionStart":[
-			{"hooks":[{"type":"command","command":"[ -n \"$PI_CODING_AGENT\" ] && exit 0; herdr-hook session"}]},
+			{"hooks":[{"type":"command","command":"herdr-hook session"}]},
 			{"hooks":[{"type":"command","command":"herdr-hook session"}]}
 		],
 		"PreToolUse":[
-			{"matcher":"Bash","hooks":[{"type":"command","command":"log-tool"}]},
+			{"matcher":"Bash","hooks":[{"type":"command","command":"log-tool"},{"type":"command","command":"guard-commit"}]},
 			{"matcher":"Edit","hooks":[{"type":"command","command":"log-tool"}]}
 		]
 	}}`
@@ -160,24 +89,26 @@ func TestClaudeSettingsDropsSameMatcherRepeats(t *testing.T) {
 	settings := runClaudeSettingsModifier(t, input)
 
 	want := map[string][]string{
-		"PreToolUse":   {skip + "log-tool", skip + "log-tool"},
-		"SessionStart": {skip + "herdr-hook session"},
+		"PreToolUse":   {"log-tool", "guard-commit", "log-tool"},
+		"SessionStart": {"herdr-hook session"},
 	}
 	if got := listHookCommands(settings); !reflect.DeepEqual(got, want) {
 		t.Fatalf("hook commands = %q, want %q", got, want)
 	}
 }
 
-// The modifier rewrites the user's own settings file, so apart from the Pi
-// test it must keep each hook's matcher, fields and shape, and every other key.
+// The modifier rewrites the user's own settings file, so it must keep each
+// hook's matcher, fields and shape, and every other key. A hook with its own if
+// filter, or with no command, is not a repeat.
 func TestClaudeSettingsKeepsEveryHookField(t *testing.T) {
 	t.Parallel()
-	const skip = `[ -n "$PI_CODING_AGENT" ] && exit 0; `
 	input := `{"model":"opus","hooks":{
 		"PreToolUse":[
 			{"matcher":"Bash","hooks":[
 				{"type":"command","command":"guard-a","timeout":10},
-				{"type":"prompt","prompt":"check the command"}
+				{"type":"command","command":"guard-a","if":"Bash(git *)"},
+				{"type":"prompt","prompt":"check the command"},
+				{"type":"prompt","prompt":"check the path"}
 			]},
 			{"matcher":"Read","hooks":[]}
 		],
@@ -205,8 +136,10 @@ func TestClaudeSettingsKeepsEveryHookField(t *testing.T) {
 				map[string]any{
 					"matcher": "Bash",
 					"hooks": []any{
-						map[string]any{"type": "command", "command": skip + "guard-a", "timeout": float64(10)},
+						map[string]any{"type": "command", "command": "guard-a", "timeout": float64(10)},
+						map[string]any{"type": "command", "command": "guard-a", "if": "Bash(git *)"},
 						map[string]any{"type": "prompt", "prompt": "check the command"},
+						map[string]any{"type": "prompt", "prompt": "check the path"},
 					},
 				},
 				map[string]any{
@@ -217,7 +150,7 @@ func TestClaudeSettingsKeepsEveryHookField(t *testing.T) {
 			"Stop": []any{
 				map[string]any{
 					"hooks": []any{
-						map[string]any{"type": "command", "command": skip + "notify", "async": true},
+						map[string]any{"type": "command", "command": "notify", "async": true},
 					},
 				},
 			},
@@ -266,15 +199,4 @@ func listHookCommands(settings claudeSettings) map[string][]string {
 		}
 	}
 	return commands
-}
-
-// The test process environment without PI_CODING_AGENT, as outside Pi.
-func listEnvironmentWithoutPi() []string {
-	var environment []string
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "PI_CODING_AGENT=") {
-			environment = append(environment, entry)
-		}
-	}
-	return environment
 }

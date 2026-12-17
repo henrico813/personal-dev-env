@@ -77,13 +77,11 @@ rather than managed config under `ai/`. The installer copies the shared
 backs up `opencode.json` only when the permission merge changes it.
 
 The shared rules tell agents to save no memories. A full install also sets
-`autoMemoryEnabled` to false in `~/.claude/settings.json`. It also puts
-`[ -n "$PI_CODING_AGENT" ] && exit 0; ` in front of each hook command there.
-Pi sets that variable for every process it starts, so hooks, PreToolUse guards
-included, skip in any Claude Code that Pi starts, not only the bridge's. The
-modifier also drops a hook whose event, matcher and command repeat an earlier
-hook's. Claude sessions
-started from OpenCode read that file too. The chezmoi modifier
+`autoMemoryEnabled` to false in `~/.claude/settings.json`, and drops a hook
+whose event, matcher, `if` filter and command repeat an earlier hook's. Claude
+sessions started from OpenCode read that file too. The bridge's Claude Code
+runs the hooks in that file as well, so a Pi turn on a bridge model can send
+two Moshi alerts, one from Pi and one from Claude Code. The chezmoi modifier
 `modify_opencode.json` removes `opencode-mem` from the OpenCode plugin list.
 Agents turn corrections into skill lessons or `AGENTS.md` rules instead of
 memories.
