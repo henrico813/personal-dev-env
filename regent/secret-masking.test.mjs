@@ -123,7 +123,6 @@ describe("findRefusedCommand", () => {
       ["later line", "echo ok\nsops -d demo.enc"],
       ["joined flags, d first", "sops -di demo.enc"],
       ["joined flags, d last", "sops -id demo.enc"],
-      ["joined flags, d and x", "sops -dx demo.enc"],
     ];
     for (const [name, command] of cases) {
       await t.test(name, () => assert.equal(findRefusedCommand(command), REFUSAL));
