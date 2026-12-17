@@ -426,6 +426,49 @@ it prints only `The user typed nothing since 2026-12-16 00:00.`
 - Pi sessions are not read yet, and sessions on another PC are not
   in this PC's database.
 
+### week
+
+`hub week [--send]` prints three numbers for last week, Monday to
+Sunday in local time, each beside the user's own baseline when one
+is set:
+
+```text
+Median of 3 active days:
+30 messages a day (base 100)
+40% of half-hours active (base 50%)
+Longest gap 111 min (base 60)
+```
+
+- An active day has 20 or more of the messages `hub typed` prints.
+  Each number is the median over last week's active days.
+- The half-hours run from a day's first message to its last, and the
+  share counts those that hold a message.
+- The longest gap is the longest time from one message to the next
+  on one active day.
+- With no active day it prints only `No active day last week.`
+- The baselines come from `$XDG_CONFIG_HOME/hub/week-baselines`,
+  else `~/.config/hub/week-baselines`. The installer does not write
+  this file, and without it the lines have no `(base ...)` part. It
+  holds three lines of whole numbers, and may hold blank lines and
+  lines that start with `#`:
+
+  ```text
+  messages = 100
+  half_hours = 50
+  gap_minutes = 60
+  ```
+
+- `--send` also sends the lines to the phone with `moshi-hook
+  notify`, titled `Your messages last week`. The `hub-week.timer`
+  user unit runs `hub week --send` on Mondays at 09:00, and at the
+  next start after a missed Monday. A failed run tries again every
+  10 minutes.
+- Exits 1 when the OpenCode database cannot be read, or when the
+  baselines file cannot be read or has a wrong line. The error names
+  the file and line, and nothing is sent. Exits 3 when the phone
+  notice was not sent.
+- It reads only the sessions stored where it runs.
+
 ### requests
 
 `hub requests [--json]` reads every pde-gh-write request file and

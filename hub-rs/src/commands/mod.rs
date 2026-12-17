@@ -23,6 +23,7 @@ pub mod sidebar;
 pub mod status;
 pub mod typed;
 pub mod waiting;
+pub mod week;
 
 /// The lines a command prints on standard output when it did its
 /// work. The program then exits 0.
