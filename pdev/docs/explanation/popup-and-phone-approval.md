@@ -35,12 +35,14 @@ You can answer in the popup, on the phone, or with `pde-pr-approve ID` in
 a terminal. Each one saves your answer only if the request is still
 waiting. It checks while holding the request's lock (see
 [Why gh runs only once](request-flow.md#why-gh-runs-only-once)), so two
-answers cannot both be saved. A popup still showing a request answered
-elsewhere stays open, and a phone question already sent stays on the
-phone, but a later answer from either finds the request already
-answered or expired and changes nothing. So a tap on an old popup cannot
-undo an approval after `gh` may have posted, and an old phone question
-cannot approve a request you declined.
+answers cannot both be saved. The popup checks each second that its
+request still waits. Once the request is answered elsewhere or expires,
+the popup moves to the oldest request still waiting, or closes when none
+waits. A phone question already sent stays on the phone. An answer from
+that question, or from a popup that has not moved on yet, finds the
+request already answered or expired and changes nothing. So a tap on an
+old popup cannot undo an approval after `gh` may have posted, and an old
+phone question cannot approve a request you declined.
 
 ## Why One Tap Does Not Answer
 

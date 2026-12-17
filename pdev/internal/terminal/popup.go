@@ -201,16 +201,17 @@ const PopupSettle = 600 * time.Millisecond
 
 const SettleNotice = "one moment..."
 
-// AskPopup draws the popup and returns "yes" or "no" for a confirmed tap on a
-// button or a typed yes or no and Enter, "dismiss" for q, or "focus"
-// for g. Input typed before the popup is drawn is thrown away. The program
-// asks Herdr to put the keyboard on the popup when it opens, so keys meant for
-// another terminal could otherwise answer. settle ignores taps and Enter for
-// that long after the popup opens; the queue passes PopupSettle for every
-// request.
-func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, settle time.Duration) (string, error) {
-	// Runs for each queued request too, so input left from the previous answer
-	// is dropped.
+// How often the popup checks that the request it shows still waits.
+const requestCheckInterval = time.Second
+
+// Draws the popup and returns "yes" or "no" for a confirmed answer, "dismiss"
+// for q, "focus" for g, or "gone" once stillWaiting reports false. A nil
+// stillWaiting turns that check off, and taps and Enter do nothing until
+// settle has passed.
+func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, settle time.Duration, stillWaiting func() bool) (string, error) {
+	// Throws away input typed before the draw, for each queued request too.
+	// Herdr moves the keyboard here, so keys meant for another terminal could
+	// otherwise answer.
 	old, leave, err := enterPopup(in, out)
 	if err != nil {
 		return "", err
@@ -251,6 +252,12 @@ func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, set
 	inputs := make(chan popupInput)
 	defer close(want)
 	go readPopupInput(in, want, inputs)
+	var checks <-chan time.Time
+	if stillWaiting != nil {
+		ticker := time.NewTicker(requestCheckInterval)
+		defer ticker.Stop()
+		checks = ticker.C
+	}
 	for {
 		want <- struct{}{}
 		mu.Unlock()
@@ -263,6 +270,13 @@ func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, set
 				mu.Lock()
 				layout = drawPopup(in, out, *v)
 				mu.Unlock()
+			case <-checks:
+				// Answered on the phone or in a terminal, or expired. No check runs
+				// while less shows the details, since less runs outside this loop.
+				if !stillWaiting() {
+					mu.Lock()
+					return approval.ChoiceGone, nil
+				}
 			}
 		}
 		mu.Lock()
