@@ -30,30 +30,31 @@ such as `pde-installer install`, do not take the lock.
 
 ```sh
 rm -f ~/test-pr-<n>.log
+mkdir -p ~/.local/state
 flock -o -w 600 ~/.local/state/test-pr.lock bash -c '
   log=~/test-pr-<n>.log
   timeout -k 10 300 bash ~/test-pr-<n>.sh > "$log" 2>&1
   echo "exit $?" >> "$log"
-  r=$(sed -n "s/^Restore: //p" "$log")
+  r=$(sed -n "/^Restore: /{s///p;q}" "$log")
   [ -z "$r" ] && exit
   bash -c "$r" >> "$log" 2>&1
   echo "restore $?" >> "$log"'
 ```
 
-The command waits up to 10 minutes for the lock. With `-o`, a process
-that the script leaves running does not hold the lock. When the wait
-ends, flock exits 1 and makes no log. Report a blocker to the hub,
-since the try scripts ahead of this one held the lock that long.
+The command makes the lock's folder first, so flock can open the lock
+file. With `-o`, a process the script leaves running does not hold the
+lock. When flock gives up after 10 minutes, it exits 1 with no log.
+Report a blocker to the hub, since the scripts ahead held it that long.
 
-The script gets 5 minutes. When it runs longer, `timeout` stops it,
-and the log shows `exit 124`. The restore still runs, and the result
-is a failed one. The restore runs with `bash`, as the script does,
-and its exit code goes into the log as `restore <code>`.
+The script gets 5 minutes. Then `timeout` stops it, and the log shows
+`exit 124`, or `exit 137` if it had to kill it. The restore still runs,
+and the result is a failed one. Only the first `Restore:` line runs,
+with `bash`. Its exit code goes into the log as `restore <code>`.
 
-When the log has no `Restore:` line, or its `restore` line shows a
-nonzero code, report a blocker to the hub with the log's path. Do not
-run the script again, since the real install may still hold the
-branch's build.
+When the log's last line is not `restore 0`, report a blocker with the
+log's path. Do not run the script again, since the real install may
+still hold the branch's build. A cut-off shell call skips the restore,
+so give it a timeout over 16 minutes or run it in the background.
 
 The run is the pull request's try. Write its result into the checks
 list in Testing as its try line, as `git-messages` item 5 and

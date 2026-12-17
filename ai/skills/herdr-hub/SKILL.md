@@ -113,17 +113,8 @@ At the start, run this once in your own pane:
     hub watch start --run "<run folder>"
 
 It names you as the run's hub and starts `hub watch` when none runs
-on this machine. The watch runs outside every chat and never types
-into your pane. A worker that `hub launch` or `hub adopt` recorded
-owes a report from its start and from each message you send it. The
-watch prods such a worker once per report it owes, after 10 idle
-minutes: it types a reminder into the worker's own pane. It marks a
-blocked worker "needs you". When a report waits 10 minutes with no
-`hub next` line, your next `hub next` prints it as
-`missed report <name>`. Only when you are gone does the watch alert
-the user's phone. A worker that waits on a long job registers it with
-`hub wait` and ends its turn. The watch prods it when the job ends and
-never counts it as stalled meanwhile, so you do nothing for it. When
+on this machine. Read [references/hub-watch.md](references/hub-watch.md)
+when a worker got a reminder or `hub next` printed `missed report`. When
 `hub watch start` exits 3, tell the user its reason once, and go on
 with `hub next`. An auto hub, which never messages the user, lists the
 reason in its end brief instead.
@@ -133,10 +124,10 @@ once the first session works:
 
     hub next --run "<run folder>"
 
-Give it no `--timeout`: a timeout wakes you for nothing, and OpenCode
-keeps a quiet command for hours. When it ends with no output, or
-`hub status` says `hub next stopped`, start one and tell the user
-nothing. On `watch stopped`, run `hub watch start`.
+Give it no `--timeout` outside an auto run: a timeout wakes you for
+nothing, and OpenCode keeps a quiet command for hours. When it ends
+with no output, or `hub status` says `hub next stopped`, start one and
+tell the user nothing. On `watch stopped`, run `hub watch start`.
 
 It waits until a session has news, prints one line and ends, so its
 end starts your turn. While it waits it sends held messages. It never
@@ -164,14 +155,8 @@ are off by default. Most lines end with your own context, such as
   `no hub handoff`: handle it as
   [references/hub-next-lines.md](references/hub-next-lines.md) says.
   It also covers a session on another machine, which `hub next` misses.
-- `hand off now: hub at <N>k`: your context passed 150k. Hand off
-  the hub now, as Hand off the hub says.
 - `to-close <names>: <why>; run hub clean`, or the same with `to-park`:
   those sessions finished. Run `hub clean` as Cleanup says.
-- `timeout`: only an auto hub gets it, from the `--timeout` that
-  `auto-run` gives as a timer. Start it again and tell the user nothing.
-- `replaced by a newer hub next`: start nothing, since a newer
-  `hub next` runs.
 
 Add any other line to `notes.md` with
 `hub note --run "<run folder>" "<line>"`, which stamps the time.
