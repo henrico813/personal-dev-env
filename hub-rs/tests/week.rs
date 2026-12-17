@@ -173,6 +173,28 @@ fn run_week_omits_base_without_baselines_file() {
     );
 }
 
+/// The service tries again only after `hub week --send` fails, so a
+/// send that moshi-hook refused must fail the run, or that week's notice
+/// is lost.
+#[test]
+fn run_week_fails_when_send_fails() {
+    let test_tools = TestTools::new();
+    write_sunday_evening_session(&test_tools);
+    let missing_file = test_tools.path().join("week-baselines");
+    let refusing = test_tools.write_script("moshi-hook", "", "rate limit reached", 1);
+
+    let error = run_week(
+        &test_tools.tools(),
+        &make_monday_morning(),
+        &missing_file,
+        Some(refusing.as_path()),
+    )
+    .unwrap_err();
+
+    assert_eq!(error.exit_code(), 3);
+    assert_eq!(read_script_calls(&refusing).len(), 1);
+}
+
 /// A mistake in the baselines file must stop the run with the file,
 /// and the line when there is one, so the user can fix it, and send
 /// nothing. A missing key must fail too, or every baseline is lost.
@@ -215,11 +237,12 @@ fn run_week_rejects_bad_baselines_file() {
     }
 }
 
-/// The timer runs the `hub` program, which must find the baselines in
-/// `$XDG_CONFIG_HOME/hub/week-baselines`. A wrong path is no error, so
-/// the user would only lose every `(base ...)`.
+/// The timer runs `hub week --send`, which must find the baselines in
+/// `$XDG_CONFIG_HOME/hub/week-baselines` and send the notice with
+/// `moshi-hook`. A wrong path is no error, so the user would only lose
+/// every `(base ...)`, and a wrong program name loses every notice.
 #[test]
-fn hub_week_reads_baselines_from_config_home() {
+fn hub_week_send_notifies_with_config_baselines() {
     let home = TempFolder::new();
     let database_path = home.path().join(".local/share/opencode/opencode.db");
     fs::create_dir_all(database_path.parent().unwrap()).unwrap();
@@ -252,20 +275,25 @@ fn hub_week_reads_baselines_from_config_home() {
     )
     .unwrap();
 
-    // The child gets only these variables, so the user's own sessions
-    // and baselines are never read.
+    // hub runs moshi-hook by name, so this fake comes first on PATH.
+    let notifier = home.write_script("moshi-hook", "", "", 0);
+
+    // The child gets only these variables, so the user's own sessions,
+    // baselines and real moshi-hook in ~/.local/bin are never used.
     let output = Command::new(env!("CARGO_BIN_EXE_hub"))
-        .arg("week")
+        .args(["week", "--send"])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", format!("{}:/usr/bin:/bin", home.path().display()))
         .env("HOME", home.path())
         .env("XDG_CONFIG_HOME", &config_home)
         .env("TZ", "UTC")
         .output()
         .unwrap();
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
-    assert!(stdout.contains("20 messages a day (base 100)"), "{stdout}");
+    let calls = read_script_calls(&notifier);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    let notice = calls[0].last().unwrap();
+    assert!(notice.contains("20 messages a day (base 100)"), "{notice}");
 }

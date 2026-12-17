@@ -461,13 +461,17 @@ Longest gap 111 min (base 60)
 - `--send` also sends the lines to the phone with `moshi-hook
   notify`, titled `Your messages last week`. The `hub-week.timer`
   user unit runs `hub week --send` on Mondays at 09:00, and at the
-  next start after a missed Monday. A failed run tries again every
-  10 minutes.
+  next start after a missed Monday. A failed run tries again 10
+  minutes later, and the unit gives up after 3 runs within an hour.
+  A run can fail after the phone got the notice, so the phone can
+  get it up to 3 times.
 - Exits 1 when the OpenCode database cannot be read, or when the
   baselines file cannot be read or has a wrong line. The error names
-  the file and line, and nothing is sent. Exits 3 when the phone
-  notice was not sent.
-- It reads only the sessions stored where it runs.
+  the file and line, and nothing is sent. A missing database counts
+  as no messages: it sends `No active day last week.` and exits 0.
+  Exits 3 when the phone notice was not sent.
+- Pi messages are not counted yet, and it reads only the sessions
+  stored where it runs.
 
 ### requests
 

@@ -1,5 +1,8 @@
 [Unit]
 Description=Send last week's count of the user's messages to the phone
+# A run can fail after the phone got the notice, so give up after 3 runs within an hour.
+StartLimitIntervalSec=1h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
