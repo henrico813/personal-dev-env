@@ -50,3 +50,15 @@ test("redacts large output within one second", async () => {
   assert.ok(output.endsWith("api_key: [redacted]"));
   assert.ok(elapsed < 1_000, `redaction took ${elapsed.toFixed(1)} ms`);
 });
+
+// A value that ran past the next `=` would make each key of a long log line rescan the rest of it.
+test("redacts a long log line within one second", async () => {
+  const text = "level=info user=demo ".repeat(5_000) + "api_key=" + "fake-large-" + "0123456789";
+
+  const started = performance.now();
+  const output = await redactShellOutput(text);
+  const elapsed = performance.now() - started;
+
+  assert.ok(output.endsWith("api_key=[redacted]"));
+  assert.ok(elapsed < 1_000, `redaction took ${elapsed.toFixed(1)} ms`);
+});

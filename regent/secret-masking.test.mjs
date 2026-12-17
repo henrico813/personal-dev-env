@@ -108,6 +108,18 @@ describe("maskToolResult", () => {
 
     assert.deepEqual(result, { content: [{ type: "text", text: "[redacted]" }], details: {} });
   });
+
+  /** A value that ran past the next `=` would make each key of a long log line rescan the rest of it, so a hub would stall on log output. */
+  test("maskToolResult masks a long log line quickly", () => {
+    const text = "level=info user=demo ".repeat(5_000) + "api_key=" + "fake-large-" + "0123456789";
+
+    const started = performance.now();
+    const output = maskOutput(makeBashResult(text));
+    const elapsed = performance.now() - started;
+
+    assert.ok(output.endsWith("api_key=[redacted]"));
+    assert.ok(elapsed < 1_000, `masking took ${elapsed.toFixed(1)} ms`);
+  });
 });
 
 describe("findRefusedCommand", () => {
@@ -133,6 +145,6 @@ describe("findRefusedCommand", () => {
   test("findRefusedCommand allows other sops commands", () => {
     assert.equal(findRefusedCommand("sops --version"), null);
     assert.equal(findRefusedCommand("pde-sops-peek demo.enc"), null);
-    assert.equal(findRefusedCommand("sops -e -i app-dev.yaml"), null);
+    assert.equal(findRefusedCommand("sops -e --indent 2 -i app.yaml"), null);
   });
 });
