@@ -140,7 +140,8 @@ agent, unless the linking skill names someone else.
    save it again as above. Fix a hit in the message file in place.
    Get a new review each time the patch or message file changes, in
    this step or a later one, and save and read each new round as
-   item 5 says. Show a fix only after its review reports zero hits.
+   item 5 says. Show a fix only after its review reports zero hits,
+   or after the setting in Guardrail 5 skipped the review.
 
 2. Offer the fix once, at the time the linking skill names. Show the
    user the message and the diff. To offer several fixes in one
@@ -207,7 +208,8 @@ the table below says:
   `conflict`, that file has you merge `main` in and resolve it. On
   the user's yes, commit the merge. Then get the privacy review in
   `pull-request` Guardrail 5, filled in as that file says, and run
-  `skill-fix sync` only when it reports zero hits.
+  `skill-fix sync` only when it reports zero hits or the setting
+  skipped it.
 - `held`: the fix holds an extra term, a word from the file that
   `extra_terms_file` in `~/.config/pde/config.json` names. It stays
   on this PC. Say only: "This fix matched the extra-term list and is
@@ -275,7 +277,8 @@ text". Mention each finding to the user once.
 - The user knows whether the fix was committed or not saved.
 - The user saw the exact diff before `commit` ran.
 - A privacy review of the saved fix reported zero hits before the
-  user saw it.
+  user saw it. The `privacy_review` setting in `pull-request`
+  Guardrail 5 may skip that review.
 - The fix changes one skill's folder and passes the Final checks of
   skill-development.
 - The message has a `Missed:` and an `Intent:` line, with no task
