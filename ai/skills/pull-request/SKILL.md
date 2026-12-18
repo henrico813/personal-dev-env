@@ -57,6 +57,19 @@ steps' defaults.
 5. Before Open step 4, Update step 3 and any other push to a pull
    request's branch, get a privacy review, since what those steps push
    or send is public at once.
+   - First read the user's `privacy_review` setting with
+     `jq '.privacy_review' ~/.config/pde/config.json`. The user sets
+     it by hand; agents never change it. Only `false` turns the
+     review off. Any other output, an error or a missing file keeps
+     it on, so a broken file never turns the review off.
+   - When the setting is off, skip the fresh-agent review in the
+     items below. Each step in any skill that waits on its zero hits
+     goes on as if the review passed.
+   - With the review off, write nothing about it: no Testing line,
+     and no `Hits:` line in a report that asks for one, such as a
+     `skill-fix` report. The user does not want a skipped review
+     mentioned.
+   - The term scan below runs either way.
    - A commit that merges the base in and resolves a conflict needs
      the review too, since the resolution adds new lines.
    - A clean merge, one with no conflict and a stock message such as
@@ -92,7 +105,8 @@ steps' defaults.
      `git commit --amend -F FILE` before the push, so the commit
      message gets the new Testing line too.
    - Run the repository's term scan when its `AGENTS.md` names one.
-     Neither check replaces the other: the scan cannot find hints in
+     The setting never turns it off. Neither check replaces the
+     other: the scan cannot find hints in
      plain words, and the reviewer cannot know a private name that
      is also an ordinary word. Another review, such as a skill
      review, does not count either.

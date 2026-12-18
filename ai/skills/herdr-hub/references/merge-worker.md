@@ -76,7 +76,8 @@ merge request. The line before `exit:` says what happened:
   When the summary ends in `done`, get the privacy review that
   `pull-request` Guardrail 5 asks for a merge commit. Push the merge
   from the branch's worktree with `git push <remote> HEAD` only when
-  that review reports zero hits. Then start a new merge worker with a
+  that review reports zero hits, or Guardrail 5's setting skipped
+  it. Then start a new merge worker with a
   new folder. It runs the merge checks on the pushed merge and sends
   the merge request, which the first worker never sent. When the check
   script fails, or the new merge worker reports a conflict again,
