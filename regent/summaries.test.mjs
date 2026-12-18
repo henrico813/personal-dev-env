@@ -36,6 +36,7 @@ describe("summarizeCommand", () => {
       ],
       ["hub ask DEMO-102 q.md", null, "asked a question on DEMO-102"],
       [`hub status --run ${RUN}`, null, "checked hub status"],
+      [`hub next --run ${RUN}`, null, "waiting for news"],
       ["card show DEMO-118", null, "read card DEMO-118"],
       ["card move DEMO-118 in-review", null, "moved DEMO-118 to in-review"],
       ["gh pr view 82", null, "read PR #82"],

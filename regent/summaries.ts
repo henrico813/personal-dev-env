@@ -57,7 +57,8 @@ export const PATTERNS: readonly Pattern[] = [
   {
     name: "hub checks",
     match: /^hub (status|next|waiting|brief|board)\b/,
-    words: (m) => `checked hub ${m[1]}`,
+    // regent runs hub next in the background, so the call only starts the wait.
+    words: (m) => (m[1] === "next" ? "waiting for news" : `checked hub ${m[1]}`),
   },
   { name: "card show", match: /^card show (\S+)/, words: (m) => `read card ${m[1]}` },
   {
