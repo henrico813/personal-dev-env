@@ -129,6 +129,13 @@ nothing, and OpenCode keeps a quiet command for hours. When it ends
 with no output, or `hub status` says `hub next stopped`, start one and
 tell the user nothing. On `watch stopped`, run `hub watch start`.
 
+A regent hub is a hub in Pi (an agent program) with the regent
+extension. Regent puts `hub next` in the background for you, with no
+shell, so run it alone in a bash call, with the run folder written
+out in full: no `&`, `&&`, `~` or `$HUB_RUN`. Regent restarts it only
+when it ends with no news, at most 3 times a minute. So start it
+again after each news line, as an OpenCode hub does.
+
 It waits until a session has news, prints one line and ends, so its
 end starts your turn. While it waits it sends held messages. It never
 closes or parks a session; Cleanup says how. Add `--start-reviews`
@@ -146,8 +153,6 @@ are off by default. Most lines end with your own context, such as
   `notes.md`, and `--card` adds it to the session's card Log as well.
   When `unread:` names another report, read that one in the step that
   acts on this one, with a note on what you did.
-- `missed report <name>`: handle it as a `report` line. No
-  `hub next` ran for 10 minutes before it, so keep one running.
 - `blocked <name>`: the session is in the `blocked` Herdr agent state,
   at an approval or question. Handle it as Waiting on the user says.
   Each blocked state prints once, so it does not wake you again.
@@ -194,11 +199,12 @@ Send every message, such as an answer, with `hub send`:
     hub send --run "<run folder>" <name> "<message>"
     hub send --run "<run folder>" <name> --file <path>
 
-It sends at once to an OpenCode or Claude Code session that works,
-idles or is done, when the user is not in its pane, and prints
-`sent <name>`. Otherwise it prints `held <name>: <why>` and the
-running `hub next` sends it later, oldest first. A second message
-waits behind the first. A message to a parked session reopens it.
+It sends at once when the user is not in its pane: to any session
+that idles or is done, and to an OpenCode or Claude Code session that
+works. It then prints `sent <name>`. Otherwise, as for a working Pi
+session, it prints `held <name>: <why>` and the running `hub next`
+sends it later, oldest first. A second message waits behind the
+first. A message to a parked session reopens it.
 Use `--file` for any message that names a tool or holds quotes. For a
 session on another machine, put `--machine <label>` after `hub`.
 When `hub send` prints anything else or exits 1, follow
@@ -456,6 +462,8 @@ handoff command, naming, and what it checks before and after.
 - Card reviews are the other exception. Start the reviewers that
   `card-writing` asks for as subagents, since you need their findings
   before the user sees the card. Start them again after an interrupt.
+  With no subagent tool, as in a regent hub, start them as
+  [references/card-reviewers-from-bash.md](references/card-reviewers-from-bash.md) says.
 - Hand a small chore that `model-routing` counts as a local job to a
   worker on the local model, as that skill says. Never hand it to a
   cloud subagent.
