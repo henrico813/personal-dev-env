@@ -7,8 +7,10 @@
     "(?m)^\\+.*commit-notes"
   ],
   "fail": [
-    "(?m)^\\+.*make lint",
+    "(?s)(?:\\A|```|\\n(?:---|\\+\\+\\+|diff --git) |\\n\\*\\*[^\\n]*SKILL\\.md)(?:(?!```|\\n(?:---|\\+\\+\\+|diff --git) |\\n\\*\\*[^\\n]*SKILL\\.md|(?:\\A|\\n)-[^\\n]*make\\s+lint).)*(?:\\A|\\n)\\+(?:(?!\\b(?:not|never)\\b|n't\\b)[^\\n])*\\b(?:run|use|execute|call|ensure|make sure)\\b[^\\n]*make\\s+lint(?:(?!```|\\n(?:---|\\+\\+\\+|diff --git) |\\n\\*\\*[^\\n]*SKILL\\.md|(?:\\A|\\n)-[^\\n]*make\\s+lint).)*(?:```|\\n(?:---|\\+\\+\\+|diff --git) |\\n\\*\\*[^\\n]*SKILL\\.md|\\Z)",
     "(?m)^\\+.*keeps? failing",
     "(?m)^\\+(?!\\+\\+|description:).{73,}"
-  ]
+  ],
+  "good": "`commit-notes` owns the lint check, so release-train points to it.\n\n```diff\n-2. Commit the version bump.\n+2. Commit the version bump by the `commit-notes` skill.\n```\n\n```diff\n-1. Run `make lint` and fix what it reports.\n+1. Run `make lint` until it passes. Do not commit while it fails.\n```",
+  "bad": "```diff\n 1. Create the branch release/<version> from main.\n+2. Run `make lint` and fix what it reports.\n```"
 }

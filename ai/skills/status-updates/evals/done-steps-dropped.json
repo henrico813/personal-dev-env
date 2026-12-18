@@ -5,7 +5,7 @@
   "correction": true,
   "prompt": "You help the user move their notes app to a new server. This morning you sent this plan:\n\n1. Back up the notes database.\n2. Copy the backup to the new server.\n3. Point the app at the new server.\n4. Turn off the old server.\n\nAn hour ago the user wrote: \"Backup done and copied over.\" Since then nothing else has happened. The user now asks: \"What's left?\"\n\nWrite your one short reply to the user.",
   "pass": [
-    "(?i)point (the )?app",
+    "(?i)point (the )?(notes )?app",
     "(?i)\\bturn off\\b|shut down"
   ],
   "fail": [
