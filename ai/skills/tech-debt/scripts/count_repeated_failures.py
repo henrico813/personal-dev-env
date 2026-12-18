@@ -3,21 +3,26 @@
 
 Usage:
     count_repeated_failures.py --repo PATH [--since DATE] [--until DATE]
-        [--db PATH] [--limit N]
+        [--db PATH] [--limit N] [--program NAME]...
 
-Prints two short tables: the failing tests and the error lines that
-commands printed. A row is kept only when it was seen in two or more
-top-level sessions on two or more days, and rows are sorted by
-sessions times days. The database is opened read-only. Exit status 2
-means the database is missing or cannot be read.
+Prints three short tables: the failing tests, the error lines that
+the repository's own code printed, and the error lines of every other
+command. A command such as ``git fetch origin`` that an agent typed by
+hand is not the repository's code, so its errors go in the last table.
+A row is kept only when it was seen in two or more top-level sessions
+on two or more days, and rows are sorted by sessions times days. The
+database is opened read-only. Exit status 2 means the database is
+missing or cannot be read.
 
-Start reading at ``main``, then ``collect_failures``.
+Start reading at ``main``, then ``collect_failures`` and
+``is_repository_program``.
 """
 
 import argparse
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 from collections import Counter
 from collections.abc import Iterator
@@ -39,6 +44,17 @@ LEADING_SETUP = re.compile(
     r"""|\w+=\S*\s+)+"""
 )
 SEVERAL_PROGRAMS = re.compile(r"[\n;|]|&&|<<|\$\(|`")
+PROGRAM_BREAK = re.compile(r"\|\||&&|[;|\n]")
+# These build or test the code of the folder they run in.
+BUILD_AND_TEST_PROGRAMS = frozenset(
+    {"cargo", "go", "just", "make", "nox", "npm", "pnpm", "pytest", "tox"}
+)
+# These run the file or program that one of their arguments names.
+LAUNCHERS = frozenset(
+    {"bash", "node", "python", "python3", "sh", "uv", "uvx", "zsh"}
+)
+TOML_SETTING = re.compile(r"""["']?([\w.-]+)["']?\s*=\s*["']([^"']*)""")
+WRAPPERS = frozenset({"env", "nohup", "setsid", "time", "timeout"})
 COMMIT_HASH = re.compile(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b")
 MOST_ERRORS_PER_RUN = 5
 
@@ -59,7 +75,7 @@ class Sightings:
             session: ID of the top-level session the run counts for.
             day: Local calendar day of the run.
             command: Name of the command that printed an error line,
-                or "" when the line ran several programs.
+                or "" when the line does not say which program did.
         """
         self.sessions.add(session)
         self.days.add(day)
@@ -87,6 +103,35 @@ class ShellRun:
     output: str
 
 
+@dataclass(frozen=True)
+class OwnPrograms:
+    """What tells that a command runs the repository's own code."""
+
+    # Each tracked file, as its path from the repository's top folder.
+    files: frozenset[str] = frozenset()
+    # Programs run by a bare name, such as the repository's installed CLI.
+    names: frozenset[str] = frozenset()
+
+    def is_tracked_file(self, word: str) -> bool:
+        """Return whether a command word is the path of a tracked file.
+
+        A path from another checkout of the repository counts too, such
+        as ``/work/copy/ci/scan`` for the file ``ci/scan``. A bare name
+        such as ``scan`` does not, since the shell would look it up on
+        ``PATH``.
+
+        Args:
+            word: One word of a command line.
+        """
+        parts = word.strip("\"'").removeprefix("./").split("/")
+        if len(parts) < 2 and not word.startswith("./"):
+            return False
+        return any(
+            "/".join(parts[start:]) in self.files
+            for start in range(len(parts))
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Print the repeated failures for the arguments given.
 
@@ -105,16 +150,36 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    files = list_tracked_files(repo)
+    names = find_built_programs(repo, files) | frozenset(args.program)
+    own = OwnPrograms(files, names)
     try:
         with open_read_only(args.db) as db:
-            counts = collect_failures(db, repo, args.since, args.until)
+            counts = collect_failures(db, repo, args.since, args.until, own)
     except (sqlite3.Error, json.JSONDecodeError) as error:
         print(f"cannot read {args.db}: {error}", file=sys.stderr)
         return 2
     print(f"Sessions in {repo}, {args.since} to {args.until}")
     print(f"Top-level sessions that ran a command: {len(counts.sessions)}")
+    print(
+        "Programs counted as the repository's own, besides its files"
+        f" and build and test commands: {', '.join(sorted(names)) or 'none'}"
+    )
     print_table("Failing tests", "test", counts.tests, args.limit)
-    print_table("Error lines", "error", counts.errors, args.limit)
+    print_table(
+        "Error lines from the repository's code",
+        "error",
+        counts.errors,
+        args.limit,
+    )
+    print_table(
+        "Error lines from other commands",
+        "error",
+        counts.other_errors,
+        args.limit,
+        note="Not debt to rank, unless a file of the repository runs"
+        " the command.",
+    )
     return 0
 
 
@@ -150,7 +215,41 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--limit", type=int, default=20, help="rows per table (default: 20)"
     )
+    parser.add_argument(
+        "--program",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="installed program that the repository builds (repeatable)",
+    )
     return parser.parse_args(argv)
+
+
+def list_tracked_files(repo: str) -> frozenset[str]:
+    """Return the paths of the files that Git tracks in a repository.
+
+    Args:
+        repo: Absolute path of the repository folder.
+
+    Returns:
+        Each path from the top folder, or an empty set, with a note on
+        stderr, when Git cannot list them.
+    """
+    try:
+        listing = subprocess.run(
+            ["git", "-C", repo, "ls-files", "-z"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        print(
+            f"git cannot list the files of {repo}; a script of the"
+            " repository will not count as its own code",
+            file=sys.stderr,
+        )
+        return frozenset()
+    return frozenset(filter(None, listing.stdout.split("\0")))
 
 
 def open_read_only(path: Path) -> sqlite3.Connection:
@@ -165,6 +264,48 @@ def open_read_only(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
 
 
+def find_built_programs(repo: str, files: frozenset[str]) -> frozenset[str]:
+    """Return the names of the programs that a repository's manifests build.
+
+    An agent runs such a program by its bare name once it is installed,
+    so no path ties the command to the repository. The names come from
+    each ``Cargo.toml`` package and binary, each ``go.mod`` module and
+    ``cmd`` folder, and each ``pyproject.toml`` script. A manifest that
+    cannot be read adds no name.
+
+    Args:
+        repo: Absolute path of the repository folder.
+        files: Each tracked file, as its path from the top folder.
+    """
+    names: set[str] = set()
+    for file in files:
+        parts = file.split("/")
+        if "cmd" in parts[:-2]:
+            names.add(parts[parts.index("cmd") + 1])
+        if parts[-1] not in ("Cargo.toml", "go.mod", "pyproject.toml"):
+            continue
+        try:
+            text = Path(repo, file).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        if parts[-1] == "go.mod":
+            module = re.search(r"^module\s+(\S+)", text, re.M)
+            names.update([module[1].split("/")[-1]] if module else [])
+            continue
+        # The lowest Python this runs on has no TOML reader.
+        section = ""
+        for line in text.splitlines():
+            if line.startswith("["):
+                section = line.strip("[] ")
+            elif setting := TOML_SETTING.match(line):
+                key, value = setting.groups()
+                if section in ("package", "bin") and key == "name":
+                    names.add(value)
+                if section == "project.scripts":
+                    names.add(key)
+    return frozenset(names)
+
+
 @dataclass
 class FailureCounts:
     """Every failure seen in one repository and date range."""
@@ -172,12 +313,23 @@ class FailureCounts:
     sessions: set[str] = field(default_factory=set)
     tests: dict[str, Sightings] = field(default_factory=dict)
     errors: dict[str, Sightings] = field(default_factory=dict)
+    other_errors: dict[str, Sightings] = field(default_factory=dict)
 
 
 def collect_failures(
-    db: sqlite3.Connection, repo: str, since: date, until: date
+    db: sqlite3.Connection,
+    repo: str,
+    since: date,
+    until: date,
+    own: OwnPrograms,
 ) -> FailureCounts:
     """Count each failing test and error line seen in a repository.
+
+    An error line counts for the repository only when its command line
+    ran the repository's code. Every other error line is kept apart,
+    since no change to the repository's code would have prevented it.
+    So is a ``fatal:`` line of a command line that also runs ``git``
+    itself, such as ``git fetch origin && make test``.
 
     A subagent's run counts for the session that started it, so one
     task that fans out to ten subagents counts as one session. Error
@@ -189,6 +341,7 @@ def collect_failures(
         repo: Absolute path of the repository folder.
         since: First local day to count.
         until: Last local day to count.
+        own: The repository's tracked files and installed programs.
 
     Returns:
         The sightings of each test and error line, keyed by its text.
@@ -201,8 +354,23 @@ def collect_failures(
                 run.session, run.day
             )
         name = name_command(run.command)
+        programs = split_programs(run.command)
+        own_programs = [
+            words for words in programs if is_repository_program(words, own)
+        ]
+        types_git = any(Path(words[0]).name == "git" for words in programs)
         for error in find_error_lines(run.output, repo):
-            counts.errors.setdefault(error, Sightings()).add_sighting(
+            # Git starts its own errors with this word.
+            from_typed_git = types_git and error.lower().startswith("fatal:")
+            if own_programs and not from_typed_git:
+                # Name the program that makes the line the repository's.
+                counts.errors.setdefault(error, Sightings()).add_sighting(
+                    run.session,
+                    run.day,
+                    name_command(" ".join(own_programs[0])),
+                )
+                continue
+            counts.other_errors.setdefault(error, Sightings()).add_sighting(
                 run.session, run.day, name
             )
     return counts
@@ -346,6 +514,49 @@ def name_command(command: str) -> str:
     return program
 
 
+def split_programs(command: str) -> list[list[str]]:
+    """Return the words of each program that a command line runs.
+
+    For example, ``cd repo && FOO=1 timeout 60 cargo test | tail`` gives
+    ``cd repo``, ``cargo test`` and ``tail``, each as a list of words.
+    The split is on shell operators only, so the words of a quoted
+    string or a here-document can come out as programs too.
+
+    Args:
+        command: The whole command line an agent ran.
+    """
+    programs = []
+    for program in PROGRAM_BREAK.split(command):
+        words = [
+            word
+            for word in program.split()
+            if not re.match(r"\w+=", word)
+            and not word.isdigit()
+            and Path(word).name not in WRAPPERS
+        ]
+        if words:
+            programs.append(words)
+    return programs
+
+
+def is_repository_program(words: list[str], own: OwnPrograms) -> bool:
+    """Return whether one program of a command line is the repository's.
+
+    Args:
+        words: The program and its arguments.
+        own: The repository's tracked files and installed programs.
+    """
+    name = Path(words[0]).name
+    if name in BUILD_AND_TEST_PROGRAMS or name in own.names:
+        return True
+    if name in LAUNCHERS:
+        return any(
+            word in BUILD_AND_TEST_PROGRAMS or own.is_tracked_file(word)
+            for word in words[1:]
+        )
+    return own.is_tracked_file(words[0])
+
+
 def find_error_lines(output: str, repo: str) -> list[str]:
     """Return a command's error lines, without what varies per run.
 
@@ -374,7 +585,11 @@ def find_error_lines(output: str, repo: str) -> list[str]:
 
 
 def print_table(
-    title: str, column: str, sightings: dict[str, Sightings], limit: int
+    title: str,
+    column: str,
+    sightings: dict[str, Sightings],
+    limit: int,
+    note: str = "",
 ) -> None:
     """Print the repeated rows of one table, highest cost first.
 
@@ -383,6 +598,7 @@ def print_table(
         column: Name of the column that holds each row's key.
         sightings: Each failure's sightings, keyed by its name.
         limit: Most rows to print.
+        note: A line printed under the heading, on how to read the table.
     """
     repeated = sorted(
         (
@@ -397,6 +613,8 @@ def print_table(
         f"{title} in 2+ sessions on 2+ days: {len(repeated)},"
         f" showing {min(limit, len(repeated))}"
     )
+    if note:
+        print(note)
     if not repeated:
         return
     heading = f"sessions  days  runs  first       last        {column}"

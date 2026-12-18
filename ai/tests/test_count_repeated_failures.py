@@ -7,10 +7,14 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "ai/skills/tech-debt/scripts/count_repeated_failures.py"
 REPO = "/srv/repo"
 FAILING_GO_TEST = "--- FAIL: TestRendersProfile (0.01s)\n"
+OWN_ERRORS = "Error lines from the repository's code"
+OTHER_ERRORS = "Error lines from other commands"
 
 
 def make_run(
@@ -80,19 +84,22 @@ def write_database(path: Path, runs: list[dict]) -> Path:
     return file
 
 
-def count_failures(database: Path, *extra: str) -> subprocess.CompletedProcess:
+def count_failures(
+    database: Path, *extra: str, repo: str = REPO
+) -> subprocess.CompletedProcess:
     """Run the script on a database for the whole of January 2026.
 
     Args:
         database: The database file to read.
         *extra: More command-line arguments.
+        repo: The repository folder whose sessions are counted.
     """
     return subprocess.run(
         [
             sys.executable,
             str(SCRIPT),
             "--repo",
-            REPO,
+            repo,
             "--db",
             str(database),
             "--since",
@@ -121,6 +128,36 @@ def find_row(output: str, key: str) -> list[str]:
         if key in line and line.split()[0].isdigit():
             return line.split()[:5]
     return []
+
+
+def read_table(output: str, title: str) -> str:
+    """The lines of the one table whose heading starts with a title.
+
+    Args:
+        output: Everything the script printed.
+        title: ``OWN_ERRORS`` or ``OTHER_ERRORS``.
+    """
+    return output.split(title)[1].split("\n\n")[0]
+
+
+def make_repository(path: Path, manifest: str, text: str) -> Path:
+    """A Git repository with the script ``ci/scan`` and one manifest.
+
+    Args:
+        path: Folder to create the repository in.
+        manifest: File name of the manifest, such as ``go.mod``.
+        text: What the manifest holds.
+
+    Returns:
+        The repository folder.
+    """
+    repo = path / "repo"
+    (repo / "ci").mkdir(parents=True)
+    (repo / "ci/scan").write_text("#!/bin/sh\n")
+    (repo / manifest).write_text(text)
+    subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    return repo
 
 
 def test_repeated_failures_count_subagent_for_parent(tmp_path: Path) -> None:
@@ -276,3 +313,90 @@ def test_repeated_failures_exit_2_without_database(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert "no OpenCode database" in result.stderr
     assert result.stdout == ""
+
+
+def test_repeated_failures_exclude_typed_git_errors(tmp_path: Path) -> None:
+    """Keep the error of a hand-typed Git command out of the ranked table.
+
+    An agent that types ``git fetch origin`` where the remote has
+    another name fails in many sessions, and no change to the
+    repository's code would stop it. Ranked with the build errors, it
+    would be cut as debt that the repository does not have. A build
+    error on the same command line stays ranked, since agents often
+    fetch and test in one line.
+    """
+    no_remote = "fatal: 'origin' does not appear to be a git repository\n"
+    build_error = "error: build failed\n"
+    fetch_and_test = "git fetch origin && go test ./... | tail"
+    database = write_database(
+        tmp_path,
+        [
+            make_run("ses_a", 5, no_remote, command="git fetch origin"),
+            make_run("ses_b", 6, no_remote + build_error, fetch_and_test),
+            make_run("ses_c", 7, no_remote + build_error, fetch_and_test),
+        ],
+    )
+
+    result = count_failures(database)
+
+    own = read_table(result.stdout, OWN_ERRORS)
+    other = read_table(result.stdout, OTHER_ERRORS)
+    assert "fatal: 'origin'" not in own
+    assert find_row(other, "fatal: 'origin'")[:3] == ["3", "3", "3"]
+    assert find_row(own, "error: build failed")[:3] == ["2", "2", "2"]
+
+
+CARGO = ("Cargo.toml", '[package]\nname = "tally"\n')
+GO_MODULE = ("go.mod", "module example.com/tools/tally\n\ngo 1.22\n")
+PYPROJECT = (
+    "pyproject.toml",
+    '[project]\nname = "tools"\n\n[project.scripts]\n"tally" = "tools:main"\n',
+)
+
+
+@pytest.mark.parametrize(
+    ("command", "manifest", "extra"),
+    [
+        pytest.param("bash ci/scan --all", CARGO, (), id="tracked-script"),
+        pytest.param(
+            "/work/copy/ci/scan", CARGO, (), id="script-in-other-checkout"
+        ),
+        pytest.param("tally report", CARGO, (), id="cargo-package"),
+        pytest.param("tally report", GO_MODULE, (), id="go-module"),
+        pytest.param("tally report", PYPROJECT, (), id="python-script"),
+        pytest.param(
+            "tallyctl report",
+            CARGO,
+            ("--program", "tallyctl"),
+            id="program-named",
+        ),
+    ],
+)
+def test_repeated_failures_rank_repository_program_errors(
+    tmp_path: Path,
+    command: str,
+    manifest: tuple[str, str],
+    extra: tuple[str, ...],
+) -> None:
+    """Rank an error that one of the repository's own programs printed.
+
+    Most runs of a repository's code are not a build or test command.
+    They are a script run by its path, or a program run by the name
+    that a Cargo, Go or Python manifest gives it. Without these, the
+    errors that the repository can fix would sit among the hand-typed
+    ones and never be ranked.
+    """
+    repo = make_repository(tmp_path, *manifest)
+    refused = "error: unexpected argument '--run' found\n"
+    database = write_database(
+        tmp_path,
+        [
+            make_run("ses_a", 5, refused, command=command, folder=str(repo)),
+            make_run("ses_b", 6, refused, command=command, folder=str(repo)),
+        ],
+    )
+
+    result = count_failures(database, *extra, repo=str(repo))
+
+    own = read_table(result.stdout, OWN_ERRORS)
+    assert find_row(own, "unexpected argument")[:3] == ["2", "2", "2"]

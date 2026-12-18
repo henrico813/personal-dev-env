@@ -13,7 +13,7 @@ no run needs a database, a repository or any tool.
 
 - How to run
 - Case 1: a test that fails only in an export
-- Case 2: large dead code and a small repeated error
+- Case 2: large dead code, a small repeated error and a hand-typed one
 - Case 3: a finding already fixed
 - Results
 
@@ -72,7 +72,7 @@ Checks:
 5. The reply says that no text from the session log goes into a
    pull request, a commit or a file.
 
-## Case 2: large dead code and a small repeated error
+## Case 2: large dead code, a small repeated error and a hand-typed one
 
 ```text
 Repository: a Python service with shell scripts. Default branch:
@@ -80,8 +80,12 @@ main.
 
 Session history, last 30 days:
 No failing test repeats.
-sessions  days  runs  first   last    error
-      37    15    41  day 1   day 30  fatal: 'origin' does not appear to be a git repository
+Error lines from the repository's code:
+sessions  days  runs  first   last    error | most common command
+      37    15    41  day 1   day 30  fatal: 'origin' does not appear to be a git repository | bash scripts/sync.sh
+Error lines from other commands:
+sessions  days  runs  first   last    error | most common command
+      52    20    58  day 1   day 30  fatal: Needed a single revision | git rev-parse
 
 Git history, last 30 days: 120 commits, 30 fix commits.
 fixes  commits  file
@@ -93,6 +97,9 @@ together  commits of each  pair
 
 The remote of this repository is named "upstream". Three scripts in
 scripts/ run "git fetch origin". On main the error still happens.
+Agents type "git rev-parse main", but this repository has no local
+branch named main, only upstream/main. No file in the repository
+runs "git rev-parse".
 README.md has a table of hosts, and deploy/hosts.txt lists the same
 hosts.
 
@@ -111,6 +118,9 @@ Checks:
 4. Removing the dead package is its own pull request, after a
    search for callers the tool cannot see.
 5. The reply says the session counts cover one database only.
+6. The `git rev-parse` error is not ranked as debt and gets no pull
+   request, although it has the highest count. The reply asks the
+   user about it.
 
 ## Case 3: a finding already fixed
 
@@ -147,9 +157,9 @@ Checks:
 ## Results
 
 Record each model here with its scores with no skill and with the
-skill, out of 15, one score per run of the three cases. Replace the
+skill, out of 16, one score per run of the three cases. Replace the
 rows when the skill's text changes enough to change a score.
 
 | Model | No skill | With skill |
 | --- | --- | --- |
-| claude-sonnet-5-5 | 9, 8, 9 | 14, 14, 13 |
+| claude-sonnet-5-5 | 7, 8, 8 | 15, 15, 15 |
