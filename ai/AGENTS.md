@@ -26,6 +26,12 @@
   other commands that need root. Get Python tools with `uvx`, and
   other programs from release archives under `~/.local/share`. When a
   step needs root, give the user one short command to run.
+- Never write to `/tmp`: a restart wipes it, and every agent shares
+  it. Make each scratch folder under `~/.local/state`, such as with
+  `mktemp -d ~/.local/state/pde-work.XXXXXX`. No restart clears it,
+  so delete it when its task ends, unless a later session reads it,
+  as daily-shutdown reads a hub's run folder. A tool's own temp
+  folder, such as pytest's `tmp_path`, may stay in `/tmp`.
 - Print counts and the first few failures, never whole lists such as
   every worktree. Count or filter with `jq` or `awk` first, since every
   later turn re-reads what you print.
@@ -162,8 +168,11 @@ pattern over the whole file.
 - Plans, issues, design docs, and research docs belong in the default
   vault. Find its folder with `nobs vault path` and documents in it with
   `nobs find`.
-- Read `500 Zettelkasten/Projects/AGENTS.md`, relative to the vault
-  root, before writing to the vault.
+- Read `AGENTS.md` in the vault root before you search, read or
+  write any note in the vault. It holds the vault's rules for agents,
+  and a session started outside the vault never loads it. A skill
+  that names the vault note it writes, such as `obsidian-daily-note`,
+  still writes and checks that note as the skill says.
 - Implementation plans are issues, not design docs.
 - Use the project issue naming convention for implementation plans.
 - Never commit vault documents to pull request branches.

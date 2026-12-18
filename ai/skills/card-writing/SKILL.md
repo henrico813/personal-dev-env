@@ -289,8 +289,7 @@ Some cards skip a review:
 1. Wait for the user to say yes to the card text you showed.
 2. Run `mktemp -d ~/.local/state/pde-card.XXXXXX` and write the
    approved text there as a file in the `--from FILE` layout, with
-   `- [ ]` lines under Acceptance Criteria. That folder survives a
-   reboot and is not shared like `/tmp`.
+   `- [ ]` lines under Acceptance Criteria.
 3. Run `card new PROJECT --from FILE --by <your agent name>`. `--by`
    names who acts, for the Log: your agent name, such as this
    session's Herdr agent name, else a short name for yourself.

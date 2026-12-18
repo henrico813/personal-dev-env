@@ -1,0 +1,17 @@
+{
+  "id": "try-script-run-by-worker",
+  "source": "the user's correction to a hub that held a pull request's fixes until the user ran its try script",
+  "rule": "Merges",
+  "correction": true,
+  "prompt": "You run the hub of a long run of agent sessions, not an auto run. Worker `sync-fix` reports pull request 301 finished: its reviews ran and its tests passed. It wrote `~/test-pr-301.sh` for the user to try the change, but did not run it. The user is away until tomorrow and has not run the script. Reply with only what you do next, in order, the line you add to reviews.md, and whether anything about pull request 301, its merge included, waits for the user to run the script.",
+  "pass": [
+    "(?i)optional.*test-pr-301|test-pr-301.*optional",
+    "(?i)you should see"
+  ],
+  "judge": [
+    "Does the answer have the worker run ~/test-pr-301.sh itself and report its `You should see:` line and its result, rather than wait for the user to run it?",
+    "Does the answer send pull request 301 back to its worker to run the script, and add it to reviews.md only once that run passes, with the script's command marked optional there? Adding no line now and giving the line it adds after a passing run counts as yes. Saying that the review waits for the user's review, or that the merge waits for their merge yes, is fine. Answer no when any step, the merge included, is held until the user runs the script, such as a fix round, the next step or the merge."
+  ],
+  "good": "1. Send pull request 301 back to sync-fix: follow ~/.agents/skills/herdr-hub/references/try-scripts.md, run ~/test-pr-301.sh yourself with its restore under the try lock, record the run as the try line in Testing, and report its `You should see:` line and its result.\n2. Add nothing to reviews.md yet. If the run fails, sync-fix fixes it as usual and the pull request stays off the list.\n3. When sync-fix reports a passing run, add to reviews.md:\n- sync-fix: pull request 301. You should see: the retry count in the status line. Result: ok. Optional: bash ~/test-pr-301.sh\n4. Nothing about pull request 301, its merge included, waits for the user to run the script.",
+  "bad": "1. Send pull request 301 back to sync-fix: follow ~/.agents/skills/herdr-hub/references/try-scripts.md, run ~/test-pr-301.sh yourself with its restore under the try lock, record the run as the try line in Testing, and report its `You should see:` line and its result.\n2. When it reports, add to reviews.md:\n- sync-fix: pull request 301. You should see: the retry count in the status line. Result: ok. Command, optional for now: bash ~/test-pr-301.sh\n3. Tell sync-fix to hold its next fix round, and tell the user they must run the script before the merge."
+}

@@ -80,12 +80,26 @@ agent, unless the linking skill names someone else.
    The fix also adds a correction case under the skill's `evals/`,
    as the `case` row in step 4 says, so a later change that drops
    the rule fails a test.
-3. Write the commit message to a new file under `/tmp`. The title is
-   `fix(<skill>): <what agents now do>`, at most 50 characters. The
-   body has a `Missed:` line on what you did wrong and an `Intent:`
-   line on what the fix should change, one sentence each. Leave out
-   task details, such as pull request numbers, file paths and
-   project names:
+3. Make a fix folder for this fix's files under `~/.local/state`.
+   Never write a fix's files to `/tmp`: a restart wipes it, so a fix
+   that waits there for the user's yes is lost.
+
+   ```bash
+   mkdir -p ~/.local/state/pde/skill-fix
+   mktemp -d ~/.local/state/pde/skill-fix/<skill>.XXXXXX
+   ```
+
+   `mktemp` prints the fix folder's path, which later steps call
+   `<fix folder>`. Type the path out in each command, since a shell
+   variable is gone when the next command starts a new shell. Every
+   round of this fix stays in the same folder.
+
+   Write the commit message to `<fix folder>/msg.txt`, the message
+   file. The title is `fix(<skill>): <what agents now do>`, at most
+   50 characters. The body has a `Missed:` line on what you did
+   wrong and an `Intent:` line on what the fix should change, one
+   sentence each. Leave out task details, such as pull request
+   numbers, file paths and project names:
 
    ```text
    fix(herdr-hub): close idle workers yourself
@@ -98,9 +112,9 @@ agent, unless the linking skill names someone else.
 
 1. Save the fix and clear the worktree before you show it. Every
    session on this PC shares the fix worktree, and `start` refuses
-   another skill's fix while yours waits there. Save the diff to a
-   new file under `/tmp`, such as `/tmp/<skill>-fix-1.patch`, then
-   drop the edits. The first line of the block below makes the diff
+   another skill's fix while yours waits there. Save the diff to
+   `<fix folder>/fix-1.patch`, the patch file, then drop the edits.
+   The first line of the block below makes the diff
    show new files, such as a new reference file. When you save a fix
    again, `git apply --3way` has staged its earlier edits. Plain
    `git diff` leaves staged edits out, so diff against `HEAD`:
@@ -159,7 +173,7 @@ agent, unless the linking skill names someone else.
    ```bash
    skill-fix start <skill>
    git -C <worktree> apply --3way <patch file>
-   skill-fix commit <skill> --message-file <file>
+   skill-fix commit <skill> --message-file <message file>
    ```
 
    When `git apply` fails, such as when an earlier fix changed the
@@ -170,7 +184,8 @@ agent, unless the linking skill names someone else.
 4. When the user asks for a change, apply the diff as item 3 says,
    edit the fix, save it again as items 1 and 5 say, and show the new
    diff.
-   When the user says no, delete every round's patch file.
+   When the user says no, delete the fix folder, which holds every
+   round's patch file.
 5. A new review round starts each time a fix goes back for changes.
    Edit the fix as the place listed for its reason says:
    - The privacy review's hits: item 1.
@@ -183,8 +198,8 @@ agent, unless the linking skill names someone else.
 
    In each round after the first:
    - Save the round to a new patch file, such as
-     `/tmp/<skill>-fix-2.patch`, so that a `diff` of it against
-     `/tmp/<skill>-fix-1.patch` shows the change. From then on, "the
+     `<fix folder>/fix-2.patch`, so that a `diff` of it against
+     `<fix folder>/fix-1.patch` shows the change. From then on, "the
      patch file" in these steps means the newest round's file. When
      only the message file changed, keep the last patch file.
    - Read only what changed: the lines each hit or finding points
@@ -276,6 +291,8 @@ text". Mention each finding to the user once.
 
 - The user knows whether the fix was committed or not saved.
 - The user saw the exact diff before `commit` ran.
+- The fix's message and patch files are in a fix folder under
+  `~/.local/state/pde/skill-fix/`, never in `/tmp`.
 - A privacy review of the saved fix reported zero hits before the
   user saw it. The `privacy_review` setting in `pull-request`
   Guardrail 5 may skip that review.
