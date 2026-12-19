@@ -25,8 +25,9 @@ does not list, or when a session runs on another machine.
 - `no hub handoff for <old> -> hub adopt <old>`: an older hub of this
   run is still open, and no `hub handoff` started you from it. Run
   `hub adopt --run "<run folder>" <old>`. It writes the old hub's
-  review handoff. Once the old hub is idle, `hub next` lists it as
-  `to-close`, and `hub clean` closes its tab. In an auto run,
+  review handoff, but none for an old hub that runs in Pi. Once the
+  old hub is idle, `hub next` lists it as `to-close`, and
+  `hub clean` closes its tab. In an auto run,
   the front hub also adopts the run's auto hub once the run is over,
   as the `auto-run` skill says.
 - `no report from <name> after a prod`: the watch prodded `<name>`
@@ -47,6 +48,13 @@ does not list, or when a session runs on another machine.
   `auto-run` gives as a timer. Start it again and tell the user nothing.
 - `replaced by a newer hub next`: start nothing, since a newer
   `hub next` runs.
+- `hub next stopped with no news after 3 restarts in a minute
+  (<reason>); check hub status, then run hub next again`: only a
+  regent hub gets it. Regent restarted a `hub next` that ended with no
+  news 3 times in a minute, then gave up. `<reason>` is the last line
+  of the last run's error output, and the line has no `(<reason>)`
+  when that run printed none. Start `hub next` again once. If it stops
+  again, tell the user.
 
 ## Sessions on another machine
 

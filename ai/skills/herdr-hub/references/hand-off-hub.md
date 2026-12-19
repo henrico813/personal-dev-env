@@ -16,7 +16,8 @@ for the user says before its first reply. First move ended rules to
 
     hub rules prune --run "<run folder>"
 
-Then start the new hub with:
+Then start the new hub with the command below. A regent hub adds
+`--harness`, as [regent-hub.md](regent-hub.md)'s Hand off says.
 
     hub handoff --run "<run folder>" <name> <handoff file>
 
@@ -27,15 +28,31 @@ date, such as `(until: 2026-01-01)`, so the next prune archives it.
 Name it as Sidebar names says, with `<n>` one higher than yours, such
 as `kanban-hub-14` after `kanban-hub-13`.
 
-It starts `<name>` in a tab of your workspace on the model of the last
-`--model '...'` line in `rules.md`, so keep the hub start command there
-in that form. The new hub's tab gets `HUB_RUN` set to the run folder.
-It checks its inputs before it starts anything. Before it
-sends the handoff, it writes your session review's handoff. It adds to
+It starts `<name>` in a tab of your workspace, in the program you run
+in. To start the next hub in the other program, add
+`--harness opencode` or `--harness regent`.
+
+A next hub in OpenCode gets the model of the last `--model '...'` line
+in `rules.md`. A next hub in regent gets the model of the last
+`--regent-model '<provider>/<model>#<effort>'` line. For the Claude
+models your OpenCode hubs use, the provider is `claude-bridge`:
+
+    --regent-model 'claude-bridge/claude-opus-5-5#medium'
+
+When `rules.md` has no line for the next hub's program, or its
+`--regent-model` line has no effort after `#`, `hub handoff` exits 3
+with no `started` line and starts nothing. Ask the user for the model,
+then add the line yourself in the form above. The new hub's tab gets
+`HUB_RUN` set to the run folder. `hub handoff` checks its inputs before
+it starts anything.
+
+Before it sends the handoff, `hub handoff` writes your review
+handoff; a regent hub gets none, as regent-hub.md says. It adds to
 the new hub's handoff that `hub clean` closes your tab once you are
 idle, and that `hub next --start-reviews` starts that review if the
-user asks for it. It
-then reads back the reasoning effort of the new hub's first reply. Tell
-the user the effort it printed, never one you assume. When it exits 3
-with `started <name>, but`, the new hub runs: tell the user, who can
-switch its effort in that session, and never run `hub handoff` again.
+user asks for it.
+It then reads back the reasoning effort of the new hub's first reply.
+Tell the user the effort it printed, never one you assume. When it
+exits 3 with `started <name>, but`, the new hub runs: tell the user,
+who can switch its effort in that session, and never run
+`hub handoff` again.
