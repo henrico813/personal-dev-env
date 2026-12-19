@@ -65,6 +65,7 @@ one used last.
   ask      Put a question on a card
   answer   Save the user's answer
   typed    Print what the user typed
+  week     Count last week's messages
   handoff* Start the next hub
   launch*  Start a worker from a handoff
   adopt*   Take on an old hub or worker
@@ -382,6 +383,19 @@ a merge, a done card, or never
         /// time, such as 2026-12-16T09:00
         #[arg(long, value_name = "TIME", value_parser = parse_since)]
         since: DateTime,
+    },
+    /// Count last week's messages
+    ///
+    /// Prints the median messages a day, share of half-hours with a
+    /// message and longest gap over last week's days with 20 or more of
+    /// the messages `hub typed` prints. Each number has its baseline
+    /// beside it when ~/.config/hub/week-baselines sets one. A timer
+    /// runs `hub week --send` on Mondays at 09:00.
+    #[command(after_help = "Example: hub week --send")]
+    Week {
+        /// Also send the lines to the phone with moshi-hook
+        #[arg(long)]
+        send: bool,
     },
     /// Start the next hub
     ///
@@ -787,6 +801,7 @@ impl Command {
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Typed { .. } => "typed",
+            Command::Week { .. } => "week",
             Command::Handoff { .. } => "handoff",
             Command::Launch { .. } => "launch",
             Command::Adopt { .. } => "adopt",
@@ -1049,6 +1064,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Typed { .. }
+        | Command::Week { .. }
         | Command::Handoff { .. }
         | Command::Launch { .. }
         | Command::Adopt { .. }

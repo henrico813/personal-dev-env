@@ -59,6 +59,7 @@ use jobs::{JobPaths, JobsMemory};
 use wait::WaitFile;
 
 pub use phone::PhoneBackoff;
+pub(crate) use phone::send_phone_notification;
 
 /// How long a worker that owes a report sits idle before its prod, and
 /// again after it before the hub hears of it. An ordinary pause between

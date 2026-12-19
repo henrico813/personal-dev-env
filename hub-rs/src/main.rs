@@ -21,7 +21,7 @@ use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    rules, send, sidebar, status, typed, waiting,
+    rules, send, sidebar, status, typed, waiting, week,
 };
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
@@ -360,6 +360,10 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Flag { name } => flag::run_flag(&tools, name, cli.machine.is_none()),
         Command::Unflag { name } => flag::run_unflag(&tools, name, cli.machine.is_none()),
         Command::Typed { since } => typed::run_typed(&tools, *since, now.time_zone()),
+        Command::Week { send: to_phone } => {
+            let notifier = to_phone.then_some(Path::new("moshi-hook"));
+            week::run_week(&tools, &now, &find_week_baselines(&home), notifier)
+        }
         Command::Alive { session } => {
             alive::run_alive(&tools, &SessionRef::from_typed_id(session), &now)
         }
@@ -444,6 +448,16 @@ fn find_pr_list(home: &Path) -> PathBuf {
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".cache"), PathBuf::from);
     cache_home.join("prs/list.json")
+}
+
+/// Returns the file of the user's own baselines for `hub week`. It
+/// looks in `XDG_CONFIG_HOME` when that is set and not empty, else in
+/// `~/.config`.
+fn find_week_baselines(home: &Path) -> PathBuf {
+    let config_home = env::var_os("XDG_CONFIG_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from);
+    config_home.join("hub/week-baselines")
 }
 
 /// Returns the report text from FILE, or from standard input when FILE

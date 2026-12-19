@@ -59,9 +59,10 @@ impl PhoneBackoff {
 /// Runs `program notify --strict --source hub --title TITLE MESSAGE`
 /// and stops it after 30 seconds. `main` gives `moshi-hook` as
 /// `program`, and tests give a script. The program's error output goes
-/// to the watch's log. Without `--strict`, `moshi-hook notify` exits 0
-/// even when Moshi refused the push, such as at its rate limit, so the
-/// caller could not tell to try again.
+/// to hub's own error output, such as the watch's log. Without
+/// `--strict`, `moshi-hook notify` exits 0 even when Moshi refused the
+/// push, such as at its rate limit, so the caller could not tell to try
+/// again.
 ///
 /// # Errors
 ///

@@ -45,6 +45,9 @@ func TestIgnoreListMatchesEachProfile(t *testing.T) {
 		"enable_prune_timer.sh",
 		".config/systemd/user/hub-watch.service",
 		"enable_hub_watch.sh",
+		".config/systemd/user/hub-week.service",
+		".config/systemd/user/hub-week.timer",
+		"enable_hub_week_timer.sh",
 		".config/systemd/user/pde-sweep.service",
 		".config/systemd/user/pde-sweep.timer",
 		"enable_sweep_timer.sh",
@@ -246,6 +249,63 @@ func TestUpdateTimerUsesConfiguredInterval(t *testing.T) {
 			text,
 		)
 	}
+}
+
+// The Monday message count must reach the phone once a week. A wrong day, or
+// no Persistent line, sends it on another day or skips a week the PC was off.
+func TestHubWeekTimerRunsMondayMornings(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(findRepoRoot(t), "chezmoi", "dot_config/systemd/user/hub-week.timer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"OnCalendar=Mon *-*-* 09:00", "Persistent=true"} {
+		if !containsLine(string(data), want) {
+			t.Errorf("timer has no %s line:\n%s", want, data)
+		}
+	}
+}
+
+// A send can fail after the phone got it, and each retry sends it again. A
+// 4th run is stopped only if it starts within an hour of the first, so the
+// 10-minute delay matters too.
+func TestHubWeekServiceLimitsRuns(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(findRepoRoot(t), "chezmoi", "dot_config/systemd/user/hub-week.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit, service, found := strings.Cut(string(data), "[Service]")
+	if !found {
+		t.Fatalf("service has no [Service] section:\n%s", data)
+	}
+
+	for _, want := range []string{"StartLimitIntervalSec=1h", "StartLimitBurst=3"} {
+		if !containsLine(unit, want) {
+			t.Errorf("[Unit] has no %s line:\n%s", want, data)
+		}
+	}
+	for _, want := range []string{"Restart=on-failure", "RestartSec=10min"} {
+		if !containsLine(service, want) {
+			t.Errorf("[Service] has no %s line:\n%s", want, data)
+		}
+	}
+}
+
+// hub sends the notice with moshi-hook, which lives in ~/.local/bin. A PATH
+// without that folder makes every send fail.
+func TestHubWeekServiceFindsMoshiHook(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(findRepoRoot(t), "chezmoi", "dot_config/systemd/user/hub-week.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, line := range strings.Split(string(data), "\n") {
+		folders, found := strings.CutPrefix(line, "Environment=PATH=")
+		if found && slices.Contains(strings.Split(folders, ":"), "%h/.local/bin") {
+			return
+		}
+	}
+	t.Errorf("service PATH has no %%h/.local/bin:\n%s", data)
 }
 
 // Each profile's remove list. chezmoi deletes these targets on every apply, so
