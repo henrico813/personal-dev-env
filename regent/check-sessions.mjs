@@ -2,13 +2,12 @@
  * Counts the lines of Pi or Claude Code session files that regent's masking
  * would still change. Nothing runs it on its own; run it by hand on a hub's
  * saved sessions to check that no secret was saved. It prints only the count,
- * since a counted line may hold a secret. It needs Node 24 or later, which
- * strips the types from the `.ts` file it imports.
+ * since a counted line may hold a secret.
  * Run it as `node regent/check-sessions.mjs FILE...`. It exits 1 when the
  * count is above 0, and 2 when given no file or a file it cannot read.
  */
 import { readFileSync } from "node:fs";
-import { maskText, maskValue } from "./secret-masking.ts";
+import { maskText, maskValue } from "./secret-rules.js";
 
 export function countUnmaskedLines(files) {
   let count = 0;

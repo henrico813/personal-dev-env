@@ -117,6 +117,16 @@ jobs:
         run: npm ci
       - name: install test dependencies
         run: sudo apt-get update && sudo apt-get install --yes zsh ripgrep
+      # The secret masking test renders a chezmoi template; same version as manifest.go.
+      - name: install pinned chezmoi
+        run: |
+          archive="$RUNNER_TEMP/chezmoi.tar.gz"
+          curl -fsSL -o "$archive" \
+            https://github.com/twpayne/chezmoi/releases/download/v2.72.0/chezmoi_2.72.0_linux_amd64.tar.gz
+          echo "0d6665b96c527d57fdc562bf19e808f80f48c2d977062c03e3e65c6b09eafbce  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/chezmoi"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/chezmoi" chezmoi
+          echo "$RUNNER_TEMP/chezmoi" >>"$GITHUB_PATH"
       # The Neovim tests need the release users get, not Ubuntu's older one.
       - name: install pinned Neovim
         run: test/install-pinned-nvim.sh "$RUNNER_TEMP/nvim" >>"$GITHUB_PATH"
