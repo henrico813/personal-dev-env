@@ -26,6 +26,9 @@ update after each step of delegated work.
 Load `status-updates` at the start. Load each other skill only when
 its step comes, such as `herdr-handoff` when you start a session.
 
+In Pi with regent, also read
+[references/regent-hub.md](references/regent-hub.md) at the start.
+
 ## The sessions
 
 The hub's run folder is the one its handoff names. Without one, make
@@ -120,7 +123,8 @@ with `hub next`. An auto hub, which never messages the user, lists the
 reason in its end brief instead.
 
 Keep one `hub next` running in the background at all times, started
-once the first session works:
+once the first session works. In a regent hub, run it as
+regent-hub.md's Wake on news says instead:
 
     hub next --run "<run folder>"
 
@@ -128,13 +132,6 @@ Give it no `--timeout` outside an auto run: a timeout wakes you for
 nothing, and OpenCode keeps a quiet command for hours. When it ends
 with no output, or `hub status` says `hub next stopped`, start one and
 tell the user nothing. On `watch stopped`, run `hub watch start`.
-
-A regent hub is a hub in Pi (an agent program) with the regent
-extension. Regent puts `hub next` in the background for you, with no
-shell, so run it alone in a bash call, with the run folder written
-out in full: no `&`, `&&`, `~` or `$HUB_RUN`. Regent restarts it only
-when it ends with no news, at most 3 times a minute. So start it
-again after each news line, as an OpenCode hub does.
 
 It waits until a session has news, prints one line and ends, so its
 end starts your turn. While it waits it sends held messages. It never
@@ -153,6 +150,8 @@ are off by default. Most lines end with your own context, such as
   `notes.md`, and `--card` adds it to the session's card Log as well.
   When `unread:` names another report, read that one in the step that
   acts on this one, with a note on what you did.
+- `missed report <name>`: handle it as a `report` line. No
+  `hub next` ran for 10 minutes before it, so keep one running.
 - `blocked <name>`: the session is in the `blocked` Herdr agent state,
   at an approval or question. Handle it as Waiting on the user says.
   Each blocked state prints once, so it does not wake you again.
@@ -337,7 +336,9 @@ Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
 to the card's Open Questions with a card number and the date.
 Have each card draft, yours or another session's, reviewed as
-`card-writing` says before a question asks the user to make it.
+`card-writing` says before a question asks the user to make it. A
+regent hub starts the reviewers as regent-hub.md's Card reviewers
+says.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
@@ -444,7 +445,8 @@ push a conflict merge only after the `pull-request` privacy review.
 When you hand the hub to a new session, write its handoff with
 `herdr-handoff`. Read
 [references/hand-off-hub.md](references/hand-off-hub.md) for the
-handoff command, naming, and what it checks before and after.
+handoff command, naming, and what it checks before and after. A
+regent hub also reads regent-hub.md's Hand off first.
 
 ## Rules
 
@@ -462,8 +464,8 @@ handoff command, naming, and what it checks before and after.
 - Card reviews are the other exception. Start the reviewers that
   `card-writing` asks for as subagents, since you need their findings
   before the user sees the card. Start them again after an interrupt.
-  With no subagent tool, as in a regent hub, start them as
-  [references/card-reviewers-from-bash.md](references/card-reviewers-from-bash.md) says.
+  In a regent hub, which has no subagent tool, start them as
+  regent-hub.md's Card reviewers says.
 - Hand a small chore that `model-routing` counts as a local job to a
   worker on the local model, as that skill says. Never hand it to a
   cloud subagent.
