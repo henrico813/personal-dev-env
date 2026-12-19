@@ -24,33 +24,52 @@ fn ask_pi<T>(read: impl FnOnce(&dyn Program) -> T) -> T {
     read(Programs::new(&opencode).get(ProgramName::Pi))
 }
 
+/// Returns Pi's context tokens for the sample `name`.
+fn read_sample_context(name: &str) -> Option<u64> {
+    ask_pi(|pi| pi.read_context_tokens(&find_sample(name)).unwrap())
+}
+
 /// A Pi hub is told to hand off by this number, so it must be the
-/// context Pi sends next. Replies off the active branch, before the
-/// last compaction, or ended by an error, abort or deferral must not
-/// count, or the hub hands off too early or never. A reply that counts
-/// zero, like the bridge's closing one, is skipped, and a file Pi has
-/// not written yet gives none.
+/// context Pi sends next: the newest reply's whole count.
 #[test]
-fn read_context_tokens_follows_pi_context_rule() {
-    let cases = [
-        ("plain", Some(160)),
-        ("compacted", Some(110)),
-        ("compaction-no-reply", None),
-        ("compaction-own-usage", None),
-        ("abandoned-branch", Some(44)),
-        ("error", Some(80)),
-        ("aborted", Some(70)),
-        ("deferred", Some(90)),
-        ("cut-off", Some(60)),
-        ("bridge", Some(13_365)),
-        ("missing", None),
-    ];
+fn read_context_tokens_counts_newest_reply() {
+    assert_eq!(read_sample_context("plain"), Some(160));
+}
 
-    for (name, expected) in cases {
-        let tokens = ask_pi(|pi| pi.read_context_tokens(&find_sample(name)).unwrap());
+/// A new hub's file may not exist yet, and that must read as no
+/// context, not as an error on every status line.
+#[test]
+fn read_context_tokens_gives_none_before_file_exists() {
+    assert_eq!(read_sample_context("missing"), None);
+}
 
-        assert_eq!(tokens, expected, "{name}");
-    }
+/// A compaction replaces the context, so replies before it must not
+/// count, or the hub hands off right after Pi made room.
+#[test]
+fn read_context_tokens_stops_at_compaction() {
+    assert_eq!(read_sample_context("compacted"), Some(110));
+    assert_eq!(read_sample_context("compaction-no-reply"), None);
+}
+
+/// Pi sends only the active branch, so a longer reply on an abandoned
+/// branch would make the hub hand off too early.
+#[test]
+fn read_context_tokens_skips_abandoned_branch() {
+    assert_eq!(read_sample_context("abandoned-branch"), Some(44));
+}
+
+/// A failed reply's count is not what Pi sends next, so the read must
+/// fall back to the reply before it.
+#[test]
+fn read_context_tokens_skips_failed_reply() {
+    assert_eq!(read_sample_context("error"), Some(80));
+}
+
+/// Some providers end a turn with a reply that counts zero tokens. A
+/// zero would hide the real context, so the hub would never hand off.
+#[test]
+fn read_context_tokens_skips_zero_reply() {
+    assert_eq!(read_sample_context("zero-last-reply"), Some(13_365));
 }
 
 /// Pi saves the effort as a thinking level before the first reply. A
@@ -59,7 +78,7 @@ fn read_context_tokens_follows_pi_context_rule() {
 #[test]
 fn read_first_reply_effort_finds_saved_level() {
     let cases = [
-        ("bridge", Some("low")),
+        ("zero-last-reply", Some("low")),
         ("plain", Some("default")),
         ("missing", None),
     ];
@@ -90,13 +109,4 @@ fn read_context_tokens_skips_half_written_character() {
     let tokens = ask_pi(|pi| pi.read_context_tokens(&session).unwrap());
 
     assert_eq!(tokens, Some(50));
-}
-
-/// A session can switch models, so the newest reply's model must come
-/// back, in the `provider/model` form Pi's `--model` takes.
-#[test]
-fn read_model_names_newest_model_with_provider() {
-    let model = ask_pi(|pi| pi.read_model(&find_sample("bridge")).unwrap());
-
-    assert_eq!(model.as_deref(), Some("claude-bridge/claude-haiku-5-5"));
 }

@@ -1,7 +1,12 @@
-//! Pi's adapter. It reads a session's context, first-reply effort and
-//! model from its session file, whose path is the Pi session ID. Every
-//! other question gets `ProgramError::NotSupported`, which callers tell
-//! apart from a session with no data.
+//! Pi's adapter. It reads a session's context and first-reply effort
+//! from its session file, whose path is the Pi session ID. Every other
+//! question gets `ProgramError::NotSupported`, which callers tell apart
+//! from a session with no data.
+//!
+//! Pi saves a session as a tree: each entry names its parent in
+//! `parentId`, and going back to an earlier entry starts a new branch.
+//! The active leaf is the file's last entry, the tip of the branch the
+//! next request continues.
 
 use std::collections::HashMap;
 use std::fs;
@@ -22,8 +27,8 @@ pub struct PiProgram;
 
 impl Program for PiProgram {
     /// Returns the context Pi sends with its next request. The walk starts
-    /// at the file's last entry, the active leaf, and goes up through
-    /// each `parentId`, so replies on an abandoned branch do not count.
+    /// at the active leaf and goes up through each `parentId`, so replies
+    /// on an abandoned branch do not count.
     /// It gives `None` when it meets a compaction before a counted reply.
     fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError> {
         let entries = read_entries(session)?;
@@ -68,17 +73,8 @@ impl Program for PiProgram {
         Ok(None)
     }
 
-    /// Returns the newest reply's model as `provider/model`, with no
-    /// effort, such as `claude-bridge/claude-haiku-5-5`.
-    fn read_model(&self, session: &str) -> Result<Option<String>, ProgramError> {
-        let entries = read_entries(session)?;
-        let model = entries.iter().rev().find_map(|entry| {
-            let reply = entry.as_reply()?;
-            let provider = reply.provider.as_deref()?;
-            let model = reply.model.as_deref()?;
-            Some(format!("{provider}/{model}"))
-        });
-        Ok(model)
+    fn read_model(&self, _session: &str) -> Result<Option<String>, ProgramError> {
+        refuse("read the model of")
     }
 
     fn read_activity(
@@ -160,8 +156,6 @@ impl Entry {
 struct Message {
     #[serde(default)]
     role: String,
-    provider: Option<String>,
-    model: Option<String>,
     usage: Option<Usage>,
     #[serde(rename = "stopReason")]
     stop_reason: Option<String>,

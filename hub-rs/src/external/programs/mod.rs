@@ -172,8 +172,7 @@ pub trait Program {
     fn read_first_reply_effort(&self, session: &str) -> Result<Option<String>, ProgramError>;
 
     /// Returns the newest reply's model as `--model` takes it, such as
-    /// `claude-code/claude-opus-5-5[1m]#high`. OpenCode adds the effort,
-    /// as here, and Pi gives none.
+    /// `claude-code/claude-opus-5-5[1m]#high`. Only OpenCode answers.
     fn read_model(&self, session: &str) -> Result<Option<String>, ProgramError>;
 
     /// Returns what `run_alive` shows, judged at `now`.

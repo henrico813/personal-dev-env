@@ -292,7 +292,7 @@ fn find_caller_and_model(
             "no live agent runs {program} session {id}"
         )));
     };
-    let Some(model) = tools.programs.get(*program).read_model(id)? else {
+    let Some(model) = tools.programs.get(ProgramName::OpenCode).read_model(id)? else {
         return Err(HubError::NotDone(format!(
             "{program} session {id} has no reply to take its model from"
         )));

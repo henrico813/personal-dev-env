@@ -1,4 +1,4 @@
-{"type":"session","version":3,"id":"sample-bridge"}
+{"type":"session","version":3,"id":"sample-zero-last-reply"}
 {"type":"model_change","id":"i1","parentId":null,"timestamp":"2026-12-01T10:00:00Z","provider":"claude-bridge","modelId":"claude-sonnet-5-5"}
 {"type":"thinking_level_change","id":"i2","parentId":"i1","timestamp":"2026-12-01T10:00:00Z","thinkingLevel":"low"}
 {"type":"message","id":"i3","parentId":"i2","timestamp":"2026-12-01T10:00:05Z","message":{"role":"assistant","api":"claude-bridge","provider":"claude-bridge","model":"claude-sonnet-5-5","usage":{"input":2,"output":71,"cacheRead":0,"cacheWrite":13084,"totalTokens":13157,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse"}}
