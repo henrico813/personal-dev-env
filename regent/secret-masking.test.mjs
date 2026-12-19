@@ -82,6 +82,20 @@ describe("maskToolResult", () => {
     assert.deepEqual(maskToolResult(event).details, { notes: ["DEMO_TOKEN=[redacted]"], lineCount: 3 });
   });
 
+  /** Details text that starts with `data:`, such as a YAML file, is saved too, and check-sessions counts with the same walk. */
+  test("maskToolResult masks data: text in details", () => {
+    const event = makeBashResult("ok", { details: { file: `data:\n  ${ENV_LINE}` } });
+
+    assert.deepEqual(maskToolResult(event).details, { file: "data:\n  DEMO_TOKEN=[redacted]" });
+  });
+
+  /** Masking an image's base64 bytes would break the image a tool returned. */
+  test("maskToolResult keeps image data URLs in details", () => {
+    const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE=";
+
+    assert.deepEqual(maskToolResult(makeBashResult("ok", { details: { image } })).details, { image });
+  });
+
   /** Pi's tools return raw file text, so a YAML file whose first line is `data:` must still be masked. */
   test("maskToolResult masks data: text parts", () => {
     const event = makeBashResult(`data:\n  ${ENV_LINE}`);

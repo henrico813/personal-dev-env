@@ -43,6 +43,9 @@ const QUOTED_TEXT = new Map([['"', /[^"\r\n]{1,200}(?=")/y], ["'", /[^'\r\n]{1,2
 // Words that make a key's digit-only value a count, an ID or a time, such as tokens in max_tokens.
 const COUNT_WORDS = new Set(["tokens", "count", "limit", "max", "total", "size", "id", "ttl", "expires", "expiry"]);
 
+// An inline image such as `data:image/png;base64,iVBOR...`, whose bytes masking would break.
+const IMAGE_DATA_URL = /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]*={0,2}$/;
+
 const DECRYPT_REFUSAL = "refused: this prints secrets; use pde-sops-peek FILE [KEY.PATH]";
 // OpenCode's deny rules from chezmoi/dot_config/opencode/modify_opencode.json, plus
 // joined short flags such as `sops -di demo.enc`, which those rules miss.
@@ -85,11 +88,11 @@ export function maskText(text: string): string {
 
 /**
  * Masks strings recursively in arrays and plain objects. Class instances and
- * strings that start with `data:`, such as an inline image, stay as they are, as
- * in the OpenCode plugin.
+ * base64 image data URLs stay as they are. Other text that starts with `data:`,
+ * such as a YAML file, is masked, unlike in the OpenCode plugin.
  */
 export function maskValue(value: unknown): unknown {
-  if (typeof value === "string") return value.startsWith("data:") ? value : maskText(value);
+  if (typeof value === "string") return IMAGE_DATA_URL.test(value) ? value : maskText(value);
   if (Array.isArray(value)) return value.map(maskValue);
   if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskValue(item)]));
