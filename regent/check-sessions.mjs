@@ -1,7 +1,9 @@
 /**
  * Counts the lines of Pi or Claude Code session files that regent's masking
- * would still change, so a check can show that no secret was saved. It prints
- * only the count, since a counted line may hold a secret.
+ * would still change. Nothing runs it on its own; run it by hand on a hub's
+ * saved sessions to check that no secret was saved. It prints only the count,
+ * since a counted line may hold a secret. It needs Node 24 or later, which
+ * strips the types from the `.ts` file it imports.
  * Run it as `node regent/check-sessions.mjs FILE...`. It exits 1 when the
  * count is above 0, and 2 when given no file or a file it cannot read.
  */

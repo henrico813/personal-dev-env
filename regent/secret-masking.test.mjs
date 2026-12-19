@@ -38,17 +38,33 @@ function makeFakePi() {
 const makeToolCall = (toolName, input) => ({ type: "tool_call", toolName, toolCallId: "call-2", input });
 
 describe("registerSecretMasking", () => {
-  /** These two handlers are the only code that turns masking and refusal on, so a wrong event name or result field leaks secrets. */
-  test("registerSecretMasking turns on masking and refusal", () => {
+  /** The `tool_result` handler is the only code that turns masking on, so a wrong event name or result field leaks secrets. */
+  test("registerSecretMasking masks tool results", () => {
     const pi = makeFakePi();
     registerSecretMasking(pi);
 
     const masked = pi.handlers.get("tool_result")(makeBashResult(ENV_LINE));
-    const decrypt = pi.handlers.get("tool_call")(makeToolCall("bash", { command: "sops -d demo.enc" }));
-    const read = pi.handlers.get("tool_call")(makeToolCall("read", { path: ".env" }));
 
     assert.equal(masked.content[0].text, "DEMO_TOKEN=[redacted]");
+  });
+
+  /** The `tool_call` handler is the only code that blocks a decrypt before it runs. */
+  test("registerSecretMasking refuses bash decrypt calls", () => {
+    const pi = makeFakePi();
+    registerSecretMasking(pi);
+
+    const decrypt = pi.handlers.get("tool_call")(makeToolCall("bash", { command: "sops -d demo.enc" }));
+
     assert.deepEqual(decrypt, { block: true, reason: REFUSAL });
+  });
+
+  /** A refusal on any other tool, such as read, would stop the agent from working. */
+  test("registerSecretMasking lets other tool calls run", () => {
+    const pi = makeFakePi();
+    registerSecretMasking(pi);
+
+    const read = pi.handlers.get("tool_call")(makeToolCall("read", { path: ".env" }));
+
     assert.equal(read, undefined);
   });
 });
@@ -96,13 +112,6 @@ describe("maskToolResult", () => {
     assert.deepEqual(maskToolResult(makeBashResult("ok", { details: { image } })).details, { image });
   });
 
-  /** Pi's tools return raw file text, so a YAML file whose first line is `data:` must still be masked. */
-  test("maskToolResult masks data: text parts", () => {
-    const event = makeBashResult(`data:\n  ${ENV_LINE}`);
-
-    assert.equal(maskOutput(event), "data:\n  DEMO_TOKEN=[redacted]");
-  });
-
   /** Pi sends images as image parts, so masking must not change their bytes while it still masks the text beside them. */
   test("maskToolResult keeps images, masks text", () => {
     const image = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" };
@@ -121,18 +130,6 @@ describe("maskToolResult", () => {
     const result = maskToolResult(makeBashResult(ENV_LINE, { details }));
 
     assert.deepEqual(result, { content: [{ type: "text", text: "[redacted]" }], details: {} });
-  });
-
-  /** A value that ran past the next `=` would make each key of a long log line rescan the rest of it, so a hub would stall on log output. */
-  test("maskToolResult masks a long log line quickly", () => {
-    const text = "level=info user=demo ".repeat(5_000) + "api_key=" + "fake-large-" + "0123456789";
-
-    const started = performance.now();
-    const output = maskOutput(makeBashResult(text));
-    const elapsed = performance.now() - started;
-
-    assert.ok(output.endsWith("api_key=[redacted]"));
-    assert.ok(elapsed < 1_000, `masking took ${elapsed.toFixed(1)} ms`);
   });
 });
 

@@ -47,7 +47,8 @@ const COUNT_WORDS = new Set(["tokens", "count", "limit", "max", "total", "size",
 const IMAGE_DATA_URL = /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]*={0,2}$/;
 
 const DECRYPT_REFUSAL = "refused: this prints secrets; use pde-sops-peek FILE [KEY.PATH]";
-// OpenCode's deny rules from chezmoi/dot_config/opencode/modify_opencode.json, plus
+// OpenCode's deny rules, `$sopsDeny` in chezmoi/dot_config/opencode/modify_opencode.json,
+// so change both lists together. This list adds
 // joined short flags such as `sops -di demo.enc`, which those rules miss.
 const JOINED_DECRYPT_FLAG = /sops .*(?<=\s)-(?:[A-Za-z]+d|d[A-Za-z])[A-Za-z]*(?!\S)/s;
 const DECRYPT_COMMANDS = ["*sops *-d *", "*sops *decrypt*", "*sops *exec-*"].map(compileShellPattern).concat(JOINED_DECRYPT_FLAG);
@@ -88,8 +89,8 @@ export function maskText(text: string): string {
 
 /**
  * Masks strings recursively in arrays and plain objects. Class instances and
- * base64 image data URLs stay as they are. Other text that starts with `data:`,
- * such as a YAML file, is masked, unlike in the OpenCode plugin.
+ * base64 image data URLs stay as they are, as in the OpenCode plugin. Other
+ * text that starts with `data:`, such as a YAML file, is masked.
  */
 export function maskValue(value: unknown): unknown {
   if (typeof value === "string") return IMAGE_DATA_URL.test(value) ? value : maskText(value);

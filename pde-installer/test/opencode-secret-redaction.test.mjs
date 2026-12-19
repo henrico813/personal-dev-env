@@ -40,6 +40,13 @@ test("keeps code, placeholders and paths", async (t) => {
   }
 });
 
+// Masking an image's base64 bytes would break the image a tool returned.
+test("keeps an image data URL", async () => {
+  const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE=";
+
+  assert.equal(await redactShellOutput(image), image);
+});
+
 test("redacts large output within one second", async () => {
   const text = "plainwordtext".repeat(161_319) + " api_key: " + "fake-large-" + "0123456789";
 

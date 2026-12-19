@@ -26,6 +26,8 @@ const NAME_WORD_BREAK = /[_.-]|(?<=[a-z])(?=[A-Z])/;
 const PASSPHRASE_WORD = /^[\p{L}\p{N}][\p{L}\p{N}!-]*\.?$/u;
 // The text of a quoted passphrase up to its closing quote, which may hold commas and the other quote.
 const QUOTED_TEXT = new Map([['"', /[^"\r\n]{1,200}(?=")/y], ["'", /[^'\r\n]{1,200}(?=')/y]]);
+// An inline image such as `data:image/png;base64,iVBOR...`, whose bytes masking would break.
+const IMAGE_DATA_URL = /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]*={0,2}$/;
 // Words that make a key's digit-only value a count, an ID or a time, such as tokens in max_tokens.
 const COUNT_WORDS = new Set(["tokens", "count", "limit", "max", "total", "size", "id", "ttl", "expires", "expiry"]);
 
@@ -96,9 +98,9 @@ function redactText(text) {
     .replace(USER_FLAG, maskUserFlag);
 }
 
-// Only strings, arrays and plain objects change; images and class instances stay.
+// Only strings, arrays and plain objects change; base64 image data URLs and class instances stay.
 function redactValue(value) {
-  if (typeof value === "string") return value.startsWith("data:") ? value : redactText(value);
+  if (typeof value === "string") return IMAGE_DATA_URL.test(value) ? value : redactText(value);
   if (Array.isArray(value)) return value.map(redactValue);
   if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactValue(item)]));
