@@ -295,8 +295,8 @@ pub(crate) fn collect_session_facts(
             // Only this machine's session data can be read.
             (Some(program), Some(session), None) => match program.read_context_tokens(session) {
                 Ok(tokens) => tokens,
-                // A program that cannot read context yet, such as Pi,
-                // shows none, like a kind with no adapter.
+                // A program that cannot read context yet shows none,
+                // like a kind with no adapter.
                 Err(ProgramError::NotSupported { .. }) => None,
                 Err(error) => {
                     add_problem_once(&mut problems, format!("context: {error}"));
@@ -387,17 +387,16 @@ pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
     let Ok(agent) = tools.herdr.get_agent(pane) else {
         return HubLine::default();
     };
-    let opencode = tools.programs.get(ProgramName::OpenCode);
-    let context_tokens = agent
-        .session_id
-        .as_deref()
-        .and_then(|session| opencode.read_context_tokens(session).ok().flatten());
     // Herdr reports a starting pane's kind as unknown, so the ID's shape
     // names the program until Herdr detects it.
     let session = agent.session_id.and_then(|id| {
         let program =
             ProgramName::from_kind(&agent.kind).or_else(|| ProgramName::from_id_shape(&id))?;
         Some(SessionRef { program, id })
+    });
+    let context_tokens = session.as_ref().and_then(|session| {
+        let program = tools.programs.get(session.program);
+        program.read_context_tokens(&session.id).ok().flatten()
     });
     let named = !agent.name.is_empty();
     HubLine {

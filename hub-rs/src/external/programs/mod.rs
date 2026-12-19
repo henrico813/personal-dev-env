@@ -3,8 +3,8 @@
 //! program. Commands ask `Programs` for an adapter, by program name or
 //! by the kind Herdr reports for a pane, and never read a program's own
 //! files or write its arguments. The programs are OpenCode and Pi. Pi's
-//! adapter answers every question with `ProgramError::NotSupported`
-//! until the hub can read Pi sessions.
+//! adapter reads a session's context, first-reply effort and model, and
+//! answers every other question with `ProgramError::NotSupported`.
 
 pub mod opencode;
 mod pi;
@@ -137,7 +137,7 @@ pub enum ProgramError {
         session: String,
     },
     /// The program cannot answer yet. `ability` finishes the sentence
-    /// `hub cannot ... a Pi session yet`, such as `read the model of`.
+    /// `hub cannot ... a Pi session yet`, such as `read the activity of`.
     NotSupported {
         program: ProgramName,
         ability: &'static str,
@@ -164,14 +164,15 @@ impl std::error::Error for ProgramError {}
 /// gives `None`, or no messages, when the program has no data for the
 /// session yet.
 pub trait Program {
-    /// Returns the context the session's newest trusted step sent.
+    /// Returns the session's context by its program's count, or `None`
+    /// when no reply counts.
     fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError>;
 
     /// Returns the reasoning effort the session's first reply used.
     fn read_first_reply_effort(&self, session: &str) -> Result<Option<String>, ProgramError>;
 
-    /// Returns the newest reply's model and effort as `--model` takes
-    /// them, such as `claude-code/claude-opus-5-5[1m]#high`.
+    /// Returns the newest reply's model as `--model` takes it, such as
+    /// `claude-code/claude-opus-5-5[1m]#high`. Only OpenCode answers.
     fn read_model(&self, session: &str) -> Result<Option<String>, ProgramError>;
 
     /// Returns what `run_alive` shows, judged at `now`.

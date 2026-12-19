@@ -162,9 +162,9 @@ impl IdleClock {
         });
     }
 
-    /// Returns the agent's context, read from OpenCode once in each idle
-    /// state. The read scans every reply of the session, too slow for
-    /// every check of every session.
+    /// Returns the agent's context, read from its program once in each idle
+    /// state. The read scans the whole session, too slow for every check of
+    /// every session.
     fn read_idle_context(
         &mut self,
         program: &dyn Program,

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use hub::commands::next::{NextOptions, run_next};
 use hub::commands::send::{SendRequest, run_send};
 use hub::external::cards::{BoardCounts, CardNote, Stage};
-use hub::external::herdr::{Agent, AgentStatus, HerdrCode};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode};
 use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
 
@@ -298,6 +298,30 @@ fn run_next_prints_each_blocked_state_once() {
 fn run_next_tells_hub_hand_off_once() {
     let mut test_tools = TestTools::new();
     set_hub_context(&mut test_tools, 150_000);
+
+    let first = check_once(&test_tools);
+    let second = check_once(&test_tools);
+
+    assert_eq!(first, "hand off now: hub at 150k");
+    assert_eq!(second, "timeout (hub 150k)");
+}
+
+/// A Pi hub must hear "hand off now" at 150k, and only once, so its
+/// saved `hub_context_told` line must read back as the same Pi session.
+/// The count includes the reply's output, which joins the next request,
+/// so this hub is at the mark only with its 10 output tokens.
+#[test]
+fn run_next_tells_pi_hub_handoff_once() {
+    let mut test_tools = TestTools::new();
+    let session = test_tools.path().join("pi-hub.jsonl");
+    let reply = r#"{"type":"message","id":"a1","parentId":null,"message":{"role":"assistant","usage":{"input":9990,"output":10,"cacheRead":130000,"cacheWrite":10000},"stopReason":"stop"}}"#;
+    fs::write(&session, format!("{reply}\n")).unwrap();
+    test_tools.herdr.agents.push(Agent {
+        kind: AgentKind::Pi,
+        session_id: Some(session.display().to_string()),
+        ..make_agent("kanban-hub", AgentStatus::Working)
+    });
+    test_tools.own_pane = Some("w1:kanban-hub".to_owned());
 
     let first = check_once(&test_tools);
     let second = check_once(&test_tools);
