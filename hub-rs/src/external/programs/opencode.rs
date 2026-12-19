@@ -107,6 +107,12 @@ impl Program for OpenCodeProgram {
     fn can_start(&self, _role: Role) -> bool {
         true
     }
+
+    /// OpenCode starts any model, so a model it lacks shows at the
+    /// first reply, as `hub handoff`'s effort check reports.
+    fn check_model(&self, _model: &str) -> Result<(), ProgramError> {
+        Ok(())
+    }
 }
 
 /// The OpenCode database, opened read-only for each read.

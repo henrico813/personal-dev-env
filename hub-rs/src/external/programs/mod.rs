@@ -4,17 +4,17 @@
 //! by the kind Herdr reports for a pane, and never read a program's own
 //! files or write its arguments. The programs are OpenCode and Pi. Pi's
 //! adapter reads a session's context, first-reply effort and model, and
-//! answers every other question with `ProgramError::NotSupported`.
+//! starts hubs. It answers every other question with
+//! `ProgramError::NotSupported`.
 
 pub mod opencode;
-mod pi;
+pub mod pi;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, Zoned};
 
-use self::pi::PiProgram;
 use crate::external::herdr::AgentKind;
 
 /// An agent program the hub can read sessions of.
@@ -125,11 +125,12 @@ pub fn find_own_session(read_env: impl Fn(&str) -> Option<String>) -> Option<Ses
         .find_map(|(program, variable)| read_env(variable).map(|id| SessionRef { program, id }))
 }
 
-/// A session read that failed.
+/// A program adapter call that failed, such as a session read, or a
+/// model check that could not run or refused the model.
 #[derive(Debug)]
 pub enum ProgramError {
-    /// The program's session data could not be read, for the reason
-    /// given.
+    /// The program's session data could not be read, or a command the
+    /// adapter runs, such as `pi --list-models`, failed. Holds the reason.
     Read(String),
     /// `run_alive` asked for a session the program does not have.
     NoSession {
@@ -142,6 +143,9 @@ pub enum ProgramError {
         program: ProgramName,
         ability: &'static str,
     },
+    /// The program cannot start what was asked, for the reason given,
+    /// such as a model it does not list or a missing regent file.
+    Refused(String),
 }
 
 impl fmt::Display for ProgramError {
@@ -154,6 +158,7 @@ impl fmt::Display for ProgramError {
             ProgramError::NotSupported { program, ability } => {
                 write!(formatter, "hub cannot {ability} a {program} session yet")
             }
+            ProgramError::Refused(reason) => formatter.write_str(reason),
         }
     }
 }
@@ -211,6 +216,10 @@ pub trait Program {
     /// program can start a worker, since the ask has the session run
     /// `hub launch --successor`.
     fn can_start(&self, role: Role) -> bool;
+
+    /// Refuses a model, such as `claude-code/claude-opus-5-5#high`, that
+    /// the program cannot start, before Herdr opens a tab for it.
+    fn check_model(&self, model: &str) -> Result<(), ProgramError>;
 }
 
 /// The adapters one command may ask, lent by `Tools::programs`.
@@ -221,13 +230,10 @@ pub struct Programs<'a> {
 }
 
 impl<'a> Programs<'a> {
-    /// Lends `opencode` as the OpenCode adapter. Tests lend a fake.
-    /// Pi's adapter holds nothing, so each `Programs` has its own.
-    pub fn new(opencode: &'a dyn Program) -> Programs<'a> {
-        Programs {
-            opencode,
-            pi: &PiProgram,
-        }
+    /// Lends `opencode` and `pi` as the adapters. Tests lend a fake
+    /// OpenCode adapter.
+    pub fn new(opencode: &'a dyn Program, pi: &'a dyn Program) -> Programs<'a> {
+        Programs { opencode, pi }
     }
 
     /// Returns the adapter of the program `name`.
@@ -256,8 +262,8 @@ pub enum Role {
 /// The session `start_session` asks a program to start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequest {
-    /// No adapter reads `role` yet, since OpenCode starts hubs and
-    /// workers the same way.
+    /// Pi starts only hubs, and OpenCode starts hubs and workers the
+    /// same way.
     pub role: Role,
     /// The model and effort as `--model` takes them, such as
     /// `claude-code/claude-opus-5-5[1m]#high`.

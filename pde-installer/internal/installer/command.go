@@ -288,6 +288,11 @@ func reconcile(config config, runner run.Runner) error {
 			return fail("blink.cmp", err)
 		}
 		journals = append(journals, blinkJournal)
+		regentJournal, err := buildManager.InstallRegent()
+		if err != nil {
+			return fail("regent", err)
+		}
+		journals = append(journals, regentJournal)
 	}
 	if err := fsutil.CommitJournals(journals...); err != nil {
 		return fmt.Errorf("clean successful backups: %w", err)

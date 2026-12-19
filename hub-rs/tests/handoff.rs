@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hub::commands::handoff::{run_adopt, run_handoff};
+use hub::commands::handoff::{HandoffRequest, Harness, run_adopt, run_handoff};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode};
-use hub::shared::{AgentName, HubError};
+use hub::shared::HubError;
 use serde_json::json;
 
 use common::{
@@ -16,6 +16,10 @@ use common::{
 
 /// The model the newest `rules.md` line names.
 const MODEL: &str = "claude-code/claude-opus-5-5#medium";
+
+/// The Pi model `prepare_regent_hub` adds to `rules.md`. Its level is
+/// the first reply's level in the `zero-last-reply` sample.
+const REGENT_MODEL: &str = "claude-bridge/claude-sonnet-5-5#low";
 
 /// A hub `kanban-hub` in pane `w1:kanban-hub` and tab `w1:t1` with
 /// session `ses_old`, the next hub `kanban-hub-2` with session
@@ -70,16 +74,46 @@ fn write_first_reply(test_tools: &TestTools, effort: &str) {
     );
 }
 
+/// Makes `make_handoff_tools`'s run ready for a regent hub. `rules.md`
+/// gains a `--regent-model` line naming `REGENT_MODEL`, the stand-in
+/// `regent` prints two Pi arguments, the stand-in `pi` lists the one
+/// model of `listed_row`, and `kanban-hub-2` runs the `zero-last-reply` sample.
+fn prepare_regent_hub(test_tools: &mut TestTools, listed_row: &str) {
+    let rules = test_tools.run_path().join("rules.md");
+    let mut text = fs::read_to_string(&rules).unwrap();
+    text.push_str(&format!("- regent: `--regent-model '{REGENT_MODEL}'`.\n"));
+    fs::write(&rules, text).unwrap();
+    test_tools.write_script("regent", "-e\n/x/regent.ts\n", "", 0);
+    let table = format!("provider       model              context\n{listed_row}\n");
+    test_tools.write_script("pi", &table, "", 0);
+    let session =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples/pi/zero-last-reply.jsonl");
+    test_tools.herdr.agents[1].session_id = Some(session.display().to_string());
+}
+
 /// Runs `hub handoff kanban-hub-2 HANDOFF` without waiting between
 /// checks.
 fn run_next_hub(test_tools: &TestTools, handoff: &Path) -> Result<Vec<String>, HubError> {
-    let name: AgentName = "kanban-hub-2".parse().unwrap();
+    run_next_hub_in(test_tools, handoff, None)
+}
+
+/// Runs `hub handoff kanban-hub-2 HANDOFF --harness HARNESS`, or with
+/// no `--harness` for `None`, without waiting between checks.
+fn run_next_hub_in(
+    test_tools: &TestTools,
+    handoff: &Path,
+    harness: Option<Harness>,
+) -> Result<Vec<String>, HubError> {
+    let request = HandoffRequest {
+        name: "kanban-hub-2".parse().unwrap(),
+        handoff: handoff.to_owned(),
+        harness,
+        cwd: test_tools.path().to_owned(),
+    };
     run_handoff(
         &test_tools.tools(),
         &test_tools.run(),
-        &name,
-        handoff,
-        test_tools.path(),
+        &request,
         &make_time("2026-11-11T22:14:00+00:00[UTC]"),
         Duration::ZERO,
     )
@@ -116,6 +150,123 @@ fn run_handoff_reports_effort_of_rules_model() {
     assert_eq!(started.len(), 1);
     assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
     assert_eq!(started[0].kind, "opencode");
+}
+
+/// A regent hub runs Pi with the launcher's arguments, then the model
+/// and level of the `--regent-model` line. Herdr must start kind `pi`,
+/// or nothing reads the new hub's session, and the line and the event
+/// must name the program the hub now runs in.
+#[test]
+fn run_handoff_starts_regent_on_regent_model() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
+
+    let lines = run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap();
+
+    assert_eq!(
+        lines[0],
+        format!("started kanban-hub-2 in regent on {REGENT_MODEL}; its first reply ran at low")
+    );
+    let started = test_tools.herdr.started.borrow();
+    assert_eq!(started[0].kind, "pi");
+    assert_eq!(
+        started[0].args,
+        [
+            "-e",
+            "/x/regent.ts",
+            "--model",
+            "claude-bridge/claude-sonnet-5-5",
+            "--thinking",
+            "low",
+        ]
+    );
+    assert_eq!(read_events(&test_tools.run_path())[0]["new_program"], "pi");
+}
+
+/// Without `--harness`, the next hub runs in the old hub's program, so
+/// a hub the user moved to regent stays there across handoffs. Herdr
+/// reports a starting pane's kind as unknown, and then the old hub's
+/// Pi session ID must still keep it in regent.
+#[test]
+fn run_handoff_keeps_pi_hub_in_regent() {
+    let cases = [
+        ("pi-kind", AgentKind::Pi, "ses_old"),
+        (
+            "unknown-kind",
+            AgentKind::Other("unknown".to_owned()),
+            "/x/old-hub.jsonl",
+        ),
+    ];
+
+    for (case_name, kind, old_session) in cases {
+        let (mut test_tools, handoff) = make_handoff_tools();
+        prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
+        test_tools.herdr.agents[0].kind = kind;
+        test_tools.herdr.agents[0].session_id = Some(old_session.to_owned());
+
+        run_next_hub(&test_tools, &handoff).unwrap();
+
+        assert_eq!(
+            test_tools.herdr.started.borrow()[0].kind,
+            "pi",
+            "{case_name}"
+        );
+    }
+}
+
+/// A model Pi does not list would start a hub that fails at its first
+/// reply. The handoff must refuse it with the fix and exit 3, as work
+/// not done, before any tab opens or any handoff is recorded.
+#[test]
+fn run_handoff_refuses_unlisted_model_before_start() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    prepare_regent_hub(&mut test_tools, "claude-bridge  claude-haiku-5-5  200K");
+
+    let error = run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "pi does not list the model claude-bridge/claude-sonnet-5-5; \
+         fix the --regent-model line in rules.md"
+    );
+    assert_eq!(error.exit_code(), 3);
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
+    assert!(read_events(&test_tools.run_path()).is_empty());
+}
+
+/// When the regent copy or the bridge is missing, `regent` exits 3.
+/// The handoff must pass on regent's fix and exit 3, as work not done,
+/// not 1 as a failed tool, and open no tab.
+#[test]
+fn run_handoff_refuses_missing_regent_file() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
+    let missing = "regent: /x/regent.ts is missing; run pde-installer install";
+    test_tools.write_script("regent", "", missing, 3);
+
+    let error = run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap_err();
+
+    assert_eq!(error.to_string(), missing);
+    assert_eq!(error.exit_code(), 3);
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
+}
+
+/// Any other `regent` failure, such as a missing Herdr hook, is a
+/// failed tool that exits 1, so the hub reports it and does not tell
+/// the user to install. No tab may open either way.
+#[test]
+fn run_handoff_fails_on_missing_herdr_hook() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
+    let hook = "regent: Herdr's Pi hook is missing; run herdr integration install pi";
+    test_tools.write_script("regent", "", hook, 1);
+
+    let error = run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap_err();
+
+    assert!(matches!(error, HubError::Program(_)));
+    assert!(error.to_string().contains(hook));
+    assert_eq!(error.exit_code(), 1);
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
 }
 
 /// Every new hub reads all live rules, so past the limit the hub
@@ -196,6 +347,28 @@ fn run_handoff_tells_next_hub_review_steps() {
     assert!(prompts[0].1.contains(&handoff.display().to_string()));
 }
 
+/// session-review cannot read a Pi session yet, so a review of a Pi
+/// hub would start a reviewer that fails. The handoff must write and
+/// record no review, tell the next hub of none, and say so.
+#[test]
+fn run_handoff_skips_review_of_pi_hub() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
+    test_tools.herdr.agents[0].kind = AgentKind::Pi;
+
+    let lines = run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert_eq!(
+        lines[1],
+        "no session review: session-review cannot read a pi session yet"
+    );
+    assert!(!test_tools.state_folder().join("handoffs").exists());
+    assert!(read_events(&test_tools.run_path())[0]["review"].is_null());
+    let next_handoff = fs::read_to_string(&handoff).unwrap();
+    assert!(next_handoff.contains("run `hub clean` to close its tab."));
+    assert!(!next_handoff.contains("--start-reviews"));
+}
+
 /// Removes one input `hub handoff` needs before it starts a hub.
 type InputDropper = fn(&mut TestTools, &Path);
 
@@ -219,18 +392,38 @@ fn drop_hub_name(test_tools: &mut TestTools, _handoff: &Path) {
     test_tools.herdr.agents[0].name = String::new();
 }
 
+/// The hub runs in Pi, and `rules.md` has no `--regent-model` line.
+fn drop_regent_model(test_tools: &mut TestTools, _handoff: &Path) {
+    test_tools.herdr.agents[0].kind = AgentKind::Pi;
+}
+
+/// The hub runs in Pi, and its `--regent-model` line has no level.
+fn drop_regent_level(test_tools: &mut TestTools, _handoff: &Path) {
+    test_tools.herdr.agents[0].kind = AgentKind::Pi;
+    let rules = test_tools.run_path().join("rules.md");
+    fs::write(
+        rules,
+        "- `--regent-model 'claude-bridge/claude-sonnet-5-5'`\n",
+    )
+    .unwrap();
+}
+
 /// Appending to a missing handoff would create it, and the next hub
 /// would start with none of the run's state. A run folder without
 /// `rules.md` names no model to start the next hub on. A hub pane with
-/// no name would record a handoff from an empty hub name. Stopping
+/// no name would record a handoff from an empty hub name. A Pi hub
+/// with no `--regent-model` line has no model to start on, and one
+/// with no level would fail the effort check after the start. Stopping
 /// before any Herdr change leaves no tab to clean up.
 #[test]
 fn run_handoff_stops_before_starting_without_input() {
-    let cases: [(&str, InputDropper); 4] = [
+    let cases: [(&str, InputDropper); 6] = [
         ("handoff", drop_handoff_file),
         ("rules", drop_rules_file),
         ("own-pane", drop_own_pane),
         ("unnamed-hub-pane", drop_hub_name),
+        ("regent-model", drop_regent_model),
+        ("regent-level", drop_regent_level),
     ];
 
     for (case_name, drop_input) in cases {
@@ -433,9 +626,29 @@ fn run_adopt_records_handoff_with_review() {
     );
 }
 
+/// An adopted Pi hub gets no review either, and the line must not
+/// promise that `hub next --start-reviews` starts one.
+#[test]
+fn run_adopt_skips_review_of_pi_hub() {
+    let mut test_tools = make_adopt_tools();
+    test_tools.herdr.agents[1].kind = AgentKind::Pi;
+
+    let lines = adopt_session(&test_tools, "kanban-hub-3").unwrap();
+
+    assert_eq!(
+        lines,
+        [
+            "adopted kanban-hub-3; hub clean closes its tab once it is idle",
+            "no session review: session-review cannot read a pi session yet",
+        ]
+    );
+    assert!(read_events(&test_tools.run_path())[0]["review"].is_null());
+    assert!(!test_tools.state_folder().join("handoffs").exists());
+}
+
 /// The `handoff` event an adopt writes reads each hub's program from
-/// the hub's own pane. `old_program` is saved so a later `hub` can tell
-/// which program ran the old hub.
+/// the hub's own pane. `old_program` is saved so `hub next` never
+/// starts a review of a Pi old hub.
 #[test]
 fn run_adopt_records_old_and_new_program() {
     let mut test_tools = TestTools::new();

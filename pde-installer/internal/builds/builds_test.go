@@ -628,6 +628,52 @@ func TestInstallPluginSurvivesSourceRemoval(t *testing.T) {
 	assertBuildFile(t, filepath.Join(destination, "lua", "init.lua"), "return {}\n")
 }
 
+// The installed regent copy remains after the checkout is removed, so
+// a running regent hub keeps its extension while the checkout changes.
+func TestInstallRegentSurvivesCheckoutRemoval(t *testing.T) {
+	home := t.TempDir()
+	repoRoot := t.TempDir()
+	writeBuildFile(t, filepath.Join(repoRoot, "regent", "index.ts"), "export default {}\n", 0o644)
+	manager := New(home, repoRoot, run.Runner{})
+	journal, err := manager.InstallRegent()
+	if err != nil {
+		t.Fatalf("InstallRegent() error = %v", err)
+	}
+	if err := fsutil.CommitJournals(journal); err != nil {
+		t.Fatalf("CommitJournals() error = %v", err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(repoRoot, "regent")); err != nil {
+		t.Fatal(err)
+	}
+
+	assertBuildFile(t, filepath.Join(home, ".local", "share", "pde", "regent", "index.ts"), "export default {}\n")
+}
+
+// A second install from an unchanged checkout records no changes, so a
+// routine install does not swap the copy under a running regent hub.
+func TestInstallRegentSkipsUnchangedSource(t *testing.T) {
+	home := t.TempDir()
+	repoRoot := t.TempDir()
+	writeBuildFile(t, filepath.Join(repoRoot, "regent", "index.ts"), "export default {}\n", 0o644)
+	manager := New(home, repoRoot, run.Runner{})
+
+	journal, err := manager.InstallRegent()
+	if err != nil {
+		t.Fatalf("first InstallRegent() error = %v", err)
+	}
+	if err := fsutil.CommitJournals(journal); err != nil {
+		t.Fatalf("CommitJournals() error = %v", err)
+	}
+	journal, err = manager.InstallRegent()
+	if err != nil {
+		t.Fatalf("second InstallRegent() error = %v", err)
+	}
+	if len(journal.Changes) != 0 {
+		t.Fatalf("unchanged InstallRegent() changes = %d, want 0", len(journal.Changes))
+	}
+}
+
 // Invalid plugin names are rejected before source paths are used.
 func TestInstallPluginRejectsInvalidName(t *testing.T) {
 	for _, name := range []string{"", ".", "..", "nested/plugin.nvim"} {
