@@ -3,13 +3,18 @@
  * the input, `/q` and `/ql` answer the waiting questions, each tool call
  * shows as one line, `/tools` shows or hides their full output, and
  * `/help` explains each feature. It masks secrets in tool results and refuses
- * sops decrypt commands. Load it with `pi -ne -e <path>/index.ts`.
+ * sops decrypt commands. It runs `hub next` in the background, so its news
+ * line starts the hub's next turn. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { ANSWER_HELP } from "./answer-help.ts";
 import { registerAnswerPath } from "./answer-path.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
+import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
+import { setHubCommandTimeout } from "./hub-timeout.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
 import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
 
@@ -17,8 +22,14 @@ import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
 export default function hubView(pi: ExtensionAPI): void {
   // The launcher loads regent before the Claude bridge, so masking and refusal run before the bridge sees a call or result.
   registerSecretMasking(pi);
+  // Runs before the Claude bridge's handler, which gives a call with no timeout 120 seconds.
+  pi.on("tool_call", (event) => {
+    if (isToolCallEventType("bash", event)) setHubCommandTimeout(event.input);
+  });
   registerAnswerPath(pi);
   registerToolLines(pi, process.cwd());
+  registerHubNext(pi);
+  pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
   pi.registerCommand("tools", {
     description: "Show or hide full tool output",
     handler: async (args, ctx) => (isHelpRequest(args) ? showHelp(pi, "tools") : toggleTools(ctx)),
@@ -32,3 +43,7 @@ function toggleTools(ctx: ExtensionContext): void {
   ctx.ui.setToolsExpanded(expanded);
   ctx.ui.notify(expanded ? "tool output shown" : "tool output hidden", "info");
 }
+
+/** Draws a `hub-news` line in the transcript in the theme's accent color. */
+const renderHubNews: MessageRenderer = (message, _options, theme) =>
+  typeof message.content === "string" ? new Text(theme.fg("accent", message.content), 0, 0) : undefined;

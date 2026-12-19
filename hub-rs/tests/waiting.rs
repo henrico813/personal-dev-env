@@ -1,6 +1,6 @@
 mod common;
 
-use hub::commands::waiting::run_waiting;
+use hub::commands::waiting::{run_set_count, run_waiting};
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
 use jiff::civil::date;
@@ -161,6 +161,26 @@ fn run_waiting_shows_count_on_hub_row() {
             ("w1:kanban-hub-7".to_owned(), 2),
             ("w1:kanban-hub-7".to_owned(), 0),
         ]
+    );
+}
+
+/// regent's board timer keeps the hub row's count right when the hub
+/// agent skips `hub waiting`. It must set the count it is given and
+/// print nothing, or the timer would spam the hub's screen.
+#[test]
+fn run_set_count_shows_count_on_hub_row() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        make_agent("kanban-hub-7", AgentStatus::Idle),
+        make_agent("demo-impl", AgentStatus::Working),
+    ];
+
+    let outcome = run_set_count(&test_tools.tools(), 3).unwrap();
+
+    assert!(outcome.lines.is_empty());
+    assert_eq!(
+        *test_tools.herdr.waiting_counts.borrow(),
+        [("w1:kanban-hub-7".to_owned(), 3)]
     );
 }
 

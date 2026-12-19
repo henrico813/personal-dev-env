@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard } from "./board.ts";
+import { drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
 
 /** The sample `hub board --json` reply, with one question on DEMO-102. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
@@ -178,5 +178,33 @@ describe("listVisibleQuestions", () => {
     clock.now = 3000;
     await readBoard(exec, state);
     assert.deepEqual(listVisibleQuestions(state), [question]);
+  });
+});
+
+describe("showWaitingCount", () => {
+  /**
+   * The sidebar count must follow each read's questions, and a read whose
+   * questions failed must not set 0, or the row would hide waiting questions.
+   */
+  test("showWaitingCount sets count only from read questions", async () => {
+    const sample = JSON.parse(SAMPLE);
+    const failed = { ...sample, questions: [], problems: ["questions: card: no default vault"] };
+    const cases = [
+      { id: "read", reply: sample, calls: [["hub", ["waiting", "--set-count", String(sample.questions.length)]]] },
+      { id: "questions-failed", reply: failed, calls: [] },
+    ];
+
+    for (const { id, reply, calls } of cases) {
+      const state = await readState(JSON.stringify(reply));
+      const seen = [];
+      const exec = async (command, args) => {
+        seen.push([command, args]);
+        return makeExitZeroRun("");
+      };
+
+      await showWaitingCount(exec, state);
+
+      assert.deepEqual(seen, calls, id);
+    }
   });
 });

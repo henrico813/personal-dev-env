@@ -322,6 +322,10 @@ pub enum Command {
     Waiting {
         #[command(flatten)]
         run: RunArg,
+        /// Only put N on the hub's sidebar row, with no card read and
+        /// no question numbers. regent runs it after each board read.
+        #[arg(long, value_name = "N")]
+        set_count: Option<usize>,
     },
     /// Print only the live rules
     ///
