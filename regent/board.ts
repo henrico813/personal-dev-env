@@ -95,6 +95,9 @@ export type Cut = (text: string, width: number) => string;
 /** Reads took up to 63 s; this allows about three times that. */
 const READ_TIMEOUT_MS = 180_000;
 
+/** A sidebar write is one Herdr call; this leaves room for a slow one. */
+const COUNT_TIMEOUT_MS = 30_000;
+
 /** At this width and wider, the strip uses the board's own words. */
 const WIDE_COLUMNS = 80;
 
@@ -148,6 +151,19 @@ export async function readBoard(exec: Exec, state: BoardState): Promise<ReadResu
     void readBoard(exec, state);
   }
   return result;
+}
+
+/**
+ * Puts the last read's question count on the hub's sidebar row with
+ * `hub waiting --set-count`, so the row follows the questions even when
+ * the hub agent skips `hub waiting`. It skips a failed read and one whose
+ * questions went unread, since their count of 0 would hide questions.
+ * A failed run changes nothing; the next read tries again.
+ */
+export async function showWaitingCount(exec: Exec, state: BoardState): Promise<void> {
+  const board = state.last;
+  if (state.error !== null || board === null || findQuestionsFailure(board) !== null) return;
+  await exec("hub", ["waiting", "--set-count", String(board.questions.length)], { timeout: COUNT_TIMEOUT_MS });
 }
 
 /** Hides `question` from every read that started before now. */

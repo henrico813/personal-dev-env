@@ -1,7 +1,8 @@
 //! Runs `hub waiting`, which prints each question that waits on the
 //! user and puts their count on the front hub's sidebar row. The hub
 //! ends every message to the user with this output, so a question
-//! never hides higher up the chat.
+//! never hides higher up the chat. `hub waiting --set-count N` only
+//! sets that count, for regent's board timer.
 
 use super::Outcome;
 use super::sidebar::list_front_hubs;
@@ -47,6 +48,21 @@ pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
     if let Err(error) = show_count_on_front_hub(tools, questions.len()) {
         lines.push(format!("Sidebar count not set: {error}"));
     }
+    Ok(Outcome { lines })
+}
+
+/// Runs `hub waiting --set-count N`, which only puts `count` on the
+/// front hub's sidebar row. regent runs it after each board read, with
+/// the count that read gave, so the row follows the questions even when
+/// the hub agent skips `hub waiting`. It reads no card and gives no
+/// question numbers, since a timer must not renumber questions.
+///
+/// Prints nothing on success, and one line when the sidebar write fails.
+pub fn run_set_count(tools: &Tools<'_>, count: usize) -> Result<Outcome, HubError> {
+    let lines = match show_count_on_front_hub(tools, count) {
+        Ok(()) => Vec::new(),
+        Err(error) => vec![format!("Sidebar count not set: {error}")],
+    };
     Ok(Outcome { lines })
 }
 

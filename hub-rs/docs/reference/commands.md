@@ -322,7 +322,7 @@ Blocked (no action needed)
 
 ### waiting
 
-`hub waiting [--run DIR]` prints every open question for the user,
+`hub waiting [--run DIR] [--set-count N]` prints every open question for the user,
 who reads it at the end of every hub message. An open question is an
 item under Open Questions on a todo, active, in-review or blocked
 card; draft, done and dropped cards are never listed. The first line
@@ -350,6 +350,9 @@ number, ends the list. With no open question it prints only
   `Sidebar count not set:`.
 - When `card` cannot list the questions, it prints only
   `Questions could not be read: REASON` and changes nothing.
+- With `--set-count N` it only labels the sidebar row with N. It reads
+  no card, gives no question numbers and prints nothing, or one
+  `Sidebar count not set:` line. regent runs it after each board read.
 
 ### ask
 

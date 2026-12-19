@@ -275,7 +275,14 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Note { run, text } => reports::run_note(&find_run(run)?, text, &now),
         Command::Brief { run } => brief::run_brief(&tools, &find_run(run)?, now.timestamp()),
         // Every hub on this PC shares the question numbers, so `--run` goes unread.
-        Command::Waiting { run: _ } => waiting::run_waiting(&tools),
+        Command::Waiting {
+            run: _,
+            set_count: None,
+        } => waiting::run_waiting(&tools),
+        Command::Waiting {
+            run: _,
+            set_count: Some(count),
+        } => waiting::run_set_count(&tools, *count),
         Command::Rules { run, action } => rules::run_rules(
             &tools,
             &find_run(run)?,

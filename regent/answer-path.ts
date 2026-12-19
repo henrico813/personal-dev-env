@@ -1,15 +1,16 @@
 /**
- * Wires the answer path into Pi. A timer reads the board, the strip and
- * an open `/q` screen redraw, the user picks an answer in `/q` or `/ql`,
- * `saveAnswer` saves it, `sendAnswerMessage` tells the hub agent, and a
- * new read follows. Start with `registerAnswerPath`.
+ * Wires the answer path into Pi. A timer reads the board, the strip, an
+ * open `/q` screen and the hub's sidebar count follow, the user picks an
+ * answer in `/q` or `/ql`, `saveAnswer` saves it, `sendAnswerMessage`
+ * tells the hub agent, and a new read follows. Start with
+ * `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openAnswerList } from "./answer-list.ts";
 import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
 import { PROMPT_LINE, saveAnswer, sendAnswerMessage } from "./answers.ts";
-import { type BoardState, drawStrip, type Exec, hideSaved, makeBoardState, readBoard } from "./board.ts";
+import { type BoardState, drawStrip, type Exec, hideSaved, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
 
@@ -33,6 +34,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
   const state = makeBoardState((read) => {
     redrawStrip();
     read.screen?.refresh();
+    void showWaitingCount(exec, read);
   });
   const actions: AnswerActions = {
     async saveAndTellHub(question, pick) {
