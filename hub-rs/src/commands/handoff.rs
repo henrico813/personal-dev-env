@@ -20,7 +20,7 @@ use jiff::{Timestamp, Zoned};
 use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStart, NewPlace, PlaceIds};
-use crate::external::programs::{ProgramName, Role, StartRequest};
+use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest};
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
@@ -402,10 +402,12 @@ pub fn run_adopt(
 
 /// Tells whether `agent` runs `session` in Pi. Herdr reports a
 /// starting pane's kind as unknown, so the ID's shape decides then.
+/// It reads the program as the saved `handoff` event does, so the
+/// handoff and a later watch agree.
 fn is_pi_session(agent: &Agent, session: &str) -> bool {
-    let program =
-        ProgramName::from_kind(&agent.kind).or_else(|| ProgramName::from_id_shape(session));
-    program == Some(ProgramName::Pi)
+    let saved_program = name_agent_program(agent);
+    SessionRef::from_saved(session.to_owned(), saved_program.as_deref())
+        .is_some_and(|session| session.program == ProgramName::Pi)
 }
 
 /// Returns the name a `handoff` event saves for the program Herdr

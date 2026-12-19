@@ -18,7 +18,7 @@ use common::{
 const MODEL: &str = "claude-code/claude-opus-5-5#medium";
 
 /// The Pi model `prepare_regent_hub` adds to `rules.md`. Its level is
-/// the first reply's level in the `bridge` sample.
+/// the first reply's level in the `zero-last-reply` sample.
 const REGENT_MODEL: &str = "claude-bridge/claude-sonnet-5-5#low";
 
 /// A hub `kanban-hub` in pane `w1:kanban-hub` and tab `w1:t1` with
@@ -77,7 +77,7 @@ fn write_first_reply(test_tools: &TestTools, effort: &str) {
 /// Makes `make_handoff_tools`'s run ready for a regent hub. `rules.md`
 /// gains a `--regent-model` line naming `REGENT_MODEL`, the stand-in
 /// `regent` prints two Pi arguments, the stand-in `pi` lists the one
-/// model of `listed_row`, and `kanban-hub-2` runs the `bridge` sample.
+/// model of `listed_row`, and `kanban-hub-2` runs the `zero-last-reply` sample.
 fn prepare_regent_hub(test_tools: &mut TestTools, listed_row: &str) {
     let rules = test_tools.run_path().join("rules.md");
     let mut text = fs::read_to_string(&rules).unwrap();
@@ -86,7 +86,8 @@ fn prepare_regent_hub(test_tools: &mut TestTools, listed_row: &str) {
     test_tools.write_script("regent", "-e\n/x/regent.ts\n", "", 0);
     let table = format!("provider       model              context\n{listed_row}\n");
     test_tools.write_script("pi", &table, "", 0);
-    let session = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples/pi/bridge.jsonl");
+    let session =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples/pi/zero-last-reply.jsonl");
     test_tools.herdr.agents[1].session_id = Some(session.display().to_string());
 }
 

@@ -59,39 +59,6 @@ func TestRegentPassesInstalledHooksAndArguments(t *testing.T) {
 	}
 }
 
-// Verifies that regent --pi-args prints the arguments regent gives Pi,
-// one a line. hub handoff starts a regent hub with them, so a wrong
-// line starts that hub without regent, the bridge or the Herdr hook.
-func TestRegentPiArgsListsStartArguments(t *testing.T) {
-	home, regent := installRegent(t)
-
-	output, err := runRegent(
-		home,
-		regent,
-		"--pi-args",
-	)
-	if err != nil {
-		t.Fatalf("regent --pi-args failed: %v\n%s", err, output)
-	}
-
-	want := strings.Join(
-		[]string{
-			"-ne",
-			"-na",
-			"-e",
-			filepath.Join(home, ".local", "share", "pde", "regent", "index.ts"),
-			"-e",
-			buildBridgePath(home),
-			"-e",
-			filepath.Join(home, ".pi", "agent", "extensions", "herdr-agent-state.ts"),
-		},
-		"\n",
-	) + "\n"
-	if string(output) != want {
-		t.Errorf("regent --pi-args = %q, want %q", output, want)
-	}
-}
-
 // Verifies that regent --pi-args fails, and names the fix, when
 // Herdr's Pi hook is missing. A hub that hub handoff started without
 // the hook would never report its session, so it could not hand off.

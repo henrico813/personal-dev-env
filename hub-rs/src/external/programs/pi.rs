@@ -14,6 +14,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::OnceLock;
 
 use jiff::{Timestamp, Zoned};
 use serde::Deserialize;
@@ -35,13 +36,20 @@ const MISSING_FILE_EXIT: i32 = 3;
 pub struct PiProgram {
     regent: PathBuf,
     pi: PathBuf,
+    /// The arguments of the first `regent --pi-args` that worked, so a
+    /// handoff's model check and start run it once.
+    regent_pi_args: OnceLock<Vec<String>>,
 }
 
 impl PiProgram {
     /// Holds the `regent` command, which prints Pi's start arguments,
     /// and the `pi` command, which lists models.
     pub fn new(regent: PathBuf, pi: PathBuf) -> PiProgram {
-        PiProgram { regent, pi }
+        PiProgram {
+            regent,
+            pi,
+            regent_pi_args: OnceLock::new(),
+        }
     }
 
     /// Returns the arguments the launcher gives Pi, one a line of
@@ -49,6 +57,9 @@ impl PiProgram {
     /// A missing installed file is `ProgramError::Refused` with regent's
     /// message, and any other failure is `ProgramError::Read`.
     fn read_regent_pi_args(&self) -> Result<Vec<String>, ProgramError> {
+        if let Some(args) = self.regent_pi_args.get() {
+            return Ok(args.clone());
+        }
         let output = Command::new(&self.regent)
             .arg("--pi-args")
             .output()
@@ -71,7 +82,8 @@ impl PiProgram {
             )));
         }
         let printed = String::from_utf8_lossy(&output.stdout);
-        Ok(printed.lines().map(str::to_owned).collect())
+        let args = printed.lines().map(str::to_owned).collect();
+        Ok(self.regent_pi_args.get_or_init(|| args).clone())
     }
 }
 
