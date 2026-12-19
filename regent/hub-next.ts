@@ -7,7 +7,7 @@
 import type { AgentToolResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
-import { maskText } from "./secret-masking.ts";
+import { maskText } from "./secret-rules.js";
 
 /**
  * The kept command and its child processes. One object per Pi process lives
