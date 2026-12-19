@@ -26,11 +26,11 @@ const home = mkdtempSync(join(tmpdir(), "opencode-secret-redaction-"));
 after(() => rmSync(home, { recursive: true, force: true }));
 const { default: plugin } = await import(installPlugin(home));
 
-// Runs the plugin's hook on one finished shell result and returns the text
-// OpenCode would save and send to the model.
-async function redactShellOutput(text) {
+// Runs a loaded plugin's hook on one finished shell result and returns the
+// content part OpenCode would save and send to the model.
+async function runShellHook(loaded, text) {
   let hook;
-  await plugin.setup({
+  await loaded.setup({
     tool: {
       hook: async (name, callback) => {
         assert.equal(name, "execute.after");
@@ -40,7 +40,30 @@ async function redactShellOutput(text) {
   });
   const event = { tool: "shell", status: "completed", result: { content: [{ type: "text", text }] } };
   await hook(event);
-  return event.result.content[0].text;
+  return event.result.content[0];
+}
+
+// Runs a loaded plugin's hook on a shell result shaped as OpenCode sends it,
+// and returns the result OpenCode would save.
+async function runShellResult(loaded, text) {
+  let hook;
+  await loaded.setup({ tool: { hook: async (_name, callback) => (hook = callback) } });
+  const event = {
+    tool: "shell",
+    status: "completed",
+    result: {
+      output: { exit: 0, truncated: false, output: text, status: "completed" },
+      content: [{ type: "text", text }],
+      metadata: { status: "completed", truncated: false, exit: 0 },
+    },
+  };
+  await hook(event);
+  return event.result;
+}
+
+// Returns the text of the installed plugin's result for one shell output.
+async function redactShellOutput(text) {
+  return (await runShellHook(plugin, text)).text;
 }
 
 // Cases shared with regent's masking test, so both programs mask the same text.
@@ -91,4 +114,34 @@ test("redacts a long log line within one second", async () => {
 
   assert.ok(output.endsWith("api_key=[redacted]"));
   assert.ok(elapsed < 1_000, `redaction took ${elapsed.toFixed(1)} ms`);
+});
+
+// A missing rules file once made OpenCode drop the plugin and pass secrets through.
+// A broken file must fail the same way, and keep the fields OpenCode needs to
+// store the result, so the model sees the notice instead of "Tool result missing".
+test("redaction plugin withholds output without working rules", async (t) => {
+  const cases = [
+    { name: "missing-file", rules: null },
+    { name: "no-maskValue", rules: "export const MARK = 'x';\n" },
+    { name: "maskValue-throws", rules: "export function maskValue() { throw new Error('bug'); }\n" },
+  ];
+  for (const { name, rules } of cases) {
+    await t.test(name, async () => {
+      const dir = join(home, name);
+      mkdirSync(join(dir, "plugins"), { recursive: true });
+      if (rules !== null) writeFileSync(join(dir, "pde-secret-rules.js"), rules);
+      const path = join(dir, "plugins", "pde-secret-redaction.js");
+      copyFileSync(join(CHEZMOI, "dot_config/opencode/plugins/pde-secret-redaction.js"), path);
+      const { default: broken } = await import(path);
+      const secret = "api_key=" + "fake-broken-" + "0123456789";
+
+      const result = await runShellResult(broken, secret);
+
+      assert.doesNotMatch(JSON.stringify(result), /fake-broken/);
+      assert.match(result.content[0].text, /tool output withheld/);
+      assert.equal(result.content[0].type, "text");
+      assert.equal(result.metadata.status, "completed");
+      assert.equal(result.output.exit, 0);
+    });
+  }
 });
