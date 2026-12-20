@@ -1,9 +1,11 @@
 """Print the numbers a session review starts from.
 
-Reads one OpenCode session from the local database, read-only, and
-prints about thirty plain lines. Read ``report_session`` first.
-``--context`` prints one line instead, from ``describe_context``, which
-the ``pde-context`` command runs.
+Reads one session of any agent program through ``hub transcript``,
+read-only, and prints about thirty plain lines. Read ``report_session``
+first. ``--context`` prints one line instead, from ``describe_context``,
+which the ``pde-context`` command runs. ``--before-compaction`` prints
+the user's messages from before the last compaction, for
+``conclude-session``.
 
 Example:
     python3 ~/.agents/skills/session-review/scripts/session_stats.py
@@ -13,15 +15,13 @@ Example:
 
 import argparse
 import json
-import os
 import re
-import sqlite3
 import sys
 from collections import Counter
-from contextlib import closing
 from pathlib import Path
 
-from opencode_source import DB, MODELS, OpenCodeSource, read_step_usage
+from prices import ListPrices, load_models
+from session_source import HubError, read_step_usage, read_transcript
 from usage_cost import describe_cost, describe_rates
 
 SKILLS = Path.home() / ".agents/skills"
@@ -38,102 +38,87 @@ SKILL_LOAD = re.compile(
 REPEATS_SHOWN = 5
 SUBAGENTS_SHOWN = 5
 CARRIED_SHOWN = 5
+# Each message --before-compaction prints is cut to this many characters.
+EARLY_MESSAGE_CHARS = 200
 
 
-def report_session(db: sqlite3.Connection, session: str) -> list[str]:
+def report_session(transcript: dict) -> list[str]:
     """Build the review lines for one session and its direct subagents.
 
     Args:
-        db: Read-only connection to the OpenCode database.
-        session: OpenCode session ID.
+        transcript: The session as ``hub transcript`` prints it.
 
     Returns:
-        The lines to print, or an empty list when the session is not
-        in the database.
+        The lines to print.
     """
-    row = db.execute(
-        "select title, model, tokens_input, tokens_output,"
-        " tokens_reasoning, tokens_cache_read, tokens_cache_write"
-        " from session_v2 where id = ?",
-        (session,),
-    ).fetchone()
-    if row is None:
-        return []
-    title, model, uncached, output, reasoning, read, write = row
-    # Message times, not the session row's, since the row can lag behind.
-    (span,) = db.execute(
-        "select max(time_created) - min(time_created) from session_message"
-        " where session_id = ?",
-        (session,),
-    ).fetchone()
-    messages = db.execute(
-        "select type, seq, data from session_message"
-        " where session_id = ? order by seq",
-        (session,),
-    ).fetchall()
-    steps = [
-        (seq, json.loads(data))
-        for kind, seq, data in messages
-        if kind == "assistant"
+    entries = transcript["entries"]
+    steps = [entry for entry in entries if entry["kind"] == "reply"]
+    totals: Counter[str] = Counter()
+    for step in steps:
+        totals.update(step["tokens"])
+    uncached, read, write = (
+        totals["input"],
+        totals["cache_read"],
+        totals["cache_write"],
+    )
+    output, reasoning = totals["output"], totals["reasoning"]
+    times = [entry["at_ms"] for entry in entries]
+    span = max(times) - min(times) if times else 0
+    users = sum(entry["kind"] == "user" for entry in entries)
+    zero = sum(count_context_tokens(step) == 0 for step in steps)
+    prices = ListPrices()
+    newest = steps[-1] if steps else {}
+    subagent_steps = [
+        reply
+        for subagent in transcript["subagents"]
+        for reply in subagent["replies"]
     ]
-    users = sum(kind == "user" for kind, _, _ in messages)
-    zero = sum(count_context_tokens(step) == 0 for _, step in steps)
-    source = OpenCodeSource(db)
-    main_model = json.loads(model or "{}")
+    title = transcript["title"] or ""
     return [
-        f"session {session} {title or ''}".rstrip(),
-        f"model {format_model(model)}",
-        f"minutes open {(span or 0) // 60000}",
+        f"session {transcript['session']} {title}".rstrip(),
+        f"model {format_model(newest)}",
+        f"minutes open {span // 60000}",
         f"tokens read {uncached + read + write:,} (cache read {read:,},"
         f" cache write {write:,}, uncached {uncached:,})",
         f"tokens written {output + reasoning:,} (output {output:,},"
         f" reasoning {reasoning:,})",
-        describe_cost([read_step_usage(step) for _, step in steps], source),
+        describe_cost([read_step_usage(step) for step in steps], prices),
         describe_rates(
-            main_model.get("providerID") or "?",
-            main_model.get("id") or "?",
-            source,
+            newest.get("provider") or "?",
+            newest.get("model") or "?",
+            prices,
         ),
         f"user messages {users}, model steps {len(steps)},"
         f" steps logged with zero tokens {zero}",
         describe_peak(steps),
-        describe_compactions(messages),
+        describe_compactions(entries),
         describe_skills(steps),
         "subagents "
-        + describe_cost(source.list_subagent_usage(session), source),
-        *describe_subagents(db, session),
+        + describe_cost(
+            [read_step_usage(step) for step in subagent_steps], prices
+        ),
+        *describe_subagents(transcript["subagents"]),
         *describe_repeats(steps),
-        *describe_carry(messages),
+        *describe_carry(entries),
     ]
 
 
-def describe_context(db: sqlite3.Connection, session: str) -> str | None:
-    """Describe the session's latest context and its share of the window.
+def describe_context(transcript: dict) -> str:
+    """Describe the session's context and its share of the window.
+
+    The context is the program's own count, which ``hub transcript``
+    gives, and the window is the newest step's model's.
 
     Args:
-        db: Read-only connection to the OpenCode database.
-        session: OpenCode session ID.
+        transcript: The session as ``hub transcript`` prints it.
 
     Returns:
         A line such as ``250k of 1M (25%), above the 150k handoff
-        level``, or None when the session is not in the database.
+        level``.
     """
-    row = db.execute(
-        "select model from session_v2 where id = ?", (session,)
-    ).fetchone()
-    if row is None:
-        return None
-    steps = [
-        (seq, json.loads(data))
-        for seq, data in db.execute(
-            "select seq, data from session_message"
-            " where session_id = ? and type = 'assistant' order by seq",
-            (session,),
-        )
-    ]
-    sizes = list_trusted_sizes(steps)
-    context = sizes[-1][1] if sizes else 0
-    window = find_context_window(row[0])
+    context = transcript["context_tokens"] or 0
+    steps = [e for e in transcript["entries"] if e["kind"] == "reply"]
+    window = find_context_window(steps[-1] if steps else {})
     line = format_tokens(context)
     if window:
         share = round(context * 100 / window)
@@ -145,25 +130,45 @@ def describe_context(db: sqlite3.Connection, session: str) -> str | None:
     return line
 
 
+def list_early_messages(entries: list[dict]) -> list[str]:
+    """List the user's messages from before the last compaction.
+
+    The agent's context lost them at that compaction, so
+    ``conclude-session`` reads them for the user's earlier corrections.
+
+    Args:
+        entries: A transcript's entries.
+
+    Returns:
+        One line per message, its sequence number then its text on one
+        line, cut to ``EARLY_MESSAGE_CHARS``. An empty list without a
+        compaction.
+    """
+    compactions = [e["seq"] for e in entries if e["kind"] == "compaction"]
+    if not compactions:
+        return []
+    return [
+        f"{entry['seq']} "
+        + entry["text"].replace("\n", " ")[:EARLY_MESSAGE_CHARS]
+        for entry in entries
+        if entry["kind"] == "user" and entry["seq"] < max(compactions)
+    ]
+
+
 def count_context_tokens(step: dict) -> int:
     """Return the tokens a model step read, or 0 when none were logged.
 
     Args:
-        step: Data of one assistant message.
+        step: One reply of a transcript.
 
     Returns:
         Uncached input plus cache reads and writes.
     """
-    tokens = step.get("tokens") or {}
-    cache = tokens.get("cache") or {}
-    return (
-        (tokens.get("input") or 0)
-        + (cache.get("read") or 0)
-        + (cache.get("write") or 0)
-    )
+    tokens = step["tokens"]
+    return tokens["input"] + tokens["cache_read"] + tokens["cache_write"]
 
 
-def list_trusted_sizes(steps: list[tuple[int, dict]]) -> list[tuple[int, int]]:
+def list_trusted_sizes(steps: list[dict]) -> list[tuple[int, int]]:
     """Return the context of each step whose token count can be trusted.
 
     The claude-code provider logs some steps with zero tokens and adds
@@ -171,25 +176,25 @@ def list_trusted_sizes(steps: list[tuple[int, dict]]) -> list[tuple[int, int]]:
     context. Zero steps and the steps right after them are left out.
 
     Args:
-        steps: Sequence number and data of each assistant message.
+        steps: The replies of a transcript, in order.
 
     Returns:
         Sequence number and context tokens of each step kept, in order.
     """
     sizes, after_zero = [], False
-    for seq, step in steps:
+    for step in steps:
         size = count_context_tokens(step)
         if size and not after_zero:
-            sizes.append((seq, size))
+            sizes.append((step["seq"], size))
         after_zero = size == 0
     return sizes
 
 
-def describe_peak(steps: list[tuple[int, dict]]) -> str:
+def describe_peak(steps: list[dict]) -> str:
     """Describe the largest context one model step read.
 
     Args:
-        steps: Sequence number and data of each assistant message.
+        steps: The replies of a transcript, in order.
 
     Returns:
         One line with the approximate peak and the step's sequence
@@ -202,19 +207,19 @@ def describe_peak(steps: list[tuple[int, dict]]) -> str:
     return f"peak context about {peak:,} tokens at seq {peak_seq}"
 
 
-def describe_compactions(messages: list[tuple[str, int, str]]) -> str:
+def describe_compactions(entries: list[dict]) -> str:
     """List each compaction with its sequence number and reason.
 
     Args:
-        messages: Type, sequence number and data of each message.
+        entries: A transcript's entries.
 
     Returns:
         One line with the count and each compaction.
     """
     found = [
-        f"seq {seq} {json.loads(data).get('reason') or 'unknown'}"
-        for kind, seq, data in messages
-        if kind == "compaction"
+        f"seq {entry['seq']} {entry['reason'] or 'unknown'}"
+        for entry in entries
+        if entry["kind"] == "compaction"
     ]
     return f"compactions {len(found)}" + (
         f" ({', '.join(found)})" if found else ""
@@ -237,49 +242,54 @@ def find_skill_loads(output: str) -> list[str]:
     return [name for name in names if (SKILLS / name / "SKILL.md").is_file()]
 
 
-def describe_skills(steps: list[tuple[int, dict]]) -> str:
+def describe_skills(steps: list[dict]) -> str:
     """List each skill loaded and the step that first loaded it.
 
     Args:
-        steps: Sequence number and data of each assistant message.
+        steps: The replies of a transcript, in order.
 
     Returns:
         One line naming each skill with its first sequence number.
     """
     first: dict[str, int] = {}
-    for seq, step in steps:
-        for call in list_tool_calls(step):
-            for skill in find_skill_loads(join_tool_output(call)):
-                first.setdefault(skill, seq)
+    for step in steps:
+        for call in step["tools"]:
+            for skill in find_skill_loads(call["output"]):
+                first.setdefault(skill, step["seq"])
     loaded = ", ".join(f"{skill} (seq {seq})" for skill, seq in first.items())
     return f"skills loaded {loaded or 'none'}"
 
 
-def describe_subagents(db: sqlite3.Connection, session: str) -> list[str]:
+def describe_subagents(subagents: list[dict]) -> list[str]:
     """Sum direct subagents by model and list the largest few.
 
     Some sessions start hundreds of subagents, so the script prints one
     line per model and only the subagents that read the most tokens.
+    A subagent's model is its newest reply's.
 
     Args:
-        db: Read-only connection to the OpenCode database.
-        session: OpenCode session ID of the parent.
+        subagents: The subagents of a transcript.
 
     Returns:
         A count line, one line per model, then the largest subagents
         and how many more there are.
     """
-    rows = db.execute(
-        "select id, model, title, tokens_input + tokens_cache_read"
-        " + tokens_cache_write, tokens_output + tokens_reasoning"
-        " from session_v2 where parent_id = ? order by 4 desc, id",
-        (session,),
-    ).fetchall()
+    rows = []
+    for subagent in subagents:
+        replies = subagent["replies"]
+        read = sum(count_context_tokens(reply) for reply in replies)
+        written = sum(
+            reply["tokens"]["output"] + reply["tokens"]["reasoning"]
+            for reply in replies
+        )
+        model = format_model(replies[-1] if replies else {})
+        rows.append((subagent["id"], model, subagent["title"], read, written))
+    rows.sort(key=lambda row: (-row[3], row[0]))
     if not rows:
         return ["subagents 0"]
     models: dict[str, list[int]] = {}
     for _, model, _, read, written in rows:
-        totals = models.setdefault(format_model(model), [0, 0, 0])
+        totals = models.setdefault(model, [0, 0, 0])
         totals[0] += 1
         totals[1] += read
         totals[2] += written
@@ -293,7 +303,7 @@ def describe_subagents(db: sqlite3.Connection, session: str) -> list[str]:
     lines.append("largest subagents by tokens read")
     for child, model, title, read, written in rows[:SUBAGENTS_SHOWN]:
         lines.append(
-            f"  {child} {format_model(model)} read {read:,}"
+            f"  {child} {model} read {read:,}"
             f" written {written:,} {(title or '')[:60]}"
         )
     if len(rows) > SUBAGENTS_SHOWN:
@@ -301,20 +311,20 @@ def describe_subagents(db: sqlite3.Connection, session: str) -> list[str]:
     return lines
 
 
-def describe_repeats(steps: list[tuple[int, dict]]) -> list[str]:
+def describe_repeats(steps: list[dict]) -> list[str]:
     """List shell commands run more than once with the same full text.
 
     Args:
-        steps: Sequence number and data of each assistant message.
+        steps: The replies of a transcript, in order.
 
     Returns:
         A count line, then the most repeated commands, first line only.
     """
     counts = Counter(
         command
-        for _, step in steps
-        for call in list_tool_calls(step)
-        if isinstance(command := call["state"]["input"].get("command"), str)
+        for step in steps
+        for call in step["tools"]
+        if isinstance(command := read_input(call).get("command"), str)
     )
     repeats = [(n, cmd) for cmd, n in counts.most_common() if n > 1]
     shown = [
@@ -324,7 +334,7 @@ def describe_repeats(steps: list[tuple[int, dict]]) -> list[str]:
     return [f"repeated commands {len(repeats)}", *shown]
 
 
-def describe_carry(messages: list[tuple[str, int, str]]) -> list[str]:
+def describe_carry(entries: list[dict]) -> list[str]:
     """Sum the carry of each tool and list the calls carried most.
 
     A call's carry is its tokens times the later model steps that read
@@ -333,7 +343,7 @@ def describe_carry(messages: list[tuple[str, int, str]]) -> list[str]:
     tool output, so carry is a low estimate.
 
     Args:
-        messages: Type, sequence number and data of each message.
+        entries: A transcript's entries.
 
     Returns:
         A heading with one line per tool, most carry first, then a
@@ -343,18 +353,15 @@ def describe_carry(messages: list[tuple[str, int, str]]) -> list[str]:
     calls = []
     # Walk backwards so each step knows how many later steps read it.
     later = 0
-    for kind, seq, data in reversed(messages):
-        if kind == "compaction":
+    for step in reversed(entries):
+        if step["kind"] == "compaction":
             later = 0
-        if kind != "assistant":
+        if step["kind"] != "reply":
             continue
-        step = json.loads(data)
-        for call in list_tool_calls(step):
-            given = call["state"]["input"]
-            tokens = (
-                len(join_tool_output(call)) // 4 + len(json.dumps(given)) // 4
-            )
-            name = call.get("name") or "?"
+        for call in step["tools"]:
+            given = read_input(call)
+            tokens = len(call["output"]) // 4 + len(json.dumps(given)) // 4
+            name = call["name"]
             totals = tools.setdefault(name, [0, 0, 0])
             totals[0] += 1
             totals[1] += tokens
@@ -365,7 +372,9 @@ def describe_carry(messages: list[tuple[str, int, str]]) -> list[str]:
                 or given.get("id")
                 or ""
             ).partition("\n")[0][:100]
-            calls.append((tokens * later, tokens, later, seq, name, label))
+            calls.append(
+                (tokens * later, tokens, later, step["seq"], name, label)
+            )
         later += count_context_tokens(step) > 0
     lines = ["carry by tool"]
     for name, (count, tokens, carry) in sorted(
@@ -384,76 +393,54 @@ def describe_carry(messages: list[tuple[str, int, str]]) -> list[str]:
     return lines
 
 
-def join_tool_output(call: dict) -> str:
-    """Return the text a tool call returned, from its content parts.
+def read_input(call: dict) -> dict:
+    """Return a tool call's arguments, or an empty dict when it has none.
 
     Args:
-        call: One tool call from ``list_tool_calls``.
+        call: One tool call of a reply.
 
     Returns:
-        The text parts joined, or an empty string when there are none.
+        The arguments, such as ``{"command": "ls"}``.
     """
-    return "".join(
-        part.get("text", "") for part in call["state"].get("content") or []
-    )
+    given = call["input"]
+    return given if isinstance(given, dict) else {}
 
 
-def list_tool_calls(step: dict) -> list[dict]:
-    """Return the tool calls in one assistant message.
+def format_model(step: dict) -> str:
+    """Return a step's model as ``provider/model``.
 
     Args:
-        step: Data of one assistant message.
-
-    Returns:
-        Each tool call, with ``state`` and its ``input`` always dicts.
-    """
-    calls = []
-    for part in step.get("content") or []:
-        if part.get("type") != "tool":
-            continue
-        state = dict(part.get("state") or {})
-        state["input"] = state.get("input") or {}
-        calls.append(part | {"state": state})
-    return calls
-
-
-def format_model(model: str | None) -> str:
-    """Return a session's model as ``provider/model``.
-
-    Args:
-        model: The JSON the database stores, or None.
+        step: One reply, or an empty dict when there is none.
 
     Returns:
         Such as ``claude-code/claude-opus-5-5[1m]``, or ``unknown``.
     """
-    data = json.loads(model or "{}")
-    if not data.get("id"):
+    if not step:
         return "unknown"
-    return f"{data.get('providerID', '?')}/{data['id']}"
+    return f"{step['provider']}/{step['model']}"
 
 
-def find_context_window(model: str | None) -> int | None:
-    """Return a session's context window from OpenCode's model list.
+def find_context_window(step: dict) -> int | None:
+    """Return a step's context window from OpenCode's model list.
 
     The claude-code provider is not in the list, and its IDs add a
     suffix such as ``[1m]``. So when the exact ID is missing, the lookup
-    tries the ID without the suffix, under the session's provider first.
+    tries the ID without the suffix, under the step's provider first.
 
     Args:
-        model: The JSON the database stores, or None.
+        step: One reply, or an empty dict when there is none.
 
     Returns:
         The window in tokens, or None when the list or model is missing.
     """
-    data = json.loads(model or "{}")
-    if not data.get("id") or not MODELS.is_file():
+    providers = load_models()
+    if not step or not providers:
         return None
-    providers = json.loads(MODELS.read_text())
-    own = providers.get(data.get("providerID")) or {}
-    bare = data["id"].split("[")[0]
+    own = providers.get(step["provider"]) or {}
+    bare = step["model"].split("[")[0]
     candidates = [
         (provider.get("models") or {}).get(model_id)
-        for model_id in (data["id"], bare)
+        for model_id in (step["model"], bare)
         for provider in [own, *providers.values()]
     ]
     found = next((entry for entry in candidates if entry), {})
@@ -479,29 +466,32 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--session",
-        default=os.environ.get("OPENCODE_SESSION_ID"),
-        help="session ID; defaults to $OPENCODE_SESSION_ID",
+        help="session ID, or a Pi session file; defaults to this session",
     )
-    parser.add_argument(
+    shown = parser.add_mutually_exclusive_group()
+    shown.add_argument(
         "--context",
         action="store_true",
         help="print only the latest context and its share of the window",
     )
+    shown.add_argument(
+        "--before-compaction",
+        action="store_true",
+        help="print the user's messages from before the last compaction",
+    )
     args = parser.parse_args()
-    session = args.session
-    if not session:
-        sys.exit("no session ID; pass --session or run inside OpenCode")
-    if not DB.is_file():
-        sys.exit(f"no OpenCode database at {DB}")
-    with closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True)) as db:
-        if args.context:
-            line = describe_context(db, session)
-            lines = [line] if line else []
-        else:
-            lines = report_session(db, session)
-    if not lines:
-        sys.exit(f"session {session} is not in {DB}")
-    print("\n".join(lines))
+    try:
+        transcript = read_transcript(args.session)
+    except HubError as error:
+        sys.exit(str(error))
+    if args.context:
+        lines = [describe_context(transcript)]
+    elif args.before_compaction:
+        lines = list_early_messages(transcript["entries"])
+    else:
+        lines = report_session(transcript)
+    if lines:
+        print("\n".join(lines))
 
 
 if __name__ == "__main__":

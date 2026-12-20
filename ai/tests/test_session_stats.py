@@ -2,7 +2,6 @@
 
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -13,58 +12,59 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "ai/skills/session-review/scripts/session_stats.py"
 
 
-def make_db(
+def make_hub(home: Path, stdout: str, stderr: str = "", code: int = 0) -> None:
+    """A stand-in ``hub`` in ``home/bin`` that saves its arguments.
+
+    It prints ``stdout`` and ``stderr`` and exits with ``code``, as the
+    real ``hub`` does for a transcript or a failed read.
+    """
+    folder = home / "bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "hub.out").write_text(stdout)
+    (folder / "hub.err").write_text(stderr)
+    script = folder / "hub"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$@\" > '{folder}/hub.args'\n"
+        f"cat '{folder}/hub.out'\n"
+        f"cat '{folder}/hub.err' >&2\n"
+        f"exit {code}\n"
+    )
+    script.chmod(0o755)
+
+
+def make_transcript(
     home: Path,
-    messages: list[tuple[str, dict]],
+    entries: list[dict],
     subagents: tuple[tuple[str, int], ...] = (("opus", 4),),
-    model: str = "opus",
+    context: int | None = None,
 ) -> None:
-    """Write a database with session ``ses_main``, its subagents and messages.
+    """Make ``hub`` print session ``ses_main`` with these entries.
 
     Args:
         home: Folder that stands in for the home folder.
-        messages: Type and data of each message of ``ses_main``.
-        subagents: Model and cache reads of each subagent, named
-            ``ses_sub1``, ``ses_sub2`` and so on.
-        model: Model ID of ``ses_main``, under provider ``test``.
+        entries: Each entry without its ``seq``, which counts from 1.
+        subagents: Model and cache reads of each subagent's one reply,
+            named ``ses_sub1``, ``ses_sub2`` and so on.
+        context: The context ``hub`` counts for the session.
     """
-    path = home / ".local/share/opencode/opencode.db"
-    path.parent.mkdir(parents=True)
-    with sqlite3.connect(path) as db:
-        db.execute(
-            "create table session_v2 (id, parent_id, title, model,"
-            " tokens_input, tokens_output, tokens_reasoning,"
-            " tokens_cache_read, tokens_cache_write, time_created,"
-            " time_updated)"
-        )
-        db.execute(
-            "create table session_message"
-            " (session_id, type, seq, data, time_created)"
-        )
-        rows = [("ses_main", None, "Main", model, 4)] + [
-            (f"ses_sub{n}", "ses_main", f"Sub {n}", model, read)
+    numbered = [entry | {"seq": seq} for seq, entry in enumerate(entries, 1)]
+    transcript = {
+        "program": "opencode",
+        "session": "ses_main",
+        "context_tokens": context,
+        "title": "Main",
+        "entries": numbered,
+        "subagents": [
+            {
+                "id": f"ses_sub{n}",
+                "title": f"Sub {n}",
+                "replies": [make_reply(read, model=model, written=(2, 3))],
+            }
             for n, (model, read) in enumerate(subagents, 1)
-        ]
-        db.executemany(
-            "insert into session_v2 values (?,?,?,?,1,2,3,?,5,0,60000)",
-            [
-                (
-                    id,
-                    parent,
-                    title,
-                    json.dumps({"id": model, "providerID": "test"}),
-                    read,
-                )
-                for id, parent, title, model, read in rows
-            ],
-        )
-        db.executemany(
-            "insert into session_message values ('ses_main', ?, ?, ?, 0)",
-            [
-                (kind, seq, json.dumps(data))
-                for seq, (kind, data) in enumerate(messages, 1)
-            ],
-        )
+        ],
+    }
+    make_hub(home, json.dumps(transcript) + "\n")
 
 
 def make_models(home: Path) -> None:
@@ -76,20 +76,50 @@ def make_models(home: Path) -> None:
     path.write_text(json.dumps({"anthropic": {"models": {"opus": opus}}}))
 
 
-def make_step(context: int, *calls: dict) -> tuple[str, dict]:
-    """An assistant message that read ``context`` tokens and made calls."""
-    tokens = {"input": 0, "cache": {"read": context, "write": 0}}
-    return ("assistant", {"tokens": tokens, "content": list(calls)})
+def make_reply(
+    context: int,
+    *calls: dict,
+    model: str = "opus",
+    provider: str = "test",
+    written: tuple[int, int] = (0, 0),
+) -> dict:
+    """A reply that read ``context`` tokens, wrote output and reasoning.
+
+    Cache reads hold the context, except that a reply which also wrote
+    gets 1 uncached and 5 cache writes, as the subagents here do.
+    """
+    output, reasoning = written
+    tokens = {
+        "input": 1 if output else 0,
+        "output": output,
+        "reasoning": reasoning,
+        "cache_read": context,
+        "cache_write": 5 if output else 0,
+    }
+    return {
+        "kind": "reply",
+        "at_ms": 0,
+        "provider": provider,
+        "model": model,
+        "tokens": tokens,
+        "tools": list(calls),
+    }
 
 
 def make_call(
     command: str = "", output: str = "", name: str = "shell", path: str = ""
 ) -> dict:
-    """A tool call as the database stores it, after it finished."""
+    """A tool call as ``hub transcript`` prints it, after it finished."""
     given = {"command": command, "path": path}
-    state = {"input": {key: value for key, value in given.items() if value}}
-    state["content"] = [{"type": "text", "text": output}]
-    return {"type": "tool", "name": name, "state": state}
+    arguments = {key: value for key, value in given.items() if value}
+    return {"name": name, "input": arguments, "output": output}
+
+
+def make_writes(model: str, provider: str) -> dict:
+    """A reply that wrote one million tokens to the cache."""
+    reply = make_reply(0, model=model, provider=provider)
+    reply["tokens"]["cache_write"] = 1_000_000
+    return reply
 
 
 def find_line(lines: list[str], opening: str) -> str:
@@ -99,23 +129,21 @@ def find_line(lines: list[str], opening: str) -> str:
     return found[0]
 
 
-def run_stats(
-    home: Path, *args: str, session: str | None = "ses_main"
-) -> subprocess.CompletedProcess[str]:
+def run_stats(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     """Run the script with ``home`` as the home folder.
+
+    ``home/bin`` comes first on ``PATH``, so the script finds the
+    stand-in ``hub`` when a test made one.
 
     Args:
         home: Folder that stands in for the home folder.
         args: Options for the script.
-        session: Value of ``OPENCODE_SESSION_ID``, or None to unset it.
 
     Returns:
         The finished process with captured output.
     """
-    env = os.environ | {"HOME": str(home)}
-    env.pop("OPENCODE_SESSION_ID", None)
-    if session:
-        env["OPENCODE_SESSION_ID"] = session
+    path = f"{home / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    env = os.environ | {"HOME": str(home), "PATH": path}
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
         env=env,
@@ -128,46 +156,43 @@ class TestSessionLookup:
     """Finding the session to report on."""
 
     @pytest.mark.parametrize(
-        "args,session,title",
+        "args,hub_args",
         [
-            pytest.param([], "ses_main", "Main", id="environment"),
+            pytest.param([], ["transcript"], id="own-session"),
             pytest.param(
                 ["--session", "ses_sub1"],
-                "ses_main",
-                "Sub 1",
-                id="option-wins",
+                ["transcript", "--session", "ses_sub1"],
+                id="named-session",
             ),
         ],
     )
-    def test_session_comes_from_option_or_environment(
-        self, tmp_path: Path, args: list[str], session: str, title: str
+    def test_session_option_reaches_hub(
+        self, tmp_path: Path, args: list[str], hub_args: list[str]
     ) -> None:
-        """Report on ``--session`` when given, else on the running session.
+        """Ask ``hub`` for ``--session`` when given, else for this session.
 
-        In a subagent the environment holds the subagent's own ID, so a
-        parent that runs the review through a subagent must be able to
-        name itself, or the review measures the wrong session.
+        In a subagent the review must name its parent, or it measures
+        the wrong session. Without a name, ``hub`` finds the session
+        the script runs in, in any agent program.
         """
-        make_db(tmp_path, [])
+        make_transcript(tmp_path, [])
 
-        result = run_stats(tmp_path, *args, session=session)
+        run_stats(tmp_path, *args)
 
-        assert find_line(result.stdout.splitlines(), "session ").endswith(
-            f" {title}"
-        )
+        saved = (tmp_path / "bin/hub.args").read_text().splitlines()
+        assert saved == hub_args
 
     @pytest.mark.parametrize(
-        "make,session,error",
+        "make,error",
         [
+            pytest.param(False, "hub is not installed", id="no-hub"),
             pytest.param(
-                False, "ses_main", "no OpenCode database", id="no-db"
+                True, "no OpenCode session ses_gone", id="unknown-session"
             ),
-            pytest.param(True, "ses_gone", "is not in", id="unknown-session"),
-            pytest.param(True, None, "no session ID", id="no-session-id"),
         ],
     )
     def test_missing_data_fails_with_reason(
-        self, tmp_path: Path, make: bool, session: str | None, error: str
+        self, tmp_path: Path, make: bool, error: str
     ) -> None:
         """Exit 1 with a reason when there is nothing to read.
 
@@ -176,9 +201,10 @@ class TestSessionLookup:
         session with zero tokens.
         """
         if make:
-            make_db(tmp_path, [])
+            reason = "hub: no OpenCode session ses_gone on this machine\n"
+            make_hub(tmp_path, "", reason, code=1)
 
-        result = run_stats(tmp_path, session=session)
+        result = run_stats(tmp_path)
 
         assert result.returncode == 1
         assert error in result.stderr
@@ -197,13 +223,13 @@ class TestReportLines:
         never happened, while dropping the step would hide a real model
         call.
         """
-        make_db(
+        make_transcript(
             tmp_path,
             [
-                make_step(100_000),
-                make_step(0),
-                make_step(250_000),
-                make_step(120_000),
+                make_reply(100_000),
+                make_reply(0),
+                make_reply(250_000),
+                make_reply(120_000),
             ],
         )
 
@@ -227,14 +253,11 @@ class TestReportLines:
         how much the total leaves out.
         """
         make_models(tmp_path)
-        priced = {"id": "opus", "providerID": "anthropic"}
-        unknown = {"id": "opus", "providerID": "newcloud"}
-        tokens = {"input": 0, "cache": {"read": 0, "write": 1_000_000}}
-        make_db(
+        make_transcript(
             tmp_path,
             [
-                ("assistant", {"model": priced, "tokens": tokens}),
-                ("assistant", {"model": unknown, "tokens": tokens}),
+                make_writes("opus", "anthropic"),
+                make_writes("opus", "newcloud"),
             ],
         )
 
@@ -247,16 +270,18 @@ class TestReportLines:
         )
 
     @pytest.mark.parametrize(
-        ("model", "expected"),
+        ("model", "provider", "expected"),
         [
             pytest.param(
-                {"id": "claude-fable-5-2[1m]", "providerID": "claude-code"},
+                "claude-fable-5-2[1m]",
+                "claude-code",
                 "list-price cost $10.00 (cache write $10.00,"
                 " cache read $0.00, uncached $0.00, output $0.00)",
                 id="listed-price",
             ),
             pytest.param(
-                {"id": "qwen3.8", "providerID": "goog"},
+                "qwen3.8",
+                "goog",
                 "list-price cost $0.00 (cache write $0.00,"
                 " cache read $0.00, uncached $0.00, output $0.00)",
                 id="local-free",
@@ -264,7 +289,7 @@ class TestReportLines:
         ],
     )
     def test_cost_prices_models_missing_from_list(
-        self, tmp_path: Path, model: dict, expected: str
+        self, tmp_path: Path, model: str, provider: str, expected: str
     ) -> None:
         """Price models that models.json lacks: listed ones and local ones.
 
@@ -273,26 +298,31 @@ class TestReportLines:
         the total, or a free one shows as unpriced.
         """
         make_models(tmp_path)
-        tokens = {"input": 0, "cache": {"read": 0, "write": 1_000_000}}
-        make_db(tmp_path, [("assistant", {"model": model, "tokens": tokens})])
+        make_transcript(tmp_path, [make_writes(model, provider)])
 
         lines = run_stats(tmp_path).stdout.splitlines()
 
         assert find_line(lines, "list-price cost") == expected
 
-    def test_claude_code_steps_use_anthropic_price(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("model", "provider"),
+        [
+            pytest.param("opus[1m]", "claude-code", id="opencode"),
+            pytest.param("opus", "claude-bridge", id="pi"),
+        ],
+    )
+    def test_claude_steps_use_anthropic_price(
+        self, tmp_path: Path, model: str, provider: str
     ) -> None:
-        """Price claude-code steps at Anthropic's list price.
+        """Price Claude steps of OpenCode and Pi at Anthropic's list price.
 
-        Most sessions run on claude-code, which models.json does not
-        price, and its IDs add a suffix such as ``[1m]``. Without the
+        Most sessions run Claude through claude-code in OpenCode or
+        claude-bridge in Pi, which models.json does not price, and
+        claude-code's IDs add a suffix such as ``[1m]``. Without the
         fallback, those sessions would show every step as unpriced.
         """
         make_models(tmp_path)
-        model = {"id": "opus[1m]", "providerID": "claude-code"}
-        tokens = {"input": 0, "cache": {"read": 0, "write": 1_000_000}}
-        make_db(tmp_path, [("assistant", {"model": model, "tokens": tokens})])
+        make_transcript(tmp_path, [make_writes(model, provider)])
 
         lines = run_stats(tmp_path).stdout.splitlines()
 
@@ -307,16 +337,25 @@ class TestReportLines:
         Cache writes are tokens the model read in full, so leaving them
         out understates what a session cost. Compactions mark where a
         session lost its context, which the review needs to explain a
-        jump in reads.
+        jump in reads. Pi saves no reason for a compaction.
         """
-        make_db(tmp_path, [make_step(1), ("compaction", {"reason": "auto"})])
+        make_transcript(
+            tmp_path,
+            [
+                make_reply(4, written=(2, 3)),
+                {"kind": "compaction", "at_ms": 0, "reason": "auto"},
+                {"kind": "compaction", "at_ms": 0, "reason": None},
+            ],
+        )
 
         lines = run_stats(tmp_path).stdout.splitlines()
 
         assert find_line(lines, "tokens read") == (
             "tokens read 10 (cache read 4, cache write 5, uncached 1)"
         )
-        assert find_line(lines, "compactions") == "compactions 1 (seq 2 auto)"
+        assert find_line(lines, "compactions") == (
+            "compactions 2 (seq 2 auto, seq 3 unknown)"
+        )
 
     def test_skills_listed_once_from_first_load(self, tmp_path: Path) -> None:
         """List each installed skill once, at the step that first loaded it.
@@ -331,24 +370,24 @@ class TestReportLines:
             skill = tmp_path / ".agents/skills" / name / "SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.touch()
-        make_db(
+        make_transcript(
             tmp_path,
             [
-                ("user", {}),
-                make_step(
+                {"kind": "user", "at_ms": 0, "text": "plan it"},
+                make_reply(
                     1, make_call(output='<skill_content name="create-plan">')
                 ),
-                make_step(1, make_call(output="2: name: notes-template")),
-                make_step(
+                make_reply(1, make_call(output="2: name: notes-template")),
+                make_reply(
                     1,
                     make_call(
                         output="x = '<skill_content name=\"review-plan\">'"
                     ),
                 ),
-                make_step(
+                make_reply(
                     1, make_call(output="1: ---\n2: name: python-development")
                 ),
-                make_step(
+                make_reply(
                     1, make_call(output='<skill_content name="create-plan">')
                 ),
             ],
@@ -370,7 +409,7 @@ class TestReportLines:
         the tokens the script exists to save.
         """
         opus = tuple(("opus", read) for read in (10, 20, 30, 40, 50, 60))
-        make_db(tmp_path, [], subagents=opus + (("qwen", 1000),))
+        make_transcript(tmp_path, [], subagents=opus + (("qwen", 1000),))
 
         lines = run_stats(tmp_path).stdout.splitlines()
 
@@ -398,11 +437,15 @@ class TestReportLines:
         again, so near matches with other arguments must not inflate
         the count.
         """
-        make_db(
+        make_transcript(
             tmp_path,
             [
-                make_step(1, make_call("git status"), make_call("git status")),
-                make_step(1, make_call("git status --short"), make_call("ls")),
+                make_reply(
+                    1, make_call("git status"), make_call("git status")
+                ),
+                make_reply(
+                    1, make_call("git status --short"), make_call("ls")
+                ),
             ],
         )
 
@@ -419,15 +462,15 @@ class TestReportLines:
         A step logged with zero tokens does not count, but the step
         after it does. Each 4 characters of output is one token here.
         """
-        make_db(
+        make_transcript(
             tmp_path,
             [
-                make_step(1, make_call(output="x" * 400)),
-                make_step(0),
-                make_step(1, make_call(name="read", output="x" * 1200)),
-                make_step(1, make_call(output="x" * 40)),
-                ("compaction", {"reason": "auto"}),
-                make_step(1),
+                make_reply(1, make_call(output="x" * 400)),
+                make_reply(0),
+                make_reply(1, make_call(name="read", output="x" * 1200)),
+                make_reply(1, make_call(output="x" * 40)),
+                {"kind": "compaction", "at_ms": 0, "reason": "auto"},
+                make_reply(1),
             ],
         )
 
@@ -450,13 +493,13 @@ class TestReportLines:
         list would cost the tokens the script exists to save, so only
         five are shown, and a script command shows its first line.
         """
-        make_db(
+        make_transcript(
             tmp_path,
             [
-                make_step(1, make_call("pytest\n-q", output="x" * 400)),
-                make_step(1, make_call(name="read", path="/plan.md")),
-                *(make_step(1, make_call(f"ls {n}")) for n in range(3, 7)),
-                make_step(1),
+                make_reply(1, make_call("pytest\n-q", output="x" * 400)),
+                make_reply(1, make_call(name="read", path="/plan.md")),
+                *(make_reply(1, make_call(f"ls {n}")) for n in range(3, 7)),
+                make_reply(1),
             ],
         )
 
@@ -476,36 +519,25 @@ class TestReportLines:
 class TestContextLine:
     """The one line ``--context`` prints, which agents hand off from."""
 
-    @pytest.mark.parametrize(
-        "steps,expected",
-        [
-            pytest.param(
-                [150_000, 120_000], "120k of 1M (12%)", id="latest-step"
-            ),
-            pytest.param(
-                [100_000, 0, 250_000],
-                "100k of 1M (10%)",
-                id="skips-step-after-zero",
-            ),
-        ],
-    )
-    def test_context_reports_latest_trusted_step_share(
-        self, tmp_path: Path, steps: list[int], expected: str
-    ) -> None:
-        """Show the latest trusted step as a share of the model's window.
+    def test_context_reports_hub_count_share(self, tmp_path: Path) -> None:
+        """Show the program's own context count as a share of the window.
 
         Agents hand off to a new session when this line passes the
-        level. Context drops below its peak after a compaction, and the
-        doubled step after a zero step must not set off an early
-        handoff. The claude-code provider's IDs carry a suffix,
-        such as ``opus[1m]``, which must still find the window.
+        level. ``hub`` counts the context the way each program sends
+        it, so the script must not count it again from the steps. The
+        claude-code provider's IDs carry a suffix, such as
+        ``opus[1m]``, which must still find the window.
         """
-        make_db(tmp_path, [make_step(n) for n in steps], model="opus[1m]")
+        make_transcript(
+            tmp_path,
+            [make_reply(150_000, model="opus[1m]")],
+            context=120_000,
+        )
         make_models(tmp_path)
 
         result = run_stats(tmp_path, "--context")
 
-        assert result.stdout == f"{expected}\n"
+        assert result.stdout == "120k of 1M (12%)\n"
 
     def test_context_without_models_still_reports_level(
         self, tmp_path: Path
@@ -516,10 +548,36 @@ class TestContextLine:
         lack it. The handoff level needs only the token count, so the
         command must not fail there.
         """
-        make_db(tmp_path, [make_step(250_000)])
+        make_transcript(tmp_path, [make_reply(250_000)], context=250_000)
 
         result = run_stats(tmp_path, "--context")
 
         assert result.stdout == (
             "250k, window unknown, above the 150k handoff level\n"
         )
+
+
+def test_before_compaction_lists_only_lost_messages(tmp_path: Path) -> None:
+    """Print each user message from before the last compaction, cut short.
+
+    ``conclude-session`` reads these for corrections the agent lost at
+    a compaction. A message after it is still in context, and a whole
+    long message costs the tokens the cut saves.
+    """
+    make_transcript(
+        tmp_path,
+        [
+            {"kind": "user", "at_ms": 0, "text": "use the old\nname"},
+            {"kind": "compaction", "at_ms": 0, "reason": "auto"},
+            {"kind": "user", "at_ms": 0, "text": "x" * 300},
+            {"kind": "compaction", "at_ms": 0, "reason": "auto"},
+            {"kind": "user", "at_ms": 0, "text": "still in context"},
+        ],
+    )
+
+    result = run_stats(tmp_path, "--before-compaction")
+
+    assert result.stdout.splitlines() == [
+        "1 use the old name",
+        "3 " + "x" * 200,
+    ]

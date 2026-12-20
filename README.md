@@ -148,7 +148,7 @@ Vibe binaries plus repo-managed AI config.
 | pde-check | `chezmoi/` | `~/.local/bin/pde-check` (client and full) | Runs test and lint commands, saves each command's output to a log, and prints a summary of at most 10 lines. Run `pde-check` with no arguments to see how to use it |
 | pde-check-branch | `pdev/` | `~/.local/bin/pde-check-branch`, a link to `~/.local/bin/dev-helpers` (full only) | Refuses a badly named new branch before `wt switch` creates it; see `pde-check-branch --help`. Installs without Go builds skip the check |
 | pde-quota | `chezmoi/` | `~/.local/bin/pde-quota` (client and full) | Shows how much of each plan limit is used, such as `Claude weekly 48% used`, from numbers it saves in `~/.local/state/pde/quota/`; the OpenCode usage sidebar reads the same numbers. Run `pde-quota show` |
-| pde-context | `chezmoi/` | `~/.local/bin/pde-context` (full only) | Prints how much context an agent session uses and its share of the model's window, such as `250k of 1M (25%)`, and adds a note to hand off above 150k. Run `pde-context` in an OpenCode session, or `pde-context --session ID` for another |
+| pde-context | `chezmoi/` | `~/.local/bin/pde-context` (full only) | Prints how much context an agent session uses and its share of the model's window, such as `250k of 1M (25%)`, and adds a note to hand off above 150k. Run `pde-context` in an OpenCode or Pi session, or `pde-context --session ID` for another |
 
 Shared configuration lives in `chezmoi/`, including local-file mappings for the complete `ai/` source tree and checksummed remote externals.
 

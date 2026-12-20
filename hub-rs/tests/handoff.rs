@@ -347,26 +347,28 @@ fn run_handoff_tells_next_hub_review_steps() {
     assert!(prompts[0].1.contains(&handoff.display().to_string()));
 }
 
-/// session-review cannot read a Pi session yet, so a review of a Pi
-/// hub would start a reviewer that fails. The handoff must write and
-/// record no review, tell the next hub of none, and say so.
+/// session-review reads a Pi session through `hub transcript`, so a
+/// hub that ran in Pi gets a review like any other. Its reviewer
+/// finds the session by its file path.
 #[test]
-fn run_handoff_skips_review_of_pi_hub() {
+fn run_handoff_writes_review_of_pi_hub() {
     let (mut test_tools, handoff) = make_handoff_tools();
     prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
     test_tools.herdr.agents[0].kind = AgentKind::Pi;
+    test_tools.herdr.agents[0].session_id = Some("/x/old-hub.jsonl".to_owned());
 
     let lines = run_next_hub(&test_tools, &handoff).unwrap();
 
-    assert_eq!(
-        lines[1],
-        "no session review: session-review cannot read a pi session yet"
+    let review = read_events(&test_tools.run_path())[0]["review"].clone();
+    let review = review.as_str().unwrap();
+    assert_eq!(lines[1], format!("review handoff {review}"));
+    assert!(
+        fs::read_to_string(review)
+            .unwrap()
+            .contains("--session /x/old-hub.jsonl")
     );
-    assert!(!test_tools.state_folder().join("handoffs").exists());
-    assert!(read_events(&test_tools.run_path())[0]["review"].is_null());
     let next_handoff = fs::read_to_string(&handoff).unwrap();
-    assert!(next_handoff.contains("run `hub clean` to close its tab."));
-    assert!(!next_handoff.contains("--start-reviews"));
+    assert!(next_handoff.contains("--start-reviews"));
 }
 
 /// Removes one input `hub handoff` needs before it starts a hub.
@@ -626,29 +628,9 @@ fn run_adopt_records_handoff_with_review() {
     );
 }
 
-/// An adopted Pi hub gets no review either, and the line must not
-/// promise that `hub next --start-reviews` starts one.
-#[test]
-fn run_adopt_skips_review_of_pi_hub() {
-    let mut test_tools = make_adopt_tools();
-    test_tools.herdr.agents[1].kind = AgentKind::Pi;
-
-    let lines = adopt_session(&test_tools, "kanban-hub-3").unwrap();
-
-    assert_eq!(
-        lines,
-        [
-            "adopted kanban-hub-3; hub clean closes its tab once it is idle",
-            "no session review: session-review cannot read a pi session yet",
-        ]
-    );
-    assert!(read_events(&test_tools.run_path())[0]["review"].is_null());
-    assert!(!test_tools.state_folder().join("handoffs").exists());
-}
-
 /// The `handoff` event an adopt writes reads each hub's program from
-/// the hub's own pane. `old_program` is saved so `hub next` never
-/// starts a review of a Pi old hub.
+/// the hub's own pane, so the event log names the program each hub
+/// ran in, even when Herdr no longer lists the old hub.
 #[test]
 fn run_adopt_records_old_and_new_program() {
     let mut test_tools = TestTools::new();

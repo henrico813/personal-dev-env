@@ -27,10 +27,6 @@ use crate::shared::{AgentName, HubError, Tools};
 use crate::shared::{facts, lifecycle};
 use crate::watch;
 
-/// The line `hub handoff` and `hub adopt` print in place of a review
-/// handoff when the old hub ran in Pi.
-const NO_PI_REVIEW: &str = "no session review: session-review cannot read a pi session yet";
-
 /// How long the next hub has to give its first reply.
 const REPLY_TIME_LIMIT: Duration = Duration::from_secs(120);
 
@@ -81,10 +77,8 @@ pub(crate) enum ReviewStart {
 /// not an error. It appends the old hub's steps to the caller's
 /// handoff file and writes a review handoff in the state folder before
 /// the next hub gets its prompt, so the prompt reads the whole
-/// handoff. An old hub that ran in Pi gets no review handoff, since
-/// session-review cannot read a Pi session yet. A rerun appends the
-/// steps twice. More than `LIVE_RULE_LIMIT` live rules add a warning
-/// line.
+/// handoff. A rerun appends the steps twice. More than
+/// `LIVE_RULE_LIMIT` live rules add a warning line.
 ///
 /// # Errors
 ///
@@ -134,18 +128,14 @@ pub fn run_handoff(
         source,
     })?;
 
-    let review = if old_ran_pi {
-        None
-    } else {
-        Some(write_review_handoff(
-            tools.state_folder,
-            run,
-            &old,
-            old_session,
-            name.as_str(),
-            now.date(),
-        )?)
-    };
+    let review = write_review_handoff(
+        tools.state_folder,
+        run,
+        &old,
+        old_session,
+        name.as_str(),
+        now.date(),
+    )?;
     let place = SessionPlace::Tab {
         workspace_id: old.workspace_id.clone(),
     };
@@ -173,12 +163,12 @@ pub fn run_handoff(
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old),
             new_program: Some(new_program.to_saved_name()),
-            review: review.clone(),
+            review: Some(review.clone()),
             run: None,
         },
     };
     events::append_event(run, &handoff_event).map_err(started_but)?;
-    append_old_hub_steps(&handoff, &old, review.as_deref()).map_err(started_but)?;
+    append_old_hub_steps(&handoff, &old, &review).map_err(started_but)?;
     tools
         .herdr
         .prompt(name.as_str(), &make_handoff_prompt(&handoff))
@@ -212,10 +202,7 @@ pub fn run_handoff(
             "started {}{in_harness} on {model}; its first reply ran at {effort}",
             name.as_str()
         ),
-        match &review {
-            Some(review) => format!("review handoff {}", review.display()),
-            None => NO_PI_REVIEW.to_owned(),
-        },
+        format!("review handoff {}", review.display()),
     ];
     if let Some(warning) = gather_warning {
         lines.push(warning);
@@ -282,15 +269,14 @@ fn choose_hub_program(
 
 /// Makes this hub take over `name`, an older hub of the run that no
 /// `run_handoff` named, or an auto hub whose run is over. Writes the
-/// handoff for the old hub's session review, unless the old hub runs
-/// in Pi. Records a `handoff` event, so `run_clean` closes the old hub
-/// once it is idle, and `run_next` with `start_reviews` set then
-/// starts any review. For an auto hub, the event also names its run
-/// folder when exactly one folder names it as hub, so `run_clean` can
-/// close that run's workspaces. Then puts the hubs at the top of the
-/// sidebar, and a failure there adds a warning line, not an error.
-/// When `name` is a worker, not a hub, it only records the worker, so
-/// the watch watches it.
+/// handoff for the old hub's session review. Records a `handoff` event,
+/// so `run_clean` closes the old hub once it is idle, and `run_next`
+/// with `start_reviews` set then starts any review. For an auto hub,
+/// the event also names its run folder when exactly one folder names it
+/// as hub, so `run_clean` can close that run's workspaces. Then puts
+/// the hubs at the top of the sidebar, and a failure there adds a
+/// warning line, not an error. When `name` is a worker, not a hub, it
+/// only records the worker, so the watch watches it.
 ///
 /// # Errors
 ///
@@ -352,18 +338,14 @@ pub fn run_adopt(
         None
     };
 
-    let review = if is_pi_session(&old_hub, old_session) {
-        None
-    } else {
-        Some(write_review_handoff(
-            tools.state_folder,
-            run,
-            &old_hub,
-            old_session,
-            &hub.name,
-            now.date(),
-        )?)
-    };
+    let review = write_review_handoff(
+        tools.state_folder,
+        run,
+        &old_hub,
+        old_session,
+        &hub.name,
+        now.date(),
+    )?;
     let adopted = Event {
         at: now.timestamp(),
         kind: EventKind::Handoff {
@@ -373,27 +355,16 @@ pub fn run_adopt(
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old_hub),
             new_program: name_agent_program(&hub),
-            review: review.clone(),
+            review: Some(review),
             run: auto_run,
         },
     };
     events::append_event(run, &adopted)?;
-    let mut outcome = match review {
-        Some(_) => Outcome::from_line(format!(
-            "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
-            old_hub.name,
-            name_reviewer(&old_hub.name)
-        )),
-        None => Outcome {
-            lines: vec![
-                format!(
-                    "adopted {}; hub clean closes its tab once it is idle",
-                    old_hub.name
-                ),
-                NO_PI_REVIEW.to_owned(),
-            ],
-        },
-    };
+    let mut outcome = Outcome::from_line(format!(
+        "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
+        old_hub.name,
+        name_reviewer(&old_hub.name)
+    ));
     if let Some(warning) = sidebar::gather_after_hub_start(tools) {
         outcome.lines.push(warning);
     }
@@ -571,8 +542,8 @@ its proposals, and say when `{old}` repeated a mistake it named.
 You are a new session, agent `{reviewer}`, started by the hub
 `{new}`. Review the hub session `{old}`, which ran the hub in Herdr
 workspace `{workspace}` and handed off to `{new}` on {date}. Its
-OpenCode session ID is `{session}`. Its tab is closed; do not look for
-it in Herdr.
+session ID is `{session}`. Its tab is closed; do not look for it in
+Herdr.
 
 Load `session-review` now.
 
@@ -600,9 +571,9 @@ as the skill says, then report in the skill's output format.
 
 ## Coordination
 
-- Read: the OpenCode database (read-only), the run folder, the
-  handoffs folder `{handoffs}`, the session-reviews folder
-  `{reviews}`, and skills (read only).
+- Read: the session through `session-review`'s script, the run
+  folder, the handoffs folder `{handoffs}`, the session-reviews
+  folder `{reviews}`, and skills (read only).
 - Edit: only `{review}` and your report `{report}`.
 - Never edit skills, lessons, memories, rules files, cards or the run
   folder; the user picks what to apply.
@@ -662,33 +633,24 @@ fn name_reviewer(old: &str) -> String {
     format!("review-{old}").chars().take(32).collect()
 }
 
-/// Adds to the next hub's handoff how the old hub's tab closes and,
-/// when it has a `review` handoff, how its session review starts.
-fn append_old_hub_steps(
-    handoff: &Path,
-    old: &Agent,
-    review: Option<&Path>,
-) -> Result<(), HubError> {
-    let mut steps = format!(
+/// Adds to the next hub's handoff how the old hub's tab closes and how
+/// its session review starts.
+fn append_old_hub_steps(handoff: &Path, old: &Agent, review: &Path) -> Result<(), HubError> {
+    let steps = format!(
         r#"
 ## The old hub
 
 `{old}` handed off to you. Once it is idle or done, `hub next` lists
 it as to-close; run `hub clean` to close its tab.
-"#,
-        old = old.name,
-    );
-    if let Some(review) = review {
-        steps.push_str(&format!(
-            r#"Session reviews are off unless the user asks for them. If the user
+Session reviews are off unless the user asks for them. If the user
 does, run `hub next --start-reviews`, which starts `{reviewer}` from
 `{review}` once that tab has closed, and bring the review's pick list
 to the user.
 "#,
-            reviewer = name_reviewer(&old.name),
-            review = review.display(),
-        ));
-    }
+        old = old.name,
+        reviewer = name_reviewer(&old.name),
+        review = review.display(),
+    );
     OpenOptions::new()
         .append(true)
         .open(handoff)

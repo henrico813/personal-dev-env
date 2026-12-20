@@ -25,9 +25,8 @@ does not list, or when a session runs on another machine.
 - `no hub handoff for <old> -> hub adopt <old>`: an older hub of this
   run is still open, and no `hub handoff` started you from it. Run
   `hub adopt --run "<run folder>" <old>`. It writes the old hub's
-  review handoff, but none for an old hub that runs in Pi. Once the
-  old hub is idle, `hub next` lists it as `to-close`, and
-  `hub clean` closes its tab. In an auto run,
+  review handoff. Once the old hub is idle, `hub next` lists it as
+  `to-close`, and `hub clean` closes its tab. In an auto run,
   the front hub also adopts the run's auto hub once the run is over,
   as the `auto-run` skill says.
 - `no report from <name> after a prod`: the watch prodded `<name>`
