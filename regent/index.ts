@@ -4,8 +4,9 @@
  * shows as one line, `/tools` shows or hides their full output, and
  * `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news
- * line starts the hub's next turn. It repairs the session files after a full
- * disk cuts a write short. Load it with `pi -ne -e <path>/index.ts`.
+ * line starts the hub's next turn. A footer row shows when the last news
+ * came and how many reports wait unread. It repairs the session files after
+ * a full disk cuts a write short. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
 import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
@@ -20,6 +21,7 @@ import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
 import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
 import { setHubCommandTimeout } from "./hub-timeout.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
+import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
 import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
@@ -35,12 +37,13 @@ export default function hubView(pi: ExtensionAPI): void {
   registerCutOffRepair(pi, { agentDir: getAgentDir(), claudeDir: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude") });
   registerToolLines(pi, process.cwd());
   registerHubNext(pi);
+  registerStatusLine(pi);
   pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
   pi.registerCommand("tools", {
     description: "Show or hide full tool output",
     handler: async (args, ctx) => (isHelpRequest(args) ? showHelp(pi, "tools") : toggleTools(ctx)),
   });
-  registerHelp(pi, [...ANSWER_HELP, ...TOOL_HELP]);
+  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP]);
 }
 
 /** Flips full tool output for every tool line. The `/tools` handler. */
