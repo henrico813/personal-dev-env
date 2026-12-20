@@ -13,7 +13,7 @@ import (
 // the request, since its PATH may lack gh.
 type githubRunner struct{ gh string }
 
-func (g githubRunner) Tool() string { return "github" }
+func (g githubRunner) Tool() string { return approval.GitHubTool }
 
 // A gh that moved, such as on an upgrade, keeps the request approved, so a
 // rerun that finds gh again can still run it.

@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -55,5 +56,23 @@ func TestCheckCardRefusesBadCards(t *testing.T) {
 				t.Errorf("CheckCard() = %v, want an error with %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A card saved by a newer pdev may hold keys this build does not know.
+// Loading and saving it again must keep them, or the newer pdev loses what
+// its adapter filled in.
+func TestCardKeepsUnknownFields(t *testing.T) {
+	saved := `{"tool":"Demo","action":"add rules","full":"+ one line","risk":"normal","phone":"ask","badge":{"color":"red"}}`
+	var card Card
+
+	if err := json.Unmarshal([]byte(saved), &card); err != nil {
+		t.Fatal(err)
+	}
+	card.Subject = "one line"
+	again, err := json.Marshal(card)
+
+	if err != nil || !strings.Contains(string(again), `"badge":{"color":"red"}`) || !strings.Contains(string(again), `"subject":"one line"`) {
+		t.Errorf("saved again as %s (%v), want the badge key and the new subject", again, err)
 	}
 }
