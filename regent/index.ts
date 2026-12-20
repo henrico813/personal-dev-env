@@ -4,8 +4,8 @@
  * shows as one line, `/tools` shows or hides their full output, and
  * `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news
- * line starts the hub's next turn. A footer row shows when the last news
- * came and how many reports wait unread. It repairs the session files after
+ * line starts the hub's next turn. A footer row shows the model, when the
+ * last news came and how many reports wait unread. It repairs the session files after
  * a full disk cuts a write short. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */

@@ -10,22 +10,29 @@ const RUN = mkdtempSync(join(tmpdir(), "regent-status-"));
 after(() => rmSync(RUN, { recursive: true, force: true }));
 
 describe("describeStatusLine", () => {
-  /** The phone's hub screen is 40 columns wide, and each case must still read as the time and the count. */
+  /**
+   * The phone's hub screen is 40 columns wide, and each case must still read
+   * as the model, the time and the count; a long model name is cut first.
+   */
   test("spells every state within 40 columns", () => {
     const newsAt = new Date(2026, 11, 20, 8, 54);
+    const opus = { modelId: "claude-opus-5-5", thinkingLevel: "medium" };
+    const longModel = { modelId: "openrouter/some-vendor-extra-long-model-name-20261201", thinkingLevel: "xhigh" };
 
     const rows = [
-      describeStatusLine(newsAt, 2),
-      describeStatusLine(newsAt, 123),
-      describeStatusLine(null, 0),
-      describeStatusLine(newsAt, null),
+      describeStatusLine({ ...opus, newsAt, unread: 2 }),
+      describeStatusLine({ ...opus, newsAt: null, unread: 0 }),
+      describeStatusLine({ ...opus, newsAt, unread: null }),
+      describeStatusLine({ modelId: undefined, thinkingLevel: undefined, newsAt, unread: 2 }),
+      describeStatusLine({ ...longModel, newsAt: null, unread: 123 }),
     ];
 
     assert.deepEqual(rows, [
-      "last update 08:54, 2 unread",
-      "last update 08:54, 123 unread",
-      "no update yet, 0 unread",
-      "last update 08:54, unread unknown",
+      "opus-5-5 med · 08:54 · 2 unread",
+      "opus-5-5 med · no news · 0 unread",
+      "opus-5-5 med · 08:54 · ? unread",
+      "no model · 08:54 · 2 unread",
+      "some-vendo~ xhigh · no news · 123 unread",
     ]);
     for (const row of rows) assert.ok(row.length <= 40, `wider than 40: ${row}`);
   });
@@ -108,7 +115,13 @@ describe("registerStatusLine", () => {
     const entries = [];
     const rows = [];
     registerStatusLine({ on: (name, handler) => handlers.set(name, handler) });
-    const ctx = { hasUI: true, sessionManager: { getEntries: () => entries }, ui: { setStatus: (_key, text) => rows.push(text) } };
+    const ctx = {
+      hasUI: true,
+      model: { id: "claude-opus-5-5" },
+      thinkingLevel: "high",
+      sessionManager: { getEntries: () => entries },
+      ui: { setStatus: (_key, text) => rows.push(text) },
+    };
 
     // The first row shows at session start.
     handlers.get("session_start")({ reason: "startup" }, ctx);
@@ -124,6 +137,6 @@ describe("registerStatusLine", () => {
     mock.timers.tick(5_000);
     await waitForRows(rows, 3);
 
-    assert.deepEqual(rows, ["no update yet, 0 unread", "last update 08:54, 1 unread"]);
+    assert.deepEqual(rows, ["opus-5-5 high · no news · 0 unread", "opus-5-5 high · 08:54 · 1 unread"]);
   });
 });

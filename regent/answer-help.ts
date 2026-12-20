@@ -52,7 +52,7 @@ export const ANSWER_HELP: HelpSection[] = [
     rows: [{ term: "", text: "a failed read or the first problem, in red; else the newest waiting question; else the read time." }],
   },
   {
-    title: "Board strip, rows 3 and 4:",
-    rows: [{ term: "", text: "the two newest events, as on SINCE YOU LEFT." }],
+    title: "Board strip, rows 3 to 6:",
+    rows: [{ term: "", text: "the four newest events, as on SINCE YOU LEFT." }],
   },
 ];
