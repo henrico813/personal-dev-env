@@ -31,21 +31,16 @@ func startDetachedRunner(rec approval.Record) approval.Record {
 // Waits for an answer, then goes through the same locked path as the
 // foreground writer, so gh runs at most once whichever process gets there first.
 func runnerMain(id string) int {
-	for {
-		rec, err := approval.Load(id)
-		if err != nil {
-			return 1
-		}
-		if approval.Expired(rec) {
-			approval.StopGroup(rec.MoshiPID)
-			if rec.PaneID != "" {
-				startHerdrNotify(rec.ID)
-			}
-			return 0
-		}
-		if rec.State != approval.StatePending {
-			return reportOrRunOutput(id, rec.GH, io.Discard)
-		}
-		time.Sleep(runnerPoll)
+	rec, err := approval.Load(id)
+	if err != nil {
+		return exitFailed
 	}
+	answered, err := approval.WaitForAnswer(id, runnerPoll, findApproveProgram())
+	if err != nil {
+		return exitFailed
+	}
+	if !answered {
+		return 0
+	}
+	return reportOrRunOutput(id, rec.GH, io.Discard)
 }

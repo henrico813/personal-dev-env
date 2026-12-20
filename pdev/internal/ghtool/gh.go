@@ -192,32 +192,6 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func runGH(rec approval.Record, gh string, output io.Writer) int {
-	if gh == "" || !approval.IsExecutable(gh) {
-		// The request stays approved, so rerunning the command runs it.
-		fmt.Fprintf(stderr, "pde-gh-write: cannot find gh to run approved %s; rerun this exact command\n", rec.ID)
-		return 1
-	}
-	rec.State = approval.StateRunning
-	if err := approval.Save(rec); err != nil {
-		return printError(err)
-	}
-	capture := &limitedBuffer{}
-	if len(rec.Args) > 1 && rec.Args[1] == "merge" {
-		rec.Exit = runMerge(rec, gh, capture)
-	} else {
-		rec.Exit = runApproved(rec, gh, capture)
-	}
-	rec.Output = capture.String()
-	rec.State = approval.StateRan
-	if err := approval.Save(rec); err != nil {
-		// The record stays running, so reruns report interrupted and never rerun.
-		fmt.Fprintf(stderr, "pde-gh-write: gh exited %d but the result was not saved: %v\n", rec.Exit, err)
-	}
-	fmt.Fprint(output, rec.Output)
-	return rec.Exit
-}
-
 // Runs the approved command as the agent gave it and returns gh's exit
 // code, or 1 when gh could not start.
 func runApproved(rec approval.Record, gh string, output io.Writer) int {

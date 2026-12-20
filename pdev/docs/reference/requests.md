@@ -353,6 +353,13 @@ Requests are saved in the state directory,
 | `.record-*` | Temporary file while a record is saved |
 | `open-popup` | JSON with `pid`, `workspace_id`, and for another tool's popup `name`, of the open PDE popup; removed when it closes. See [Another Tool's Popup](#another-tools-popup) |
 
+Each run of `gh` for an approved request adds one line to
+`${XDG_STATE_HOME:-~/.local/state}/pde/approval-runs.log`: the request ID,
+`github` and the time in UTC, such as
+`3f9c... github 2026-12-20T18:04:11Z`. A rerun that prints a saved result
+adds no line, so a request ID on two lines ran twice. No program trims
+the log.
+
 Record fields, with those omitted when empty marked as optional:
 
 | Field | Meaning |

@@ -56,37 +56,23 @@ func printError(err error) int {
 // this so they never start it.
 var approveProgram = func() (string, error) { return approval.FindSibling("pde-pr-approve") }
 
-// Starts pde-pr-approve --moshi-ask ID unless the saved phone question still
-// runs, so reruns never send a second one. Callers hold the request lock, and
-// the returned record carries the saved PID for later saves under it.
-func startMoshi(rec approval.Record) approval.Record {
-	if rec.MoshiPID != 0 && approval.ProcessAlive(rec.MoshiPID) {
-		return rec
-	}
+// Returns the pde-pr-approve path, or "" when it cannot be found, which
+// starts nothing.
+func findApproveProgram() string {
 	path, err := approveProgram()
 	if err != nil {
-		return rec
+		return ""
 	}
-	pid, err := approval.StartDetached(path, "--moshi-ask", rec.ID)
-	if err != nil {
-		return rec
-	}
-	rec.MoshiPID = pid
-	// The new question replaces a failed one, so its reason no longer applies.
-	rec.MoshiError = ""
-	// Reruns check this PID before sending a question. If it cannot be saved,
-	// stop the question, or a rerun would send a second one.
-	if err := approval.SaveKeepingAge(rec); err != nil {
-		approval.StopGroup(pid)
-		rec.MoshiPID = 0
-	}
-	return rec
+	return path
 }
 
-// Starts pde-pr-approve --herdr-notify ID detached, so a slow Herdr cannot
-// delay the wait for an answer.
+// Starts pde-pr-approve --moshi-ask ID unless the saved phone question still
+// runs. Callers hold the request lock.
+func startMoshi(rec approval.Record) approval.Record {
+	return approval.StartMoshi(rec, findApproveProgram())
+}
+
+// Starts pde-pr-approve --herdr-notify ID detached.
 func startHerdrNotify(id string) {
-	if path, err := approveProgram(); err == nil {
-		_, _ = approval.StartDetached(path, "--herdr-notify", id)
-	}
+	approval.StartHerdrNotify(id, findApproveProgram())
 }
