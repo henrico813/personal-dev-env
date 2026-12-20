@@ -22,7 +22,7 @@ func TestEditChangesStopsBeforeBody(t *testing.T) {
 // Each of the eight gh pr actions keeps its popup and phone rows, and the user
 // approves the request's full text. No GitHub card is high risk, so no GitHub
 // popup shows "!".
-func TestBuildPRCardKeepsGitHubScreens(t *testing.T) {
+func TestBuildPRCardKeepsScreens(t *testing.T) {
 	cases := []struct {
 		name string
 		rec  Record
