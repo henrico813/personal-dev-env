@@ -35,7 +35,7 @@ func TestMainPicksEntryMode(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_REQUEST_ID", "")
 			for _, rec := range []approval.Record{
-				{ID: "waiting", State: approval.StatePending},
+				{Shared: approval.Shared{ID: "waiting", State: approval.StatePending}},
 			} {
 				if err := approval.Save(rec); err != nil {
 					t.Fatal(err)

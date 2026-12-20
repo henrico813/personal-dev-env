@@ -27,7 +27,7 @@ func approve(args []string) int {
 		return exitFailed
 	}
 	defer tty.Close()
-	if err := terminal.ShowPager(tty, rec.ApprovalText); err != nil {
+	if err := terminal.ShowPager(tty, approval.BuildPRCard(rec).Full); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: less failed: %v\n", err)
 		return exitFailed
 	}

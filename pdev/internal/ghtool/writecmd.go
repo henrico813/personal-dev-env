@@ -101,7 +101,7 @@ func loadOrCreate(req approval.Request, gh string, retry bool) (string, error) {
 			if rec.Dismissed {
 				rec.Dismissed = false
 				// Like dismissing, this keeps the request's age.
-				if err := approval.SaveKeepingAge(rec); err != nil {
+				if err := approval.SaveKeepingAge(&rec); err != nil {
 					return "", err
 				}
 				fmt.Fprintf(stderr, "pde-gh-write: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", rec.ID)
@@ -110,8 +110,8 @@ func loadOrCreate(req approval.Request, gh string, retry bool) (string, error) {
 			// Replace a phone question that ended without an answer, or the
 			// request would wait with nothing to answer on the phone. startMoshi
 			// does nothing while the earlier question is still running.
-			rec = startMoshi(rec)
-			rec = approval.EnsureRunner(rec, runnerStart)
+			startMoshi(&rec)
+			approval.EnsureRunner(&rec, runnerStart)
 		}
 		return rec.State, nil
 	}
@@ -130,10 +130,12 @@ func loadOrCreate(req approval.Request, gh string, retry bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rec = approval.Record{ID: req.ID, Args: req.Args, Title: req.Title, Body: req.Body,
-		BodyFile: req.BodyFile, ApprovalText: text, State: approval.StatePending,
-		Created: time.Now(), Directory: req.Directory, Repo: req.Repo, GH: gh,
-		PRTitle: currentTitle(gh, req, fetchedTitle), SessionID: os.Getenv("OPENCODE_SESSION_ID")}
+	rec = approval.Record{
+		Shared: approval.Shared{ID: req.ID, State: approval.StatePending, Created: time.Now(),
+			Directory: req.Directory, SessionID: os.Getenv("OPENCODE_SESSION_ID")},
+		Args: req.Args, Title: req.Title, Body: req.Body, BodyFile: req.BodyFile,
+		ApprovalText: text, Repo: req.Repo, GH: gh, PRTitle: currentTitle(gh, req, fetchedTitle),
+	}
 	if err := approval.Save(rec); err != nil {
 		return "", err
 	}
@@ -143,8 +145,8 @@ func loadOrCreate(req approval.Request, gh string, retry bool) (string, error) {
 		startHerdrNotify(rec.ID)
 	}
 	// runnerStart saves rec, so it needs the ask PID that startMoshi saved.
-	rec = startMoshi(rec)
-	runnerStart(rec)
+	startMoshi(&rec)
+	runnerStart(&rec)
 	return approval.StatePending, nil
 }
 

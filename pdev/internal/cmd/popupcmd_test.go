@@ -63,7 +63,7 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
 	for i, id := range []string{"first", "second"} {
-		rec := approval.Record{ID: id, Args: []string{"pr", "merge", fmt.Sprint(i + 1)}, State: approval.StatePending, Created: now.Add(time.Duration(i) * time.Second)}
+		rec := approval.Record{Shared: approval.Shared{ID: id, State: approval.StatePending, Created: now.Add(time.Duration(i) * time.Second), Workspace: "app", SessionTitle: "fix login"}, Args: []string{"pr", "merge", fmt.Sprint(i + 1)}}
 		if err := approval.Save(rec); err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	approvaltest.SetPopupSize(t, tty, 37, 14)
 	approvaltest.Replace(t, &popupIn, approvaltest.PopupTerminal(t, tty))
 	approvaltest.Replace(t, &popupOut, tty)
-	_, layout := terminal.PopupScreen(terminal.View{Rec: approval.Record{Args: []string{"pr", "merge", "1"}}, Queue: "1 of 2"}, 37, 14)
+	_, layout := terminal.PopupScreen(terminal.View{Card: approval.Card{Action: "merge", Target: "#1"}, Queue: "1 of 2"}, 37, 14)
 	return master, layout
 }
 
@@ -81,7 +81,7 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 // and could not say where the open one was. The popup must save its
 // workspace while it is open, and only then, or the inbox cannot lead the
 // user to it.
-func TestPopupRecordsItsWorkspaceWhileOpen(t *testing.T) {
+func TestPopupShowsAskerAndSavesWorkspace(t *testing.T) {
 	master, _ := queueTwoMerges(t)
 	// Herdr passes the workspace only in the plugin context, as in this
 	// trimmed copy from a real popup.
@@ -89,7 +89,8 @@ func TestPopupRecordsItsWorkspaceWhileOpen(t *testing.T) {
 	done := make(chan int, 1)
 	go func() { done <- approvePopup("first") }()
 
-	// The popup saves its workspace before it draws.
+	// The popup saves its workspace before it draws, and it shows who asked.
+	approvaltest.ReadUntil(t, master, "app / fix login")
 	approvaltest.ReadUntil(t, master, "Typed:")
 	open, openErr := approval.LoadPopup()
 	// g closes the popup at once.
@@ -113,7 +114,7 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The request was last changed an hour ago.
 	saved := time.Now().Add(-time.Hour).Round(0)
-	rec := approval.Record{ID: "dismissed", State: approval.StatePending, Updated: saved}
+	rec := approval.Record{Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Updated: saved}}
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func TestMergeShowsLookedUpPRTitle(t *testing.T) {
 
 	rec := newRequest(t, []string{"pr", "merge", "185", "--squash"})
 
-	if lines := approval.ContextLines(rec); rec.PRTitle != "Ship it" || !strings.Contains(strings.Join(lines, "\n"), "Ship it") {
+	if lines := approval.ContextLines(approval.BuildPRCard(rec), rec.Shared); rec.PRTitle != "Ship it" || !strings.Contains(strings.Join(lines, "\n"), "Ship it") {
 		t.Fatalf("PR title %q, context lines %q", rec.PRTitle, lines)
 	}
 }
@@ -41,7 +41,7 @@ func TestUnknownRepoShowsDirectoryLabel(t *testing.T) {
 
 	rec := newRequest(t, []string{"pr", "merge", "185"})
 
-	if got := strings.Join(approval.ContextLines(rec), "\n"); got != "merge #185\ndir: project" {
+	if got := strings.Join(approval.ContextLines(approval.BuildPRCard(rec), rec.Shared), "\n"); got != "merge #185\ndir: project" {
 		t.Fatalf("context = %q", got)
 	}
 }

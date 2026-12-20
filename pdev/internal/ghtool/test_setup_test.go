@@ -16,7 +16,7 @@ import (
 // through pde-pr-approve, and the no-op runnerStart from starting the test
 // binary as a runner. A test that needs either sets up a fake itself.
 func TestMain(m *testing.M) {
-	runnerStart = func(rec approval.Record) approval.Record { return rec }
+	runnerStart = func(approval.Saved) {}
 	approveProgram = func() (string, error) { return "", errors.New("tests set approveProgram") }
 	os.Unsetenv("HERDR_ENV")
 	os.Unsetenv("OPENCODE_SESSION_ID")

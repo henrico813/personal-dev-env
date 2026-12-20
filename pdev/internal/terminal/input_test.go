@@ -13,7 +13,7 @@ import (
 // "one moment..." stays shown, even while keys are typed, so a fast "yes"
 // and Enter that does nothing still says why.
 func TestPopupAppliesTapAndSettleRules(t *testing.T) {
-	_, layout := PopupScreen(View{Rec: approval.Record{ID: "id"}}, 37, 14)
+	_, layout := PopupScreen(View{}, 37, 14)
 	press := popupInput{b: keyEscape, isMouse: true, mouse: mouseReport{x: 10, y: layout.ApproveTop, press: true}}
 	release := popupInput{b: keyEscape, isMouse: true, mouse: mouseReport{x: 10, y: layout.ApproveTop}}
 	declinePress := popupInput{b: keyEscape, isMouse: true, mouse: mouseReport{x: 10, y: layout.DeclineTop, press: true}}

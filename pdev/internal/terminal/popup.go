@@ -28,12 +28,11 @@ func (l Layout) hit(x, y int) string {
 	return approval.ChoiceNone
 }
 
-// View is what the popup shows for one request. Queue reads like "1 of 2" and
-// shares the first line with what is being asked. selected is
-// approval.ChoiceYes or approval.ChoiceNo while a button waits for its
-// confirming tap.
+// What the popup shows for one request, its card and who asked. Queue reads
+// like "1 of 2", and selected names the button waiting for its confirming tap.
 type View struct {
-	Rec                            approval.Record
+	Card                           approval.Card
+	Who                            approval.Shared
 	Queue, typed, notice, selected string
 }
 
@@ -47,8 +46,12 @@ func PopupScreen(v View, cols, rows int) ([]string, Layout) {
 	if rows < 1 {
 		rows = 1
 	}
-	summary := approval.Summary(v.Rec)
-	header := headerLine(visibleScreenText(summary[0]), v.Queue, cols)
+	summary := approval.Summary(v.Card, v.Who)
+	queue := v.Queue
+	if v.Card.Risk == approval.RiskHigh {
+		queue = "! " + queue
+	}
+	header := headerLine(visibleScreenText(summary[0]), queue, cols)
 	if rows < 7 {
 		lines := []string{header}
 		for len(lines) < rows {
@@ -208,7 +211,7 @@ const requestCheckInterval = time.Second
 // for q, "focus" for g, or "gone" once stillWaiting reports false. A nil
 // stillWaiting turns that check off, and taps and Enter do nothing until
 // settle has passed.
-func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, settle time.Duration, stillWaiting func() bool) (string, error) {
+func AskPopup(in *os.File, out io.Writer, s approval.Saved, queue string, settle time.Duration, stillWaiting func() bool) (string, error) {
 	// Throws away input typed before the draw, for each queued request too.
 	// Herdr moves the keyboard here, so keys meant for another terminal could
 	// otherwise answer.
@@ -217,7 +220,8 @@ func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, set
 		return "", err
 	}
 	defer leave()
-	v := &View{Rec: rec, Queue: queue}
+	card := s.Card()
+	v := &View{Card: card, Who: *s.Common(), Queue: queue}
 	if settle > 0 {
 		v.notice = SettleNotice
 	}
@@ -288,7 +292,7 @@ func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, set
 			// drawPopup turns reporting back on.
 			fmt.Fprint(out, mouseReportingOff)
 			restore(in, old)
-			showDetails(rec)
+			showDetails(card.Full)
 			old, err = setRaw(in)
 			if err != nil {
 				return "", err
@@ -310,13 +314,13 @@ func AskPopup(in *os.File, out io.Writer, rec approval.Record, queue string, set
 	}
 }
 
-func showDetails(rec approval.Record) {
+func showDetails(full string) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return
 	}
 	defer tty.Close()
-	_ = ShowPager(tty, rec.ApprovalText)
+	_ = ShowPager(tty, full)
 }
 
 func clip(s string, width int) string {

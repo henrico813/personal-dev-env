@@ -35,7 +35,7 @@ func TestHerdrPopupUsesSocketRequest(t *testing.T) {
 	// notifyRequest opens the popup only for a request still waiting, so save
 	// one.
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{ID: "request-id", State: approval.StatePending}
+	rec := approval.Record{Shared: approval.Shared{ID: "request-id", State: approval.StatePending}}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestNotificationNamesComputerAndPopupWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{ID: "request-id", State: approval.StatePending, Workspace: "agent-work"}
+	rec := approval.Record{Shared: approval.Shared{ID: "request-id", State: approval.StatePending, Workspace: "agent-app"}}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestNotificationNamesComputerAndPopupWorkspace(t *testing.T) {
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"
 case "$1 $2" in
 "status server") echo socket: $HERDR_TEST_SOCKET ;;
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"agent-work","focused":false},{"workspace_id":"w3","label":"review","focused":true}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"agent-app","focused":false},{"workspace_id":"w3","label":"review","focused":true}]}}' ;;
 esac`)
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("HERDR_TEST_SOCKET", socket)
@@ -118,6 +118,21 @@ esac`)
 	want := "notification show PR approval on " + host + " --body Answer the popup in review"
 	if !strings.Contains(string(calls), want) {
 		t.Fatalf("notification is not %q: %q", want, calls)
+	}
+}
+
+// Every tool's requests reach the same Herdr client. The title must name the
+// tool, or the user cannot tell a tracker request from a pull request.
+func TestNotificationTitleNamesToolAndComputer(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := notificationTitle(approval.Card{Tool: "Tracker"})
+
+	if want := "Tracker approval on " + host; got != want {
+		t.Fatalf("notificationTitle() = %q, want %q", got, want)
 	}
 }
 
@@ -178,7 +193,7 @@ func openInboxWhileHerdrRefuses(t *testing.T, popup string) (code int, calls str
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	discardStderr(t)
-	if err := approval.Save(approval.Record{ID: "waiting", State: approval.StatePending}); err != nil {
+	if err := approval.Save(approval.Record{Shared: approval.Shared{ID: "waiting", State: approval.StatePending}}); err != nil {
 		t.Fatal(err)
 	}
 	// Other tools write this JSON, so a renamed key or moved file must fail.
@@ -235,7 +250,7 @@ func TestInboxPopupChecksOtherMachines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			if tt.waiting {
-				if err := approval.Save(approval.Record{ID: "waiting", State: approval.StatePending}); err != nil {
+				if err := approval.Save(approval.Record{Shared: approval.Shared{ID: "waiting", State: approval.StatePending}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -287,7 +302,7 @@ esac`)
 // must use the herdr installed beside it.
 func TestInboxFindsHerdrBesideItself(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := approval.Save(approval.Record{ID: "dismissed", State: approval.StatePending, Dismissed: true}); err != nil {
+	if err := approval.Save(approval.Record{Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Dismissed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	// A Unix socket stands in for Herdr's and accepts the popup.
@@ -335,7 +350,7 @@ func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 	// The fake herdr logs each call, so the test can see marker changes.
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
 	for _, id := range []string{"first", "second"} {
-		if err := approval.Save(approval.Record{ID: id, State: approval.StatePending, PaneID: "w1:p2"}); err != nil {
+		if err := approval.Save(approval.Record{Shared: approval.Shared{ID: id, State: approval.StatePending, PaneID: "w1:p2"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

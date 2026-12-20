@@ -41,10 +41,10 @@ var stderr io.Writer = os.Stderr
 // start it.
 var runnerStart = startGHRunner
 
-func startGHRunner(rec approval.Record) approval.Record {
+func startGHRunner(s approval.Saved) {
 	path, err := approval.FindSibling("pde-gh")
 	if err != nil {
-		return rec
+		return
 	}
-	return approval.StartRunner(rec, path)
+	approval.StartRunner(s, path)
 }

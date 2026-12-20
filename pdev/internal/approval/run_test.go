@@ -28,7 +28,7 @@ func saveApproved(t *testing.T, id string) string {
 	t.Helper()
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	if err := Save(Record{ID: id, Args: []string{"pr", "ready", "12"}, State: StateApproved}); err != nil {
+	if err := Save(Record{Shared: Shared{ID: id, State: StateApproved}, Args: []string{"pr", "ready", "12"}}); err != nil {
 		t.Fatal(err)
 	}
 	return filepath.Join(state, "pde")

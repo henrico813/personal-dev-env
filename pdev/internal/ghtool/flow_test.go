@@ -231,7 +231,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	args := []string{"pr", "ready", "12"}
 	rec := newRequest(t, args)
 	rec.Dismissed = true
-	if err := approval.SaveKeepingAge(rec); err != nil {
+	if err := approval.SaveKeepingAge(&rec); err != nil {
 		t.Fatal(err)
 	}
 	// The fake pde-pr-approve logs how it was started.
