@@ -190,9 +190,9 @@ impl Program for PiProgram {
     }
 
     /// Reads every entry in file order, abandoned branches included,
-    /// since their replies cost tokens too. `seq` is the entry's place
-    /// among the lines that parse, from 1. A tool call's output is the text of the `toolResult`
-    /// message that names its ID.
+    /// since their replies cost tokens too. `seq` counts the lines that
+    /// parse, from 1. A tool call's output is the text of the
+    /// `toolResult` message that names the call's ID.
     fn read_transcript(&self, session: &str) -> Result<Option<Transcript>, ProgramError> {
         if !Path::new(session).is_file() {
             return Ok(None);
