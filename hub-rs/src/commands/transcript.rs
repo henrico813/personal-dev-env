@@ -49,9 +49,10 @@ pub fn run_transcript(tools: &Tools<'_>, session: Option<&str>) -> Result<Outcom
     Ok(Outcome::from_line(line))
 }
 
-/// Returns `typed`, else the session this command runs in. Its
-/// program's variable names it, or else Herdr's record of this pane
-/// does, since Pi sets no variable for the commands its tools run.
+/// Returns the session `typed` names, else the session this command
+/// runs in. A variable from the running program names that session.
+/// Pi sets no such variable for the commands its tools run, so
+/// Herdr's record of this pane names it instead.
 fn find_session_to_read(tools: &Tools<'_>, typed: Option<&str>) -> Result<SessionRef, HubError> {
     if let Some(id) = typed {
         return Ok(SessionRef::from_typed_id(id));
