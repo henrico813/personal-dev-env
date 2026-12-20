@@ -4,14 +4,18 @@
  * shows as one line, `/tools` shows or hides their full output, and
  * `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news
- * line starts the hub's next turn. Load it with `pi -ne -e <path>/index.ts`.
+ * line starts the hub's next turn. It repairs the session files after a full
+ * disk cuts a write short. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
 import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
-import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { ANSWER_HELP } from "./answer-help.ts";
 import { registerAnswerPath } from "./answer-path.ts";
+import { registerCutOffRepair } from "./cut-off-repair.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
 import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
 import { setHubCommandTimeout } from "./hub-timeout.ts";
@@ -27,6 +31,8 @@ export default function hubView(pi: ExtensionAPI): void {
     if (isToolCallEventType("bash", event)) setHubCommandTimeout(event.input);
   });
   registerAnswerPath(pi);
+  // The same folders the Claude bridge reads.
+  registerCutOffRepair(pi, { agentDir: getAgentDir(), claudeDir: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude") });
   registerToolLines(pi, process.cwd());
   registerHubNext(pi);
   pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
