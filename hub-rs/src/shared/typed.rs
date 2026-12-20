@@ -29,8 +29,8 @@ pub(crate) fn is_typed_by_user(text: &str) -> bool {
 }
 
 /// Returns the user's own messages in every top-level session on this
-/// machine, sent at or after `since`, oldest first. A program that
-/// cannot read sessions yet, such as Pi, adds none.
+/// machine, sent at or after `since`, oldest first. A program whose
+/// adapter cannot read messages adds none.
 ///
 /// # Errors
 ///

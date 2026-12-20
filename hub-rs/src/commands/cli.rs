@@ -376,12 +376,12 @@ a merge, a done card, or never
     },
     /// Print what the user typed
     ///
-    /// Prints each message the user typed in any top-level OpenCode
-    /// session on this machine since TIME, oldest first, with its time
-    /// and session ID. Subagent sessions, hub and watch messages and
-    /// each session's first prompt are left out. Pi sessions are not
-    /// read yet. A hub runs it before it lists a question as waiting,
-    /// since the user may have answered in another chat.
+    /// Prints each message the user typed in any top-level OpenCode or
+    /// Pi session on this machine since TIME, oldest first, with its
+    /// time and session ID, which is a file path for Pi. Subagent
+    /// sessions, hub and watch messages and each session's first prompt
+    /// are left out. A hub runs it before it lists a question as
+    /// waiting, since the user may have answered in another chat.
     #[command(after_help = "Example: hub typed --since 2026-12-16")]
     Typed {
         /// A local date, which means its midnight, or a local date and

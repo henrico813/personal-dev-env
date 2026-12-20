@@ -623,7 +623,11 @@ fn check_once_skips_program_without_worker_starts() {
             context_tokens: Some(191_000),
             can_start,
         };
-        let pi = PiProgram::new(PathBuf::from("unused-regent"), PathBuf::from("unused-pi"));
+        let pi = PiProgram::new(
+            PathBuf::from("unused-regent"),
+            PathBuf::from("unused-pi"),
+            PathBuf::from("unused-sessions"),
+        );
         let tools = Tools {
             programs: Programs::new(&program, &pi),
             ..test_tools.tools()

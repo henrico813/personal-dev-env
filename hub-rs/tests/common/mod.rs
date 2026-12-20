@@ -829,9 +829,10 @@ impl Program for InMemoryProgram {
 /// `~/.local/state`. The folder holds the run folder `run`; the state
 /// folder `state`, with its request folder `pr-write` and parked folder
 /// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
-/// `pi` commands of the Pi adapter; and the `prs` tool's list
-/// `prs/list.json`. The request and parked folders, the commands and
-/// the list do not exist until a test writes them. A test that uses
+/// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
+/// `prs` tool's list `prs/list.json`. The request and parked folders,
+/// the commands, the sessions folder and the list do not exist until a
+/// test writes them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
 /// holds the process lock, so a second one would wait for it forever.
 pub struct TestTools {
@@ -866,7 +867,11 @@ impl TestTools {
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
             opencode: OpenCodeProgram::new(folder.path().join("opencode.db")),
-            pi: PiProgram::new(folder.path().join("regent"), folder.path().join("pi")),
+            pi: PiProgram::new(
+                folder.path().join("regent"),
+                folder.path().join("pi"),
+                folder.path().join("pi-sessions"),
+            ),
             requests: RequestFolder::new(state_folder.join("pr-write")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
@@ -920,6 +925,11 @@ impl TestTools {
     /// The OpenCode database file, which no test has made yet.
     pub fn build_opencode_path(&self) -> PathBuf {
         self.folder.path().join("opencode.db")
+    }
+
+    /// Pi's sessions folder, which no test has made yet.
+    pub fn build_pi_sessions_path(&self) -> PathBuf {
+        self.folder.path().join("pi-sessions")
     }
 }
 

@@ -406,8 +406,9 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 ### typed
 
 `hub typed --since TIME` prints each message the user typed in any
-top-level OpenCode session on this PC at or after TIME, oldest first,
-one line each, as local time, session ID and text:
+top-level OpenCode or Pi session on this PC at or after TIME, oldest
+first, one line each, as local time, session ID and text. A Pi
+session's ID is the path of its session file:
 
 ```text
 2026-12-16 09:14 ses_0a1b2c3d4e5f keep the old logs
@@ -424,10 +425,11 @@ it prints only `The user typed nothing since 2026-12-16 00:00.`
 - TIME is a local date, which means its midnight, such as
   `2026-12-16`, or a local date and time, such as `2026-12-16T09:00`
   or `2026-12-16 09:00`, the form each line starts with.
-- Exits 2 when TIME is neither, and 1 when the OpenCode database
-  cannot be read.
-- Pi sessions are not read yet, and sessions on another PC are not
-  in this PC's database.
+- Exits 2 when TIME is neither, and 1 when the OpenCode database or
+  Pi's sessions folder cannot be read.
+- Pi's sessions come from `~/.pi/agent/sessions`, and a session file
+  not changed since TIME is skipped. Sessions on another PC are not
+  read.
 
 ### week
 
