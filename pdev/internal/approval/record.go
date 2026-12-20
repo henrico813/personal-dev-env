@@ -14,17 +14,19 @@ import (
 // the PID of a phone question or runner is not a change; see SaveKeepingAge.
 const Expiry = 4 * time.Hour
 
-// An answer from the terminal, the Herdr popup, or the phone moves a record
-// from pending to approved or declined. pde-gh-write, or the request's runner,
-// moves an approved record to running before gh starts and to ran after it
-// exits. Finding running under the lock means that run died, and it is never
-// retried.
+// An answer from the terminal, the Herdr popup, or the phone moves a request
+// from pending to approved or declined. RunApproved moves an approved request
+// to running before its run, and to ran or interrupted after it ends.
 const (
 	StatePending  = "pending"
 	StateApproved = "approved"
 	StateDeclined = "declined"
-	StateRunning  = "running"
-	StateRan      = "ran"
+	// Found under the lock, it means the run died, so it is never run again.
+	StateRunning = "running"
+	StateRan     = "ran"
+	// A run ended without pdev knowing whether the tool changed, such as a
+	// timeout or a bad reply. Like running, it is never run again.
+	StateInterrupted = "interrupted"
 )
 
 // Answers from the popup, the terminal prompt, and the phone. ChoiceNone means
@@ -40,9 +42,9 @@ const (
 	ChoiceGone = "gone"
 )
 
-// The fields every request record saves. Record embeds it, and encoding/json
-// writes embedded fields as top-level keys, so a pr-write file keeps the same
-// keys.
+// The fields every saved request holds. Record and Envelope embed it, and
+// encoding/json writes embedded fields as top-level keys, so a pr-write file
+// keeps its keys.
 type Shared struct {
 	ID        string    `json:"id"`
 	Directory string    `json:"directory,omitempty"`
@@ -86,20 +88,6 @@ type Record struct {
 	// Context shown to the approver.
 	Repo    string `json:"repo,omitempty"`
 	PRTitle string `json:"pr_title,omitempty"` // Looked up when the request sets no title.
-}
-
-// Returns the GitHub runner's input. The payload is the whole record, since it
-// holds the approved gh arguments and text.
-func (rec Record) ToRunInput() (RunInput, error) {
-	payload, err := json.Marshal(rec)
-	if err != nil {
-		return RunInput{}, err
-	}
-	in := RunInput{ID: rec.ID, Directory: rec.Directory, Payload: payload}
-	if len(rec.Args) > 1 {
-		in.Action = rec.Args[1]
-	}
-	return in, nil
 }
 
 func stateDir() string {
@@ -147,13 +135,15 @@ func SaveKeepingAge(s Saved) error {
 }
 
 // Write saves rec with its Updated time as given; Save is for a change.
+func Write(rec Record) error { return writeJSON(recordPath(rec.ID), rec) }
+
 // Replacing the completed temporary file keeps readers from seeing a partial record.
-func Write(rec Record) error {
-	dir := stateDir()
+func writeJSON(path string, v any) error {
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(rec)
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -169,15 +159,18 @@ func Write(rec Record) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), recordPath(rec.ID))
+	return os.Rename(file.Name(), path)
 }
 
 // Lock waits for the request's lock and holds it until the file is closed.
-func Lock(id string) (*os.File, error) {
-	if err := os.MkdirAll(stateDir(), 0o700); err != nil {
+func Lock(id string) (*os.File, error) { return lockPath(recordPath(id)) }
+
+// Waits for the lock beside the request saved at path.
+func lockPath(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(recordPath(id)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

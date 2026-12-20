@@ -65,7 +65,8 @@ func (a execAdapter) Prepare(ctx context.Context, action string, request []byte,
 }
 
 // Runs the program with "run" after its registry arguments. A timeout or a
-// bad reply is an error, so RunApproved never runs the request again.
+// bad reply is an error, so RunApproved saves the request as interrupted and
+// never runs it again.
 func (a execAdapter) Run(ctx context.Context, in RunInput) (RunResult, error) {
 	message := map[string]any{
 		"protocol":   protocolVersion,

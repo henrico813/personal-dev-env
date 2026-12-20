@@ -2,6 +2,7 @@ package approval
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,43 +16,64 @@ type Outcome int
 const (
 	// The request could not be locked, read or saved, and nothing ran.
 	OutcomeFailed Outcome = iota
-	// Ran now. With an error the result was not saved, so the record stays
+	// Ran now. With an error the result was not saved, so the request stays
 	// running and later calls report it interrupted.
 	OutcomeRan
 	// An earlier call ran it; the result holds what it saved.
 	OutcomeRanEarlier
 	OutcomeWaiting
 	OutcomeDeclined
-	// A run started and never saved its result. The tool may have changed,
-	// so the request never runs again.
+	// A run started and never saved its result, or ended without pdev
+	// knowing whether the tool changed. The request never runs again.
 	OutcomeInterrupted
-	// The Runner cannot run now, and the request stays approved.
+	// The request or the Runner cannot run now, and the request stays approved.
 	OutcomeRefused
 )
 
 // Runs an approved request with r, or reports what an earlier call left. The
 // request lock is held throughout, so of several callers only the first runs it.
 func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
-	lockFile, err := Lock(id)
+	path := buildEnvelopePath(id)
+	if r.Tool() == GitHubTool {
+		path = recordPath(id)
+	}
+	lockFile, err := lockPath(path)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	rec, err := Load(id)
+	s, err := loadSaved(id, r.Tool())
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	switch rec.State {
+	if s.Tool() != r.Tool() {
+		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, s.Tool(), r.Tool())
+	}
+	shared := s.Common()
+	switch shared.State {
 	case StateApproved:
-		return runLocked(rec, r)
+		return runLocked(s, r)
 	case StateRan:
-		return OutcomeRanEarlier, RunResult{Exit: rec.Exit, Output: rec.Output}, nil
+		return OutcomeRanEarlier, RunResult{Exit: shared.Exit, Output: shared.Output}, nil
 	case StateDeclined:
 		return OutcomeDeclined, RunResult{}, nil
-	case StateRunning:
+	case StateRunning, StateInterrupted:
 		return OutcomeInterrupted, RunResult{}, nil
 	}
 	return OutcomeWaiting, RunResult{}, nil
+}
+
+// A GitHub request is a pr-write record and any other tool's is an envelope.
+func loadSaved(id, tool string) (Saved, error) {
+	if tool == GitHubTool {
+		rec, err := Load(id)
+		return &rec, err
+	}
+	env, found, err := LoadEnvelope(id)
+	if err == nil && !found {
+		err = fmt.Errorf("request %s: %w", id, os.ErrNotExist)
+	}
+	return env, err
 }
 
 // Waits for an answer to request id, checking every poll, and reports whether
@@ -77,30 +99,34 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 	}
 }
 
-// The caller holds the request lock. The record is saved as running before
-// the run, so a crash during it leaves a record that is never run again.
-func runLocked(rec Record, r Runner) (Outcome, RunResult, error) {
+// The caller holds the request lock. The request is saved as running before
+// the run, so a crash during it leaves a request that is never run again.
+func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
+	in, err := s.RunInput()
+	if err != nil {
+		return OutcomeRefused, RunResult{}, err
+	}
 	if checker, ok := r.(readyChecker); ok {
-		if err := checker.CheckReady(); err != nil {
+		if err := checker.CheckReady(in); err != nil {
 			return OutcomeRefused, RunResult{}, err
 		}
 	}
-	in, err := rec.ToRunInput()
-	if err != nil {
+	shared := s.Common()
+	shared.State = StateRunning
+	if err := s.Save(); err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	rec.State = StateRunning
-	if err := Save(rec); err != nil {
-		return OutcomeFailed, RunResult{}, err
+	logRun(shared.ID, r.Tool())
+	result, runErr := r.Run(context.Background(), in)
+	outcome := OutcomeRan
+	shared.State = StateRan
+	// A failed run is saved as ran only when the Runner marks it Unchanged, so
+	// --retry may ask again.
+	if runErr != nil || (result.Exit != 0 && !result.Unchanged) {
+		outcome, shared.State = OutcomeInterrupted, StateInterrupted
 	}
-	logRun(rec.ID, r.Tool())
-	result, err := r.Run(context.Background(), in)
-	if err != nil {
-		return OutcomeInterrupted, result, err
-	}
-	rec.Exit, rec.Output = result.Exit, result.Output
-	rec.State = StateRan
-	return OutcomeRan, result, Save(rec)
+	s.SetResult(result)
+	return outcome, result, errors.Join(runErr, s.Save())
 }
 
 // Appends "ID TOOL TIME" to approval-runs.log beside the request folder, so
