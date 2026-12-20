@@ -40,7 +40,7 @@ pub(crate) fn read_typed_since(
     since: Timestamp,
 ) -> Result<Vec<UserMessage>, ProgramError> {
     let mut typed = Vec::new();
-    for name in [ProgramName::OpenCode, ProgramName::Pi] {
+    for name in ProgramName::ALL {
         match programs.get(name).read_all_user_messages_since(since) {
             Ok(messages) => typed.extend(
                 messages

@@ -22,7 +22,7 @@ use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    rules, send, sidebar, status, typed, waiting, week,
+    rules, send, sidebar, status, transcript, typed, usage, waiting, week,
 };
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
@@ -98,12 +98,8 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         ),
         cards: CardCli::new(PathBuf::from("card")),
         pull_requests: GhCli::new(PathBuf::from("gh")),
-        opencode: OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db")),
-        pi: PiProgram::new(
-            PathBuf::from("regent"),
-            PathBuf::from("pi"),
-            home.join(".pi/agent/sessions"),
-        ),
+        opencode: OpenCodeProgram::from_home(&home),
+        pi: PiProgram::from_home(&home),
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),
@@ -387,8 +383,17 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             let notifier = to_phone.then_some(Path::new("moshi-hook"));
             week::run_week(&tools, &now, &find_week_baselines(&home), notifier)
         }
+        Command::Transcript { session, program } => {
+            transcript::run_transcript(&tools, session.as_deref(), *program)
+        }
+        Command::Usage { date } => usage::run_usage(&tools, *date, now.time_zone()),
         Command::Alive { session } => {
-            alive::run_alive(&tools, &SessionRef::from_typed_id(session), &now)
+            let session = SessionRef::from_typed_id(session).ok_or_else(|| {
+                HubError::Usage(format!(
+                    "hub knows no program whose session IDs look like {session}"
+                ))
+            })?;
+            alive::run_alive(&tools, &session, &now)
         }
         Command::Requests { json } => requests::run_requests(&tools, *json, now.timestamp()),
         Command::Go => sidebar::run_go(&tools),

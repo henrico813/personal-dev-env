@@ -19,11 +19,11 @@ use hub::external::herdr::{
     Agent, AgentKind, AgentStart, AgentStatus, DeskBoard, Herdr, HerdrCode, HerdrError, NewPlace,
     Pane, PaneDestination, PlaceIds, ProcessInfo, Workspace,
 };
-use hub::external::programs::opencode::OpenCodeProgram;
+use hub::external::programs::opencode::{self, OpenCodeProgram};
 use hub::external::programs::pi::PiProgram;
 use hub::external::programs::{
     Activity, Program, ProgramError, ProgramName, ProgramStart, Programs, Role, SessionRef,
-    SessionTimes, StartRequest, UserMessage,
+    SessionStep, SessionTimes, StartRequest, Transcript, UserMessage,
 };
 use hub::external::requests::RequestFolder;
 use hub::shared::Tools;
@@ -750,7 +750,7 @@ impl Cards for InMemoryCards {
     }
 }
 
-/// A program adapter that gives `context_tokens` for every session
+/// An OpenCode adapter that gives `context_tokens` for every session
 /// and has no other data, like a program whose sessions are new. It
 /// builds no starts.
 pub struct InMemoryProgram {
@@ -760,6 +760,10 @@ pub struct InMemoryProgram {
 }
 
 impl Program for InMemoryProgram {
+    fn name(&self) -> ProgramName {
+        opencode::PROGRAM
+    }
+
     fn read_context_tokens(&self, _session: &str) -> Result<Option<u64>, ProgramError> {
         Ok(self.context_tokens)
     }
@@ -800,6 +804,18 @@ impl Program for InMemoryProgram {
         &self,
         _since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError> {
+        Ok(Vec::new())
+    }
+
+    fn read_transcript(&self, _session: &str) -> Result<Option<Transcript>, ProgramError> {
+        Ok(None)
+    }
+
+    fn list_steps_between(
+        &self,
+        _start: Timestamp,
+        _end: Timestamp,
+    ) -> Result<Vec<SessionStep>, ProgramError> {
         Ok(Vec::new())
     }
 
@@ -885,7 +901,7 @@ impl TestTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            programs: Programs::new(&self.opencode, &self.pi),
+            programs: Programs::new([&self.opencode, &self.pi]),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),
@@ -994,6 +1010,17 @@ pub fn write_opencode_times(path: &Path, session: &str, created_ms: i64, updated
         .unwrap();
 }
 
+/// Adds a `session_v2` row with the session's title and no folder.
+pub fn write_opencode_title(path: &Path, session: &str, title: &str) {
+    let database = open_session_table(path);
+    database
+        .execute(
+            "insert into session_v2 (id, title) values (?1, ?2)",
+            rusqlite::params![session, title],
+        )
+        .unwrap();
+}
+
 /// Adds a `session_v2` row for a subagent session that the session
 /// `parent` started.
 pub fn write_opencode_subagent(path: &Path, session: &str, parent: &str) {
@@ -1006,6 +1033,18 @@ pub fn write_opencode_subagent(path: &Path, session: &str, parent: &str) {
         .unwrap();
 }
 
+/// Adds a `session_v2` row for a session forked from `parent` at
+/// `created_ms`, in milliseconds.
+pub fn write_opencode_fork(path: &Path, session: &str, parent: &str, created_ms: i64) {
+    let database = open_session_table(path);
+    database
+        .execute(
+            "insert into session_v2 (id, fork_session_id, time_created) values (?1, ?2, ?3)",
+            rusqlite::params![session, parent, created_ms],
+        )
+        .unwrap();
+}
+
 /// Opens the database at `path` with the columns of `session_v2` the
 /// hub reads, making the table first when it is missing.
 fn open_session_table(path: &Path) -> Connection {
@@ -1013,7 +1052,8 @@ fn open_session_table(path: &Path) -> Connection {
     database
         .execute(
             "create table if not exists session_v2 (id text primary key, directory text, \
-             time_created integer, time_updated integer, parent_id text)",
+             time_created integer, time_updated integer, parent_id text, title text, \
+             fork_session_id text)",
             [],
         )
         .unwrap();
@@ -1055,7 +1095,7 @@ pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) ->
 /// The OpenCode session `id`, as `OPENCODE_SESSION_ID` gives it.
 pub fn make_opencode_session(id: &str) -> SessionRef {
     SessionRef {
-        program: ProgramName::OpenCode,
+        program: opencode::PROGRAM,
         id: id.to_owned(),
     }
 }
