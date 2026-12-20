@@ -3,9 +3,9 @@
 //! program. Commands ask `Programs` for an adapter, by program name or
 //! by the kind Herdr reports for a pane, and never read a program's own
 //! files or write its arguments. The programs are OpenCode and Pi. Pi's
-//! adapter reads a session's context, first-reply effort and user
-//! messages, and starts hubs. It answers every other question with
-//! `ProgramError::NotSupported`.
+//! adapter reads a session's context, first-reply effort, user
+//! messages, transcript and model steps, and starts hubs. It answers
+//! every other question with `ProgramError::NotSupported`.
 
 pub mod opencode;
 pub mod pi;
@@ -14,6 +14,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, Zoned};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::external::herdr::AgentKind;
 
@@ -25,6 +27,10 @@ pub enum ProgramName {
 }
 
 impl ProgramName {
+    /// Every program, for a command that reads them all, such as
+    /// `hub typed`. Add each new program here.
+    pub const ALL: [ProgramName; 2] = [ProgramName::OpenCode, ProgramName::Pi];
+
     /// Returns the name saved records use, such as `opencode`.
     pub fn to_saved_name(self) -> String {
         let name = match self {
@@ -205,6 +211,18 @@ pub trait Program {
         since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError>;
 
+    /// Returns the session's messages and its subagents' model steps,
+    /// or `None` when the program has no such session.
+    fn read_transcript(&self, session: &str) -> Result<Option<Transcript>, ProgramError>;
+
+    /// Returns the model steps of every session, subagents included,
+    /// saved at or after `start` and before `end`, oldest first.
+    fn list_steps_between(
+        &self,
+        start: Timestamp,
+        end: Timestamp,
+    ) -> Result<Vec<SessionStep>, ProgramError>;
+
     /// Returns how Herdr starts a new session for `request`.
     fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError>;
 
@@ -304,6 +322,92 @@ pub struct UserMessage {
     pub text: String,
 }
 
+/// One session's messages in the order its program saved them, which
+/// `hub transcript` prints for `session-review`'s scripts.
+#[derive(Debug, Serialize)]
+pub struct Transcript {
+    /// The session's title, or `None` when its program saved none.
+    pub title: Option<String>,
+    pub entries: Vec<TranscriptEntry>,
+    /// The sessions this one started, such as OpenCode's subagents.
+    pub subagents: Vec<Subagent>,
+}
+
+/// One message of a transcript. `seq` orders a session's entries, and
+/// `at_ms` is when the program saved the message, in milliseconds since
+/// 1970.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TranscriptEntry {
+    /// A message the program stores as the user's.
+    User { seq: i64, at_ms: i64, text: String },
+    /// One model step and the tools it called.
+    Reply {
+        seq: i64,
+        at_ms: i64,
+        #[serde(flatten)]
+        usage: StepUsage,
+        tools: Vec<ToolCall>,
+    },
+    /// The program replaced the context with a summary. Pi saves no
+    /// reason.
+    Compaction {
+        seq: i64,
+        at_ms: i64,
+        reason: Option<String>,
+    },
+}
+
+/// The model and tokens of one model step. A name the program did not
+/// save is `?`.
+#[derive(Debug, Serialize)]
+pub struct StepUsage {
+    /// Such as `claude-code`.
+    pub provider: String,
+    /// Such as `claude-opus-5-5[1m]`.
+    pub model: String,
+    pub tokens: TokenCounts,
+}
+
+/// The tokens of one model step. `input` counts only uncached input.
+#[derive(Debug, Serialize)]
+pub struct TokenCounts {
+    pub input: u64,
+    pub output: u64,
+    pub reasoning: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+/// One tool call of a reply, with the text the tool returned, or none
+/// before it returns.
+#[derive(Debug, Serialize)]
+pub struct ToolCall {
+    pub name: String,
+    /// The arguments as the program saved them, such as
+    /// `{"command": "ls"}`.
+    pub input: Value,
+    pub output: String,
+}
+
+/// A session that another session started, with its model steps.
+#[derive(Debug, Serialize)]
+pub struct Subagent {
+    pub id: String,
+    pub title: Option<String>,
+    pub replies: Vec<StepUsage>,
+}
+
+/// One model step of any session, which `hub usage` prints.
+#[derive(Debug, Serialize)]
+pub struct SessionStep {
+    pub session: String,
+    pub title: Option<String>,
+    pub at_ms: i64,
+    #[serde(flatten)]
+    pub usage: StepUsage,
+}
+
 /// Whether a session works, finished its turn or stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityWord {
@@ -359,10 +463,10 @@ mod tests {
     }
 
     /// A saved name that `from_saved_name` cannot read makes `hub`
-    /// drop the saved line with no error. Add each new program here.
+    /// drop the saved line with no error.
     #[test]
     fn from_saved_name_reads_every_saved_name() {
-        for program in [ProgramName::OpenCode, ProgramName::Pi] {
+        for program in ProgramName::ALL {
             let saved = program.to_saved_name();
 
             assert_eq!(

@@ -11,7 +11,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
 use super::{
-    Activity, ActivityWord, Program, ProgramError, ProgramStart, Role, SessionTimes, StartRequest,
+    Activity, ActivityWord, Program, ProgramError, ProgramStart, Role, SessionStep, SessionTimes,
+    StartRequest, StepUsage, Subagent, TokenCounts, ToolCall, Transcript, TranscriptEntry,
     UserMessage,
 };
 
@@ -76,6 +77,18 @@ impl Program for OpenCodeProgram {
         since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError> {
         Ok(self.database.read_all_user_messages_since(since)?)
+    }
+
+    fn read_transcript(&self, session: &str) -> Result<Option<Transcript>, ProgramError> {
+        Ok(self.database.read_transcript(session)?)
+    }
+
+    fn list_steps_between(
+        &self,
+        start: Timestamp,
+        end: Timestamp,
+    ) -> Result<Vec<SessionStep>, ProgramError> {
+        Ok(self.database.list_steps_between(start, end)?)
     }
 
     fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError> {
@@ -401,6 +414,117 @@ impl OpenCodeDb {
         )
     }
 
+    /// Returns the session's user, assistant and compaction rows, and
+    /// its direct subagents' assistant rows, or `None` when `session_v2`
+    /// lacks the session.
+    fn read_transcript(&self, session: &str) -> Result<Option<Transcript>, OpenCodeError> {
+        let Some(connection) = self.open()? else {
+            return Ok(None);
+        };
+        let title: Option<Option<String>> = connection
+            .query_row(
+                "select title from session_v2 where id = ?1",
+                [session],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(OpenCodeError::Database)?;
+        let Some(title) = title else {
+            return Ok(None);
+        };
+        let mut statement = connection
+            .prepare(
+                "select type, seq, time_created, data from session_message \
+                 where session_id = ?1 order by seq",
+            )
+            .map_err(OpenCodeError::Database)?;
+        let rows = statement
+            .query_map([session], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(OpenCodeError::Database)?;
+        let mut entries = Vec::new();
+        for row in rows {
+            let (kind, seq, at_ms, data) = row.map_err(OpenCodeError::Database)?;
+            let data = parse_row_data(&data)?;
+            entries.push(match kind.as_str() {
+                "user" => TranscriptEntry::User {
+                    seq,
+                    at_ms,
+                    text: data["text"].as_str().unwrap_or_default().to_owned(),
+                },
+                "assistant" => TranscriptEntry::Reply {
+                    seq,
+                    at_ms,
+                    usage: read_step_usage(&data),
+                    tools: list_tool_calls(&data),
+                },
+                "compaction" => TranscriptEntry::Compaction {
+                    seq,
+                    at_ms,
+                    reason: data["reason"].as_str().map(str::to_owned),
+                },
+                _ => continue,
+            });
+        }
+        Ok(Some(Transcript {
+            title,
+            entries,
+            subagents: read_subagents(&connection, session)?,
+        }))
+    }
+
+    /// Returns the assistant rows saved at or after `start` and before
+    /// `end` in every session, oldest first, subagents included.
+    fn list_steps_between(
+        &self,
+        start: Timestamp,
+        end: Timestamp,
+    ) -> Result<Vec<SessionStep>, OpenCodeError> {
+        let Some(connection) = self.open()? else {
+            return Ok(Vec::new());
+        };
+        let mut statement = connection
+            .prepare(
+                "select message.session_id, session.title, message.time_created, message.data \
+                 from session_message message \
+                 left join session_v2 session on session.id = message.session_id \
+                 where message.type = 'assistant' \
+                 and message.time_created >= ?1 and message.time_created < ?2 \
+                 order by message.time_created, message.seq",
+            )
+            .map_err(OpenCodeError::Database)?;
+        let rows = statement
+            .query_map(
+                params![start.as_millisecond(), end.as_millisecond()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .map_err(OpenCodeError::Database)?;
+        let mut steps = Vec::new();
+        for row in rows {
+            let (session, title, at_ms, data) = row.map_err(OpenCodeError::Database)?;
+            steps.push(SessionStep {
+                session,
+                title,
+                at_ms,
+                usage: read_step_usage(&parse_row_data(&data)?),
+            });
+        }
+        Ok(steps)
+    }
+
     /// Opens the database read-only, or returns `None` when this machine
     /// has none.
     fn open(&self) -> Result<Option<Connection>, OpenCodeError> {
@@ -439,6 +563,88 @@ fn query_user_messages(
         messages.push(UserMessage { session, at, text });
     }
     Ok(messages)
+}
+
+/// Returns each direct subagent of `session` with its assistant rows,
+/// in subagent ID order. A subagent with no reply yet has none.
+fn read_subagents(connection: &Connection, session: &str) -> Result<Vec<Subagent>, OpenCodeError> {
+    let mut statement = connection
+        .prepare(
+            "select session.id, session.title, message.data from session_v2 session \
+             left join session_message message \
+             on message.session_id = session.id and message.type = 'assistant' \
+             where session.parent_id = ?1 order by session.id, message.seq",
+        )
+        .map_err(OpenCodeError::Database)?;
+    let rows = statement
+        .query_map([session], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(OpenCodeError::Database)?;
+    let mut subagents: Vec<Subagent> = Vec::new();
+    for row in rows {
+        let (id, title, data) = row.map_err(OpenCodeError::Database)?;
+        if subagents.last().is_none_or(|last| last.id != id) {
+            subagents.push(Subagent {
+                id,
+                title,
+                replies: Vec::new(),
+            });
+        }
+        if let (Some(data), Some(subagent)) = (data, subagents.last_mut()) {
+            subagent
+                .replies
+                .push(read_step_usage(&parse_row_data(&data)?));
+        }
+    }
+    Ok(subagents)
+}
+
+/// Reads an assistant row's model and tokens, with reasoning apart
+/// from output.
+fn read_step_usage(reply: &Value) -> StepUsage {
+    let read_name = |pointer| {
+        let name = reply.pointer(pointer).and_then(Value::as_str);
+        name.unwrap_or("?").to_owned()
+    };
+    let read_count = |pointer| reply.pointer(pointer).and_then(Value::as_u64).unwrap_or(0);
+    StepUsage {
+        provider: read_name("/model/providerID"),
+        model: read_name("/model/id"),
+        tokens: TokenCounts {
+            input: read_count("/tokens/input"),
+            output: read_count("/tokens/output"),
+            reasoning: read_count("/tokens/reasoning"),
+            cache_read: read_count("/tokens/cache/read"),
+            cache_write: read_count("/tokens/cache/write"),
+        },
+    }
+}
+
+/// Returns the tool parts of an assistant row, each with its input and
+/// its output's text parts joined.
+fn list_tool_calls(reply: &Value) -> Vec<ToolCall> {
+    let Some(parts) = reply["content"].as_array() else {
+        return Vec::new();
+    };
+    parts
+        .iter()
+        .filter(|part| part["type"] == "tool")
+        .map(|part| ToolCall {
+            name: part["name"].as_str().unwrap_or("?").to_owned(),
+            input: part["state"]["input"].clone(),
+            output: part["state"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|output| output["text"].as_str())
+                .collect(),
+        })
+        .collect()
 }
 
 /// Reads one row's `data` column, which OpenCode stores as JSON.

@@ -478,6 +478,40 @@ Longest gap 111 min (base 60)
 - Pi messages are not counted yet, and it reads only the sessions
   stored where it runs.
 
+### transcript
+
+`hub transcript [--session ID]` prints one line of JSON with a
+session's messages, which `session-review`'s scripts read. ID is an
+OpenCode session ID or the path of a Pi session file. Without
+`--session` it reads the session it runs in: from
+`OPENCODE_SESSION_ID` or `PI_SESSION_FILE`, else from Herdr's record
+of the `HERDR_PANE_ID` pane, since Pi sets no variable for the
+commands its tools run.
+
+```json
+{"program":"pi","session":"~/.pi/agent/sessions/--srv-demo--/2026-12-16T09-00-00-000Z_0a1b.jsonl","context_tokens":41200,"title":"demo-hub","entries":[...],"subagents":[]}
+```
+
+- `entries` holds each user message, reply and compaction in the
+  order the program saved them. A reply has its provider, model,
+  tokens and tool calls, each call with its input and output.
+- `subagents` holds each OpenCode subagent with its replies' models
+  and tokens. Pi has none.
+- `context_tokens` is the context by the program's own count, as
+  `hub status` shows it.
+- Exits 3 when no session is named and none is found, and 1 when the
+  named session is not on this machine or the program's data cannot
+  be read.
+
+### usage
+
+`hub usage --date DATE` prints one line of JSON for each model step
+saved on DATE, a local day, in every OpenCode and Pi session on this
+PC, oldest first, with its session, title, time, model and tokens.
+`session-review`'s day review reads it. A Pi session file not changed
+since that day is skipped. Exits 2 when DATE is not a date such as
+`2026-12-16`.
+
 ### requests
 
 `hub requests [--json]` reads every pde-gh-write request file and

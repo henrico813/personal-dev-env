@@ -1,0 +1,6 @@
+{"type":"session","version":3,"id":"sample-tools","timestamp":"2026-12-01T10:00:00.000Z"}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-01T10:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"Read the handoff"}]}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-12-01T10:00:05.000Z","message":{"role":"assistant","provider":"claude-bridge","model":"claude-sonnet-5-5","content":[{"type":"toolCall","id":"call-1","name":"bash","arguments":{"command":"ls"}}],"usage":{"input":12,"output":30,"cacheRead":400,"cacheWrite":50},"stopReason":"toolUse"}}
+{"type":"message","id":"r1","parentId":"a1","timestamp":"2026-12-01T10:00:06.000Z","message":{"role":"toolResult","toolCallId":"call-1","toolName":"bash","content":[{"type":"text","text":"notes.md"}],"isError":false}}
+{"type":"session_info","id":"i1","parentId":"r1","timestamp":"2026-12-01T10:00:07.000Z","name":"demo-hub"}
+{"type":"compaction","id":"c1","parentId":"i1","timestamp":"2026-12-01T10:01:00.000Z","firstKeptEntryId":"a1","tokensBefore":500}

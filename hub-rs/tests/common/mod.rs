@@ -23,7 +23,7 @@ use hub::external::programs::opencode::OpenCodeProgram;
 use hub::external::programs::pi::PiProgram;
 use hub::external::programs::{
     Activity, Program, ProgramError, ProgramName, ProgramStart, Programs, Role, SessionRef,
-    SessionTimes, StartRequest, UserMessage,
+    SessionStep, SessionTimes, StartRequest, Transcript, UserMessage,
 };
 use hub::external::requests::RequestFolder;
 use hub::shared::Tools;
@@ -803,6 +803,18 @@ impl Program for InMemoryProgram {
         Ok(Vec::new())
     }
 
+    fn read_transcript(&self, _session: &str) -> Result<Option<Transcript>, ProgramError> {
+        Ok(None)
+    }
+
+    fn list_steps_between(
+        &self,
+        _start: Timestamp,
+        _end: Timestamp,
+    ) -> Result<Vec<SessionStep>, ProgramError> {
+        Ok(Vec::new())
+    }
+
     fn build_start(&self, _request: &StartRequest) -> Result<ProgramStart, ProgramError> {
         Err(ProgramError::Read(
             "the fake program starts nothing".to_owned(),
@@ -994,6 +1006,17 @@ pub fn write_opencode_times(path: &Path, session: &str, created_ms: i64, updated
         .unwrap();
 }
 
+/// Adds a `session_v2` row with the session's title and no folder.
+pub fn write_opencode_title(path: &Path, session: &str, title: &str) {
+    let database = open_session_table(path);
+    database
+        .execute(
+            "insert into session_v2 (id, title) values (?1, ?2)",
+            rusqlite::params![session, title],
+        )
+        .unwrap();
+}
+
 /// Adds a `session_v2` row for a subagent session that the session
 /// `parent` started.
 pub fn write_opencode_subagent(path: &Path, session: &str, parent: &str) {
@@ -1013,7 +1036,7 @@ fn open_session_table(path: &Path) -> Connection {
     database
         .execute(
             "create table if not exists session_v2 (id text primary key, directory text, \
-             time_created integer, time_updated integer, parent_id text)",
+             time_created integer, time_updated integer, parent_id text, title text)",
             [],
         )
         .unwrap();

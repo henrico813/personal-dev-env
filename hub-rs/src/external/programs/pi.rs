@@ -1,8 +1,8 @@
-//! Pi's adapter. It reads a session's context, first-reply effort and
-//! user messages from its session file, whose path is the Pi session
-//! ID, and starts a hub through the `regent` launcher. Every other
-//! question gets `ProgramError::NotSupported`, which callers tell apart
-//! from a session with no data.
+//! Pi's adapter. It reads a session's context, first-reply effort, user
+//! messages, transcript and model steps from its session file, whose
+//! path is the Pi session ID, and starts a hub through the `regent`
+//! launcher. Every other question gets `ProgramError::NotSupported`,
+//! which callers tell apart from a session with no data.
 //!
 //! Pi saves a session as a tree: each entry names its parent in
 //! `parentId`, and going back to an earlier entry starts a new branch.
@@ -23,8 +23,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::{
-    Activity, Program, ProgramError, ProgramName, ProgramStart, Role, SessionTimes, StartRequest,
-    UserMessage,
+    Activity, Program, ProgramError, ProgramName, ProgramStart, Role, SessionStep, SessionTimes,
+    StartRequest, StepUsage, TokenCounts, ToolCall, Transcript, TranscriptEntry, UserMessage,
 };
 
 /// Herdr's `--kind` for a Pi pane.
@@ -189,6 +189,83 @@ impl Program for PiProgram {
         Ok(messages)
     }
 
+    /// Reads every entry in file order, abandoned branches included,
+    /// since their replies cost tokens too. `seq` is the entry's place
+    /// among the lines that parse, from 1. A tool call's output is the text of the `toolResult`
+    /// message that names its ID.
+    fn read_transcript(&self, session: &str) -> Result<Option<Transcript>, ProgramError> {
+        if !Path::new(session).is_file() {
+            return Ok(None);
+        }
+        let entries = read_entries(session)?;
+        let outputs: HashMap<&str, String> = entries
+            .iter()
+            .filter_map(|entry| {
+                let message = entry.message.as_ref()?;
+                Some((message.tool_call_id.as_deref()?, message.join_text()))
+            })
+            .collect();
+        let mut transcript = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            let seq = index as i64 + 1;
+            let at_ms = entry.timestamp.map_or(0, |at| at.as_millisecond());
+            if entry.kind == "compaction" {
+                transcript.push(TranscriptEntry::Compaction {
+                    seq,
+                    at_ms,
+                    reason: None,
+                });
+            } else if let Some(message) = entry.as_user_message() {
+                transcript.push(TranscriptEntry::User {
+                    seq,
+                    at_ms,
+                    text: message.join_text(),
+                });
+            } else if let Some(message) = entry.as_reply() {
+                transcript.push(TranscriptEntry::Reply {
+                    seq,
+                    at_ms,
+                    usage: message.read_step_usage(),
+                    tools: message.list_tool_calls(&outputs),
+                });
+            }
+        }
+        Ok(Some(Transcript {
+            title: find_title(&entries),
+            entries: transcript,
+            subagents: Vec::new(),
+        }))
+    }
+
+    /// Reads each session file that changed at or after `start`.
+    fn list_steps_between(
+        &self,
+        start: Timestamp,
+        end: Timestamp,
+    ) -> Result<Vec<SessionStep>, ProgramError> {
+        let mut steps = Vec::new();
+        for file in list_session_files(&self.sessions, start)? {
+            let session = file.display().to_string();
+            let entries = read_entries(&session)?;
+            let title = find_title(&entries);
+            for entry in &entries {
+                let (Some(at), Some(reply)) = (entry.timestamp, entry.as_reply()) else {
+                    continue;
+                };
+                if at >= start && at < end {
+                    steps.push(SessionStep {
+                        session: session.clone(),
+                        title: title.clone(),
+                        at_ms: at.as_millisecond(),
+                        usage: reply.read_step_usage(),
+                    });
+                }
+            }
+        }
+        steps.sort_by_key(|step| step.at_ms);
+        Ok(steps)
+    }
+
     /// Builds a hub's start from the launcher's arguments, then `--model`
     /// and `--thinking` from the request's model, such as
     /// `claude-bridge/claude-sonnet-5-5#medium`. A worker is refused.
@@ -288,6 +365,8 @@ struct Entry {
     thinking_level: Option<String>,
     #[serde(default, deserialize_with = "parse_timestamp_or_none")]
     timestamp: Option<Timestamp>,
+    /// The session's name, in a `session_info` entry.
+    name: Option<String>,
     message: Option<Message>,
 }
 
@@ -315,9 +394,52 @@ struct Message {
     /// A list of parts, such as text and tool calls, or one string.
     #[serde(default)]
     content: Value,
+    provider: Option<String>,
+    model: Option<String>,
+    /// The tool call a `toolResult` message answers.
+    #[serde(rename = "toolCallId")]
+    tool_call_id: Option<String>,
 }
 
 impl Message {
+    /// Returns the reply's model and tokens. Pi counts reasoning as
+    /// output, so reasoning is 0.
+    fn read_step_usage(&self) -> StepUsage {
+        let usage = self.usage.clone().unwrap_or_default();
+        StepUsage {
+            provider: self.provider.clone().unwrap_or_else(|| "?".to_owned()),
+            model: self.model.clone().unwrap_or_else(|| "?".to_owned()),
+            tokens: TokenCounts {
+                input: usage.input,
+                output: usage.output,
+                reasoning: 0,
+                cache_read: usage.cache_read,
+                cache_write: usage.cache_write,
+            },
+        }
+    }
+
+    /// Returns the reply's tool calls, each with its output from
+    /// `outputs`, by tool call ID.
+    fn list_tool_calls(&self, outputs: &HashMap<&str, String>) -> Vec<ToolCall> {
+        let Some(parts) = self.content.as_array() else {
+            return Vec::new();
+        };
+        parts
+            .iter()
+            .filter(|part| part["type"] == "toolCall")
+            .map(|part| ToolCall {
+                name: part["name"].as_str().unwrap_or("?").to_owned(),
+                input: part["arguments"].clone(),
+                output: part["id"]
+                    .as_str()
+                    .and_then(|id| outputs.get(id))
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+
     /// Returns the text parts joined by line breaks, or the whole text
     /// when Pi saved the content as one string.
     fn join_text(&self) -> String {
@@ -354,13 +476,22 @@ impl Message {
 }
 
 /// The token counts Pi saves with a reply.
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Usage {
     input: u64,
     output: u64,
     cache_read: u64,
     cache_write: u64,
+}
+
+/// Returns the name of the newest `session_info` entry that has one.
+fn find_title(entries: &[Entry]) -> Option<String> {
+    entries
+        .iter()
+        .rev()
+        .filter(|entry| entry.kind == "session_info")
+        .find_map(|entry| entry.name.clone())
 }
 
 /// Returns the session's user messages saved at or after `since`,

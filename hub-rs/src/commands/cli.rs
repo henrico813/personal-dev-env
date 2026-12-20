@@ -67,6 +67,8 @@ one used last.
   answer   Save the user's answer
   typed    Print what the user typed
   week     Count last week's messages
+  transcript Print a session as JSON
+  usage    Print a day's model steps
   handoff* Start the next hub
   launch*  Start a worker from a handoff
   adopt*   Take on an old hub or worker
@@ -401,6 +403,29 @@ a merge, a done card, or never
         /// Also send the lines to the phone with moshi-hook
         #[arg(long)]
         send: bool,
+    },
+    /// Print a session as JSON
+    ///
+    /// Prints one line of JSON with a session's messages, model steps,
+    /// tool calls and subagents, from OpenCode or Pi. Without --session
+    /// it reads the session it runs in. session-review's scripts read
+    /// it.
+    #[command(after_help = "Example: hub transcript")]
+    Transcript {
+        /// An OpenCode session ID, or a Pi session file
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
+    /// Print a day's model steps
+    ///
+    /// Prints one line of JSON for each model step saved on DATE, a
+    /// local day, in every OpenCode and Pi session on this machine,
+    /// oldest first. session-review's day review reads it.
+    #[command(after_help = "Example: hub usage --date 2026-12-16")]
+    Usage {
+        /// A local date, such as 2026-12-16
+        #[arg(long, value_name = "DATE", value_parser = parse_date)]
+        date: Date,
     },
     /// Start the next hub
     ///
@@ -812,6 +837,8 @@ impl Command {
             Command::Answer { .. } => "answer",
             Command::Typed { .. } => "typed",
             Command::Week { .. } => "week",
+            Command::Transcript { .. } => "transcript",
+            Command::Usage { .. } => "usage",
             Command::Handoff { .. } => "handoff",
             Command::Launch { .. } => "launch",
             Command::Adopt { .. } => "adopt",
@@ -874,6 +901,12 @@ fn parse_since(text: &str) -> Result<DateTime, String> {
                 .map(|date| date.to_datetime(Time::midnight()))
         })
         .ok_or_else(|| format!("'{text}' is not a date such as 2026-12-16 or 2026-12-16T09:00"))
+}
+
+/// Reads `--date` as a local date, such as `2026-12-16`.
+fn parse_date(text: &str) -> Result<Date, String> {
+    Date::strptime("%Y-%m-%d", text)
+        .map_err(|_| format!("'{text}' is not a date such as 2026-12-16"))
 }
 
 /// Splits `hub answer`'s values, `Q2 ANSWER` or `KEY Q3 ANSWER`, into
@@ -1075,6 +1108,8 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Answer { .. }
         | Command::Typed { .. }
         | Command::Week { .. }
+        | Command::Transcript { .. }
+        | Command::Usage { .. }
         | Command::Handoff { .. }
         | Command::Launch { .. }
         | Command::Adopt { .. }
