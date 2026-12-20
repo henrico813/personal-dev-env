@@ -480,23 +480,25 @@ Longest gap 111 min (base 60)
 
 ### transcript
 
-`hub transcript [--session ID]` prints one line of JSON with a
-session's messages, which `session-review`'s scripts read. ID is an
-OpenCode session ID or the path of a Pi session file. Without
-`--session` it reads the session it runs in: from
-`OPENCODE_SESSION_ID` or `PI_SESSION_FILE`, else from Herdr's record
-of the `HERDR_PANE_ID` pane, since Pi sets no variable for the
-commands its tools run.
+`hub transcript [--session ID [--program NAME]]` prints one line of
+JSON with a session's messages, which `session-review`'s scripts
+read. ID is an OpenCode session ID or the path of a Pi session file,
+which may be relative. NAME, `opencode` or `pi`, names the program
+when the ID's shape cannot tell it. Without `--session` it reads the
+session it runs in: from `OPENCODE_SESSION_ID` or `PI_SESSION_FILE`,
+else from Herdr's record of the `HERDR_PANE_ID` pane, since Pi sets
+no variable for the commands its tools run.
 
 ```json
-{"program":"pi","session":"~/.pi/agent/sessions/--srv-demo--/2026-12-16T09-00-00-000Z_0a1b.jsonl","context_tokens":41200,"title":"demo-hub","entries":[...],"subagents":[]}
+{"program":"pi","session":"/srv/demo/.pi/agent/sessions/--srv-demo--/2026-12-16T09-00-00-000Z_0a1b.jsonl","context_tokens":41200,"title":"demo-hub","entries":[...],"subagents":[]}
 ```
 
 - `entries` holds each user message, reply and compaction in the
   order the program saved them. A reply has its provider, model,
-  tokens and tool calls, each call with its input and output.
+  tokens and tool calls, each call with its input, its output and
+  `is_error`. A failed call's output is its error message.
 - `subagents` holds each OpenCode subagent with its replies' models
-  and tokens. Pi has none.
+  and tokens. hub reads no Pi subagents.
 - `context_tokens` is the context by the program's own count, as
   `hub status` shows it.
 - Exits 3 when no session is named and none is found, and 1 when the
@@ -507,10 +509,24 @@ commands its tools run.
 
 `hub usage --date DATE` prints one line of JSON for each model step
 saved on DATE, a local day, in every OpenCode and Pi session on this
-PC, oldest first, with its session, title, time, model and tokens.
-`session-review`'s day review reads it. A Pi session file not changed
-since that day is skipped. Exits 2 when DATE is not a date such as
-`2026-12-16`.
+PC, oldest first. `session-review`'s day review reads it.
+
+```json
+{"program":"opencode","session":"ses_0a1b","title":"Fix login","at_ms":1797440400000,"provider":"claude-code","model":"claude-opus-5-5","tokens":{"input":3,"output":20,"reasoning":5,"cache_read":900,"cache_write":40}}
+```
+
+- `program` is `opencode` or `pi`, and `at_ms` is the step's time in
+  milliseconds since 1970.
+- `tokens.input` leaves out cache reads, which `cache_read` counts.
+  Pi counts reasoning in `output`, so its `reasoning` is 0.
+- A provider or model the program did not save is `?`, and a title
+  it did not save is `null`.
+- A forked session's copies of its parent's steps are left out, so
+  each step counts once.
+- A Pi session file not changed since that day is skipped.
+- hub keeps nothing. It reads each program's own data, so a day is
+  there only as long as the program keeps it.
+- Exits 2 when DATE is not a date such as `2026-12-16`.
 
 ### requests
 

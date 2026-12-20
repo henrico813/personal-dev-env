@@ -387,7 +387,9 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             let notifier = to_phone.then_some(Path::new("moshi-hook"));
             week::run_week(&tools, &now, &find_week_baselines(&home), notifier)
         }
-        Command::Transcript { session } => transcript::run_transcript(&tools, session.as_deref()),
+        Command::Transcript { session, program } => {
+            transcript::run_transcript(&tools, session.as_deref(), *program)
+        }
         Command::Usage { date } => usage::run_usage(&tools, *date, now.time_zone()),
         Command::Alive { session } => {
             alive::run_alive(&tools, &SessionRef::from_typed_id(session), &now)

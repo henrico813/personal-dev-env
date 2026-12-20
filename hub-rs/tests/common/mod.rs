@@ -1029,6 +1029,18 @@ pub fn write_opencode_subagent(path: &Path, session: &str, parent: &str) {
         .unwrap();
 }
 
+/// Adds a `session_v2` row for a session forked from `parent` at
+/// `created_ms`, in milliseconds.
+pub fn write_opencode_fork(path: &Path, session: &str, parent: &str, created_ms: i64) {
+    let database = open_session_table(path);
+    database
+        .execute(
+            "insert into session_v2 (id, fork_session_id, time_created) values (?1, ?2, ?3)",
+            rusqlite::params![session, parent, created_ms],
+        )
+        .unwrap();
+}
+
 /// Opens the database at `path` with the columns of `session_v2` the
 /// hub reads, making the table first when it is missing.
 fn open_session_table(path: &Path) -> Connection {
@@ -1036,7 +1048,8 @@ fn open_session_table(path: &Path) -> Connection {
     database
         .execute(
             "create table if not exists session_v2 (id text primary key, directory text, \
-             time_created integer, time_updated integer, parent_id text, title text)",
+             time_created integer, time_updated integer, parent_id text, title text, \
+             fork_session_id text)",
             [],
         )
         .unwrap();

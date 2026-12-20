@@ -387,7 +387,9 @@ pub struct ToolCall {
     /// The arguments as the program saved them, such as
     /// `{"command": "ls"}`.
     pub input: Value,
+    /// The tool's error message when `is_error` is true.
     pub output: String,
+    pub is_error: bool,
 }
 
 /// A session that another session started, with its model steps.
