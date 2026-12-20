@@ -1,6 +1,6 @@
 /**
  * Shows the hub's status row in Pi's footer, such as
- * `opus-5-5 med · 08:54 · 2 unread`. Every 5 seconds it reads the model
+ * `opus-5-5 med · updated 08:54 · 2 unread`. Every 5 seconds it reads the model
  * and thinking level, finds the newest hub news line in the session and
  * counts the unread reports in the hub's run folder. Start with
  * `registerStatusLine`; `describeStatusLine` holds all of the row's text.
@@ -19,9 +19,6 @@ const STATUS_KEY = "hub-status";
 /** An unread report, such as `report-docs-fix.md`. `hub read` renames it to `report-docs-fix.<time>.read`. */
 const UNREAD_REPORT = /^report-[^.]+\.md$/;
 
-/** The phone's hub screen is 40 columns wide. */
-const ROW_COLUMNS = 40;
-
 /** Short words for Pi's thinking levels. A level not listed shows as it is. */
 const SHORT_LEVELS: Record<string, string> = { minimal: "min", medium: "med" };
 
@@ -31,7 +28,7 @@ export const STATUS_HELP: HelpSection[] = [
     title: "Footer status row:",
     rows: [
       { term: "opus-5-5 med", text: "the model and its thinking level" },
-      { term: "08:54", text: "the newest hub news line" },
+      { term: "updated 08:54", text: "the time of the newest hub news line" },
       { term: "2 unread", text: "reports hub read has not archived" },
       { term: "", text: "no news before the first news; ? unread when the run folder cannot be read." },
     ],
@@ -84,18 +81,15 @@ export function registerStatusLine(pi: ExtensionAPI): void {
 }
 
 /**
- * Returns the row, such as `opus-5-5 med · 08:54 · 2 unread`, within 40
- * columns. A long model name is cut to fit, so the time and count always show.
+ * Returns the row, such as `opus-5-5 med · updated 08:54 · 2 unread`. The row
+ * is never shortened; a screen too narrow for it cuts off the end.
  */
 export function describeStatusLine(facts: StatusFacts): string {
-  const news = facts.newsAt === null ? "no news" : formatClock(facts.newsAt);
-  const reports = facts.unread === null ? "? unread" : `${facts.unread} unread`;
-  const rest = ` · ${news} · ${reports}`;
+  const model = facts.modelId === undefined ? "no model" : shortenModelId(facts.modelId);
   const level = facts.thinkingLevel === undefined ? "" : ` ${SHORT_LEVELS[facts.thinkingLevel] ?? facts.thinkingLevel}`;
-  let model = facts.modelId === undefined ? "no model" : shortenModelId(facts.modelId);
-  const room = ROW_COLUMNS - rest.length - level.length;
-  if (model.length > room) model = `${model.slice(0, Math.max(room - 1, 0))}~`;
-  return `${model}${level}${rest}`;
+  const news = facts.newsAt === null ? "no news" : `updated ${formatClock(facts.newsAt)}`;
+  const reports = facts.unread === null ? "? unread" : `${facts.unread} unread`;
+  return `${model}${level} · ${news} · ${reports}`;
 }
 
 /** Returns the time of the newest hub news line in `entries`, or null when none came. */
