@@ -3,8 +3,8 @@
 //! program. Commands ask `Programs` for an adapter, by program name or
 //! by the kind Herdr reports for a pane, and never read a program's own
 //! files or write its arguments. The programs are OpenCode and Pi. Pi's
-//! adapter reads a session's context, first-reply effort and model, and
-//! starts hubs. It answers every other question with
+//! adapter reads a session's context, first-reply effort and user
+//! messages, and starts hubs. It answers every other question with
 //! `ProgramError::NotSupported`.
 
 pub mod opencode;

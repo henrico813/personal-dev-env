@@ -1,8 +1,8 @@
-//! Pi's adapter. It reads a session's context and first-reply effort
-//! from its session file, whose path is the Pi session ID, and starts a
-//! hub through the `regent` launcher. Every other question gets
-//! `ProgramError::NotSupported`, which callers tell apart from a session
-//! with no data.
+//! Pi's adapter. It reads a session's context, first-reply effort and
+//! user messages from its session file, whose path is the Pi session
+//! ID, and starts a hub through the `regent` launcher. Every other
+//! question gets `ProgramError::NotSupported`, which callers tell apart
+//! from a session with no data.
 //!
 //! Pi saves a session as a tree: each entry names its parent in
 //! `parentId`, and going back to an earlier entry starts a new branch.
@@ -10,14 +10,17 @@
 //! next request continues.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::SystemTime;
 
 use jiff::{Timestamp, Zoned};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 
 use super::{
     Activity, Program, ProgramError, ProgramName, ProgramStart, Role, SessionTimes, StartRequest,
@@ -36,6 +39,9 @@ const MISSING_FILE_EXIT: i32 = 3;
 pub struct PiProgram {
     regent: PathBuf,
     pi: PathBuf,
+    /// Pi's sessions folder, `~/.pi/agent/sessions`, with one folder of
+    /// session files for each working folder.
+    sessions: PathBuf,
     /// The arguments of the first `regent --pi-args` that worked, so a
     /// handoff's model check and start run it once.
     regent_pi_args: OnceLock<Vec<String>>,
@@ -43,11 +49,12 @@ pub struct PiProgram {
 
 impl PiProgram {
     /// Holds the `regent` command, which prints Pi's start arguments,
-    /// and the `pi` command, which lists models.
-    pub fn new(regent: PathBuf, pi: PathBuf) -> PiProgram {
+    /// the `pi` command, which lists models, and Pi's sessions folder.
+    pub fn new(regent: PathBuf, pi: PathBuf, sessions: PathBuf) -> PiProgram {
         PiProgram {
             regent,
             pi,
+            sessions,
             regent_pi_args: OnceLock::new(),
         }
     }
@@ -157,17 +164,29 @@ impl Program for PiProgram {
 
     fn read_user_messages_since(
         &self,
-        _session: &str,
-        _since: Timestamp,
+        session: &str,
+        since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError> {
-        refuse("read the messages of")
+        Ok(list_user_messages(session, &read_entries(session)?, since))
     }
 
+    /// Reads each session file that changed at or after `since`. Pi has
+    /// no subagent sessions, so every file counts.
     fn read_all_user_messages_since(
         &self,
-        _since: Timestamp,
+        since: Timestamp,
     ) -> Result<Vec<UserMessage>, ProgramError> {
-        refuse("read the messages of")
+        let mut messages = Vec::new();
+        for file in list_session_files(&self.sessions, since)? {
+            let session = file.display().to_string();
+            messages.extend(list_user_messages(
+                &session,
+                &read_entries(&session)?,
+                since,
+            ));
+        }
+        messages.sort_by_key(|message| message.at);
+        Ok(messages)
     }
 
     /// Builds a hub's start from the launcher's arguments, then `--model`
@@ -267,6 +286,8 @@ struct Entry {
     parent_id: Option<String>,
     #[serde(rename = "thinkingLevel")]
     thinking_level: Option<String>,
+    #[serde(default, deserialize_with = "parse_timestamp_or_none")]
+    timestamp: Option<Timestamp>,
     message: Option<Message>,
 }
 
@@ -275,6 +296,12 @@ impl Entry {
     fn as_reply(&self) -> Option<&Message> {
         let message = self.message.as_ref()?;
         (self.kind == "message" && message.role == "assistant").then_some(message)
+    }
+
+    /// Returns the message when this entry is one the user sent.
+    fn as_user_message(&self) -> Option<&Message> {
+        let message = self.message.as_ref()?;
+        (self.kind == "message" && message.role == "user").then_some(message)
     }
 }
 
@@ -285,9 +312,27 @@ struct Message {
     usage: Option<Usage>,
     #[serde(rename = "stopReason")]
     stop_reason: Option<String>,
+    /// A list of parts, such as text and tool calls, or one string.
+    #[serde(default)]
+    content: Value,
 }
 
 impl Message {
+    /// Returns the text parts joined by line breaks, or the whole text
+    /// when Pi saved the content as one string.
+    fn join_text(&self) -> String {
+        match &self.content {
+            Value::String(text) => text.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| part["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        }
+    }
+
     /// Returns the context a reply counts for, or `None` for an `error`,
     /// `aborted` or `deferred` reply, or one that counts zero. Output counts
     /// too, since the reply joins the context of the next request.
@@ -318,6 +363,59 @@ struct Usage {
     cache_write: u64,
 }
 
+/// Returns the session's user messages saved at or after `since`,
+/// oldest first, without the first one, the prompt that started it.
+fn list_user_messages(session: &str, entries: &[Entry], since: Timestamp) -> Vec<UserMessage> {
+    entries
+        .iter()
+        .filter_map(|entry| Some((entry.timestamp, entry.as_user_message()?)))
+        .skip(1)
+        .filter_map(|(at, message)| Some((at?, message)))
+        .filter(|(at, _)| *at >= since)
+        .map(|(at, message)| UserMessage {
+            session: session.to_owned(),
+            at,
+            text: message.join_text(),
+        })
+        .collect()
+}
+
+/// Returns the session files one folder below `sessions` that changed
+/// at or after `since`, since an older file holds no newer message. A
+/// missing folder gives none.
+fn list_session_files(sessions: &Path, since: Timestamp) -> Result<Vec<PathBuf>, ProgramError> {
+    let read_failed = |error: io::Error| {
+        ProgramError::Read(format!(
+            "cannot read the Pi sessions folder {}: {error}",
+            sessions.display()
+        ))
+    };
+    let folders = match fs::read_dir(sessions) {
+        Ok(folders) => folders,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(read_failed(error)),
+    };
+    let since = SystemTime::from(since);
+    let mut files = Vec::new();
+    for folder in folders {
+        let folder = folder.map_err(read_failed)?.path();
+        if !folder.is_dir() {
+            continue;
+        }
+        for file in fs::read_dir(&folder).map_err(read_failed)? {
+            let file = file.map_err(read_failed)?.path();
+            if file.extension() != Some(OsStr::new("jsonl")) {
+                continue;
+            }
+            let changed = fs::metadata(&file).and_then(|metadata| metadata.modified());
+            if changed.ok().is_none_or(|changed| changed >= since) {
+                files.push(file);
+            }
+        }
+    }
+    Ok(files)
+}
+
 /// Returns the session file's entries in file order, or none when the
 /// file does not exist yet. A line that does not parse, such as the one
 /// Pi is still writing, is skipped. The file is read as bytes, so a line
@@ -336,4 +434,14 @@ fn read_entries(session: &str) -> Result<Vec<Entry>, ProgramError> {
         .split(|byte| *byte == b'\n')
         .filter_map(|line| serde_json::from_slice(line).ok())
         .collect())
+}
+
+/// Reads an entry's time, or none when the time does not parse, so a
+/// bad time loses only the time and not the whole entry.
+fn parse_timestamp_or_none<'de, D>(deserializer: D) -> Result<Option<Timestamp>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let text = Option::<String>::deserialize(deserializer)?;
+    Ok(text.and_then(|text| text.parse().ok()))
 }

@@ -508,7 +508,11 @@ fn run_status_reads_context_from_program_layer() {
         context_tokens: Some(131_204),
         can_start: true,
     };
-    let pi = PiProgram::new(PathBuf::from("unused-regent"), PathBuf::from("unused-pi"));
+    let pi = PiProgram::new(
+        PathBuf::from("unused-regent"),
+        PathBuf::from("unused-pi"),
+        PathBuf::from("unused-sessions"),
+    );
     let tools = Tools {
         programs: Programs::new(&program, &pi),
         ..test_tools.tools()

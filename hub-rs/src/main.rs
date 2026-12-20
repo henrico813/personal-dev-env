@@ -99,7 +99,11 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         cards: CardCli::new(PathBuf::from("card")),
         pull_requests: GhCli::new(PathBuf::from("gh")),
         opencode: OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db")),
-        pi: PiProgram::new(PathBuf::from("regent"), PathBuf::from("pi")),
+        pi: PiProgram::new(
+            PathBuf::from("regent"),
+            PathBuf::from("pi"),
+            home.join(".pi/agent/sessions"),
+        ),
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),
