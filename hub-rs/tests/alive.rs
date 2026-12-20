@@ -57,7 +57,7 @@ fn run_alive_unknown_session_fails() {
         }],
     );
 
-    let session = SessionRef::from_typed_id("ses_b");
+    let session = SessionRef::from_typed_id("ses_b").unwrap();
 
     let error = run_alive(&test_tools.tools(), &session, &now).unwrap_err();
 
@@ -77,7 +77,8 @@ fn run_alive_refuses_pi_session() {
     let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
     let session = SessionRef::from_typed_id(
         "/tmp/pi/sessions/--tmp-demo--/2026-12-01T10-00-00-000Z_0a1b.jsonl",
-    );
+    )
+    .unwrap();
 
     let error = run_alive(&test_tools.tools(), &session, &now).unwrap_err();
 

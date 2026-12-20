@@ -4,24 +4,30 @@
 //! file holds; the rest are queries.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, Zoned};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
 use super::{
-    Activity, ActivityWord, Program, ProgramError, ProgramStart, Role, SessionStep, SessionTimes,
-    StartRequest, StepUsage, Subagent, TokenCounts, ToolCall, Transcript, TranscriptEntry,
-    UserMessage,
+    Activity, ActivityWord, Program, ProgramError, ProgramName, ProgramStart, Role, SessionStep,
+    SessionTimes, StartRequest, StepUsage, Subagent, TokenCounts, ToolCall, Transcript,
+    TranscriptEntry, UserMessage,
+};
+
+/// OpenCode, whose session IDs start with `ses_`.
+pub const PROGRAM: ProgramName = ProgramName {
+    saved_name: "opencode",
+    display_name: "OpenCode",
+    herdr_kind: "opencode",
+    session_variable: "OPENCODE_SESSION_ID",
+    has_id_shape: is_opencode_id,
 };
 
 /// A session with no tool running that changed nothing for this long
 /// has stopped.
 const QUIET_MS: i64 = 2 * 60 * 1000;
-
-/// The `--kind` Herdr knows OpenCode by.
-const HERDR_KIND: &str = "opencode";
 
 /// The OpenCode `Program`. A machine with no OpenCode database reads
 /// as one with no sessions.
@@ -30,16 +36,30 @@ pub struct OpenCodeProgram {
 }
 
 impl OpenCodeProgram {
-    /// Reads the database at `path`, which `main` gives as
-    /// `~/.local/share/opencode/opencode.db`.
+    /// Reads the database at `path`.
     pub fn new(path: PathBuf) -> OpenCodeProgram {
         OpenCodeProgram {
             database: OpenCodeDb { path },
         }
     }
+
+    /// Reads the database OpenCode keeps under `home`,
+    /// `.local/share/opencode/opencode.db`.
+    pub fn from_home(home: &Path) -> OpenCodeProgram {
+        OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db"))
+    }
+}
+
+/// Tells whether `id` has the shape of an OpenCode session ID.
+fn is_opencode_id(id: &str) -> bool {
+    id.starts_with("ses_")
 }
 
 impl Program for OpenCodeProgram {
+    fn name(&self) -> ProgramName {
+        PROGRAM
+    }
+
     fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError> {
         Ok(self.database.read_context_tokens(session)?)
     }
@@ -98,7 +118,7 @@ impl Program for OpenCodeProgram {
             "--auto".to_owned(),
         ];
         Ok(ProgramStart {
-            kind: HERDR_KIND,
+            kind: PROGRAM.herdr_kind,
             args,
         })
     }
@@ -112,7 +132,7 @@ impl Program for OpenCodeProgram {
             "--auto".to_owned(),
         ];
         Ok(ProgramStart {
-            kind: HERDR_KIND,
+            kind: PROGRAM.herdr_kind,
             args,
         })
     }
@@ -480,7 +500,9 @@ impl OpenCodeDb {
     }
 
     /// Returns the assistant rows saved at or after `start` and before
-    /// `end` in every session, oldest first, subagents included.
+    /// `end` in every session, oldest first, subagents included. A
+    /// forked session starts with copies of its parent's rows, which
+    /// keep their old times, so rows older than the fork are skipped.
     fn list_steps_between(
         &self,
         start: Timestamp,
@@ -496,6 +518,8 @@ impl OpenCodeDb {
                  left join session_v2 session on session.id = message.session_id \
                  where message.type = 'assistant' \
                  and message.time_created >= ?1 and message.time_created < ?2 \
+                 and (session.fork_session_id is null \
+                      or message.time_created >= session.time_created) \
                  order by message.time_created, message.seq",
             )
             .map_err(OpenCodeError::Database)?;
@@ -626,7 +650,9 @@ fn read_step_usage(reply: &Value) -> StepUsage {
 }
 
 /// Returns the tool parts of an assistant row, each with its input and
-/// its output's text parts joined.
+/// its output's text parts joined. A failed call has no output, so its
+/// error message stands in, such as `{"type": "tool.execution",
+/// "message": "Search path does not exist"}`'s message.
 fn list_tool_calls(reply: &Value) -> Vec<ToolCall> {
     let Some(parts) = reply["content"].as_array() else {
         return Vec::new();
@@ -634,15 +660,30 @@ fn list_tool_calls(reply: &Value) -> Vec<ToolCall> {
     parts
         .iter()
         .filter(|part| part["type"] == "tool")
-        .map(|part| ToolCall {
-            name: part["name"].as_str().unwrap_or("?").to_owned(),
-            input: part["state"]["input"].clone(),
-            output: part["state"]["content"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|output| output["text"].as_str())
-                .collect(),
+        .map(|part| {
+            let state = &part["state"];
+            let is_error = state["status"] == "error";
+            let output = if is_error {
+                let error = &state["error"];
+                error
+                    .as_str()
+                    .or(error["message"].as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            } else {
+                state["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|output| output["text"].as_str())
+                    .collect()
+            };
+            ToolCall {
+                name: part["name"].as_str().unwrap_or("?").to_owned(),
+                input: state["input"].clone(),
+                output,
+                is_error,
+            }
         })
         .collect()
 }

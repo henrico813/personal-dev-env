@@ -27,8 +27,14 @@ use super::{
     StartRequest, StepUsage, TokenCounts, ToolCall, Transcript, TranscriptEntry, UserMessage,
 };
 
-/// Herdr's `--kind` for a Pi pane.
-const HERDR_KIND: &str = "pi";
+/// Pi, whose session ID is the absolute path of its `.jsonl` file.
+pub const PROGRAM: ProgramName = ProgramName {
+    saved_name: "pi",
+    display_name: "Pi",
+    herdr_kind: "pi",
+    session_variable: "PI_SESSION_FILE",
+    has_id_shape: is_pi_session_file,
+};
 
 /// The exit code of `regent` when its regent copy or the Claude bridge
 /// is missing. Its message names the file and the install that adds it.
@@ -57,6 +63,16 @@ impl PiProgram {
             sessions,
             regent_pi_args: OnceLock::new(),
         }
+    }
+
+    /// Runs `regent` and `pi` from `PATH` and reads the sessions Pi
+    /// keeps under `home`, `.pi/agent/sessions`.
+    pub fn from_home(home: &Path) -> PiProgram {
+        PiProgram::new(
+            PathBuf::from("regent"),
+            PathBuf::from("pi"),
+            home.join(".pi/agent/sessions"),
+        )
     }
 
     /// Returns the arguments the launcher gives Pi, one a line of
@@ -94,7 +110,16 @@ impl PiProgram {
     }
 }
 
+/// Tells whether `id` has the shape of a Pi session ID.
+fn is_pi_session_file(id: &str) -> bool {
+    Path::new(id).is_absolute() && id.ends_with(".jsonl")
+}
+
 impl Program for PiProgram {
+    fn name(&self) -> ProgramName {
+        PROGRAM
+    }
+
     /// Returns the context Pi sends with its next request. The walk starts
     /// at the active leaf and goes up through each `parentId`, so replies
     /// on an abandoned branch do not count.
@@ -198,11 +223,11 @@ impl Program for PiProgram {
             return Ok(None);
         }
         let entries = read_entries(session)?;
-        let outputs: HashMap<&str, String> = entries
+        let results: HashMap<&str, &Message> = entries
             .iter()
             .filter_map(|entry| {
                 let message = entry.message.as_ref()?;
-                Some((message.tool_call_id.as_deref()?, message.join_text()))
+                Some((message.tool_call_id.as_deref()?, message))
             })
             .collect();
         let mut transcript = Vec::new();
@@ -226,7 +251,7 @@ impl Program for PiProgram {
                     seq,
                     at_ms,
                     usage: message.read_step_usage(),
-                    tools: message.list_tool_calls(&outputs),
+                    tools: message.list_tool_calls(&results),
                 });
             }
         }
@@ -237,7 +262,9 @@ impl Program for PiProgram {
         }))
     }
 
-    /// Reads each session file that changed at or after `start`.
+    /// Reads each session file that changed at or after `start`. A
+    /// forked file starts with copies of its parent's entries, which
+    /// keep their old times, so entries older than the fork are skipped.
     fn list_steps_between(
         &self,
         start: Timestamp,
@@ -248,11 +275,13 @@ impl Program for PiProgram {
             let session = file.display().to_string();
             let entries = read_entries(&session)?;
             let title = find_title(&entries);
+            let forked_at = find_fork_time(&entries);
             for entry in &entries {
                 let (Some(at), Some(reply)) = (entry.timestamp, entry.as_reply()) else {
                     continue;
                 };
-                if at >= start && at < end {
+                let copied = forked_at.is_some_and(|forked_at| at < forked_at);
+                if at >= start && at < end && !copied {
                     steps.push(SessionStep {
                         session: session.clone(),
                         title: title.clone(),
@@ -283,7 +312,7 @@ impl Program for PiProgram {
             args.extend(["--thinking".to_owned(), level.to_owned()]);
         }
         Ok(ProgramStart {
-            kind: HERDR_KIND,
+            kind: PROGRAM.herdr_kind,
             args,
         })
     }
@@ -346,7 +375,7 @@ fn read_listed_models(table: &str) -> Vec<String> {
 /// Returns Pi's refusal for `ability`, such as `read the activity of`.
 fn refuse<T>(ability: &'static str) -> Result<T, ProgramError> {
     Err(ProgramError::NotSupported {
-        program: ProgramName::Pi,
+        program: PROGRAM,
         ability,
     })
 }
@@ -367,6 +396,9 @@ struct Entry {
     timestamp: Option<Timestamp>,
     /// The session's name, in a `session_info` entry.
     name: Option<String>,
+    /// The session file this one was forked from, in the header entry.
+    #[serde(rename = "parentSession")]
+    parent_session: Option<String>,
     message: Option<Message>,
 }
 
@@ -399,6 +431,9 @@ struct Message {
     /// The tool call a `toolResult` message answers.
     #[serde(rename = "toolCallId")]
     tool_call_id: Option<String>,
+    /// Whether the tool of a `toolResult` message failed.
+    #[serde(rename = "isError", default)]
+    is_error: bool,
 }
 
 impl Message {
@@ -419,23 +454,23 @@ impl Message {
         }
     }
 
-    /// Returns the reply's tool calls, each with its output from
-    /// `outputs`, by tool call ID.
-    fn list_tool_calls(&self, outputs: &HashMap<&str, String>) -> Vec<ToolCall> {
+    /// Returns the reply's tool calls, each with its output from the
+    /// `toolResult` message in `results` that has the call's ID.
+    fn list_tool_calls(&self, results: &HashMap<&str, &Message>) -> Vec<ToolCall> {
         let Some(parts) = self.content.as_array() else {
             return Vec::new();
         };
         parts
             .iter()
             .filter(|part| part["type"] == "toolCall")
-            .map(|part| ToolCall {
-                name: part["name"].as_str().unwrap_or("?").to_owned(),
-                input: part["arguments"].clone(),
-                output: part["id"]
-                    .as_str()
-                    .and_then(|id| outputs.get(id))
-                    .cloned()
-                    .unwrap_or_default(),
+            .map(|part| {
+                let result = part["id"].as_str().and_then(|id| results.get(id));
+                ToolCall {
+                    name: part["name"].as_str().unwrap_or("?").to_owned(),
+                    input: part["arguments"].clone(),
+                    output: result.map(|result| result.join_text()).unwrap_or_default(),
+                    is_error: result.is_some_and(|result| result.is_error),
+                }
             })
             .collect()
     }
@@ -565,6 +600,15 @@ fn read_entries(session: &str) -> Result<Vec<Entry>, ProgramError> {
         .split(|byte| *byte == b'\n')
         .filter_map(|line| serde_json::from_slice(line).ok())
         .collect())
+}
+
+/// Returns when a forked session was made, from its header entry, or
+/// `None` for a session that is not a fork.
+fn find_fork_time(entries: &[Entry]) -> Option<Timestamp> {
+    let header = entries.first()?;
+    (header.kind == "session" && header.parent_session.is_some())
+        .then_some(header.timestamp)
+        .flatten()
 }
 
 /// Reads an entry's time, or none when the time does not parse, so a

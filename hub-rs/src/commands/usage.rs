@@ -3,15 +3,26 @@
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use serde::Serialize;
 
 use super::Outcome;
-use crate::external::programs::ProgramName;
+use crate::external::programs::{ProgramError, ProgramName, SessionStep};
 use crate::shared::{HubError, Tools};
+
+/// One line `hub usage` prints.
+#[derive(Serialize)]
+struct PrintedStep {
+    /// The name saved records use, such as `pi`.
+    program: String,
+    #[serde(flatten)]
+    step: SessionStep,
+}
 
 /// Prints one line of JSON for each model step saved on `day` in
 /// `time_zone`, oldest first, from every program, such as
-/// `{"session":"ses_0a1b","title":"Fix login","at_ms":1797400000000,"provider":"claude-code","model":"claude-opus-5-5","tokens":{...}}`.
-/// A day with no step prints nothing.
+/// `{"program":"opencode","session":"ses_0a1b","title":"Fix login","at_ms":1797400000000,"provider":"claude-code","model":"claude-opus-5-5","tokens":{...}}`.
+/// A day with no step prints nothing, and a program that cannot list
+/// its steps yet is skipped.
 ///
 /// # Errors
 ///
@@ -27,9 +38,16 @@ pub fn run_usage(tools: &Tools<'_>, day: Date, time_zone: &TimeZone) -> Result<O
     let mut steps = Vec::new();
     for name in ProgramName::ALL {
         let program = tools.programs.get(name);
-        steps.extend(program.list_steps_between(start.timestamp(), end.timestamp())?);
+        match program.list_steps_between(start.timestamp(), end.timestamp()) {
+            Ok(found) => steps.extend(found.into_iter().map(|step| PrintedStep {
+                program: name.to_saved_name(),
+                step,
+            })),
+            Err(ProgramError::NotSupported { .. }) => continue,
+            Err(error) => return Err(error.into()),
+        }
     }
-    steps.sort_by_key(|step| step.at_ms);
+    steps.sort_by_key(|printed| printed.step.at_ms);
     let lines = steps
         .iter()
         .map(|step| serde_json::to_string(step).expect("a step serializes, since it holds no map"))

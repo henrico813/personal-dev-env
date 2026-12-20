@@ -15,6 +15,7 @@ use jiff::civil::{Date, DateTime, Time};
 use super::handoff::Harness;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
+use crate::external::programs::ProgramName;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError};
 
@@ -407,14 +408,19 @@ a merge, a done card, or never
     /// Print a session as JSON
     ///
     /// Prints one line of JSON with a session's messages, model steps,
-    /// tool calls and subagents, from OpenCode or Pi. Without --session
-    /// it reads the session it runs in. session-review's scripts read
-    /// it.
+    /// tool calls and subagents, from any program hub reads. Without
+    /// --session it reads the session it runs in. session-review's
+    /// scripts read it.
     #[command(after_help = "Example: hub transcript")]
     Transcript {
-        /// An OpenCode session ID, or a Pi session file
+        /// A session ID, such as an OpenCode ID or the path of a Pi
+        /// session file
         #[arg(long, value_name = "ID")]
         session: Option<String>,
+        /// The session's program, such as pi, when its ID's shape
+        /// cannot tell it
+        #[arg(long, value_name = "NAME", requires = "session", value_parser = parse_program)]
+        program: Option<ProgramName>,
     },
     /// Print a day's model steps
     ///
@@ -901,6 +907,14 @@ fn parse_since(text: &str) -> Result<DateTime, String> {
                 .map(|date| date.to_datetime(Time::midnight()))
         })
         .ok_or_else(|| format!("'{text}' is not a date such as 2026-12-16 or 2026-12-16T09:00"))
+}
+
+/// Reads `--program` as a saved program name, such as `pi`.
+fn parse_program(text: &str) -> Result<ProgramName, String> {
+    ProgramName::from_saved_name(text).ok_or_else(|| {
+        let names = ProgramName::ALL.map(ProgramName::to_saved_name);
+        format!("'{text}' is not one of {}", names.join(", "))
+    })
 }
 
 /// Reads `--date` as a local date, such as `2026-12-16`.

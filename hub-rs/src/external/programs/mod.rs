@@ -2,16 +2,22 @@
 //! and builds the arguments that start them, with one adapter per agent
 //! program. Commands ask `Programs` for an adapter, by program name or
 //! by the kind Herdr reports for a pane, and never read a program's own
-//! files or write its arguments. The programs are OpenCode and Pi. Pi's
-//! adapter reads a session's context, first-reply effort, user
-//! messages, transcript and model steps, and starts hubs. It answers
-//! every other question with `ProgramError::NotSupported`.
+//! files or write its arguments.
+//!
+//! Each adapter module defines its program's `PROGRAM` value, which
+//! names the program and tells its sessions apart. A new program needs
+//! its module and `pub mod` line, an entry in `ProgramName::ALL`, and
+//! its adapter in each `Programs::new` call. `Programs::new` takes one
+//! adapter per entry of `ALL`, so the compiler finds each call once
+//! `ALL` or the adapters grow, and a test fails when two programs share
+//! a name, Herdr kind or variable.
 
 pub mod opencode;
 pub mod pi;
 
+use std::cmp::Ordering;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use jiff::{Timestamp, Zoned};
 use serde::Serialize;
@@ -19,68 +25,96 @@ use serde_json::Value;
 
 use crate::external::herdr::AgentKind;
 
-/// An agent program the hub can read sessions of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ProgramName {
-    OpenCode,
-    Pi,
+/// An agent program the hub can read sessions of, with its names, its
+/// session variable and the shape of its session IDs. Each adapter
+/// module defines one, such as `opencode::PROGRAM`. Two values are
+/// equal when their saved names match.
+#[derive(Clone, Copy)]
+pub struct ProgramName {
+    /// The name saved records and `--program` use, such as `opencode`.
+    saved_name: &'static str,
+    /// The name shown to users, such as `OpenCode`.
+    display_name: &'static str,
+    /// Herdr's name for the program's panes, such as `opencode`.
+    herdr_kind: &'static str,
+    /// The environment variable that holds the session a tool call
+    /// runs in.
+    session_variable: &'static str,
+    /// Tells whether an ID has the shape of the program's session IDs.
+    has_id_shape: fn(&str) -> bool,
 }
 
 impl ProgramName {
-    /// Every program, for a command that reads them all, such as
-    /// `hub typed`. Add each new program here.
-    pub const ALL: [ProgramName; 2] = [ProgramName::OpenCode, ProgramName::Pi];
+    /// Every program `hub` has an adapter for, for a command that reads
+    /// them all, such as `hub typed`. `find_own_session` checks their
+    /// variables in this order. OpenCode comes first, since an OpenCode
+    /// reviewer that a Pi hub starts can inherit the hub's
+    /// `PI_SESSION_FILE`.
+    pub const ALL: [ProgramName; 2] = [opencode::PROGRAM, pi::PROGRAM];
 
     /// Returns the name saved records use, such as `opencode`.
     pub fn to_saved_name(self) -> String {
-        let name = match self {
-            ProgramName::OpenCode => "opencode",
-            ProgramName::Pi => "pi",
-        };
-        name.to_owned()
+        self.saved_name.to_owned()
     }
 
     /// Reads a name `to_saved_name` wrote, or gives `None` for a program
     /// this version does not know, so a newer record still loads.
     pub fn from_saved_name(text: &str) -> Option<ProgramName> {
-        match text {
-            "opencode" => Some(ProgramName::OpenCode),
-            "pi" => Some(ProgramName::Pi),
-            _ => None,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|program| program.saved_name == text)
     }
 
     /// Tells the program from a session ID alone, for records saved
-    /// before they named it. OpenCode IDs start with `ses_`, and a Pi
-    /// session is the absolute path of its `.jsonl` file.
+    /// before they named it and for IDs the user types.
     pub fn from_id_shape(id: &str) -> Option<ProgramName> {
-        if id.starts_with("ses_") {
-            Some(ProgramName::OpenCode)
-        } else if Path::new(id).is_absolute() && id.ends_with(".jsonl") {
-            Some(ProgramName::Pi)
-        } else {
-            None
-        }
+        Self::ALL
+            .into_iter()
+            .find(|program| (program.has_id_shape)(id))
     }
 
     /// Returns the program Herdr reports for a pane, or `None` for one
     /// the hub has no adapter for, such as Claude Code.
     pub fn from_kind(kind: &AgentKind) -> Option<ProgramName> {
-        match kind {
-            AgentKind::OpenCode => Some(ProgramName::OpenCode),
-            AgentKind::Pi => Some(ProgramName::Pi),
-            AgentKind::Claude | AgentKind::Other(_) => None,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|program| program.herdr_kind == kind.as_herdr_name())
+    }
+}
+
+/// Writes the saved name, such as `opencode`, since the other fields
+/// hold nothing a test failure needs.
+impl fmt::Debug for ProgramName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.saved_name)
+    }
+}
+
+impl PartialEq for ProgramName {
+    fn eq(&self, other: &ProgramName) -> bool {
+        self.saved_name == other.saved_name
+    }
+}
+
+impl Eq for ProgramName {}
+
+impl PartialOrd for ProgramName {
+    fn partial_cmp(&self, other: &ProgramName) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Orders programs by saved name.
+impl Ord for ProgramName {
+    fn cmp(&self, other: &ProgramName) -> Ordering {
+        self.saved_name.cmp(other.saved_name)
     }
 }
 
 /// Writes the name error messages use, such as `OpenCode`.
 impl fmt::Display for ProgramName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ProgramName::OpenCode => formatter.write_str("OpenCode"),
-            ProgramName::Pi => formatter.write_str("Pi"),
-        }
+        formatter.write_str(self.display_name)
     }
 }
 
@@ -104,31 +138,20 @@ impl SessionRef {
         Some(SessionRef { program, id })
     }
 
-    /// Reads a session ID the user typed, such as `hub alive`'s. An ID
-    /// of no known shape counts as OpenCode's, so a mistyped ID still
-    /// gets `no OpenCode session ID on this machine`.
-    pub fn from_typed_id(id: &str) -> SessionRef {
-        SessionRef {
-            program: ProgramName::from_id_shape(id).unwrap_or(ProgramName::OpenCode),
-            id: id.to_owned(),
-        }
+    /// Reads a session ID the user typed, such as `hub alive`'s, by its
+    /// shape. Gives `None` for an ID of no program's shape.
+    pub fn from_typed_id(id: &str) -> Option<SessionRef> {
+        SessionRef::from_saved(id.to_owned(), None)
     }
 }
 
-/// The variable each program sets to the session a tool call runs in.
-/// OpenCode comes first, since an OpenCode reviewer that a Pi hub starts
-/// can inherit the hub's `PI_SESSION_FILE`.
-const SESSION_VARIABLES: [(ProgramName, &str); 2] = [
-    (ProgramName::OpenCode, "OPENCODE_SESSION_ID"),
-    (ProgramName::Pi, "PI_SESSION_FILE"),
-];
-
 /// Returns the session this command runs in, from the first program
-/// variable `read_env` finds set, or `None` outside every program.
+/// variable `read_env` finds set, in `ProgramName::ALL`'s order, or
+/// `None` outside every program.
 pub fn find_own_session(read_env: impl Fn(&str) -> Option<String>) -> Option<SessionRef> {
-    SESSION_VARIABLES
+    ProgramName::ALL
         .into_iter()
-        .find_map(|(program, variable)| read_env(variable).map(|id| SessionRef { program, id }))
+        .find_map(|program| read_env(program.session_variable).map(|id| SessionRef { program, id }))
 }
 
 /// A program adapter call that failed, such as a session read, or a
@@ -175,6 +198,9 @@ impl std::error::Error for ProgramError {}
 /// gives `None`, or no messages, when the program has no data for the
 /// session yet.
 pub trait Program {
+    /// Returns the program this adapter reads, such as `pi::PROGRAM`.
+    fn name(&self) -> ProgramName;
+
     /// Returns the session's context by its program's count, or `None`
     /// when no reply counts.
     fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError>;
@@ -240,26 +266,38 @@ pub trait Program {
     fn check_model(&self, model: &str) -> Result<(), ProgramError>;
 }
 
-/// The adapters one command may ask, lent by `Tools::programs`.
+/// The adapters one command may ask, one for each program in
+/// `ProgramName::ALL`, lent by `Tools::programs`.
 #[derive(Clone, Copy)]
 pub struct Programs<'a> {
-    opencode: &'a dyn Program,
-    pi: &'a dyn Program,
+    adapters: [&'a dyn Program; ProgramName::ALL.len()],
 }
 
 impl<'a> Programs<'a> {
-    /// Lends `opencode` and `pi` as the adapters. Tests lend a fake
-    /// OpenCode adapter.
-    pub fn new(opencode: &'a dyn Program, pi: &'a dyn Program) -> Programs<'a> {
-        Programs { opencode, pi }
+    /// Lends `adapters`, in any order. Tests lend a fake in place of a
+    /// real adapter.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `adapters` lacks an adapter for a program in
+    /// `ProgramName::ALL`. A program added to `ALL` without one fails at
+    /// startup and in every test that builds tools.
+    pub fn new(adapters: [&'a dyn Program; ProgramName::ALL.len()]) -> Programs<'a> {
+        for program in ProgramName::ALL {
+            assert!(
+                adapters.iter().any(|adapter| adapter.name() == program),
+                "Programs::new has no adapter for {program}"
+            );
+        }
+        Programs { adapters }
     }
 
     /// Returns the adapter of the program `name`.
     pub fn get(&self, name: ProgramName) -> &'a dyn Program {
-        match name {
-            ProgramName::OpenCode => self.opencode,
-            ProgramName::Pi => self.pi,
-        }
+        self.adapters
+            .into_iter()
+            .find(|adapter| adapter.name() == name)
+            .expect("Programs::new checked that every program has an adapter")
     }
 
     /// Returns the adapter for a pane Herdr reports as `kind`, or
@@ -387,7 +425,9 @@ pub struct ToolCall {
     /// The arguments as the program saved them, such as
     /// `{"command": "ls"}`.
     pub input: Value,
+    /// The tool's error message when `is_error` is true.
     pub output: String,
+    pub is_error: bool,
 }
 
 /// A session that another session started, with its model steps.
@@ -429,6 +469,8 @@ impl ActivityWord {
 
 #[cfg(test)]
 mod tests {
+    use super::opencode::{OpenCodeProgram, PROGRAM as OPENCODE};
+    use super::pi::PROGRAM as PI;
     use super::*;
 
     /// A Pi session file, at a made-up home folder.
@@ -440,18 +482,17 @@ mod tests {
     /// record must read as OpenCode.
     #[test]
     fn from_saved_reads_program_or_id_shape() {
-        use ProgramName::{OpenCode, Pi};
         let cases = [
-            ("old-opencode", "ses_demo", None, Some(OpenCode)),
-            ("old-pi", PI_FILE, None, Some(Pi)),
+            ("old-opencode", "ses_demo", None, Some(OPENCODE)),
+            ("old-pi", PI_FILE, None, Some(PI)),
             ("old-other-shape", "demo.jsonl", None, None),
             (
                 "saved-opencode",
                 "ses_demo",
                 Some("opencode"),
-                Some(OpenCode),
+                Some(OPENCODE),
             ),
-            ("saved-pi", PI_FILE, Some("pi"), Some(Pi)),
+            ("saved-pi", PI_FILE, Some("pi"), Some(PI)),
             ("saved-unknown", "/tmp/demo.jsonl", Some("zed"), None),
         ];
 
@@ -462,19 +503,28 @@ mod tests {
         }
     }
 
-    /// A saved name that `from_saved_name` cannot read makes `hub`
-    /// drop the saved line with no error.
+    /// Each program needs its own saved name, Herdr kind and session
+    /// variable. A new module that copies one from another module makes
+    /// the other program's adapter read its sessions, with no error.
     #[test]
-    fn from_saved_name_reads_every_saved_name() {
-        for program in ProgramName::ALL {
-            let saved = program.to_saved_name();
-
-            assert_eq!(
-                ProgramName::from_saved_name(&saved),
-                Some(program),
-                "{saved}"
-            );
+    fn program_name_all_tells_programs_apart() {
+        for (index, program) in ProgramName::ALL.iter().enumerate() {
+            for other in &ProgramName::ALL[index + 1..] {
+                assert_ne!(program.saved_name, other.saved_name);
+                assert_ne!(program.herdr_kind, other.herdr_kind);
+                assert_ne!(program.session_variable, other.session_variable);
+            }
         }
+    }
+
+    /// A program listed in `ProgramName::ALL` but missing where tools
+    /// are built would have no adapter to read its sessions.
+    #[test]
+    #[should_panic(expected = "Programs::new has no adapter for Pi")]
+    fn programs_new_refuses_missing_adapter() {
+        let opencode = OpenCodeProgram::new(PathBuf::from("unused.db"));
+
+        Programs::new([&opencode, &opencode]);
     }
 
     /// A reviewer that a Pi hub starts can inherit the hub's
@@ -482,13 +532,12 @@ mod tests {
     /// the run's hub, so OpenCode's variable wins.
     #[test]
     fn find_own_session_asks_opencode_before_pi() {
-        use ProgramName::{OpenCode, Pi};
         let opencode = ("OPENCODE_SESSION_ID", "ses_demo");
         let pi = ("PI_SESSION_FILE", PI_FILE);
         let cases = [
-            ("opencode", vec![opencode], Some((OpenCode, "ses_demo"))),
-            ("pi", vec![pi], Some((Pi, PI_FILE))),
-            ("both", vec![pi, opencode], Some((OpenCode, "ses_demo"))),
+            ("opencode", vec![opencode], Some((OPENCODE, "ses_demo"))),
+            ("pi", vec![pi], Some((PI, PI_FILE))),
+            ("both", vec![pi, opencode], Some((OPENCODE, "ses_demo"))),
             ("neither", Vec::new(), None),
         ];
 
