@@ -34,15 +34,14 @@ func saveApproved(t *testing.T, id string) string {
 	return filepath.Join(state, "pde")
 }
 
-// The run log is how a later count finds a request that ran twice. A rerun
-// that only reports the saved result must add no line, or every rerun would
-// look like a second run.
-func TestRunOnceRerunReportsResultWithoutLogging(t *testing.T) {
+// The run log counts the real runs of each request ID. A rerun that only
+// reports the saved result must add no line, or it would look like a new run.
+func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
 	dir := saveApproved(t, "req1")
 	runner := &countingRunner{}
 
-	first, _, firstErr := RunOnce("req1", runner)
-	second, result, secondErr := RunOnce("req1", runner)
+	first, _, firstErr := RunApproved("req1", runner)
+	second, result, secondErr := RunApproved("req1", runner)
 
 	if firstErr != nil || secondErr != nil || first != OutcomeRan || second != OutcomeRanEarlier || result.Output != "done\n" {
 		t.Fatalf("outcomes %v then %v with %q, errors %v and %v", first, second, result.Output, firstErr, secondErr)
@@ -59,12 +58,12 @@ func TestRunOnceRerunReportsResultWithoutLogging(t *testing.T) {
 
 // A Runner error, such as a timeout, means the tool may already have
 // changed. Running the request again could make the change twice.
-func TestRunOnceNeverRetriesRunnerError(t *testing.T) {
+func TestRunApprovedNeverRetriesRunnerError(t *testing.T) {
 	saveApproved(t, "req2")
 	runner := &countingRunner{err: errors.New("timed out")}
 
-	first, _, err := RunOnce("req2", runner)
-	second, _, _ := RunOnce("req2", runner)
+	first, _, err := RunApproved("req2", runner)
+	second, _, _ := RunApproved("req2", runner)
 
 	if first != OutcomeInterrupted || err == nil || second != OutcomeInterrupted || runner.calls != 1 {
 		t.Errorf("outcomes %v (%v) then %v after %d runs, want interrupted twice after 1", first, err, second, runner.calls)

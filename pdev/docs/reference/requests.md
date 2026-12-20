@@ -355,10 +355,10 @@ Requests are saved in the state directory,
 
 Each run of `gh` for an approved request adds one line to
 `${XDG_STATE_HOME:-~/.local/state}/pde/approval-runs.log`: the request ID,
-`github` and the time in UTC, such as
+the tool name `github` and the time in UTC, such as
 `3f9c... github 2026-12-20T18:04:11Z`. A rerun that prints a saved result
-adds no line, so a request ID on two lines ran twice. No program trims
-the log.
+adds no line. A request ID on two lines ran again, as after `--retry` or
+expiry. No program trims the log.
 
 Record fields, with those omitted when empty marked as optional:
 

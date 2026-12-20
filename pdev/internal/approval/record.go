@@ -80,7 +80,7 @@ type Record struct {
 
 // Returns the GitHub runner's input. The payload is the whole record, since it
 // holds the approved gh arguments and text.
-func (rec Record) RunInput() (RunInput, error) {
+func (rec Record) ToRunInput() (RunInput, error) {
 	payload, err := json.Marshal(rec)
 	if err != nil {
 		return RunInput{}, err

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// What RunOnce found or did. Each command maps it to its own exit codes and
+// What RunApproved found or did. Each command maps it to its own exit codes and
 // messages.
 type Outcome int
 
@@ -31,7 +31,7 @@ const (
 
 // Runs an approved request with r, or reports what an earlier call left. The
 // request lock is held throughout, so of several callers only the first runs it.
-func RunOnce(id string, r Runner) (Outcome, RunResult, error) {
+func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	lockFile, err := Lock(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
@@ -56,7 +56,7 @@ func RunOnce(id string, r Runner) (Outcome, RunResult, error) {
 
 // Waits for an answer to request id, checking every poll, and reports whether
 // one came. On expiry it stops the phone question and has program, the
-// pde-pr-approve path, clear the Herdr marker.
+// pde-pr-approve path, clear the sidebar marker.
 func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) {
 	for {
 		rec, err := Load(id)
@@ -85,7 +85,7 @@ func runLocked(rec Record, r Runner) (Outcome, RunResult, error) {
 			return OutcomeRefused, RunResult{}, err
 		}
 	}
-	in, err := rec.RunInput()
+	in, err := rec.ToRunInput()
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}

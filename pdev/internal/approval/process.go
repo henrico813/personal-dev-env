@@ -92,8 +92,9 @@ func StartMoshi(rec Record, program string) Record {
 	return rec
 }
 
-// Starts program, the pde-pr-approve path, to open the Herdr popup for
-// request id. It runs detached, so a slow Herdr cannot delay the wait.
+// Starts program, the pde-pr-approve path, to open the Herdr popup for a
+// pending request id, or to clear its sidebar marker once it stops waiting.
+// It runs detached, so a slow Herdr cannot delay the wait.
 func StartHerdrNotify(id, program string) {
 	if program != "" {
 		_, _ = StartDetached(program, "--herdr-notify", id)

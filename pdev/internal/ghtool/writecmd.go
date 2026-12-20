@@ -210,11 +210,11 @@ func reportOrRun(id, gh string) int {
 	return reportOrRunOutput(id, gh, os.Stdout)
 }
 
-// gh runs an approved request through approval.RunOnce, which holds the
-// request lock while gh runs. The foreground writer passes the gh it found on
-// PATH, and the runner passes rec.GH because its PATH may lack gh.
+// Runs an approved request through approval.RunApproved, prints the result to
+// output and returns gh's exit code. The foreground writer passes the gh on
+// its PATH, and the runner passes rec.GH, since its own PATH may lack gh.
 func reportOrRunOutput(id, gh string, output io.Writer) int {
-	outcome, result, err := approval.RunOnce(id, githubRunner{gh: gh})
+	outcome, result, err := approval.RunApproved(id, githubRunner{gh: gh})
 	switch outcome {
 	case approval.OutcomeFailed:
 		return printError(err)
