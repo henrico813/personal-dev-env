@@ -13,7 +13,7 @@ import argparse
 import sys
 from datetime import date
 
-from prices import ListPrices
+from prices import ListPrices, describe_missing_models
 from session_source import HubError, list_day_usage
 from usage_cost import (
     PriceList,
@@ -56,7 +56,7 @@ def report_day(usages: list[Usage], prices: PriceList, day: date) -> list[str]:
     lines = [
         f"day {day.isoformat()}, model steps {len(usages):,},"
         f" sessions {len(sessions)}",
-        describe_cost(usages, prices),
+        describe_cost(usages, prices) + describe_missing_models(),
         "by model",
     ]
     for name, (count, read, dollars, kind) in sorted(

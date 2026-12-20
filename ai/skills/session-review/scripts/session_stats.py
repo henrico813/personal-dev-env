@@ -20,7 +20,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from prices import ListPrices, load_models
+from prices import ListPrices, load_models, describe_missing_models
 from session_source import HubError, read_step_usage, read_transcript
 from usage_cost import describe_cost, describe_rates
 
@@ -82,7 +82,8 @@ def report_session(transcript: dict) -> list[str]:
         f" cache write {write:,}, uncached {uncached:,})",
         f"tokens written {output + reasoning:,} (output {output:,},"
         f" reasoning {reasoning:,})",
-        describe_cost([read_step_usage(step) for step in steps], prices),
+        describe_cost([read_step_usage(step) for step in steps], prices)
+        + describe_missing_models(),
         describe_rates(
             newest.get("provider") or "?",
             newest.get("model") or "?",
@@ -124,7 +125,7 @@ def describe_context(transcript: dict) -> str:
         share = round(context * 100 / window)
         line += f" of {format_tokens(window)} ({share}%)"
     else:
-        line += ", window unknown"
+        line += ", window unknown" + describe_missing_models()
     if context > HANDOFF_LEVEL:
         line += f", above the {format_tokens(HANDOFF_LEVEL)} handoff level"
     return line
@@ -466,7 +467,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--session",
-        help="session ID, or a Pi session file; defaults to this session",
+        help="session ID as hub transcript --session takes it;"
+        " defaults to this session",
+    )
+    parser.add_argument(
+        "--program",
+        help="the session's program, such as pi, when its ID's shape"
+        " cannot tell it",
     )
     shown = parser.add_mutually_exclusive_group()
     shown.add_argument(
@@ -481,7 +488,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     try:
-        transcript = read_transcript(args.session)
+        transcript = read_transcript(args.session, args.program)
     except HubError as error:
         sys.exit(str(error))
     if args.context:

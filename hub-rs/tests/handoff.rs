@@ -349,7 +349,8 @@ fn run_handoff_tells_next_hub_review_steps() {
 
 /// session-review reads a Pi session through `hub transcript`, so a
 /// hub that ran in Pi gets a review like any other. Its reviewer
-/// finds the session by its file path.
+/// finds the session by its file path and program, since a later
+/// program's IDs may have no shape of their own.
 #[test]
 fn run_handoff_writes_review_of_pi_hub() {
     let (mut test_tools, handoff) = make_handoff_tools();
@@ -365,10 +366,34 @@ fn run_handoff_writes_review_of_pi_hub() {
     assert!(
         fs::read_to_string(review)
             .unwrap()
-            .contains("--session /x/old-hub.jsonl")
+            .contains("--session /x/old-hub.jsonl --program pi")
     );
     let next_handoff = fs::read_to_string(&handoff).unwrap();
     assert!(next_handoff.contains("--start-reviews"));
+}
+
+/// hub reads no Claude Code session, so a reviewer of a hub that ran
+/// there would have nothing to read. The handoff says so and saves no
+/// review, so `hub next --start-reviews` starts none.
+#[test]
+fn run_handoff_skips_review_of_unreadable_hub() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    test_tools.herdr.agents[0].kind = AgentKind::Claude;
+    test_tools.herdr.agents[0].session_id = Some("0a1b2c3d-claude".to_owned());
+    write_first_reply(&test_tools, "medium");
+
+    let lines = run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert_eq!(
+        lines[1],
+        "no session review: hub cannot read this hub's session"
+    );
+    assert_eq!(
+        read_events(&test_tools.run_path())[0]["review"],
+        serde_json::Value::Null
+    );
+    let next_handoff = fs::read_to_string(&handoff).unwrap();
+    assert!(!next_handoff.contains("--start-reviews"));
 }
 
 /// Removes one input `hub handoff` needs before it starts a hub.

@@ -12,8 +12,8 @@ from pathlib import Path
 from usage_cost import TOKEN_KINDS
 
 MODELS = Path.home() / ".cache/opencode/models.json"
-# Providers with no prices of their own, and the provider whose prices
-# apply. claude-code is OpenCode's, and the other two are Pi's.
+# Maps each provider with no prices of its own to the provider whose
+# prices apply.
 PRICE_FALLBACK = {
     "claude-code": "anthropic",
     "claude-bridge": "anthropic",
@@ -83,6 +83,17 @@ class ListPrices:
             if listed_rates:
                 return listed_rates
         return None
+
+
+def describe_missing_models() -> str:
+    """Return ``, no model list at <path>`` when models.json is missing.
+
+    Every program's prices and windows come from that file, so a line
+    that lacks them says why. Returns an empty string when it exists.
+    """
+    if MODELS.is_file():
+        return ""
+    return f", no model list at {MODELS}"
 
 
 @cache

@@ -16,11 +16,13 @@ class HubError(Exception):
     """``hub`` is missing or failed; the message says why."""
 
 
-def read_transcript(session: str | None) -> dict:
+def read_transcript(session: str | None, program: str | None = None) -> dict:
     """Return one session as ``hub transcript`` prints it.
 
     Args:
         session: Session ID, or None for the session this runs in.
+        program: The session's program, such as ``pi``, or None to let
+            ``hub`` tell it from the ID.
 
     Returns:
         The session with its ``entries`` and ``subagents``.
@@ -29,6 +31,7 @@ def read_transcript(session: str | None) -> dict:
         HubError: ``hub`` is missing or found no such session.
     """
     args = ["transcript"] + (["--session", session] if session else [])
+    args += ["--program", program] if program else []
     return json.loads(run_hub(args))
 
 

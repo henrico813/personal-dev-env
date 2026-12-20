@@ -128,7 +128,7 @@ pub fn run_handoff(
         source,
     })?;
 
-    let review = write_review_handoff(
+    let review = write_review_if_readable(
         tools.state_folder,
         run,
         &old,
@@ -163,12 +163,12 @@ pub fn run_handoff(
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old),
             new_program: Some(new_program.to_saved_name()),
-            review: Some(review.clone()),
+            review: review.clone(),
             run: None,
         },
     };
     events::append_event(run, &handoff_event).map_err(started_but)?;
-    append_old_hub_steps(&handoff, &old, &review).map_err(started_but)?;
+    append_old_hub_steps(&handoff, &old, review.as_deref()).map_err(started_but)?;
     tools
         .herdr
         .prompt(name.as_str(), &make_handoff_prompt(&handoff))
@@ -202,7 +202,7 @@ pub fn run_handoff(
             "started {}{in_harness} on {model}; its first reply ran at {effort}",
             name.as_str()
         ),
-        format!("review handoff {}", review.display()),
+        describe_review(review.as_deref()),
     ];
     if let Some(warning) = gather_warning {
         lines.push(warning);
@@ -338,7 +338,7 @@ pub fn run_adopt(
         None
     };
 
-    let review = write_review_handoff(
+    let review = write_review_if_readable(
         tools.state_folder,
         run,
         &old_hub,
@@ -355,16 +355,27 @@ pub fn run_adopt(
             old_session: Some(old_session.to_owned()),
             old_program: name_agent_program(&old_hub),
             new_program: name_agent_program(&hub),
-            review: Some(review),
+            review: review.clone(),
             run: auto_run,
         },
     };
     events::append_event(run, &adopted)?;
-    let mut outcome = Outcome::from_line(format!(
-        "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
-        old_hub.name,
-        name_reviewer(&old_hub.name)
-    ));
+    let mut outcome = match review {
+        Some(_) => Outcome::from_line(format!(
+            "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
+            old_hub.name,
+            name_reviewer(&old_hub.name)
+        )),
+        None => Outcome {
+            lines: vec![
+                format!(
+                    "adopted {}; hub clean closes its tab once it is idle",
+                    old_hub.name
+                ),
+                describe_review(None),
+            ],
+        },
+    };
     if let Some(warning) = sidebar::gather_after_hub_start(tools) {
         outcome.lines.push(warning);
     }
@@ -511,13 +522,43 @@ pub(crate) fn make_handoff_prompt(handoff: &Path) -> String {
     )
 }
 
-/// Writes the handoff for the session review of the old hub and
-/// returns its path. Replaces a file of the same name.
-fn write_review_handoff(
+/// Writes the review handoff of the old hub and returns its path, or
+/// returns `None` when hub cannot read the old hub's session, such as
+/// a Claude Code session. A reviewer started then would have nothing
+/// to read.
+fn write_review_if_readable(
     state_folder: &Path,
     run: &RunFolder,
     old: &Agent,
     old_session: &str,
+    new: &str,
+    today: Date,
+) -> Result<Option<PathBuf>, HubError> {
+    let program = name_agent_program(old);
+    let Some(session) = SessionRef::from_saved(old_session.to_owned(), program.as_deref()) else {
+        return Ok(None);
+    };
+    write_review_handoff(state_folder, run, old, &session, new, today).map(Some)
+}
+
+/// Returns the line that names the review handoff, or says there is
+/// none.
+fn describe_review(review: Option<&Path>) -> String {
+    match review {
+        Some(path) => format!("review handoff {}", path.display()),
+        None => "no session review: hub cannot read this hub's session".to_owned(),
+    }
+}
+
+/// Writes the handoff for the session review of the old hub and
+/// returns its path. Replaces a file of the same name. The handoff
+/// names the session's program too, since an ID's shape cannot always
+/// tell it.
+fn write_review_handoff(
+    state_folder: &Path,
+    run: &RunFolder,
+    old: &Agent,
+    session: &SessionRef,
     new: &str,
     today: Date,
 ) -> Result<PathBuf, HubError> {
@@ -549,7 +590,8 @@ Load `session-review` now.
 
 ## The session to review
 
-Follow `session-review` with `--session {session}`. The hub's run
+Follow `session-review` with `--session {session} --program {program}`.
+The hub's run
 folder `{run}` holds `notes.md` (a dated log) and `rules.md` (the
 user's standing decisions).
 {previous}
@@ -596,7 +638,8 @@ dollars. Never print secret values.
         new = new,
         workspace = old.workspace_id,
         date = today,
-        session = old_session,
+        session = session.id,
+        program = session.program.to_saved_name(),
         run = run.path().display(),
         review = reviews.join(format!("{day}-{}.md", old.name)).display(),
         handoffs = handoffs.display(),
@@ -634,22 +677,32 @@ fn name_reviewer(old: &str) -> String {
 }
 
 /// Adds to the next hub's handoff how the old hub's tab closes and how
-/// its session review starts.
-fn append_old_hub_steps(handoff: &Path, old: &Agent, review: &Path) -> Result<(), HubError> {
+/// its session review starts, or that it has none.
+fn append_old_hub_steps(
+    handoff: &Path,
+    old: &Agent,
+    review: Option<&Path>,
+) -> Result<(), HubError> {
+    let review_steps = match review {
+        Some(review) => format!(
+            "Session reviews are off unless the user asks for them. If the user
+does, run `hub next --start-reviews`, which starts `{reviewer}` from
+`{review}` once that tab has closed, and bring the review's pick list
+to the user.",
+            reviewer = name_reviewer(&old.name),
+            review = review.display(),
+        ),
+        None => "hub cannot read its session, so it gets no session review.".to_owned(),
+    };
     let steps = format!(
         r#"
 ## The old hub
 
 `{old}` handed off to you. Once it is idle or done, `hub next` lists
 it as to-close; run `hub clean` to close its tab.
-Session reviews are off unless the user asks for them. If the user
-does, run `hub next --start-reviews`, which starts `{reviewer}` from
-`{review}` once that tab has closed, and bring the review's pick list
-to the user.
+{review_steps}
 "#,
         old = old.name,
-        reviewer = name_reviewer(&old.name),
-        review = review.display(),
     );
     OpenOptions::new()
         .append(true)

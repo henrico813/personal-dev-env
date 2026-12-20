@@ -164,6 +164,11 @@ class TestSessionLookup:
                 ["transcript", "--session", "ses_sub1"],
                 id="named-session",
             ),
+            pytest.param(
+                ["--session", "/x/hub.jsonl", "--program", "pi"],
+                ["transcript", "--session", "/x/hub.jsonl", "--program", "pi"],
+                id="named-program",
+            ),
         ],
     )
     def test_session_option_reaches_hub(
@@ -173,7 +178,8 @@ class TestSessionLookup:
 
         In a subagent the review must name its parent, or it measures
         the wrong session. Without a name, ``hub`` finds the session
-        the script runs in, in any agent program.
+        the script runs in, in any agent program. ``--program`` goes
+        along, since a review handoff names the program too.
         """
         make_transcript(tmp_path, [])
 
@@ -329,6 +335,22 @@ class TestReportLines:
         assert find_line(lines, "list-price cost") == (
             "list-price cost $6.25 (cache write $6.25, cache read $0.00,"
             " uncached $0.00, output $0.00)"
+        )
+
+    def test_cost_names_missing_model_list(self, tmp_path: Path) -> None:
+        """Name the missing model list on the cost line.
+
+        Every program's prices come from OpenCode's model list, so
+        without it most steps are unpriced. The line must say why,
+        or the cost looks like a real total.
+        """
+        make_transcript(tmp_path, [make_writes("opus", "claude-bridge")])
+
+        lines = run_stats(tmp_path).stdout.splitlines()
+
+        models = tmp_path / ".cache/opencode/models.json"
+        assert find_line(lines, "list-price cost").endswith(
+            f", no model list at {models}"
         )
 
     def test_tokens_read_and_compactions_lines(self, tmp_path: Path) -> None:
@@ -539,21 +561,24 @@ class TestContextLine:
 
         assert result.stdout == "120k of 1M (12%)\n"
 
-    def test_context_without_models_still_reports_level(
+    def test_context_names_missing_list_and_level(
         self, tmp_path: Path
     ) -> None:
-        """Print the context and level when OpenCode's model list is missing.
+        """Name the missing model list, and still print the level.
 
-        The list is a cache OpenCode downloads, so a new machine can
-        lack it. The handoff level needs only the token count, so the
-        command must not fail there.
+        The list is a cache OpenCode downloads, so a new machine or a
+        machine without OpenCode can lack it. The handoff level needs
+        only the token count, so the command must not fail there, and
+        the line says why the window is unknown.
         """
         make_transcript(tmp_path, [make_reply(250_000)], context=250_000)
 
         result = run_stats(tmp_path, "--context")
 
+        models = tmp_path / ".cache/opencode/models.json"
         assert result.stdout == (
-            "250k, window unknown, above the 150k handoff level\n"
+            f"250k, window unknown, no model list at {models},"
+            " above the 150k handoff level\n"
         )
 
 

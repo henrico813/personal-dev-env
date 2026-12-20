@@ -570,7 +570,9 @@ review handoff PATH
 ```
 
 The first line depends on the next hub. When it is a regent hub, the
-line reads `started NAME in regent on MODEL; ...`.
+line reads `started NAME in regent on MODEL; ...`. The second line
+reads `no session review: hub cannot read this hub's session` when
+this hub runs in a program hub cannot read, such as Claude Code.
 
 - Exits 3 before it starts anything when `rules.md` has no line for
   the harness, the `--regent-model` line names no thinking level,
@@ -597,6 +599,9 @@ folder whose event log names OLD as its hub. When none or more than
 one does, it names no run, and `clean` closes only OLD's tab. Run it
 in the hub's own pane. Prints `adopted OLD; hub clean closes its tab
 once it is idle, then hub next --start-reviews starts review-OLD`.
+When hub cannot read OLD's session, it writes no review handoff and
+prints `adopted OLD; hub clean closes its tab once it is idle`, then
+`no session review: hub cannot read this hub's session`.
 
 - Exits 3 with `OLD is not an auto hub or an older hub left without
   hub handoff`.

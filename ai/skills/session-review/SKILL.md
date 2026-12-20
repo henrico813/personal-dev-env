@@ -1,9 +1,9 @@
 ---
 name: session-review
-description: Reviews a Pi or OpenCode session's token use, corrections
+description: Reviews an agent session's token use, corrections
   worth writing into skill text, and work a local model could take.
   Scripts read a session's numbers and list-price cost, or a whole
-  day's usage across both programs, so the review spends tokens only
+  day's usage of all agent programs, so the review spends tokens only
   on judgment. A session review proposes at most three changes and
   changes nothing until the user picks. A day review saves a file
   with a day's list-price cost by token kind and by model, a table of
@@ -43,16 +43,12 @@ Run the script, read-only, from anywhere:
     python3 ~/.agents/skills/session-review/scripts/session_stats.py
 
 It reads the session it runs in through `hub transcript`. `hub` is a
-command installed with these skills, and `hub --help` lists its
-commands. `hub` reads sessions of OpenCode and of Pi, the Pi coding
-agent. In OpenCode it finds the session in `$OPENCODE_SESSION_ID`.
-In Pi it reads `$PI_SESSION_FILE`, or else asks Herdr, the terminal
-workspace that runs agents in panes, which session runs in the
-`$HERDR_PANE_ID` pane, since Pi often sets no variable. A subagent
-finds its own session this way, so to review its parent it needs
-the parent's ID in its prompt, passed as `--session <ID>`. A Pi
-session's ID is the path of its session file, such as
-`~/.pi/agent/sessions/<folder>/<file>.jsonl`.
+command installed with these skills. `hub transcript --help` lists
+the agent programs it reads and how it finds the session it runs in.
+A subagent runs in its own session, so to review its parent it needs
+the parent's ID in its prompt, passed as `--session <ID>`. When a
+handoff also names the session's program, pass that name as
+`--program <name>`, since an ID alone may not show its program.
 
 The script prints totals, user messages and model steps, the peak
 context, compactions, each skill with the step that first loaded it,
@@ -68,11 +64,13 @@ next step out.
 It also prints a list-price cost line for the session's own steps, the
 session model's rates per million tokens, and a `subagents list-price
 cost` line for its direct subagents. Each step is priced from OpenCode's
-`~/.cache/opencode/models.json`, or from `LISTED_PRICES` in
-`scripts/prices.py` for models that file lacks. A Pi step is priced the
-same way; `PRICE_FALLBACK` in that file prices Pi's Claude and OpenAI
-providers as Anthropic and OpenAI. The cost is an estimate at API list
-price, not a bill. Cache writes cost more than ten times cache reads, so
+`~/.cache/opencode/models.json`, whatever program ran it, or from
+`LISTED_PRICES` in `scripts/prices.py` for models that file lacks. The
+cost line names the tokens of each model that neither prices. When
+`models.json` is missing, the line ends with `no model list at
+<path>`; say in the review that the cost leaves those steps out.
+The cost is an estimate at API list price, not a bill.
+Cache writes cost more than ten times cache reads, so
 cost often follows tokens written to the cache, such as after a
 compaction or a cache that expired, more than tokens read. Models of the
 providers in `LOCAL_PROVIDERS`, also in `scripts/prices.py`, run locally
