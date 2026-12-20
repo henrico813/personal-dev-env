@@ -71,9 +71,13 @@ fn find_session_to_read(
 ) -> Result<SessionRef, HubError> {
     if let Some(id) = typed {
         let id = make_file_path_absolute(id);
-        return Ok(match program {
-            Some(program) => SessionRef { program, id },
-            None => SessionRef::from_typed_id(&id),
+        if let Some(program) = program {
+            return Ok(SessionRef { program, id });
+        }
+        return SessionRef::from_typed_id(&id).ok_or_else(|| {
+            HubError::Usage(format!(
+                "hub knows no program whose session IDs look like {id}; pass --program"
+            ))
         });
     }
     if let Some(own) = tools.own_session {
@@ -88,7 +92,7 @@ fn find_session_to_read(
     match (ProgramName::from_kind(&agent.kind), agent.session_id) {
         (Some(program), Some(id)) => Ok(SessionRef { program, id }),
         _ => Err(HubError::NotDone(format!(
-            "Herdr knows no OpenCode or Pi session in pane {pane}; pass --session"
+            "Herdr knows no session that hub can read in pane {pane}; pass --session"
         ))),
     }
 }

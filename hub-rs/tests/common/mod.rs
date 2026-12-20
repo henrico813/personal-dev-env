@@ -19,7 +19,7 @@ use hub::external::herdr::{
     Agent, AgentKind, AgentStart, AgentStatus, DeskBoard, Herdr, HerdrCode, HerdrError, NewPlace,
     Pane, PaneDestination, PlaceIds, ProcessInfo, Workspace,
 };
-use hub::external::programs::opencode::OpenCodeProgram;
+use hub::external::programs::opencode::{self, OpenCodeProgram};
 use hub::external::programs::pi::PiProgram;
 use hub::external::programs::{
     Activity, Program, ProgramError, ProgramName, ProgramStart, Programs, Role, SessionRef,
@@ -750,7 +750,7 @@ impl Cards for InMemoryCards {
     }
 }
 
-/// A program adapter that gives `context_tokens` for every session
+/// An OpenCode adapter that gives `context_tokens` for every session
 /// and has no other data, like a program whose sessions are new. It
 /// builds no starts.
 pub struct InMemoryProgram {
@@ -760,6 +760,10 @@ pub struct InMemoryProgram {
 }
 
 impl Program for InMemoryProgram {
+    fn name(&self) -> ProgramName {
+        opencode::PROGRAM
+    }
+
     fn read_context_tokens(&self, _session: &str) -> Result<Option<u64>, ProgramError> {
         Ok(self.context_tokens)
     }
@@ -897,7 +901,7 @@ impl TestTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            programs: Programs::new(&self.opencode, &self.pi),
+            programs: Programs::new([&self.opencode, &self.pi]),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),
@@ -1091,7 +1095,7 @@ pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) ->
 /// The OpenCode session `id`, as `OPENCODE_SESSION_ID` gives it.
 pub fn make_opencode_session(id: &str) -> SessionRef {
     SessionRef {
-        program: ProgramName::OpenCode,
+        program: opencode::PROGRAM,
         id: id.to_owned(),
     }
 }

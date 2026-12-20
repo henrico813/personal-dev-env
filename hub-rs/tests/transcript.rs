@@ -1,9 +1,11 @@
 mod common;
 
+use std::fs;
 use std::path::Path;
 
 use hub::commands::transcript::run_transcript;
 use hub::external::herdr::{Agent, AgentKind, AgentStatus};
+use hub::external::programs::pi;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -193,4 +195,38 @@ fn run_transcript_reads_relative_pi_file_path() {
 
     assert_eq!(transcript["program"], "pi");
     assert_eq!(transcript["session"], find_pi_sample());
+}
+
+/// A session file whose name lacks the `.jsonl` ending has no known
+/// shape, so `--program` must name its program. A review handoff passes
+/// `--program` for this reason.
+#[test]
+fn run_transcript_reads_session_named_by_program() {
+    let test_tools = TestTools::new();
+    let session = test_tools.path().join("demo-session");
+    fs::copy(find_pi_sample(), &session).unwrap();
+    let session = session.display().to_string();
+
+    let outcome = run_transcript(&test_tools.tools(), Some(&session), Some(pi::PROGRAM)).unwrap();
+
+    let transcript: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    assert_eq!(transcript["program"], "pi");
+    let expected = read_transcript(&test_tools, Some(&find_pi_sample()));
+    assert_eq!(transcript["entries"], expected["entries"]);
+}
+
+/// An ID of no known shape once read as OpenCode's and failed as a
+/// missing OpenCode session. It must exit 2 and ask for `--program`, so
+/// the caller learns how to name the program.
+#[test]
+fn run_transcript_asks_program_for_unknown_shape() {
+    let test_tools = TestTools::new();
+
+    let error = run_transcript(&test_tools.tools(), Some("demo-session"), None).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "hub knows no program whose session IDs look like demo-session; pass --program"
+    );
+    assert_eq!(error.exit_code(), 2);
 }

@@ -8,8 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hub::external::programs::opencode::OpenCodeProgram;
-use hub::external::programs::pi::PiProgram;
-use hub::external::programs::{Program, ProgramName, Programs};
+use hub::external::programs::pi::{self, PiProgram};
+use hub::external::programs::{Program, Programs};
 
 use common::{TempFolder, read_script_calls};
 
@@ -28,7 +28,7 @@ fn ask_pi<T>(read: impl FnOnce(&dyn Program) -> T) -> T {
         PathBuf::from("unused-pi"),
         PathBuf::from("unused-sessions"),
     );
-    read(Programs::new(&opencode, &pi).get(ProgramName::Pi))
+    read(Programs::new([&opencode, &pi]).get(pi::PROGRAM))
 }
 
 /// `hub handoff` refuses a Pi hub's model with this check before any

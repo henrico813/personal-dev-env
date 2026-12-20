@@ -484,7 +484,9 @@ Longest gap 111 min (base 60)
 JSON with a session's messages, which `session-review`'s scripts
 read. ID is an OpenCode session ID or the path of a Pi session file,
 which may be relative. NAME, `opencode` or `pi`, names the program
-when the ID's shape cannot tell it. Without `--session` it reads the
+when the ID's shape cannot tell it. Without NAME, such an ID exits 2
+with `hub knows no program whose session IDs look like ID; pass
+--program`. Without `--session` it reads the
 session it runs in: from `OPENCODE_SESSION_ID` or `PI_SESSION_FILE`,
 else from Herdr's record of the `HERDR_PANE_ID` pane, since Pi sets
 no variable for the commands its tools run.
@@ -1126,7 +1128,9 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   word is `working`, `finished` or `stopped`. Exits 1 with
   `no OpenCode session SESSION on this machine`. A Pi session, given
   as the absolute path of its `.jsonl` file, exits 3 with
-  `hub cannot read the activity of a Pi session yet`.
+  `hub cannot read the activity of a Pi session yet`. A SESSION of
+  neither shape exits 2 with
+  `hub knows no program whose session IDs look like SESSION`.
 - `hub go` shows the next hub in the sidebar and prints
   `showing NAME`. `hub gather` moves the hubs' workspaces, and the
   desk, to the top of the sidebar, sets Herdr's agent list as

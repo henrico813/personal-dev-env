@@ -4,24 +4,30 @@
 //! file holds; the rest are queries.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, Zoned};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
 use super::{
-    Activity, ActivityWord, Program, ProgramError, ProgramStart, Role, SessionStep, SessionTimes,
-    StartRequest, StepUsage, Subagent, TokenCounts, ToolCall, Transcript, TranscriptEntry,
-    UserMessage,
+    Activity, ActivityWord, Program, ProgramError, ProgramName, ProgramStart, Role, SessionStep,
+    SessionTimes, StartRequest, StepUsage, Subagent, TokenCounts, ToolCall, Transcript,
+    TranscriptEntry, UserMessage,
+};
+
+/// OpenCode, whose session IDs start with `ses_`.
+pub const PROGRAM: ProgramName = ProgramName {
+    saved_name: "opencode",
+    display_name: "OpenCode",
+    herdr_kind: "opencode",
+    session_variable: "OPENCODE_SESSION_ID",
+    has_id_shape: is_opencode_id,
 };
 
 /// A session with no tool running that changed nothing for this long
 /// has stopped.
 const QUIET_MS: i64 = 2 * 60 * 1000;
-
-/// The `--kind` Herdr knows OpenCode by.
-const HERDR_KIND: &str = "opencode";
 
 /// The OpenCode `Program`. A machine with no OpenCode database reads
 /// as one with no sessions.
@@ -30,16 +36,30 @@ pub struct OpenCodeProgram {
 }
 
 impl OpenCodeProgram {
-    /// Reads the database at `path`, which `main` gives as
-    /// `~/.local/share/opencode/opencode.db`.
+    /// Reads the database at `path`.
     pub fn new(path: PathBuf) -> OpenCodeProgram {
         OpenCodeProgram {
             database: OpenCodeDb { path },
         }
     }
+
+    /// Reads the database OpenCode keeps under `home`,
+    /// `.local/share/opencode/opencode.db`.
+    pub fn from_home(home: &Path) -> OpenCodeProgram {
+        OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db"))
+    }
+}
+
+/// Tells whether `id` has the shape of an OpenCode session ID.
+fn is_opencode_id(id: &str) -> bool {
+    id.starts_with("ses_")
 }
 
 impl Program for OpenCodeProgram {
+    fn name(&self) -> ProgramName {
+        PROGRAM
+    }
+
     fn read_context_tokens(&self, session: &str) -> Result<Option<u64>, ProgramError> {
         Ok(self.database.read_context_tokens(session)?)
     }
@@ -98,7 +118,7 @@ impl Program for OpenCodeProgram {
             "--auto".to_owned(),
         ];
         Ok(ProgramStart {
-            kind: HERDR_KIND,
+            kind: PROGRAM.herdr_kind,
             args,
         })
     }
@@ -112,7 +132,7 @@ impl Program for OpenCodeProgram {
             "--auto".to_owned(),
         ];
         Ok(ProgramStart {
-            kind: HERDR_KIND,
+            kind: PROGRAM.herdr_kind,
             args,
         })
     }

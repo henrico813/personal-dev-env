@@ -27,8 +27,14 @@ use super::{
     StartRequest, StepUsage, TokenCounts, ToolCall, Transcript, TranscriptEntry, UserMessage,
 };
 
-/// Herdr's `--kind` for a Pi pane.
-const HERDR_KIND: &str = "pi";
+/// Pi, whose session ID is the absolute path of its `.jsonl` file.
+pub const PROGRAM: ProgramName = ProgramName {
+    saved_name: "pi",
+    display_name: "Pi",
+    herdr_kind: "pi",
+    session_variable: "PI_SESSION_FILE",
+    has_id_shape: is_pi_session_file,
+};
 
 /// The exit code of `regent` when its regent copy or the Claude bridge
 /// is missing. Its message names the file and the install that adds it.
@@ -57,6 +63,16 @@ impl PiProgram {
             sessions,
             regent_pi_args: OnceLock::new(),
         }
+    }
+
+    /// Runs `regent` and `pi` from `PATH` and reads the sessions Pi
+    /// keeps under `home`, `.pi/agent/sessions`.
+    pub fn from_home(home: &Path) -> PiProgram {
+        PiProgram::new(
+            PathBuf::from("regent"),
+            PathBuf::from("pi"),
+            home.join(".pi/agent/sessions"),
+        )
     }
 
     /// Returns the arguments the launcher gives Pi, one a line of
@@ -94,7 +110,16 @@ impl PiProgram {
     }
 }
 
+/// Tells whether `id` has the shape of a Pi session ID.
+fn is_pi_session_file(id: &str) -> bool {
+    Path::new(id).is_absolute() && id.ends_with(".jsonl")
+}
+
 impl Program for PiProgram {
+    fn name(&self) -> ProgramName {
+        PROGRAM
+    }
+
     /// Returns the context Pi sends with its next request. The walk starts
     /// at the active leaf and goes up through each `parentId`, so replies
     /// on an abandoned branch do not count.
@@ -287,7 +312,7 @@ impl Program for PiProgram {
             args.extend(["--thinking".to_owned(), level.to_owned()]);
         }
         Ok(ProgramStart {
-            kind: HERDR_KIND,
+            kind: PROGRAM.herdr_kind,
             args,
         })
     }
@@ -350,7 +375,7 @@ fn read_listed_models(table: &str) -> Vec<String> {
 /// Returns Pi's refusal for `ability`, such as `read the activity of`.
 fn refuse<T>(ability: &'static str) -> Result<T, ProgramError> {
     Err(ProgramError::NotSupported {
-        program: ProgramName::Pi,
+        program: PROGRAM,
         ability,
     })
 }

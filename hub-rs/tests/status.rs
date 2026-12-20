@@ -514,7 +514,7 @@ fn run_status_reads_context_from_program_layer() {
         PathBuf::from("unused-sessions"),
     );
     let tools = Tools {
-        programs: Programs::new(&program, &pi),
+        programs: Programs::new([&program, &pi]),
         ..test_tools.tools()
     };
     let now = make_time("2026-11-11T22:14:00+00:00[UTC]");

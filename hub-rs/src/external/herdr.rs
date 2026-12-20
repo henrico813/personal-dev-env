@@ -574,6 +574,19 @@ pub enum AgentKind {
     Other(String),
 }
 
+impl AgentKind {
+    /// Returns Herdr's name for the program, such as `opencode`. The
+    /// name is empty while Herdr has not detected the program.
+    pub fn as_herdr_name(&self) -> &str {
+        match self {
+            AgentKind::OpenCode => "opencode",
+            AgentKind::Pi => "pi",
+            AgentKind::Claude => "claude",
+            AgentKind::Other(name) => name,
+        }
+    }
+}
+
 /// One pane as `pane list` shows it. Herdr's pane list holds no agent
 /// names, so a session's pane is found by its pane ID.
 #[derive(Clone, Debug)]
