@@ -629,7 +629,7 @@ fn check_once_skips_program_without_worker_starts() {
             PathBuf::from("unused-sessions"),
         );
         let tools = Tools {
-            programs: Programs::new(&program, &pi),
+            programs: Programs::new([&program, &pi]),
             ..test_tools.tools()
         };
         let notifier = test_tools.path().join("moshi-hook");

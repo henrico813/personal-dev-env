@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use hub::commands::launch::{LaunchMode, LaunchRequest, run_launch};
 use hub::external::cards::Stage;
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Workspace};
-use hub::external::programs::{ProgramName, SessionRef};
+use hub::external::programs::{SessionRef, pi};
 use hub::shared::HubError;
 use serde_json::json;
 
@@ -257,7 +257,7 @@ fn run_launch_refuses_pi_successor() {
         ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
     });
     test_tools.own_session = Some(SessionRef {
-        program: ProgramName::Pi,
+        program: pi::PROGRAM,
         id: session,
     });
     let request = LaunchRequest {
