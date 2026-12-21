@@ -1,7 +1,7 @@
 # pdev Documentation
 
 pdev builds the programs that make coding agents ask you before they
-change a GitHub pull request or another tool. Agents run
+change a pull request on GitHub or anything in another tool. Agents run
 `pde-gh-write`, a name of `pde-gh`, instead of `gh` when they write to a
 pull request. They run `request-approval` before they change another
 tool, such as an issue tracker. You run `pde-pr-approve` to answer a
@@ -19,8 +19,8 @@ Pick the page for what you need to do:
   [Debug a stuck or unanswered request](how-to/debug-a-stuck-request.md).
 - A `pde-x-watch` notice says a program holds too many X windows, or Xorg
   is busy: [Answer an X watch warning](how-to/answer-an-x-watch-warning.md).
-- Look up an exact detail, such as an exit code, a popup key, or where
-  requests are saved:
+- Look up an exact detail, such as a `pde-gh-write` exit code, a popup
+  key, or where requests are saved:
   [States, exit codes, and files](reference/requests.md).
 - Look up `request-approval`'s exit codes, registry file, or adapter
   messages: [request-approval and adapter messages](reference/request-approval.md).

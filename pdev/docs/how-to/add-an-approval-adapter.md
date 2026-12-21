@@ -84,9 +84,10 @@ Set up approval first, as in [Set up approval](set-up-approval.md).
 
    It prints a line that starts with
    `request-approval: waiting for the user to approve`, followed by the
-   request's ID. The popup shows the demo tracker's card, and a
-   notification is titled `Demo tracker approval on HOST`, from the
-   card's `tool` label. Approve it as in
+   request's ID. The popup shows the demo tracker's card. Herdr also
+   shows a notification titled `Demo tracker approval on HOST`, which
+   takes its name from the card's `tool` field, not the registry's.
+   Approve it as in
    [Approve or decline a request](approve-a-request.md). The command
    prints `added "Login button does nothing" to issues.txt` and exits 0.
    If you take more than 90 seconds, the command exits 3 instead. The
@@ -98,16 +99,19 @@ Set up approval first, as in [Set up approval](set-up-approval.md).
    without starting the adapter, so `issues.txt` still holds one line.
    `${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval-runs.log` has one
    line for the run in step 4, with the request's ID and `demo-tracker`.
-   Reruns read the result until 4 hours after pdev last saved the
-   request. After that, the same command asks you again, and a second
-   yes adds a second line to `issues.txt`.
+   Reruns read the result until 4 hours after the run. After that, the
+   same command asks you again, and a second yes adds a second line to
+   `issues.txt`.
 
-6. Remove the demo adapter, then delete the folder you made in step 3:
+6. If the request still waits, decline it first. Then remove the demo
+   adapter's registry file and program:
 
    ```bash
    rm "${XDG_CONFIG_HOME:-$HOME/.config}/pde/approval-adapters.d/demo-tracker.json"
    rm ~/.local/bin/demo-tracker-adapter
    ```
+
+   Last, delete the folder you made in step 3.
 
 ## Write Your Own Adapter
 
@@ -126,21 +130,22 @@ Start from the demo and keep these rules:
   marked `unchanged`.
 - Make the program exit 0 even when the change fails, and report the
   failure in the reply's `exit` field. pdev treats the program as failed
-  when it exits nonzero, replies late, or replies with bad JSON. A failed
-  prepare gives the agent exit 1. A failed run gives exit 6, since the
-  change may have happened.
-- Keep a run short, as the next section says.
+  when it exits nonzero, replies with bad JSON, or replies late: after 15
+  seconds for prepare, or 10 minutes for run. A failed prepare gives the
+  agent exit 1. A failed run gives exit 6, since the change may have
+  happened.
 - Name the tool with 1 to 32 lowercase letters, digits, `.`, `_` and
   `-`. The name starts with a letter or digit. Use each name in only one
-  registry file. The name `github` is taken by the built-in GitHub tool.
+  registry file. pdev keeps the name `github` for its built-in GitHub
+  tool.
 - A program that does other jobs can also be an adapter. Add
   `"args": ["approval-adapter"]` to its registry file, and pdev starts it
   as `PROGRAM approval-adapter prepare` or `PROGRAM approval-adapter run`.
 
 ## Keep a Run Short
 
-Keep a run to about 30 seconds, even though pdev allows 10 minutes.
-Here is why:
+Keep a run to about 30 seconds, even though pdev allows 10 minutes, for
+these reasons:
 
 1. The agent's command waits up to 90 seconds for your answer.
 2. When you approve within that wait, the agent's command usually runs

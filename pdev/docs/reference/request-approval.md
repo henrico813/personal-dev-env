@@ -11,15 +11,15 @@ through one.
 | Command | Behavior |
 |---|---|
 | `request-approval TOOL ACTION FILE` | Read FILE once, have TOOL's adapter prepare it, save the request, wait up to 90 seconds for an answer, and run it once approved |
-| `request-approval --retry TOOL ACTION FILE` | The same, but if the saved request's run failed and changed nothing, it asks you again. For any other request, `--retry` does nothing |
+| `request-approval --retry TOOL ACTION FILE` | The same, but if the saved request's run failed and changed nothing, it asks you again. For any other request, the command acts as it does without `--retry` |
 | `request-approval --pde-runner ID` | Not for people: started by `request-approval`, or by `pde-pr-approve` when an approval finds the runner dead, to run the change once approved |
 
 `ACTION` is any word the adapter knows, such as `create-issue`; pdev
 passes it on. A command with the same tool, action, request file bytes
 and folder finds the same saved request, so an edited request file makes
-a new request. Until 4 hours after pdev last saved the request,
-rerunning the exact command reads its result. After that, the same
-command asks you again, and a second yes runs the change again. You answer these
+a new request. Until 4 hours after the request's last change, rerunning
+the exact command reads its result. After that, the same command asks
+you again, and a second yes runs the change again. You answer these
 requests as you answer GitHub requests: in the Herdr popup or with
 `pde-pr-approve ID`.
 
@@ -37,8 +37,8 @@ requests as you answer GitHub requests: in the Herdr popup or with
 
 What the adapter prints to standard error passes through to the
 agent. When the background copy of `request-approval` runs the change,
-that text is not shown.
-`request-approval`'s own status lines on standard error:
+no one sees that text. `request-approval` also writes these status
+lines to standard error:
 
 | Line starts with | When |
 |---|---|
@@ -50,7 +50,7 @@ that text is not shown.
 | `request-approval: the run of ID failed and changed nothing` | Exit 5; rerun with `--retry` before TOOL to ask again |
 | `request-approval: declined ID` | Exit 4 |
 | `request-approval: the run of ID was cut off or failed` | Exit 6 |
-| `request-approval: ID ran but its result was not saved` | The run ended, but pdev could not save its result; this run exits 0 or 5, and reruns exit 6 |
+| `request-approval: ID ran but its result was not saved` | The run ended, but pdev could not save its result. This command exits 0 or 5 from the run's `exit`, and reruns exit 6 |
 | `request-approval: cannot run approved ID` | Exit 1; the request stays approved, so a rerun runs it once the cause is fixed |
 | `request-approval: request ID has version` | Exit 1; a newer pdev saved it, so update pdev, then rerun |
 
@@ -73,20 +73,20 @@ Each adapter has one JSON file in
 A file that is not JSON, or that holds a bad tool name, makes
 `request-approval` fail for every tool, and the error names the file.
 When two files name the same tool, `request-approval` fails for that
-tool only, and the error names both files. The name `github` is taken by
-the built-in GitHub tool, which has no file.
+tool only, and the error names both files. pdev keeps the name `github`
+for its built-in GitHub tool, which has no file.
 
 ## Adapter Messages
 
-pdev starts the program with its `args`, then `prepare` or `run`. It uses
-an argument list, never a shell, and the request's folder as the working
-folder. It writes one JSON object to standard input and reads one from
-standard output. Every reply holds `"protocol": 1`. pdev treats the
-program as failed when it exits nonzero, replies after its time limit,
-or replies with more than 1 MiB, text that is not JSON, JSON pdev cannot
-read, or a `protocol` other than 1. To report that the change failed,
-the program still exits 0 and sets the reply's `exit` field to a nonzero
-value.
+pdev starts the program with its `args`, then `prepare` or `run`. pdev
+passes the arguments as a list, never through a shell. The program runs in
+the folder where the agent ran `request-approval`. pdev writes one JSON
+object to standard input and reads one from standard output. Every reply
+holds `"protocol": 1`. pdev treats the program as failed when it exits
+nonzero, replies after its time limit, or replies with more than 1 MiB,
+text that is not JSON, JSON pdev cannot read, or a `protocol` other
+than 1. To report that the change failed, the program still exits 0 and
+sets the reply's `exit` field to a nonzero value.
 
 ### Prepare
 
@@ -110,8 +110,8 @@ Card fields:
 
 | Field | Meaning |
 |---|---|
-| `tool` | Short label, such as `Demo tracker`. The notification title is `LABEL approval on HOST`, where LABEL is the card's `tool` label. An empty `tool` keeps the title `PR approval on HOST` |
-| `action` | Such as `create issue` |
+| `tool` | The tool's name as people read it, such as `Demo tracker`. It need not match the registry's `tool`. The notification title is `LABEL approval on HOST`, where LABEL is this name. An empty `tool` keeps the title `PR approval on HOST` |
+| `action` | The change as people read it, such as `create issue`. It need not match ACTION |
 | `target` | What it changes, such as `#12`; empty for a create |
 | `where` | Project, repository or file |
 | `subject` | Title or summary |
@@ -139,7 +139,7 @@ It makes the change once and replies:
 | `exit` | Required; `0` when the change worked |
 | `output` | Text the agent gets on exit 0 or 5; on exit 6 it gets none. pdev keeps the first 64 KiB |
 | `key`, `url` (optional) | What the change made or touched, such as `demo-31` |
-| `verified` (optional) | The adapter read the change back and it matches |
+| `verified` (optional) | The adapter read the change back and it matches; pdev saves it in the request file |
 | `unchanged` (optional) | With a nonzero `exit`, the tool did not change, so `--retry` may ask again |
 
 A run that times out, fails, replies badly, or has a nonzero `exit`
@@ -180,4 +180,4 @@ spacing are two requests.
 | Saved run output | 64 KiB |
 | Card `full` text | 1 MiB |
 | Card preview fields | 8 |
-| A saved request expires | 4 hours after pdev last saved the request; a rerun then asks again |
+| A saved request expires | 4 hours after it was made, answered or run, whichever is last; a rerun then asks again |

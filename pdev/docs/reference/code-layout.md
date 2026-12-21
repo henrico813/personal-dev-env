@@ -1,7 +1,7 @@
 # Where the Code Lives
 
-The code is in nine packages under `internal/`; each package's `doc.go`
-says what it holds. Five programs are built from `pdev/`:
+The code is in nine packages under `internal/`; each package's doc
+comment says what it holds. Five programs are built from `pdev/`:
 
 - `pde-gh`, from `cmd/pde-gh/`, only calls `ghtool.Main`. The installer
   links `gh`, `pde-gh-guard` and `pde-gh-write` to it.
@@ -21,11 +21,11 @@ says what it holds. Five programs are built from `pdev/`:
 `branchcheck` imports only `toolcli`, which holds the exit codes, error lines
 and `--json` output every `dev-helpers` tool shares, and only
 `cmd/dev-helpers` imports `branchcheck`.
-`pde-gh` and `request-approval` each start `pde-pr-approve` from their own
-folder, and `pde-pr-approve` starts them back the same way, never by
-import. The popup, the terminal prompt, and the phone all return the same
-answers, `approval.ChoiceYes` and the others, and `cmd`
-saves them.
+`pde-gh` and `request-approval` each start the `pde-pr-approve` that sits
+in their own folder. `pde-pr-approve` starts them back the same way. None of
+the three imports another's package. The popup, the terminal prompt, and
+the phone all return the same answers, `approval.ChoiceYes` and the
+others, and `cmd` saves them.
 
 ## How the Programs Start
 
@@ -45,10 +45,10 @@ and `cmd.Main` and `requesttool.RunCommand` from the first argument:
 
 `ghtool.go` and `cmd.go` hold each `Main` and its exit codes, and what each
 program starts of the other. `requesttool.go` holds `request-approval`'s
-commands, exit codes and messages. Its adapter calls and saved requests
-are in `approval/`. `answer.go` saves an answer from the terminal,
-the popup, or the phone. `approval/process.go` starts and stops the
-detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
+commands, exit codes and messages. The adapter calls and the saved
+requests it uses are in `approval/`. `answer.go` saves an answer from the
+terminal, the popup, or the phone. `approval/process.go` starts and stops
+the detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
 and herdr.
 
 ## Where a Change Usually Goes
@@ -129,7 +129,7 @@ Each approval promise, and the tests that fail when it breaks:
 | request-approval runs an approved change once, and reruns print the saved result | `TestRerunReadsResultWithoutRunningAgain` |
 | A change approved after request-approval stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestApprovalRunner` |
 | A declined request never runs its adapter | `TestDeclinedRequestExitsFourWithoutRun` |
-| Only a run that failed and changed nothing can be asked again with `--retry` | `TestRerunAfterFailedRunExitsFive`, `TestRetryMakesNewRequest`, `TestRetryNeverRerunsInterruptedRun` |
+| `--retry` asks again only after a run that failed and changed nothing | `TestRerunAfterFailedRunExitsFive`, `TestRetryMakesNewRequest`, `TestRetryNeverRerunsInterruptedRun` |
 | A refused or failed prepare saves nothing | `TestFailedPrepareExitsWithoutSaving` |
 | A registry tool name holds only the characters moshi-hook allows | `TestFindAdapterRefusesCapitalToolName` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |

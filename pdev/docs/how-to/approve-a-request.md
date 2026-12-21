@@ -12,7 +12,7 @@ safeguards are in
 ## In the Herdr Popup
 
 1. Read the first lines: what is asked and where, the Herdr workspace
-   and agent, and the title or summary. The text you approve follows.
+   and agent, and the title or summary. A preview of the change follows.
 2. To read the whole request, type `v`. It opens in `less`; press `q` to
    come back.
 3. To see what the agent is doing first, type `g`. The popup closes and
@@ -24,11 +24,12 @@ To set a request aside without answering, press `q`. It keeps
 waiting but no longer opens on its own. To bring it back, press `prefix+a`
 (Ctrl+b, then a) in Herdr, or have the agent rerun the command.
 
-A notification titled `PR approval on HOST`, or `LABEL approval on HOST`
-for another tool, names the computer that asked and, when the popup
-opened, its workspace. LABEL is the card's `tool` label, such as
-`Demo tracker`. If `HOST` is another
-computer, select that computer in Herdr, then go to that workspace.
+A notification names the computer that asked. Its title is
+`PR approval on HOST` for a pull request, or `LABEL approval on HOST` for
+another tool, where LABEL is the name the tool's adapter gives, such as
+`Demo tracker`. When the popup opened, the notification also names its
+workspace. If `HOST` is another computer, select that computer in Herdr,
+then go to that workspace.
 
 Herdr shows one popup at a time. If a notification says
 `Approval waiting: answer the popup in NAME`, an unanswered popup in that workspace
@@ -51,9 +52,9 @@ seconds, so requests may still wait there. Check from here with
 ## On the Phone
 
 Answer the question in the Moshi app. The phone shows only the first
-lines, not the text that will be posted, so use the popup or a terminal
-when the text matters. Another tool's request reaches the phone only
-when its card's `phone` is `ask`.
+lines, not the whole request, so use the popup or a terminal when the
+text matters. Another tool's request reaches the phone only when that
+tool's adapter asks for it.
 
 For an agent in Herdr, the question reaches the phone 30 seconds after
 the request, and only if you have not answered by then. A rerun in
@@ -65,8 +66,8 @@ shows "timed out"; answering it changes nothing.
 ## In a Terminal
 
 1. Copy the request ID from the agent's `waiting for approval` or
-   `waiting for the user to approve` line, or from the `id:` line that
-   `v` shows in the popup.
+   `waiting for the user to approve` line. For a pull request, the `id:`
+   line that `v` shows in the popup has it too.
 2. In a terminal you type into yourself, not through an agent, run
    `pde-pr-approve ID`.
 3. Read the request in `less`, then press `q`.
