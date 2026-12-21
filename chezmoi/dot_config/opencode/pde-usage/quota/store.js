@@ -7,8 +7,8 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statS
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** @typedef {"claude" | "copilot" | "codex"} Provider */
-/** @typedef {"claude-usage" | "claude-status-line" | "copilot-github" | "codex-app-server"} Source */
+/** @typedef {"claude" | "copilot" | "codex" | "antigravity"} Provider */
+/** @typedef {"claude-usage" | "claude-status-line" | "copilot-github" | "codex-app-server" | "antigravity-usage"} Source */
 /** @typedef {"no-tool" | "no-login" | "no-plan" | "timeout" | "unreachable" | "empty-answer" | "bad-answer"} ErrorCode */
 /** @typedef {{name: string, usedPercent: number, resetsAt: number | null, unlimited?: true}} PlanWindow */
 /**
@@ -27,6 +27,7 @@ export const SOURCE_PROVIDERS = {
   "claude-status-line": "claude",
   "copilot-github": "copilot",
   "codex-app-server": "codex",
+  "antigravity-usage": "antigravity",
 };
 
 // The sources `pde-quota refresh` asks, how often, and whether settings turn
@@ -36,6 +37,7 @@ const ASKED_SOURCES = {
   // A network that blocks GitHub tends to stay blocked, so gh is not run every 5 minutes.
   "copilot-github": { everyMs: 5 * MINUTE, isOn: () => true, errorWaitMs: { unreachable: 6 * HOUR, timeout: 6 * HOUR } },
   "codex-app-server": { everyMs: 5 * MINUTE, isOn: () => true },
+  "antigravity-usage": { everyMs: 5 * MINUTE, isOn: (settings) => settings.antigravityUsageCheck === "on" },
 };
 
 // A source with no tool, login or plan here is unlikely to gain one soon.

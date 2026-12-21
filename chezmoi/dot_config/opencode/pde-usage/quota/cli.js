@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { readJsonFile } from "../usage.js";
+import { askAntigravityUsage } from "./antigravity.js";
 import { askClaudeUsage, readClaudeStatusWindows } from "./claude.js";
 import { askCodexLimits } from "./codex.js";
 import { askCopilotUser } from "./copilot.js";
@@ -49,6 +50,7 @@ export const SOURCE_ASKERS = {
   "claude-usage": () => askClaudeUsage(),
   "copilot-github": () => askCopilotUser(),
   "codex-app-server": () => askCodexLimits(),
+  "antigravity-usage": () => askAntigravityUsage(),
 };
 
 /**

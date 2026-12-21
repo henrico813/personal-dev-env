@@ -84,6 +84,19 @@ describe("pde-quota", () => {
     assert.equal(show.stdout, "");
   });
 
+  /**
+   * With the Antigravity app but no `agy`, pde-quota must say so, so the
+   * user knows the Antigravity plan is not counted rather than unused.
+   */
+  test("refresh shows Antigravity unknown without agy", (t) => {
+    const { run } = makeQuotaRunner(t, { claude: "missing", antigravity: "on" });
+
+    run(["refresh"]);
+    const show = run(["show"]);
+
+    assert.equal(show.stdout, "Antigravity plan unknown\n  agy not signed in\n");
+  });
+
   /** Output or a failure here lands in, or breaks, the user's Claude Code status line. */
   test("save-claude-status never prints or fails", (t) => {
     const { run } = makeQuotaRunner(t);
