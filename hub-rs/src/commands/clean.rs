@@ -186,7 +186,7 @@ fn clean_sessions(
     let unlisted = if dry_run {
         Ok(())
     } else {
-        unlist_left_sessions(run, &memory, &collected, &outcomes, now)
+        unlist_left_sessions(run, &memory, &collected, now)
     };
     let mut lines: Vec<String> = outcomes
         .iter()
@@ -206,30 +206,26 @@ fn clean_sessions(
 }
 
 /// Logs `unlisted` for each session `hub next` listed as `to-close` or
-/// `to-park` that clean kept or that left that state, so `hub next`
-/// names it again once it can close. A session kept while the user is
-/// in its tab is such a one. Without this, its tab waits for a manual
-/// close.
+/// `to-park` that left that state, so `hub next` names it again once it
+/// returns. A session kept while the user is in its pane is such a one.
+/// A session kept only because another pane holds its tab stays listed,
+/// or `hub next` would name it again after every clean.
 fn unlist_left_sessions(
     run: &RunFolder,
     memory: &events::Memory,
     collected: &facts::CollectedFacts,
-    outcomes: &[TidyOutcome],
     now: &Zoned,
 ) -> Result<(), HubError> {
-    let left = collected.sessions.iter().filter_map(|facts| {
-        let listed = memory.listed.get(&facts.name)?;
-        (decide_lifecycle(facts).state.word() != listed.as_str()).then_some(&facts.name)
-    });
-    let kept = outcomes.iter().filter_map(|outcome| match outcome {
-        TidyOutcome::Kept { name, .. } if memory.listed.contains_key(name) => Some(name),
-        _ => None,
-    });
-    let names: Vec<String> = left
-        .chain(kept)
-        .cloned()
-        .collect::<BTreeSet<String>>()
-        .into_iter()
+    let names: Vec<String> = collected
+        .sessions
+        .iter()
+        .filter(|facts| {
+            memory
+                .listed
+                .get(&facts.name)
+                .is_some_and(|listed| decide_lifecycle(facts).state.word() != listed.as_str())
+        })
+        .map(|facts| facts.name.clone())
         .collect();
     if names.is_empty() {
         return Ok(());
