@@ -47,6 +47,19 @@ func TestFindAdapterRefusesGitHubTool(t *testing.T) {
 	}
 }
 
+// moshi-hook refuses a source with a capital letter, so such a tool name
+// would fail only at the phone. The user needs the file name to fix it.
+func TestFindAdapterRefusesCapitalToolName(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	writeRegistryFile(t, "tracker.json", `{"tool": "Tracker", "program": "/bin/true"}`)
+
+	_, err := FindAdapter("Tracker")
+
+	if err == nil || !strings.Contains(err.Error(), "tracker.json") {
+		t.Errorf("FindAdapter() = %v, want an error naming tracker.json", err)
+	}
+}
+
 // A relative program would start from the agent's request folder, so the
 // agent could pick which program runs. FindAdapter must refuse it.
 func TestFindAdapterRefusesRelativeProgram(t *testing.T) {

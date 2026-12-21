@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
@@ -73,6 +76,62 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An approved request must run through the real request-approval binary. A
+// runner that cannot read its flag would leave other tools' requests waiting.
+func TestAnswerStartsRequestApprovalRunner(t *testing.T) {
+	// Built before FakeAdapter changes XDG_CONFIG_HOME, where go reads its settings.
+	bin := t.TempDir()
+	build := exec.Command("go", "build", "-o", bin, ".")
+	// TestMain runs the tests outside the checkout, so build from this file's folder.
+	_, thisFile, _, _ := runtime.Caller(0)
+	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request-approval")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build = %v\n%s", err, out)
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	log := approvaltest.FakeAdapter(t, "demo", `case $1 in
+prepare) echo '{"protocol": 1, "payload": {}, "card": {"full": "add a comment", "risk": "normal", "phone": "ask"}}' ;;
+run) echo '{"protocol": 1, "exit": 0, "output": "added app-31"}' ;;
+esac`)
+	approvaltest.Replace(t, &findSibling, func(name string) (string, error) { return filepath.Join(bin, name), nil })
+	approvaltest.Replace(t, &runnerStart, startRunner)
+	id := saveDemoRequest(t)
+
+	saveAnswer(id, approval.ChoiceYes)
+
+	// The runner is detached, so its result shows up only in the saved request.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		env, _, err := approval.LoadEnvelope(id)
+		if err == nil && env.State == approval.StateRan {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("request %s = %#v, %v after 10 seconds, want ran", id, env, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if data, _ := os.ReadFile(log); string(data) != "prepare\nrun\n" {
+		t.Errorf("adapter log = %q, want one prepare and one run", data)
+	}
+}
+
+// Saves a pending demo request, as request-approval does, and returns its ID.
+func saveDemoRequest(t *testing.T) string {
+	t.Helper()
+	adapter, err := approval.FindAdapter("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	request := []byte(`{"comment": "first text"}`)
+	id := approval.BuildEnvelopeID("demo", "comment", request, dir)
+	if _, err := approval.LoadOrCreateEnvelope(adapter, "comment", dir, id, request, false); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 // Puts fake pde-gh and request-approval programs where findSibling looks, and

@@ -59,23 +59,24 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	return OutcomeWaiting, RunResult{}, nil
 }
 
-// Waits for an answer to request id, checking every poll, and reports whether
-// one came. On expiry it stops the phone question and has program, the
-// pde-pr-approve path, clear the sidebar marker.
+// Waits for an answer to request id of any tool, checking every poll, and
+// reports whether one came. On expiry it stops the phone question and has
+// program, the pde-pr-approve path, clear the sidebar marker.
 func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) {
 	for {
-		rec, err := Load(id)
+		s, err := LoadAny(id)
 		if err != nil {
 			return false, err
 		}
-		if Expired(&rec) {
-			StopGroup(rec.MoshiPID)
-			if rec.PaneID != "" {
-				StartHerdrNotify(rec.ID, program)
+		shared := s.Common()
+		if Expired(s) {
+			StopGroup(shared.MoshiPID)
+			if shared.PaneID != "" {
+				StartHerdrNotify(shared.ID, program)
 			}
 			return false, nil
 		}
-		if rec.State != StatePending {
+		if shared.State != StatePending {
 			return true, nil
 		}
 		time.Sleep(poll)

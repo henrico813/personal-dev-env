@@ -715,6 +715,19 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 			// pde-pr-approve has no side-effect-free help mode either.
 		},
 		{
+			name:   "request-approval",
+			source: filepath.Join(m.RepoRoot, "pdev"),
+			output: filepath.Join(stageRoot, "request-approval"),
+			command: run.Command{
+				Name: goBinary,
+				Args: []string{
+					"build", "-mod=readonly", "-o", filepath.Join(stageRoot, "request-approval"), "./cmd/request-approval",
+				},
+				Dir: filepath.Join(m.RepoRoot, "pdev"), Env: environment,
+			},
+			// request-approval has no help mode, so it has no verifyArg.
+		},
+		{
 			name:   "glimmer",
 			source: filepath.Join(m.RepoRoot, "glimmer"),
 			output: filepath.Join(stageRoot, "glimmer-target", "release", "glimmer"),
