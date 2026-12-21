@@ -29,8 +29,8 @@ pub(crate) fn is_typed_by_user(text: &str) -> bool {
 }
 
 /// Returns the user's own messages in every top-level session on this
-/// machine, sent at or after `since`, oldest first. A program that
-/// cannot read sessions yet, such as Pi, adds none.
+/// machine, sent at or after `since`, oldest first. A program whose
+/// adapter cannot read messages adds none.
 ///
 /// # Errors
 ///
@@ -40,7 +40,7 @@ pub(crate) fn read_typed_since(
     since: Timestamp,
 ) -> Result<Vec<UserMessage>, ProgramError> {
     let mut typed = Vec::new();
-    for name in [ProgramName::OpenCode, ProgramName::Pi] {
+    for name in ProgramName::ALL {
         match programs.get(name).read_all_user_messages_since(since) {
             Ok(messages) => typed.extend(
                 messages

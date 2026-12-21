@@ -20,7 +20,7 @@ use super::run_folder::{self, RunFolder};
 use super::{HubError, Tools, messages, tidy};
 use crate::external::cards::CardKey;
 use crate::external::herdr::{Agent, AgentStart, NewPlace, Pane, Workspace};
-use crate::external::programs::ProgramName;
+use crate::external::programs::opencode;
 
 /// The most times reopening reads the new agent for its session ID.
 const SESSION_ID_READS: u32 = 10;
@@ -282,7 +282,7 @@ pub(crate) fn reopen_session(
         Err(error) => return Err(error.into()),
     }
     // Only workers park, and workers always run OpenCode.
-    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let opencode = tools.programs.get(opencode::PROGRAM);
     let Some(folder) = opencode.find_session_folder(&record.session_id)? else {
         return Err(make_not_sent_error("the session is not in the database"));
     };
@@ -374,7 +374,7 @@ fn find_launched_session(
 ) -> Result<String, HubError> {
     let note = tools.cards.read_card(card)?;
     // Only workers park, and workers always run OpenCode.
-    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let opencode = tools.programs.get(opencode::PROGRAM);
     let Some(herdr) = opencode.read_session_times(herdr_id)? else {
         return Ok(herdr_id.to_owned());
     };

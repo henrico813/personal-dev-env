@@ -10,7 +10,7 @@ use super::Outcome;
 use super::handoff::{SessionPlace, make_handoff_prompt, start_session};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
-use crate::external::programs::{ProgramError, ProgramName, Role, SessionRef, StartRequest};
+use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, opencode};
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
@@ -127,7 +127,7 @@ pub fn run_launch(
     let started = start_session(
         tools,
         // Workers always run OpenCode.
-        ProgramName::OpenCode,
+        opencode::PROGRAM,
         &place,
         name,
         &start_request,
@@ -277,7 +277,7 @@ fn find_caller_and_model(
     };
     // Workers always run OpenCode, so only an OpenCode caller's model can
     // start a successor.
-    if *program != ProgramName::OpenCode {
+    if *program != opencode::PROGRAM {
         return Err(ProgramError::NotSupported {
             program: *program,
             ability: "launch a successor from",
@@ -292,7 +292,7 @@ fn find_caller_and_model(
             "no live agent runs {program} session {id}"
         )));
     };
-    let Some(model) = tools.programs.get(ProgramName::OpenCode).read_model(id)? else {
+    let Some(model) = tools.programs.get(opencode::PROGRAM).read_model(id)? else {
         return Err(HubError::NotDone(format!(
             "{program} session {id} has no reply to take its model from"
         )));

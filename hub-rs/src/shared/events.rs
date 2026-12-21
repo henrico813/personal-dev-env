@@ -15,7 +15,7 @@ use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
 use crate::external::cards::BoardCounts;
-use crate::external::programs::{ProgramName, SessionRef};
+use crate::external::programs::{SessionRef, pi};
 
 /// The longest reason a line keeps, so each line stays one small write.
 const REASON_LIMIT: usize = 300;
@@ -411,7 +411,7 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 let old_ran_pi = old_session
                     .as_ref()
                     .and_then(|id| SessionRef::from_saved(id.clone(), old_program.as_deref()))
-                    .is_some_and(|session| session.program == ProgramName::Pi);
+                    .is_some_and(|session| session.program == pi::PROGRAM);
                 if let Some(review) = review.filter(|_| !old_ran_pi) {
                     memory.reviews_due.insert(old.clone(), review);
                 }
