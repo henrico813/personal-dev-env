@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
+import { describeQuestionCount, drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
 
 /** The sample `hub board --json` reply, with one question on DEMO-102. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
@@ -188,6 +188,16 @@ describe("listVisibleQuestions", () => {
     clock.now = 3000;
     await readBoard(exec, state);
     assert.deepEqual(listVisibleQuestions(state), [question]);
+  });
+});
+
+describe("describeQuestionCount", () => {
+  /** A count of 0 for questions `card` failed to read would tell the user nothing waits. */
+  test("says why when questions went unread", async () => {
+    const reply = { ...JSON.parse(SAMPLE), questions: [], problems: ["questions: card: no default vault"] };
+    const state = await readState(JSON.stringify(reply));
+
+    assert.equal(describeQuestionCount(state), "questions not read: card: no default vault");
   });
 });
 
