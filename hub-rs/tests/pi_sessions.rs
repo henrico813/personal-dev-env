@@ -8,8 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hub::external::programs::opencode::OpenCodeProgram;
-use hub::external::programs::pi::PiProgram;
-use hub::external::programs::{Program, ProgramName, Programs};
+use hub::external::programs::pi::{self, PiProgram};
+use hub::external::programs::{Program, Programs};
 
 use common::{TempFolder, read_script_calls};
 
@@ -23,8 +23,12 @@ fn find_sample(name: &str) -> String {
 /// Runs `read` on Pi's adapter, taken from `Programs` as commands take it.
 fn ask_pi<T>(read: impl FnOnce(&dyn Program) -> T) -> T {
     let opencode = OpenCodeProgram::new(PathBuf::from("unused.db"));
-    let pi = PiProgram::new(PathBuf::from("unused-regent"), PathBuf::from("unused-pi"));
-    read(Programs::new(&opencode, &pi).get(ProgramName::Pi))
+    let pi = PiProgram::new(
+        PathBuf::from("unused-regent"),
+        PathBuf::from("unused-pi"),
+        PathBuf::from("unused-sessions"),
+    );
+    read(Programs::new([&opencode, &pi]).get(pi::PROGRAM))
 }
 
 /// `hub handoff` refuses a Pi hub's model with this check before any
@@ -42,7 +46,7 @@ fn check_model_passes_regent_args_ignores_level() {
         "",
         0,
     );
-    let pi = PiProgram::new(regent, pi_command.clone());
+    let pi = PiProgram::new(regent, pi_command.clone(), PathBuf::from("unused-sessions"));
 
     let checked = pi.check_model("claude-bridge/claude-sonnet-5-5#medium");
 
