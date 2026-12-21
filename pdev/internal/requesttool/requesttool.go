@@ -1,7 +1,7 @@
 // Package requesttool is request-approval, which asks the user before an
-// agent changes a tool other than GitHub; read RunCommand and requestChange first.
-// It imports no pdev package but approval, and starts pde-pr-approve from its
-// own folder for Herdr and the phone.
+// agent changes a tool other than GitHub. Read RunCommand and requestChange first.
+// It imports only the approval package from pdev, and starts the
+// pde-pr-approve installed beside it for the Herdr popup and the phone.
 package requesttool
 
 import (
@@ -57,7 +57,7 @@ var (
 var answerTimeout = 90 * time.Second
 
 // Reads file once, so a later edit changes nothing the user approves. A rerun
-// with the same tool, action, file contents and folder finds the saved request.
+// with the same tool, action, file contents and working folder finds the request.
 func requestChange(tool, action, file string, retry bool) int {
 	request, err := os.ReadFile(file)
 	if err != nil {
@@ -115,7 +115,7 @@ func startWaitingPrograms(id, file string) error {
 	switch {
 	// No runner has started, so this is the first call or the runner failed to start.
 	case shared.RunnerPID == 0:
-		fmt.Fprintf(stderr, "request-approval: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command without editing %s.\n", id, id, file)
+		fmt.Fprintf(stderr, "request-approval: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command from this folder without editing %s.\n", id, id, file)
 		// pde-pr-approve finds the agent's Herdr pane and opens the popup.
 		if os.Getenv("HERDR_ENV") == "1" {
 			approval.StartHerdrNotify(id, findApproveProgram())
@@ -158,16 +158,15 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 		return printError(err)
 	case approval.OutcomeRefused:
 		// The request stays approved, so a rerun runs it once the cause is fixed.
-		fmt.Fprintf(stderr, "request-approval: cannot run approved %s (%v); rerun this exact command\n", id, err)
+		fmt.Fprintf(stderr, "request-approval: cannot run approved %s (%v); rerun this exact command from this folder\n", id, err)
 		return exitFailed
 	case approval.OutcomeRan, approval.OutcomeRanEarlier:
 		if err != nil {
 			// The request stays running, so reruns exit 6, even with --retry.
 			fmt.Fprintf(stderr, "request-approval: %s ran but its result was not saved (%v)\n", id, err)
 		} else if result.Exit != 0 {
-			// RunApproved saves a failed run as ran only when the adapter reported
-			// that the tool did not change.
-			fmt.Fprintf(stderr, "request-approval: the run of %s failed and changed nothing; to ask again, rerun this exact command with %s before TOOL\n", id, retryOption)
+			// RunApproved saves a failed run as ran only when the adapter set unchanged.
+			fmt.Fprintf(stderr, "request-approval: the run of %s failed and changed nothing; to ask again, rerun this exact command from this folder with %s before TOOL\n", id, retryOption)
 		}
 		fmt.Fprint(output, result.Output)
 		if result.Exit != 0 {
@@ -184,7 +183,7 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 		}
 		return exitInterrupted
 	}
-	fmt.Fprintf(stderr, "request-approval: still waiting for approval of %s; it runs once approved, so rerun this exact command later to read the result\n", id)
+	fmt.Fprintf(stderr, "request-approval: still waiting for approval of %s; it runs once approved, so rerun this exact command from this folder later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
 	if s, err := approval.LoadAny(id); err == nil && s.Common().MoshiError != "" {
 		fmt.Fprintf(stderr, "request-approval: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", s.Common().MoshiError)
@@ -204,8 +203,7 @@ func findApproveProgram() string {
 	return path
 }
 
-// The runner is a detached copy of this binary, started with each request as
-// --pde-runner ID. Tests replace runnerStart so they never start the test binary.
+// Starts this binary detached as --pde-runner ID. Tests replace it so no runner starts.
 var runnerStart = startDetachedRunner
 
 // Once a second is prompt enough for a person and cheap over a four-hour wait.

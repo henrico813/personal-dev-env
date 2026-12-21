@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 )
 
-// The failing approveProgram, unset HERDR_ENV and no-op runnerStart keep go test
-// from reaching your Herdr or phone, or starting the test binary as a runner.
+// Keeps go test from reaching your Herdr or phone, or starting a runner.
 func TestMain(m *testing.M) {
 	runnerStart = func(approval.Saved) {}
 	approveProgram = func() (string, error) { return "", errors.New("tests set approveProgram") }
@@ -58,12 +58,15 @@ func writeRequestFile(t *testing.T, file, text string) {
 	}
 }
 
-// Has the runner save state as the user's answer as soon as it starts.
-func answerAtOnce(t *testing.T, state string) {
+// Has the runner save state as the user's answer 100 ms into the agent's wait.
+func answerAfterWaitStarts(t *testing.T, state string) {
 	t.Helper()
 	approvaltest.Replace(t, &runnerStart, func(s approval.Saved) {
-		s.Common().State = state
-		_ = s.Save()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			s.Common().State = state
+			_ = s.Save()
+		}()
 	})
 }
 
@@ -103,7 +106,7 @@ func readLog(log string) string {
 // A declined change must never reach the tool.
 func TestDeclinedRequestExitsFourWithoutRun(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, addsComment))
-	answerAtOnce(t, approval.StateDeclined)
+	answerAfterWaitStarts(t, approval.StateDeclined)
 
 	code, _ := runRequestApproval(t, "demo", "comment", file)
 
@@ -139,7 +142,7 @@ func TestLateYesResultReachesAgentRerun(t *testing.T) {
 // again, since a second run would add the comment twice.
 func TestRerunReadsResultWithoutRunningAgain(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, addsComment))
-	answerAtOnce(t, approval.StateApproved)
+	answerAfterWaitStarts(t, approval.StateApproved)
 
 	for i := 0; i < 3; i++ {
 		if code, out := runRequestApproval(t, "demo", "comment", file); code != 0 || out != "added app-31" {
@@ -173,11 +176,11 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	}
 }
 
-// A run that failed and changed nothing exits 5 with the tool's output, on
-// every rerun, so the agent can report why and decide to use --retry.
-func TestFailedRunRerunExitsFiveWithoutAsking(t *testing.T) {
+// After a run fails and changes nothing, each rerun of request-approval exits 5
+// with the tool's output and neither asks nor runs again; only --retry asks.
+func TestRerunAfterFailedRunExitsFive(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, `echo '{"protocol": 1, "exit": 1, "output": "the tracker is read-only", "unchanged": true}'`))
-	answerAtOnce(t, approval.StateApproved)
+	answerAfterWaitStarts(t, approval.StateApproved)
 
 	for i := 0; i < 2; i++ {
 		if code, out := runRequestApproval(t, "demo", "comment", file); code != 5 || out != "the tracker is read-only" {
@@ -194,7 +197,7 @@ func TestFailedRunRerunExitsFiveWithoutAsking(t *testing.T) {
 // plain rerun must then read the new request, not the old failure.
 func TestRetryMakesNewRequest(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, `echo '{"protocol": 1, "exit": 1, "output": "the tracker is read-only", "unchanged": true}'`))
-	answerAtOnce(t, approval.StateApproved)
+	answerAfterWaitStarts(t, approval.StateApproved)
 	runRequestApproval(t, "demo", "comment", file)
 	leaveUnanswered(t)
 
@@ -209,11 +212,11 @@ func TestRetryMakesNewRequest(t *testing.T) {
 	}
 }
 
-// A failed run whose reply does not set unchanged to true may have changed
-// the tool, so --retry must not ask again and risk a second change.
-func TestRetryAfterInterruptedRunExitsSix(t *testing.T) {
+// A run that fails with no valid reply may have changed the tool, so --retry
+// must exit 6 rather than ask again and risk a second change.
+func TestRetryNeverRerunsInterruptedRun(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, "exit 1"))
-	answerAtOnce(t, approval.StateApproved)
+	answerAfterWaitStarts(t, approval.StateApproved)
 
 	firstCode, _ := runRequestApproval(t, "demo", "comment", file)
 	retryCode, _ := runRequestApproval(t, "--retry", "demo", "comment", file)
