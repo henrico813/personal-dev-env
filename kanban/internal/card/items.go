@@ -36,23 +36,56 @@ func (i Item) Words() string {
 	return splitItem(i.Line)
 }
 
-// Replaces the item's words. It keeps the item's own bullet or checkbox,
-// and in Open Questions its `Q4 asked DATE: ` head.
+// Replaces the item's first line, keeping its bullet or checkbox and,
+// in Open Questions, its `Q4 asked DATE: ` head. Later lines of newText,
+// such as `  Pick: A`, each start with two spaces and go under it.
 func ReplaceItem(text string, item Item, newText string) (string, error) {
 	lines, bounds, err := findUnchangedItem(text, item)
 	if err != nil {
 		return "", err
 	}
+	if hasBlankTitle(newText) {
+		return "", fmt.Errorf("%s %s item %s: the first line of the new text must not be blank", item.CardKey, item.Section, item.Given)
+	}
 	prefix, oldWords := SplitBullet(item.Line)
 	givenPrefix, words := SplitBullet(strings.TrimSpace(newText))
+	first, later, hasLater := strings.Cut(words, "\n")
+	if hasLater && hasLooseLine(later) {
+		return "", fmt.Errorf("%s %s item %s: each later line of the new text must start with two spaces", item.CardKey, item.Section, item.Given)
+	}
 	if item.Section == OpenQuestions {
-		words = keepQuestionHead(oldWords, words)
+		first = keepQuestionHead(oldWords, first)
 	}
 	if prefix == "" {
 		prefix = givenPrefix
 	}
-	lines[bounds[0]] = prefix + words
+	lines[bounds[0]] = prefix + first
+	if hasLater {
+		lines[bounds[0]] += "\n" + later
+	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// Reports whether a later line is blank or lacks the two-space indent,
+// since such a line would end the item there.
+func hasLooseLine(later string) bool {
+	for _, line := range strings.Split(later, "\n") {
+		if strings.TrimSpace(line) == "" || !strings.HasPrefix(line, "  ") {
+			return true
+		}
+	}
+	return false
+}
+
+// Reports whether a newText of more lines has a blank first line, which
+// would leave the item no title.
+func hasBlankTitle(newText string) bool {
+	title, _, multiLine := strings.Cut(newText, "\n")
+	if !multiLine {
+		return false
+	}
+	_, words := SplitBullet(strings.TrimLeft(title, " \t"))
+	return strings.TrimSpace(words) == ""
 }
 
 // Removes the item with its indented lines, keeping one blank line where

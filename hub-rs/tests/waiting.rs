@@ -282,3 +282,57 @@ fn run_waiting_holds_questions_past_q9() {
         "Held: 1 question, shown once Q1 to Q9 are answered."
     );
 }
+
+/// A pick goes on without the user, so `hub waiting` only counts it,
+/// and the count points the user to `hub picks`. A held pick waits, so
+/// it must stay in the user's sight, with its state lines worded as one
+/// sentence.
+#[test]
+fn run_waiting_counts_picks_lists_held_pick() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    add_question_card(
+        cards,
+        "DEMO-KB-007",
+        Stage::Active,
+        "Name the flag",
+        Some(24),
+    );
+    add_question_card(
+        cards,
+        "DEMO-KB-008",
+        Stage::Active,
+        "Drop the old page",
+        Some(25),
+    );
+    let pick = &mut cards
+        .card_notes
+        .get_mut("DEMO-KB-007")
+        .unwrap()
+        .open_questions[0];
+    pick.lines.insert(0, "Pick: A".to_owned());
+    let held = &mut cards
+        .card_notes
+        .get_mut("DEMO-KB-008")
+        .unwrap()
+        .open_questions[0];
+    held.lines
+        .splice(0..0, ["Held: data-shape".to_owned(), "Pick: A".to_owned()]);
+
+    let outcome = run_waiting(&test_tools.tools()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "1 question waits on you.",
+            "",
+            "**Q1. Drop the old page (DEMO-KB-008, asked 2026-11-25)**",
+            "Went ahead on A. Waits for you: data-shape.",
+            "- A. Yes.",
+            "- B. No.",
+            "",
+            "Reply like `Q1A`.",
+            "1 pick went ahead without you.",
+        ]
+    );
+}

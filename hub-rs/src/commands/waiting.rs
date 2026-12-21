@@ -5,32 +5,37 @@
 //! sets that count, for regent's board timer.
 
 use super::Outcome;
+use super::picks::format_picks_line;
 use super::sidebar::list_front_hubs;
-use crate::shared::question_numbers::give_question_numbers;
-use crate::shared::questions::{OpenQuestion, read_open_questions};
+use crate::shared::question_numbers::{NumberFile, give_numbers};
+use crate::shared::questions::{
+    OpenQuestion, format_held_note, read_open_items, split_question, strip_state_lines,
+};
 use crate::shared::{HubError, Tools};
 
 /// Prints `N questions wait on you.`, then each open question as a
 /// `**Q3. TITLE (KEY, asked 2026-11-25)**` line and its later lines, then
 /// a `Reply like` line, or `No question waits on you.` when none waits.
 /// The number in each title line is the question number that
-/// `give_question_numbers` gives, the same in every hub on this PC, so
-/// a reply key such as `Q3A` names one question. Past Q9, a `Held:`
-/// line counts the rest, and N and the sidebar count include them.
+/// `give_numbers` gives, the same in every hub on this PC, so a reply
+/// key such as `Q3A` names one question. Past Q9, a `Held:` line counts
+/// the rest, and N and the sidebar count include them. A pick with no
+/// `Held:` line is not listed, and one line after the questions counts
+/// those picks, such as `2 picks went ahead without you.`
 ///
 /// A failed card read or number write prints one line and changes
 /// nothing. A failed sidebar write adds a last line, since the
 /// questions matter more than the count.
 pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
-    let questions = match read_open_questions(tools.cards) {
-        Ok(questions) => questions,
+    let (questions, picks) = match read_open_items(tools.cards) {
+        Ok(items) => (items.questions, items.picks),
         Err(error) => {
             return Ok(Outcome::from_line(format!(
                 "Questions could not be read: {error}"
             )));
         }
     };
-    let batch = match give_question_numbers(tools.state_folder, &questions) {
+    let batch = match give_numbers(tools.state_folder, NumberFile::Questions, &questions) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
@@ -45,6 +50,9 @@ pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
     shown.sort_by_key(|(number, _)| *number);
     let held = questions.len() - shown.len();
     let mut lines = format_questions(&shown, held);
+    if !picks.is_empty() {
+        lines.push(format_picks_line(picks.len()));
+    }
     if let Err(error) = show_count_on_front_hub(tools, questions.len()) {
         lines.push(format!("Sidebar count not set: {error}"));
     }
@@ -88,7 +96,7 @@ fn format_questions(shown: &[(u8, &OpenQuestion)], held: usize) -> Vec<String> {
             question.title,
             question.key.as_str()
         ));
-        lines.extend(question.lines.iter().cloned());
+        lines.extend(format_item_lines(question));
     }
     lines.push(String::new());
     if held > 0 {
@@ -98,6 +106,17 @@ fn format_questions(shown: &[(u8, &OpenQuestion)], held: usize) -> Vec<String> {
         ));
     }
     lines.push(format!("Reply like `Q{first}A`."));
+    lines
+}
+
+/// Returns the lines printed under a question's title. A held pick's
+/// `Pick:` and `Held:` lines print as one sentence.
+fn format_item_lines(question: &OpenQuestion) -> Vec<String> {
+    let Some(note) = format_held_note(&split_question(&question.lines)) else {
+        return question.lines.clone();
+    };
+    let mut lines = vec![note];
+    lines.extend(strip_state_lines(&question.lines).iter().cloned());
     lines
 }
 

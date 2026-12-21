@@ -877,6 +877,37 @@ fn board_json_question_carries_its_card_title() {
     assert_eq!(question["card_title"], "Keep the log folder small");
 }
 
+/// The answer screen shows an item's state only through `text`, so a
+/// held pick must start with the sentence that says which choice the work
+/// went ahead on, or the user answers with no sign of it. A pick that is
+/// not held must not show as a question at all.
+#[test]
+fn board_json_words_a_held_pick() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-007",
+        vec![
+            make_question(3, Some("2026-11-20"), &["Pick: A", "- A. Keep it"]),
+            make_question(
+                5,
+                Some("2026-11-24"),
+                &["Held: data-shape", "Pick: B", "- B. Split it"],
+            ),
+        ],
+    );
+
+    let reply = print_json(&test_tools);
+
+    let questions = reply["questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 1, "{questions:?}");
+    assert_eq!(questions[0]["card_number"], 5);
+    assert_eq!(
+        questions[0]["text"][0],
+        "Went ahead on B. Waits for you: data-shape."
+    );
+}
+
 /// The Pi hub's strip shows SINCE YOU LEFT's five newest rows, each a
 /// card named by its newest event. A card listed twice, or by an older
 /// event, shows the user stale news. Here DEMO-KB-001 has two events

@@ -754,6 +754,39 @@ mod card_cli {
         );
     }
 
+    /// A pick's `Pick:` line must land under its question's title. The
+    /// title and the line go to `card` as one two-line text, after `--`,
+    /// so a title that starts with a dash is no flag.
+    #[test]
+    fn card_cli_adds_question_line_under_title() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "", 0);
+        let cards = CardCli::new(script.clone());
+
+        cards
+            .add_question_line(
+                &"DEMO-KB-007".parse().unwrap(),
+                3,
+                "-v or --new?",
+                "Pick: A",
+            )
+            .unwrap();
+
+        assert_eq!(
+            read_script_calls(&script),
+            [[
+                "edit",
+                "--by",
+                "hub",
+                "--",
+                "DEMO-KB-007",
+                "Open Questions",
+                "Q3",
+                "-v or --new?\n  Pick: A"
+            ]]
+        );
+    }
+
     /// `run_brief` shows `card`'s own reason on its board line, such as a
     /// vault it cannot find, so the user can fix it.
     #[test]

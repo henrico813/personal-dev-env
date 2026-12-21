@@ -618,8 +618,8 @@ pub struct InMemoryCards {
     /// nothing, as `CardCli` does past the work limit.
     pub move_error: Option<String>,
     /// Each item write, in call order, such as
-    /// `add DEMO-KB-007 Open Questions: TEXT` or
-    /// `remove DEMO-KB-007 Q2`.
+    /// `add DEMO-KB-007 Open Questions: TEXT`, `remove DEMO-KB-007 Q2`
+    /// or `edit DEMO-KB-007 Q3: TITLE\n  Pick: A`.
     pub writes: RefCell<Vec<String>>,
     /// When set, `add_item` fails with this message and records
     /// nothing.
@@ -746,6 +746,20 @@ impl Cards for InMemoryCards {
         self.writes
             .borrow_mut()
             .push(format!("remove {} Q{number}", key.as_str()));
+        Ok(())
+    }
+
+    fn add_question_line(
+        &self,
+        key: &CardKey,
+        number: u32,
+        title: &str,
+        line: &str,
+    ) -> Result<(), CardError> {
+        self.writes.borrow_mut().push(format!(
+            "edit {} Q{number}: {title}\n  {line}",
+            key.as_str()
+        ));
         Ok(())
     }
 }

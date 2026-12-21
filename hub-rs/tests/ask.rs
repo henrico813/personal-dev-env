@@ -1,6 +1,7 @@
 mod common;
 
-use hub::commands::ask::{run_answer, run_answer_number, run_ask};
+use hub::commands::ask::{run_answer, run_answer_number, run_answer_pick, run_ask};
+use hub::commands::picks::run_picks;
 use hub::commands::waiting::run_waiting;
 use hub::external::cards::{CardKey, CardNote, OpenItem, Stage};
 use hub::shared::HubError;
@@ -56,7 +57,7 @@ fn run_ask_adds_whole_second_question() {
         ..CardNote::default()
     });
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap();
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap();
 
     assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Deploy tonight?'"]);
     assert_eq!(
@@ -79,12 +80,33 @@ fn run_ask_refuses_incomplete_question() {
     let test_tools = make_tools_with_card(CardNote::default());
     let text = "## Deploy?\nDeploy now?\n- A. Yes\n- B. No\nIf no reply: B.\n";
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), text).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, false).unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
     };
     assert_eq!(message, "question 'Deploy?': no Recommended: line");
+    assert!(test_tools.cards.writes.borrow().is_empty());
+}
+
+/// Only `--pick` and `hub picks` file a pick, after checking that the
+/// recommendation names one choice. A `Pick:` line in the question file
+/// would skip that check and hide the question from `hub waiting`.
+#[test]
+fn run_ask_refuses_pick_line_in_question() {
+    let test_tools = make_tools_with_card(CardNote::default());
+    let text = "## Deploy?\nPick: A\nDeploy now?\n- A. Yes\n- B. No\n\
+                Recommended: A\nIf no reply: B.\n";
+
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, false).unwrap_err();
+
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
+    assert_eq!(
+        message,
+        "question 'Deploy?': a Pick: or Held: line; ask with --pick to make a pick"
+    );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
@@ -100,7 +122,7 @@ fn run_ask_accepts_unlabelled_choices() {
     let text = "## Ship it?\nShip the build today?\n- yes\n- no\n\
                 Recommended: yes\nIf no reply: no\n";
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), text).unwrap();
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), text, false).unwrap();
 
     assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Ship it?'"]);
 }
@@ -115,7 +137,7 @@ fn run_ask_refuses_draft_card() {
         ..CardNote::default()
     });
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -137,7 +159,7 @@ fn run_ask_refuses_done_card() {
         ..CardNote::default()
     });
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -161,13 +183,75 @@ fn run_ask_refuses_same_open_question() {
         ..CardNote::default()
     });
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
     };
     assert_eq!(message, "DEMO-KB-007 already asks 'Deploy tonight?' as Q6");
     assert!(test_tools.cards.writes.borrow().is_empty());
+}
+
+/// A pick lets the work go on before the user answers, so it must be
+/// the asker's own recommendation, and it must sit right under the
+/// title, where every reader looks for it.
+#[test]
+fn run_ask_with_pick_adds_recommended_label() {
+    let test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        ..CardNote::default()
+    });
+
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["DEMO-KB-007 asks 'Deploy tonight?', and goes on with pick A"]
+    );
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        ["add DEMO-KB-007 Open Questions: Deploy tonight?\n  \
+          Pick: A\n  \
+          Deploy the new model tonight?\n  \
+          - A. Deploy from the branch.\n  \
+          - B. Wait until you return.\n  \
+          Recommended: A, since you test in the morning.\n  \
+          If no reply: B."]
+    );
+}
+
+/// A question with no single default must wait for the user. A
+/// `Recommended:` line that only looks like it starts with a label,
+/// such as `a separate card`, would build on a choice nobody picked.
+/// Each is refused before the card changes.
+#[test]
+fn run_ask_with_pick_refuses_inexact_labels() {
+    let cases = [
+        ("lowercase", "Recommended: a separate card"),
+        ("lookalike", "Recommended: A separate card"),
+    ];
+    for (name, recommended) in cases {
+        let test_tools = make_tools_with_card(CardNote {
+            stage: Some(Stage::Active),
+            ..CardNote::default()
+        });
+        let text = format!(
+            "## Where does it go?\nWhere does the fix go?\n\
+             - A. In this card.\n- B. In the parser card.\n\
+             {recommended}\nIf no reply: A.\n"
+        );
+
+        let error = run_ask(&test_tools.tools(), &make_demo_key(), &text, true).unwrap_err();
+
+        let HubError::NotDone(message) = error else {
+            panic!("{name}: expected NotDone, got {error:?}");
+        };
+        assert!(
+            message.contains("names no single choice"),
+            "{name}: {message}"
+        );
+        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
+    }
 }
 
 /// The answer keeps the question beside it in Decisions, with its Q
@@ -468,6 +552,58 @@ fn run_answer_number_records_and_echoes() {
     );
 }
 
+/// Q numbers and P numbers are kept in separate files. If `hub picks`
+/// wrote into the Q file, the user's `Q1A` would answer the pick.
+#[test]
+fn run_answer_number_ignores_pick_numbers() {
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![
+            make_item(1, "Is the cache needed?", &["- A. Yes.", "- B. No."]),
+            make_item(
+                3,
+                "Deploy tonight?",
+                &["Pick: A", "- A. Now.", "- B. Wait."],
+            ),
+        ],
+        ..CardNote::default()
+    });
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+    run_waiting(&test_tools.tools()).unwrap();
+    run_picks(&test_tools.tools()).unwrap();
+
+    let outcome = run_answer_number(&test_tools.tools(), 1, "A").unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["Q1 (DEMO-KB-007) Is the cache needed? -> A: Yes."]
+    );
+    assert_eq!(
+        test_tools.cards.writes.borrow().last().unwrap(),
+        "remove DEMO-KB-007 Q1"
+    );
+}
+
+/// A hub can file a pick on a question after `hub waiting` showed it.
+/// The user's reply by its Q number must still tell the hub when the
+/// answer differs from the pick the work went on with.
+#[test]
+fn run_answer_number_compares_to_later_pick() {
+    let mut test_tools = make_tools_after_waiting();
+    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+    note.open_questions[1].lines.insert(0, "Pick: A".to_owned());
+
+    let outcome = run_answer_number(&test_tools.tools(), 2, "B").unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["Q2 (DEMO-KB-007) Deploy tonight? -> B: Wait. (differs from the pick, A)"]
+    );
+}
+
 /// Workers end a choice's label with `.`, `:` or `)`, as in `- B.`,
 /// `- B:` or `- B)`. The echo must give the chosen text after each
 /// form's label, or the user cannot see which choice the reply saved.
@@ -533,4 +669,102 @@ fn run_answer_number_refuses_unknown_number() {
 
     assert!(matches!(result, Err(HubError::NotDone(_))));
     assert!(test_tools.cards.writes.borrow().is_empty());
+}
+
+/// Doubles with card `DEMO-KB-007` in active, whose open question Q3
+/// has `head` above its choices, after `hub picks` gave it P1.
+fn make_tools_after_picks(head: &[&str]) -> TestTools {
+    let lines: Vec<&str> = head
+        .iter()
+        .copied()
+        .chain(["- A. Now.", "- B. Wait."])
+        .collect();
+    let mut test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        open_questions: vec![make_item(3, "Deploy tonight?", &lines)],
+        ..CardNote::default()
+    });
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-007".to_owned(), Stage::Active);
+    run_picks(&test_tools.tools()).unwrap();
+    test_tools
+}
+
+/// The user's answer to a pick lands on the card's own Q3. Decisions
+/// keeps every `Pick:` line above the answer, so a later reader sees
+/// what the work went on with.
+#[test]
+fn run_answer_pick_keeps_picks_in_decisions() {
+    let test_tools = make_tools_after_picks(&["Pick: B", "Pick: A"]);
+
+    run_answer_pick(&test_tools.tools(), 1, "A").unwrap();
+
+    assert_eq!(
+        *test_tools.cards.writes.borrow(),
+        [
+            "add DEMO-KB-007 Decisions: Q3 asked 2026-11-24: Deploy tonight?\n  \
+             Pick: B\n  \
+             Pick: A\n  \
+             - A. Now.\n  \
+             - B. Wait.\n  \
+             Answer: A",
+            "remove DEMO-KB-007 Q3",
+        ]
+    );
+}
+
+/// The echo says whether the work already follows the answer, so the
+/// hub knows whether to change it. Words that name no choice cannot be
+/// compared, so the echo only names the pick. The pick is the first
+/// `Pick:` line, which a change puts on top.
+#[test]
+fn run_answer_pick_echo_compares_to_pick() {
+    let cases = [
+        (
+            "same",
+            "B",
+            "P1 (DEMO-KB-007) Deploy tonight? -> B: Wait. (same as the pick)",
+        ),
+        (
+            "differs",
+            "A",
+            "P1 (DEMO-KB-007) Deploy tonight? -> A: Now. (differs from the pick, B)",
+        ),
+        (
+            "no-choice",
+            "wait a week",
+            "P1 (DEMO-KB-007) Deploy tonight? -> wait a week (the pick was B)",
+        ),
+    ];
+    for (name, answer, expected) in cases {
+        let test_tools = make_tools_after_picks(&["Pick: B", "Pick: A"]);
+
+        let outcome = run_answer_pick(&test_tools.tools(), 1, answer).unwrap();
+
+        assert_eq!(outcome.lines, [expected], "{name}");
+    }
+}
+
+/// A number `hub picks` never gave must not answer some other item. A
+/// pick held since the list was shown waits under a Q number now, so
+/// its P number is stale. Both write nothing.
+#[test]
+fn run_answer_pick_refuses_unlisted_pick() {
+    let cases = [
+        ("unknown", 2, &[][..]),
+        ("held", 1, &["Held: data-shape"][..]),
+    ];
+    for (name, number, new_head) in cases {
+        let mut test_tools = make_tools_after_picks(&["Pick: B"]);
+        let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+        let lines = &mut note.open_questions[0].lines;
+        lines.splice(0..0, new_head.iter().map(|line| (*line).to_owned()));
+
+        let result = run_answer_pick(&test_tools.tools(), number, "A");
+
+        assert!(matches!(result, Err(HubError::NotDone(_))), "{name}");
+        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
+    }
 }
