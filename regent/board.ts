@@ -193,14 +193,14 @@ export function describeNoQuestions(state: BoardState): string | null {
 
 /**
  * Returns the `/qu` line for the waiting questions, such as
- * `questions: 3 (/ql)`. When the questions went unread it says why,
+ * `questions: 3 (/qq)`. When the questions went unread it says why,
  * since a count of 0 would hide them.
  */
 export function describeQuestionCount(state: BoardState): string {
   if (state.last === null) return "questions: board not read yet";
   const failure = findQuestionsFailure(state.last);
   if (failure !== null) return `questions not read: ${failure}`;
-  return `questions: ${listVisibleQuestions(state).length} (/ql)`;
+  return `questions: ${listVisibleQuestions(state).length} (/qq)`;
 }
 
 /**

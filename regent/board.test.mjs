@@ -199,6 +199,13 @@ describe("describeQuestionCount", () => {
 
     assert.equal(describeQuestionCount(state), "questions not read: card: no default vault");
   });
+
+  /** The count line must name /qq, where the question list opens now. */
+  test("names /qq for the waiting questions", async () => {
+    const state = await readState(SAMPLE);
+
+    assert.equal(describeQuestionCount(state), "questions: 1 (/qq)");
+  });
 });
 
 describe("showWaitingCount", () => {
