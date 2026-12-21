@@ -197,7 +197,7 @@ func openInboxWhileHerdrRefuses(t *testing.T, popup string) (code int, calls str
 		t.Fatal(err)
 	}
 	// Other tools write this JSON, so a renamed key or moved file must fail.
-	popupFile := filepath.Join(state, "pde", "pr-write", "open-popup")
+	popupFile := filepath.Join(state, "pde", "approval", "open-popup")
 	if err := os.WriteFile(popupFile, []byte(popup), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -343,14 +343,19 @@ func TestInboxFindsHerdrBesideItself(t *testing.T) {
 	}
 }
 
-// One agent pane can ask twice; answering one request must not hide that
-// the other is still waiting.
+// One agent pane can ask twice, through two tools; answering one request
+// must not hide that the other is still waiting.
 func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr logs each call, so the test can see marker changes.
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	for _, id := range []string{"first", "second"} {
-		if err := approval.Save(approval.Record{Shared: approval.Shared{ID: id, State: approval.StatePending, PaneID: "w1:p2"}}); err != nil {
+	second := buildDemoEnvelope("second")
+	second.PaneID = "w1:p2"
+	for _, request := range []approval.Saved{
+		&approval.Record{Shared: approval.Shared{ID: "first", State: approval.StatePending, PaneID: "w1:p2"}},
+		second,
+	} {
+		if err := request.Save(); err != nil {
 			t.Fatal(err)
 		}
 	}

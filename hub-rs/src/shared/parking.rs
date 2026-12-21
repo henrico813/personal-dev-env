@@ -14,7 +14,7 @@ use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
 use super::events::{self, Event, EventKind};
-use super::facts::{match_open_request, read_open_requests};
+use super::facts::match_open_request;
 use super::lifecycle::{Lifecycle, SessionFacts, Verdict, decide_lifecycle};
 use super::run_folder::{self, RunFolder};
 use super::{HubError, Tools, messages, tidy};
@@ -342,7 +342,13 @@ pub(crate) fn decide_fresh_lifecycle(
 ) -> Result<(Agent, Verdict), HubError> {
     let agent = tools.herdr.get_agent(&facts.name)?;
     let counts = messages::count_messages(run)?;
-    let open = read_open_requests(tools)?;
+    let open = tools
+        .requests
+        .list_open_requests()
+        .map_err(|source| HubError::File {
+            path: tools.requests.folder().to_owned(),
+            source,
+        })?;
     let fresh = SessionFacts {
         messages: counts.get(&facts.name).copied().unwrap_or_default(),
         approval_pending: facts.approval_pending

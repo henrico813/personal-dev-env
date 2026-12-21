@@ -1,6 +1,5 @@
-//! Reads the request files of pde-gh-write and request-approval,
-//! read-only. Only those programs write them, and only the user
-//! approves a request.
+//! Reads the approval request files, read-only. Their folder holds every
+//! tool's requests, and only the user approves a request.
 
 use std::fs;
 use std::io;
@@ -9,45 +8,34 @@ use std::path::{Path, PathBuf};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
-/// A folder of request files, `pde/pr-write/` or `pde/approval/` in
-/// the state folder `XDG_STATE_HOME` names, else in `~/.local/state`.
+/// The folder of request files, `pde/approval/` in the state folder
+/// `XDG_STATE_HOME` names, else in `~/.local/state`.
 pub struct RequestFolder {
     folder: PathBuf,
-    kind: RequestKind,
 }
 
-/// Which program writes a folder's files, and so how to read them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RequestKind {
-    /// pde-gh-write's records in `pde/pr-write/`, described from their
-    /// `gh` arguments.
-    PullRequest,
-    /// request-approval's records in `pde/approval/`, each with a
-    /// version and the card the user approves.
-    Approval,
-}
-
-/// The states of a request that pde-gh-write or request-approval has
-/// not finished. An `approved` request waits for its run to start.
+/// The states of a request the approval runner has not finished. An
+/// `approved` request waits for its run to start.
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
-/// pdev's `approval.EnvelopeVersion`, the one approval file version
+/// pdev's `approval.EnvelopeVersion`, the one request file version
 /// this hub reads. A file of any other version, or none, shows the
 /// state `needs a newer hub` and is never open.
 const APPROVAL_VERSION: u64 = 1;
+
+/// pdev's `approval.GitHubTool`, the `tool` of a GitHub request.
+const GITHUB_TOOL: &str = "github";
 
 /// How long a request keeps its session after its last change, in any
 /// state. A worker often files its next request soon after one runs.
 const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 
-/// pdev's `approval.Expiry`, the same in both folders. The runners of
-/// pde-gh-write and request-approval give up on a pending or approved
-/// request this long after its last change, so the request never runs.
+/// pdev's `approval.Expiry`. The runner gives up on a pending or
+/// approved request this long after the last change, so it never runs.
 const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
-/// Who filed one request that waits on the user or on its run, or that
-/// ran lately. Each field is `None` when the request came from outside
-/// Herdr or OpenCode.
+/// The pane and session that filed a request. Each field is `None`
+/// when the request came from outside Herdr or OpenCode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestSource {
     pub pane_id: Option<String>,
@@ -59,32 +47,31 @@ pub struct RequestSource {
 #[derive(Debug, Default)]
 pub struct OpenRequests {
     pub requests: Vec<RequestSource>,
-    /// Requests that are not open, such as ones that ran, expired or
-    /// need a newer hub, changed in the last hour.
+    /// Requests that changed in the last hour but are not open, such as
+    /// ones that ran, expired or need a newer hub.
     pub recent: Vec<RequestSource>,
     pub bad_files: usize,
 }
 
-/// One request file as pde-gh-write or request-approval saved it.
+/// One request file in `pde/approval/`, of any tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedRequest {
     pub id: String,
     /// The saved `state`, `expired` for a pending or approved request
-    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for an approval
-    /// file of another version.
+    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file of
+    /// another version or with no version.
     pub state: String,
-    /// True when pde-gh-write or request-approval may still act on the
-    /// request. Its saved state is pending, approved or running. It
-    /// changed within `REQUEST_EXPIRY`. An approval file has
-    /// `APPROVAL_VERSION`. A run that died stays `running` in its file
-    /// and never runs again.
+    /// The file has `APPROVAL_VERSION`, and its state is pending,
+    /// approved or running and changed within `REQUEST_EXPIRY`, so pdev
+    /// may still act on it. A run that died stays `running` in its
+    /// file, and pdev never retries it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
     /// What the request changes, such as `personal-dev-env #15 merge`
-    /// from `gh` arguments, or `Tracker: create issue, PROJ project`
-    /// from a card.
+    /// from a GitHub request's `gh` arguments, or
+    /// `Tracker: create issue, PROJ project` from another tool's card.
     pub summary: String,
     pub source: RequestSource,
 }
@@ -112,17 +99,8 @@ pub struct SavedRequests {
 }
 
 impl RequestFolder {
-    pub fn new(folder: PathBuf, kind: RequestKind) -> RequestFolder {
-        RequestFolder { folder, kind }
-    }
-
-    /// Returns `pr-write/` and `approval/` in `pde_folder`, the `pde`
-    /// state folder, in that order. Callers merge their lists.
-    pub fn new_pair(pde_folder: &Path) -> [RequestFolder; 2] {
-        [
-            RequestFolder::new(pde_folder.join("pr-write"), RequestKind::PullRequest),
-            RequestFolder::new(pde_folder.join("approval"), RequestKind::Approval),
-        ]
+    pub fn new(folder: PathBuf) -> RequestFolder {
+        RequestFolder { folder }
     }
 
     /// The folder, for the error when it cannot be read.
@@ -169,7 +147,7 @@ impl RequestFolder {
             let request = fs::read(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .and_then(|raw| parse_request(&raw, &path, self.kind, now));
+                .and_then(|raw| parse_request(&raw, &path, now));
             match request {
                 Some(request) => saved.requests.push(request),
                 None => saved.bad_files += 1,
@@ -181,19 +159,13 @@ impl RequestFolder {
 
 /// Returns one request file's request, or `None` when it has no
 /// `state`.
-fn parse_request(
-    raw: &Value,
-    path: &Path,
-    kind: RequestKind,
-    now: Timestamp,
-) -> Option<SavedRequest> {
+fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedRequest> {
     let saved_state = raw["state"].as_str()?;
     let read_text = |field: &str| raw[field].as_str().map(str::to_owned);
     let changed = read_changed_time(raw, path);
     let is_old = changed.is_some_and(|changed| now.duration_since(changed) > REQUEST_EXPIRY);
     let is_expired = is_old && matches!(saved_state, "pending" | "approved");
-    let needs_newer_hub =
-        kind == RequestKind::Approval && raw["version"].as_u64() != Some(APPROVAL_VERSION);
+    let needs_newer_hub = raw["version"].as_u64() != Some(APPROVAL_VERSION);
     let state = match (needs_newer_hub, is_expired) {
         (true, _) => "needs a newer hub",
         (false, true) => "expired",
@@ -208,9 +180,9 @@ fn parse_request(
         state: state.to_owned(),
         is_open: OPEN_STATES.contains(&saved_state) && !is_old && !needs_newer_hub,
         changed,
-        summary: match kind {
-            RequestKind::PullRequest => describe_pull_request(raw),
-            RequestKind::Approval => describe_approval_card(&raw["card"]),
+        summary: match raw["tool"].as_str() {
+            Some(tool) if tool != GITHUB_TOOL => describe_approval_card(&raw["card"]),
+            _ => describe_pull_request(&raw["payload"]),
         },
         source: RequestSource {
             pane_id: read_text("pane_id"),
@@ -219,9 +191,9 @@ fn parse_request(
     })
 }
 
-/// Returns the request's last change. pde-gh-write and
-/// request-approval set `updated` on each save, so a request the user
-/// approved long after it was filed counts from when it ran.
+/// Returns the request's last change. pdev sets `updated` on each save,
+/// for every tool, so a request the user approved long after it was
+/// filed counts from when it ran.
 fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
     let saved = raw["updated"]
         .as_str()
@@ -234,8 +206,8 @@ fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
 }
 
 /// Returns the repository's short name, the pull request number when
-/// the action takes one, and the action, from `repo` and `args` such as
-/// `["pr", "merge", "15", ...]`.
+/// the action takes one, and the action, from a GitHub request's
+/// payload `repo` and `args` such as `["pr", "merge", "15", ...]`.
 fn describe_pull_request(raw: &Value) -> String {
     let repo = raw["repo"]
         .as_str()
@@ -254,8 +226,8 @@ fn describe_pull_request(raw: &Value) -> String {
     }
 }
 
-/// Returns the approval card's tool, action, target and where, as the
-/// approval popup's first two rows show them, such as
+/// Returns the card's tool, action, target and `where`, as the approval
+/// popup's first two rows show them, such as
 /// `Tracker: create issue, PROJ project`. A card with none of them
 /// gives `-`.
 fn describe_approval_card(card: &Value) -> String {

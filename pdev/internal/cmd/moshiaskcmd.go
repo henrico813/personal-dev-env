@@ -68,7 +68,7 @@ func moshiAsk(args []string) int {
 			failure = moshiFailure(commandErr, hookErr.String())
 		}
 	}
-	lock, err := approval.LockAny(args[0])
+	lock, err := approval.Lock(args[0])
 	if err != nil {
 		return 1
 	}

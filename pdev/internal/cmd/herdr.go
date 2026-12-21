@@ -357,7 +357,7 @@ func focusRequest(s approval.Saved) {
 // asked a pending request and opens the popup, or clears the pane marker of
 // any other.
 func notifyHerdr(id string) int {
-	lockFile, err := approval.LockAny(id)
+	lockFile, err := approval.Lock(id)
 	if err != nil {
 		return exitFailed
 	}

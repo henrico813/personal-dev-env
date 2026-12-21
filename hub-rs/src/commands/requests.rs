@@ -1,9 +1,8 @@
-//! Runs `hub requests`, which reads each request file of pde-gh-write
-//! and request-approval fresh, so the hub can tell an approval that
-//! waits from one that already ran or expired. `run_status` still says
-//! `approval waits` for approved and running requests too. This
-//! command can go once the question queue lists live approvals with
-//! their state.
+//! Runs `hub requests`, which reads each approval request file
+//! fresh, so the hub can tell an approval that waits from one that
+//! already ran or expired. `run_status` still says `approval waits`
+//! for approved and running requests too. This command can go once
+//! the question queue lists live approvals with their state.
 
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -11,7 +10,7 @@ use serde_json::{Value, json};
 use super::Outcome;
 use super::status::format_columns;
 use crate::external::requests::SavedRequest;
-use crate::shared::facts::{is_request_from, read_saved_requests};
+use crate::shared::facts::is_request_from;
 use crate::shared::{HubError, Tools, format_span};
 
 /// How far back a finished request of a live session still shows.
@@ -25,10 +24,16 @@ const SHOWN_AGE: SignedDuration = SignedDuration::from_secs(24 * 60 * 60);
 /// # Errors
 ///
 /// `HubError::Herdr` when Herdr cannot list the agents, and
-/// `HubError::File` when a request folder cannot be read.
+/// `HubError::File` when the request folder cannot be read.
 pub fn run_requests(tools: &Tools<'_>, as_json: bool, now: Timestamp) -> Result<Outcome, HubError> {
     let agents = tools.herdr.list_agents()?;
-    let saved = read_saved_requests(tools, now)?;
+    let saved = tools
+        .requests
+        .list_saved_requests(now)
+        .map_err(|source| HubError::File {
+            path: tools.requests.folder().to_owned(),
+            source,
+        })?;
     let mut rows: Vec<(Option<&str>, SavedRequest)> = saved
         .requests
         .into_iter()

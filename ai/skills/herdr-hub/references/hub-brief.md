@@ -19,10 +19,9 @@ screen shows the questions, or when you write a question for `hub ask`.
 `board active A of 8, in-review R of 6; K questions`.
 When cards are blocked, a `blocked W, oldest D days`
 line follows. Then it prints one line per approval that waits on
-the user, read fresh from the request files of pde-gh-write and
-request-approval, with its reference, time before it expires and
-summary. A pull request's summary is its repository, number and
-action, such as
+the user, read fresh from every tool's request files, with its
+reference, time before it expires and summary. A pull request's
+summary is its repository, number and action, such as
 `approval A0016cd 1h12m left personal-dev-env #515 merge`; another
 tool's comes from its approval card, the fields its popup shows,
 such as

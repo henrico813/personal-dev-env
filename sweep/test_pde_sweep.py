@@ -168,23 +168,64 @@ class TestIsRequestLost:
         assert pde_sweep.is_request_lost(record, NOW) is lost
 
 
-class TestFindLostRequests:
-    """Lost requests come from ``pde/pr-write/`` and ``pde/approval/``."""
+class TestDescribeRequest:
+    """A lost request's line names where it acts and its command."""
 
-    def test_lists_lost_approval_records(self, tmp_path: Path) -> None:
-        """An expired request-approval record is listed from its card.
+    def test_non_object_payload_shows_dash(self) -> None:
+        """A payload that is not an object gets ``-`` for its repository.
 
-        request-approval saves its requests in ``pde/approval/``, not
-        in ``pde/pr-write/``. A sweep that read one folder would hide
-        every lost request of the other tools.
+        Another tool's payload may be any JSON value. Reading it as an
+        object would stop the whole sweep, and every other kind of lost
+        work would go unlisted.
         """
-        approvals = tmp_path / "pde/approval"
-        approvals.mkdir(parents=True)
         record = {
-            "version": 1,
-            "id": "cd1234ffff",
+            "id": "cd1234ef99",
             "state": "pending",
-            "updated": format_go_time(NOW - timedelta(hours=5)),
+            "updated": "2026-12-20T10:00:00Z",
+            "payload": ["x"],
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            pytest.param(5, id="not-a-list"),
+            pytest.param([1, 2], id="not-strings"),
+        ],
+    )
+    def test_non_string_args_show_dash(self, args: object) -> None:
+        """Args that are not a list of strings give no command.
+
+        Another tool's payload may hold any JSON value under ``args``.
+        Joining it as strings would stop the whole sweep, and every
+        other kind of lost work would go unlisted.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "payload": {"args": args},
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+
+    def test_other_tool_request_uses_card(self) -> None:
+        """Another tool's request is named by its card.
+
+        Only a GitHub request has a gh command in its payload. Without
+        the card, a lost request of another tool would show only ``-``,
+        and the user could not tell which request it was.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "tool": "tracker",
             "card": {
                 "tool": "Tracker",
                 "action": "create issue",
@@ -193,16 +234,13 @@ class TestFindLostRequests:
                 "subject": "Save fails",
             },
         }
-        (approvals / "cd1234ffff.json").write_text(json.dumps(record))
-        sweep = pde_sweep.Sweep(tmp_path, tmp_path, NOW)
 
-        sweep.find_lost_requests()
+        line = pde_sweep.describe_request(record)
 
-        lines = [line for _, line in sweep.items["lost-requests"]]
-        assert lines == [
-            f"cd1234ff pending {record['updated'][:16]} PROJ project"
-            " Tracker create issue | Save fails"
-        ]
+        assert line == (
+            "cd1234ef pending 2026-12-20T10:00 PROJ project Tracker"
+            " create issue | Save fails"
+        )
 
 
 class TestClassifyWorktree:
@@ -397,18 +435,28 @@ class TestRun:
         (feature / "app.py").write_text("print('bye')\n")
 
         state = home / ".local/state"
-        requests = state / "pde/pr-write"
+        requests = state / "pde/approval"
         requests.mkdir(parents=True)
         five_hours_ago = datetime.now(timezone.utc) - timedelta(hours=5)
         (requests / "ab5246d8ffff.json").write_text(
             json.dumps(
                 {
                     "id": "ab5246d8ffff",
-                    "args": ["pr", "create"],
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    "repo": "o/r",
-                    "pr_title": "Add the thing",
+                    # pdev saves a GitHub request's card too, but its
+                    # line must come from the payload.
+                    "tool": "github",
+                    "card": {
+                        "action": "create PR",
+                        "where": "o/r",
+                        "subject": "Add the thing",
+                    },
+                    "payload": {
+                        "args": ["pr", "create"],
+                        "repo": "o/r",
+                        "pr_title": "Add the thing",
+                    },
                 }
             )
         )
@@ -438,11 +486,9 @@ class TestRun:
 
         report = run_sweep(home, bin_folder)
 
-        saved = home / ".local/state/pde/pr-write/ab5246d8ffff.json"
-        updated = json.loads(saved.read_text())["updated"][:16]
-        assert read_items(report, "lost-requests")[0] == (
-            f"- ab5246d8 pending {updated} o/r pr create | Add the thing"
-        )
+        lost = read_items(report, "lost-requests")[0]
+        assert lost.startswith("- ab5246d8 pending")
+        assert lost.endswith(" o/r pr create | Add the thing")
         assert read_items(report, "stuck-cards") == ["- ABCD-001 active"]
         assert read_items(report, "review-cards-pr-done") == [
             "- ABCD-002 https://github.com/o/r/pull/7 MERGED",

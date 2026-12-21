@@ -15,7 +15,7 @@ type Popup struct {
 
 // The name does not end in .json, so the queue never reads it as a request.
 func popupPath() string {
-	return filepath.Join(stateDir(), "open-popup")
+	return filepath.Join(buildEnvelopeDir(), "open-popup")
 }
 
 // SavePopup refuses to overwrite another still-live process's record, so a
@@ -25,7 +25,7 @@ func SavePopup(popup Popup) error {
 	if existing, err := LoadPopup(); err == nil && existing.PID != popup.PID && ProcessAlive(existing.PID) {
 		return fmt.Errorf("popup already open for pid %d", existing.PID)
 	}
-	if err := os.MkdirAll(stateDir(), 0o700); err != nil {
+	if err := os.MkdirAll(buildEnvelopeDir(), 0o700); err != nil {
 		return err
 	}
 	data, err := json.Marshal(popup)

@@ -14,7 +14,7 @@ const NOW: &str = "2026-11-16T10:00:00Z";
 
 /// Test tools with two live agents, demo-kb-007-impl matched by pane
 /// and demo-kb-008-impl by session ID `ses_008`, and an empty
-/// pde-gh-write request folder `pr-write`.
+/// approval request folder.
 fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
@@ -24,7 +24,7 @@ fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
             ..make_agent("demo-kb-008-impl", AgentStatus::Idle)
         },
     ];
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     (test_tools, requests)
 }
@@ -34,10 +34,11 @@ fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
 fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDuration, source: Value) {
     let now: Timestamp = NOW.parse().unwrap();
     let mut request = json!({
+        "version": 1,
         "id": id,
         "state": state,
-        "repo": "demo/app",
-        "args": ["pr", "merge", "20"],
+        "tool": "github",
+        "payload": {"repo": "demo/app", "args": ["pr", "merge", "20"]},
         "updated": (now - changed_age).to_string(),
     });
     request
@@ -146,11 +147,11 @@ fn run_requests_hides_old_or_orphaned_requests() {
     );
 }
 
-/// request-approval saves its requests in `approval/`, beside
-/// pde-gh-write's in `pr-write/`. The list must show both, and name an
-/// approval by its card, or the user never learns what waits.
+/// pdev saves every tool's requests in one folder, a GitHub request
+/// beside another tool's. The list must name the other tool's request
+/// by its card, or the user never learns what waits.
 #[test]
-fn run_requests_lists_approval_requests_by_card() {
+fn run_requests_names_other_tool_by_card() {
     let (test_tools, requests) = make_tools_with_live_agents();
     write_request(
         &requests,
@@ -159,17 +160,16 @@ fn run_requests_lists_approval_requests_by_card() {
         SignedDuration::from_mins(5),
         json!({"session_id": "ses_008"}),
     );
-    let approvals = test_tools.state_folder().join("approval");
-    fs::create_dir(&approvals).unwrap();
     let approval = json!({
         "version": 1,
         "id": "bb0001",
         "state": "pending",
+        "tool": "tracker",
         "updated": "2026-11-16T09:58:00Z",
         "pane_id": "w1:demo-kb-007-impl",
         "card": {"tool": "Tracker", "action": "create issue", "target": "", "where": "PROJ project"},
     });
-    fs::write(approvals.join("bb0001.json"), approval.to_string()).unwrap();
+    fs::write(requests.join("bb0001.json"), approval.to_string()).unwrap();
 
     let outcome = run_requests(&test_tools.tools(), false, NOW.parse().unwrap()).unwrap();
 

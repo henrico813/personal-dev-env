@@ -100,7 +100,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         pull_requests: GhCli::new(PathBuf::from("gh")),
         opencode: OpenCodeProgram::from_home(&home),
         pi: PiProgram::from_home(&home),
-        requests: RequestFolder::new_pair(&find_pde_state_folder(&home)),
+        requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),
         own_session: programs::find_own_session(|variable| env::var(variable).ok()),
@@ -458,15 +458,14 @@ fn find_job_paths(home: &Path, state_folder: &Path) -> JobPaths {
     }
 }
 
-/// Returns the `pde` folder that holds the request folders of
-/// pde-gh-write and request-approval. Like them, it uses
-/// `XDG_STATE_HOME` when that is set and not empty, else
-/// `~/.local/state`.
-fn find_pde_state_folder(home: &Path) -> PathBuf {
+/// Returns the folder that holds every tool's approval requests. Like
+/// pdev, it uses `XDG_STATE_HOME` when that is set and not
+/// empty, else `~/.local/state`.
+fn find_request_folder(home: &Path) -> PathBuf {
     let state_home = env::var_os("XDG_STATE_HOME")
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".local/state"), PathBuf::from);
-    state_home.join("pde")
+    state_home.join("pde/approval")
 }
 
 /// Returns the list the `prs` tool caches. Like Go's

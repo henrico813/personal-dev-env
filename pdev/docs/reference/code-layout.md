@@ -1,7 +1,7 @@
 # Where the Code Lives
 
-The code is in nine packages under `internal/`; each package's `doc.go`
-says what it holds. Five programs are built from `pdev/`:
+The code is in nine packages under `internal/`; each package's doc
+comment says what it holds. Five programs are built from `pdev/`:
 
 - `pde-gh`, from `cmd/pde-gh/`, only calls `ghtool.Main`. The installer
   links `gh`, `pde-gh-guard` and `pde-gh-write` to it.
@@ -21,11 +21,11 @@ says what it holds. Five programs are built from `pdev/`:
 `branchcheck` imports only `toolcli`, which holds the exit codes, error lines
 and `--json` output every `dev-helpers` tool shares, and only
 `cmd/dev-helpers` imports `branchcheck`.
-`pde-gh` and `request-approval` each start `pde-pr-approve` from their own
-folder, and `pde-pr-approve` starts them back the same way, never by
-import. The popup, the terminal prompt, and the phone all return the same
-answers, `approval.ChoiceYes` and the others, and `cmd`
-saves them.
+`pde-gh` and `request-approval` each start the `pde-pr-approve` that sits
+in their own folder. `pde-pr-approve` starts them back the same way. None of
+the three imports another's package. The popup, the terminal prompt, and
+the phone all return the same answers, `approval.ChoiceYes` and the
+others, and `cmd` saves them.
 
 ## How the Programs Start
 
@@ -45,10 +45,10 @@ and `cmd.Main` and `requesttool.RunCommand` from the first argument:
 
 `ghtool.go` and `cmd.go` hold each `Main` and its exit codes, and what each
 program starts of the other. `requesttool.go` holds `request-approval`'s
-commands, exit codes and messages. Its adapter calls and saved requests
-are in `approval/`. `answer.go` saves an answer from the terminal,
-the popup, or the phone. `approval/process.go` starts and stops the
-detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
+commands, exit codes and messages. The adapter calls and the saved
+requests it uses are in `approval/`. `answer.go` saves an answer from the
+terminal, the popup, or the phone. `approval/process.go` starts and stops
+the detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
 and herdr.
 
 ## Where a Change Usually Goes
@@ -60,7 +60,7 @@ and herdr.
 | Which requests the popup and inbox list, and in what order | `internal/approval/queue.go` |
 | What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
-| How another tool's request is saved, its ID and its payload hash | `internal/approval/envelope.go` |
+| How a request is saved as an envelope, its ID and its payload hash | `internal/approval/envelope.go` |
 | Which program is a tool's adapter, and the registry files | `internal/approval/registry.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
@@ -87,12 +87,13 @@ and herdr.
 ## Changes That Lose Waiting Requests
 
 A request that is waiting when pdev is rebuilt must still be found by the
-new build. The request ID is a hash of the command, title, body, and
-directory (`approval.RequestID`), and the record is saved as JSON with the
-tags in `approval.Shared` and `approval.Record`. Another tool's request
-gets its ID from `approval.BuildEnvelopeID` and is saved with the tags in
-`approval.Envelope`. Changing the ID or a tag makes the new build miss
-requests saved by the old one.
+new build. A GitHub request's ID is a hash of the command, title, body,
+and directory (`approval.RequestID`). Another tool's request gets its ID
+from `approval.BuildEnvelopeID`. Every request is saved in
+`pde/approval/` as JSON with the tags in `approval.Shared`,
+`approval.Envelope` and, in a GitHub envelope's payload, `approval.Record`.
+Changing the ID, a tag or the folder makes the new build miss requests
+saved by the old one.
 
 ## Tests
 
@@ -116,7 +117,8 @@ Each approval promise, and the tests that fail when it breaks:
 | A request answered in the popup within 30 seconds never reaches the phone | `TestPhoneWaitsForPopupInHerdr` |
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
 | An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
-| A payload changed after approval, an adapter the registry no longer names, or a runner of another tool, never runs | `TestRunApprovedChecksEnvelopeBeforeRun` |
+| A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksEnvelopeBeforeRun` |
+| A GitHub request saved with Save shows in the queue and runs once through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's envelope that names the GitHub adapter never runs | `TestSavedRecordQueuesAndRunsOnce`, `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
 | A dismissed request comes back when the agent asks again, and Esc or Up never closes the popup | `TestRerunShowsDismissedRequestAgain`, `TestPopupIgnoresEscKey` |
 | gh runs at most once per approval | `TestRerunReportsResultWithoutRunningAgain`, `TestConcurrentRunsCallGHOnce`, `TestRerunSurvivesFailedRepoLookup` |
 | An approval expires four hours after its last change | `TestExpiredApprovalNeedsNewAnswer` |
@@ -127,7 +129,7 @@ Each approval promise, and the tests that fail when it breaks:
 | request-approval runs an approved change once, and reruns print the saved result | `TestRerunReadsResultWithoutRunningAgain` |
 | A change approved after request-approval stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestApprovalRunner` |
 | A declined request never runs its adapter | `TestDeclinedRequestExitsFourWithoutRun` |
-| Only a run that failed and changed nothing can be asked again with `--retry` | `TestFailedRunExitsFive`, `TestRetryMakesNewRequest`, `TestRetryAfterInterruptedRunExitsSix` |
+| `--retry` asks again only after a run that failed and changed nothing | `TestRerunAfterFailedRunExitsFive`, `TestRetryMakesNewRequest`, `TestRetryNeverRerunsInterruptedRun` |
 | A refused or failed prepare saves nothing | `TestFailedPrepareExitsWithoutSaving` |
 | A registry tool name holds only the characters moshi-hook allows | `TestFindAdapterRefusesCapitalToolName` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |

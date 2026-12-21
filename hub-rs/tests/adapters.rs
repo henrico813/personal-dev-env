@@ -833,7 +833,7 @@ mod git {
 mod requests {
     use std::fs;
 
-    use hub::external::requests::{RequestFolder, RequestKind};
+    use hub::external::requests::RequestFolder;
     use jiff::Timestamp;
     use serde_json::json;
 
@@ -849,11 +849,11 @@ mod requests {
         let write = |name: &str, text: String| fs::write(folder.path().join(name), text).unwrap();
         write(
             "a.json",
-            json!({"state": "pending", "pane_id": "w1:p7"}).to_string(),
+            json!({"version": 1, "state": "pending", "pane_id": "w1:p7"}).to_string(),
         );
         write(
             "b.json",
-            json!({"state": "running", "session_id": "ses_b"}).to_string(),
+            json!({"version": 1, "state": "running", "session_id": "ses_b"}).to_string(),
         );
         write(
             "c.json",
@@ -861,7 +861,7 @@ mod requests {
         );
         write(
             "f.json",
-            json!({"state": "approved", "pane_id": "w1:p6"}).to_string(),
+            json!({"version": 1, "state": "approved", "pane_id": "w1:p6"}).to_string(),
         );
         write(
             "d.json",
@@ -870,7 +870,7 @@ mod requests {
         write("e.json", "{cut off".to_owned());
         write("notes.txt", "not a request".to_owned());
 
-        let open = RequestFolder::new(folder.path().to_owned(), RequestKind::PullRequest)
+        let open = RequestFolder::new(folder.path().to_owned())
             .list_open_requests()
             .unwrap();
 
@@ -891,19 +891,18 @@ mod requests {
         assert_eq!(open.bad_files, 1);
     }
 
-    /// A hub cannot trust the state of an approval file whose version it
+    /// A hub cannot trust the state of a request file whose version it
     /// does not know, such as version 2 or no version. It must list the
-    /// file as `needs a newer hub`, which tells the user to update the
-    /// hub, and never count it as open.
+    /// file as `needs a newer hub` and never count it as open.
     #[test]
-    fn list_saved_requests_never_opens_newer_version() {
+    fn list_saved_requests_never_opens_unknown_version() {
         let folder = TempFolder::new();
         let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
         let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});
         fs::write(folder.path().join("bb0001.json"), newer.to_string()).unwrap();
         fs::write(folder.path().join("bb0002.json"), unversioned.to_string()).unwrap();
 
-        let saved = RequestFolder::new(folder.path().to_owned(), RequestKind::Approval)
+        let saved = RequestFolder::new(folder.path().to_owned())
             .list_saved_requests(Timestamp::now())
             .unwrap();
 

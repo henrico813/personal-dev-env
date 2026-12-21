@@ -1481,7 +1481,7 @@ fn run_clean_closes_nothing_while_requests_unreadable() {
         "DEMO-KB-001",
         Stage::Done,
     );
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir_all(&requests).unwrap();
     fs::write(requests.join("a.json"), "{cut off").unwrap();
 
@@ -1510,7 +1510,7 @@ fn run_clean_keeps_worker_with_recent_request() {
         "DEMO-KB-001",
         Stage::Done,
     );
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir_all(&requests).unwrap();
     let request = json!({
         "state": "ran",
@@ -1527,37 +1527,6 @@ fn run_clean_keeps_worker_with_recent_request() {
             "kept demo-kb-001-impl: request in the last hour",
             "nothing to close",
         ]
-    );
-    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
-}
-
-/// A worker whose card's work is over may wait on a request-approval
-/// request in `approval/`. Its tab must stay open, or the user
-/// approves a request whose session is gone.
-#[test]
-fn run_clean_keeps_worker_with_pending_approval() {
-    let mut test_tools = TestTools::new();
-    add_finished_worker(
-        &mut test_tools,
-        "demo-kb-001-impl",
-        "DEMO-KB-001",
-        Stage::Done,
-    );
-    let approvals = test_tools.state_folder().join("approval");
-    fs::create_dir_all(&approvals).unwrap();
-    let request = json!({
-        "version": 1,
-        "state": "pending",
-        "pane_id": "w1:demo-kb-001-impl",
-        "updated": Timestamp::now().to_string(),
-    });
-    fs::write(approvals.join("a.json"), request.to_string()).unwrap();
-
-    let outcome = clean(&test_tools, false);
-
-    assert_eq!(
-        outcome.lines,
-        ["kept demo-kb-001-impl: approval waits", "nothing to close"]
     );
     assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
 }

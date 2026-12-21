@@ -2,6 +2,7 @@ package approval
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -41,7 +42,7 @@ const (
 )
 
 // The fields every saved request holds. Record and Envelope embed it, and
-// encoding/json writes embedded fields as top-level keys, so a pr-write file
+// encoding/json writes embedded fields as top-level keys, so a saved request
 // keeps its keys.
 type Shared struct {
 	ID        string    `json:"id"`
@@ -68,7 +69,7 @@ type Shared struct {
 	PaneID       string `json:"pane_id,omitempty"`   // For g and the sidebar marker.
 }
 
-// Record is a request saved as JSON in $XDG_STATE_HOME/pde/pr-write/ID.json.
+// A GitHub request, saved by Write as the payload of a GitHub envelope.
 // Renaming a field or its JSON tag loses requests saved by an older build.
 type Record struct {
 	Shared
@@ -88,26 +89,33 @@ type Record struct {
 	PRTitle string `json:"pr_title,omitempty"` // Looked up when the request sets no title.
 }
 
-func stateDir() string {
-	root := os.Getenv("XDG_STATE_HOME")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".local", "state")
+// Returns the GitHub runner's input. The payload is the whole record, since it
+// holds the approved gh arguments and text.
+func (rec Record) RunInput() (RunInput, error) {
+	payload, err := json.Marshal(rec)
+	if err != nil {
+		return RunInput{}, err
 	}
-	return filepath.Join(root, "pde", "pr-write")
+	in := RunInput{ID: rec.ID, Directory: rec.Directory, Payload: payload}
+	if len(rec.Args) > 1 {
+		in.Action = rec.Args[1]
+	}
+	return in, nil
 }
 
-func recordPath(id string) string {
-	return filepath.Join(stateDir(), id+".json")
-}
-
+// Reads the GitHub request saved as envelope id. Its Shared fields come from
+// the envelope, since RunApproved saves the result there.
 func Load(id string) (Record, error) {
 	var rec Record
-	data, err := os.ReadFile(recordPath(id))
+	env, err := loadExistingEnvelope(id)
 	if err != nil {
 		return rec, err
 	}
-	err = json.Unmarshal(data, &rec)
+	if env.SavedTool != GitHubTool {
+		return rec, fmt.Errorf("request %s is for %s, not %s", id, env.SavedTool, GitHubTool)
+	}
+	err = json.Unmarshal(env.Payload, &rec)
+	rec.Shared = env.Shared
 	return rec, err
 }
 
@@ -133,7 +141,27 @@ func SaveKeepingAge(s Saved) error {
 }
 
 // Write saves rec with its Updated time as given; Save is for a change.
-func Write(rec Record) error { return writeJSON(recordPath(rec.ID), rec) }
+func Write(rec Record) error {
+	env, err := buildGitHubEnvelope(rec)
+	if err != nil {
+		return err
+	}
+	return env.write()
+}
+
+// The payload is what rec.RunInput gives the GitHub runner, and Action is its
+// gh subcommand, which githubRunner.CheckReady requires.
+func buildGitHubEnvelope(rec Record) (*Envelope, error) {
+	in, err := rec.RunInput()
+	if err != nil {
+		return nil, err
+	}
+	return &Envelope{
+		Shared: rec.Shared, Version: EnvelopeVersion, SavedTool: GitHubTool, Action: in.Action,
+		Adapter: GitHubAdapter, Payload: in.Payload, PayloadSHA256: hashSHA256(in.Payload),
+		SavedCard: BuildPRCard(rec),
+	}, nil
+}
 
 // Replacing the completed temporary file keeps readers from seeing a partial record.
 func writeJSON(path string, v any) error {
@@ -160,8 +188,9 @@ func writeJSON(path string, v any) error {
 	return os.Rename(file.Name(), path)
 }
 
-// Lock waits for the request's lock and holds it until the file is closed.
-func Lock(id string) (*os.File, error) { return lockPath(recordPath(id)) }
+// Waits for the lock of request id, of any tool, and holds it until the file
+// is closed.
+func Lock(id string) (*os.File, error) { return lockPath(buildEnvelopePath(id)) }
 
 // Waits for the lock beside the request saved at path.
 func lockPath(path string) (*os.File, error) {

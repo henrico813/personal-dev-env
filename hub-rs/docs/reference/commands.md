@@ -293,13 +293,13 @@ the tag is unknown, stays live, and a line
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
 is `board active 5 of 8, in-review 19 of 6; 2 questions`, or
-`board: REASON`. Then come one line per pending request of
-pde-gh-write or request-approval, oldest first, such as
-`approval A0016cd 1h12m left app #515 merge` or
-`approval A3f9c21 3h40m left Tracker: create issue, PROJ project`.
-Then come `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request past its four-hour
-expiry does not show. A question's section starts
+`board: REASON`. Then come one line per pending request of any tool,
+oldest first, such as `approval A0016cd 1h12m left app #515 merge` or
+`approval A3f9c21 3h40m left Tracker: create issue, PROJ project`,
+then `reviews.md` and one section per open question, or
+`Nothing waits on the user.` A pending request past pdev's
+four-hour expiry does not show, nor does one that needs a newer
+hub. A question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -534,8 +534,7 @@ PC, oldest first. `session-review`'s day review reads it.
 
 ### requests
 
-`hub requests [--json]` reads every request file of pde-gh-write in
-`pde/pr-write/` and of request-approval in `pde/approval/`, and
+`hub requests [--json]` reads every approval request file and
 prints one row per request, newest change first: each live session's
 requests changed in the last day, and every open request whatever
 its session. SESSION is `-` when no live session filed it, and AGE
@@ -548,21 +547,19 @@ Aaa0004  demo-008-impl     pending  5m     app #20 merge
 Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
 ```
 
-SUMMARY names a pull request change from its `gh` arguments. It
-names a request-approval request from its approval card, the fields
-the approval popup shows: the tool, action and target, then its
-`where` field, such as a project. `--json` gives it as the `summary`
-key.
+SUMMARY names a GitHub request from its `gh` arguments. It names
+another tool's request from its card, the fields the approval popup
+shows: the tool, action and target, then its `where` field, such as
+a project. `--json` gives it as the `summary` key.
 
 STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when pde-gh-write or
-request-approval no longer runs it. A request-approval file of a
-version this hub does not know, or with no version, shows
-`needs a newer hub`. The hub never counts it as open, so it keeps
-its session only for an hour after its last change, as a recent
-request. Only `pending` waits on the user. A `running` request that
-old is a run that died; it shows only as a live session's request.
-With no rows it prints
+request four hours after its last change, when pdev no
+longer runs it. A file of a version this hub does not know, or with
+no version, shows `needs a newer hub`. The hub never counts such a
+file as open. It keeps the session that filed it only for an hour
+after its last change, as a recent request does. Only `pending`
+waits on the user. A `running` request that old is a run that died;
+it shows only as a live session's request. With no rows it prints
 `No requests from live sessions in the last day.` A last line
 `requests: N files did not parse` names unreadable files.
 
