@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -126,11 +124,11 @@ func Save(rec Record) error {
 // request lock.
 func SaveKeepingAge(s Saved) error {
 	shared := s.Common()
-	stored, err := Load(shared.ID)
+	stored, err := LoadAny(shared.ID)
 	if err != nil {
 		return err
 	}
-	shared.Updated = stored.Updated
+	shared.Updated = stored.Common().Updated
 	return s.write()
 }
 
@@ -181,33 +179,6 @@ func lockPath(path string) (*os.File, error) {
 	return file, nil
 }
 
-func Expired(rec Record) bool {
-	return time.Since(rec.Updated) > Expiry
-}
-
-// Queued returns the pending requests the popup visits, oldest first.
-func Queued() []Record { return pendingRecords(false) }
-
-// Inbox also includes dismissed requests, which the inbox still lists.
-func Inbox() []Record { return pendingRecords(true) }
-
-// Oldest first; Updated moves forward when a record changes, so it cannot
-// order the queue.
-func pendingRecords(includeDismissed bool) []Record {
-	entries, err := os.ReadDir(stateDir())
-	if err != nil {
-		return nil
-	}
-	var records []Record
-	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		rec, err := Load(strings.TrimSuffix(entry.Name(), ".json"))
-		if err == nil && rec.State == StatePending && !Expired(rec) && (includeDismissed || !rec.Dismissed) {
-			records = append(records, rec)
-		}
-	}
-	slices.SortFunc(records, func(a, b Record) int { return a.Created.Compare(b.Created) })
-	return records
+func Expired(s Saved) bool {
+	return time.Since(s.Common().Updated) > Expiry
 }

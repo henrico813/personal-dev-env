@@ -49,7 +49,8 @@ and herdr.
 | To change | Look in |
 |---|---|
 | Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/approval/request.go` |
-| What a record saves, when it expires, or the queue order | `internal/approval/record.go` |
+| What a record saves, or when it expires | `internal/approval/record.go` |
+| Which requests the popup and inbox list, and in what order | `internal/approval/queue.go` |
 | What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
 | How another tool's request is saved, its ID and its payload hash | `internal/approval/envelope.go` |
@@ -112,6 +113,7 @@ Each approval promise, and the tests that fail when it breaks:
 | Only a failed run can be asked again, and the rerun says how | `TestRetryAsksAgainOnlyAfterFailure`, `TestFailedRunRerunNamesRetryOption` |
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
 | An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
+| An approval starts pde-gh for a GitHub request and request-approval for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |

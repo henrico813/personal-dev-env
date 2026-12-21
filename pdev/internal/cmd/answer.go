@@ -7,7 +7,7 @@ import (
 )
 
 func saveAnswer(id, choice string) int {
-	lockFile, err := approval.Lock(id)
+	lockFile, err := approval.LockAny(id)
 	if err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed
@@ -15,13 +15,13 @@ func saveAnswer(id, choice string) int {
 	defer lockFile.Close()
 	// Checked again under the lock, because another approver may have answered
 	// or the request may have expired while the pager was open.
-	rec, err := approval.Load(id)
-	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
+	s, err := approval.LoadAny(id)
+	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
 		fmt.Fprintf(stderr, "pde-pr-approve: request %s was already handled or expired\n", id)
 		return 0
 	}
-	ask := rec.MoshiPID
-	if _, err := recordAnswer(rec, choice); err != nil {
+	ask := s.Common().MoshiPID
+	if err := recordAnswer(s, choice); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed
 	}
@@ -29,22 +29,23 @@ func saveAnswer(id, choice string) int {
 	return 0
 }
 
-// recordAnswer saves choice on a pending record that the caller has locked and
-// loaded. It clears the phone question's PID, starts the runner on approval,
-// and clears the pane marker. saveAnswer then ends the phone question;
-// moshiAsk must not, because that question is the caller.
-func recordAnswer(rec approval.Record, choice string) (approval.Record, error) {
-	rec.MoshiPID = 0
-	rec.State = approval.StateDeclined
+// Saves choice on a pending request the caller has locked and loaded, then
+// starts the runner on approval and clears the pane marker. saveAnswer ends
+// the phone question afterward; moshiAsk must not, because that question is
+// the caller.
+func recordAnswer(s approval.Saved, choice string) error {
+	shared := s.Common()
+	shared.MoshiPID = 0
+	shared.State = approval.StateDeclined
 	if choice == approval.ChoiceYes {
-		rec.State = approval.StateApproved
+		shared.State = approval.StateApproved
 	}
-	if err := approval.Save(rec); err != nil {
-		return rec, err
+	if err := s.Save(); err != nil {
+		return err
 	}
-	if rec.State == approval.StateApproved {
-		approval.EnsureRunner(&rec, runnerStart)
+	if shared.State == approval.StateApproved {
+		approval.EnsureRunner(s, runnerStart)
 	}
-	clearRecordMarker(rec)
-	return rec, nil
+	clearPaneMarker(s)
+	return nil
 }

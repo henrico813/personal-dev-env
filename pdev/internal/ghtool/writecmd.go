@@ -92,7 +92,7 @@ func loadOrCreate(req approval.Request, gh string, retry bool) (string, error) {
 	rec, err := approval.Load(req.ID)
 	// An expired record of any state is replaced, so after four hours the same
 	// command needs a new approval and may run again.
-	replace := err == nil && (approval.Expired(rec) || retry && hasFailedRun(rec))
+	replace := err == nil && (approval.Expired(&rec) || retry && hasFailedRun(rec))
 	if err == nil && !replace {
 		if rec.State == approval.StatePending {
 			// The owner asks the agent to send a dismissed request again, and a

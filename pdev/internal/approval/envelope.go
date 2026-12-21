@@ -143,6 +143,8 @@ func (env *Envelope) Card() Card { return env.SavedCard }
 
 func (env *Envelope) Tool() string { return env.SavedTool }
 
+func (env *Envelope) RunnerName() string { return "request-approval" }
+
 // Refuses a payload that no longer matches its hash, such as one changed by
 // a careless hand edit, and a request whose program is no longer registered.
 func (env *Envelope) RunInput() (RunInput, error) {

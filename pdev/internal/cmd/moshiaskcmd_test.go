@@ -237,3 +237,24 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 		})
 	}
 }
+
+// Another tool's phone question must show its own card, with its registry
+// name as the source and its card's tool as the label. moshi-hook refuses a
+// source with spaces, so a card name such as "Demo tracker" would never reach
+// the phone.
+func TestMoshiAskNamesOtherToolsRequest(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := approval.SaveEnvelope(buildDemoEnvelope("demo-phone")); err != nil {
+		t.Fatal(err)
+	}
+	log := approvaltest.FakeMoshiHook(t, `echo "$*" >> "$log"; exit 1`)
+
+	moshiAsk([]string{"demo-phone"})
+
+	calls, _ := os.ReadFile(log)
+	for _, want := range []string{"--source demo --label Demo tracker --timeout", "Approve Demo tracker: comment #12?"} {
+		if !strings.Contains(string(calls), want) {
+			t.Errorf("moshi-hook calls %q, want %q", calls, want)
+		}
+	}
+}

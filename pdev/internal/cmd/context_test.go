@@ -61,29 +61,50 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 // phone said only "current repository", so the Herdr workspace and agent
 // title are what now tell the approver which of several agents asked.
 func TestRequestRecordsHerdrAgentContext(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	// The fake herdr lists one agent for session ses_1 and its workspace, and
-	// touches done when the notification is shown.
-	done := filepath.Join(t.TempDir(), "done")
-	approvaltest.FakeHerdr(t, `case "$1 $2" in
+	envelope := buildDemoEnvelope("demo-notify")
+	envelope.Common().SessionID = "ses_1"
+	for _, tc := range []struct {
+		name    string
+		request approval.Saved
+	}{
+		{
+			name:    "record",
+			request: &approval.Record{Shared: approval.Shared{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"}},
+		},
+		{
+			name:    "envelope",
+			request: envelope,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			// The fake herdr lists one agent for session ses_1 and its workspace,
+			// and touches done when the notification is shown.
+			done := filepath.Join(t.TempDir(), "done")
+			approvaltest.FakeHerdr(t, `case "$1 $2" in
 "agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
 "workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
 "notification show") touch '`+done+`' ;;
 esac`)
-	// HERDR_ENV turns the Herdr calls on.
-	t.Setenv("HERDR_ENV", "1")
-	saveRequest(t, approval.Record{Shared: approval.Shared{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"}})
+			// HERDR_ENV turns the Herdr calls on.
+			t.Setenv("HERDR_ENV", "1")
+			id := tc.request.Common().ID
+			if err := tc.request.Save(); err != nil {
+				t.Fatal(err)
+			}
 
-	notifyHerdr("ctx")
+			notifyHerdr(id)
 
-	got, err := approval.Load("ctx")
-	if err != nil {
-		t.Fatal(err)
+			got, err := approval.LoadAny(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shared := got.Common(); shared.PaneID != "w1:p2" || shared.Workspace != "pdev-release" || shared.SessionTitle != "OC | release" {
+				t.Fatalf("context = %#v", shared)
+			}
+			waitForFile(t, done)
+		})
 	}
-	if got.PaneID != "w1:p2" || got.Workspace != "pdev-release" || got.SessionTitle != "OC | release" {
-		t.Fatalf("context = %#v", got)
-	}
-	waitForFile(t, done)
 }
 
 // OpenCode runs every agent's tools under one shared server, so a

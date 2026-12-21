@@ -68,7 +68,7 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 		if err != nil {
 			return false, err
 		}
-		if Expired(rec) {
+		if Expired(&rec) {
 			StopGroup(rec.MoshiPID)
 			if rec.PaneID != "" {
 				StartHerdrNotify(rec.ID, program)

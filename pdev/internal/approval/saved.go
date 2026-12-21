@@ -4,13 +4,15 @@ import "encoding/json"
 
 // A saved request that the screens, StartMoshi, StartRunner and RunApproved
 // read and save. *Record implements it for GitHub and *Envelope for other
-// tools, but only RunApproved and LoadAny read an *Envelope.
+// tools.
 type Saved interface {
 	// The fields every request saves. StartMoshi, StartRunner and
 	// SaveKeepingAge change them in place, so write must save them.
 	Common() *Shared
 	Card() Card
 	Tool() string // The registry name, such as "github".
+	// The program that runs the request once approved, such as "pde-gh".
+	RunnerName() string
 	// What the Runner gets. An error, such as a payload that fails its hash,
 	// leaves the request approved and runs nothing.
 	RunInput() (RunInput, error)
@@ -26,6 +28,8 @@ func (rec *Record) Common() *Shared { return &rec.Shared }
 func (rec *Record) Card() Card { return BuildPRCard(*rec) }
 
 func (rec *Record) Tool() string { return GitHubTool }
+
+func (rec *Record) RunnerName() string { return "pde-gh" }
 
 // The payload is the whole record, since it holds the approved gh arguments
 // and text.

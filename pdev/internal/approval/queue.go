@@ -6,7 +6,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 )
 
 // Returns the pending, unexpired requests of every tool, oldest first.
@@ -30,7 +29,7 @@ func Queue(includeDismissed bool) []Saved {
 				continue
 			}
 			shared := s.Common()
-			if shared.State == StatePending && time.Since(shared.Updated) <= Expiry && (includeDismissed || !shared.Dismissed) {
+			if shared.State == StatePending && !Expired(s) && (includeDismissed || !shared.Dismissed) {
 				queue = append(queue, s)
 			}
 		}

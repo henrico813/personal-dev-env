@@ -28,8 +28,8 @@ func approvePopup(id string) int {
 		}
 		return 0
 	}
-	rec, err := approval.Load(id)
-	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
+	s, err := approval.LoadAny(id)
+	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
 		return 1
 	}
 	// Herdr refuses every other popup while this one is open and cannot say
@@ -45,36 +45,37 @@ func approvePopup(id string) int {
 		}
 	}
 	for {
-		switch choice := popupAnswer(rec, queuePosition(rec.ID), terminal.PopupSettle); choice {
+		id = s.Common().ID
+		switch choice := popupAnswer(s, queuePosition(id), terminal.PopupSettle); choice {
 		case approval.ChoiceYes, approval.ChoiceNo:
-			if code := saveAnswer(rec.ID, choice); code != 0 {
+			if code := saveAnswer(id, choice); code != 0 {
 				return code
 			}
 		case approval.ChoiceDismiss:
-			dismissRequest(rec.ID)
+			dismissRequest(id)
 		case approval.ChoiceGone:
 			// Answered elsewhere or expired, so there is nothing to save.
 		case approval.ChoiceFocus:
-			focusRequest(rec)
+			focusRequest(s)
 			return 0
 		default:
 			// Closing the popup is not an answer.
 			return 0
 		}
-		next := approval.Queued()
+		next := approval.Queue(false)
 		if len(next) == 0 {
 			return 0
 		}
-		rec = next[0]
+		s = next[0]
 	}
 }
 
 // Counts only requests the popup will visit; a dismissed request opened from
 // the inbox counts as first.
 func queuePosition(id string) string {
-	queue := approval.Queued()
-	for i, rec := range queue {
-		if rec.ID == id {
+	queue := approval.Queue(false)
+	for i, s := range queue {
+		if s.Common().ID == id {
 			return fmt.Sprintf("%d of %d", i+1, len(queue))
 		}
 	}
@@ -85,18 +86,18 @@ func queuePosition(id string) string {
 // still lists it. Dismissing is not an answer, so it keeps the request's age;
 // otherwise dismissing and reopening it could keep it waiting past four hours.
 func dismissRequest(id string) {
-	lockFile, err := approval.Lock(id)
+	lockFile, err := approval.LockAny(id)
 	if err != nil {
 		return
 	}
 	defer lockFile.Close()
-	rec, err := approval.Load(id)
-	if err != nil || rec.State != approval.StatePending {
+	s, err := approval.LoadAny(id)
+	if err != nil || s.Common().State != approval.StatePending {
 		return
 	}
-	rec.Dismissed = true
-	if approval.SaveKeepingAge(&rec) == nil {
-		clearRecordMarker(rec)
+	s.Common().Dismissed = true
+	if approval.SaveKeepingAge(s) == nil {
+		clearPaneMarker(s)
 	}
 }
 
@@ -105,12 +106,12 @@ var popupIn, popupOut = os.Stdin, os.Stdout
 
 // A terminal error closes the popup without an answer; the request keeps
 // waiting for one on the phone or in a terminal.
-func popupAnswer(rec approval.Record, queue string, settle time.Duration) string {
+func popupAnswer(s approval.Saved, queue string, settle time.Duration) string {
 	stillWaiting := func() bool {
-		current, err := approval.Load(rec.ID)
-		return err == nil && current.State == approval.StatePending && !approval.Expired(current)
+		current, err := approval.LoadAny(s.Common().ID)
+		return err == nil && current.Common().State == approval.StatePending && !approval.Expired(current)
 	}
-	choice, err := terminal.AskPopup(popupIn, popupOut, &rec, queue, settle, stillWaiting)
+	choice, err := terminal.AskPopup(popupIn, popupOut, s, queue, settle, stillWaiting)
 	if err != nil {
 		return ""
 	}
@@ -123,16 +124,16 @@ func popupAnswer(rec approval.Record, queue string, settle time.Duration) string
 // When the popup does not open, stderr and a notification say why and the
 // inbox exits 1, after moving to the open popup if it saved its workspace.
 func openInbox() int {
-	pending := approval.Inbox()
+	pending := approval.Queue(true)
 	var err error
 	switch {
 	case len(pending) > 0:
-		err = openApproval(pending[0].ID)
+		err = openApproval(pending[0].Common().ID)
 	case len(savedMachines()) > 0:
 		err = openPopup("inbox", map[string]string{checkMachinesEnv: "1"})
 	default:
 		// The key otherwise seems to do nothing.
-		runInboxHerdr("notification", "show", "PR approval", "--body", "No approvals waiting")
+		runInboxHerdr("notification", "show", "Approval", "--body", "No approvals waiting")
 		return 0
 	}
 	if err == nil {
@@ -145,7 +146,7 @@ func openInbox() int {
 	if workspace != "" {
 		runInboxHerdr("workspace", "focus", workspace)
 	}
-	runInboxHerdr("notification", "show", "PR approval", "--body", body)
+	runInboxHerdr("notification", "show", "Approval", "--body", body)
 	return 1
 }
 

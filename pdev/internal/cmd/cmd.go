@@ -37,12 +37,15 @@ func Main(args []string) int {
 
 var stderr io.Writer = os.Stderr
 
-// pde-gh runs approved requests. Tests replace runnerStart so they never
-// start it.
-var runnerStart = startGHRunner
+// Starts the program that s.RunnerName names. TestMain replaces runnerStart,
+// so most tests never start one.
+var runnerStart = startRunner
 
-func startGHRunner(s approval.Saved) {
-	path, err := approval.FindSibling("pde-gh")
+// A test replaces findSibling to start a fake runner of each kind.
+var findSibling = approval.FindSibling
+
+func startRunner(s approval.Saved) {
+	path, err := findSibling(s.RunnerName())
 	if err != nil {
 		return
 	}

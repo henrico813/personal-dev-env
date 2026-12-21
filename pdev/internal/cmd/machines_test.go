@@ -41,7 +41,7 @@ esac`)
 		t.Fatal(err)
 	}
 
-	notifyRequest(rec)
+	notifyRequest(&rec)
 	waiting := otherMachineLines()
 	dismissRequest(rec.ID)
 	dismissed := otherMachineLines()

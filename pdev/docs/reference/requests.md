@@ -309,6 +309,11 @@ every client that opens it, a phone included.
 moshi-hook ask --require-remote --source pde-gh-write --timeout 4h QUESTION
 ```
 
+Another tool's request sends `--source TOOL --label NAME` in place of
+`--source pde-gh-write`, where `TOOL` is its registry name and `NAME` is
+the tool name its card shows. It leaves out `--label` when its card has
+no tool name.
+
 `QUESTION` is `Approve` and the first context line, followed by the other
 context lines, built from the saved record. Only these lines go to Moshi;
 the body and the rest of the command stay on this computer.

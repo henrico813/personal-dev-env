@@ -45,11 +45,11 @@ func newRequest(t *testing.T, args []string) approval.Record {
 	if code := requestWrite(args); code != exitWaiting {
 		t.Fatalf("unanswered request returned %d, want %d", code, exitWaiting)
 	}
-	waiting := approval.Queued()
+	waiting := approval.Queue(false)
 	if len(waiting) != 1 {
 		t.Fatalf("%d requests waiting, want 1", len(waiting))
 	}
-	return waiting[0]
+	return *waiting[0].(*approval.Record)
 }
 
 // requestAndAnswer makes a request, moves it to state, and returns its ID.
@@ -198,8 +198,8 @@ func TestRetryAsksAgainOnlyAfterFailure(t *testing.T) {
 
 			code := requestWrite(append([]string{retryOption}, args...))
 
-			if code != tc.code || len(approval.Queued()) != tc.waiting {
-				t.Errorf("retry returned %d with %d waiting, want %d and %d", code, len(approval.Queued()), tc.code, tc.waiting)
+			if code != tc.code || len(approval.Queue(false)) != tc.waiting {
+				t.Errorf("retry returned %d with %d waiting, want %d and %d", code, len(approval.Queue(false)), tc.code, tc.waiting)
 			}
 			if calls := countCalls(t, env.calls); calls != 1 {
 				t.Errorf("gh ran %d times, want 1", calls)
@@ -242,7 +242,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	if code != exitWaiting {
 		t.Errorf("rerun returned %d, want %d", code, exitWaiting)
 	}
-	if queued := approval.Queued(); len(queued) != 1 {
+	if queued := approval.Queue(false); len(queued) != 1 {
 		t.Errorf("%d requests in the popup queue, want 1", len(queued))
 	}
 	want := fmt.Sprintf("pde-gh-write: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", rec.ID)
@@ -405,8 +405,8 @@ func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 
 	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
 
-	if code != exitRejected || len(approval.Queued()) != 0 || countCalls(t, env.calls) != 0 {
-		t.Fatalf("returned %d with %d waiting after %d gh calls, want refusal and none", code, len(approval.Queued()), countCalls(t, env.calls))
+	if code != exitRejected || len(approval.Queue(false)) != 0 || countCalls(t, env.calls) != 0 {
+		t.Fatalf("returned %d with %d waiting after %d gh calls, want refusal and none", code, len(approval.Queue(false)), countCalls(t, env.calls))
 	}
 	if out := env.output.String(); !strings.Contains(out, "private-term text:3") || strings.Contains(out, "hint") {
 		t.Errorf("output = %q, want the scan's place and not the text", out)

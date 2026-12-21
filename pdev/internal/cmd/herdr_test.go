@@ -54,7 +54,7 @@ func TestHerdrPopupUsesSocketRequest(t *testing.T) {
 		}
 	}()
 
-	notifyRequest(rec)
+	notifyRequest(&rec)
 
 	message := approvaltest.Receive(t, received)
 	params, ok := message["params"].(map[string]any)
@@ -112,7 +112,7 @@ esac`)
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("HERDR_TEST_SOCKET", socket)
 
-	notifyRequest(rec)
+	notifyRequest(&rec)
 
 	calls, _ := os.ReadFile(log)
 	want := "notification show PR approval on " + host + " --body Answer the popup in review"
@@ -159,7 +159,7 @@ func TestInboxMovesToOpenPopup(t *testing.T) {
 			if !strings.Contains(calls, "workspace focus w1G") {
 				t.Errorf("did not move to w1G: %q", calls)
 			}
-			if !strings.Contains(calls, "notification show PR approval --body "+tt.wantBody) {
+			if !strings.Contains(calls, "notification show Approval --body "+tt.wantBody) {
 				t.Errorf("notification does not say %q: %q", tt.wantBody, calls)
 			}
 		})
@@ -180,7 +180,7 @@ func TestKilledPopupFileIsIgnored(t *testing.T) {
 	if strings.Contains(calls, "workspace focus w1G") {
 		t.Errorf("moved to the killed popup's workspace: %q", calls)
 	}
-	if !strings.Contains(calls, "notification show PR approval --body "+wantBody) {
+	if !strings.Contains(calls, "notification show Approval --body "+wantBody) {
 		t.Errorf("notification does not say %q: %q", wantBody, calls)
 	}
 }

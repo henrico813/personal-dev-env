@@ -43,18 +43,19 @@ func (e *herdrError) Error() string {
 // popup and a notification when the agent runs inside Herdr. Errors are not
 // returned; when the popup does not open, the notification says why. The
 // request can be answered on the phone or in a terminal instead.
-func notifyRequest(rec approval.Record) {
+func notifyRequest(s approval.Saved) {
 	if os.Getenv("HERDR_ENV") != "1" {
 		return
 	}
-	_ = reportMarker(rec.PaneID, true)
+	shared := s.Common()
+	_ = reportMarker(shared.PaneID, true)
 	// An answer can arrive, and clear the marker, before it was set.
-	if current, err := approval.Load(rec.ID); err != nil || current.State != approval.StatePending {
-		clearRecordMarker(rec)
+	if current, err := approval.LoadAny(shared.ID); err != nil || current.Common().State != approval.StatePending {
+		clearPaneMarker(s)
 		return
 	}
 	body := "Approval is waiting"
-	if err := openApproval(rec.ID); err != nil {
+	if err := openApproval(shared.ID); err != nil {
 		// Only the inbox moves to the open popup; a new request must not move
 		// the screen while the user types elsewhere.
 		body, _ = popupFailure(err)
@@ -63,7 +64,7 @@ func notifyRequest(rec approval.Record) {
 		// which need not be the agent's.
 		body = "Answer the popup in " + workspace
 	}
-	_ = exec.Command(herdrPath(), "notification", "show", notificationTitle(approval.BuildPRCard(rec)), "--body", body, "--sound", "request").Run()
+	_ = exec.Command(herdrPath(), "notification", "show", notificationTitle(s.Card()), "--body", body, "--sound", "request").Run()
 }
 
 // Tests replace this to put a fake herdr beside the program.
@@ -146,30 +147,31 @@ func openPopup(id string, env map[string]string) error {
 	}})
 }
 
-// Requests share one marker per pane. The sidebar title stays while another
-// undismissed request from that pane waits. The token stays while any request
-// from it is pending, dismissed or not, because the inbox lists dismissed
-// requests and other machines count the token. Callers save rec's new state
+// Clears the pane's sidebar title once no other undismissed request from the
+// pane waits, and its token once none is pending. Callers save s's new state
 // first.
-func clearRecordMarker(rec approval.Record) {
-	if rec.PaneID == "" {
+func clearPaneMarker(s approval.Saved) {
+	pane := s.Common().PaneID
+	if pane == "" {
 		return
 	}
 	keepToken := false
-	for _, other := range approval.Inbox() {
-		if other.PaneID != rec.PaneID {
+	for _, other := range approval.Queue(true) {
+		if other.Common().PaneID != pane {
 			continue
 		}
-		if other.ID != rec.ID && !other.Dismissed {
+		if other.Common().ID != s.Common().ID && !other.Common().Dismissed {
 			return
 		}
+		// The inbox lists dismissed requests and other machines count the
+		// token, so it stays.
 		keepToken = true
 	}
 	if keepToken {
-		_, _ = herdrOutput("pane", "report-metadata", "--source", "pde.approval", rec.PaneID, "--clear-title")
+		_, _ = herdrOutput("pane", "report-metadata", "--source", "pde.approval", pane, "--clear-title")
 		return
 	}
-	_ = reportMarker(rec.PaneID, false)
+	_ = reportMarker(pane, false)
 }
 
 // markerToken marks a pane whose agent waits for an approval. Other machines
@@ -340,35 +342,37 @@ func sendHerdr(socket string, request herdrRequest) error {
 	return nil
 }
 
-func focusRequest(rec approval.Record) {
-	pane := findAgent(rec.SessionID).Pane
+func focusRequest(s approval.Saved) {
+	pane := findAgent(s.Common().SessionID).Pane
 	if pane == "" {
-		pane = rec.PaneID
+		pane = s.Common().PaneID
 	}
 	if pane != "" {
 		_ = exec.Command(herdrPath(), "agent", "focus", pane).Run()
 	}
 }
 
-// Runs as pde-pr-approve --herdr-notify ID, which pde-gh starts for a new,
-// rerun dismissed or expired request. It saves which agent asked a pending
-// request and opens the popup, or clears the pane marker of any other.
+// Runs as pde-pr-approve --herdr-notify ID, which pde-gh or request-approval
+// starts for a new, rerun dismissed or expired request. It saves which agent
+// asked a pending request and opens the popup, or clears the pane marker of
+// any other.
 func notifyHerdr(id string) int {
-	lockFile, err := approval.Lock(id)
+	lockFile, err := approval.LockAny(id)
 	if err != nil {
 		return exitFailed
 	}
-	rec, err := approval.Load(id)
+	s, err := approval.LoadAny(id)
 	if err != nil {
 		lockFile.Close()
 		return exitFailed
 	}
-	pending := rec.State == approval.StatePending && !approval.Expired(rec)
+	shared := s.Common()
+	pending := shared.State == approval.StatePending && !approval.Expired(s)
 	// Saved under the lock, because a save outside it could overwrite an
 	// answer. A rerun finds the context already saved.
-	if pending && rec.PaneID == "" {
-		rec.PaneID, rec.Workspace, rec.SessionTitle = agentContext(rec.SessionID)
-		if rec.PaneID != "" && approval.SaveKeepingAge(&rec) != nil {
+	if pending && shared.PaneID == "" {
+		shared.PaneID, shared.Workspace, shared.SessionTitle = agentContext(shared.SessionID)
+		if shared.PaneID != "" && approval.SaveKeepingAge(s) != nil {
 			lockFile.Close()
 			return exitFailed
 		}
@@ -376,9 +380,9 @@ func notifyHerdr(id string) int {
 	// Herdr can be slow, so the lock is not held while it is asked.
 	lockFile.Close()
 	if pending {
-		notifyRequest(rec)
+		notifyRequest(s)
 	} else {
-		clearRecordMarker(rec)
+		clearPaneMarker(s)
 	}
 	return 0
 }
