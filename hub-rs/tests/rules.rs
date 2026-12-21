@@ -1,11 +1,15 @@
 mod common;
 
 use std::fs;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use hub::commands::rules::AdapterStep::{self, Prepare, Run};
-use hub::commands::rules::{run_approval_adapter, run_rules};
+use hub::commands::rules::{run_approval_adapter, run_rules, run_rules_adopt, run_rules_carry};
 use hub::external::cards::Stage;
+use hub::shared::HubError;
+use hub::shared::run_folder::RunFolder;
 use jiff::civil::date;
 use serde_json::{Value, json};
 
@@ -161,6 +165,140 @@ fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> 
 fn read_approved(folder: &Path) -> Value {
     let text = fs::read_to_string(folder.join("rules-approved.json")).unwrap();
     serde_json::from_str(&text).unwrap()
+}
+
+/// A stand-in `request-approval` in `folder` that saves its arguments
+/// and request file in the folder it runs in, then exits 3.
+fn write_request_approval(folder: &Path) -> PathBuf {
+    let script = folder.join("request-approval");
+    fs::write(
+        &script,
+        "#!/bin/sh\necho \"$1 $2\" > args.txt\ncp \"$3\" request.json\nexit 3\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+/// The built `hub`, run with only the variables it needs. It finds a
+/// stand-in `request-approval` in the test folder first on `PATH`, and
+/// it never reaches the user's own Herdr.
+fn make_hub_command(test_tools: &TestTools) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hub"));
+    command
+        .env_clear()
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", test_tools.path().display()),
+        )
+        .env("HOME", test_tools.path())
+        .env("HERDR_SOCKET_PATH", test_tools.path().join("herdr.sock"));
+    command
+}
+
+/// A hub's skill reads `request-approval`'s exit code after propose, so
+/// `hub` must exit with it and print nothing of its own. Propose must
+/// also send FILE's old and new lines from the run folder, and remove
+/// its request file, or each propose leaves one in the run folder.
+#[test]
+fn propose_sends_lines_and_passes_exit_code() {
+    let test_tools = TestTools::new();
+    write_request_approval(test_tools.path());
+    let file = test_tools.path().join("proposal.txt");
+    fs::write(&file, format!("was: {WEEK_RULE}\n{DAY_RULE}\n")).unwrap();
+    let run = test_tools.run_path();
+
+    let output = make_hub_command(&test_tools)
+        .args(["rules", "propose", "--change", "--run"])
+        .args([&run, &file])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let args = fs::read_to_string(run.join("args.txt")).unwrap();
+    assert_eq!(args, "hub-rules change-rules\n");
+    let request = fs::read_to_string(run.join("request.json")).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&request).unwrap(),
+        json!({"add": [DAY_RULE], "remove": [WEEK_RULE], "adopt": []})
+    );
+    let leftover_requests: Vec<_> = fs::read_dir(&run)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name.to_string_lossy().starts_with(".rules-request"))
+        .collect();
+    assert!(leftover_requests.is_empty(), "{leftover_requests:?}");
+}
+
+/// The flag picks the change the user is asked to approve. A swapped
+/// flag would ask the user to add a rule the hub meant to end.
+#[test]
+fn propose_flags_pick_add_or_end_action() {
+    let test_tools = TestTools::new();
+    write_request_approval(test_tools.path());
+    let file = test_tools.path().join("proposal.txt");
+    let run = test_tools.run_path();
+    let cases: [(&[&str], &str, &str); 2] = [
+        (&[], "- new rule", "hub-rules add-rules\n"),
+        (&["--end"], "was: - old rule", "hub-rules end-rules\n"),
+    ];
+
+    for (flags, line, sent) in cases {
+        fs::write(&file, line).unwrap();
+        make_hub_command(&test_tools)
+            .args(["rules", "propose"])
+            .args(flags)
+            .arg("--run")
+            .args([&run, &file])
+            .output()
+            .unwrap();
+
+        let args = fs::read_to_string(run.join("args.txt")).unwrap();
+        assert_eq!(args, sent, "{flags:?}");
+    }
+}
+
+/// `hub rules prune` must reach prune, not the plain listing, or ended
+/// rules never leave `rules.md`.
+#[test]
+fn rules_prune_command_moves_ended_rules() {
+    let test_tools = TestTools::new();
+    let run = test_tools.run_path();
+    let ended_rule = "- demo tracker stays read-only (until: 2026-12-01)";
+    fs::write(run.join("rules.md"), format!("{DAY_RULE}\n{ended_rule}\n")).unwrap();
+
+    let output = make_hub_command(&test_tools)
+        .args(["rules", "prune", "--run"])
+        .arg(&run)
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "moved 1 ended rules to rules-archive.md; 1 live rules left\n"
+    );
+}
+
+/// Adopt asks only for lines with no hash. Asking again for an approved
+/// line would put it before the user on every adopt.
+#[test]
+fn rules_adopt_skips_lines_with_hash() {
+    let test_tools = TestTools::new();
+    let script = write_request_approval(test_tools.path());
+    let run = test_tools.run_path();
+    let rules = format!("# Rules\n{DAY_RULE}\n- hand-written rule\n");
+    fs::write(run.join("rules.md"), rules).unwrap();
+    call_adapter(&run, Run, "adopt-rules", json!({"adopt": [DAY_RULE]}));
+
+    let result = run_rules_adopt(&script, &test_tools.run());
+
+    assert!(matches!(result, Err(HubError::Exited(3))));
+    let request = fs::read_to_string(run.join("request.json")).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&request).unwrap(),
+        json!({"add": [], "remove": [], "adopt": ["- hand-written rule"]})
+    );
 }
 
 /// A change to a line that is gone could never run, so prepare refuses
@@ -368,4 +506,79 @@ fn damaged_approved_file_stops_run_and_prune() {
     assert_eq!(read("rules.md"), rules);
     assert_eq!(read("rules-approved.json"), "{");
     assert!(!folder.join("rules-archive.md").exists());
+}
+
+/// The next hub follows the carried rules without asking, so carry must
+/// add only live rules the user approved, each with where it came from.
+/// It must keep the rules and approvals the new folder already holds.
+#[test]
+fn carry_appends_only_approved_live_rules() {
+    let test_tools = TestTools::new();
+    let new = test_tools.run_path();
+    call_adapter(&new, Run, "add-rules", json!({"add": [WEEK_RULE]}));
+    // The new folder already holds `DAY_RULE` without its hash, and its
+    // last line has no newline.
+    fs::write(new.join("rules.md"), format!("{WEEK_RULE}\n{DAY_RULE}")).unwrap();
+    let old = test_tools.path().join("old-run");
+    fs::create_dir(&old).unwrap();
+    let night_rule = "- app may restart at night";
+    let ended_rule = "- demo tracker stays read-only (until: 2026-12-01)";
+    call_adapter(
+        &old,
+        Run,
+        "add-rules",
+        json!({"add": [DAY_RULE, night_rule, ended_rule]}),
+    );
+    let old_rules = format!("{DAY_RULE}\n{night_rule}\n{ended_rule}\n- hand-written rule\n");
+    fs::write(old.join("rules.md"), old_rules).unwrap();
+
+    let outcome = run_rules_carry(
+        &test_tools.tools(),
+        &RunFolder::open(&old).unwrap(),
+        &test_tools.run(),
+        date(2026, 12, 2),
+    )
+    .unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["carried 2 approved live rules; left out 1 without approval"]
+    );
+    assert_eq!(
+        fs::read_to_string(new.join("rules.md")).unwrap(),
+        format!("{WEEK_RULE}\n{DAY_RULE}\n{night_rule}\n")
+    );
+    let approved = read_approved(&new);
+    assert_eq!(approved["lines"].as_object().unwrap().len(), 3);
+    assert_eq!(
+        approved["lines"][DAY_HASH],
+        json!({"request": "req-1", "approved": "2026-12-01", "from": old})
+    );
+}
+
+/// A rule deleted by hand from the new folder's `rules.md` keeps its
+/// hash there. Carry must still copy the line, or the approved rule
+/// stays lost with no message.
+#[test]
+fn carry_copies_line_whose_hash_new_holds() {
+    let test_tools = TestTools::new();
+    let new = test_tools.run_path();
+    call_adapter(&new, Run, "add-rules", json!({"add": [DAY_RULE]}));
+    fs::write(new.join("rules.md"), "# Rules\n").unwrap();
+    let old = test_tools.path().join("old-run");
+    fs::create_dir(&old).unwrap();
+    call_adapter(&old, Run, "add-rules", json!({"add": [DAY_RULE]}));
+
+    run_rules_carry(
+        &test_tools.tools(),
+        &RunFolder::open(&old).unwrap(),
+        &test_tools.run(),
+        date(2026, 12, 2),
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(new.join("rules.md")).unwrap(),
+        format!("# Rules\n{DAY_RULE}\n")
+    );
 }

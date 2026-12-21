@@ -4,12 +4,16 @@
 //! pdev's `request-approval` runs `hub approval-adapter` to write a rule after
 //! the user's yes. The adapter keeps each approved line's hash in
 //! `rules-approved.json`, so a line with no hash never got the user's yes.
+//! `hub rules propose` and `hub rules adopt` ask the user through
+//! `request-approval`, and `hub rules carry` copies approved rules to a new
+//! run folder.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -28,8 +32,8 @@ use crate::shared::{HubError, Tools};
 /// reads them all.
 pub(crate) const LIVE_RULE_LIMIT: usize = 40;
 
-/// Prune and each approved change hold this lock from their read of
-/// `rules.md` to their last write, so neither undoes the other.
+/// Prune, carry and each approved change hold this lock from their read
+/// of `rules.md` to their last write, so none undoes another.
 const RULES_LOCK: &str = "rules.md.lock";
 /// Maps the hash of each approved line to the request that approved it.
 const APPROVED_LINES_FILE: &str = "rules-approved.json";
@@ -57,7 +61,7 @@ pub(crate) struct SortedRules {
 
 /// A proposal's `request-approval` action, such as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RuleAction {
+pub enum RuleAction {
     Add,
     Change,
     /// Moves the lines to `rules-archive.md`, as prune does.
@@ -101,7 +105,8 @@ pub enum AdapterStep {
     Run,
 }
 
-/// The lines the user approves, exact, with no trimming.
+/// The lines the user approves, exact, with no trimming. `hub rules
+/// propose` writes it as the request file.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RulesPayload {
@@ -125,6 +130,9 @@ struct ApprovedLine {
     /// The ID of the request the user approved.
     request: String,
     approved: Date,
+    /// The run folder `hub rules carry` copied the line from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
 }
 
 /// One call from pdev, with the keys its `execadapter.go` sends.
@@ -187,6 +195,108 @@ pub fn run_rules(
     }
     lines.extend(sorted.warnings);
     Ok(Outcome { lines })
+}
+
+/// Sends the lines of `file` to `request-approval hub-rules`, which runs
+/// in the run folder. A nonzero exit, such as 3 for no answer yet,
+/// returns `HubError::Exited` with that code. A line that starts with
+/// `was: ` names a rule to remove, and each other line is a new rule.
+pub fn run_rules_propose(
+    request_approval: &Path,
+    run: &RunFolder,
+    action: RuleAction,
+    file: &Path,
+) -> Result<Outcome, HubError> {
+    let text = fs::read_to_string(file).map_err(|source| HubError::File {
+        path: file.to_owned(),
+        source,
+    })?;
+    let mut payload = RulesPayload::default();
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        match line.strip_prefix("was: ") {
+            Some(old) => payload.remove.push(old.to_owned()),
+            None => payload.add.push(line.to_owned()),
+        }
+    }
+    ask_for_approval(request_approval, run, action, &payload)
+}
+
+/// Asks the user, through `request-approval` as propose does, to approve
+/// each `- ` line of `rules.md` that has no hash. Ended lines count too.
+pub fn run_rules_adopt(request_approval: &Path, run: &RunFolder) -> Result<Outcome, HubError> {
+    let text = run.read_optional_file("rules.md")?;
+    let approved = read_approved_lines(run)?;
+    let mut payload = RulesPayload::default();
+    for line in text.lines().filter(|line| line.starts_with("- ")) {
+        let is_unapproved = !approved.lines.contains_key(&hash_line(line));
+        if is_unapproved && !payload.adopt.iter().any(|seen| seen == line) {
+            payload.adopt.push(line.to_owned());
+        }
+    }
+    if payload.adopt.is_empty() {
+        return Ok(Outcome::from_line("nothing to adopt"));
+    }
+    ask_for_approval(request_approval, run, RuleAction::Adopt, &payload)
+}
+
+/// Copies each live rule of `old` that has a hash to `new`, with its
+/// approval entry, whose `from` names `old`. It asks the user nothing,
+/// so a rule without a hash stays behind.
+pub fn run_rules_carry(
+    tools: &Tools<'_>,
+    old: &RunFolder,
+    new: &RunFolder,
+    today: Date,
+) -> Result<Outcome, HubError> {
+    // Locking one folder twice would wait forever on its own lock.
+    if fs::canonicalize(old.path()).ok() == fs::canonicalize(new.path()).ok() {
+        return Err(HubError::Usage(
+            "--from names the same folder as --run".to_owned(),
+        ));
+    }
+    let _old_lock = take_file_lock(&old.path().join(RULES_LOCK))?;
+    let _new_lock = take_file_lock(&new.path().join(RULES_LOCK))?;
+    let sorted = sort_rules(&old.read_optional_file("rules.md")?, tools, today);
+    let old_approved = read_approved_lines(old)?;
+    let mut new_text = new.read_optional_file("rules.md")?;
+    let mut new_approved = read_approved_lines(new)?;
+    let from = old.path().display().to_string();
+    let (mut carried, mut left_out) = (0, 0);
+    for line in sorted.kept.iter().filter(|line| line.starts_with("- ")) {
+        let hash = hash_line(line);
+        let Some(approval) = old_approved.lines.get(&hash) else {
+            left_out += 1;
+            continue;
+        };
+        let has_line = new_text.lines().any(|kept| kept == line);
+        if has_line && new_approved.lines.contains_key(&hash) {
+            continue;
+        }
+        // `new` may already hold the line, such as one copied by hand, or
+        // only its hash. Add the part it lacks, and keep `new`'s own entry
+        // for a hash.
+        if !has_line {
+            if !new_text.is_empty() && !new_text.ends_with('\n') {
+                new_text.push('\n');
+            }
+            new_text.push_str(&format!("{line}\n"));
+        }
+        new_approved
+            .lines
+            .entry(hash)
+            .or_insert_with(|| ApprovedLine {
+                from: Some(from.clone()),
+                ..approval.clone()
+            });
+        carried += 1;
+    }
+    if carried > 0 {
+        write_file_whole(&new.path().join("rules.md"), &new_text)?;
+        write_approved_lines(new, &new_approved)?;
+    }
+    Ok(Outcome::from_line(format!(
+        "carried {carried} approved live rules; left out {left_out} without approval"
+    )))
 }
 
 /// Answers one JSON call from `request-approval` with one JSON line. Prepare
@@ -353,6 +463,7 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
     let approval = ApprovedLine {
         request: call.request_id,
         approved: today,
+        from: None,
     };
     for line in payload.add.iter().chain(&payload.adopt) {
         approved.lines.insert(hash_line(line), approval.clone());
@@ -374,6 +485,43 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
     RunFailure {
         reason: reason.to_string(),
         unchanged: true,
+    }
+}
+
+/// Writes the payload to a request file in the run folder, runs
+/// `request-approval hub-rules ACTION FILE` there, deletes the file
+/// and passes on the exit code. `request-approval` finds an earlier
+/// request by the file's bytes and the working folder, so a rerun with
+/// the same payload reaches the same request.
+fn ask_for_approval(
+    request_approval: &Path,
+    run: &RunFolder,
+    action: RuleAction,
+    payload: &RulesPayload,
+) -> Result<Outcome, HubError> {
+    let request = run
+        .path()
+        .join(format!(".rules-request.{}.json", std::process::id()));
+    let text = serde_json::to_string(payload).expect("a payload of strings always serializes");
+    fs::write(&request, text).map_err(|source| HubError::File {
+        path: request.clone(),
+        source,
+    })?;
+    let status = Command::new(request_approval)
+        .args(["hub-rules", action.as_str()])
+        .arg(&request)
+        .current_dir(run.path())
+        .status();
+    let _ = fs::remove_file(&request);
+    let status = status.map_err(|source| HubError::File {
+        path: request_approval.to_owned(),
+        source,
+    })?;
+    // A program killed by a signal has no code, and counts as failed.
+    match status.code().and_then(|code| u8::try_from(code).ok()) {
+        Some(0) => Ok(Outcome { lines: Vec::new() }),
+        Some(code) => Err(HubError::Exited(code)),
+        None => Err(HubError::Exited(1)),
     }
 }
 

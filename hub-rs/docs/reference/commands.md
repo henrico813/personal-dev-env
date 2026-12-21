@@ -292,6 +292,33 @@ the tag is unknown, stays live, and a line
 `rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
 
+`hub rules propose [--run DIR] [--change | --end] FILE` asks the user
+through `request-approval hub-rules` and exits with its code, 0 to 6.
+A FILE line that starts with `was: ` names a rule to remove, and each
+other line is a new rule. Plain propose takes only new rules.
+`--change` takes both kinds. With `--end`, each line starts with
+`was: `. `hub approval-adapter` writes the lines to `rules.md` and
+their hashes to `rules-approved.json` only after the user says yes.
+`--end` moves the old rules to `rules-archive.md`. Exit 3 means the
+user has not answered yet; run the same command again later to read
+the answer. Ignore `request-approval`'s own rerun hint, which names a
+request file that propose has already removed. `hub`'s own errors,
+such as an unreadable FILE, also exit 1 or 2, the codes
+`request-approval` uses for failed and refused. A `hub:` line on
+stderr tells them apart.
+
+`hub rules adopt [--run DIR]` asks the same way to approve each `- `
+line that has no hash, ended ones too, and prints `nothing to adopt`
+when there is none. Exit 3 means the user has not answered yet; run
+the same command again later to read the answer.
+
+`hub rules carry --from OLD [--run DIR]` adds each live rule of OLD
+that has a hash, with its hash, to the run folder's `rules.md`, keeps
+the rules already there, and prints
+`carried N approved live rules; left out M without approval`. It
+exits 2 with `--from names the same folder as --run` when OLD is the
+run folder.
+
 ### brief
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
