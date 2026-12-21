@@ -23,7 +23,7 @@ func buildDemoEnvelope(id string) *approval.Envelope {
 }
 
 // An approval must start the program that runs that kind of request, with the
-// runner flag and the request's ID. Starting pde-gh for another tool's envelope
+// runner flag and the request's ID. Starting pde-gh for another tool's request
 // fails its tool check, so the approved request would never run.
 func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 	terminal := func(id string) { saveAnswer(id, approval.ChoiceYes) }
@@ -35,19 +35,19 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 		want    string
 	}{
 		{
-			name:    "terminal record",
+			name:    "terminal GitHub request",
 			request: &approval.Record{Shared: approval.Shared{ID: "app", State: approval.StatePending}},
 			answer:  terminal,
 			want:    "pde-gh --pde-runner app",
 		},
 		{
-			name:    "terminal envelope",
+			name:    "terminal, other tool's request",
 			request: buildDemoEnvelope("demo-terminal"),
 			answer:  terminal,
 			want:    "request-approval --pde-runner demo-terminal",
 		},
 		{
-			name:    "phone envelope",
+			name:    "phone, other tool's request",
 			request: buildDemoEnvelope("demo-phone"),
 			answer:  phone,
 			want:    "request-approval --pde-runner demo-phone",

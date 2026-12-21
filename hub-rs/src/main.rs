@@ -458,14 +458,14 @@ fn find_job_paths(home: &Path, state_folder: &Path) -> JobPaths {
     }
 }
 
-/// Returns the folder pde-gh-write writes its requests to. Like
-/// pde-gh-write, it uses `XDG_STATE_HOME` when that is set and not
+/// Returns the folder that holds every tool's approval requests. Like
+/// pdev, it uses `XDG_STATE_HOME` when that is set and not
 /// empty, else `~/.local/state`.
 fn find_request_folder(home: &Path) -> PathBuf {
     let state_home = env::var_os("XDG_STATE_HOME")
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".local/state"), PathBuf::from);
-    state_home.join("pde/pr-write")
+    state_home.join("pde/approval")
 }
 
 /// Returns the list the `prs` tool caches. Like Go's

@@ -6,7 +6,7 @@ someone waits on. One pull request write sat unseen for 16 hours that
 way. The sweep looks for six kinds of lost work and writes them to
 ``$XDG_STATE_HOME/pde/sweep/latest.md``:
 
-- lost-requests: pde-gh-write requests nobody will approve or run
+- lost-requests: approval requests of any tool nobody will approve or run
 - stuck-cards: cards with no session and no ``next:`` note
 - review-cards-pr-done: review cards whose pull request merged or
   closed
@@ -46,7 +46,7 @@ KINDS = [
     "hub-leftovers",
 ]
 MAX_ITEMS = 10
-# pde-gh-write stops offering a pending request this long after its
+# pdev stops offering a pending request this long after its
 # last change.
 REQUEST_EXPIRY = timedelta(hours=4)
 # Approved and running requests finish in minutes, so one unchanged
@@ -189,8 +189,8 @@ class Sweep:
         return "\n".join(lines) + "\n"
 
     def find_lost_requests(self) -> None:
-        """List pde-gh-write requests nobody will approve or run."""
-        for path in sorted((self.state / "pde/pr-write").glob("*.json")):
+        """List any tool's requests that nobody will approve or run."""
+        for path in sorted((self.state / "pde/approval").glob("*.json")):
             try:
                 record = json.loads(path.read_text())
             except (OSError, ValueError) as error:
@@ -458,7 +458,7 @@ class Sweep:
 
 
 def is_request_lost(record: dict[str, Any], now: datetime) -> bool:
-    """Tell whether a pde-gh-write request waits on nobody.
+    """Tell whether a request of any tool waits on nobody.
 
     A pending request is lost once the user dismissed it or it expired.
     An approved or running request is lost when it has not changed for
@@ -517,16 +517,24 @@ def describe_request(record: dict[str, Any]) -> str:
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
-    command = " ".join(record.get("args", [])[:2])
+    # A GitHub request keeps its gh command in the payload. Another tool's
+    # payload may be any JSON value.
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
+    args = payload.get("args")
+    if not isinstance(args, list):
+        args = []
+    command = " ".join([arg for arg in args if isinstance(arg, str)][:2])
     title = (
-        record.get("pr_title")
-        or record.get("title")
+        payload.get("pr_title")
+        or payload.get("title")
         or record.get("session_title")
         or "-"
     )
     return (
         f"{str(record.get('id', ''))[:8]} {record.get('state')}{dismissed}"
-        f" {updated} {record.get('repo') or '-'} {command} | {title}"
+        f" {updated} {payload.get('repo') or '-'} {command} | {title}"
     )
 
 

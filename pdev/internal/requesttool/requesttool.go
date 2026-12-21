@@ -28,8 +28,8 @@ const (
 // It is left out of the request ID, so a rerun without it reads the new result.
 const retryOption = "--retry"
 
-// Returns an exit code from 0 to 6. args starts with the program name, as
-// os.Args does. With --pde-runner ID, it runs as the detached runner of ID.
+// Returns an exit code from 0 to 6, given args as os.Args holds them. With
+// --pde-runner ID, it runs as the detached runner of request ID.
 func RunCommand(args []string) int {
 	args = args[1:]
 	if len(args) == 2 && args[0] == approval.RunnerFlag {
@@ -52,8 +52,8 @@ var (
 )
 
 // Agent commands are killed after about two minutes, so the wait must end first.
-// A killed command's run goes on in its own process group, but its output is
-// lost and the request stays running, so reruns exit 6 and never run it again.
+// A killed command's run goes on in its own process group and loses its output,
+// so reruns exit 6 until the request expires.
 var answerTimeout = 90 * time.Second
 
 // Reads file once, so a later edit changes nothing the user approves. A rerun
@@ -99,7 +99,7 @@ func printError(err error) int {
 // Starts the Herdr popup, phone question and runner that a pending request
 // waits on, under the request lock. A dismissed request goes back in the popup queue.
 func startWaitingPrograms(id, file string) error {
-	lock, err := approval.LockAny(id)
+	lock, err := approval.Lock(id)
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func startWaitingPrograms(id, file string) error {
 		return nil
 	}
 	switch {
-	// No runner has started yet, so this call made the request.
+	// No runner has started, so this is the first call or the runner failed to start.
 	case shared.RunnerPID == 0:
 		fmt.Fprintf(stderr, "request-approval: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command without editing %s.\n", id, id, file)
 		// pde-pr-approve finds the agent's Herdr pane and opens the popup.
@@ -129,8 +129,8 @@ func startWaitingPrograms(id, file string) error {
 		fmt.Fprintf(stderr, "request-approval: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", id)
 		approval.StartHerdrNotify(id, findApproveProgram())
 	}
-	// A phone notice cannot answer, so a notice or none card is approved only on
-	// a screen that shows the card in full. Only an ask card gets a phone question.
+	// The user cannot answer a phone notice, so only phone policy ask gets a phone
+	// question. Notice and none wait for a screen that shows the whole card.
 	if s.Card().Phone == approval.PhoneAsk {
 		approval.StartMoshi(s, findApproveProgram())
 	}
@@ -178,7 +178,7 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 		fmt.Fprintf(stderr, "request-approval: declined %s\n", id)
 		return exitDeclined
 	case approval.OutcomeInterrupted:
-		fmt.Fprintf(stderr, "request-approval: the run of %s was cut off or failed, so the tool may have changed; check the tool by hand. A rerun never runs it again, but after four hours a rerun asks the user again.\n", id)
+		fmt.Fprintf(stderr, "request-approval: the run of %s was cut off or failed, so the tool may have changed; check the tool by hand. Reruns exit 6 until the request expires four hours after the run; a rerun after that asks the user again.\n", id)
 		if err != nil {
 			fmt.Fprintf(stderr, "request-approval: %v\n", err)
 		}

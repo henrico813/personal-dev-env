@@ -110,9 +110,9 @@ func TestPopupShowsAskerAndSavesWorkspace(t *testing.T) {
 // the inbox can still find it. Dismissing first used the save that records an
 // answer, which restarted the four-hour expiry, so a request dismissed and
 // reopened from the inbox could keep waiting indefinitely.
-func TestDismissedRequestStaysHidden(t *testing.T) {
+func TestDismissRequestHidesAndKeepsAge(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	// The record was last changed an hour ago, and the envelope just now.
+	// The GitHub request was last changed an hour ago, and the demo tool's just now.
 	saved := time.Now().Add(-time.Hour).Round(0)
 	rec := approval.Record{Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Updated: saved}}
 	if err := approval.Write(rec); err != nil {
@@ -206,7 +206,7 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 
 // The popup must load another tool's request and keep it open past a
 // still-waiting check, or that request cannot be answered in Herdr.
-func TestApprovePopupAnswersOtherToolRequest(t *testing.T) {
+func TestApprovePopupAnswersOtherToolsRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	env := buildDemoEnvelope("demo-popup")
 	if err := approval.SaveEnvelope(env); err != nil {

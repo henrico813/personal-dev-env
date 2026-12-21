@@ -17,14 +17,22 @@ type githubRunner struct{ gh string }
 func (g githubRunner) Tool() string { return approval.GitHubTool }
 
 // A gh that moved, such as on an upgrade, keeps the request approved, so a
-// rerun that finds gh again can still run it. A payload that is not a record
-// is refused here too, before RunApproved logs a run.
+// rerun that finds gh again can still run it. A payload that is not a record,
+// or an Action other than its gh subcommand, is refused before a run is logged.
 func (g githubRunner) CheckReady(in approval.RunInput) error {
 	if g.gh == "" || !approval.IsExecutable(g.gh) {
 		return errors.New("cannot find gh")
 	}
-	if err := json.Unmarshal(in.Payload, &approval.Record{}); err != nil {
-		return fmt.Errorf("saved request is not a pr-write record: %w", err)
+	var rec approval.Record
+	if err := json.Unmarshal(in.Payload, &rec); err != nil {
+		return fmt.Errorf("saved request is not a GitHub record: %w", err)
+	}
+	want, err := rec.RunInput()
+	if err != nil {
+		return err
+	}
+	if in.Action != want.Action {
+		return fmt.Errorf("saved action %q is not the gh subcommand %q", in.Action, want.Action)
 	}
 	return nil
 }

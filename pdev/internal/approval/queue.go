@@ -1,7 +1,6 @@
 package approval
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -11,27 +10,25 @@ import (
 // Returns the pending, unexpired requests of every tool, oldest first.
 // Dismissed requests are left out unless includeDismissed is true.
 func Queue(includeDismissed bool) []Saved {
+	entries, err := os.ReadDir(buildEnvelopeDir())
+	if err != nil {
+		return nil
+	}
 	var queue []Saved
-	for _, dir := range []string{stateDir(), buildEnvelopeDir()} {
-		entries, err := os.ReadDir(dir)
+	for _, entry := range entries {
+		id, isRequest := strings.CutSuffix(entry.Name(), ".json")
+		if !isRequest {
+			continue
+		}
+		// A file that cannot be read, such as one a newer pdev saved, is
+		// left out, so no screen answers it.
+		s, err := LoadAny(id)
 		if err != nil {
 			continue
 		}
-		for _, entry := range entries {
-			id, isRequest := strings.CutSuffix(entry.Name(), ".json")
-			if !isRequest {
-				continue
-			}
-			// A file that cannot be read, such as one a newer pdev saved, is
-			// left out, so no screen answers it.
-			s, err := LoadAny(id)
-			if err != nil {
-				continue
-			}
-			shared := s.Common()
-			if shared.State == StatePending && !Expired(s) && (includeDismissed || !shared.Dismissed) {
-				queue = append(queue, s)
-			}
+		shared := s.Common()
+		if shared.State == StatePending && !Expired(s) && (includeDismissed || !shared.Dismissed) {
+			queue = append(queue, s)
 		}
 	}
 	// Updated moves forward when a request changes, so it cannot order the queue.
@@ -39,34 +36,23 @@ func Queue(includeDismissed bool) []Saved {
 	return queue
 }
 
-// Loads request id from pde/pr-write/ or pde/approval/. A missing request is
-// os.ErrNotExist, and an envelope a newer pdev saved is a *NewerVersion error.
+// Loads request id of any tool. A missing request gives an error that wraps
+// os.ErrNotExist, and an envelope a newer pdev saved gives a *NewerVersion
+// error.
 func LoadAny(id string) (Saved, error) {
-	rec, err := Load(id)
-	if err == nil {
-		return &rec, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	env, found, err := LoadEnvelope(id)
+	env, err := loadExistingEnvelope(id)
 	if err != nil {
+		// Returning env here would give a non-nil Saved that holds a nil *Envelope.
 		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("request %s: %w", id, os.ErrNotExist)
 	}
 	return env, nil
 }
 
-// Waits for the lock beside the request file LoadAny reads, and holds it
-// until the returned file is closed. An envelope's lock is the one
-// LoadOrCreateEnvelope takes.
-func LockAny(id string) (*os.File, error) {
-	_, recordErr := os.Stat(recordPath(id))
-	_, envelopeErr := os.Stat(buildEnvelopePath(id))
-	if errors.Is(recordErr, os.ErrNotExist) && envelopeErr == nil {
-		return lockPath(buildEnvelopePath(id))
+// Like LoadEnvelope, but a missing request is an os.ErrNotExist error.
+func loadExistingEnvelope(id string) (*Envelope, error) {
+	env, found, err := LoadEnvelope(id)
+	if err == nil && !found {
+		err = fmt.Errorf("request %s: %w", id, os.ErrNotExist)
 	}
-	return Lock(id)
+	return env, err
 }

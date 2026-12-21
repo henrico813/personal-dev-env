@@ -21,9 +21,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// Returns an adapter script whose run call runs runReply. Its prepare call puts
-// the request in the payload and phone in the card, and refuses once
-// "$log.added" exists, as a tracker would.
+// Returns an adapter script whose run call runs runReply. Its prepare call
+// returns the request as the payload and a card with the given phone policy,
+// and refuses once "$log.added" exists, as a tracker would.
 func buildDemoAdapter(phone, runReply string) string {
 	return `in=$(cat)
 case $1 in
@@ -175,7 +175,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 
 // A run that failed and changed nothing exits 5 with the tool's output, on
 // every rerun, so the agent can report why and decide to use --retry.
-func TestFailedRunExitsFive(t *testing.T) {
+func TestFailedRunRerunExitsFiveWithoutAsking(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, `echo '{"protocol": 1, "exit": 1, "output": "the tracker is read-only", "unchanged": true}'`))
 	answerAtOnce(t, approval.StateApproved)
 
@@ -255,7 +255,8 @@ func TestFailedPrepareExitsWithoutSaving(t *testing.T) {
 	}
 }
 
-// Only an ask card may start a phone question; startWaitingPrograms says why.
+// A phone question for a notice or none card would let the user approve a
+// change without seeing the whole card.
 func TestPhoneQuestionOnlyForAskCards(t *testing.T) {
 	wantAsked := map[string]bool{
 		approval.PhoneAsk:    true,

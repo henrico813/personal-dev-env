@@ -109,8 +109,8 @@ func TestRetryPreparesOnlyUnchangedFailures(t *testing.T) {
 }
 
 // The user approved one payload from one registered program. A payload
-// changed after approval, a registry that now names another program, or a
-// runner of another tool must leave the request approved and run nothing.
+// changed after approval, an adapter the registry does not name, or a runner
+// of another tool must leave the request approved and run nothing.
 func TestRunApprovedChecksEnvelopeBeforeRun(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -128,6 +128,13 @@ func TestRunApprovedChecksEnvelopeBeforeRun(t *testing.T) {
 			name: "registry names another program",
 			change: func(t *testing.T, _ *Envelope, _ *execAdapter) {
 				writeRegistryFile(t, "demo.json", `{"tool": "demo", "program": "/srv/project/bin/new-adapter"}`)
+			},
+			want: OutcomeRefused,
+		},
+		{
+			name: "envelope names the GitHub adapter",
+			change: func(_ *testing.T, env *Envelope, _ *execAdapter) {
+				env.Adapter = GitHubAdapter
 			},
 			want: OutcomeRefused,
 		},
@@ -199,5 +206,36 @@ func TestRunApprovedInterruptsUntrustedRuns(t *testing.T) {
 				t.Errorf("outcomes %v then %v, saved state %q, want interrupted", first, second, saved.State)
 			}
 		})
+	}
+}
+
+// A GitHub envelope built by hand must run with a GitHub Runner and save its
+// result. A test that saved it with Write and read it with Load would still
+// pass if both changed the saved format the same way.
+func TestRunApprovedRunsGitHubEnvelope(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	payload, _ := json.Marshal(Record{Args: []string{"pr", "create"}})
+	env := &Envelope{
+		Shared:        Shared{ID: "req1", State: StateApproved},
+		Version:       EnvelopeVersion,
+		SavedTool:     GitHubTool,
+		Action:        "create",
+		Adapter:       GitHubAdapter,
+		Payload:       payload,
+		PayloadSHA256: hashSHA256(payload),
+	}
+	if err := SaveEnvelope(env); err != nil {
+		t.Fatal(err)
+	}
+	runner := &countingRunner{}
+
+	outcome, _, err := RunApproved("req1", runner)
+
+	saved, _, loadErr := LoadEnvelope("req1")
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if outcome != OutcomeRan || runner.calls != 1 || saved.State != StateRan || saved.Output != "done\n" {
+		t.Errorf("outcome %v (%v) after %d runs, saved %q with output %q, want ran once with done", outcome, err, runner.calls, saved.State, saved.Output)
 	}
 }

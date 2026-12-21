@@ -187,14 +187,14 @@ pub(super) fn open_from_herdr(
     Err(error)
 }
 
-/// Returns where the popup record lives, `$XDG_STATE_HOME/pde/pr-write/open-popup`.
+/// Returns where the popup record lives, `$XDG_STATE_HOME/pde/approval/open-popup`.
 pub(super) fn find_popup_record_path() -> Option<PathBuf> {
     // Tests never open a real popup, so one that reaches here must not touch the user's record.
     if cfg!(feature = "test-util") {
         panic!("tests must pass their own popup record path");
     }
     let state = crate::shared::review_session::find_pde_state_folder().ok()?;
-    Some(state.join("pr-write/open-popup"))
+    Some(state.join("approval/open-popup"))
 }
 
 /// Returns the Herdr workspace the popup opened in. Herdr gives a popup no
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn save_popup_record_writes_private_popup_details() {
         let folder = make_folder();
-        let path = folder.0.join("pr-write/open-popup");
+        let path = folder.0.join("approval/open-popup");
 
         save_popup_record(&path, "w1G", "Review: pde · one").unwrap();
 
