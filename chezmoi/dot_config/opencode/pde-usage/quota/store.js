@@ -10,7 +10,7 @@ import { join } from "node:path";
 /** @typedef {"claude" | "copilot" | "codex"} Provider */
 /** @typedef {"claude-usage" | "claude-status-line" | "copilot-github" | "codex-app-server"} Source */
 /** @typedef {"no-tool" | "no-login" | "no-plan" | "timeout" | "unreachable" | "empty-answer" | "bad-answer"} ErrorCode */
-/** @typedef {{name: string, usedPercent: number, resetsAt: number | null}} PlanWindow */
+/** @typedef {{name: string, usedPercent: number, resetsAt: number | null, unlimited?: true}} PlanWindow */
 /**
  * @typedef {{version: 1, provider: Provider, source: Source, checkedAt: number | null,
  *   windows: PlanWindow[], lastError: {at: number, code: ErrorCode} | null}} PlanFile

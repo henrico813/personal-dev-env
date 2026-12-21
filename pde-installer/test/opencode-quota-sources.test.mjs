@@ -12,6 +12,7 @@ import {
 } from "../../chezmoi/dot_config/opencode/pde-usage/quota/claude.js";
 import { askCodexLimits, readCodexQuota } from "../../chezmoi/dot_config/opencode/pde-usage/quota/codex.js";
 import { askCopilotUser, readCopilotQuota } from "../../chezmoi/dot_config/opencode/pde-usage/quota/copilot.js";
+import { describePlanLines } from "../../chezmoi/dot_config/opencode/pde-usage/quota/lines.js";
 import { makeFakeTools } from "./quota-fakes.mjs";
 
 /** Claude Code's `get_usage` reply recorded on this machine, trimmed to what the reader uses. */
@@ -178,6 +179,20 @@ describe("readCopilotQuota", () => {
     const check = readCopilotQuota({ ...copilotAnswer, quota_snapshots: { premium_interactions } });
 
     assert.deepEqual(check, { ok: true, windows: [{ name: "premium", usedPercent: 60, resetsAt: Date.UTC(2030, 0, 1) }] });
+  });
+
+  /** A plan with unlimited quotas, such as a business seat, must still show its line. */
+  test("prints unlimited quotas as unlimited", () => {
+    const unlimited = { has_quota: true, entitlement: 0, unlimited: true, percent_remaining: 100 };
+    const answer = { ...copilotAnswer, quota_snapshots: { chat: unlimited, completions: unlimited, premium_interactions: unlimited } };
+
+    const check = readCopilotQuota(answer);
+    const lines = describePlanLines([{ provider: "copilot", checkedAt: 0, failed: null, windows: check.windows }], { now: 0 });
+
+    assert.deepEqual(
+      lines.map((line) => line.text),
+      ["Copilot chat unlimited", "Copilot completions unlimited", "Copilot premium unlimited"],
+    );
   });
 
   /** An account whose quotas are all absent has no plan to show, and `no-plan` hides its line. */

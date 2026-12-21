@@ -15,7 +15,8 @@ const SCOPED_SHOWN_PERCENT = 50;
  * Returns the lines for `views`, each within `width`. Each window gets a
  * line with its used share, and its age from 10 minutes, over a line with
  * `check failed` and its reset, keeping as many as fit. A window
- * that has reset since its check reads `unknown`. `timeZone` defaults to
+ * that has reset since its check reads `unknown`, and an unlimited one
+ * reads `unlimited` on one line. `timeZone` defaults to
  * the machine's own.
  */
 export function describePlanLines(views, { now, width = 37, timeZone } = {}) {
@@ -29,6 +30,10 @@ export function describePlanLines(views, { now, width = 37, timeZone } = {}) {
     const windows = view.windows.filter((window) => !isScopedWindow(view, window) || window.usedPercent >= SCOPED_SHOWN_PERCENT);
     if (windows.length === 0 && view.failed) lines.push(normal(`${name} plan unknown`, width), normal("  check failed", width));
     for (const window of windows) {
+      if (window.unlimited) {
+        lines.push(normal(`${name} ${window.name} unlimited`, width));
+        continue;
+      }
       if (window.resetsAt !== null && window.resetsAt <= now) {
         lines.push(normal(`${name} ${window.name} unknown`, width), normal("  reset since last check", width));
         continue;
