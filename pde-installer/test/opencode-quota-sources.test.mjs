@@ -181,7 +181,7 @@ describe("readCopilotQuota", () => {
     assert.deepEqual(check, { ok: true, windows: [{ name: "premium", usedPercent: 60, resetsAt: Date.UTC(2030, 0, 1) }] });
   });
 
-  /** A plan with unlimited quotas, such as a business seat, must still show its line. */
+  /** A plan with unlimited quotas must still show its line. */
   test("prints unlimited quotas as unlimited", () => {
     const unlimited = { has_quota: true, entitlement: 0, unlimited: true, percent_remaining: 100 };
     const answer = { ...copilotAnswer, quota_snapshots: { chat: unlimited, completions: unlimited, premium_interactions: unlimited } };
