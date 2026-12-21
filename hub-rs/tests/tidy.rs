@@ -158,7 +158,7 @@ fn run_clean_listed_keeps_unlisted_sessions_open() {
             "shared-tab",
             "w1:t-demo-kb-001-impl",
             vec![
-                "kept demo-kb-001-impl: its tab holds other work",
+                "kept demo-kb-001-impl: unnamed agent in pane w1:demo-kb-002-impl",
                 "nothing to close",
             ],
             Vec::new(),
@@ -675,7 +675,7 @@ fn run_clean_judges_agents_sharing_hub_tab() {
             AgentStatus::Working,
             false,
             vec![
-                "kept kanban-hub-3: its tab holds other work",
+                "kept kanban-hub-3: demo-kb-002-auto shares its tab",
                 "nothing to close",
             ],
             Vec::new(),
@@ -684,10 +684,7 @@ fn run_clean_judges_agents_sharing_hub_tab() {
             "focused-shell",
             AgentStatus::Idle,
             true,
-            vec![
-                "kept kanban-hub-3: its tab holds other work",
-                "nothing to close",
-            ],
+            vec!["kept kanban-hub-3: user in its tab", "nothing to close"],
             Vec::new(),
         ),
     ];
@@ -1236,7 +1233,7 @@ fn run_clean_keeps_tab_focused_meanwhile() {
     assert_eq!(
         outcome.lines,
         [
-            "kept demo-kb-001-impl: its tab holds other work",
+            "kept demo-kb-001-impl: its tab is now in use",
             "kept demo-kb-007-impl: its tab holds other work",
             "nothing to close",
         ]
@@ -1275,7 +1272,7 @@ fn run_clean_keeps_tab_of_new_agent() {
     assert_eq!(
         outcome.lines,
         [
-            "kept demo-kb-001-impl: its tab holds other work",
+            "kept demo-kb-001-impl: its tab is now in use",
             "nothing to close",
         ]
     );
@@ -1301,7 +1298,7 @@ fn run_clean_closes_only_quiet_shell_tabs() {
             Vec::new(),
             make_user_pane(),
             vec![
-                "kept demo-kb-001-impl: its tab holds other work",
+                "kept demo-kb-001-impl: shell in use in pane w1:p-user",
                 "nothing to close",
             ],
             Vec::new(),
@@ -1367,7 +1364,7 @@ fn run_clean_names_session_kept_by_shell() {
         assert_eq!(
             outcome.lines,
             [
-                "kept demo-kb-001-impl: its tab holds other work",
+                "kept demo-kb-001-impl: shell in use in pane w1:p-editor",
                 "nothing to close",
             ],
             "dry_run {dry_run}"
