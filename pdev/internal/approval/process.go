@@ -69,6 +69,38 @@ func EnsureRunner(rec Record, start func(Record) Record) Record {
 	return rec
 }
 
+// Starts program, the pde-pr-approve path, as the phone question of rec,
+// unless the saved one still runs, so reruns never send a second one. Callers
+// hold the request lock, and the returned record carries the saved PID.
+func StartMoshi(rec Record, program string) Record {
+	if program == "" || rec.MoshiPID != 0 && ProcessAlive(rec.MoshiPID) {
+		return rec
+	}
+	pid, err := StartDetached(program, "--moshi-ask", rec.ID)
+	if err != nil {
+		return rec
+	}
+	rec.MoshiPID = pid
+	// The new question replaces a failed one, so its reason no longer applies.
+	rec.MoshiError = ""
+	// Reruns check this PID before sending a question. If it cannot be saved,
+	// stop the question, or a rerun would send a second one.
+	if err := SaveKeepingAge(rec); err != nil {
+		StopGroup(pid)
+		rec.MoshiPID = 0
+	}
+	return rec
+}
+
+// Starts program, the pde-pr-approve path, to open the Herdr popup for a
+// pending request id, or to clear its sidebar marker once it stops waiting.
+// It runs detached, so a slow Herdr cannot delay the wait.
+func StartHerdrNotify(id, program string) {
+	if program != "" {
+		_, _ = StartDetached(program, "--herdr-notify", id)
+	}
+}
+
 // Reports whether path is a file, not a folder, with any execute bit set.
 func IsExecutable(path string) bool {
 	info, err := os.Stat(path)
