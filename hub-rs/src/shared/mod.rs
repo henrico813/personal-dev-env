@@ -246,7 +246,7 @@ impl OwnedTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
-            programs: Programs::new(&self.opencode, &self.pi),
+            programs: Programs::new([&self.opencode, &self.pi]),
             requests: &self.requests,
             parked: &self.parked,
             own_pane: self.own_pane.as_deref(),

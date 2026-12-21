@@ -20,7 +20,7 @@ use jiff::{Timestamp, Zoned};
 use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStart, NewPlace, PlaceIds};
-use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest};
+use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest, opencode, pi};
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
@@ -252,7 +252,7 @@ fn choose_hub_program(
     let (program, model) = match harness {
         Harness::OpenCode => {
             let model = run.read_rules_model()?.ok_or_else(|| missing("--model"))?;
-            (ProgramName::OpenCode, model)
+            (opencode::PROGRAM, model)
         }
         Harness::Regent => {
             let model = run
@@ -269,7 +269,7 @@ fn choose_hub_program(
                     rules.display()
                 )));
             }
-            (ProgramName::Pi, model)
+            (pi::PROGRAM, model)
         }
     };
     tools.programs.get(program).check_model(&model)?;
@@ -407,7 +407,7 @@ pub fn run_adopt(
 fn is_pi_session(agent: &Agent, session: &str) -> bool {
     let saved_program = name_agent_program(agent);
     SessionRef::from_saved(session.to_owned(), saved_program.as_deref())
-        .is_some_and(|session| session.program == ProgramName::Pi)
+        .is_some_and(|session| session.program == pi::PROGRAM)
 }
 
 /// Returns the name a `handoff` event saves for the program Herdr
@@ -521,7 +521,7 @@ fn start_review(
     start_session(
         tools,
         // Reviews start as workers, and workers always run OpenCode.
-        ProgramName::OpenCode,
+        opencode::PROGRAM,
         &place,
         reviewer,
         &request,

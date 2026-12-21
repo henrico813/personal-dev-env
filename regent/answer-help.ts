@@ -31,6 +31,7 @@ export const ANSWER_HELP: HelpSection[] = [
     title: "/ql: pick a question from a list, then answer it",
     rows: [
       { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it." },
+      { term: "j k", text: "pick a question" },
       { term: "Up Down", text: "pick a question" },
       { term: "Enter", text: "answer it" },
       { term: "?", text: "close, and print this help" },
@@ -52,7 +53,7 @@ export const ANSWER_HELP: HelpSection[] = [
     rows: [{ term: "", text: "a failed read or the first problem, in red; else the newest waiting question; else the read time." }],
   },
   {
-    title: "Board strip, rows 3 and 4:",
-    rows: [{ term: "", text: "the two newest events, as on SINCE YOU LEFT." }],
+    title: "Board strip, rows 3 to 6:",
+    rows: [{ term: "", text: "the four newest events, as on SINCE YOU LEFT." }],
   },
 ];
