@@ -27,10 +27,6 @@ use crate::shared::{AgentName, HubError, Tools};
 use crate::shared::{facts, lifecycle};
 use crate::watch;
 
-/// The line `hub handoff` and `hub adopt` print in place of a review
-/// handoff when the old hub ran in Pi.
-const NO_PI_REVIEW: &str = "no session review: session-review cannot read a pi session yet";
-
 /// How long the next hub has to give its first reply.
 const REPLY_TIME_LIMIT: Duration = Duration::from_secs(120);
 
@@ -81,10 +77,8 @@ pub(crate) enum ReviewStart {
 /// not an error. It appends the old hub's steps to the caller's
 /// handoff file and writes a review handoff in the state folder before
 /// the next hub gets its prompt, so the prompt reads the whole
-/// handoff. An old hub that ran in Pi gets no review handoff, since
-/// session-review cannot read a Pi session yet. A rerun appends the
-/// steps twice. More than `LIVE_RULE_LIMIT` live rules add a warning
-/// line.
+/// handoff. A rerun appends the steps twice. More than
+/// `LIVE_RULE_LIMIT` live rules add a warning line.
 ///
 /// # Errors
 ///
@@ -134,18 +128,14 @@ pub fn run_handoff(
         source,
     })?;
 
-    let review = if old_ran_pi {
-        None
-    } else {
-        Some(write_review_handoff(
-            tools.state_folder,
-            run,
-            &old,
-            old_session,
-            name.as_str(),
-            now.date(),
-        )?)
-    };
+    let review = write_review_if_readable(
+        tools.state_folder,
+        run,
+        &old,
+        old_session,
+        name.as_str(),
+        now.date(),
+    )?;
     let place = SessionPlace::Tab {
         workspace_id: old.workspace_id.clone(),
     };
@@ -212,10 +202,7 @@ pub fn run_handoff(
             "started {}{in_harness} on {model}; its first reply ran at {effort}",
             name.as_str()
         ),
-        match &review {
-            Some(review) => format!("review handoff {}", review.display()),
-            None => NO_PI_REVIEW.to_owned(),
-        },
+        describe_review(review.as_deref()),
     ];
     if let Some(warning) = gather_warning {
         lines.push(warning);
@@ -282,15 +269,14 @@ fn choose_hub_program(
 
 /// Makes this hub take over `name`, an older hub of the run that no
 /// `run_handoff` named, or an auto hub whose run is over. Writes the
-/// handoff for the old hub's session review, unless the old hub runs
-/// in Pi. Records a `handoff` event, so `run_clean` closes the old hub
-/// once it is idle, and `run_next` with `start_reviews` set then
-/// starts any review. For an auto hub, the event also names its run
-/// folder when exactly one folder names it as hub, so `run_clean` can
-/// close that run's workspaces. Then puts the hubs at the top of the
-/// sidebar, and a failure there adds a warning line, not an error.
-/// When `name` is a worker, not a hub, it only records the worker, so
-/// the watch watches it.
+/// handoff for the old hub's session review. Records a `handoff` event,
+/// so `run_clean` closes the old hub once it is idle, and `run_next`
+/// with `start_reviews` set then starts any review. For an auto hub,
+/// the event also names its run folder when exactly one folder names it
+/// as hub, so `run_clean` can close that run's workspaces. Then puts
+/// the hubs at the top of the sidebar, and a failure there adds a
+/// warning line, not an error. When `name` is a worker, not a hub, it
+/// only records the worker, so the watch watches it.
 ///
 /// # Errors
 ///
@@ -352,18 +338,14 @@ pub fn run_adopt(
         None
     };
 
-    let review = if is_pi_session(&old_hub, old_session) {
-        None
-    } else {
-        Some(write_review_handoff(
-            tools.state_folder,
-            run,
-            &old_hub,
-            old_session,
-            &hub.name,
-            now.date(),
-        )?)
-    };
+    let review = write_review_if_readable(
+        tools.state_folder,
+        run,
+        &old_hub,
+        old_session,
+        &hub.name,
+        now.date(),
+    )?;
     let adopted = Event {
         at: now.timestamp(),
         kind: EventKind::Handoff {
@@ -390,7 +372,7 @@ pub fn run_adopt(
                     "adopted {}; hub clean closes its tab once it is idle",
                     old_hub.name
                 ),
-                NO_PI_REVIEW.to_owned(),
+                describe_review(None),
             ],
         },
     };
@@ -540,13 +522,43 @@ pub(crate) fn make_handoff_prompt(handoff: &Path) -> String {
     )
 }
 
-/// Writes the handoff for the session review of the old hub and
-/// returns its path. Replaces a file of the same name.
-fn write_review_handoff(
+/// Writes the review handoff of the old hub and returns its path, or
+/// returns `None` when hub cannot read the old hub's session, such as
+/// a Claude Code session. A reviewer started then would have nothing
+/// to read.
+fn write_review_if_readable(
     state_folder: &Path,
     run: &RunFolder,
     old: &Agent,
     old_session: &str,
+    new: &str,
+    today: Date,
+) -> Result<Option<PathBuf>, HubError> {
+    let program = name_agent_program(old);
+    let Some(session) = SessionRef::from_saved(old_session.to_owned(), program.as_deref()) else {
+        return Ok(None);
+    };
+    write_review_handoff(state_folder, run, old, &session, new, today).map(Some)
+}
+
+/// Returns the line that names the review handoff, or says there is
+/// none.
+fn describe_review(review: Option<&Path>) -> String {
+    match review {
+        Some(path) => format!("review handoff {}", path.display()),
+        None => "no session review: hub cannot read this hub's session".to_owned(),
+    }
+}
+
+/// Writes the handoff for the session review of the old hub and
+/// returns its path. Replaces a file of the same name. The handoff
+/// names the session's program too, since an ID's shape cannot always
+/// tell it.
+fn write_review_handoff(
+    state_folder: &Path,
+    run: &RunFolder,
+    old: &Agent,
+    session: &SessionRef,
     new: &str,
     today: Date,
 ) -> Result<PathBuf, HubError> {
@@ -571,14 +583,15 @@ its proposals, and say when `{old}` repeated a mistake it named.
 You are a new session, agent `{reviewer}`, started by the hub
 `{new}`. Review the hub session `{old}`, which ran the hub in Herdr
 workspace `{workspace}` and handed off to `{new}` on {date}. Its
-OpenCode session ID is `{session}`. Its tab is closed; do not look for
-it in Herdr.
+session ID is `{session}`. Its tab is closed; do not look for it in
+Herdr.
 
 Load `session-review` now.
 
 ## The session to review
 
-Follow `session-review` with `--session {session}`. The hub's run
+Follow `session-review` with `--session {session} --program {program}`.
+The hub's run
 folder `{run}` holds `notes.md` (a dated log) and `rules.md` (the
 user's standing decisions).
 {previous}
@@ -600,9 +613,9 @@ as the skill says, then report in the skill's output format.
 
 ## Coordination
 
-- Read: the OpenCode database (read-only), the run folder, the
-  handoffs folder `{handoffs}`, the session-reviews folder
-  `{reviews}`, and skills (read only).
+- Read: the session through `session-review`'s script, the run
+  folder, the handoffs folder `{handoffs}`, the session-reviews
+  folder `{reviews}`, and skills (read only).
 - Edit: only `{review}` and your report `{report}`.
 - Never edit skills, lessons, memories, rules files, cards or the run
   folder; the user picks what to apply.
@@ -625,7 +638,8 @@ dollars. Never print secret values.
         new = new,
         workspace = old.workspace_id,
         date = today,
-        session = old_session,
+        session = session.id,
+        program = session.program.to_saved_name(),
         run = run.path().display(),
         review = reviews.join(format!("{day}-{}.md", old.name)).display(),
         handoffs = handoffs.display(),
@@ -662,33 +676,34 @@ fn name_reviewer(old: &str) -> String {
     format!("review-{old}").chars().take(32).collect()
 }
 
-/// Adds to the next hub's handoff how the old hub's tab closes and,
-/// when it has a `review` handoff, how its session review starts.
+/// Adds to the next hub's handoff how the old hub's tab closes and how
+/// its session review starts, or that it has none.
 fn append_old_hub_steps(
     handoff: &Path,
     old: &Agent,
     review: Option<&Path>,
 ) -> Result<(), HubError> {
-    let mut steps = format!(
+    let review_steps = match review {
+        Some(review) => format!(
+            "Session reviews are off unless the user asks for them. If the user
+does, run `hub next --start-reviews`, which starts `{reviewer}` from
+`{review}` once that tab has closed, and bring the review's pick list
+to the user.",
+            reviewer = name_reviewer(&old.name),
+            review = review.display(),
+        ),
+        None => "hub cannot read its session, so it gets no session review.".to_owned(),
+    };
+    let steps = format!(
         r#"
 ## The old hub
 
 `{old}` handed off to you. Once it is idle or done, `hub next` lists
 it as to-close; run `hub clean` to close its tab.
+{review_steps}
 "#,
         old = old.name,
     );
-    if let Some(review) = review {
-        steps.push_str(&format!(
-            r#"Session reviews are off unless the user asks for them. If the user
-does, run `hub next --start-reviews`, which starts `{reviewer}` from
-`{review}` once that tab has closed, and bring the review's pick list
-to the user.
-"#,
-            reviewer = name_reviewer(&old.name),
-            review = review.display(),
-        ));
-    }
     OpenOptions::new()
         .append(true)
         .open(handoff)

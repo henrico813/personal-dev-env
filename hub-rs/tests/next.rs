@@ -707,11 +707,11 @@ fn run_next_starts_review_once_old_closes() {
     assert!(prompts[0].1.contains(&review.display().to_string()));
 }
 
-/// session-review cannot read a Pi session yet, and an older `hub`
-/// still recorded reviews of Pi hubs. Such a review must never start,
-/// or its reviewer fails on the session.
+/// An older `hub` recorded reviews of Pi hubs and then skipped them.
+/// session-review now reads Pi sessions, so such a review must start
+/// like any other, or that hub is never reviewed.
 #[test]
-fn start_due_review_skips_pi_session() {
+fn start_due_review_starts_pi_hub_review() {
     let mut test_tools = TestTools::new();
     add_due_review(&mut test_tools);
     let events = test_tools.run_path().join("events.jsonl");
@@ -722,8 +722,7 @@ fn start_due_review_skips_pi_session() {
 
     let line = check_once_starting_reviews(&test_tools);
 
-    assert_eq!(line, "timeout (hub -)");
-    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
+    assert_eq!(line, "review started review-kanban-hub-1 (hub -)");
 }
 
 /// A review that cannot start must reach the hub once, with the file
