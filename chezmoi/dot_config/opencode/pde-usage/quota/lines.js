@@ -4,7 +4,7 @@
 
 /** @typedef {{text: string, level: "normal" | "warning" | "error"}} PlanLine */
 
-const PROVIDER_NAMES = { claude: "Claude" };
+const PROVIDER_NAMES = { claude: "Claude", copilot: "Copilot", codex: "Codex" };
 const PARTS = " · ";
 // A newer number than this needs no age, since checks run every 5 minutes.
 const AGE_SHOWN_MS = 10 * 60_000;

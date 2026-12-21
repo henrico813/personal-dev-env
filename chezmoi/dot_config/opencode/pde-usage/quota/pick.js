@@ -9,7 +9,7 @@ import { join } from "node:path";
  *   windows: import("./store.js").PlanWindow[]}} ProviderView
  */
 
-const PROVIDER_ORDER = ["claude"];
+const PROVIDER_ORDER = ["claude", "copilot", "codex"];
 // These say the machine has no such plan, so the provider shows no line.
 const HIDDEN_CODES = new Set(["no-tool", "no-login", "no-plan"]);
 
