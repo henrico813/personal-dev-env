@@ -518,7 +518,7 @@ def describe_request(record: dict[str, Any]) -> str:
         A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
         create | title``. For a request-approval record, the card gives
         where, tool, action, target and subject, as in ``PROJ project
-        Tracker create issue | LCD flickers`` after the time.
+        Tracker create issue | Save fails`` after the time.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]

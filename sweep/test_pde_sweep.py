@@ -190,7 +190,7 @@ class TestFindLostRequests:
                 "action": "create issue",
                 "target": "",
                 "where": "PROJ project",
-                "subject": "LCD flickers",
+                "subject": "Save fails",
             },
         }
         (approvals / "cd1234ffff.json").write_text(json.dumps(record))
@@ -201,7 +201,7 @@ class TestFindLostRequests:
         lines = [line for _, line in sweep.items["lost-requests"]]
         assert lines == [
             f"cd1234ff pending {record['updated'][:16]} PROJ project"
-            " Tracker create issue | LCD flickers"
+            " Tracker create issue | Save fails"
         ]
 
 
