@@ -39,6 +39,14 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
+    command: "qu",
+    usage: "list all that waits on you",
+    title: "/qu: list all that waits on you",
+    rows: [
+      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, and how many questions wait. Each line is cut at 40 columns." },
+    ],
+  },
+  {
     title: "Board strip, row 1:",
     rows: [
       { term: `${paint("waits", "3")} wait on you`, text: "WAITING ON YOU: cards with a question or a worker that waits on you" },

@@ -1,6 +1,7 @@
 /**
  * Regent, the Pi extension a hub runs in. It draws the board strip above
- * the input, `/q` and `/ql` answer the waiting questions, each tool call
+ * the input, `/q` and `/ql` answer the waiting questions, `/qu` lists
+ * all that waits on the user, each tool call
  * shows as one line, `/tools` shows or hides their full output, and
  * `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news
