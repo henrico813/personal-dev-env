@@ -26,8 +26,8 @@ async function readState(reply = SAMPLE) {
 }
 
 describe("drawStrip", () => {
-  /** The strip must fit a phone's 40 columns with short words, use the board's words when wider, and keep four rows. */
-  test("drawStrip fills four rows per width", async () => {
+  /** The strip must fit a phone's 40 columns with short words, use the board's words when wider, and keep six rows. */
+  test("drawStrip fills six rows per width", async () => {
     const state = await readState();
     const cases = [
       { width: 40, first: "14 wait on you /q · act 26/8 · rev 6/6 !" },
@@ -37,8 +37,18 @@ describe("drawStrip", () => {
     for (const { width, first } of cases) {
       const rows = drawStrip(state, width, paintNothing, cutAscii);
       const question = cutAscii("DEMO-102 Old logs: delete them each night?", width);
-      assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", ""], `width ${width}`);
+      assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", "", "", ""], `width ${width}`);
     }
+  });
+
+  /** `hub board --json` gives up to five events, and the strip has room for the four newest. */
+  test("drawStrip shows four newest of five events", async () => {
+    const events = ["15:05", "15:04", "15:03", "15:02", "15:01"].map((time) => ({ time, text: `event at ${time}` }));
+    const state = await readState(JSON.stringify({ ...JSON.parse(SAMPLE), events }));
+
+    const rows = drawStrip(state, 40, paintNothing, cutAscii);
+
+    assert.deepEqual(rows.slice(2), ["15:05 event at 15:05", "15:04 event at 15:04", "15:03 event at 15:03", "15:02 event at 15:02"]);
   });
 
   /** Colors must match hub board's, so a count or time reads the same in both. */
@@ -109,7 +119,7 @@ describe("drawStrip", () => {
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
       const event = "15:05 DEMO-118 Faster search: report";
-      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6 !", second, event, ""], id);
+      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6 !", second, event, "", "", ""], id);
     }
   });
 });
