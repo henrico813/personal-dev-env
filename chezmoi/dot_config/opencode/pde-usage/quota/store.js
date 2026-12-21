@@ -7,8 +7,8 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statS
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** @typedef {"claude"} Provider */
-/** @typedef {"claude-usage" | "claude-status-line"} Source */
+/** @typedef {"claude" | "antigravity"} Provider */
+/** @typedef {"claude-usage" | "claude-status-line" | "antigravity-usage"} Source */
 /** @typedef {"no-tool" | "no-login" | "no-plan" | "timeout" | "unreachable" | "empty-answer" | "bad-answer"} ErrorCode */
 /** @typedef {{name: string, usedPercent: number, resetsAt: number | null}} PlanWindow */
 /**
@@ -25,12 +25,14 @@ const DAY = 24 * HOUR;
 export const SOURCE_PROVIDERS = {
   "claude-usage": "claude",
   "claude-status-line": "claude",
+  "antigravity-usage": "antigravity",
 };
 
 // The sources `pde-quota refresh` asks, how often, and whether settings turn
 // each on.
 const ASKED_SOURCES = {
   "claude-usage": { everyMs: 5 * MINUTE, isOn: (settings) => settings.claudeUsageCheck === "on" },
+  "antigravity-usage": { everyMs: 5 * MINUTE, isOn: (settings) => settings.antigravityUsageCheck === "on" },
 };
 
 // A source with no tool, login or plan here is unlikely to gain one soon.

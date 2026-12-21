@@ -9,16 +9,19 @@ import { join } from "node:path";
  *   windows: import("./store.js").PlanWindow[]}} ProviderView
  */
 
-const PROVIDER_ORDER = ["claude"];
+const PROVIDER_ORDER = ["claude", "antigravity"];
 // These say the machine has no such plan, so the provider shows no line.
 const HIDDEN_CODES = new Set(["no-tool", "no-login", "no-plan"]);
+// Antigravity shows `unknown` without a signed-in `agy`, which then means
+// the Antigravity app is installed but `agy` cannot answer for its plan.
+const SHOWN_CODES = { antigravity: new Set(["no-login"]) };
 
 /**
  * Returns the views to show, one per provider. Each
  * provider shows its newest good answer among its sources. A provider with
  * no good answer shows `check failed`, unless its newest error says the
  * machine has no tool, login or plan for it, or it was never checked; then
- * it shows nothing. `claudeLimit` adds Claude's hard limit.
+ * it shows nothing. Antigravity shows `no-login` too. `claudeLimit` adds Claude's hard limit.
  */
 export function pickProviderViews(files, claudeLimit) {
   return PROVIDER_ORDER.flatMap((provider) => {
@@ -54,6 +57,7 @@ function pickView(provider, files) {
     return { provider, source: good.source, checkedAt: good.checkedAt, failed, windows: good.windows };
   }
   const newest = files.filter((file) => file.lastError).sort((a, b) => b.lastError.at - a.lastError.at)[0];
-  if (!newest || HIDDEN_CODES.has(newest.lastError.code)) return undefined;
+  const code = newest?.lastError.code;
+  if (!newest || (HIDDEN_CODES.has(code) && !SHOWN_CODES[provider]?.has(code))) return undefined;
   return { provider, source: newest.source, checkedAt: null, failed: newest.lastError.code, windows: [] };
 }
