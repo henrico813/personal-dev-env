@@ -138,7 +138,7 @@ describe("readSettings", () => {
      * still check.
      */
     test(`reads quota_claude_usage_check, ${name}`, () => {
-      assert.deepEqual(readSettings({ run }), { claudeUsageCheck: expected });
+      assert.equal(readSettings({ run }).claudeUsageCheck, expected);
     });
   }
 });

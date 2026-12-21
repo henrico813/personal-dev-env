@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { readJsonFile } from "../usage.js";
+import { askAntigravityUsage } from "./antigravity.js";
 import { askClaudeUsage, readClaudeStatusWindows } from "./claude.js";
 import { describePlanLines } from "./lines.js";
 import { claudeLimitPath, pickProviderViews, readClaudeLimit } from "./pick.js";
@@ -45,6 +46,7 @@ const USAGE = `usage: pde-quota refresh [--source S] [--force]
  */
 export const SOURCE_ASKERS = {
   "claude-usage": () => askClaudeUsage(),
+  "antigravity-usage": () => askAntigravityUsage(),
 };
 
 /**

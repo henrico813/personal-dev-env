@@ -2,8 +2,8 @@
  * Regent, the Pi extension a hub runs in. It draws the board strip above
  * the input, `/q` and `/ql` answer the waiting questions, `/qu` lists
  * all that waits on the user, each tool call
- * shows as one line, `/tools` shows or hides their full output, and
- * `/help` explains each feature. It masks secrets in tool results and refuses
+ * shows as one line, `/tools` shows or hides their full output, `/usage`
+ * shows plan usage, and `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news
  * line starts the hub's next turn. A footer row shows the model, when the
  * last news came and how many reports wait unread. It repairs the session files after
@@ -24,6 +24,7 @@ import { setHubCommandTimeout } from "./hub-timeout.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
 import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
 import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
+import { registerUsage, USAGE_HELP } from "./usage.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
 export default function hubView(pi: ExtensionAPI): void {
@@ -39,12 +40,13 @@ export default function hubView(pi: ExtensionAPI): void {
   registerToolLines(pi, process.cwd());
   registerHubNext(pi);
   registerStatusLine(pi);
+  registerUsage(pi);
   pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
   pi.registerCommand("tools", {
     description: "Show or hide full tool output",
     handler: async (args, ctx) => (isHelpRequest(args) ? showHelp(pi, "tools") : toggleTools(ctx)),
   });
-  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP]);
+  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP]);
 }
 
 /** Flips full tool output for every tool line. The `/tools` handler. */

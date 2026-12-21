@@ -4,7 +4,9 @@
 
 /** @typedef {{text: string, level: "normal" | "warning" | "error"}} PlanLine */
 
-const PROVIDER_NAMES = { claude: "Claude" };
+const PROVIDER_NAMES = { claude: "Claude", antigravity: "Antigravity" };
+// What a failed check says under its line. Other codes say `check failed`.
+const FAILURE_WORDS = { "no-login": "agy not signed in" };
 const PARTS = " · ";
 // A newer number than this needs no age, since checks run every 5 minutes.
 const AGE_SHOWN_MS = 10 * 60_000;
@@ -14,7 +16,8 @@ const SCOPED_SHOWN_PERCENT = 50;
 /**
  * Returns the lines for `views`, each within `width`. Each window gets a
  * line with its used share, and its age from 10 minutes, over a line with
- * `check failed` and its reset, keeping as many as fit. A window
+ * `check failed` and its reset, keeping as many as fit. An age that does
+ * not fit the first line moves to the second. A window
  * that has reset since its check reads `unknown`. `timeZone` defaults to
  * the machine's own.
  */
@@ -27,17 +30,20 @@ export function describePlanLines(views, { now, width = 37, timeZone } = {}) {
       lines.push({ text: cut(`${name} limit reached until ${formatReset(view.limitedUntil, now, timeZone, true)}`, width), level: "error" });
     }
     const windows = view.windows.filter((window) => !isScopedWindow(view, window) || window.usedPercent >= SCOPED_SHOWN_PERCENT);
-    if (windows.length === 0 && view.failed) lines.push(normal(`${name} plan unknown`, width), normal("  check failed", width));
+    const failure = view.failed && (FAILURE_WORDS[view.failed] ?? "check failed");
+    if (windows.length === 0 && failure) lines.push(normal(`${name} plan unknown`, width), normal(`  ${failure}`, width));
     for (const window of windows) {
       if (window.resetsAt !== null && window.resetsAt <= now) {
         lines.push(normal(`${name} ${window.name} unknown`, width), normal("  reset since last check", width));
         continue;
       }
-      const age = now - view.checkedAt >= AGE_SHOWN_MS ? `${PARTS}${formatAge(now - view.checkedAt)}` : "";
-      lines.push({ text: cut(`${name} ${window.name} ${Math.round(window.usedPercent)}% used${age}`, width), level: levelOf(window.usedPercent) });
-      const short = Boolean(view.failed);
+      const used = `${name} ${window.name} ${Math.round(window.usedPercent)}% used`;
+      const age = now - view.checkedAt >= AGE_SHOWN_MS ? formatAge(now - view.checkedAt) : "";
+      const ageFits = age !== "" && used.length + PARTS.length + age.length <= width;
+      lines.push({ text: cut(ageFits ? `${used}${PARTS}${age}` : used, width), level: levelOf(window.usedPercent) });
+      const short = Boolean(failure) || (age !== "" && !ageFits);
       const resets = window.resetsAt !== null && `resets ${formatReset(window.resetsAt, now, timeZone, short)}`;
-      const below = fitParts([view.failed && "check failed", resets].filter(Boolean), width);
+      const below = fitParts([failure, !ageFits && age, resets].filter(Boolean), width);
       if (below !== "") lines.push(normal(below, width));
     }
     return lines;
