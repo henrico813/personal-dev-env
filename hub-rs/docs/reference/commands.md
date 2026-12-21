@@ -406,8 +406,9 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 ### typed
 
 `hub typed --since TIME` prints each message the user typed in any
-top-level OpenCode session on this PC at or after TIME, oldest first,
-one line each, as local time, session ID and text:
+top-level OpenCode or Pi session on this PC at or after TIME, oldest
+first, one line each, as local time, session ID and text. A Pi
+session's ID is the path of its session file:
 
 ```text
 2026-12-16 09:14 ses_0a1b2c3d4e5f keep the old logs
@@ -424,10 +425,11 @@ it prints only `The user typed nothing since 2026-12-16 00:00.`
 - TIME is a local date, which means its midnight, such as
   `2026-12-16`, or a local date and time, such as `2026-12-16T09:00`
   or `2026-12-16 09:00`, the form each line starts with.
-- Exits 2 when TIME is neither, and 1 when the OpenCode database
-  cannot be read.
-- Pi sessions are not read yet, and sessions on another PC are not
-  in this PC's database.
+- Exits 2 when TIME is neither, and 1 when the OpenCode database or
+  Pi's sessions folder cannot be read.
+- Pi's sessions come from `~/.pi/agent/sessions`, and a session file
+  not changed since TIME is skipped. Sessions on another PC are not
+  read.
 
 ### week
 
@@ -475,6 +477,58 @@ Longest gap 111 min (base 60)
   Exits 3 when the phone notice was not sent.
 - Pi messages are not counted yet, and it reads only the sessions
   stored where it runs.
+
+### transcript
+
+`hub transcript [--session ID [--program NAME]]` prints one line of
+JSON with a session's messages, which `session-review`'s scripts
+read. ID is an OpenCode session ID or the path of a Pi session file,
+which may be relative. NAME, `opencode` or `pi`, names the program
+when the ID's shape cannot tell it. Without NAME, such an ID exits 2
+with `hub knows no program whose session IDs look like ID; pass
+--program`. Without `--session` it reads the
+session it runs in: from `OPENCODE_SESSION_ID` or `PI_SESSION_FILE`,
+else from Herdr's record of the `HERDR_PANE_ID` pane, since Pi sets
+no variable for the commands its tools run.
+
+```json
+{"program":"pi","session":"/srv/demo/.pi/agent/sessions/--srv-demo--/2026-12-16T09-00-00-000Z_0a1b.jsonl","context_tokens":41200,"title":"demo-hub","entries":[...],"subagents":[]}
+```
+
+- `entries` holds each user message, reply and compaction in the
+  order the program saved them. A reply has its provider, model,
+  tokens and tool calls, each call with its input, its output and
+  `is_error`. A failed call's output is its error message.
+- `subagents` holds each OpenCode subagent with its replies' models
+  and tokens. hub reads no Pi subagents.
+- `context_tokens` is the context by the program's own count, as
+  `hub status` shows it.
+- Exits 3 when no session is named and none is found, and 1 when the
+  named session is not on this machine or the program's data cannot
+  be read.
+
+### usage
+
+`hub usage --date DATE` prints one line of JSON for each model step
+saved on DATE, a local day, in every OpenCode and Pi session on this
+PC, oldest first. `session-review`'s day review reads it.
+
+```json
+{"program":"opencode","session":"ses_0a1b","title":"Fix login","at_ms":1797440400000,"provider":"claude-code","model":"claude-opus-5-5","tokens":{"input":3,"output":20,"reasoning":5,"cache_read":900,"cache_write":40}}
+```
+
+- `program` is `opencode` or `pi`, and `at_ms` is the step's time in
+  milliseconds since 1970.
+- `tokens.input` leaves out cache reads, which `cache_read` counts.
+  Pi counts reasoning in `output`, so its `reasoning` is 0.
+- A provider or model the program did not save is `?`, and a title
+  it did not save is `null`.
+- A forked session's copies of its parent's steps are left out, so
+  each step counts once.
+- A Pi session file not changed since that day is skipped.
+- hub keeps nothing. It reads each program's own data, so a day is
+  there only as long as the program keeps it.
+- Exits 2 when DATE is not a date such as `2026-12-16`.
 
 ### requests
 
@@ -1074,7 +1128,9 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   word is `working`, `finished` or `stopped`. Exits 1 with
   `no OpenCode session SESSION on this machine`. A Pi session, given
   as the absolute path of its `.jsonl` file, exits 3 with
-  `hub cannot read the activity of a Pi session yet`.
+  `hub cannot read the activity of a Pi session yet`. A SESSION of
+  neither shape exits 2 with
+  `hub knows no program whose session IDs look like SESSION`.
 - `hub go` shows the next hub in the sidebar and prints
   `showing NAME`. `hub gather` moves the hubs' workspaces, and the
   desk, to the top of the sidebar, sets Herdr's agent list as

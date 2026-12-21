@@ -21,7 +21,9 @@ pub mod rules;
 pub mod send;
 pub mod sidebar;
 pub mod status;
+pub mod transcript;
 pub mod typed;
+pub mod usage;
 pub mod waiting;
 pub mod week;
 
