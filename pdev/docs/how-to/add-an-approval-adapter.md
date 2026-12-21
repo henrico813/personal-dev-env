@@ -29,6 +29,8 @@ Set up approval first, as in [Set up approval](set-up-approval.md).
 
    def prepare(message):
        issue = message["input"]
+       if not isinstance(issue, dict):
+           return {"refused": "the request is not a JSON object"}
        if not issue.get("title"):
            return {"refused": "the issue has no title"}
        card = {
@@ -82,20 +84,23 @@ Set up approval first, as in [Set up approval](set-up-approval.md).
 
    It prints a line that starts with
    `request-approval: waiting for the user to approve`, followed by the
-   request's ID. The popup shows the demo tracker's card. Approve it as
-   in [Approve or decline a request](approve-a-request.md). The command
+   request's ID. The popup shows the demo tracker's card, and a
+   notification is titled `Demo tracker approval on HOST`, from the
+   card's `tool` label. Approve it as in
+   [Approve or decline a request](approve-a-request.md). The command
    prints `added "Login button does nothing" to issues.txt` and exits 0.
+   If you take more than 90 seconds, the command exits 3 instead. The
+   change still runs when you approve, and the rerun in step 5 prints
+   its result.
 
-5. Run the same command again in the same folder. It prints the same
-   line and exits 0 without starting the adapter, so `issues.txt` still
-   holds one line. If you took more than 90 seconds to approve, the
-   command in step 4 exited 3 before your answer. The change still ran
-   when you approved, and this rerun prints its result.
+5. Run the same command again in the same folder. It prints
+   `added "Login button does nothing" to issues.txt` again and exits 0
+   without starting the adapter, so `issues.txt` still holds one line.
    `${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval-runs.log` has one
-   new line for this run, with the request's ID and `demo-tracker`.
-   Reruns read the result for 4 hours after the run. After that, the same
-   command asks you again, and a second yes adds a second line to
-   `issues.txt`.
+   line for the run in step 4, with the request's ID and `demo-tracker`.
+   Reruns read the result until 4 hours after pdev last saved the
+   request. After that, the same command asks you again, and a second
+   yes adds a second line to `issues.txt`.
 
 6. Remove the demo adapter, then delete the folder you made in step 3:
 
@@ -124,15 +129,23 @@ Start from the demo and keep these rules:
   when it exits nonzero, replies late, or replies with bad JSON. A failed
   prepare gives the agent exit 1. A failed run gives exit 6, since the
   change may have happened.
-- Keep a run short, about 30 seconds, even though pdev allows 10
-  minutes. The agent's command waits up to 90 seconds for your answer,
-  and often runs the change itself. Agent tools often kill a command
-  after about 2 minutes, so a yes late in that wait leaves about 30
-  seconds for the run. A run still going then loses its reply, so reruns
-  exit 6 even when the change worked.
+- Keep a run short, as the next section says.
 - Name the tool with 1 to 32 lowercase letters, digits, `.`, `_` and
   `-`. The name starts with a letter or digit. Use each name in only one
   registry file. The name `github` is taken by the built-in GitHub tool.
 - A program that does other jobs can also be an adapter. Add
   `"args": ["approval-adapter"]` to its registry file, and pdev starts it
   as `PROGRAM approval-adapter prepare` or `PROGRAM approval-adapter run`.
+
+## Keep a Run Short
+
+Keep a run to about 30 seconds, even though pdev allows 10 minutes.
+Here is why:
+
+1. The agent's command waits up to 90 seconds for your answer.
+2. When you approve within that wait, the agent's command usually runs
+   the change itself.
+3. Agent tools often kill a command after about 2 minutes. A yes at the
+   end of the wait leaves the run about 30 seconds before that kill.
+4. If the kill comes first, the run goes on, but its reply is lost.
+   Reruns then exit 6, even when the change worked.

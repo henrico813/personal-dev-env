@@ -17,9 +17,9 @@ through one.
 `ACTION` is any word the adapter knows, such as `create-issue`; pdev
 passes it on. A command with the same tool, action, request file bytes
 and folder finds the same saved request, so an edited request file makes
-a new request. Within 4 hours of the request's last change, rerunning
-the exact command reads its result. After that, the same command asks
-you again, and a second yes runs the change again. You answer these
+a new request. Until 4 hours after pdev last saved the request,
+rerunning the exact command reads its result. After that, the same
+command asks you again, and a second yes runs the change again. You answer these
 requests as you answer GitHub requests: in the Herdr popup or with
 `pde-pr-approve ID`.
 
@@ -35,7 +35,9 @@ requests as you answer GitHub requests: in the Herdr popup or with
 | `5` | The run failed and the adapter says the tool did not change; its output follows, and `--retry` asks again |
 | `6` | The run was cut off, or failed without `unchanged`, so the tool may have changed. Check the tool by hand. Reruns do not run it again until the request expires |
 
-What the adapter prints to standard error passes through.
+What the adapter prints to standard error passes through to the
+agent. When the background copy of `request-approval` runs the change,
+that text is not shown.
 `request-approval`'s own status lines on standard error:
 
 | Line starts with | When |
@@ -108,7 +110,7 @@ Card fields:
 
 | Field | Meaning |
 |---|---|
-| `tool` | Short label, such as `Demo tracker`; the notification title is `LABEL approval on HOST` |
+| `tool` | Short label, such as `Demo tracker`. The notification title is `LABEL approval on HOST`, where LABEL is the card's `tool` label. An empty `tool` keeps the title `PR approval on HOST` |
 | `action` | Such as `create issue` |
 | `target` | What it changes, such as `#12`; empty for a create |
 | `where` | Project, repository or file |
@@ -135,7 +137,7 @@ It makes the change once and replies:
 | Field | Meaning |
 |---|---|
 | `exit` | Required; `0` when the change worked |
-| `output` | Text for the agent; pdev keeps the first 64 KiB |
+| `output` | Text the agent gets on exit 0 or 5; on exit 6 it gets none. pdev keeps the first 64 KiB |
 | `key`, `url` (optional) | What the change made or touched, such as `demo-31` |
 | `verified` (optional) | The adapter read the change back and it matches |
 | `unchanged` (optional) | With a nonzero `exit`, the tool did not change, so `--retry` may ask again |
@@ -146,20 +148,17 @@ interrupted, and reruns exit 6 without running it again. When the agent's
 command is killed during a run, the adapter keeps going and may still
 make the change. Its reply is lost, so reruns exit 6 too.
 
-Keep a run short, about 30 seconds, even though pdev allows 10 minutes.
-The agent's command waits up to 90 seconds for your answer, and often
-runs the change itself. Agent tools often kill a command after about 2
-minutes, so a yes late in that wait leaves about 30 seconds for the run.
+[Keep a run short](../how-to/add-an-approval-adapter.md#keep-a-run-short)
+says why a run should take far less than its 10-minute limit.
 
 ## Files
 
-Requests are saved as `ID.json` in
-`${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval/`. That folder sits
-beside the `pr-write/` folder of GitHub requests and uses the same lock
-files and expiry; see [Files](requests.md#files). Before run, pdev
-checks that the saved payload still matches its `payload_sha256`. It
-also checks that the registry still names the program that prepared the
-request. Each run adds one line to
+Requests of every tool are saved as `ID.json` in
+`${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval/`.
+[Files](requests.md#files) lists that folder's lock and temporary files.
+Before run, pdev checks that the saved payload still matches its
+`payload_sha256`. It also checks that the registry still names the
+program that prepared the request. Each run adds one line to
 `${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval-runs.log`, as a
 GitHub run does. The line holds the request ID, the tool name and the
 time.
@@ -181,4 +180,4 @@ spacing are two requests.
 | Saved run output | 64 KiB |
 | Card `full` text | 1 MiB |
 | Card preview fields | 8 |
-| A saved request expires | 4 hours after its last change; a rerun then asks again |
+| A saved request expires | 4 hours after pdev last saved the request; a rerun then asks again |

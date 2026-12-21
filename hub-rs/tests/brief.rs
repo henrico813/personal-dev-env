@@ -188,7 +188,7 @@ fn run_brief_reports_failed_question_read() {
 /// Hubs told the user an approval waited after it had run or expired,
 /// because they repeated an old line. The brief reads each request
 /// file fresh, so it names only pending requests with the time left,
-/// and drops a pending request past pde-gh-write's four-hour expiry.
+/// and drops a pending request past pdev's four-hour expiry.
 #[test]
 fn run_brief_lists_only_live_pending_approvals() {
     let mut test_tools = TestTools::new();
@@ -198,15 +198,14 @@ fn run_brief_lists_only_live_pending_approvals() {
         active_limit: 8,
         in_review_limit: 6,
     });
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let now: Timestamp = "2026-11-16T10:00:00Z".parse().unwrap();
     let write_request = |id: &str, state: &str, changed_age: SignedDuration, args: &[&str]| {
         let request = json!({
             "id": id,
             "state": state,
-            "repo": "demo/app",
-            "args": args,
+            "payload": {"repo": "demo/app", "args": args},
             "updated": (now - changed_age).to_string(),
         });
         fs::write(requests.join(format!("{id}.json")), request.to_string()).unwrap();

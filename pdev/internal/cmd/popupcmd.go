@@ -86,7 +86,7 @@ func queuePosition(id string) string {
 // still lists it. Dismissing is not an answer, so it keeps the request's age;
 // otherwise dismissing and reopening it could keep it waiting past four hours.
 func dismissRequest(id string) {
-	lockFile, err := approval.LockAny(id)
+	lockFile, err := approval.Lock(id)
 	if err != nil {
 		return
 	}

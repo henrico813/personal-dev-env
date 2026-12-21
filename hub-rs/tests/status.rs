@@ -141,7 +141,7 @@ fn run_status_rows_cover_sessions_not_hub() {
     });
     fs::write(run_path.join("events.jsonl"), format!("{handoff}\n")).unwrap();
     // The approval request came from the finished worker's pane.
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let request = json!({"state": "pending", "pane_id": "w1:demo-kb-007-impl"});
     fs::write(requests.join("req1.json"), request.to_string()).unwrap();
@@ -426,7 +426,7 @@ fn run_status_bad_request_file_keeps_sessions() {
         ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
     }];
     test_tools.cards.stages = [("DEMO-KB-007".to_owned(), Stage::Done)].into();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     fs::write(requests.join("req1.json"), r#"{"state": "pend"#).unwrap();
 
@@ -693,7 +693,7 @@ fn run_status_keeps_session_with_recent_request() {
         ("DEMO-KB-008".to_owned(), Stage::Done),
     ]
     .into();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let filed_age = SignedDuration::from_hours(2);
     let write_ran_request = |file: &str, pane: &str, changed_age: SignedDuration| {
@@ -868,7 +868,7 @@ fn run_status_ignores_expired_pending_request() {
         ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
     }];
     test_tools.cards.stages = [("DEMO-KB-007".to_owned(), Stage::Done)].into();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let request = json!({
         "state": "pending",

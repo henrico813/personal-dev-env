@@ -24,9 +24,10 @@ To set a request aside without answering, press `q`. It keeps
 waiting but no longer opens on its own. To bring it back, press `prefix+a`
 (Ctrl+b, then a) in Herdr, or have the agent rerun the command.
 
-A notification titled `PR approval on HOST`, or `TOOL approval on HOST`
+A notification titled `PR approval on HOST`, or `LABEL approval on HOST`
 for another tool, names the computer that asked and, when the popup
-opened, its workspace. If `HOST` is another
+opened, its workspace. LABEL is the card's `tool` label, such as
+`Demo tracker`. If `HOST` is another
 computer, select that computer in Herdr, then go to that workspace.
 
 Herdr shows one popup at a time. If a notification says
@@ -87,7 +88,7 @@ the agent runs the same command again, it prints
 not 0, the agent can ask again by putting `--retry` before `pr`, and
 you see the request as a new one.
 
-For `request-approval`, the adapter makes the change within a second of
+For `request-approval`, the adapter starts the change within a second of
 your approval. When the agent runs the same command again, it prints the
 adapter's output. When the run failed and changed nothing, the agent can
 ask again by putting `--retry` before TOOL. Every exit code is in

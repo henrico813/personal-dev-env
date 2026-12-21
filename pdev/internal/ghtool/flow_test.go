@@ -49,7 +49,11 @@ func newRequest(t *testing.T, args []string) approval.Record {
 	if len(waiting) != 1 {
 		t.Fatalf("%d requests waiting, want 1", len(waiting))
 	}
-	return *waiting[0].(*approval.Record)
+	rec, err := approval.Load(waiting[0].Common().ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
 }
 
 // requestAndAnswer makes a request, moves it to state, and returns its ID.
