@@ -1,12 +1,15 @@
 mod common;
 
+use std::fs;
+
 use hub::commands::ask::{run_answer, run_answer_number, run_answer_pick, run_ask};
 use hub::commands::picks::run_picks;
 use hub::commands::waiting::run_waiting;
 use hub::external::cards::{CardKey, CardNote, OpenItem, Stage};
+use hub::external::herdr::AgentStatus;
 use hub::shared::HubError;
 
-use common::TestTools;
+use common::{TestTools, make_agent, make_time_1830};
 
 /// A whole question file, as the hub writes one.
 const QUESTION: &str = "## Deploy tonight?\n\
@@ -194,13 +197,15 @@ fn run_ask_refuses_same_open_question() {
 
 /// A pick lets the work go on before the user answers, so it must be
 /// the asker's own recommendation, and it must sit right under the
-/// title, where every reader looks for it.
+/// title, where every reader looks for it. The user is away, and the
+/// pick adds nothing to Decisions, since it is never their answer.
 #[test]
 fn run_ask_with_pick_adds_recommended_label() {
     let test_tools = make_tools_with_card(CardNote {
         stage: Some(Stage::Active),
         ..CardNote::default()
     });
+    test_tools.save_away_sample("away.json");
 
     let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
 
@@ -252,6 +257,96 @@ fn run_ask_with_pick_refuses_inexact_labels() {
         );
         assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
     }
+}
+
+/// Doubles with the active card `DEMO-KB-007` and no open question.
+fn make_tools_with_active_card() -> TestTools {
+    make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        ..CardNote::default()
+    })
+}
+
+/// While the user is here, a kanban hub must ask a plain question, so
+/// the work waits for the user. An `away.json` that cannot be read and
+/// an auto run whose hub is gone fall to that safe side too. Each
+/// refusal comes before the card changes.
+#[test]
+fn run_ask_with_pick_refused_while_here() {
+    // Each run row is the card under `## Run` and whether Herdr lists
+    // the run's hub `auto-hub-3`, which makes the run live.
+    let cases = [
+        ("no-file", None, None),
+        ("not-json", Some("{not json"), None),
+        ("run-gone", None, Some(("DEMO-KB-007", false))),
+        ("other-card", None, Some(("DEMO-KB-008", true))),
+    ];
+    for (name, away_text, run) in cases {
+        let mut test_tools = make_tools_with_active_card();
+        if let Some(text) = away_text {
+            fs::write(test_tools.state_folder().join("away.json"), text).unwrap();
+        }
+        if let Some((key, live)) = run {
+            test_tools.write_auto_run("auto-hub-3", key);
+            if live {
+                let hub = make_agent("auto-hub-3", AgentStatus::Working);
+                test_tools.herdr.agents.push(hub);
+            }
+        }
+
+        let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap_err();
+
+        assert_eq!(error.exit_code(), 3, "{name}");
+        assert_eq!(
+            error.to_string(),
+            "The user is here: ask a plain question. \
+             Picks are for auto runs and for while the user is away.",
+            "{name}"
+        );
+        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
+    }
+}
+
+/// An auto run's worker builds on picks whether the user is here or
+/// away, so a card under `## Run` of a run whose hub Herdr lists takes
+/// a pick while the user is here.
+#[test]
+fn run_ask_files_pick_on_live_run() {
+    let mut test_tools = make_tools_with_active_card();
+    test_tools.write_auto_run("auto-hub-3", "DEMO-KB-007");
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("auto-hub-3", AgentStatus::Working));
+
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["DEMO-KB-007 asks 'Deploy tonight?', and goes on with pick A"]
+    );
+    assert_eq!(test_tools.cards.writes.borrow().len(), 1);
+}
+
+/// A plain question stops the work even while the user is away, so
+/// the hub hears that it waits and that `--pick` lets the work go on.
+/// `run_ask_adds_whole_second_question` shows that the line is absent
+/// while the user is here.
+#[test]
+fn run_ask_while_away_says_question_waits() {
+    let test_tools = make_tools_with_active_card();
+    test_tools.save_away_sample("away.json");
+
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "DEMO-KB-007 asks 'Deploy tonight?'",
+            "The user is away: this question waits. \
+             Use --pick to build on the recommended choice."
+        ]
+    );
 }
 
 /// The answer keeps the question beside it in Decisions, with its Q
@@ -528,7 +623,7 @@ fn make_tools_after_waiting() -> TestTools {
         .cards
         .stages
         .insert("DEMO-KB-007".to_owned(), Stage::Active);
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
     test_tools
 }
 
@@ -572,7 +667,7 @@ fn run_answer_number_ignores_pick_numbers() {
         .cards
         .stages
         .insert("DEMO-KB-007".to_owned(), Stage::Active);
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
     run_picks(&test_tools.tools()).unwrap();
 
     let outcome = run_answer_number(&test_tools.tools(), 1, "A").unwrap();
@@ -622,7 +717,7 @@ fn run_answer_number_echoes_each_separator_form() {
         .cards
         .stages
         .insert("DEMO-KB-007".to_owned(), Stage::Active);
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     let echoes: Vec<String> = [1, 2, 3]
         .into_iter()

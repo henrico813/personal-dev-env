@@ -2,14 +2,14 @@
 //! the user on its card. `find_problems` names the parts a question
 //! file needs.
 
-use super::Outcome;
+use super::{Outcome, picks};
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::shared::question_numbers::{NumberEntry, NumberFile, read_batch};
 use crate::shared::questions::{
     FIELDS, HELD, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, read_item_state,
     split_question,
 };
-use crate::shared::{HubError, Tools};
+use crate::shared::{HubError, Tools, away};
 
 /// The card section an answered question moves to.
 const DECISIONS: &str = "Decisions";
@@ -19,7 +19,8 @@ const DECISIONS: &str = "Decisions";
 /// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, adds a `Pick:`
 /// line under the title with the label the `Recommended:` line starts
 /// with, so the work goes on, and the printed line ends `, and goes on
-/// with pick A`.
+/// with pick A`. Without `pick`, while the user is away, a second line
+/// says that the question waits.
 ///
 /// # Errors
 ///
@@ -27,7 +28,10 @@ const DECISIONS: &str = "Decisions";
 /// user needs to decide, the card is in a stage the hub lists no
 /// questions from, such as draft or done, or the card already asks
 /// a question with the same title. With `pick`, also when the
-/// `Recommended:` line starts with no choice's label.
+/// `Recommended:` line starts with no choice's label, or the user is
+/// here and the card is on no live auto run's list. With `pick`,
+/// the `is_on_live_run` error when Herdr or a run folder cannot be
+/// read.
 pub fn run_ask(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -72,16 +76,29 @@ pub fn run_ask(
             open.number
         )));
     }
+    if label.is_some() {
+        picks::refuse_pick_while_here(tools, key)?;
+    }
     tools.cards.add_item(
         key,
         OPEN_QUESTIONS,
         &format_item(&question, label.as_deref()),
     )?;
     let asked = format!("{} asks '{}'", key.as_str(), question[0]);
-    Ok(Outcome::from_line(match label {
+    let mut outcome = Outcome::from_line(match label {
         Some(label) => format!("{asked}, and goes on with pick {label}"),
         None => asked,
-    }))
+    });
+    // The tool never adds --pick itself, since some questions with a
+    // recommended choice must wait, such as whether to merge.
+    if !pick && away::read_away(tools.state_folder).state.since.is_some() {
+        outcome.lines.push(
+            "The user is away: this question waits. \
+             Use --pick to build on the recommended choice."
+                .to_owned(),
+        );
+    }
+    Ok(outcome)
 }
 
 /// Moves the card's open question Q`number` to Decisions, with `answer`

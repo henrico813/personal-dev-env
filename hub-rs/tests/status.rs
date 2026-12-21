@@ -13,7 +13,7 @@ use hub::shared::Tools;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use common::{InMemoryProgram, TestTools, make_agent, make_card_repo, make_time};
+use common::{InMemoryProgram, TestTools, make_agent, make_card_repo, make_time, make_time_1830};
 
 /// Runs `run_status` for JSON and returns what it printed.
 fn read_status_json(test_tools: &TestTools) -> Value {
@@ -972,5 +972,104 @@ fn run_status_skips_pick_as_open_question() {
             "kept".to_owned(),
             "cannot reopen".to_owned()
         )]
+    );
+}
+
+/// Every hub reads the away state from this line at its start, so a
+/// successor goes on as away or as here. A time from another day needs
+/// its date, or a hub reads yesterday's start as today's.
+#[test]
+fn run_status_first_line_names_away_state() {
+    let cases = [
+        (
+            "away",
+            Some("away.json"),
+            "2026-12-14T18:30",
+            "user away since 17:51",
+        ),
+        (
+            "next-day",
+            Some("away.json"),
+            "2026-12-15T08:00",
+            "user away since 2026-12-14 17:51",
+        ),
+        (
+            "here",
+            Some("away-here.json"),
+            "2026-12-14T18:30",
+            "user here",
+        ),
+        ("no-file", None, "2026-12-14T18:30", "user here"),
+    ];
+
+    for (case_name, sample, clock, words) in cases {
+        let test_tools = TestTools::new();
+        if let Some(sample) = sample {
+            test_tools.save_away_sample(sample);
+        }
+        let now = make_time(&format!("{clock}:00-05:00[-05:00]"));
+
+        let outcome = run_status(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+
+        assert_eq!(
+            outcome.lines[0],
+            format!("hub - -, {words}, watch stopped, hub next stopped"),
+            "{case_name}"
+        );
+    }
+}
+
+/// A damaged `away.json` ends away for every reader. Only this
+/// problem line tells anyone why the hub now counts the user as here.
+#[test]
+fn run_status_reports_unreadable_away_file() {
+    let test_tools = TestTools::new();
+    fs::write(test_tools.state_folder().join("away.json"), "{").unwrap();
+
+    let outcome = run_status(
+        &test_tools.tools(),
+        &test_tools.run(),
+        false,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    assert!(
+        outcome.lines[0].contains(", user here,"),
+        "{}",
+        outcome.lines[0]
+    );
+    let problem = "away: away.json could not be read, so the user counts as here: ";
+    assert!(
+        outcome.lines.iter().any(|line| line.starts_with(problem)),
+        "{:?}",
+        outcome.lines
+    );
+}
+
+/// This line is how a broken away plugin shows. Without it, sessions
+/// miss the away line and nobody notices.
+#[test]
+fn run_status_reports_missing_away_line() {
+    let test_tools = TestTools::new();
+    test_tools.save_away_sample("away.json");
+    let shown =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/samples/away-shown-older.json");
+    fs::copy(shown, test_tools.state_folder().join("away-shown.json")).unwrap();
+
+    let outcome = run_status(
+        &test_tools.tools(),
+        &test_tools.run(),
+        false,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let problem =
+        "away: no OpenCode session got the away line for 17:51; check the pde-away plugin";
+    assert!(
+        outcome.lines.iter().any(|line| line == problem),
+        "{:?}",
+        outcome.lines
     );
 }

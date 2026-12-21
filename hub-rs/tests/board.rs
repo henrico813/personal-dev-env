@@ -1061,3 +1061,22 @@ fn board_json_card_failure_becomes_problem() {
     let first_problem = reply["problems"][0].as_str().unwrap();
     assert!(first_problem.starts_with("questions: card:"), "{reply}");
 }
+
+/// The Pi hub's board strip shows the away state from this field. It must
+/// carry the saved text unchanged, or `null` while the user is here.
+#[test]
+fn board_json_carries_away_since() {
+    let cases = [
+        ("away.json", json!("2026-12-14T17:51:00-05:00")),
+        ("away-here.json", Value::Null),
+    ];
+
+    for (sample, expected) in cases {
+        let test_tools = TestTools::new();
+        test_tools.save_away_sample(sample);
+
+        let board = print_json(&test_tools);
+
+        assert_eq!(board["away_since"], expected, "{sample}");
+    }
+}

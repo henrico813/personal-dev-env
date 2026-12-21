@@ -414,7 +414,7 @@ pub fn check_once(
         if agent.status == AgentStatus::Blocked && !agent.marked {
             let marked = tools
                 .herdr
-                .mark_needs_you(&agent.pane_id, &[AgentStatus::Blocked]);
+                .mark_needs_you(&agent.pane_id, &[AgentStatus::Blocked], false);
             if let Err(error) = marked {
                 failures.push(HubError::from(error).to_string());
             }

@@ -3,15 +3,15 @@
 //! line names the choice the work is built on. The item stays on the
 //! card until the user answers it.
 
-use super::Outcome;
 use super::ask::find_pick_label;
+use super::{Outcome, auto};
 use crate::external::cards::{CardError, CardKey, OpenItem};
 use crate::shared::question_numbers::{NumberFile, give_numbers};
 use crate::shared::questions::{
     ItemState, OpenQuestion, PICK, QuestionParts, read_item_state, read_open_items, split_question,
     strip_state_lines,
 };
-use crate::shared::{HubError, Tools, facts};
+use crate::shared::{HubError, Tools, away, facts};
 
 /// Gives the picks numbers P1 to P9 and prints the picks list, which is a
 /// count line, then each pick as a `**P1. TITLE (KEY, asked 2026-12-14)**`
@@ -122,10 +122,14 @@ fn format_reply_line(number: u8, pick: &OpenQuestion) -> String {
 ///
 /// # Errors
 ///
-/// `HubError::NotDone`, changing nothing, when the card has no open
+/// `HubError::NotDone`, changing nothing, when the user is here and
+/// the card is on no live auto run's list, the card has no open
 /// question Q`number`, the item has a `Pick:` line already, or its
-/// `Recommended:` line starts with no choice's label.
+/// `Recommended:` line starts with no choice's label. While the user
+/// is here, the `is_on_live_run` error when Herdr or a run folder
+/// cannot be read.
 pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Outcome, HubError> {
+    refuse_pick_while_here(tools, key)?;
     let item = find_open_item(tools, key, number)?;
     // A second `Pick:` line would read as a change from the first,
     // and only `hub picks change` logs a change.
@@ -161,10 +165,11 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 /// # Errors
 ///
 /// `HubError::NotDone`, changing nothing, when `reason` is empty or has
-/// a line break, this session's pane has no Herdr name, the card has
-/// no open question Q`number`, the item has no `Pick:` line, or
-/// `label` is no choice of the question or is the pick already. The
-/// `find_own_agent` error when Herdr cannot answer.
+/// a line break, the card is on no live auto run's list, this
+/// session's pane has no Herdr name, the card has no open question
+/// Q`number`, the item has no `Pick:` line, or `label` is no choice of
+/// the question or is the pick already. The `is_on_live_run` or
+/// `find_own_agent` error when Herdr or a run folder cannot be read.
 /// `HubError::PartlyDone` when the `Pick:` line was added and the note
 /// failed; it exits 1, as the failed `card` call does.
 pub fn run_picks_change(
@@ -180,6 +185,14 @@ pub fn run_picks_change(
         return Err(HubError::NotDone(
             "the reason must be one line of text".to_owned(),
         ));
+    }
+    // Only an auto hub checks a worker's pick. A kanban hub files its
+    // picks itself, so no other session has one to change.
+    if !auto::is_on_live_run(tools, key)? {
+        return Err(HubError::NotDone(format!(
+            "{} is on no live auto run's list: only an auto hub changes a pick.",
+            key.as_str()
+        )));
     }
     // `find_own_agent` refuses a pane with no name, so the Log note
     // always names who changed the pick.
@@ -228,6 +241,30 @@ pub fn run_picks_change(
         });
     }
     Ok(Outcome::from_line(line))
+}
+
+/// Refuses a new pick on `key` while the user is here, unless the card
+/// is on a live auto run's list, since a kanban hub files picks only
+/// while the user is away. An unreadable `away.json` counts as here.
+///
+/// # Errors
+///
+/// `HubError::NotDone` with `The user is here: ask a plain question.
+/// Picks are for auto runs and for while the user is away.` What
+/// `is_on_live_run` returns when the live runs cannot be read.
+pub(super) fn refuse_pick_while_here(tools: &Tools<'_>, key: &CardKey) -> Result<(), HubError> {
+    // While away, a pick costs one file read and no Herdr call.
+    if away::read_away(tools.state_folder).state.since.is_some() {
+        return Ok(());
+    }
+    if auto::is_on_live_run(tools, key)? {
+        return Ok(());
+    }
+    Err(HubError::NotDone(
+        "The user is here: ask a plain question. \
+         Picks are for auto runs and for while the user is away."
+            .to_owned(),
+    ))
 }
 
 /// Returns the card's open question Q`number`.

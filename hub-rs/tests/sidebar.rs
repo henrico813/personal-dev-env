@@ -55,7 +55,7 @@ mod gather {
     use hub::external::herdr::{Agent, AgentStatus, Workspace};
     use hub::shared::{HubError, Tools};
 
-    use super::common::{InMemoryHerdr, TestTools, make_agent, make_workspaces};
+    use super::common::{InMemoryHerdr, TestTools, make_agent, make_workspaces, run_hub_next};
 
     /// `hub handoff`, `hub adopt` and `hub auto now` gather, so the
     /// hubs sit together at the top of the sidebar. Herdr refuses a
@@ -97,6 +97,39 @@ mod gather {
         assert_eq!(
             *herdr.moves.borrow(),
             [(vec!["w1".to_owned(), "w3".to_owned()], "w2".to_owned())]
+        );
+    }
+
+    /// Gathering marks each flagged idle session again. While the user
+    /// is away, only the first front hub's row gets the word, from its
+    /// mark and its tag; on a second hub's row it would point the user
+    /// at the wrong hub.
+    #[test]
+    fn run_gather_marks_only_first_hub_away() {
+        let mut test_tools = TestTools::new();
+        test_tools.herdr.agents = vec![
+            Agent {
+                session_id: Some("ses_main".to_owned()),
+                marked: true,
+                ..make_agent("kanban-hub-7", AgentStatus::Idle)
+            },
+            Agent {
+                session_id: Some("ses_side".to_owned()),
+                marked: true,
+                ..make_agent("side-hub-3", AgentStatus::Idle)
+            },
+        ];
+        test_tools.herdr.workspaces = make_workspaces(&["w1"]);
+        run_hub_next(&mut test_tools, "main", "ses_main");
+        run_hub_next(&mut test_tools, "side", "ses_side");
+        test_tools.save_away_sample("away.json");
+
+        run_gather(&test_tools.tools()).unwrap();
+
+        assert_eq!(test_tools.herdr.marks.borrow().len(), 2);
+        assert_eq!(
+            *test_tools.herdr.away_panes.borrow(),
+            ["w1:kanban-hub-7", "w1:kanban-hub-7"]
         );
     }
 
@@ -597,6 +630,31 @@ mod restore_sidebar {
                 ("w1:side-hub-3".to_owned(), "1-hub-1-01".to_owned()),
             ]
         );
+    }
+
+    /// The `pde.hub` plugin runs this pass on every agent report, so a
+    /// tag without the word takes it off the row the user reads while
+    /// away. A second front hub's row never gets the word.
+    #[test]
+    fn run_restore_sidebar_marks_first_hub_away() {
+        let mut test_tools = TestTools::new();
+        test_tools.herdr.agents = vec![
+            Agent {
+                session_id: Some("ses_main".to_owned()),
+                ..make_agent("kanban-hub-7", AgentStatus::Working)
+            },
+            Agent {
+                session_id: Some("ses_side".to_owned()),
+                ..make_agent("side-hub-3", AgentStatus::Idle)
+            },
+        ];
+        run_hub_next(&mut test_tools, "main", "ses_main");
+        run_hub_next(&mut test_tools, "side", "ses_side");
+        test_tools.save_away_sample("away.json");
+
+        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+
+        assert_eq!(*test_tools.herdr.away_panes.borrow(), ["w1:kanban-hub-7"]);
     }
 
     /// A worker may loop on `hub next` in a run folder of its own, as

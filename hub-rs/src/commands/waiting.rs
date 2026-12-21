@@ -1,12 +1,16 @@
 //! Runs `hub waiting`, which prints each question that waits on the
-//! user and puts their count on the front hub's sidebar row. The hub
+//! user and puts their count on the front hub's sidebar row, with the
+//! word away while the user is away. The hub
 //! ends every message to the user with this output, so a question
 //! never hides higher up the chat. `hub waiting --set-count N` only
 //! sets that count, for regent's board timer.
 
+use jiff::Zoned;
+
 use super::Outcome;
 use super::picks::format_picks_line;
 use super::sidebar::list_front_hubs;
+use crate::shared::away::{self, TimeForm, format_away_time};
 use crate::shared::question_numbers::{NumberFile, give_numbers};
 use crate::shared::questions::{
     OpenQuestion, format_held_note, read_open_items, split_question, strip_state_lines,
@@ -21,12 +25,14 @@ use crate::shared::{HubError, Tools};
 /// key such as `Q3A` names one question. Past Q9, a `Held:` line counts
 /// the rest, and N and the sidebar count include them. A pick with no
 /// `Held:` line is not listed, and one line after the questions counts
-/// those picks, such as `2 picks went ahead without you.`
+/// those picks, such as `2 picks went ahead without you.` While the
+/// user is away, the last line says so, such as
+/// `You are away since 17:51. Say "back" when you are back.`
 ///
 /// A failed card read or number write prints one line and changes
 /// nothing. A failed sidebar write adds a last line, since the
-/// questions matter more than the count.
-pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
+/// questions matter more than the row.
+pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
     let (questions, picks) = match read_open_items(tools.cards) {
         Ok(items) => (items.questions, items.picks),
         Err(error) => {
@@ -53,7 +59,14 @@ pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
     if !picks.is_empty() {
         lines.push(format_picks_line(picks.len()));
     }
-    if let Err(error) = show_count_on_front_hub(tools, questions.len()) {
+    let away_since = away::read_away(tools.state_folder).state.since;
+    if let Some(since) = &away_since {
+        lines.push(format!(
+            "You are away since {}. Say \"back\" when you are back.",
+            format_away_time(since, now, TimeForm::Short)
+        ));
+    }
+    if let Err(error) = show_state_on_front_hub(tools, questions.len(), away_since.is_some()) {
         lines.push(format!("Sidebar count not set: {error}"));
     }
     Ok(Outcome { lines })
@@ -63,11 +76,13 @@ pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
 /// front hub's sidebar row. regent runs it after each board read, with
 /// the count that read gave, so the row follows the questions even when
 /// the hub agent skips `hub waiting`. It reads no card and gives no
-/// question numbers, since a timer must not renumber questions.
+/// question numbers, since a timer must not renumber questions. It
+/// reads the away state, so the timer keeps the word away on the row.
 ///
 /// Prints nothing on success, and one line when the sidebar write fails.
 pub fn run_set_count(tools: &Tools<'_>, count: usize) -> Result<Outcome, HubError> {
-    let lines = match show_count_on_front_hub(tools, count) {
+    let away = away::read_away(tools.state_folder).state.since.is_some();
+    let lines = match show_state_on_front_hub(tools, count, away) {
         Ok(()) => Vec::new(),
         Err(error) => vec![format!("Sidebar count not set: {error}")],
     };
@@ -120,12 +135,19 @@ fn format_item_lines(question: &OpenQuestion) -> Vec<String> {
     lines
 }
 
-/// Puts `count` on the first front hub's sidebar row, the hub the "go
-/// to" list shows first. Does nothing when this machine runs no hub.
-fn show_count_on_front_hub(tools: &Tools<'_>, count: usize) -> Result<(), HubError> {
+/// Puts the count `waiting`, and the word away when `away` is set, on
+/// the first front hub's sidebar row, the hub the "go to" list shows
+/// first. Does nothing when this machine runs no hub.
+pub(super) fn show_state_on_front_hub(
+    tools: &Tools<'_>,
+    waiting: usize,
+    away: bool,
+) -> Result<(), HubError> {
     let agents = tools.herdr.list_agent_panes()?;
     if let Some(hub) = list_front_hubs(tools.runs_folder, &agents)?.first() {
-        tools.herdr.show_waiting_count(&hub.pane_id, count)?;
+        tools
+            .herdr
+            .show_waiting_count(&hub.pane_id, waiting, away)?;
     }
     Ok(())
 }

@@ -62,3 +62,50 @@ fn run_flag_filters_list_only_here() {
         assert_eq!(herdr.agent_filters.get(), expected_filters, "{case_name}");
     }
 }
+
+/// While the user is away, a flag or unflag on the first front hub
+/// writes that row's labels, so it must keep the word away there. A
+/// flag on any other session leaves the word out, or that row would
+/// read as the hub's.
+#[test]
+fn run_flag_keeps_away_on_front_hub() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr = make_flag_herdr();
+    // The hub has its place in the list already, so the "go to" pass
+    // writes nothing to its row.
+    test_tools.herdr.agents.push(Agent {
+        go_to: Some("1-hub-1".to_owned()),
+        ..make_agent("kanban-hub-7", AgentStatus::Idle)
+    });
+    test_tools.save_away_sample("away.json");
+    let hub: AgentName = "kanban-hub-7".parse().unwrap();
+    let worker: AgentName = "docs-fix".parse().unwrap();
+
+    run_flag(&test_tools.tools(), &hub, true).unwrap();
+    run_unflag(&test_tools.tools(), &hub, true).unwrap();
+    run_flag(&test_tools.tools(), &worker, true).unwrap();
+
+    assert_eq!(
+        *test_tools.herdr.away_panes.borrow(),
+        ["w1:kanban-hub-7", "w1:kanban-hub-7"]
+    );
+}
+
+/// After `hub back`, a flag on the first front hub must leave the word
+/// away off its row, or the row would say the user is away while they
+/// are at the desk.
+#[test]
+fn run_flag_leaves_away_off_while_here() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr = make_flag_herdr();
+    test_tools.herdr.agents.push(Agent {
+        go_to: Some("1-hub-1".to_owned()),
+        ..make_agent("kanban-hub-7", AgentStatus::Idle)
+    });
+    test_tools.save_away_sample("away-here.json");
+    let hub: AgentName = "kanban-hub-7".parse().unwrap();
+
+    run_flag(&test_tools.tools(), &hub, true).unwrap();
+
+    assert!(test_tools.herdr.away_panes.borrow().is_empty());
+}

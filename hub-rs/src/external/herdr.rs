@@ -15,6 +15,9 @@ const LABEL_SOURCE: &str = "pde-hub";
 /// What the desk's board pane reports as its agent program.
 const DESK_AGENT: &str = "desk";
 const NEEDS_YOU: &str = "needs you";
+/// The label of a marked idle or done state on the row that shows the
+/// word "away".
+const NEEDS_YOU_AWAY: &str = "needs you, away";
 /// The pane token that keeps the front hubs and the desk at the top of
 /// the filtered agent list. Herdr sorts its values as text, and
 /// `commands::sidebar` picks values that sort in the user's order.
@@ -46,18 +49,30 @@ pub trait Herdr {
     fn press_enter(&self, name: &str) -> Result<(), HerdrError>;
     /// Waits up to 30 seconds for the agent to start working or block.
     fn wait_until_started(&self, name: &str) -> Result<(), HerdrError>;
-    /// Shows "needs you" in place of each given state in the sidebar.
-    /// A mark on idle also keeps the session in the filtered agent list.
-    fn mark_needs_you(&self, pane_id: &str, states: &[AgentStatus]) -> Result<(), HerdrError>;
+    /// Shows "needs you" in place of each given state, and a mark on
+    /// idle keeps the session in the filtered agent list. With `away`, it
+    /// sends the row's whole label set, such as `idle=needs you, away`,
+    /// since Herdr replaces a source's whole set on each call.
+    fn mark_needs_you(
+        &self,
+        pane_id: &str,
+        states: &[AgentStatus],
+        away: bool,
+    ) -> Result<(), HerdrError>;
     /// Removes the hub's state labels and "needs you" token from a pane.
-    fn clear_marks(&self, pane_id: &str) -> Result<(), HerdrError>;
+    /// With `away`, it clears the token and sets the hub's labels with
+    /// the word in the same call, as `show_waiting_count` does with a
+    /// count of 0. Herdr refuses a call that both clears and sets labels.
+    fn clear_marks(&self, pane_id: &str, away: bool) -> Result<(), HerdrError>;
     /// Sets a hub's `go_to` token, which keeps it in the filtered agent
-    /// list in that place, and labels its row "hub busy" or "hub free".
-    fn tag_hub_pane(&self, pane_id: &str, go_to: &str) -> Result<(), HerdrError>;
-    /// Labels a hub's row "hub busy" or "hub free" as `tag_hub_pane`
-    /// does, with the count of questions that wait on the user after
-    /// it, such as "hub free, 2 for you". A count of 0 adds nothing.
-    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError>;
+    /// list in that place, and labels its row "hub busy" or "hub free",
+    /// with the word "away" after it when `away` is set.
+    fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError>;
+    /// Labels a hub's row as `tag_hub_pane` does, then the count of
+    /// questions that wait on the user, such as
+    /// "hub free, away, 2 for you". A count of 0 adds no count.
+    fn show_waiting_count(&self, pane_id: &str, count: usize, away: bool)
+    -> Result<(), HerdrError>;
     /// Sets a pane's `go_to` token, or clears it with `None`.
     fn set_go_to(&self, pane_id: &str, go_to: Option<&str>) -> Result<(), HerdrError>;
     /// Returns the desk's first pane, where the board runs.
@@ -251,11 +266,13 @@ impl Herdr for HerdrCli {
         self.run_herdr(&args).map(drop)
     }
 
-    fn mark_needs_you(&self, pane_id: &str, states: &[AgentStatus]) -> Result<(), HerdrError> {
-        let labels: Vec<String> = states
-            .iter()
-            .map(|state| format!("{}={NEEDS_YOU}", state.as_str()))
-            .collect();
+    fn mark_needs_you(
+        &self,
+        pane_id: &str,
+        states: &[AgentStatus],
+        away: bool,
+    ) -> Result<(), HerdrError> {
+        let labels = format_mark_labels(states, away);
         let mut options = Vec::new();
         for label in &labels {
             options.push("--state-label");
@@ -270,14 +287,24 @@ impl Herdr for HerdrCli {
         self.report_pane_labels(pane_id, &options)
     }
 
-    fn clear_marks(&self, pane_id: &str) -> Result<(), HerdrError> {
-        let options = ["--clear-state-labels", "--clear-token", NEEDS_YOU_TOKEN];
+    fn clear_marks(&self, pane_id: &str, away: bool) -> Result<(), HerdrError> {
+        if !away {
+            let options = ["--clear-state-labels", "--clear-token", NEEDS_YOU_TOKEN];
+            return self.report_pane_labels(pane_id, &options);
+        }
+        // Setting the labels replaces the marks, and Herdr refuses a
+        // call that also sends --clear-state-labels.
+        let labels = format_hub_labels(0, true);
+        let mut options = vec!["--clear-token", NEEDS_YOU_TOKEN];
+        for label in &labels {
+            options.extend(["--state-label", label.as_str()]);
+        }
         self.report_pane_labels(pane_id, &options)
     }
 
-    fn tag_hub_pane(&self, pane_id: &str, go_to: &str) -> Result<(), HerdrError> {
+    fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError> {
         let token = format!("{GO_TO_TOKEN}={go_to}");
-        let labels = format_hub_labels(0);
+        let labels = format_hub_labels(0, away);
         let mut options = vec!["--token", token.as_str()];
         for label in &labels {
             options.extend(["--state-label", label.as_str()]);
@@ -285,8 +312,13 @@ impl Herdr for HerdrCli {
         self.report_pane_labels(pane_id, &options)
     }
 
-    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError> {
-        let labels = format_hub_labels(count);
+    fn show_waiting_count(
+        &self,
+        pane_id: &str,
+        count: usize,
+        away: bool,
+    ) -> Result<(), HerdrError> {
+        let labels = format_hub_labels(count, away);
         let mut options = Vec::new();
         for label in &labels {
             options.extend(["--state-label", label.as_str()]);
@@ -723,18 +755,50 @@ impl fmt::Display for HerdrError {
 impl std::error::Error for HerdrError {}
 
 /// Returns a hub row's `--state-label` values, such as
-/// `idle=hub free, 2 for you`, with no count when `waiting` is 0.
-fn format_hub_labels(waiting: usize) -> [String; 3] {
+/// `idle=hub free, away, 2 for you`, with no word when `away` is false
+/// and no count when `waiting` is 0.
+fn format_hub_labels(waiting: usize, away: bool) -> [String; 3] {
+    let away = if away { ", away" } else { "" };
     let count = if waiting == 0 {
         String::new()
     } else {
         format!(", {waiting} for you")
     };
     [
-        format!("working=hub busy{count}"),
-        format!("idle=hub free{count}"),
-        format!("done=hub free{count}"),
+        format!("working=hub busy{away}{count}"),
+        format!("idle=hub free{away}{count}"),
+        format!("done=hub free{away}{count}"),
     ]
+}
+
+/// Returns the `--state-label` values of a mark on `states`. With
+/// `away` they are the row's whole set, such as
+/// `[working=hub busy, away, idle=needs you, away, done=hub free, away]`
+/// for a mark on idle, so the call keeps the word on every state.
+fn format_mark_labels(states: &[AgentStatus], away: bool) -> Vec<String> {
+    if !away {
+        return states
+            .iter()
+            .map(|state| format!("{}={NEEDS_YOU}", state.as_str()))
+            .collect();
+    }
+    let [working, idle, done] = format_hub_labels(0, true);
+    let mark = |state: AgentStatus, hub_label: String| {
+        if states.contains(&state) {
+            format!("{}={NEEDS_YOU_AWAY}", state.as_str())
+        } else {
+            hub_label
+        }
+    };
+    let mut labels = vec![
+        working,
+        mark(AgentStatus::Idle, idle),
+        mark(AgentStatus::Done, done),
+    ];
+    if states.contains(&AgentStatus::Blocked) {
+        labels.push(format!("blocked={NEEDS_YOU}"));
+    }
+    labels
 }
 
 /// Returns the refusal in an answer's `error` object, or `None` when
@@ -833,7 +897,10 @@ fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, HerdrError> 
         focused: raw["focused"]
             .as_bool()
             .ok_or_else(|| make_missing_field_error("focused"))?,
-        marked: raw["state_labels"][status_word].as_str() == Some(NEEDS_YOU),
+        marked: matches!(
+            raw["state_labels"][status_word].as_str(),
+            Some(NEEDS_YOU | NEEDS_YOU_AWAY)
+        ),
         state_seq: raw["state_change_seq"]
             .as_u64()
             .ok_or_else(|| make_missing_field_error("state_change_seq"))?,
@@ -963,6 +1030,28 @@ mod tests {
         let agent = parse_agent(&raw, None).unwrap();
 
         assert!(!agent.marked);
+    }
+
+    /// A flagged front hub reads `needs you, away` while the user is
+    /// away. Missing that mark, `hub status` would stop counting the
+    /// hub as waiting on the user. A hub's own label is no mark.
+    #[test]
+    fn parse_agent_reads_both_marks() {
+        let answer: Value = serde_json::from_str(AGENT_LIST).unwrap();
+        let cases = [
+            ("needs you", true),
+            ("needs you, away", true),
+            ("hub free, away", false),
+        ];
+
+        for (label, expected) in cases {
+            let mut raw = answer["result"]["agents"][0].clone();
+            raw["state_labels"]["idle"] = Value::from(label);
+
+            let agent = parse_agent(&raw, None).unwrap();
+
+            assert_eq!(agent.marked, expected, "{label}");
+        }
     }
 
     /// `agent get` leaves out `name` for a hub pane after the hub's

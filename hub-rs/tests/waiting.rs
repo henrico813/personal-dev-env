@@ -5,7 +5,7 @@ use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
 use jiff::civil::date;
 
-use common::{InMemoryCards, TestTools, make_agent, run_hub_next};
+use common::{InMemoryCards, TestTools, make_agent, make_time_1830, run_hub_next};
 
 /// Puts card `key` in `stage` with one Open Questions item, Q1, titled
 /// `title` with two choices, asked on `day` of November 2026 or
@@ -66,7 +66,7 @@ fn run_waiting_prints_every_question_oldest_first() {
     let note = cards.card_notes.get_mut("DEMO-KB-009").unwrap();
     note.open_questions.push(second);
 
-    let outcome = run_waiting(&test_tools.tools()).unwrap();
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -112,7 +112,7 @@ fn run_waiting_skips_draft_done_dropped_cards() {
         add_question_card(cards, key, stage, "Deploy tonight", Some(21));
     }
 
-    let outcome = run_waiting(&test_tools.tools()).unwrap();
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     let titles: Vec<&str> = outcome
         .lines
@@ -151,9 +151,9 @@ fn run_waiting_shows_count_on_hub_row() {
     );
     add_question_card(cards, "DEMO-KB-002", Stage::Active, "Pick a name", Some(22));
 
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
     test_tools.cards.card_notes.clear();
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(
         *test_tools.herdr.waiting_counts.borrow(),
@@ -184,6 +184,20 @@ fn run_set_count_shows_count_on_hub_row() {
     );
 }
 
+/// regent's timer sets the count after each board read. While the user
+/// is away it must keep the word on the row, or the row would lose it
+/// every few seconds.
+#[test]
+fn run_set_count_keeps_away_word() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![make_agent("kanban-hub-7", AgentStatus::Idle)];
+    test_tools.save_away_sample("away.json");
+
+    run_set_count(&test_tools.tools(), 3).unwrap();
+
+    assert_eq!(*test_tools.herdr.away_panes.borrow(), ["w1:kanban-hub-7"]);
+}
+
 /// The user may run a second hub beside the main one, each in its own
 /// run. The count must stay on the top hub row, the older run's hub,
 /// even after the newer hub runs `hub next` last, so it never jumps
@@ -211,7 +225,7 @@ fn run_waiting_counts_on_older_runs_hub() {
         Some(21),
     );
 
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(
         *test_tools.herdr.waiting_counts.borrow(),
@@ -238,16 +252,16 @@ fn run_waiting_keeps_numbers_until_batch_ends() {
     let cards = &mut test_tools.cards;
     add_question_card(cards, "DEMO-KB-001", Stage::Active, "Deploy", Some(21));
     add_question_card(cards, "DEMO-KB-002", Stage::Active, "Name", Some(22));
-    run_waiting(&test_tools.tools()).unwrap();
+    run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     let cards = &mut test_tools.cards;
     cards.card_notes.remove("DEMO-KB-002");
     add_question_card(cards, "DEMO-KB-003", Stage::Active, "Logs", Some(23));
-    let mid_batch = run_waiting(&test_tools.tools()).unwrap();
+    let mid_batch = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
     let cards = &mut test_tools.cards;
     cards.card_notes.clear();
     add_question_card(cards, "DEMO-KB-004", Stage::Active, "Rename", Some(24));
-    let next_batch = run_waiting(&test_tools.tools()).unwrap();
+    let next_batch = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(
         find_title_lines(&mid_batch.lines),
@@ -274,7 +288,7 @@ fn run_waiting_holds_questions_past_q9() {
         add_question_card(cards, &key, Stage::Active, "Pick", Some(day));
     }
 
-    let outcome = run_waiting(&test_tools.tools()).unwrap();
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(outcome.lines[0], "10 questions wait on you.");
     assert_eq!(
@@ -319,7 +333,7 @@ fn run_waiting_counts_picks_lists_held_pick() {
     held.lines
         .splice(0..0, ["Held: data-shape".to_owned(), "Pick: A".to_owned()]);
 
-    let outcome = run_waiting(&test_tools.tools()).unwrap();
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -335,4 +349,37 @@ fn run_waiting_counts_picks_lists_held_pick() {
             "1 pick went ahead without you.",
         ]
     );
+}
+
+/// The hub ends every message to the user with this output, so its
+/// last line and the hub's row are where the user sees that they are
+/// still away, and the line says how to end it.
+#[test]
+fn run_waiting_shows_away_line_and_row() {
+    let cases = [
+        (
+            "away.json",
+            vec![
+                "No question waits on you.",
+                "You are away since 17:51. Say \"back\" when you are back.",
+            ],
+            vec!["w1:kanban-hub-7"],
+        ),
+        ("away-here.json", vec!["No question waits on you."], vec![]),
+    ];
+
+    for (sample, expected_lines, expected_away_panes) in cases {
+        let mut test_tools = TestTools::new();
+        test_tools.herdr.agents = vec![make_agent("kanban-hub-7", AgentStatus::Idle)];
+        test_tools.save_away_sample(sample);
+
+        let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+        assert_eq!(outcome.lines, expected_lines, "{sample}");
+        assert_eq!(
+            *test_tools.herdr.away_panes.borrow(),
+            expected_away_panes,
+            "{sample}"
+        );
+    }
 }

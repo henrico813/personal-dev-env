@@ -10,8 +10,8 @@ use hub::shared::HubError;
 use serde_json::json;
 
 use common::{
-    OpenCodeRow, TestTools, make_agent, make_refusal, make_time, make_workspaces, read_events,
-    write_opencode_db,
+    OpenCodeRow, TestTools, make_agent, make_refusal, make_time, make_time_1830, make_workspaces,
+    read_events, write_opencode_db,
 };
 
 /// The model the newest `rules.md` line names.
@@ -836,4 +836,38 @@ fn run_adopt_warns_when_gather_fails() {
         "could not put the hubs on top: Herdr said no; hub gather tries again"
     );
     assert_eq!(read_events(&test_tools.run_path()).len(), 1);
+}
+
+/// A successor reads the away state in its handoff, so it does not
+/// rest on the old hub's memory. A handoff once lost the state that
+/// way.
+#[test]
+fn run_handoff_writes_away_section_while_away() {
+    let section = "\n## The user is away\n\nThe user is away since 2026-12-14 17:51. \
+                   Away ends only when the user says they are back; run hub back then, and \
+                   never before. Run hub status at the start: its first line gives the state.\n";
+    for (sample, written) in [("away.json", true), ("away-here.json", false)] {
+        let (test_tools, handoff) = make_handoff_tools();
+        write_first_reply(&test_tools, "medium");
+        test_tools.save_away_sample(sample);
+        let request = HandoffRequest {
+            name: "kanban-hub-2".parse().unwrap(),
+            handoff: handoff.clone(),
+            harness: None,
+            cwd: test_tools.path().to_owned(),
+        };
+
+        run_handoff(
+            &test_tools.tools(),
+            &test_tools.run(),
+            &request,
+            &make_time_1830(),
+            Duration::ZERO,
+        )
+        .unwrap();
+
+        let text = fs::read_to_string(&handoff).unwrap();
+        assert_eq!(text.ends_with(section), written, "{sample}");
+        assert_eq!(text.contains("## The user is away"), written, "{sample}");
+    }
 }

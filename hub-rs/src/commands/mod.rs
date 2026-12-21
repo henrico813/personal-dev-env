@@ -8,6 +8,7 @@ pub mod alive;
 pub mod ask;
 pub mod at;
 pub mod auto;
+pub mod away;
 pub mod brief;
 pub mod clean;
 pub mod cli;

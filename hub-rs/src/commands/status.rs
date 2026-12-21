@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::Outcome;
 use crate::external::cards::{Board, CardKey, Stage};
+use crate::shared::away::{self, TimeForm, format_away_time};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events;
 use crate::shared::facts::{self, HubLine};
@@ -19,7 +20,9 @@ use crate::shared::{HubError, Tools};
 use crate::watch;
 
 /// Prints the hub line, the board line, the counts, the unread reports
-/// and one row per session with its lifecycle state.
+/// and one row per session with its lifecycle state. The hub line
+/// says whether the user is away, and up to two problem lines say
+/// why that may be wrong.
 ///
 /// # Errors
 ///
@@ -68,6 +71,13 @@ pub fn run_status(
     if let Some(old) = unadopted {
         problems.push(format!("no hub handoff for {old} -> hub adopt {old}"));
     }
+    let away = away::read_away(tools.state_folder);
+    problems.extend(away::find_shown_problem(
+        tools.state_folder,
+        &away.state,
+        now,
+    ));
+    problems.extend(away.problem);
     let (counts, rows) = build_status_rows(verdicts, now.time_zone());
     let view = StatusView {
         hub,
@@ -78,6 +88,10 @@ pub fn run_status(
         unread: collected.unread,
         rows,
         no_session: collected.no_session,
+        away_since: away
+            .state
+            .since
+            .map(|since| format_away_time(&since, now, TimeForm::Short)),
         problems,
     };
     let lines = if as_json {
@@ -105,6 +119,9 @@ struct StatusView {
     unread: Vec<String>,
     rows: Vec<StatusRow>,
     no_session: Vec<(CardKey, Stage)>,
+    /// The time the hub line shows after `user away since`, such as
+    /// `17:51`, or `None` while the user is here.
+    away_since: Option<String>,
     /// One line each, such as `cards: card: no default vault`.
     problems: Vec<String>,
 }
@@ -205,8 +222,14 @@ fn format_status_text(view: &StatusView) -> Vec<String> {
     } else {
         format!("unread {}: {}", view.unread.len(), view.unread.join(" "))
     };
+    // `: hand off now` stays right after the size, where the
+    // `herdr-hub` skill reads it.
+    let user = match &view.away_since {
+        Some(since) => format!("user away since {since}"),
+        None => "user here".to_owned(),
+    };
     let mut lines = vec![
-        format!("hub {hub_name} {tokens}{hand_off}, watch {watch}, hub next {hub_next}"),
+        format!("hub {hub_name} {tokens}{hand_off}, {user}, watch {watch}, hub next {hub_next}"),
         board,
     ];
     lines.extend(blocked);
@@ -482,6 +505,7 @@ mod tests {
             unread: vec!["demo-kb-007-impl".to_owned(), "docs-fix".to_owned()],
             rows,
             no_session: vec![("DEMO-KB-004".parse().unwrap(), Stage::Active)],
+            away_since: Some("17:51".to_owned()),
             problems: Vec::new(),
         }
     }
@@ -499,7 +523,7 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "hub kanban-hub-18 131k, watch running, hub next stopped",
+                "hub kanban-hub-18 131k, user away since 17:51, watch running, hub next stopped",
                 "board active 5 of 8, in-review 19 of 6",
                 "blocked 1, oldest 8 days",
                 "open 6: 1 working, 1 hub, 1 flagged,",
@@ -520,9 +544,25 @@ mod tests {
         );
     }
 
+    /// The `herdr-hub` skill looks for `: hand off now` right after the
+    /// size, so a hub at the limit that misses it runs into compaction.
+    #[test]
+    fn format_status_text_shows_hand_off_mark() {
+        let mut view = make_example_view();
+        view.hub.context_tokens = Some(150_000);
+
+        let lines = format_status_text(&view);
+
+        assert_eq!(
+            lines[0],
+            "hub kanban-hub-18 150k: hand off now, user away since 17:51, watch running, hub next stopped"
+        );
+    }
+
     /// Scripts and the later board view read `--json`, so a renamed or
     /// missing field breaks them. It must hold the same facts as the
-    /// text, including the kept reason apart from the WHY cell.
+    /// text, including the kept reason apart from the WHY cell, except
+    /// the away state, which `hub board --json` gives.
     /// `watcher` keeps its old meaning, a running `run_next`, beside
     /// the new `watch`.
     #[test]
