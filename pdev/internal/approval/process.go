@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-// Starts pde-gh as the runner of one request, as in pde-gh --pde-runner ID.
+// Starts the runner of one request, pde-gh or request-approval, as in
+// pde-gh --pde-runner ID.
 const RunnerFlag = "--pde-runner"
 
 // Reports whether a process with this PID exists.
