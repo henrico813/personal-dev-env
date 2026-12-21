@@ -1,6 +1,6 @@
 /**
  * Reads the board with `hub board --json` in the background and draws
- * the four-row board strip from the last good read. It writes nothing
+ * the six-row board strip from the last good read. It writes nothing
  * to disk. It imports nothing from Pi at run time, so `node --test`
  * runs its tests. Start with `readBoard` and `drawStrip`.
  */
@@ -101,6 +101,9 @@ const COUNT_TIMEOUT_MS = 30_000;
 /** At this width and wider, the strip uses the board's own words. */
 const WIDE_COLUMNS = 80;
 
+/** The strip's event rows; `hub board --json` gives up to five events. */
+const EVENT_ROWS = 4;
+
 /** The start of the `problems` line that says `card` failed. */
 const QUESTIONS_PROBLEM = "questions:";
 
@@ -189,20 +192,21 @@ export function describeNoQuestions(state: BoardState): string | null {
 }
 
 /**
- * Returns the strip's four rows for `width` columns, which hold the
- * counts, the most urgent news, and the two newest events. It always gives four
+ * Returns the strip's six rows for `width` columns, which hold the
+ * counts, the most urgent news, and the four newest events. It always gives six
  * rows, some of them empty, so the chat below does not jump. Below 80
  * columns the counts use short words, such as `act 5/8`, and from 80
  * the board's, such as `active 5, max 8`.
  */
 export function drawStrip(state: BoardState, width: number, paint: Paint, cut: Cut): string[] {
   const board = state.last;
+  const noEvents = Array<string>(EVENT_ROWS).fill("");
   if (board === null) {
     const failed = state.error === null ? "" : paint("problem", `board not read: ${state.error}`);
-    return ["reading the board...", failed, "", ""].map((row) => cut(row, width));
+    return ["reading the board...", failed, ...noEvents].map((row) => cut(row, width));
   }
   const counts = width >= WIDE_COLUMNS ? describeWide(board, paint) : describeNarrow(board, paint);
-  const events = [board.events[0], board.events[1]].map((event) => describeEvent(event, paint));
+  const events = noEvents.map((_row, at) => describeEvent(board.events[at], paint));
   return [counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
 }
 
