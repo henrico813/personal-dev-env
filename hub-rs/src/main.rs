@@ -289,6 +289,16 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             now.date(),
             matches!(action, Some(RulesAction::Prune)),
         ),
+        Command::ApprovalAdapter { step } => {
+            let mut call = String::new();
+            io::stdin()
+                .read_to_string(&mut call)
+                .map_err(|source| HubError::File {
+                    path: PathBuf::from("standard input"),
+                    source,
+                })?;
+            rules::run_approval_adapter(*step, &call, now.date())
+        }
         Command::Ask { key, file } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
                 path: file.clone(),

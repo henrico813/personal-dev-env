@@ -57,6 +57,8 @@ The folder holds these files, among others:
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
 - `rules-archive.md`: rules that `hub rules prune` moved out.
+- `rules-approved.json`: a hash of each rule line the user approved
+  through `request-approval`.
 
 ## --machine
 
@@ -286,7 +288,8 @@ the tag is unknown, stays live, and a line
 `unchecked, REASON: RULE` follows the count.
 
 `prune` appends the ended rules to `rules-archive.md`, rewrites
-`rules.md` without them, and prints
+`rules.md` without them, drops their hashes from
+`rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
 
 ### brief
