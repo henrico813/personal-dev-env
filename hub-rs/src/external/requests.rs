@@ -19,8 +19,7 @@ pub struct RequestFolder {
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
 /// pdev's `approval.EnvelopeVersion`, the one request file version
-/// this hub reads. A file of any other version, or none, shows the
-/// state `needs a newer hub` and is never open.
+/// this hub reads.
 const APPROVAL_VERSION: u64 = 1;
 
 /// pdev's `approval.GitHubTool`, the `tool` of a GitHub request.
@@ -61,10 +60,10 @@ pub struct SavedRequest {
     /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file of
     /// another version or with no version.
     pub state: String,
-    /// The file has `APPROVAL_VERSION`, and its state is pending,
-    /// approved or running and changed within `REQUEST_EXPIRY`, so pdev
-    /// may still act on it. A run that died stays `running` in its
-    /// file, and pdev never retries it.
+    /// Tells whether pdev may still act on the request. Its file has
+    /// `APPROVAL_VERSION`, and its state is pending, approved or running
+    /// and changed within `REQUEST_EXPIRY`. A run that died stays
+    /// `running` in its file, and pdev never retries it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
@@ -239,6 +238,7 @@ fn describe_approval_card(card: &Value) -> String {
     };
     let summary = match read_text("where") {
         "" => what,
+        place if what.is_empty() => place.to_owned(),
         place => format!("{what}, {place}"),
     };
     if summary.is_empty() {

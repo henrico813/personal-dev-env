@@ -857,7 +857,7 @@ mod requests {
         );
         write(
             "c.json",
-            json!({"state": "ran", "pane_id": "w1:p8"}).to_string(),
+            json!({"version": 1, "state": "ran", "pane_id": "w1:p8"}).to_string(),
         );
         write(
             "f.json",
@@ -865,7 +865,7 @@ mod requests {
         );
         write(
             "d.json",
-            json!({"state": "declined", "pane_id": "w1:p9"}).to_string(),
+            json!({"version": 1, "state": "declined", "pane_id": "w1:p9"}).to_string(),
         );
         write("e.json", "{cut off".to_owned());
         write("notes.txt", "not a request".to_owned());
@@ -895,7 +895,7 @@ mod requests {
     /// does not know, such as version 2 or no version. It must list the
     /// file as `needs a newer hub` and never count it as open.
     #[test]
-    fn list_saved_requests_never_opens_unknown_version() {
+    fn unknown_version_request_needs_newer_hub() {
         let folder = TempFolder::new();
         let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
         let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});

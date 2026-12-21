@@ -232,12 +232,12 @@ the user which session waits, what it asks and your recommendation.
 The user answers in that session's pane; never answer it yourself.
 
 The `status-updates` skill says to look up an approval's state now
-before you list it as waiting. Look it up with `hub requests`, whatever
-tool filed the request, even to repeat a line from a handoff or your
-notes. Only state `pending` waits on the user. `hub requests` cannot
-read the state of a `needs a newer hub` request. Tell the user the hub
-needs an update, read the state in its session's pane, and do not close
-or park that session. A `hub status` WHY of `request in the last hour`
+before you list it as waiting. Look it up with `hub requests` for a
+request of any tool, even to repeat a line from a handoff or your notes.
+Only state `pending` waits on the user. For a request in state
+`needs a newer hub`, tell the user to update the `hub` program, read its
+state in its session's pane, and run `hub flag` on that session so
+`hub clean` keeps it. A `hub status` WHY of `request in the last hour`
 means a request finished or needs a newer hub. Its `approval waits` also
 covers approved and running requests and an unreadable request file, so
 it alone does not mean the user owes an answer. This check goes once the

@@ -174,9 +174,9 @@ class TestDescribeRequest:
     def test_non_object_payload_shows_dash(self) -> None:
         """A payload that is not an object gets ``-`` for its repository.
 
-        Another tool's payload may be any JSON value. Reading it as an
-        object would stop the whole sweep, and every other kind of lost
-        work would go unlisted.
+        A request file edited by hand may hold any JSON value there.
+        Reading it as an object would stop the whole sweep, and every
+        other kind of lost work would go unlisted.
         """
         record = {
             "id": "cd1234ef99",
@@ -199,15 +199,33 @@ class TestDescribeRequest:
     def test_non_string_args_show_dash(self, args: object) -> None:
         """Args that are not a list of strings give no command.
 
-        Another tool's payload may hold any JSON value under ``args``.
-        Joining it as strings would stop the whole sweep, and every
-        other kind of lost work would go unlisted.
+        A request file edited by hand may hold any JSON value under
+        ``args``. Joining it as strings would stop the whole sweep, and
+        every other kind of lost work would go unlisted.
         """
         record = {
             "id": "cd1234ef99",
             "state": "pending",
             "updated": "2026-12-20T10:00:00Z",
             "payload": {"args": args},
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+
+    def test_non_object_card_shows_dash(self) -> None:
+        """Another tool's card that is not an object is skipped.
+
+        Reading it as an object would stop the whole sweep, and every
+        other kind of lost work would go unlisted.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "tool": "tracker",
+            "card": "x",
         }
 
         line = pde_sweep.describe_request(record)

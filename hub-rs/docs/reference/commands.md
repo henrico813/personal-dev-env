@@ -548,9 +548,8 @@ Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
 ```
 
 SUMMARY names a GitHub request from its `gh` arguments. It names
-another tool's request from its card, the fields the approval popup
-shows: the tool, action and target, then its `where` field, such as
-a project. `--json` gives it as the `summary` key.
+another tool's request from its approval card: the tool, action and
+target, then the `where` field, such as a project. `--json` gives it as the `summary` key.
 
 STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when pdev no

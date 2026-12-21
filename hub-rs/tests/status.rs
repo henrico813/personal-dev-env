@@ -698,6 +698,7 @@ fn run_status_keeps_session_with_recent_request() {
     let filed_age = SignedDuration::from_hours(2);
     let write_ran_request = |file: &str, pane: &str, changed_age: SignedDuration| {
         let request = json!({
+            "version": 1,
             "state": "ran",
             "pane_id": pane,
             "created": (Timestamp::now() - filed_age).to_string(),

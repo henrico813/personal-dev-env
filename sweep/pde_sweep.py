@@ -524,12 +524,12 @@ def describe_request(record: dict[str, Any]) -> str:
     )
     tool = record.get("tool")
     card = record.get("card")
-    # A file with no tool is a GitHub request. A card that is not an
-    # object counts as none.
+    # A file with no tool is a GitHub request. Another tool's request with
+    # no card object falls through to the payload below.
     if isinstance(tool, str) and tool != "github" and isinstance(card, dict):
         return f"{head} {describe_card(card)}"
-    # A GitHub request keeps its gh command in the payload. Another tool's
-    # payload may be any JSON value.
+    # A GitHub request keeps its gh command in the payload. A file edited
+    # by hand may hold any JSON value there.
     payload = record.get("payload")
     if not isinstance(payload, dict):
         payload = {}
