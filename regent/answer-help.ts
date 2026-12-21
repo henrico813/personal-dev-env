@@ -31,6 +31,7 @@ export const ANSWER_HELP: HelpSection[] = [
     title: "/ql: pick a question from a list, then answer it",
     rows: [
       { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it." },
+      { term: "j k", text: "pick a question" },
       { term: "Up Down", text: "pick a question" },
       { term: "Enter", text: "answer it" },
       { term: "?", text: "close, and print this help" },
