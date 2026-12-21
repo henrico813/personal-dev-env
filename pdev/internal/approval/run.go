@@ -34,7 +34,10 @@ const (
 // request lock is held throughout, so of several callers only the first runs it.
 func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	path := buildEnvelopePath(id)
-	if r.Tool() == GitHubTool {
+	_, statErr := os.Stat(path)
+	// A GitHub request with no envelope is a pr-write record.
+	isRecord := r.Tool() == GitHubTool && errors.Is(statErr, os.ErrNotExist)
+	if isRecord {
 		path = recordPath(id)
 	}
 	lockFile, err := lockPath(path)
@@ -42,7 +45,7 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := loadSaved(id, r.Tool())
+	s, err := loadSaved(id, isRecord)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
@@ -63,9 +66,8 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	return OutcomeWaiting, RunResult{}, nil
 }
 
-// A GitHub request is a pr-write record and any other tool's is an envelope.
-func loadSaved(id, tool string) (Saved, error) {
-	if tool == GitHubTool {
+func loadSaved(id string, isRecord bool) (Saved, error) {
+	if isRecord {
 		rec, err := Load(id)
 		return &rec, err
 	}

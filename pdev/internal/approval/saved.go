@@ -1,10 +1,8 @@
 package approval
 
-import "encoding/json"
-
 // A saved request that the popup, StartMoshi, StartRunner and RunApproved read
-// and save. *Record implements it for GitHub, and *Envelope for other tools,
-// but only RunApproved reads an *Envelope.
+// and save. *Record implements it for a pr-write request, and *Envelope for
+// any tool's envelope, but only RunApproved reads an *Envelope.
 type Saved interface {
 	// The fields every request saves. StartMoshi, StartRunner and
 	// SaveKeepingAge change them in place, so write must save them.
@@ -26,20 +24,6 @@ func (rec *Record) Common() *Shared { return &rec.Shared }
 func (rec *Record) Card() Card { return BuildPRCard(*rec) }
 
 func (rec *Record) Tool() string { return GitHubTool }
-
-// The payload is the whole record, since it holds the approved gh arguments
-// and text.
-func (rec *Record) RunInput() (RunInput, error) {
-	payload, err := json.Marshal(rec)
-	if err != nil {
-		return RunInput{}, err
-	}
-	in := RunInput{ID: rec.ID, Directory: rec.Directory, Payload: payload}
-	if len(rec.Args) > 1 {
-		in.Action = rec.Args[1]
-	}
-	return in, nil
-}
 
 // Keeps only Exit and Output, since a pr-write record has no other result field.
 func (rec *Record) SetResult(res RunResult) { rec.Exit, rec.Output = res.Exit, res.Output }

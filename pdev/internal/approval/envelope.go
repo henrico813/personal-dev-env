@@ -15,16 +15,19 @@ import (
 // The envelope file format. LoadEnvelope refuses any other version.
 const EnvelopeVersion = 1
 
-// A request of a tool other than GitHub, saved in
-// $XDG_STATE_HOME/pde/approval/ID.json. Changing a JSON tag drops that field
-// from requests an older build saved.
+// The Adapter of every GitHub envelope, since GitHub has no registry file.
+const GitHubAdapter = "builtin:github"
+
+// A request of any tool, saved in $XDG_STATE_HOME/pde/approval/ID.json; a
+// GitHub envelope's payload is a pr-write Record. Changing a JSON tag drops
+// that field from requests an older build saved.
 type Envelope struct {
 	Shared
 	Version   int    `json:"version"`
 	SavedTool string `json:"tool"` // Not Tool, which is Saved's method name.
 	Action    string `json:"action"`
-	// The registry program at creation. RunInput refuses to run once the
-	// registry names another.
+	// The registry program at creation, or GitHubAdapter. RunInput refuses to
+	// run once the registry names another.
 	Adapter       string          `json:"adapter"`
 	Payload       json.RawMessage `json:"payload"`
 	PayloadSHA256 string          `json:"payload_sha256"`
@@ -150,13 +153,17 @@ func (env *Envelope) RunInput() (RunInput, error) {
 		return RunInput{}, fmt.Errorf("request %s: its payload does not match payload_sha256", env.ID)
 	}
 	if !IsStillRegistered(env.SavedTool, env.Adapter) {
-		return RunInput{}, fmt.Errorf("request %s: %s is no longer the registered adapter of %s", env.ID, env.Adapter, env.SavedTool)
+		return RunInput{}, fmt.Errorf("request %s: %s is not the adapter of %s", env.ID, env.Adapter, env.SavedTool)
 	}
 	return RunInput{ID: env.ID, Action: env.Action, Directory: env.Directory, Payload: env.Payload}, nil
 }
 
-// Reports whether the one registry file for tool still names program.
+// Reports whether the one registry file for tool still names program. For
+// GitHub, which has no registry file, it reports whether program is GitHubAdapter.
 func IsStillRegistered(tool, program string) bool {
+	if tool == GitHubTool {
+		return program == GitHubAdapter
+	}
 	entry, err := findEntry(tool)
 	return err == nil && entry.Program == program
 }

@@ -90,6 +90,20 @@ type Record struct {
 	PRTitle string `json:"pr_title,omitempty"` // Looked up when the request sets no title.
 }
 
+// Returns the GitHub runner's input. The payload is the whole record, since it
+// holds the approved gh arguments and text.
+func (rec Record) RunInput() (RunInput, error) {
+	payload, err := json.Marshal(rec)
+	if err != nil {
+		return RunInput{}, err
+	}
+	in := RunInput{ID: rec.ID, Directory: rec.Directory, Payload: payload}
+	if len(rec.Args) > 1 {
+		in.Action = rec.Args[1]
+	}
+	return in, nil
+}
+
 func stateDir() string {
 	root := os.Getenv("XDG_STATE_HOME")
 	if root == "" {
