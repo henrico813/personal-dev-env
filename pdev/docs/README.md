@@ -1,14 +1,18 @@
 # pdev Documentation
 
-pdev builds the two programs that make coding agents ask you before they
-change a pull request on GitHub. Agents run `pde-gh-write`, a name of
-`pde-gh`, instead of `gh` when they write to a pull request. You run
-`pde-pr-approve` to answer a request in a terminal.
+pdev builds the programs that make coding agents ask you before they
+change a GitHub pull request or another tool. Agents run
+`pde-gh-write`, a name of `pde-gh`, instead of `gh` when they write to a
+pull request. They run `request-approval` before they change another
+tool, such as an issue tracker. You run `pde-pr-approve` to answer a
+request in a terminal.
 
 Pick the page for what you need to do:
 
 - Set it up on a new computer:
   [Set up approval](how-to/set-up-approval.md).
+- Let agents ask before they change a tool other than GitHub:
+  [Add an approval adapter](how-to/add-an-approval-adapter.md).
 - An agent is waiting for your answer:
   [Approve or decline a request](how-to/approve-a-request.md).
 - A request seems stuck, or nothing happened after you approved:
@@ -18,6 +22,8 @@ Pick the page for what you need to do:
 - Look up an exact detail, such as an exit code, a popup key, or where
   requests are saved:
   [States, exit codes, and files](reference/requests.md).
+- Look up `request-approval`'s exit codes, registry file, or adapter
+  messages: [request-approval and adapter messages](reference/request-approval.md).
 - Find the code to change:
   [Where the code lives](reference/code-layout.md).
 - Understand why it works the way it does:
