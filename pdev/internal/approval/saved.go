@@ -2,9 +2,9 @@ package approval
 
 import "encoding/json"
 
-// A saved request that the popup, StartMoshi, StartRunner and RunApproved read
-// and save. *Record implements it for GitHub, and *Envelope for other tools,
-// but only RunApproved reads an *Envelope.
+// A saved request that the screens, StartMoshi, StartRunner and RunApproved
+// read and save. *Record implements it for GitHub and *Envelope for other
+// tools, but only RunApproved and LoadAny read an *Envelope.
 type Saved interface {
 	// The fields every request saves. StartMoshi, StartRunner and
 	// SaveKeepingAge change them in place, so write must save them.

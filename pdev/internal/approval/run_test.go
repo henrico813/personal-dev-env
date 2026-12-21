@@ -23,12 +23,13 @@ func (r *countingRunner) Run(context.Context, RunInput) (RunResult, error) {
 	return RunResult{Output: "done\n"}, r.err
 }
 
-// A fake GitHub Runner that sends on ran each time it runs.
+// A fake Runner that reports tool and sends on ran each time it runs.
 type reportingRunner struct {
-	ran chan struct{}
+	tool string
+	ran  chan struct{}
 }
 
-func (r reportingRunner) Tool() string { return GitHubTool }
+func (r reportingRunner) Tool() string { return r.tool }
 
 func (r reportingRunner) Run(context.Context, RunInput) (RunResult, error) {
 	r.ran <- struct{}{}
@@ -83,31 +84,57 @@ func TestRunApprovedNeverRetriesRunnerError(t *testing.T) {
 	}
 }
 
-// pdev answer and the popup hold Lock while they change a GitHub record. A run
+// Answers hold the lock beside the request file while they change it. A run
 // under another lock could run a request the user is declining at that moment.
-func TestRunApprovedWaitsForRecordLock(t *testing.T) {
-	saveApproved(t, "req3")
-	runner := reportingRunner{ran: make(chan struct{}, 2)}
-	lock, err := Lock("req3")
-	if err != nil {
-		t.Fatal(err)
+func TestRunApprovedWaitsForRequestLock(t *testing.T) {
+	cases := []struct {
+		name string
+		tool string
+		// Saves approved request req1 and returns the file its answers lock.
+		save func(t *testing.T) string
+	}{
+		{
+			name: "record",
+			tool: GitHubTool,
+			save: func(t *testing.T) string {
+				saveApproved(t, "req1")
+				return recordPath("req1")
+			},
+		},
+		{
+			name: "envelope",
+			tool: "demo",
+			save: func(t *testing.T) string {
+				createApproved(t, writeProgram(t, "exit 0"))
+				return buildEnvelopePath("req1")
+			},
+		},
 	}
-	done := make(chan Outcome, 1)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lock, err := lockPath(tc.save(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			runner := reportingRunner{tool: tc.tool, ran: make(chan struct{}, 2)}
+			done := make(chan Outcome, 1)
 
-	go func() {
-		outcome, _, _ := RunApproved("req3", runner)
-		done <- outcome
-	}()
+			go func() {
+				outcome, _, _ := RunApproved("req1", runner)
+				done <- outcome
+			}()
 
-	// No wait proves a run never starts, but an unlocked run starts well within 200ms.
-	select {
-	case <-runner.ran:
-		t.Fatal("runner ran while the record lock was held")
-	case <-time.After(200 * time.Millisecond):
-	}
-	// Releasing the lock lets the waiting call run the request once.
-	lock.Close()
-	if outcome := <-done; outcome != OutcomeRan || len(runner.ran) != 1 {
-		t.Errorf("outcome %v after %d runs, want ran after 1", outcome, len(runner.ran))
+			// No wait proves a run never starts, but an unlocked run starts well within 200ms.
+			select {
+			case <-runner.ran:
+				t.Fatal("runner ran while the request lock was held")
+			case <-time.After(200 * time.Millisecond):
+			}
+			// Releasing the lock lets the waiting call run the request once.
+			lock.Close()
+			if outcome := <-done; outcome != OutcomeRan || len(runner.ran) != 1 {
+				t.Errorf("outcome %v after %d runs, want ran after 1", outcome, len(runner.ran))
+			}
+		})
 	}
 }

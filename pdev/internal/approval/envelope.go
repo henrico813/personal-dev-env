@@ -35,8 +35,8 @@ type Envelope struct {
 	Unchanged     bool            `json:"unchanged,omitempty"`
 }
 
-// An envelope saved by a newer pdev. It holds what the inbox lists, and the
-// request is never answered or run.
+// An envelope saved by a newer pdev. Queue leaves it out, and the request is
+// never answered or run.
 type NewerVersion struct {
 	ID, State string
 	Created   time.Time
@@ -171,7 +171,11 @@ func (env *Envelope) Save() error { return SaveEnvelope(env) }
 func (env *Envelope) write() error { return writeJSON(buildEnvelopePath(env.ID), env) }
 
 func buildEnvelopePath(id string) string {
-	return filepath.Join(filepath.Dir(stateDir()), "approval", id+".json")
+	return filepath.Join(buildEnvelopeDir(), id+".json")
+}
+
+func buildEnvelopeDir() string {
+	return filepath.Join(filepath.Dir(stateDir()), "approval")
 }
 
 func hashSHA256(data []byte) string {
