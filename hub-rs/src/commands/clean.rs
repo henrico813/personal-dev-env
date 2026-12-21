@@ -183,6 +183,11 @@ fn clean_sessions(
     }
     let mut outcomes = tidy::run_tidy_pass(tools, run, &collected, &scope, &lock, now, dry_run)?;
     outcomes.extend(kept_workspaces);
+    let unlisted = if dry_run {
+        Ok(())
+    } else {
+        unlist_left_sessions(run, &memory, &collected, &outcomes, now)
+    };
     let mut lines: Vec<String> = outcomes
         .iter()
         .map(|outcome| outcome.format_line(dry_run))
@@ -190,7 +195,50 @@ fn clean_sessions(
     if !outcomes.iter().any(TidyOutcome::is_change) {
         lines.push("nothing to close".to_owned());
     }
+    // The tabs already closed, so a failed log still prints their lines.
+    if let Err(error) = unlisted {
+        return Err(HubError::PartlyDone {
+            done: lines.join("\n"),
+            error: Box::new(error),
+        });
+    }
     Ok(Outcome { lines })
+}
+
+/// Logs `unlisted` for each session `hub next` listed as `to-close` or
+/// `to-park` that clean kept or that left that state, so `hub next`
+/// names it again once it can close. A session kept while the user is
+/// in its tab is such a one. Without this, its tab waits for a manual
+/// close.
+fn unlist_left_sessions(
+    run: &RunFolder,
+    memory: &events::Memory,
+    collected: &facts::CollectedFacts,
+    outcomes: &[TidyOutcome],
+    now: &Zoned,
+) -> Result<(), HubError> {
+    let left = collected.sessions.iter().filter_map(|facts| {
+        let listed = memory.listed.get(&facts.name)?;
+        (decide_lifecycle(facts).state.word() != listed.as_str()).then_some(&facts.name)
+    });
+    let kept = outcomes.iter().filter_map(|outcome| match outcome {
+        TidyOutcome::Kept { name, .. } if memory.listed.contains_key(name) => Some(name),
+        _ => None,
+    });
+    let names: Vec<String> = left
+        .chain(kept)
+        .cloned()
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    let unlisted = events::Event {
+        at: now.timestamp(),
+        kind: events::EventKind::Unlisted { names },
+    };
+    events::append_event(run, &unlisted)
 }
 
 /// Parks one session now, by the same steps as the tidy pass, and
