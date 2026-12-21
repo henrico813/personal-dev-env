@@ -8,6 +8,8 @@ import { parseArgs } from "node:util";
 import { readJsonFile } from "../usage.js";
 import { askAntigravityUsage } from "./antigravity.js";
 import { askClaudeUsage, readClaudeStatusWindows } from "./claude.js";
+import { askCodexLimits } from "./codex.js";
+import { askCopilotUser } from "./copilot.js";
 import { describePlanLines } from "./lines.js";
 import { claudeLimitPath, pickProviderViews, readClaudeLimit } from "./pick.js";
 import { readSettings } from "./settings.js";
@@ -46,6 +48,8 @@ const USAGE = `usage: pde-quota refresh [--source S] [--force]
  */
 export const SOURCE_ASKERS = {
   "claude-usage": () => askClaudeUsage(),
+  "copilot-github": () => askCopilotUser(),
+  "codex-app-server": () => askCodexLimits(),
   "antigravity-usage": () => askAntigravityUsage(),
 };
 

@@ -7,10 +7,10 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statS
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** @typedef {"claude" | "antigravity"} Provider */
-/** @typedef {"claude-usage" | "claude-status-line" | "antigravity-usage"} Source */
+/** @typedef {"claude" | "copilot" | "codex" | "antigravity"} Provider */
+/** @typedef {"claude-usage" | "claude-status-line" | "copilot-github" | "codex-app-server" | "antigravity-usage"} Source */
 /** @typedef {"no-tool" | "no-login" | "no-plan" | "timeout" | "unreachable" | "empty-answer" | "bad-answer"} ErrorCode */
-/** @typedef {{name: string, usedPercent: number, resetsAt: number | null}} PlanWindow */
+/** @typedef {{name: string, usedPercent: number, resetsAt: number | null, unlimited?: true}} PlanWindow */
 /**
  * @typedef {{version: 1, provider: Provider, source: Source, checkedAt: number | null,
  *   windows: PlanWindow[], lastError: {at: number, code: ErrorCode} | null}} PlanFile
@@ -25,13 +25,18 @@ const DAY = 24 * HOUR;
 export const SOURCE_PROVIDERS = {
   "claude-usage": "claude",
   "claude-status-line": "claude",
+  "copilot-github": "copilot",
+  "codex-app-server": "codex",
   "antigravity-usage": "antigravity",
 };
 
 // The sources `pde-quota refresh` asks, how often, and whether settings turn
-// each on.
+// each on. `errorWaitMs` replaces the interval after the errors it names.
 const ASKED_SOURCES = {
   "claude-usage": { everyMs: 5 * MINUTE, isOn: (settings) => settings.claudeUsageCheck === "on" },
+  // A network that blocks GitHub tends to stay blocked, so gh is not run every 5 minutes.
+  "copilot-github": { everyMs: 5 * MINUTE, isOn: () => true, errorWaitMs: { unreachable: 6 * HOUR, timeout: 6 * HOUR } },
+  "codex-app-server": { everyMs: 5 * MINUTE, isOn: () => true },
   "antigravity-usage": { everyMs: 5 * MINUTE, isOn: (settings) => settings.antigravityUsageCheck === "on" },
 };
 
@@ -86,7 +91,8 @@ export function mergeCheck(old, source, result, now) {
 /**
  * Returns the asked sources that settings turn on and that are due at `now`.
  * A source is due when its latest check, good or failed, is older than its
- * interval, or than a day after `no-tool`, `no-login` or `no-plan`. `force`
+ * interval, than a day after `no-tool`, `no-login` or `no-plan`, or than
+ * 6 hours after `copilot-github` is `unreachable` or times out. `force`
  * skips the due test.
  */
 export function dueSources(files, settings, now, { force = false } = {}) {
@@ -97,7 +103,8 @@ export function dueSources(files, settings, now, { force = false } = {}) {
       if (force || !file) return true;
       const checkedAt = file.checkedAt ?? 0;
       const failedLast = file.lastError !== null && file.lastError.at >= checkedAt;
-      const waitMs = (failedLast && WAIT_AFTER_ERROR_MS[file.lastError.code]) || asked.everyMs;
+      const errorWaitMs = failedLast && (asked.errorWaitMs?.[file.lastError.code] ?? WAIT_AFTER_ERROR_MS[file.lastError.code]);
+      const waitMs = errorWaitMs || asked.everyMs;
       return now - Math.max(checkedAt, file.lastError?.at ?? 0) >= waitMs;
     })
     .map(([source]) => source);
