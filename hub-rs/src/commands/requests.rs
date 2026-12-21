@@ -1,8 +1,9 @@
-//! Runs `hub requests`, which reads each pde-gh-write request file
-//! fresh, so the hub can tell an approval that waits from one that
-//! already ran or expired. `run_status` still says `approval waits`
-//! for approved and running requests too. This command can go once
-//! the question queue lists live approvals with their state.
+//! Runs `hub requests`, which reads each request file of pde-gh-write
+//! and request-approval fresh, so the hub can tell an approval that
+//! waits from one that already ran or expired. `run_status` still says
+//! `approval waits` for approved and running requests too. This
+//! command can go once the question queue lists live approvals with
+//! their state.
 
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 use super::Outcome;
 use super::status::format_columns;
 use crate::external::requests::SavedRequest;
-use crate::shared::facts::is_request_from;
+use crate::shared::facts::{is_request_from, read_saved_requests};
 use crate::shared::{HubError, Tools, format_span};
 
 /// How far back a finished request of a live session still shows.
@@ -24,16 +25,10 @@ const SHOWN_AGE: SignedDuration = SignedDuration::from_secs(24 * 60 * 60);
 /// # Errors
 ///
 /// `HubError::Herdr` when Herdr cannot list the agents, and
-/// `HubError::File` when the request folder cannot be read.
+/// `HubError::File` when a request folder cannot be read.
 pub fn run_requests(tools: &Tools<'_>, as_json: bool, now: Timestamp) -> Result<Outcome, HubError> {
     let agents = tools.herdr.list_agents()?;
-    let saved = tools
-        .requests
-        .list_saved_requests(now)
-        .map_err(|source| HubError::File {
-            path: tools.requests.folder().to_owned(),
-            source,
-        })?;
+    let saved = read_saved_requests(tools, now)?;
     let mut rows: Vec<(Option<&str>, SavedRequest)> = saved
         .requests
         .into_iter()
@@ -68,14 +63,14 @@ fn format_requests_text(
     let mut lines = if rows.is_empty() {
         vec!["No requests from live sessions in the last day.".to_owned()]
     } else {
-        let mut table = vec![["REF", "SESSION", "STATE", "AGE", "PULL REQUEST"].map(str::to_owned)];
+        let mut table = vec![["REF", "SESSION", "STATE", "AGE", "SUMMARY"].map(str::to_owned)];
         table.extend(rows.iter().map(|(session, request)| {
             [
                 request.reference(),
                 session.unwrap_or("-").to_owned(),
                 request.state.clone(),
                 format_age(request, now),
-                request.pull_request.clone(),
+                request.summary.clone(),
             ]
         }));
         format_columns(&table)
@@ -100,7 +95,7 @@ fn format_requests_json(
                 "state": request.state,
                 "age": format_age(request, now),
                 "changed": request.changed.map(|changed| changed.to_string()),
-                "pull_request": request.pull_request,
+                "summary": request.summary,
             })
         })
         .collect();

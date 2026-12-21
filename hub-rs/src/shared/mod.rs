@@ -197,7 +197,8 @@ pub struct Tools<'a> {
     /// The adapter of each agent program, which every session read
     /// goes through.
     pub programs: Programs<'a>,
-    pub requests: &'a RequestFolder,
+    /// pde-gh-write's `pr-write/` and request-approval's `approval/`.
+    pub requests: &'a [RequestFolder; 2],
     pub parked: &'a ParkedFolder,
     /// This hub's own pane, from `HERDR_PANE_ID`, or `None` outside
     /// Herdr. Nothing closes it, and it is never a status row.
@@ -229,7 +230,7 @@ pub struct OwnedTools {
     pub pull_requests: GhCli,
     pub opencode: OpenCodeProgram,
     pub pi: PiProgram,
-    pub requests: RequestFolder,
+    pub requests: [RequestFolder; 2],
     pub parked: ParkedFolder,
     pub own_pane: Option<String>,
     pub own_session: Option<SessionRef>,

@@ -19,7 +19,7 @@ use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::{ProgramError, ProgramName, SessionRef};
-use crate::external::requests::PrRequest;
+use crate::external::requests::{OpenRequests, RequestSource, SavedRequests};
 use crate::watch::wait;
 
 /// The facts of every session, and what the status view needs beside
@@ -206,13 +206,7 @@ pub(crate) fn collect_session_facts(
             }
         }
     }
-    let open_requests = tools
-        .requests
-        .list_open_requests()
-        .map_err(|source| HubError::File {
-            path: tools.requests.folder().to_owned(),
-            source,
-        })?;
+    let open_requests = read_open_requests(tools)?;
     // A file that does not parse may hold a session's waiting approval,
     // so every live session stays until the file is fixed.
     let has_bad_request = open_requests.bad_files > 0;
@@ -537,16 +531,61 @@ fn has_newer_live_session(
         .any(|session| live_ids.contains(session))
 }
 
+/// Returns the open requests of both request folders as one list.
+///
+/// # Errors
+///
+/// `HubError::File` when a request folder cannot be read.
+pub(crate) fn read_open_requests(tools: &Tools<'_>) -> Result<OpenRequests, HubError> {
+    let mut merged = OpenRequests::default();
+    for folder in tools.requests {
+        let open = folder
+            .list_open_requests()
+            .map_err(|source| HubError::File {
+                path: folder.folder().to_owned(),
+                source,
+            })?;
+        merged.requests.extend(open.requests);
+        merged.recent.extend(open.recent);
+        merged.bad_files += open.bad_files;
+    }
+    Ok(merged)
+}
+
+/// Returns every request of both request folders as one list, judging
+/// expiry at `now`.
+///
+/// # Errors
+///
+/// `HubError::File` when a request folder cannot be read.
+pub(crate) fn read_saved_requests(
+    tools: &Tools<'_>,
+    now: Timestamp,
+) -> Result<SavedRequests, HubError> {
+    let mut merged = SavedRequests::default();
+    for folder in tools.requests {
+        let saved = folder
+            .list_saved_requests(now)
+            .map_err(|source| HubError::File {
+                path: folder.folder().to_owned(),
+                source,
+            })?;
+        merged.requests.extend(saved.requests);
+        merged.bad_files += saved.bad_files;
+    }
+    Ok(merged)
+}
+
 /// Tells whether one of the requests came from the agent's pane or
 /// session.
-pub(crate) fn match_open_request(agent: &Agent, requests: &[PrRequest]) -> bool {
+pub(crate) fn match_open_request(agent: &Agent, requests: &[RequestSource]) -> bool {
     requests
         .iter()
         .any(|request| is_request_from(agent, request))
 }
 
 /// Tells whether the request came from the agent's pane or session.
-pub(crate) fn is_request_from(agent: &Agent, request: &PrRequest) -> bool {
+pub(crate) fn is_request_from(agent: &Agent, request: &RequestSource) -> bool {
     request.pane_id.as_deref() == Some(agent.pane_id.as_str())
         || (request.session_id.is_some() && request.session_id == agent.session_id)
 }
@@ -580,11 +619,11 @@ mod tests {
     fn match_open_request_needs_pane_or_session() {
         struct Case {
             name: &'static str,
-            request: PrRequest,
+            request: RequestSource,
             agent_session: Option<&'static str>,
             matched: bool,
         }
-        let make_request = |pane_id: Option<&str>, session_id: Option<&str>| PrRequest {
+        let make_request = |pane_id: Option<&str>, session_id: Option<&str>| RequestSource {
             pane_id: pane_id.map(str::to_owned),
             session_id: session_id.map(str::to_owned),
         };

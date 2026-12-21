@@ -168,6 +168,43 @@ class TestIsRequestLost:
         assert pde_sweep.is_request_lost(record, NOW) is lost
 
 
+class TestFindLostRequests:
+    """Lost requests come from ``pde/pr-write/`` and ``pde/approval/``."""
+
+    def test_lists_lost_approval_records(self, tmp_path: Path) -> None:
+        """An expired request-approval record is listed from its card.
+
+        request-approval saves its requests in ``pde/approval/``, not
+        in ``pde/pr-write/``. A sweep that read one folder would hide
+        every lost request of the other tools.
+        """
+        approvals = tmp_path / "pde/approval"
+        approvals.mkdir(parents=True)
+        record = {
+            "version": 1,
+            "id": "cd1234ffff",
+            "state": "pending",
+            "updated": format_go_time(NOW - timedelta(hours=5)),
+            "card": {
+                "tool": "Tracker",
+                "action": "create issue",
+                "target": "",
+                "where": "PROJ project",
+                "subject": "LCD flickers",
+            },
+        }
+        (approvals / "cd1234ffff.json").write_text(json.dumps(record))
+        sweep = pde_sweep.Sweep(tmp_path, tmp_path, NOW)
+
+        sweep.find_lost_requests()
+
+        lines = [line for _, line in sweep.items["lost-requests"]]
+        assert lines == [
+            f"cd1234ff pending {record['updated'][:16]} PROJ project"
+            " Tracker create issue | LCD flickers"
+        ]
+
+
 class TestClassifyWorktree:
     """Only worktrees with unsaved work get their own line."""
 
@@ -401,8 +438,10 @@ class TestRun:
 
         report = run_sweep(home, bin_folder)
 
-        assert read_items(report, "lost-requests")[0].startswith(
-            "- ab5246d8 pending"
+        saved = home / ".local/state/pde/pr-write/ab5246d8ffff.json"
+        updated = json.loads(saved.read_text())["updated"][:16]
+        assert read_items(report, "lost-requests")[0] == (
+            f"- ab5246d8 pending {updated} o/r pr create | Add the thing"
         )
         assert read_items(report, "stuck-cards") == ["- ABCD-001 active"]
         assert read_items(report, "review-cards-pr-done") == [

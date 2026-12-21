@@ -232,14 +232,16 @@ the user which session waits, what it asks and your recommendation.
 The user answers in that session's pane; never answer it yourself.
 
 The `status-updates` skill says to look up an approval's state now
-before you list it as waiting. For pde-gh-write requests, look it up
-with `hub requests`, even to repeat a line from a handoff or your
-notes. Only state `pending` waits on the user. A `hub status` WHY of
-`request in the last hour` means a request already finished. Its
-`approval waits` also covers approved and running requests and an
-unreadable request file, so it alone does not mean the user owes an
-answer. This check goes once the hub's question queue lists live
-approvals itself.
+before you list it as waiting. For pde-gh-write and request-approval
+requests, look it up with `hub requests`, even to repeat a line from a
+handoff or your notes. Only state `pending` waits on the user. List a
+`needs a newer hub` request as still waiting until it ends, as
+`status-updates` asks; `hub-rs/docs/reference/commands.md` gives the
+rule. A `hub status` WHY of `request in the last hour` means a request
+already finished or needs a newer hub. Its `approval waits` also covers
+approved and running requests and an unreadable request file, so it
+alone does not mean the user owes an answer. This check goes once the
+hub's question queue lists live approvals itself.
 
 ## Cards
 

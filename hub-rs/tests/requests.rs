@@ -14,7 +14,7 @@ const NOW: &str = "2026-11-16T10:00:00Z";
 
 /// Test tools with two live agents, demo-kb-007-impl matched by pane
 /// and demo-kb-008-impl by session ID `ses_008`, and an empty
-/// pde-gh-write request folder.
+/// pde-gh-write request folder `pr-write`.
 fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
@@ -90,7 +90,7 @@ fn run_requests_shows_state_and_filing_session() {
     assert_eq!(
         outcome.lines,
         [
-            "REF      SESSION           STATE     AGE    PULL REQUEST",
+            "REF      SESSION           STATE     AGE    SUMMARY",
             "Aaa0005  -                 approved  2m     app #20 merge",
             "Aaa0004  demo-kb-008-impl  pending   5m     app #20 merge",
             "Aaa0001  demo-kb-007-impl  ran       40m    app #20 merge",
@@ -140,8 +140,45 @@ fn run_requests_hides_old_or_orphaned_requests() {
     assert_eq!(
         outcome.lines,
         [
-            "REF      SESSION           STATE  AGE  PULL REQUEST",
+            "REF      SESSION           STATE  AGE  SUMMARY",
             "Aaa0001  demo-kb-007-impl  ran    40m  app #20 merge",
+        ]
+    );
+}
+
+/// request-approval saves its requests in `approval/`, beside
+/// pde-gh-write's in `pr-write/`. The list must show both, and name an
+/// approval by its card, or the user never learns what waits.
+#[test]
+fn run_requests_lists_approval_requests_by_card() {
+    let (test_tools, requests) = make_tools_with_live_agents();
+    write_request(
+        &requests,
+        "aa0004",
+        "pending",
+        SignedDuration::from_mins(5),
+        json!({"session_id": "ses_008"}),
+    );
+    let approvals = test_tools.state_folder().join("approval");
+    fs::create_dir(&approvals).unwrap();
+    let approval = json!({
+        "version": 1,
+        "id": "bb0001",
+        "state": "pending",
+        "updated": "2026-11-16T09:58:00Z",
+        "pane_id": "w1:demo-kb-007-impl",
+        "card": {"tool": "Tracker", "action": "create issue", "target": "", "where": "PROJ project"},
+    });
+    fs::write(approvals.join("bb0001.json"), approval.to_string()).unwrap();
+
+    let outcome = run_requests(&test_tools.tools(), false, NOW.parse().unwrap()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "REF      SESSION           STATE    AGE  SUMMARY",
+            "Abb0001  demo-kb-007-impl  pending  2m   Tracker: create issue, PROJ project",
+            "Aaa0004  demo-kb-008-impl  pending  5m   app #20 merge",
         ]
     );
 }

@@ -833,7 +833,8 @@ mod git {
 mod requests {
     use std::fs;
 
-    use hub::external::requests::RequestFolder;
+    use hub::external::requests::{RequestFolder, RequestKind};
+    use jiff::Timestamp;
     use serde_json::json;
 
     use super::common::TempFolder;
@@ -869,7 +870,7 @@ mod requests {
         write("e.json", "{cut off".to_owned());
         write("notes.txt", "not a request".to_owned());
 
-        let open = RequestFolder::new(folder.path().to_owned())
+        let open = RequestFolder::new(folder.path().to_owned(), RequestKind::PullRequest)
             .list_open_requests()
             .unwrap();
 
@@ -888,6 +889,29 @@ mod requests {
             ]
         );
         assert_eq!(open.bad_files, 1);
+    }
+
+    /// A hub cannot trust the state of an approval file whose version it
+    /// does not know, such as version 2 or no version. It must list the
+    /// file as `needs a newer hub`, which tells the user to update the
+    /// hub, and never count it as open.
+    #[test]
+    fn list_saved_requests_never_opens_newer_version() {
+        let folder = TempFolder::new();
+        let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
+        let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});
+        fs::write(folder.path().join("bb0001.json"), newer.to_string()).unwrap();
+        fs::write(folder.path().join("bb0002.json"), unversioned.to_string()).unwrap();
+
+        let saved = RequestFolder::new(folder.path().to_owned(), RequestKind::Approval)
+            .list_saved_requests(Timestamp::now())
+            .unwrap();
+
+        assert_eq!(saved.requests.len(), 2);
+        for request in &saved.requests {
+            assert_eq!(request.state, "needs a newer hub", "{}", request.id);
+            assert!(!request.is_open, "{}", request.id);
+        }
     }
 }
 

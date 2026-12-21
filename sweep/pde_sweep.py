@@ -6,7 +6,8 @@ someone waits on. One pull request write sat unseen for 16 hours that
 way. The sweep looks for six kinds of lost work and writes them to
 ``$XDG_STATE_HOME/pde/sweep/latest.md``:
 
-- lost-requests: pde-gh-write requests nobody will approve or run
+- lost-requests: pde-gh-write and request-approval requests nobody
+  will approve or run
 - stuck-cards: cards with no session and no ``next:`` note
 - review-cards-pr-done: review cards whose pull request merged or
   closed
@@ -46,8 +47,8 @@ KINDS = [
     "hub-leftovers",
 ]
 MAX_ITEMS = 10
-# pde-gh-write stops offering a pending request this long after its
-# last change.
+# pde-gh-write and request-approval stop offering a pending request
+# this long after its last change.
 REQUEST_EXPIRY = timedelta(hours=4)
 # Approved and running requests finish in minutes, so one unchanged
 # for an hour lost its runner.
@@ -189,8 +190,10 @@ class Sweep:
         return "\n".join(lines) + "\n"
 
     def find_lost_requests(self) -> None:
-        """List pde-gh-write requests nobody will approve or run."""
-        for path in sorted((self.state / "pde/pr-write").glob("*.json")):
+        """List requests nobody will approve or run, from both folders."""
+        paths = sorted((self.state / "pde/pr-write").glob("*.json"))
+        paths += sorted((self.state / "pde/approval").glob("*.json"))
+        for path in paths:
             try:
                 record = json.loads(path.read_text())
             except (OSError, ValueError) as error:
@@ -458,7 +461,7 @@ class Sweep:
 
 
 def is_request_lost(record: dict[str, Any], now: datetime) -> bool:
-    """Tell whether a pde-gh-write request waits on nobody.
+    """Tell whether a request waits on nobody.
 
     A pending request is lost once the user dismissed it or it expired.
     An approved or running request is lost when it has not changed for
@@ -506,27 +509,39 @@ def read_updated(record: dict[str, Any]) -> datetime:
 
 
 def describe_request(record: dict[str, Any]) -> str:
-    """Return one line naming a request, its repo and its command.
+    """Return one line naming a request, where it acts and its command.
 
     Args:
         record: One request file.
 
     Returns:
         A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``.
+        create | title``. For a request-approval record, the card gives
+        where, tool, action, target and subject, as in ``PROJ project
+        Tracker create issue | LCD flickers`` after the time.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
-    command = " ".join(record.get("args", [])[:2])
-    title = (
-        record.get("pr_title")
-        or record.get("title")
-        or record.get("session_title")
-        or "-"
-    )
+    card = record.get("card") or {}
+    if not isinstance(card, dict):
+        card = {}  # A card that is not an object counts as none.
+    if card:
+        where = card.get("where") or "-"
+        parts = [card.get("tool"), card.get("action"), card.get("target")]
+        command = " ".join(part for part in parts if part)
+        title = card.get("subject") or "-"
+    else:
+        where = record.get("repo") or "-"
+        command = " ".join(record.get("args", [])[:2])
+        title = (
+            record.get("pr_title")
+            or record.get("title")
+            or record.get("session_title")
+            or "-"
+        )
     return (
         f"{str(record.get('id', ''))[:8]} {record.get('state')}{dismissed}"
-        f" {updated} {record.get('repo') or '-'} {command} | {title}"
+        f" {updated} {where} {command} | {title}"
     )
 
 

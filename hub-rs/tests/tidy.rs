@@ -1531,6 +1531,37 @@ fn run_clean_keeps_worker_with_recent_request() {
     assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
 }
 
+/// A worker whose card's work is over may wait on a request-approval
+/// request in `approval/`. Its tab must stay open, or the user
+/// approves a request whose session is gone.
+#[test]
+fn run_clean_keeps_worker_with_pending_approval() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    let approvals = test_tools.state_folder().join("approval");
+    fs::create_dir_all(&approvals).unwrap();
+    let request = json!({
+        "version": 1,
+        "state": "pending",
+        "pane_id": "w1:demo-kb-001-impl",
+        "updated": Timestamp::now().to_string(),
+    });
+    fs::write(approvals.join("a.json"), request.to_string()).unwrap();
+
+    let outcome = clean(&test_tools, false);
+
+    assert_eq!(
+        outcome.lines,
+        ["kept demo-kb-001-impl: approval waits", "nothing to close"]
+    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
 /// A parked session can reopen only from its record, and a person
 /// finds it again from the card. The record must name the session,
 /// card and workspace, the card must list the session, and only then

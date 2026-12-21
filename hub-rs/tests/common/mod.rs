@@ -843,10 +843,11 @@ impl Program for InMemoryProgram {
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
-/// folder `state`, with its request folder `pr-write` and parked folder
-/// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
-/// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
-/// `prs` tool's list `prs/list.json`. The request and parked folders,
+/// folder `state`, with its request folders `pr-write` and `approval`
+/// and parked folder `hub/parked`; the OpenCode database
+/// `opencode.db`; the `regent` and `pi` commands and `pi-sessions`
+/// folder of the Pi adapter; and the `prs` tool's list
+/// `prs/list.json`. The request and parked folders,
 /// the commands, the sessions folder and the list do not exist until a
 /// test writes them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
@@ -862,7 +863,7 @@ pub struct TestTools {
     pub pr_list: PathBuf,
     opencode: OpenCodeProgram,
     pi: PiProgram,
-    requests: RequestFolder,
+    requests: [RequestFolder; 2],
     parked: ParkedFolder,
     state_folder: PathBuf,
     folder: TempFolder,
@@ -888,7 +889,7 @@ impl TestTools {
                 folder.path().join("pi"),
                 folder.path().join("pi-sessions"),
             ),
-            requests: RequestFolder::new(state_folder.join("pr-write")),
+            requests: RequestFolder::new_pair(&state_folder),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
             folder,
