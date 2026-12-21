@@ -28,7 +28,7 @@ SONNET_GH = "github-copilot/claude-sonnet-5"
 LUNA_OA = "openai/gpt-6-luna"
 LUNA_GO = "opencode-go/gpt-6-luna"
 HAIKU_CC = "claude-code/claude-haiku-5-5"
-QWEN_FLASH = "goog/qwen3.8-flash"
+GLIMMER = "goog/muse-glimmer-1.5"
 QWEN = "goog/qwen3.8"
 ALL_NAMES = [
     OPUS_CC,
@@ -38,7 +38,7 @@ ALL_NAMES = [
     LUNA_OA,
     LUNA_GO,
     HAIKU_CC,
-    QWEN_FLASH,
+    GLIMMER,
     QWEN,
 ]
 WITHOUT_OPUS_CC = [name for name in ALL_NAMES if name != OPUS_CC]
@@ -437,7 +437,7 @@ class TestPick:
         [
             pytest.param(
                 "local-read",
-                ["--check-failed", QWEN_FLASH],
+                ["--check-failed", GLIMMER],
                 LUNA_OA,
                 id="local-kind",
             ),
@@ -507,7 +507,7 @@ class TestPick:
             pytest.param(
                 "local-read",
                 "opencode-subagent",
-                {"model": QWEN_FLASH, "effort": "none"},
+                {"model": GLIMMER, "effort": "none"},
                 id="effort-none",
             ),
             pytest.param(
@@ -828,7 +828,7 @@ class TestAudit:
                 "opencode-subagent",
                 {
                     "providerID": "goog",
-                    "id": "qwen3.8-flash",
+                    "id": "muse-glimmer-1.5",
                     "variant": "default",
                 },
                 None,
