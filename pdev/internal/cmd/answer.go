@@ -7,7 +7,7 @@ import (
 )
 
 func saveAnswer(id, choice string) int {
-	lockFile, err := approval.LockAny(id)
+	lockFile, err := approval.Lock(id)
 	if err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed

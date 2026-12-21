@@ -68,11 +68,11 @@ func TestRequestRecordsHerdrAgentContext(t *testing.T) {
 		request approval.Saved
 	}{
 		{
-			name:    "record",
+			name:    "GitHub request",
 			request: &approval.Record{Shared: approval.Shared{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"}},
 		},
 		{
-			name:    "envelope",
+			name:    "other tool's request",
 			request: envelope,
 		},
 	} {

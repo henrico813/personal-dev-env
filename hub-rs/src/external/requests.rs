@@ -1,5 +1,5 @@
-//! Reads the pde-gh-write request files, read-only. Only pde-gh-write
-//! writes them, and only the user approves a request.
+//! Reads the approval request files, read-only. Their folder holds every
+//! tool's requests, and only the user approves a request.
 
 use std::fs;
 use std::io;
@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
-/// The folder of request files, `pde/pr-write/` in the state folder
+/// The folder of request files, `pde/approval/` in the state folder
 /// `XDG_STATE_HOME` names, else in `~/.local/state`.
 pub struct RequestFolder {
     folder: PathBuf,
 }
 
-/// The states of a request pde-gh-write has not finished. An
+/// The states of a request the approval runner has not finished. An
 /// `approved` request waits for `gh` to start.
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
@@ -22,9 +22,8 @@ const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 /// state. A worker often files its next request soon after one runs.
 const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 
-/// pde-gh-write's `approval.Expiry`. Its runner gives up on a pending
-/// or approved request this long after the last change, so `gh` never
-/// runs for it.
+/// pdev's `approval.Expiry`. The runner gives up on a pending or
+/// approved request this long after the last change, so it never runs.
 const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
 /// One request, a pull request change that waits on the user or on
@@ -47,16 +46,16 @@ pub struct OpenRequests {
     pub bad_files: usize,
 }
 
-/// One request file as pde-gh-write saved it.
+/// One request file in `pde/approval/`, of any tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedRequest {
     pub id: String,
     /// The saved `state`, or `expired` for a pending or approved
     /// request past `REQUEST_EXPIRY`.
     pub state: String,
-    /// pde-gh-write may still act on it. Its state is pending, approved or running,
-    /// and changed within `REQUEST_EXPIRY`. A run that died stays
-    /// `running` in its file, and pde-gh-write never retries it.
+    /// pdev may still act on it. Its state is pending, approved or
+    /// running, and changed within `REQUEST_EXPIRY`. A run that died
+    /// stays `running` in its file, and pdev never retries it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
@@ -74,8 +73,8 @@ impl SavedRequest {
         format!("A{}", self.id.chars().take(6).collect::<String>())
     }
 
-    /// Returns how long a pending request has before pde-gh-write lets
-    /// it expire, or `None` when it is not pending or has no time.
+    /// Returns how long a pending request has before it expires, or
+    /// `None` when it is not pending or has no time.
     pub fn find_time_left(&self, now: Timestamp) -> Option<SignedDuration> {
         let changed = self.changed.filter(|_| self.state == "pending")?;
         Some(REQUEST_EXPIRY - now.duration_since(changed))
@@ -165,7 +164,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         state: if is_expired { "expired" } else { saved_state }.to_owned(),
         is_open: OPEN_STATES.contains(&saved_state) && !is_old,
         changed,
-        pull_request: describe_pull_request(raw),
+        pull_request: describe_pull_request(&raw["payload"]),
         source: PrRequest {
             pane_id: read_text("pane_id"),
             session_id: read_text("session_id"),
@@ -188,8 +187,8 @@ fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
 }
 
 /// Returns the repository's short name, the pull request number when
-/// the action takes one, and the action, from `repo` and `args` such as
-/// `["pr", "merge", "15", ...]`.
+/// the action takes one, and the action, from a GitHub request's
+/// payload `repo` and `args` such as `["pr", "merge", "15", ...]`.
 fn describe_pull_request(raw: &Value) -> String {
     let repo = raw["repo"]
         .as_str()

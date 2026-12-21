@@ -1481,7 +1481,7 @@ fn run_clean_closes_nothing_while_requests_unreadable() {
         "DEMO-KB-001",
         Stage::Done,
     );
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir_all(&requests).unwrap();
     fs::write(requests.join("a.json"), "{cut off").unwrap();
 
@@ -1510,7 +1510,7 @@ fn run_clean_keeps_worker_with_recent_request() {
         "DEMO-KB-001",
         Stage::Done,
     );
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir_all(&requests).unwrap();
     let request = json!({
         "state": "ran",

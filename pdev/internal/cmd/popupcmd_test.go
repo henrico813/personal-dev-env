@@ -112,7 +112,7 @@ func TestPopupShowsAskerAndSavesWorkspace(t *testing.T) {
 // reopened from the inbox could keep waiting indefinitely.
 func TestDismissedRequestStaysHidden(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	// The record was last changed an hour ago, and the envelope just now.
+	// The GitHub request was last changed an hour ago, and the demo tool's just now.
 	saved := time.Now().Add(-time.Hour).Round(0)
 	rec := approval.Record{Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Updated: saved}}
 	if err := approval.Write(rec); err != nil {

@@ -76,12 +76,12 @@ func TestAskYesNoNamesRequestKind(t *testing.T) {
 		want    string
 	}{
 		{
-			name:    "record",
-			request: &approval.Record{},
+			name:    "GitHub request",
+			request: &approval.Envelope{SavedTool: approval.GitHubTool},
 			want:    "Approve this pull request?",
 		},
 		{
-			name:    "envelope",
+			name:    "other tool's request",
 			request: &approval.Envelope{SavedTool: "demo"},
 			want:    "Approve this request?",
 		},
