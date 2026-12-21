@@ -33,7 +33,7 @@ const (
 // Runs an approved request with r, or reports what an earlier call left. The
 // request lock is held throughout, so of several callers only the first runs it.
 func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
-	lockFile, err := LockAny(id)
+	lockFile, err := Lock(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
@@ -116,7 +116,7 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 // a count can find a request that ran twice. A failed write is ignored,
 // since the log must never stop an approved run.
 func logRun(id, tool string) {
-	path := filepath.Join(filepath.Dir(stateDir()), "approval-runs.log")
+	path := filepath.Join(filepath.Dir(buildEnvelopeDir()), "approval-runs.log")
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return

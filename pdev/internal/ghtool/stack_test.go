@@ -405,3 +405,37 @@ func TestMergeFindsCardBesideProgram(t *testing.T) {
 		t.Errorf("card got %q, want %q", got, want)
 	}
 }
+
+// Run picks a merge by a GitHub envelope's Action, not by its payload. A
+// mismatch must be refused, or a merge could skip its stack checks or run in
+// place of the approved command.
+func TestCheckReadyRefusesMismatchedAction(t *testing.T) {
+	gh, _ := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+	cases := []struct {
+		name   string
+		action string
+		args   []string
+	}{
+		{
+			name:   "merge payload under another action",
+			action: "create",
+			args:   []string{"pr", "merge", "12"},
+		},
+		{
+			name:   "merge action over another payload",
+			action: "merge",
+			args:   []string{"pr", "close", "12"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, _ := json.Marshal(approval.Record{Args: tc.args})
+
+			err := githubRunner{gh: gh}.CheckReady(approval.RunInput{Action: tc.action, Payload: payload})
+
+			if err == nil {
+				t.Errorf("CheckReady accepted action %s for gh %v, want a refusal", tc.action, tc.args)
+			}
+		})
+	}
+}

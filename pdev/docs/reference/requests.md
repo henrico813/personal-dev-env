@@ -342,15 +342,15 @@ the sidebar marker before it exits.
 
 ## Files
 
-Requests are saved in the state directory,
-`${XDG_STATE_HOME:-~/.local/state}/pde/pr-write/`. It is created with mode
+Requests of every tool are saved in one folder,
+`${XDG_STATE_HOME:-~/.local/state}/pde/approval/`. It is created with mode
 0700 and the files with 0600.
 
 | File | Purpose |
 |---|---|
-| `ID.json` | The request record |
-| `ID.json.lock` | Lock file; only the program holding it may change the record or run `gh` |
-| `.record-*` | Temporary file while a record is saved |
+| `ID.json` | The request, saved as an envelope; a GitHub request has `tool` `github`, `adapter` `builtin:github` and its record in `payload` |
+| `ID.json.lock` | Lock file; only the program holding it may change the request or run it |
+| `.record-*` | Temporary file while a request is saved |
 | `open-popup` | JSON with `pid`, `workspace_id`, and for another tool's popup `name`, of the open PDE popup; removed when it closes. See [Another Tool's Popup](#another-tools-popup) |
 
 Each run of `gh` for an approved request adds one line to
@@ -360,7 +360,12 @@ the tool name `github` and the time in UTC, such as
 adds no line. A request ID on two lines ran again, as after `--retry` or
 expiry. No program trims the log.
 
-Record fields, with those omitted when empty marked as optional:
+A GitHub request's fields, with those omitted when empty marked as
+optional. `args`, `title`, `body`, `body_file`, `approval_text`, `gh`,
+`repo` and `pr_title` are in the envelope's `payload`; the rest are
+top-level keys. Answers and runs update the top-level keys only. The
+payload's copy of the top-level keys is not updated after a run, so
+`payload.state` can still read `approved`; read them at the top level.
 
 | Field | Meaning |
 |---|---|

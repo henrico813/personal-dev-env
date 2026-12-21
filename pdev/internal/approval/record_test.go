@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// A pr-write file saved by an older build must still load, and pde-sweep and
-// the hub requests command read these keys. Moving a field into Shared must
-// keep its key.
+// A GitHub request saved by an earlier build must still load, and pde-sweep
+// and the hub requests command read these keys. Moving a field into Shared
+// must keep its key.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{
 		Shared: Shared{ID: "id", Directory: "dir", Created: time.Now(), Updated: time.Now(),

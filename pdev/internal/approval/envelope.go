@@ -15,16 +15,19 @@ import (
 // The envelope file format. LoadEnvelope refuses any other version.
 const EnvelopeVersion = 1
 
-// A request of a tool other than GitHub, saved in
-// $XDG_STATE_HOME/pde/approval/ID.json. Changing a JSON tag drops that field
-// from requests an older build saved.
+// The Adapter of every GitHub envelope, since GitHub has no registry file.
+const GitHubAdapter = "builtin:github"
+
+// A request of any tool, saved in $XDG_STATE_HOME/pde/approval/ID.json; a
+// GitHub envelope's payload is a Record, as Write saves it. Changing a JSON tag
+// drops that field from requests an older build saved.
 type Envelope struct {
 	Shared
 	Version   int    `json:"version"`
 	SavedTool string `json:"tool"` // Not Tool, which is Saved's method name.
 	Action    string `json:"action"`
-	// The registry program at creation. RunInput refuses to run once the
-	// registry names another.
+	// The registry program at creation, or GitHubAdapter. RunInput refuses to
+	// run once the registry names another.
 	Adapter       string          `json:"adapter"`
 	Payload       json.RawMessage `json:"payload"`
 	PayloadSHA256 string          `json:"payload_sha256"`
@@ -61,7 +64,7 @@ func BuildEnvelopeID(tool, action string, request []byte, requestDir string) str
 // pending one, under the request lock. With retry set, an envelope whose run
 // failed with Unchanged is prepared again.
 func LoadOrCreateEnvelope(a Adapter, action, requestDir, id string, request []byte, retry bool) (*Envelope, error) {
-	lock, err := lockPath(buildEnvelopePath(id))
+	lock, err := Lock(id)
 	if err != nil {
 		return nil, err
 	}
@@ -150,13 +153,17 @@ func (env *Envelope) RunInput() (RunInput, error) {
 		return RunInput{}, fmt.Errorf("request %s: its payload does not match payload_sha256", env.ID)
 	}
 	if !IsStillRegistered(env.SavedTool, env.Adapter) {
-		return RunInput{}, fmt.Errorf("request %s: %s is no longer the registered adapter of %s", env.ID, env.Adapter, env.SavedTool)
+		return RunInput{}, fmt.Errorf("request %s: %s is not the adapter of %s", env.ID, env.Adapter, env.SavedTool)
 	}
 	return RunInput{ID: env.ID, Action: env.Action, Directory: env.Directory, Payload: env.Payload}, nil
 }
 
-// Reports whether the one registry file for tool still names program.
+// Reports whether the one registry file for tool still names program. For
+// GitHub, which has no registry file, it reports whether program is GitHubAdapter.
 func IsStillRegistered(tool, program string) bool {
+	if tool == GitHubTool {
+		return program == GitHubAdapter
+	}
 	entry, err := findEntry(tool)
 	return err == nil && entry.Program == program
 }
@@ -174,8 +181,14 @@ func buildEnvelopePath(id string) string {
 	return filepath.Join(buildEnvelopeDir(), id+".json")
 }
 
+// Returns $XDG_STATE_HOME/pde/approval, the one folder of every tool's requests.
 func buildEnvelopeDir() string {
-	return filepath.Join(filepath.Dir(stateDir()), "approval")
+	root := os.Getenv("XDG_STATE_HOME")
+	if root == "" {
+		home, _ := os.UserHomeDir()
+		root = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(root, "pde", "approval")
 }
 
 func hashSHA256(data []byte) string {

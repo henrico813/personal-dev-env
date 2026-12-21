@@ -14,7 +14,7 @@ const NOW: &str = "2026-11-16T10:00:00Z";
 
 /// Test tools with two live agents, demo-kb-007-impl matched by pane
 /// and demo-kb-008-impl by session ID `ses_008`, and an empty
-/// pde-gh-write request folder.
+/// approval request folder.
 fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
@@ -24,7 +24,7 @@ fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
             ..make_agent("demo-kb-008-impl", AgentStatus::Idle)
         },
     ];
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     (test_tools, requests)
 }
@@ -36,8 +36,7 @@ fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDurati
     let mut request = json!({
         "id": id,
         "state": state,
-        "repo": "demo/app",
-        "args": ["pr", "merge", "20"],
+        "payload": {"repo": "demo/app", "args": ["pr", "merge", "20"]},
         "updated": (now - changed_age).to_string(),
     });
     request
