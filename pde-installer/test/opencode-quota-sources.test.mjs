@@ -171,6 +171,15 @@ describe("readCopilotQuota", () => {
     });
   });
 
+  /** A paid plan holds premium requests, the quota that runs out first. */
+  test("shows premium window when plan has it", () => {
+    const premium_interactions = { ...copilotAnswer.quota_snapshots.premium_interactions, has_quota: true, entitlement: 300, percent_remaining: 40 };
+
+    const check = readCopilotQuota({ ...copilotAnswer, quota_snapshots: { premium_interactions } });
+
+    assert.deepEqual(check, { ok: true, windows: [{ name: "premium", usedPercent: 60, resetsAt: Date.UTC(2030, 0, 1) }] });
+  });
+
   /** An account whose quotas are all absent has no plan to show, and `no-plan` hides its line. */
   test("codes only absent quotas as no-plan", () => {
     const { premium_interactions } = copilotAnswer.quota_snapshots;
