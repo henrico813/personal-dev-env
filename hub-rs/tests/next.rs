@@ -12,8 +12,8 @@ use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
 
 use common::{
-    OpenCodeRow, TestTools, make_agent, make_opencode_session, make_refusal, make_time,
-    read_events, write_opencode_db, write_opencode_session,
+    OpenCodeRow, TestTools, approve_rules, make_agent, make_opencode_session, make_refusal,
+    make_time, read_events, write_opencode_db, write_opencode_session,
 };
 
 /// Runs one `run_next` check and returns its line.
@@ -97,9 +97,9 @@ fn set_hub_context(test_tools: &mut TestTools, tokens: u64) {
     write_opencode_db(&test_tools.build_opencode_path(), &[step]);
 }
 
-/// Makes this hub `kanban-hub-2`, in pane `w1:kanban-hub-2`, with a
-/// `rules.md` model at medium effort and a `handoff` event from the old
-/// hub `kanban-hub-1` whose review is due. Returns the review file.
+/// Makes this hub `kanban-hub-2`, in pane `w1:kanban-hub-2`, with an
+/// approved `rules.md` model at medium effort and a `handoff` event from
+/// the old hub `kanban-hub-1` whose review is due. Returns the review file.
 fn add_due_review(test_tools: &mut TestTools) -> PathBuf {
     test_tools
         .herdr
@@ -107,11 +107,9 @@ fn add_due_review(test_tools: &mut TestTools) -> PathBuf {
         .push(make_agent("kanban-hub-2", AgentStatus::Working));
     test_tools.own_pane = Some("w1:kanban-hub-2".to_owned());
     let run_path = test_tools.run_path();
-    fs::write(
-        run_path.join("rules.md"),
-        "- start hubs with `--model 'claude-code/claude-opus-5-5#medium'`.\n",
-    )
-    .unwrap();
+    let model_rule = "- start hubs with `--model 'claude-code/claude-opus-5-5#medium'`.";
+    fs::write(run_path.join("rules.md"), format!("{model_rule}\n")).unwrap();
+    approve_rules(&run_path, &[model_rule]);
     let review = test_tools
         .state_folder()
         .join("handoffs/20261111-kanban-hub-1-review.md");

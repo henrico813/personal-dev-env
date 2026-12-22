@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hub::commands::next::{NextOptions, run_next};
+use hub::commands::rules::{AdapterStep, run_approval_adapter};
 use hub::external::cards::{
     BlockedCard, Board, BoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
 };
@@ -29,9 +30,10 @@ use hub::external::requests::RequestFolder;
 use hub::shared::Tools;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
+use jiff::civil::date;
 use jiff::{Timestamp, Zoned};
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Herdr, as the `Herdr` trait, with its agents and workspaces in
 /// memory. It records each prompt, Enter press, mark, clear, hub tag,
@@ -1253,4 +1255,20 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
         &["push", "origin", "feat/demo-kb-001-fix"],
     );
     main
+}
+
+/// Records `lines`, already in the `rules.md` of the run folder at
+/// `folder`, as approved, through the adopt run pdev starts after a yes.
+pub fn approve_rules(folder: &Path, lines: &[&str]) {
+    let call = json!({
+        "protocol": 1,
+        "action": "adopt-rules",
+        "directory": folder,
+        "request_id": "req-approve",
+        "payload": {"adopt": lines},
+    });
+    let outcome =
+        run_approval_adapter(AdapterStep::Run, &call.to_string(), date(2026, 12, 1)).unwrap();
+    let reply: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    assert_eq!(reply["exit"], 0, "{reply}");
 }

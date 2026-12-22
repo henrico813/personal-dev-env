@@ -211,6 +211,16 @@ func reconcile(config config, runner run.Runner) error {
 		return fail("tmux", err)
 	}
 	journals = append(journals, tmuxJournal)
+	// Mark old hub folders before the local builds install a hub that ignores
+	// unapproved rules. The marker needs no journal, since an older hub
+	// ignores it.
+	markedHubFolders := false
+	if config.Profile.Has(profile.Development) {
+		markedHubFolders, err = markHubFoldersForAdopt(config.Home, runner, time.Now())
+		if err != nil {
+			return fail("rules adopt marker", err)
+		}
+	}
 	// Order matters: runtimes precede their package tools, and config precedes
 	// builds that use files installed by chezmoi.
 	buildManager := builds.New(config.Home, config.RepoRoot, runner)
@@ -296,6 +306,13 @@ func reconcile(config config, runner run.Runner) error {
 	}
 	if err := fsutil.CommitJournals(journals...); err != nil {
 		return fmt.Errorf("clean successful backups: %w", err)
+	}
+	// The stamp waits until every stage succeeded, so a failed install
+	// marks the hub folders again next time.
+	if markedHubFolders {
+		if err := writeAdoptStamp(config.Home); err != nil {
+			return fmt.Errorf("rules adopt stamp: %w", err)
+		}
 	}
 	// Record before the lesson render and the OpenCode refresh, so their
 	// errors cannot leave the previous build's record in place.

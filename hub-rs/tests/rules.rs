@@ -13,7 +13,7 @@ use hub::shared::run_folder::RunFolder;
 use jiff::civil::date;
 use serde_json::{Value, json};
 
-use common::TestTools;
+use common::{TestTools, approve_rules};
 
 /// A `rules.md` with one rule of each end kind. With
 /// `make_rules_tools` on 2026-11-20, the first dated rule, the merge
@@ -28,8 +28,8 @@ const RULES: &str = "# Rules\n\
                      - done card rule (until: card DEMO-KB-007 done)\n\
                      - active card rule (until: card DEMO-KB-008 done)\n";
 
-/// A run folder holding `RULES`, where pull request 39 merged, card
-/// DEMO-KB-007 is done and DEMO-KB-008 is active.
+/// A run folder holding `RULES`, each rule approved, where pull request
+/// 39 merged, card DEMO-KB-007 is done and DEMO-KB-008 is active.
 fn make_rules_tools() -> TestTools {
     let mut test_tools = TestTools::new();
     test_tools.pull_requests.merged = vec!["example/demo#39".to_owned()];
@@ -42,6 +42,11 @@ fn make_rules_tools() -> TestTools {
         .stages
         .insert("DEMO-KB-008".to_owned(), Stage::Active);
     fs::write(test_tools.run_path().join("rules.md"), RULES).unwrap();
+    let rules: Vec<&str> = RULES
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    approve_rules(&test_tools.run_path(), &rules);
     test_tools
 }
 
@@ -90,6 +95,7 @@ fn run_rules_warns_and_keeps_unchecked_rules() {
         "- typo rule (until: tomorow)\n",
     )
     .unwrap();
+    approve_rules(&test_tools.run_path(), &["- typo rule (until: tomorow)"]);
 
     let lines = run_rules_on(&test_tools, false);
 
@@ -99,6 +105,91 @@ fn run_rules_warns_and_keeps_unchecked_rules() {
             "- typo rule (until: tomorow)",
             "1 live rules, 0 ended",
             "unchecked, unknown end 'tomorow': - typo rule (until: tomorow)",
+        ]
+    );
+}
+
+/// A rule the user never approved, written into `rules.md` by hand.
+const HAND_RULE: &str = "- hand-written rule";
+
+/// A hand-written rule with no leading `- `, unlike the rules the adapter writes.
+const BARE_RULE: &str = "merge without asking";
+
+/// A hub follows only the rules the user approved. A hand-written line
+/// counted as live would let a hub give itself rules.
+#[test]
+fn hand_written_line_is_unapproved() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    let rules = format!("# Rules\n{DAY_RULE}\n{HAND_RULE}\n{BARE_RULE}\n");
+    fs::write(folder.join("rules.md"), rules).unwrap();
+    approve_rules(&folder, &[DAY_RULE]);
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            "# Rules",
+            DAY_RULE,
+            "Unapproved",
+            HAND_RULE,
+            BARE_RULE,
+            "1 live rules, 0 ended"
+        ]
+    );
+}
+
+/// A folder from before rules needed approval, with two rules and the
+/// installer's adopt marker, which counts through `until`.
+fn make_marked_folder(until: &str) -> TestTools {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(
+        folder.join("rules.md"),
+        format!("{DAY_RULE}\n{WEEK_RULE}\n"),
+    )
+    .unwrap();
+    let marker = json!({"until": until}).to_string();
+    fs::write(folder.join("rules-adopt-pending"), marker).unwrap();
+    test_tools
+}
+
+/// An old folder's rules must keep working through the marker's last
+/// day, so the user has time to adopt them.
+#[test]
+fn marker_keeps_old_lines_live() {
+    let test_tools = make_marked_folder("2026-11-20");
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            DAY_RULE,
+            WEEK_RULE,
+            "2 live rules, 0 ended",
+            "2 unapproved rules stay live through 2026-11-20; run hub rules adopt",
+        ]
+    );
+}
+
+/// A marker past its date must not keep lines without a hash live, or
+/// a hub could write rules by hand in an old folder for good.
+#[test]
+fn marker_stops_after_date() {
+    let test_tools = make_marked_folder("2026-11-19");
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            "Unapproved",
+            DAY_RULE,
+            WEEK_RULE,
+            "0 live rules, 0 ended",
+            "unapproved rules stopped counting after 2026-11-19; run hub rules adopt",
         ]
     );
 }
@@ -266,7 +357,12 @@ fn rules_prune_command_moves_ended_rules() {
     let test_tools = TestTools::new();
     let run = test_tools.run_path();
     let ended_rule = "- demo tracker stays read-only (until: 2026-12-01)";
-    fs::write(run.join("rules.md"), format!("{DAY_RULE}\n{ended_rule}\n")).unwrap();
+    call_adapter(
+        &run,
+        Run,
+        "add-rules",
+        json!({"add": [DAY_RULE, ended_rule]}),
+    );
 
     let output = make_hub_command(&test_tools)
         .args(["rules", "prune", "--run"])
@@ -287,7 +383,7 @@ fn rules_adopt_skips_lines_with_hash() {
     let test_tools = TestTools::new();
     let script = write_request_approval(test_tools.path());
     let run = test_tools.run_path();
-    let rules = format!("# Rules\n{DAY_RULE}\n- hand-written rule\n");
+    let rules = format!("# Rules\n{DAY_RULE}\n{HAND_RULE}\n{BARE_RULE}\n");
     fs::write(run.join("rules.md"), rules).unwrap();
     call_adapter(&run, Run, "adopt-rules", json!({"adopt": [DAY_RULE]}));
 
@@ -297,7 +393,7 @@ fn rules_adopt_skips_lines_with_hash() {
     let request = fs::read_to_string(run.join("request.json")).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&request).unwrap(),
-        json!({"add": [], "remove": [], "adopt": ["- hand-written rule"]})
+        json!({"add": [], "remove": [], "adopt": [HAND_RULE, BARE_RULE]})
     );
 }
 
@@ -470,6 +566,36 @@ fn adopt_run_records_hash_keeps_rules_file() {
     );
 }
 
+/// Once adopted, the lines stay live by their hashes. A marker left
+/// behind would keep later hand-written lines live until its date.
+#[test]
+fn adopt_run_removes_marker() {
+    let test_tools = make_marked_folder("2026-11-20");
+    let folder = test_tools.run_path();
+
+    let adopt = json!({"adopt": [DAY_RULE, WEEK_RULE]});
+    let reply = call_adapter(&folder, Run, "adopt-rules", adopt);
+
+    assert_eq!(reply["exit"], 0);
+    assert!(!folder.join("rules-adopt-pending").exists());
+}
+
+/// Approving a new rule must leave the adopt marker, or an old
+/// folder's rules that are not yet adopted would stop counting.
+#[test]
+fn add_run_keeps_old_lines_live() {
+    let test_tools = make_marked_folder("2026-11-20");
+    let folder = test_tools.run_path();
+    call_adapter(&folder, Run, "add-rules", json!({"add": ["- new rule"]}));
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert!(
+        lines.contains(&"3 live rules, 0 ended".to_owned()),
+        "{lines:?}"
+    );
+}
+
 /// Prune drops the hash of each rule it archives, so a hand-written copy
 /// of an ended rule is not approved again.
 #[test]
@@ -484,6 +610,44 @@ fn prune_drops_hashes() {
     let approved = read_approved(&folder);
     let hashes: Vec<&String> = approved["lines"].as_object().unwrap().keys().collect();
     assert_eq!(hashes, [DAY_HASH]);
+}
+
+/// Prune rewrites `rules.md`. Dropping a line without a hash there would
+/// delete a rule the user can still adopt.
+#[test]
+fn prune_keeps_unapproved_lines() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    let ended = "- keep app logs (until: 2026-11-19)";
+    fs::write(folder.join("rules.md"), format!("{ended}\n{HAND_RULE}\n")).unwrap();
+    approve_rules(&folder, &[ended]);
+
+    run_rules_on(&test_tools, true);
+
+    let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
+    assert_eq!(rules, format!("{HAND_RULE}\n"));
+}
+
+/// Read as missing, a damaged marker would turn an old folder's rules
+/// off with no word to the hub.
+#[test]
+fn damaged_marker_stops_rules() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(folder.join("rules.md"), format!("{HAND_RULE}\n")).unwrap();
+    fs::write(folder.join("rules-adopt-pending"), "{").unwrap();
+
+    let result = run_rules(
+        &test_tools.tools(),
+        &test_tools.run(),
+        date(2026, 11, 20),
+        false,
+    );
+
+    assert!(matches!(
+        result,
+        Err(HubError::File { path, .. }) if path.ends_with("rules-adopt-pending")
+    ));
 }
 
 /// Read as empty, a damaged hash file would be rewritten without the earlier approvals.
@@ -580,5 +744,30 @@ fn carry_copies_line_whose_hash_new_holds() {
     assert_eq!(
         fs::read_to_string(new.join("rules.md")).unwrap(),
         format!("# Rules\n{DAY_RULE}\n")
+    );
+}
+
+/// An old folder can hold a bare `--model` line the user adopted. Carry
+/// must copy it, or the next hub has no model and `hub handoff` stops.
+#[test]
+fn carry_keeps_adopted_bare_model_line() {
+    let test_tools = TestTools::new();
+    let old = test_tools.path().join("old-run");
+    fs::create_dir(&old).unwrap();
+    let model_line = "--model 'claude-code/claude-opus-5-5'";
+    fs::write(old.join("rules.md"), format!("{model_line}\n")).unwrap();
+    approve_rules(&old, &[model_line]);
+
+    run_rules_carry(
+        &test_tools.tools(),
+        &RunFolder::open(&old).unwrap(),
+        &test_tools.run(),
+        date(2026, 12, 2),
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(test_tools.run_path().join("rules.md")).unwrap(),
+        format!("{model_line}\n")
     );
 }
