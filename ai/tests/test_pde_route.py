@@ -29,6 +29,8 @@ LUNA_OA = "openai/gpt-6-luna"
 LUNA_GO = "opencode-go/gpt-6-luna"
 HAIKU_CC = "claude-code/claude-haiku-5-5"
 GLIMMER = "goog/muse-glimmer-1.5"
+MAIN_HIGH = "goog/goog-main-high"
+MAIN_XHIGH = "goog/goog-main-xhigh"
 QWEN = "goog/qwen3.8"
 ALL_NAMES = [
     OPUS_CC,
@@ -39,6 +41,8 @@ ALL_NAMES = [
     LUNA_GO,
     HAIKU_CC,
     GLIMMER,
+    MAIN_HIGH,
+    MAIN_XHIGH,
     QWEN,
 ]
 WITHOUT_OPUS_CC = [name for name in ALL_NAMES if name != OPUS_CC]
