@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+input=$(cat)
+if [ -z "$(printf '%s' "$input" | tr -d '[:space:]')" ]; then
+    input='{}'
+fi
+
+# Copy the goog provider that OpenCode's modifier wrote earlier in this run
+# from the models the goog endpoint lists. Without one, keep Pi's file.
+opencode="$HOME/.config/opencode/opencode.json"
+goog=$(jq -c '
+    .providers.goog
+    | select((.settings.baseURL | type) == "string"
+             and (.settings.baseURL | test("^https?://"))
+             and ((.models // {}) | type) == "object"
+             and ((.models // {}) | length) > 0)
+    | {baseUrl: .settings.baseURL, ids: (.models | keys)}
+' "$opencode" 2>/dev/null) || goog=''
+if [ -z "$goog" ]; then
+    printf '%s\n' "$input"
+    exit 0
+fi
+
+# Pi runs the "!" command for each request, so the key stays in OpenCode's
+# key file and never enters models.json.
+printf '%s\n' "$input" | jq --argjson goog "$goog" '
+    if type != "object" then
+        error("Pi models config must be an object")
+    elif ((.providers // {}) | type) != "object" then
+        error("Pi models providers must be an object")
+    else
+        .providers.goog = {
+            name: "Goog",
+            baseUrl: $goog.baseUrl,
+            api: "openai-completions",
+            apiKey: "!cat \"$HOME/.config/opencode/goog.key\"",
+            models: ($goog.ids | map({id: .}))
+        }
+    end
+'

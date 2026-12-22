@@ -28,8 +28,10 @@ SONNET_GH = "github-copilot/claude-sonnet-5"
 LUNA_OA = "openai/gpt-6-luna"
 LUNA_GO = "opencode-go/gpt-6-luna"
 HAIKU_CC = "claude-code/claude-haiku-5-5"
+GLIMMER = "goog/muse-glimmer-1.5"
 MAIN_HIGH = "goog/goog-main-high"
 MAIN_XHIGH = "goog/goog-main-xhigh"
+QWEN = "goog/qwen3.8"
 ALL_NAMES = [
     OPUS_CC,
     OPUS_GH,
@@ -38,8 +40,10 @@ ALL_NAMES = [
     LUNA_OA,
     LUNA_GO,
     HAIKU_CC,
+    GLIMMER,
     MAIN_HIGH,
     MAIN_XHIGH,
+    QWEN,
 ]
 WITHOUT_OPUS_CC = [name for name in ALL_NAMES if name != OPUS_CC]
 OPUS_HIGH = {
@@ -437,7 +441,7 @@ class TestPick:
         [
             pytest.param(
                 "local-read",
-                ["--check-failed", MAIN_HIGH],
+                ["--check-failed", GLIMMER],
                 LUNA_OA,
                 id="local-kind",
             ),
@@ -507,7 +511,7 @@ class TestPick:
             pytest.param(
                 "local-read",
                 "opencode-subagent",
-                {"model": MAIN_HIGH, "effort": "none"},
+                {"model": GLIMMER, "effort": "none"},
                 id="effort-none",
             ),
             pytest.param(
@@ -828,7 +832,7 @@ class TestAudit:
                 "opencode-subagent",
                 {
                     "providerID": "goog",
-                    "id": "goog-main-high",
+                    "id": "muse-glimmer-1.5",
                     "variant": "default",
                 },
                 None,
