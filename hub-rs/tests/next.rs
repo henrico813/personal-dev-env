@@ -4,10 +4,11 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use hub::commands::clean::run_clean;
 use hub::commands::next::{NextOptions, run_next};
 use hub::commands::send::{SendRequest, run_send};
 use hub::external::cards::{BoardCounts, CardNote, Stage};
-use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Pane};
 use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
 
@@ -614,6 +615,76 @@ fn run_next_lists_each_finished_session_once() {
         finished_again,
         "to-close demo-kb-001-impl: DEMO-KB-001 done; run hub clean"
     );
+}
+
+/// An old hub that `run_clean` keeps while the user is in its pane must
+/// be named again once the user leaves. Otherwise its tab stays open
+/// until someone closes it by hand.
+#[test]
+fn run_next_relists_hub_kept_for_focus() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_kanban-hub-3".to_owned()),
+        ..make_agent("kanban-hub-3", AgentStatus::Idle)
+    });
+    let handoff = r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#;
+    fs::write(test_tools.run_path().join("events.jsonl"), handoff).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let listed = check_once(&test_tools);
+    // The user steps into the old hub's pane as the hub runs clean.
+    test_tools.herdr.agents[0].focused = true;
+    let kept = run_clean(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+    // The user leaves the pane.
+    test_tools.herdr.agents[0].focused = false;
+    forget_minute_pass(&test_tools);
+    let named_again = check_once(&test_tools);
+
+    assert_eq!(listed, "to-close kanban-hub-3: handed off; run hub clean");
+    assert_eq!(
+        kept.lines,
+        ["kept kanban-hub-3: user in pane", "nothing to close"]
+    );
+    assert_eq!(named_again, listed);
+}
+
+/// An old hub kept because a busy shell shares its tab is named once.
+/// Naming it again after each clean wakes the hub for nothing while the
+/// shell runs.
+#[test]
+fn run_next_names_shell_kept_hub_once() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_kanban-hub-3".to_owned()),
+        ..make_agent("kanban-hub-3", AgentStatus::Idle)
+    });
+    // A shell whose process the fake cannot read counts as busy.
+    test_tools.herdr.on_list_panes = Some(Box::new(|| {
+        vec![Pane {
+            pane_id: "w1:p-shell".to_owned(),
+            tab_id: "w1:t-kanban-hub-3".to_owned(),
+            focused: false,
+            has_agent: false,
+        }]
+    }));
+    let handoff = r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#;
+    fs::write(test_tools.run_path().join("events.jsonl"), handoff).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let listed = check_once(&test_tools);
+    let kept = run_clean(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+    forget_minute_pass(&test_tools);
+    let after_clean = check_once(&test_tools);
+
+    assert_eq!(listed, "to-close kanban-hub-3: handed off; run hub clean");
+    assert_eq!(
+        kept.lines,
+        [
+            "kept kanban-hub-3: shell in use in pane w1:p-shell",
+            "nothing to close"
+        ]
+    );
+    assert_eq!(after_clean, "timeout (hub -)");
 }
 
 /// A finished worker over the handoff limit gets no handoff ask. The

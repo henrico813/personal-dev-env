@@ -31,6 +31,12 @@ const UNSAFE_SOURCES: [&str; 2] = ["cards:", "requests:"];
 /// would close with it.
 pub(crate) const TAB_HOLDS_WORK: &str = "its tab holds other work";
 
+// Why a finished session's tab stays, in its `kept` line.
+const USER_IN_TAB: &str = "user in its tab";
+const HUB_OWN_TAB: &str = "the hub's own tab";
+const TO_PARK_NEIGHBOUR: &str = "a to-park session shares its tab";
+const TAB_NOW_IN_USE: &str = "its tab is now in use";
+
 /// Why a retiring workspace's shell tab or the workspace itself closed.
 const RUN_OVER: &str = "run over";
 
@@ -78,8 +84,12 @@ pub(crate) enum TidyAction<'a> {
     /// session is live again.
     Forget { name: String },
     /// Leaves a `to-close` or `to-park` session open because closing
-    /// its tab would close another pane's work too.
-    Keep { facts: &'a SessionFacts },
+    /// its tab would close another pane's work too. `why` names that
+    /// pane, such as `user in its tab`.
+    Keep {
+        facts: &'a SessionFacts,
+        why: String,
+    },
     /// Closes a retiring workspace's tab that holds only shells that
     /// run nothing. `names` holds `pane PANE-ID` for each shell.
     CloseShells { tab_id: String, names: Vec<String> },
@@ -516,6 +526,8 @@ pub(crate) fn plan_tidy_actions<'a>(
         }
         let mut finished = Vec::new();
         let mut keeps_tab = false;
+        // The first pane that keeps the tab, for each `Keep` line.
+        let mut held_by: Option<String> = None;
         // Each pane that keeps the tab and why, said only for a retiring tab.
         let mut keeping: Vec<(String, &'static str)> = Vec::new();
         for pane in &tab_panes {
@@ -523,6 +535,12 @@ pub(crate) fn plan_tidy_actions<'a>(
             let name_pane = || format!("pane {}", pane.pane_id);
             if own_pane == Some(pane.pane_id.as_str()) || pane.focused {
                 keeps_tab = true;
+                let why = if pane.focused {
+                    USER_IN_TAB
+                } else {
+                    HUB_OWN_TAB
+                };
+                held_by.get_or_insert_with(|| why.to_owned());
                 match found {
                     // `run_tidy_pass` gives an agent that is not finished its
                     // own `kept` line.
@@ -536,12 +554,15 @@ pub(crate) fn plan_tidy_actions<'a>(
                     finished.push((*facts, *verdict));
                 } else {
                     keeps_tab = true;
+                    held_by.get_or_insert_with(|| format!("{} shares its tab", facts.name));
                 }
             } else if pane.has_agent {
                 keeps_tab = true;
+                held_by.get_or_insert_with(|| format!("unnamed agent in pane {}", pane.pane_id));
                 keeping.push((name_pane(), UNNAMED_AGENT));
             } else if !quiet_shells.contains(&pane.pane_id) {
                 keeps_tab = true;
+                held_by.get_or_insert_with(|| format!("shell in use in pane {}", pane.pane_id));
                 keeping.push((name_pane(), SHELL_IN_USE));
             }
         }
@@ -563,15 +584,18 @@ pub(crate) fn plan_tidy_actions<'a>(
             }
             continue;
         }
-        let keep_finished = |actions: &mut Vec<TidyAction<'a>>| {
+        let keep_finished = |actions: &mut Vec<TidyAction<'a>>, why: &str| {
             for (facts, _) in &finished {
                 if retiring || scope.contains(&facts.name) {
-                    actions.push(TidyAction::Keep { facts });
+                    actions.push(TidyAction::Keep {
+                        facts,
+                        why: why.to_owned(),
+                    });
                 }
             }
         };
         if keeps_tab {
-            keep_finished(&mut actions);
+            keep_finished(&mut actions, held_by.as_deref().unwrap_or(TAB_HOLDS_WORK));
             continue;
         }
         if let [(facts, verdict)] = finished.as_slice()
@@ -600,7 +624,7 @@ pub(crate) fn plan_tidy_actions<'a>(
         } else {
             // A `to-park` agent beside another agent stays, since closing
             // the tab would close the other one without its record or line.
-            keep_finished(&mut actions);
+            keep_finished(&mut actions, TO_PARK_NEIGHBOUR);
         }
     }
     for (facts, verdict) in judged {
@@ -719,7 +743,7 @@ fn close_finished_tab(
             .zip(kept_whys)
             .map(|(facts, kept_why)| TidyOutcome::Kept {
                 name: facts.name.clone(),
-                reason: kept_why.unwrap_or_else(|| TAB_HOLDS_WORK.to_owned()),
+                reason: kept_why.unwrap_or_else(|| TAB_NOW_IN_USE.to_owned()),
             });
         return Ok(kept.collect());
     }
@@ -825,9 +849,9 @@ fn describe_planned_action(action: &TidyAction<'_>) -> TidyOutcome {
             why: why.clone(),
         },
         TidyAction::Forget { name } => TidyOutcome::Forgot { name: name.clone() },
-        TidyAction::Keep { facts } => TidyOutcome::Kept {
+        TidyAction::Keep { facts, why } => TidyOutcome::Kept {
             name: facts.name.clone(),
-            reason: TAB_HOLDS_WORK.to_owned(),
+            reason: why.clone(),
         },
         TidyAction::CloseShells { names, .. } => TidyOutcome::Closed {
             names: names.clone(),
@@ -921,7 +945,7 @@ mod tests {
                     format!("close {tab_id} {}: {why}", names.join(", "))
                 }
                 TidyAction::Forget { name } => format!("forget {name}"),
-                TidyAction::Keep { facts } => format!("keep {}", facts.name),
+                TidyAction::Keep { facts, why } => format!("keep {}: {why}", facts.name),
                 TidyAction::CloseShells { tab_id, names } => {
                     format!("close shells {tab_id} {}", names.join(", "))
                 }
@@ -1003,7 +1027,7 @@ mod tests {
                 panes: vec![make_worker_pane(), make_pane("w1:p-hub", tab, false)],
                 own_pane: Some("w1:p-hub"),
                 quiet: &["w1:p-hub"],
-                kept: &["keep demo-kb-001-impl"],
+                kept: &["keep demo-kb-001-impl: the hub's own tab"],
             },
             Case {
                 name: "focused-pane",
@@ -1017,7 +1041,7 @@ mod tests {
                 ],
                 own_pane: None,
                 quiet: &["w1:p8"],
-                kept: &["keep demo-kb-001-impl"],
+                kept: &["keep demo-kb-001-impl: user in its tab"],
             },
             Case {
                 name: "working-neighbour",
@@ -1028,7 +1052,7 @@ mod tests {
                 ],
                 own_pane: None,
                 quiet: &[],
-                kept: &["keep demo-kb-001-impl"],
+                kept: &["keep demo-kb-001-impl: demo-kb-002-impl shares its tab"],
             },
             Case {
                 name: "parking-neighbour",
@@ -1039,7 +1063,10 @@ mod tests {
                 ],
                 own_pane: None,
                 quiet: &[],
-                kept: &["keep demo-kb-001-impl", "keep demo-kb-007-impl"],
+                kept: &[
+                    "keep demo-kb-001-impl: a to-park session shares its tab",
+                    "keep demo-kb-007-impl: a to-park session shares its tab",
+                ],
             },
             Case {
                 name: "busy-shell",
@@ -1047,7 +1074,7 @@ mod tests {
                 panes: vec![make_worker_pane(), make_pane("w1:p8", tab, false)],
                 own_pane: None,
                 quiet: &[],
-                kept: &["keep demo-kb-001-impl"],
+                kept: &["keep demo-kb-001-impl: shell in use in pane w1:p8"],
             },
             Case {
                 name: "lone-shell",
