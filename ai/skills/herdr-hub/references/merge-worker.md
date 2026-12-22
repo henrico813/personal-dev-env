@@ -24,9 +24,10 @@ the hub starts no separate session to install the merge.
 Start a merge worker only for a pull request the user asked to merge,
 as `ai/AGENTS.md` says, and whose Testing records that the change was
 installed and tried, as `pull-request` Guardrail 4 asks.
-Otherwise hand the merge on as that skill's Merge says. When `rules.md`
-names an environment setting that `git push` needs, such as an SSH
-agent socket, put it just before `bash` in the brief's command.
+Otherwise hand the merge on as that skill's Merge says. When a live
+rule that `hub rules` prints names an environment setting that
+`git push` needs, such as an SSH agent socket, put it just before
+`bash` in the brief's command.
 
     cd <repository> &&
       bash ~/.agents/skills/herdr-hub/scripts/merge-worker.sh \

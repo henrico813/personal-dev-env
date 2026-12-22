@@ -22,8 +22,8 @@ Then start the new hub with the command below. A regent hub adds
     hub handoff --run "<run folder>" <name> <handoff file>
 
 The handoff still runs when it warns of more than 40 live rules. Then
-ask the user which rules to end, and set each one's tag to a past
-date, such as `(until: 2026-01-01)`, so the next prune archives it.
+ask the user which rules to end, and end them with one
+`hub rules propose --end`, as [hub-rules.md](hub-rules.md) says.
 
 Name it as Sidebar names says, with `<n>` one higher than yours, such
 as `kanban-hub-14` after `kanban-hub-13`.
@@ -32,19 +32,24 @@ It starts `<name>` in a tab of your workspace, in the program you run
 in. To start the next hub in the other program, add
 `--harness opencode` or `--harness regent`.
 
-A next hub in OpenCode gets the model of the last `--model '...'` line
-in `rules.md`. A next hub in regent gets the model of the last
-`--regent-model '<provider>/<model>#<effort>'` line. For the Claude
+A next hub in OpenCode gets the model of the last live `--model '...'`
+rule. A next hub in regent gets the model of the last live
+`--regent-model '<provider>/<model>#<effort>'` rule. For the Claude
 models your OpenCode hubs use, the provider is `claude-bridge`:
 
     --regent-model 'claude-bridge/claude-opus-5-5#medium'
 
-When `rules.md` has no line for the next hub's program, or its
-`--regent-model` line has no effort after `#`, `hub handoff` exits 3
-with no `started` line and starts nothing. Ask the user for the model,
-then add the line yourself in the form above. The new hub's tab gets
-`HUB_RUN` set to the run folder. `hub handoff` checks its inputs before
-it starts anything.
+When no live rule gives a model for the next hub's program, or its
+`--regent-model` rule has no effort after `#`, `hub handoff` exits 3
+with no `started` line and starts nothing. When its error says to run
+`hub rules adopt`, adopt the line as hub-rules.md says. Otherwise ask
+the user for the model, then propose it as one rule, such as:
+
+    - --regent-model 'claude-bridge/claude-opus-5-5#medium' (until: never)
+
+Run `hub handoff` again once `hub rules` prints the rule as live. The
+new hub's tab gets `HUB_RUN` set to the run folder. `hub handoff`
+checks its inputs before it starts anything.
 
 Before it sends the handoff, `hub handoff` writes your review
 handoff; a regent hub gets none, as regent-hub.md says. It adds to
