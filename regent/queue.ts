@@ -52,7 +52,7 @@ async function readReviews(exec: Exec): Promise<string[]> {
 }
 
 /** Returns the card's newest `next:` step, `no next step`, or why the card was not read. */
-async function readNextStep(exec: Exec, key: string): Promise<string> {
+export async function readNextStep(exec: Exec, key: string): Promise<string> {
   const shown = parseReply(await exec("card", ["show", key, "--json"], { timeout: READ_TIMEOUT_MS }));
   if (!shown.ok) return `not read: ${shown.reason}`;
   const sections = isRecord(shown.value) ? shown.value.sections : undefined;
@@ -76,10 +76,10 @@ function findNextStep(log: string): string | null {
 }
 
 /** A run's JSON, or why it gave none, such as `no default vault`. */
-type Reply = { ok: true; value: unknown } | { ok: false; reason: string };
+export type Reply = { ok: true; value: unknown } | { ok: false; reason: string };
 
 /** Parses a run's output as JSON. */
-function parseReply(run: ExecResult): Reply {
+export function parseReply(run: ExecResult): Reply {
   if (run.killed) return { ok: false, reason: "timed out" };
   if (run.code !== 0) return { ok: false, reason: readErrorLine(run.stderr) ?? `exit ${run.code}` };
   try {
@@ -90,6 +90,6 @@ function parseReply(run: ExecResult): Reply {
 }
 
 /** Returns whether `value` is a plain object whose fields can be read. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
