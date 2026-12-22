@@ -23,6 +23,7 @@ import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
 import { setHubCommandTimeout } from "./hub-timeout.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
 import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
+import { registerColorTheme } from "./theme.ts";
 import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
 import { registerUsage, USAGE_HELP } from "./usage.ts";
 
@@ -34,6 +35,7 @@ export default function hubView(pi: ExtensionAPI): void {
   pi.on("tool_call", (event) => {
     if (isToolCallEventType("bash", event)) setHubCommandTimeout(event.input);
   });
+  registerColorTheme(pi, homedir());
   registerAnswerPath(pi);
   // The same folders the Claude bridge reads.
   registerCutOffRepair(pi, { agentDir: getAgentDir(), claudeDir: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude") });
