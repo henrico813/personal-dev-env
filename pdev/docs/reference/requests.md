@@ -360,8 +360,8 @@ the tool name `github` and the time in UTC, such as
 adds no line. A request ID on two lines ran again, as after `--retry` or
 expiry. No program trims the log.
 
-A GitHub request's fields, with those omitted when empty marked as
-optional. `args`, `title`, `body`, `body_file`, `approval_text`, `gh`,
+The table below lists a GitHub request's fields. Those omitted when
+empty are marked optional. `args`, `title`, `body`, `body_file`, `approval_text`, `gh`,
 `repo` and `pr_title` are under `payload`. The rest are top-level
 keys, and the payload holds a copy of them. A run updates only the
 top-level keys, so `payload.state` can still read `approved` after the
@@ -390,6 +390,19 @@ run. Read `state` and the other copied keys at the top level, never in
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |
+
+Every tool's request also has these top-level keys, which the payload
+does not copy:
+
+| Field | Meaning |
+|---|---|
+| `version` | The file format's version, `1`. A request with a higher version came from a newer pdev and is never answered or run |
+| `tool`, `adapter` | `github` and `builtin:github` for a GitHub request |
+| `action` | For a GitHub request, the `gh pr` subcommand, such as `merge` |
+| `payload` | The tool's own fields; for a GitHub request, those named above |
+| `payload_sha256` | SHA-256 of `payload` as saved. A run refuses a payload that no longer matches it |
+| `card` | The lines the popup and the phone show for the request |
+| `key`, `url`, `verified`, `unchanged` (optional) | What a run reported. A GitHub run sets only `unchanged` |
 
 ### Another Tool's Popup
 

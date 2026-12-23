@@ -169,7 +169,7 @@ class TestIsRequestLost:
 
 
 class TestDescribeRequest:
-    """A lost request's line names its repository and command."""
+    """A lost request's line, and its blanks for an unreadable payload."""
 
     @pytest.mark.parametrize(
         "payload",

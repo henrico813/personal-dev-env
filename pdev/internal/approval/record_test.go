@@ -46,7 +46,9 @@ func TestRecordKeepsJSONKeys(t *testing.T) {
 // no gh arguments, and saving it back would replace that request.
 func TestLoadRefusesOtherToolsRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	saveAged(t, buildDemoEnvelope("env1"), 0)
+	if err := SaveEnvelope(buildDemoEnvelope("env1")); err != nil {
+		t.Fatal(err)
+	}
 
 	_, err := Load("env1")
 

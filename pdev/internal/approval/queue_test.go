@@ -15,7 +15,7 @@ func saveAged(t *testing.T, s Saved, age time.Duration) {
 	}
 }
 
-// A pending envelope of the demo tool.
+// A pending envelope of a made-up tool named demo.
 func buildDemoEnvelope(id string) *Envelope {
 	return &Envelope{Shared: Shared{ID: id, State: StatePending}, Version: EnvelopeVersion, SavedTool: "demo"}
 }
@@ -49,7 +49,8 @@ func TestQueueListsEveryToolOldestFirst(t *testing.T) {
 // includeDismissed brings back only the dismissed one.
 func TestQueueFiltersStateAgeAndDismissed(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	saveAged(t, buildDemoEnvelope("pending"), 2*time.Minute)
+	// Created long ago but saved just now, since expiry counts from the last change.
+	saveAged(t, buildDemoEnvelope("pending"), Expiry+time.Minute)
 	ran := buildDemoEnvelope("ran")
 	ran.State = StateRan
 	saveAged(t, ran, 0)

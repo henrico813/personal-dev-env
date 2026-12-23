@@ -1,5 +1,7 @@
-//! Reads the approval request files, read-only. Their folder holds every
-//! tool's requests, and only the user approves a request.
+//! Reads the approval request files, read-only. The programs in this
+//! repository's `pdev/` folder, such as pde-gh-write, save every tool's
+//! requests in one folder and run the approved ones. Only the user
+//! approves a request.
 
 use std::fs;
 use std::io;
@@ -14,7 +16,7 @@ pub struct RequestFolder {
     folder: PathBuf,
 }
 
-/// The states of a request the approval runner has not finished. An
+/// The states of a request pdev's runner has not finished. An
 /// `approved` request waits for its run to start.
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
@@ -22,9 +24,9 @@ const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 /// state. A worker often files its next request soon after one runs.
 const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 
-/// `approval.Expiry` in this repository's `pdev/` folder. The approval
-/// runner gives up on a pending or approved request this long after
-/// the last change, so the request never runs.
+/// pdev's `approval.Expiry`. Its runner gives up on a pending or
+/// approved request this long after the last change, so the request
+/// never runs.
 const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
 /// One request of any tool that waits on the user or on its run, or
@@ -54,9 +56,9 @@ pub struct SavedRequest {
     /// The saved `state`, or `expired` for a pending or approved
     /// request past `REQUEST_EXPIRY`.
     pub state: String,
-    /// The approval runner may still act on it. Its state is pending,
-    /// approved or running, and changed within `REQUEST_EXPIRY`. A run
-    /// that died stays `running` in its file, and nothing retries it.
+    /// pdev's runner may still act on it. Its state is pending, approved
+    /// or running, and changed within `REQUEST_EXPIRY`. A run that died
+    /// stays `running` in its file, and nothing retries it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
