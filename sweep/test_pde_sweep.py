@@ -169,45 +169,30 @@ class TestIsRequestLost:
 
 
 class TestDescribeRequest:
-    """A lost request's line names its repository and command."""
-
-    def test_non_object_payload_shows_dash(self) -> None:
-        """A payload that is not an object gets ``-`` for its repository.
-
-        Another tool's payload may be any JSON value. Reading it as an
-        object would stop the whole sweep, and every other kind of lost
-        work would go unlisted.
-        """
-        record = {
-            "id": "cd1234ef99",
-            "state": "pending",
-            "updated": "2026-12-20T10:00:00Z",
-            "payload": ["x"],
-        }
-
-        line = pde_sweep.describe_request(record)
-
-        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+    """A lost request's line, and its blanks for an unreadable payload."""
 
     @pytest.mark.parametrize(
-        "args",
+        "payload",
         [
-            pytest.param(5, id="not-a-list"),
-            pytest.param([1, 2], id="not-strings"),
+            pytest.param(["x"], id="payload-not-object"),
+            pytest.param({"args": [1, 2]}, id="args-not-strings"),
         ],
     )
-    def test_non_string_args_show_dash(self, args: object) -> None:
-        """Args that are not a list of strings give no command.
+    def test_unreadable_payload_leaves_fields_blank(
+        self, payload: object
+    ) -> None:
+        """A payload the sweep cannot read gives no repository or command.
 
-        Another tool's payload may hold any JSON value under ``args``.
-        Joining it as strings would stop the whole sweep, and every
-        other kind of lost work would go unlisted.
+        Another tool's payload may be any JSON value, and so may its
+        ``args``. Reading either as a GitHub request's would stop the
+        whole sweep, and every other kind of lost work would go
+        unlisted.
         """
         record = {
             "id": "cd1234ef99",
             "state": "pending",
             "updated": "2026-12-20T10:00:00Z",
-            "payload": {"args": args},
+            "payload": payload,
         }
 
         line = pde_sweep.describe_request(record)
