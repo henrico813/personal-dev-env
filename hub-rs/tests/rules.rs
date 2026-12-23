@@ -177,10 +177,10 @@ fn read_approved(folder: &Path) -> Value {
 
 /// Prepare refuses proposed lines that run could not write exactly as the
 /// card shows them. Without the refusal, the user's yes would fail in run,
-/// write two rules where the card marked one, or record a hash for a line
-/// `rules.md` lacks.
+/// write two rules where the card marked one, write a line `hub rules` does
+/// not count as a rule, or record a hash for a line `rules.md` lacks.
 #[test]
-fn prepare_refuses_bad_proposals() {
+fn prepare_refuses_unwritable_proposals() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
@@ -239,7 +239,7 @@ fn prepare_refuses_bad_proposals() {
 /// longer one sets `notice`, so the user answers on a screen that shows
 /// every line.
 #[test]
-fn prepare_asks_phone_only_for_one_line() {
+fn prepare_puts_only_one_line_on_phone() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
 
@@ -306,10 +306,12 @@ fn adapter_run_refuses_changed_rules_file() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
-    // A remove line that is gone, then an add line already present.
+    // A remove line that is gone, an add line already present, then an
+    // adopt line that is gone.
     let payloads = [
         ("end-rules", json!({"remove": [WEEK_RULE]})),
         ("add-rules", json!({"add": [DAY_RULE]})),
+        ("adopt-rules", json!({"adopt": [WEEK_RULE]})),
     ];
 
     for (action, payload) in payloads {
@@ -387,8 +389,8 @@ fn run_rules_prune_drops_approved_hashes() {
 }
 
 /// A damaged `rules-approved.json` stops run and prune before either writes
-/// a file. Read as empty, it would lose every earlier approval on the next
-/// write.
+/// a file. If hub read the damaged file as empty, its next write would erase
+/// every earlier approval.
 #[test]
 fn damaged_approved_file_stops_every_write() {
     let test_tools = TestTools::new();

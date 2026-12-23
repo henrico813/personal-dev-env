@@ -351,9 +351,9 @@ a merge, a done card, or never
         /// prune, to move ended rules to rules-archive.md
         action: Option<RulesAction>,
     },
-    // `request-approval`, pdev's approval program, runs this command to check
-    // and then write an approved change to `rules.md`. A person never types
-    // it, so help hides it.
+    // `request-approval`, pdev's approval program, runs this command once to
+    // check a proposed change to `rules.md`, and again to write it after the
+    // user approves. A person never types it, so help hides it.
     #[command(hide = true)]
     ApprovalAdapter { step: AdapterStep },
     /// Put a question on a card

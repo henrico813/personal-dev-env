@@ -5,10 +5,10 @@
 //!
 //! Also runs `hub approval-adapter`, which writes a change to `rules.md` only
 //! after the user approves it. `request-approval`, a program in this
-//! repository's `pdev` folder, asks the user. It runs the command twice, once
-//! to check the change and once to write it. Each approved line's SHA-256
-//! hash goes in `rules-approved.json`, so a rule line with no hash there
-//! never got the user's yes.
+//! repository's `pdev` folder, asks the user. It runs the command once to
+//! check the change and, after the user's yes, once more to write it. Each
+//! approved line's SHA-256 hash goes in `rules-approved.json`, so a rule line
+//! with no hash there never got the user's yes.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -62,7 +62,7 @@ pub(crate) struct SortedRules {
 
 /// The action word an agent passes to `request-approval`, such as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RuleAction {
+enum ApprovalAction {
     Add,
     Change,
     /// Moves the lines to `rules-archive.md`, as prune does.
@@ -71,27 +71,27 @@ enum RuleAction {
     Adopt,
 }
 
-impl RuleAction {
-    /// Returns the action name that `request-approval` passes on.
+impl ApprovalAction {
+    /// Returns the action word as the agent wrote it, such as `end-rules`.
     fn as_str(self) -> &'static str {
         match self {
-            RuleAction::Add => "add-rules",
-            RuleAction::Change => "change-rules",
-            RuleAction::End => "end-rules",
-            RuleAction::Adopt => "adopt-rules",
+            ApprovalAction::Add => "add-rules",
+            ApprovalAction::Change => "change-rules",
+            ApprovalAction::End => "end-rules",
+            ApprovalAction::Adopt => "adopt-rules",
         }
     }
 }
 
-impl FromStr for RuleAction {
+impl FromStr for ApprovalAction {
     type Err = String;
 
-    fn from_str(name: &str) -> Result<RuleAction, String> {
+    fn from_str(name: &str) -> Result<ApprovalAction, String> {
         [
-            RuleAction::Add,
-            RuleAction::Change,
-            RuleAction::End,
-            RuleAction::Adopt,
+            ApprovalAction::Add,
+            ApprovalAction::Change,
+            ApprovalAction::End,
+            ApprovalAction::Adopt,
         ]
         .into_iter()
         .find(|action| action.as_str() == name)
@@ -240,7 +240,7 @@ pub fn run_approval_adapter(
 /// approval card. It only reads files. Each `Err` holds the refusal text
 /// that `request-approval` prints.
 fn prepare_rule_change(call: AdapterCall) -> Result<Value, String> {
-    let action: RuleAction = call.action.parse()?;
+    let action: ApprovalAction = call.action.parse()?;
     let payload: RulesPayload =
         serde_json::from_value(call.input).map_err(|error| error.to_string())?;
     check_payload_shape(action, &payload)?;
@@ -274,15 +274,15 @@ fn prepare_rule_change(call: AdapterCall) -> Result<Value, String> {
 }
 
 /// Refuses a payload whose kinds of lines do not match its action.
-fn check_payload_shape(action: RuleAction, payload: &RulesPayload) -> Result<(), String> {
+fn check_payload_shape(action: ApprovalAction, payload: &RulesPayload) -> Result<(), String> {
     let adds = !payload.add.is_empty();
     let removes = !payload.remove.is_empty();
     let adopts = !payload.adopt.is_empty();
     let (fits, kinds) = match action {
-        RuleAction::Add => (adds && !removes && !adopts, "add lines only"),
-        RuleAction::Change => (adds && removes && !adopts, "remove and add lines"),
-        RuleAction::End => (!adds && removes && !adopts, "remove lines only"),
-        RuleAction::Adopt => (!adds && !removes && adopts, "adopt lines only"),
+        ApprovalAction::Add => (adds && !removes && !adopts, "add lines only"),
+        ApprovalAction::Change => (adds && removes && !adopts, "remove and add lines"),
+        ApprovalAction::End => (!adds && removes && !adopts, "remove lines only"),
+        ApprovalAction::Adopt => (!adds && !removes && adopts, "adopt lines only"),
     };
     if fits {
         Ok(())
@@ -296,11 +296,11 @@ fn check_payload_shape(action: RuleAction, payload: &RulesPayload) -> Result<(),
 /// line as it is.
 ///
 /// A one-line change has its line as the subject. Its `phone` value is `ask`,
-/// so `request-approval` sends the question to the user's phone. A longer
-/// change has a count as the subject. Its `phone` value is `notice`, so
-/// nothing goes to the phone and the user answers in the Herdr popup or a
-/// terminal.
-fn build_approval_card(action: RuleAction, payload: &RulesPayload) -> Value {
+/// so `request-approval` sends the question to the user's phone. The subject
+/// alone then shows the whole change. A longer change has a count as the
+/// subject. Its `phone` value is `notice`, so nothing goes to the phone and
+/// the user answers in the Herdr popup or a terminal.
+fn build_approval_card(action: ApprovalAction, payload: &RulesPayload) -> Value {
     let marked: Vec<(&str, &String)> = payload
         .remove
         .iter()
@@ -315,7 +315,7 @@ fn build_approval_card(action: RuleAction, payload: &RulesPayload) -> Value {
     let diff = diff.join("\n");
     let (subject, phone) = match marked.as_slice() {
         [(_, line)] => (line.to_string(), "ask"),
-        _ if action == RuleAction::Add => (format!("{} new lines", marked.len()), "notice"),
+        _ if action == ApprovalAction::Add => (format!("{} new lines", marked.len()), "notice"),
         _ => (format!("{} lines", marked.len()), "notice"),
     };
     json!({
@@ -336,7 +336,7 @@ fn build_approval_card(action: RuleAction, payload: &RulesPayload) -> Value {
 /// `unchanged` to false, so `request-approval` keeps the request for a check
 /// by hand.
 fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFailure> {
-    let action: RuleAction = call.action.parse().map_err(fail_unchanged)?;
+    let action: ApprovalAction = call.action.parse().map_err(fail_unchanged)?;
     let payload: RulesPayload = serde_json::from_value(call.payload).map_err(fail_unchanged)?;
     let run = RunFolder::open(&call.directory).map_err(fail_unchanged)?;
     let _lock = take_file_lock(&run.path().join(RULES_LOCK)).map_err(fail_unchanged)?;
@@ -350,13 +350,13 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
             "rules.md changed since the request; ask again",
         ));
     }
-    if action == RuleAction::End {
+    if action == ApprovalAction::End {
         append_to_archive(&run, &payload.remove).map_err(|error| RunFailure {
             reason: error.to_string(),
             unchanged: false,
         })?;
     }
-    if action != RuleAction::Adopt {
+    if action != ApprovalAction::Adopt {
         let kept = text
             .lines()
             .filter(|line| !payload.remove.iter().any(|old| old == line));
@@ -366,7 +366,7 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
             .collect();
         write_file_whole(&run.path().join("rules.md"), &new_text).map_err(|error| RunFailure {
             reason: error.to_string(),
-            unchanged: action != RuleAction::End,
+            unchanged: action != ApprovalAction::End,
         })?;
     }
     for line in &payload.remove {
@@ -381,7 +381,7 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
     }
     write_approved_lines(&run, &approved).map_err(|error| RunFailure {
         reason: error.to_string(),
-        unchanged: action == RuleAction::Adopt,
+        unchanged: action == ApprovalAction::Adopt,
     })?;
     Ok(format!(
         "approved; added {}, removed {} and adopted {} lines in rules.md",
