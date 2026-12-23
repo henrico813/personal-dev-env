@@ -110,6 +110,47 @@ describe("drawStrip", () => {
     assert.deepEqual(rows.slice(2), ["15:05 event at 15:05", "15:04 event at 15:04", "15:03 event at 15:03", "15:02 event at 15:02"]);
   });
 
+  /**
+   * After `hub away` the user must see that they are away and since
+   * when, on a phone's 40 columns, without losing any row the strip
+   * shows when they are here. An away that began on an earlier day
+   * shows its date, as `hub status` does.
+   */
+  test("drawStrip shows away time on top", async () => {
+    const here = drawStrip(await readState(), 40, paintNothing, cutAscii);
+    const now = () => new Date(2026, 11, 23, 11, 0).getTime();
+    const cases = [
+      { id: "today", since: new Date(2026, 11, 23, 10, 22, 5), top: "away 10:22" },
+      { id: "earlier day", since: new Date(2026, 11, 13, 17, 51), top: "away 2026-12-13 17:51" },
+    ];
+
+    for (const { id, since, top } of cases) {
+      const state = makeBoardState(() => {}, now);
+      const reply = JSON.stringify({ ...JSON.parse(SAMPLE), away_since: since.toISOString() });
+      await readBoard(makeExecFromRuns([makeExitZeroRun(reply)]), state);
+
+      const rows = drawStrip(state, 40, paintNothing, cutAscii);
+
+      assert.deepEqual(rows, [top, ...here], id);
+    }
+  });
+
+  /** After `hub back` the field is null, and a `hub` older than it leaves it out; neither may show away. */
+  test("drawStrip omits away row when here", async () => {
+    const sample = JSON.parse(SAMPLE);
+    const cases = [
+      { id: "back", reply: { ...sample, away_since: null } },
+      { id: "old hub", reply: sample },
+    ];
+
+    for (const { id, reply } of cases) {
+      const rows = drawStrip(await readState(JSON.stringify(reply)), 40, paintNothing, cutAscii);
+
+      assert.equal(rows.length, 6, id);
+      assert.equal(rows[0], "/q 1 · tab 2 · act 26/16 · rev 6/12 !", id);
+    }
+  });
+
   /** Colors must match hub board's, so a count or time reads the same in both. */
   test("drawStrip paints counts and times", async () => {
     const state = await readState();

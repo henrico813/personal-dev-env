@@ -145,7 +145,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
 }
 
 /**
- * Sets the six-row strip above the input, and returns its redraw. A
+ * Sets the board strip above the input, and returns its redraw. A
  * full redraw draws the whole screen again, not only what changed.
  */
 function showStrip(ctx: ExtensionContext, state: BoardState): (full?: boolean) => void {

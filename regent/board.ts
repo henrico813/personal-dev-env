@@ -1,6 +1,6 @@
 /**
  * Reads the board with `hub board --json` in the background and draws
- * the six-row board strip from the last good read. It writes nothing
+ * the board strip from the last good read. It writes nothing
  * to disk. It imports nothing from Pi at run time, so `node --test`
  * runs its tests. Start with `readBoard` and `drawStrip`.
  */
@@ -46,6 +46,11 @@ export interface Board {
   events: BoardEvent[];
   /** Fault rows, then failed reads, such as `questions: card: no default vault`. */
   problems: string[];
+  /**
+   * When `hub away` started, such as `2026-12-14T17:51:00+00:00`, or
+   * null while the user is here. A `hub` older than the field leaves it out.
+   */
+  away_since?: string | null;
 }
 
 /** Names one question across reads by its card key and card number. */
@@ -219,9 +224,10 @@ export function describeWaitingSessions(state: BoardState): string[] {
 }
 
 /**
- * Returns the strip's six rows for `width` columns, which hold the
- * counts, the most urgent news, and the four newest events. It always gives six
- * rows, some of them empty, so the chat below does not jump. Below 80
+ * Returns the strip's rows for `width` columns, which hold the counts,
+ * the most urgent news, and the four newest events. It gives six rows,
+ * some of them empty, so the chat below does not jump. While the user
+ * is away, a seventh row on top says since when, such as `away 10:22`. Below 80
  * columns the counts use short words, such as `act 5/8`, and from 80
  * the board's, such as `active 5, max 8`.
  */
@@ -235,7 +241,9 @@ export function drawStrip(state: BoardState, width: number, paint: Paint, cut: C
   const questions = listVisibleQuestions(state).length;
   const counts = width >= WIDE_COLUMNS ? describeWide(board, questions, paint) : describeNarrow(board, questions, paint);
   const events = noEvents.map((_row, at) => describeEvent(board.events[at], paint));
-  return [counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
+  const since = board.away_since;
+  const away = typeof since === "string" ? [paint("held", describeAway(since, new Date(state.now())))] : [];
+  return [...away, counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
 }
 
 /** Returns the first line of a failed run's stderr without `hub: `. */
@@ -294,6 +302,9 @@ function parseBoard(stdout: string): Board | string {
   if (!isStage(fields.in_review, "failing")) return "bad field in_review";
   if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad field events";
   if (!isStringArray(fields.problems)) return "bad field problems";
+  const away = fields.away_since;
+  const isAwayReadable = away === undefined || away === null || typeof away === "string";
+  if (!isAwayReadable) return "bad field away_since";
   const sessions = fields.waiting_sessions;
   const hasSessions = Array.isArray(sessions) && sessions.every(isWaitingSession);
   if (!hasSessions) return "bad field waiting_sessions";
@@ -438,6 +449,20 @@ function describeNews(state: BoardState, board: Board, paint: Paint): string {
   const question = listVisibleQuestions(state)[0];
   if (question !== undefined) return `${paint("waits", question.key)} ${question.title}`;
   return paint("quiet", `read ${board.read_at}`);
+}
+
+/**
+ * Returns the away row in local time, such as `away 10:22`, with the
+ * date when away began on an earlier day, such as `away 2026-12-13 17:51`,
+ * as `hub status` gives it. Gives `away` alone when `since` does not parse.
+ */
+function describeAway(since: string, now: Date): string {
+  const at = new Date(since);
+  if (Number.isNaN(at.getTime())) return "away";
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const day = (time: Date): string => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
+  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return day(at) === day(now) ? `away ${clock}` : `away ${day(at)} ${clock}`;
 }
 
 /** Returns one event row, such as `15:05 DEMO-118 Faster search: report`, its time dim. */
