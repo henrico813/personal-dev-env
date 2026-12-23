@@ -355,8 +355,9 @@ a merge, a done card, or never
         #[command(subcommand)]
         step: Option<RulesStep>,
     },
-    // The adapter that request-approval runs for a hub-rules request,
-    // never typed by hand.
+    // `request-approval`, pdev's approval program, runs this command once to
+    // check a proposed change to `rules.md`, and again to write it after the
+    // user approves. A person never types it, so help hides it.
     #[command(hide = true)]
     ApprovalAdapter { step: AdapterStep },
     /// Put a question on a card
@@ -1275,8 +1276,9 @@ mod tests {
 
     /// `hub --help` prints a command list written by hand, which once
     /// kept `board` as "check the mouse in a pane" long after it became
-    /// the phone board. Each visible command's line must match its first help
-    /// line, and carry `*` exactly when the command takes `--run`.
+    /// the phone board. Each visible command's line must match the first
+    /// line of that command's help, and carry `*` exactly when the command
+    /// takes `--run`.
     #[test]
     fn hub_help_list_matches_each_command() {
         let expected: Vec<(String, String)> = Cli::command()
