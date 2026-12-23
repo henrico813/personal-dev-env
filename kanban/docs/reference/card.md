@@ -133,7 +133,7 @@ move is refused with the move it can make, such as
 `card move KEY in-review`. A stage no chain reaches, such as any
 stage after `done`, is refused. Only `draft` -> `todo` needs a
 checkbox, so paused work with no criteria can still go back to
-`todo`. The **limits** are 8 cards in `active` and 6 in `in-review`,
+`todo`. The **limits** are 16 cards in `active` and 12 in `in-review`,
 each counted across every project. `blocked` cards count against
 neither. Research cards run in the background, so they move into
 `active` with no limit check and do not count toward its limit. The
@@ -193,7 +193,7 @@ so their words stay as shown:
 draft 4  todo 2  active 3
 in-review 2  blocked 2
 done 9  dropped 1
-active 3 of 8, in-review 2 of 6
+active 3 of 16, in-review 2 of 12
 blocked 2, oldest 8 days
 
 IN-REVIEW, oldest first (2)
