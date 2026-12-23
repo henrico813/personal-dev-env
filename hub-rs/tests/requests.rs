@@ -149,8 +149,8 @@ fn run_requests_hides_old_or_orphaned_requests() {
 
 /// pdev saves every tool's requests in one folder, a GitHub request
 /// beside another tool's. The list must name the other tool's request
-/// by its card, or the user never learns what waits. Agents read the
-/// same text from the `summary` key of `--json`.
+/// by the `card` object in its file, or the user never learns what
+/// waits.
 #[test]
 fn run_requests_names_other_tool_by_card() {
     let (test_tools, requests) = make_tools_with_live_agents();
@@ -182,7 +182,24 @@ fn run_requests_names_other_tool_by_card() {
             "Aaa0004  demo-kb-008-impl  pending  5m   app #20 merge",
         ]
     );
-    let as_json = run_requests(&test_tools.tools(), true, NOW.parse().unwrap()).unwrap();
-    let listed: Value = serde_json::from_str(&as_json.lines[0]).unwrap();
-    assert_eq!(listed["requests"][0]["summary"], "Tracker: create issue, PROJ project");
+}
+
+/// Agents read what a request changes from the `summary` key of
+/// `--json`. Under another key name they would find nothing to tell
+/// the user.
+#[test]
+fn run_requests_json_gives_summary_key() {
+    let (test_tools, requests) = make_tools_with_live_agents();
+    write_request(
+        &requests,
+        "aa0004",
+        "pending",
+        SignedDuration::from_mins(5),
+        json!({"session_id": "ses_008"}),
+    );
+
+    let outcome = run_requests(&test_tools.tools(), true, NOW.parse().unwrap()).unwrap();
+
+    let listed: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    assert_eq!(listed["requests"][0]["summary"], "app #20 merge");
 }

@@ -513,8 +513,8 @@ def describe_request(record: dict[str, Any]) -> str:
 
     Returns:
         A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``. Another tool's request is named by its card,
-        as ``describe_card`` shows.
+        create | title``. Another tool's request is named by its
+        approval card, as ``describe_approval_card`` shows.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
@@ -526,8 +526,10 @@ def describe_request(record: dict[str, Any]) -> str:
     card = record.get("card")
     # A file with no tool is a GitHub request. Another tool's request with
     # no card object falls through to the payload below.
-    if isinstance(tool, str) and tool != "github" and isinstance(card, dict):
-        return f"{head} {describe_card(card)}"
+    is_other_tool = isinstance(tool, str) and tool != "github"
+    has_card = isinstance(card, dict)
+    if is_other_tool and has_card:
+        return f"{head} {describe_approval_card(card)}"
     # A GitHub request keeps its gh command in the payload. A file edited
     # by hand may hold any JSON value there.
     payload = record.get("payload")
@@ -546,11 +548,12 @@ def describe_request(record: dict[str, Any]) -> str:
     return f"{head} {payload.get('repo') or '-'} {command} | {title}"
 
 
-def describe_card(card: dict[str, Any]) -> str:
+def describe_approval_card(card: dict[str, Any]) -> str:
     """Return where a request acts, its command and its subject.
 
     Args:
-        card: The ``card`` object of a request file.
+        card: The ``card`` object of a request file, which holds what
+            the approval popup shows.
 
     Returns:
         Text such as ``PROJ project Tracker create issue | Save fails``.

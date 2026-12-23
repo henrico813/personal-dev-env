@@ -895,7 +895,7 @@ mod requests {
     /// does not know, such as version 2 or no version. It must list the
     /// file as `needs a newer hub` and never count it as open.
     #[test]
-    fn unknown_version_request_needs_newer_hub() {
+    fn list_saved_requests_marks_unknown_version() {
         let folder = TempFolder::new();
         let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
         let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});

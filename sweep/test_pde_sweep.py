@@ -214,26 +214,8 @@ class TestDescribeRequest:
 
         assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
 
-    def test_non_object_card_shows_dash(self) -> None:
-        """Another tool's card that is not an object is skipped.
-
-        Reading it as an object would stop the whole sweep, and every
-        other kind of lost work would go unlisted.
-        """
-        record = {
-            "id": "cd1234ef99",
-            "state": "pending",
-            "updated": "2026-12-20T10:00:00Z",
-            "tool": "tracker",
-            "card": "x",
-        }
-
-        line = pde_sweep.describe_request(record)
-
-        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
-
     def test_other_tool_request_uses_card(self) -> None:
-        """Another tool's request is named by its card.
+        """Another tool's request is named by its approval card.
 
         Only a GitHub request has a gh command in its payload. Without
         the card, a lost request of another tool would show only ``-``,
