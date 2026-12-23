@@ -22,7 +22,7 @@ use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStart, NewPlace, PlaceIds};
 use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest, opencode, pi};
 use crate::shared::events::{self, Event, EventKind, Memory};
-use crate::shared::run_folder::RunFolder;
+use crate::shared::run_folder::{RunFolder, split_model_effort};
 use crate::shared::{AgentName, HubError, Tools};
 use crate::shared::{facts, hub_names};
 use crate::watch;
@@ -175,11 +175,8 @@ pub fn run_handoff(
         .map_err(|error| started_but(error.into()))?;
     let effort = wait_for_reply_effort(tools, name, new_program, poll).map_err(started_but)?;
 
-    let expected = model
-        .split_once('#')
-        .map(|(_, effort)| effort)
-        .filter(|effort| !effort.is_empty())
-        .unwrap_or("default");
+    let (_, expected) = split_model_effort(model);
+    let expected = expected.unwrap_or("default");
     let Some(effort) = effort else {
         return Err(HubError::NotDone(format!(
             "started {}, but it gave no reply in {} seconds, so its effort is unchecked",
@@ -233,27 +230,17 @@ fn choose_hub_program(
     run: &RunFolder,
     harness: Harness,
 ) -> Result<(ProgramName, StartRequest), HubError> {
-    let rules = run.path().join("rules.md");
-    let missing =
-        |line: &str| HubError::NotDone(format!("{} has no {line} '...' line", rules.display()));
     let (program, model) = match harness {
-        Harness::OpenCode => {
-            let model = run.read_rules_model()?.ok_or_else(|| missing("--model"))?;
-            (opencode::PROGRAM, model)
-        }
+        Harness::OpenCode => (opencode::PROGRAM, run.read_rules_model()?),
         Harness::Regent => {
-            let model = run
-                .read_rules_regent_model()?
-                .ok_or_else(|| missing("--regent-model"))?;
+            let model = run.read_rules_regent_model()?;
             // Pi always records a thinking level, so a model without one
             // would fail the effort check after the hub started.
-            let has_level = model
-                .split_once('#')
-                .is_some_and(|(_, level)| !level.is_empty());
-            if !has_level {
+            let (_, level) = split_model_effort(&model);
+            if level.is_none() {
                 return Err(HubError::NotDone(format!(
                     "--regent-model '{model}' in {} names no thinking level, such as #medium",
-                    rules.display()
+                    run.path().join("rules.md").display()
                 )));
             }
             (pi::PROGRAM, model)
@@ -484,14 +471,8 @@ fn start_review(
     review: &Path,
     cwd: &Path,
 ) -> Result<(), HubError> {
-    let Some(model) = run.read_rules_model()? else {
-        return Err(HubError::NotDone(
-            "rules.md has no --model '...' line".to_owned(),
-        ));
-    };
-    let base = model
-        .split_once('#')
-        .map_or(model.as_str(), |(base, _)| base);
+    let rules_model = run.read_rules_model()?;
+    let (base, _) = split_model_effort(&rules_model);
     let request = StartRequest {
         role: Role::Worker,
         model: format!("{base}#{REVIEW_EFFORT}"),

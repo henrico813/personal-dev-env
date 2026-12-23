@@ -820,6 +820,22 @@ fn run_next_reports_failed_review_start_once() {
     assert_eq!(next_check, "timeout (hub -)");
 }
 
+/// A machine can hold several run folders, so a review that cannot
+/// start because `rules.md` names no model must say which `rules.md`
+/// to fix.
+#[test]
+fn run_next_names_rules_path_without_model() {
+    let mut test_tools = TestTools::new();
+    add_due_review(&mut test_tools);
+    let rules = test_tools.run_path().join("rules.md");
+    fs::write(&rules, "- start hubs on the user's pick\n").unwrap();
+
+    let failed = check_once_starting_reviews(&test_tools);
+
+    let reason = format!("{} has no --model '...' line", rules.display());
+    assert!(failed.contains(&reason), "{failed}");
+}
+
 /// The review may already run, started by hand or by a `run_next`
 /// whose line was never recorded because a newer one replaced it.
 /// Starting it again would review the same hub twice, so a running

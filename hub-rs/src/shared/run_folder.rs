@@ -323,19 +323,35 @@ impl RunFolder {
     }
 
     /// Returns the model of the last `--model '...'` line in
-    /// `rules.md`, or `None`.
-    pub(crate) fn read_rules_model(&self) -> Result<Option<String>, HubError> {
-        let rules = self.read_optional_file("rules.md")?;
-        let last = RULES_MODEL.captures_iter(&rules).last();
-        Ok(last.map(|found| found[1].to_owned()))
+    /// `rules.md`.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::NotDone` naming the file's full path when `rules.md`
+    /// is missing or has no such line, and `HubError::File` when it
+    /// cannot be read.
+    pub(crate) fn read_rules_model(&self) -> Result<String, HubError> {
+        self.read_last_rules_value(&RULES_MODEL, "--model")
     }
 
     /// Returns the model of the last `--regent-model '...'` line in
-    /// `rules.md`, or `None`.
-    pub(crate) fn read_rules_regent_model(&self) -> Result<Option<String>, HubError> {
+    /// `rules.md`, with the errors of `read_rules_model`.
+    pub(crate) fn read_rules_regent_model(&self) -> Result<String, HubError> {
+        self.read_last_rules_value(&RULES_REGENT_MODEL, "--regent-model")
+    }
+
+    /// Returns the quoted value of the last line of `rules.md` that
+    /// `pattern` matches, or an error that names the file's full path
+    /// and `flag`.
+    fn read_last_rules_value(&self, pattern: &Regex, flag: &str) -> Result<String, HubError> {
         let rules = self.read_optional_file("rules.md")?;
-        let last = RULES_REGENT_MODEL.captures_iter(&rules).last();
-        Ok(last.map(|found| found[1].to_owned()))
+        let Some(last) = pattern.captures_iter(&rules).last() else {
+            return Err(HubError::NotDone(format!(
+                "{} has no {flag} '...' line",
+                self.path.join("rules.md").display()
+            )));
+        };
+        Ok(last[1].to_owned())
     }
 
     /// Tells whether this folder holds an auto run the user approved.
@@ -448,6 +464,16 @@ impl RunFolder {
             path: self.path.clone(),
             source,
         }
+    }
+}
+
+/// Splits a `--model` value, such as `claude-code/claude-opus-5-5#high`,
+/// into the model and its effort. The effort is `None` when the value
+/// has no `#` or nothing after it.
+pub(crate) fn split_model_effort(value: &str) -> (&str, Option<&str>) {
+    match value.split_once('#') {
+        Some((base, effort)) => (base, Some(effort).filter(|effort| !effort.is_empty())),
+        None => (value, None),
     }
 }
 
