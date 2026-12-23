@@ -78,7 +78,7 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 	}
 }
 
-// An approved request must run through the real request-approval binary. A
+// An approved request must run through the real request binary. A
 // runner that cannot read its flag would leave other tools' requests waiting.
 func TestAnswerStartsRequestApprovalRunner(t *testing.T) {
 	// Built before FakeAdapter changes XDG_CONFIG_HOME, where go reads its settings.
@@ -86,7 +86,7 @@ func TestAnswerStartsRequestApprovalRunner(t *testing.T) {
 	build := exec.Command("go", "build", "-o", bin, ".")
 	// TestMain runs the tests outside the checkout, so build from this file's folder.
 	_, thisFile, _, _ := runtime.Caller(0)
-	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request-approval")
+	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build = %v\n%s", err, out)
 	}
@@ -118,7 +118,8 @@ esac`)
 	}
 }
 
-// Saves a pending demo request, as request-approval does, and returns its ID.
+// Saves a pending demo request, as the request program does, and returns
+// its ID.
 func saveDemoRequest(t *testing.T) string {
 	t.Helper()
 	adapter, err := approval.FindAdapter("demo")

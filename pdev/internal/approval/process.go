@@ -35,7 +35,7 @@ func StartDetached(program string, args ...string) (int, error) {
 }
 
 // Returns the path of name in this program's folder, where the installer
-// puts pde-gh and request-approval beside pde-pr-approve, whatever PATH each had.
+// puts pde-gh and request beside pde-pr-approve, whatever PATH each had.
 func FindSibling(name string) (string, error) {
 	self, err := os.Executable()
 	if err != nil {
