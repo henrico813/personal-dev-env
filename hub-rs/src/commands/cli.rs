@@ -333,9 +333,10 @@ pub enum Command {
     },
     /// Print or ask to change rules
     ///
-    /// Prints each rules.md line whose end has not come, then the rules
-    /// the user has not approved under Unapproved, then a count of the
-    /// live rules.
+    /// Prints each rules.md line whose end has not come, with the rules
+    /// the user has not approved after the others, under Unapproved.
+    /// Then it prints a count of the live rules, the approved ones whose
+    /// end has not come.
     /// A rule ends at the tag at its line's end, as below. A rule with
     /// no tag, or whose end cannot be checked, stays. prune moves ended
     /// rules to rules-archive.md.
@@ -354,8 +355,9 @@ a merge, a done card, or never
         #[command(subcommand)]
         step: Option<RulesStep>,
     },
-    // The adapter that request-approval runs for a hub-rules request,
-    // never typed by hand.
+    // `request-approval`, pdev's approval program, runs this command once to
+    // check a proposed change to `rules.md`, and again to write it after the
+    // user approves. A person never types it, so help hides it.
     #[command(hide = true)]
     ApprovalAdapter { step: AdapterStep },
     /// Put a question on a card
@@ -728,18 +730,24 @@ With --end, each line starts with was:")]
         /// Move the old rules to rules-archive.md
         #[arg(long)]
         end: bool,
-        /// The proposed lines
+        /// The rules to propose, one per line
         file: PathBuf,
     },
     /// Ask the user to approve hand-written rules
     ///
-    /// Exits with request-approval's code, or prints nothing to adopt.
+    /// Asks once to approve each rules.md rule that has no hash in
+    /// rules-approved.json, ended ones too. Prints "nothing to adopt"
+    /// when every rule has one. Exits with request-approval's code.
     /// Exit 3 means no answer yet; run the same command again later.
+    /// After a yes, the rerun prints "nothing to adopt".
+    #[command(after_help = "Example: hub rules adopt")]
     Adopt,
     /// Copy approved live rules from an old run
     ///
     /// Copies each live rule of the --from folder that has a hash in
-    /// rules-approved.json, and asks the user nothing.
+    /// rules-approved.json into the --run folder, and asks the user
+    /// nothing.
+    #[command(after_help = "Example: hub rules carry \\\n  --from ~/old-run")]
     Carry {
         /// The old hub's run folder
         #[arg(long, value_name = "DIR")]
@@ -1268,8 +1276,9 @@ mod tests {
 
     /// `hub --help` prints a command list written by hand, which once
     /// kept `board` as "check the mouse in a pane" long after it became
-    /// the phone board. Each visible command's line must match its first help
-    /// line, and carry `*` exactly when the command takes `--run`.
+    /// the phone board. Each visible command's line must match the first
+    /// line of that command's help, and carry `*` exactly when the command
+    /// takes `--run`.
     #[test]
     fn hub_help_list_matches_each_command() {
         let expected: Vec<(String, String)> = Cli::command()

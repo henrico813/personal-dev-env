@@ -41,11 +41,12 @@ const REVIEW_EFFORT: &str = "high";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Harness {
     /// Runs the next hub in OpenCode, on the last --model '...' in a live
-    /// rule of rules.md
+    /// rule of rules.md, one that hub rules counts
     #[value(name = "opencode")]
     OpenCode,
     /// Runs the next hub in Pi with the regent extension, on the last
-    /// --regent-model '...' in a live rule of rules.md
+    /// --regent-model '...' in a live rule of rules.md, one that hub
+    /// rules counts
     Regent,
 }
 
@@ -74,7 +75,7 @@ pub(crate) enum ReviewStart {
 }
 
 /// Starts the next hub in the program `--harness` picks, on the model
-/// of its live rule in `rules.md`, with `HUB_RUN` set. Then it
+/// a live rule of `rules.md` names for that program, with `HUB_RUN` set. Then it
 /// records the handoff and reads back its first reply's effort.
 /// Checks every input, and that the program can start the model,
 /// before it starts anything. Right after the start it puts the hubs
@@ -496,9 +497,10 @@ pub(crate) fn start_due_review(
     Ok(Some(start))
 }
 
-/// Returns the error for when no live rule names a model for `flag`, such
-/// as `--model`. When an unapproved line names one, the error says to run
-/// `hub rules adopt`.
+/// Returns the error for a model flag, such as `--model`, when no live
+/// rule names its model. When an unapproved line names one, the error
+/// says to run `hub rules adopt`. When the rules cannot be read, it
+/// returns that file error instead.
 fn make_missing_model_error(
     tools: &Tools<'_>,
     run: &RunFolder,

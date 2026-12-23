@@ -188,7 +188,7 @@ fn run_brief_reports_failed_question_read() {
 /// Hubs told the user an approval waited after it had run or expired,
 /// because they repeated an old line. The brief reads each request
 /// file fresh, so it names only pending requests with the time left,
-/// and drops a pending request past pdev's four-hour expiry.
+/// and drops a pending request past the four-hour expiry.
 #[test]
 fn run_brief_lists_only_live_pending_approvals() {
     let mut test_tools = TestTools::new();
@@ -202,6 +202,7 @@ fn run_brief_lists_only_live_pending_approvals() {
     fs::create_dir(&requests).unwrap();
     let now: Timestamp = "2026-11-16T10:00:00Z".parse().unwrap();
     let write_request = |id: &str, state: &str, changed_age: SignedDuration, args: &[&str]| {
+        // The file has no `tool`, which the hub reads as a GitHub request.
         let request = json!({
             "version": 1,
             "id": id,

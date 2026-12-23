@@ -234,12 +234,14 @@ the user which session waits, what it asks and your recommendation.
 The user answers in that session's pane; never answer it yourself.
 
 The `status-updates` skill says to look up an approval's state now
-before you list it as waiting. Look it up with `hub requests` for a
-request of any tool, even to repeat a line from a handoff or your notes.
-Only state `pending` waits on the user. For a request in state
-`needs a newer hub`, tell the user to update the `hub` program, read its
-state in its session's pane, and run `hub flag` on that session so
-`hub clean` keeps it. A `hub status` WHY of `request in the last hour`
+before you list it as waiting. Look up any tool's request with
+`hub requests`, even to repeat a line from a handoff or your notes. Only
+state `pending` waits on the user. In state `needs a newer hub`, the
+request file has a version this `hub` does not know, or none, so its
+real state is unknown. Read what the row's SESSION waits on with
+`herdr agent read`, as above. Run `hub flag` on that session so
+`hub clean` keeps it, and tell the user what waits. A `hub` update fixes
+only a newer version. A `hub status` WHY of `request in the last hour`
 means a request finished or needs a newer hub. Its `approval waits` also
 covers approved and running requests and an unreadable request file, so
 it alone does not mean the user owes an answer. This check goes once the

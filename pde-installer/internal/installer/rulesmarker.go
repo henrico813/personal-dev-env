@@ -15,11 +15,11 @@ import (
 const adoptMarkerDays = 14
 
 // Writes rules-adopt-pending into each herdr-hub.* folder under
-// ~/.local/state, unless an earlier install left its stamp, and returns
-// true when it marked them.
-// The caller writes the stamp with writeAdoptStamp once the install succeeds.
+// ~/.local/state and returns true, unless an earlier install left its
+// stamp. The caller writes the stamp with writeAdoptStamp once the
+// install succeeds.
 func markHubFoldersForAdopt(home string, runner run.Runner, now time.Time) (bool, error) {
-	stamp := adoptStampPath(home)
+	stamp := buildAdoptStampPath(home)
 	if _, err := os.Stat(stamp); err == nil {
 		return false, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -31,13 +31,17 @@ func markHubFoldersForAdopt(home string, runner run.Runner, now time.Time) (bool
 	}
 	state := filepath.Join(home, ".local", "state")
 	entries, err := os.ReadDir(state)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	failed := err != nil
+	isMissing := errors.Is(err, os.ErrNotExist)
+	if failed && !isMissing {
 		return false, fmt.Errorf("list %s: %w", state, err)
 	}
 	until := now.AddDate(0, 0, adoptMarkerDays).Format(time.DateOnly)
 	marker := fmt.Sprintf("{\"until\": %q}\n", until)
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "herdr-hub.") {
+		isDir := entry.IsDir()
+		hasHubPrefix := strings.HasPrefix(entry.Name(), "herdr-hub.")
+		if !isDir || !hasHubPrefix {
 			continue
 		}
 		path := filepath.Join(state, entry.Name(), "rules-adopt-pending")
@@ -50,7 +54,7 @@ func markHubFoldersForAdopt(home string, runner run.Runner, now time.Time) (bool
 
 // Writes the stamp that stops later installs from marking hub folders.
 func writeAdoptStamp(home string) error {
-	stamp := adoptStampPath(home)
+	stamp := buildAdoptStampPath(home)
 	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(stamp), err)
 	}
@@ -61,6 +65,6 @@ func writeAdoptStamp(home string) error {
 }
 
 // Returns the path of the stamp that writeAdoptStamp writes.
-func adoptStampPath(home string) string {
+func buildAdoptStampPath(home string) string {
 	return filepath.Join(home, ".local", "state", "pde", "rules-adopt-marked")
 }

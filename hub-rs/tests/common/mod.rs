@@ -1257,8 +1257,10 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
     main
 }
 
-/// Records `lines`, already in the `rules.md` of the run folder at
-/// `folder`, as approved, through the adopt run pdev starts after a yes.
+/// Approves `lines` in the run folder at `folder`, as `hub
+/// approval-adapter` does after the user says yes to `hub rules adopt`.
+/// The lines must already be in its `rules.md`. The call also removes
+/// `rules-adopt-pending`, so a test writes that file after it.
 pub fn approve_rules(folder: &Path, lines: &[&str]) {
     let call = json!({
         "protocol": 1,

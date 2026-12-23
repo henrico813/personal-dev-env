@@ -90,10 +90,10 @@ A request that is waiting when pdev is rebuilt must still be found by the
 new build. A GitHub request's ID is a hash of the command, title, body,
 and directory (`approval.RequestID`). Another tool's request gets its ID
 from `approval.BuildEnvelopeID`. Every request is saved in
-`pde/approval/` as JSON with the tags in `approval.Shared`,
-`approval.Envelope` and, in a GitHub envelope's payload, `approval.Record`.
-Changing the ID, a tag or the folder makes the new build miss requests
-saved by the old one.
+`pde/approval/` as JSON with the tags in `approval.Shared` and
+`approval.Envelope`. A GitHub request's `payload` uses the tags in
+`approval.Record`. Changing the ID, a tag or the folder makes the new
+build miss requests saved by the old one.
 
 ## Tests
 
@@ -118,7 +118,7 @@ Each approval promise, and the tests that fail when it breaks:
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
 | An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
 | A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksEnvelopeBeforeRun` |
-| A GitHub request saved with Save shows in the queue and runs once through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's envelope that names the GitHub adapter never runs | `TestSavedRecordQueuesAndRunsOnce`, `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
+| A GitHub request file in `pde/approval/` runs through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's request that names the GitHub adapter never runs | `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
 | A dismissed request comes back when the agent asks again, and Esc or Up never closes the popup | `TestRerunShowsDismissedRequestAgain`, `TestPopupIgnoresEscKey` |
 | gh runs at most once per approval | `TestRerunReportsResultWithoutRunningAgain`, `TestConcurrentRunsCallGHOnce`, `TestRerunSurvivesFailedRepoLookup` |
 | An approval expires four hours after its last change | `TestExpiredApprovalNeedsNewAnswer` |

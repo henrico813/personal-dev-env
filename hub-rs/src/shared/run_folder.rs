@@ -326,7 +326,7 @@ impl RunFolder {
 
     /// Returns the model of the last `--model '...'` in a live rule of
     /// `rules.md`, or `None`. A line the user never approved counts only
-    /// through the adopt marker's date.
+    /// through the date in the `rules-adopt-pending` file.
     pub(crate) fn read_rules_model(
         &self,
         tools: &Tools<'_>,
@@ -345,8 +345,8 @@ impl RunFolder {
         self.find_model_in_live_rules(&RULES_REGENT_MODEL, tools, today)
     }
 
-    /// Returns the first group of the last `pattern` match in the live
-    /// rules that `hub rules` counts, or `None`.
+    /// Returns the model in the last live rule that names one, or `None`.
+    /// The model is the text the pattern's first group captures.
     fn find_model_in_live_rules(
         &self,
         pattern: &Regex,
