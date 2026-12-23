@@ -41,13 +41,13 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 			name:    "terminal, other tool's request",
 			request: buildDemoEnvelope("demo-terminal"),
 			answer:  terminal,
-			want:    "request-approval --pde-runner demo-terminal",
+			want:    "request --pde-runner demo-terminal",
 		},
 		{
 			name:    "phone, other tool's request",
 			request: buildDemoEnvelope("demo-phone"),
 			answer:  phone,
-			want:    "request-approval --pde-runner demo-phone",
+			want:    "request --pde-runner demo-phone",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,7 +75,7 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 	}
 }
 
-// Puts fake pde-gh and request-approval programs where findSibling looks, and
+// Puts fake pde-gh and request programs where findSibling looks, and
 // returns the file the started one writes its name and arguments to.
 func writeFakeRunners(t *testing.T) string {
 	t.Helper()
@@ -83,7 +83,7 @@ func writeFakeRunners(t *testing.T) string {
 	started := filepath.Join(dir, "started")
 	// Moved into place whole, so waitForFile never sees half a line.
 	body := `echo "${0##*/} $*" > "` + started + `.tmp" && mv "` + started + `.tmp" "` + started + `"`
-	for _, name := range []string{"pde-gh", "request-approval"} {
+	for _, name := range []string{"pde-gh", "request"} {
 		approvaltest.WriteScript(t, dir, name, body)
 	}
 	approvaltest.Replace(t, &findSibling, func(name string) (string, error) { return filepath.Join(dir, name), nil })

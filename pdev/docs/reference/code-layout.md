@@ -116,7 +116,7 @@ Each approval promise, and the tests that fail when it breaks:
 | Only a failed run can be asked again, and the rerun says how | `TestRetryAsksAgainOnlyAfterFailure`, `TestFailedRunRerunNamesRetryOption` |
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
 | An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
-| An approval starts pde-gh for a GitHub request and request-approval for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
+| An approval starts pde-gh for a GitHub request and the `request` program for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |
