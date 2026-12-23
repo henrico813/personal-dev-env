@@ -195,9 +195,9 @@ fn run_launch_prompts_and_records_worker() {
 /// rule, on the worker's model and effort, so the work goes on as it
 /// was. The worker's "needs you" mark goes, or `hub clean` keeps it
 /// open as waiting on the user after the successor took over. The
-/// watch saves it as never to be asked or marked again. The
-/// successor's `worker_added` line names the caller, so the watch
-/// stops watching it, since its successor owes the report now.
+/// watch saves it as never to be asked again. The successor's
+/// `worker_added` line names the caller, so the watch stops watching
+/// it, since its successor owes the report now.
 #[test]
 fn run_launch_successor_takes_over_from_caller() {
     let (mut test_tools, handoff) = make_launch_tools();

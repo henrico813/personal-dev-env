@@ -282,3 +282,37 @@ fn run_waiting_holds_questions_past_q9() {
         "Held: 1 question, shown once Q1 to Q9 are answered."
     );
 }
+
+/// The hub ends each message with this output, so a session that waits
+/// in its tab must show there, or the user sees only a count of it. The
+/// session lines come after the questions, and with no question open
+/// they still show, or the user reads that nothing waits. A session at
+/// work does not wait.
+#[test]
+fn run_waiting_names_tab_waits_after_questions() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        Agent {
+            marked: true,
+            ..make_agent("docs-fix", AgentStatus::Idle)
+        },
+        make_agent("build-fix", AgentStatus::Blocked),
+        make_agent("demo-impl", AgentStatus::Working),
+    ];
+    let session_lines = [
+        "",
+        "2 sessions wait in their tabs:",
+        "- build-fix: blocked",
+        "- docs-fix: needs you",
+    ];
+
+    let alone = run_waiting(&test_tools.tools()).unwrap();
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Deploy", Some(21));
+    let after_question = run_waiting(&test_tools.tools()).unwrap();
+
+    assert_eq!(alone.lines[0], "No question waits on you.");
+    assert_eq!(alone.lines[1..], session_lines);
+    assert_eq!(after_question.lines[6], "Reply like `Q1A`.");
+    assert_eq!(after_question.lines[7..], session_lines);
+}

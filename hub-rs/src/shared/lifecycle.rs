@@ -239,19 +239,15 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
     // Rule 2. git runs only on this machine, so the hub never closes a
     // session on another one.
     if agent.machine.is_some() {
-        return match agent.status {
-            AgentStatus::Working => make_verdict(Lifecycle::Working, ""),
-            AgentStatus::Blocked => make_verdict(Lifecycle::WaitsOnUser, "blocked"),
-            _ if agent.marked => make_verdict(Lifecycle::WaitsOnUser, "needs you"),
-            _ => make_kept(KeptReason::OtherMachine),
+        return match (find_tab_wait(agent), agent.status) {
+            (Some(why), _) => make_verdict(Lifecycle::WaitsOnUser, why),
+            (None, AgentStatus::Working) => make_verdict(Lifecycle::Working, ""),
+            (None, _) => make_kept(KeptReason::OtherMachine),
         };
     }
     // Rule 3. Only the user can move these on.
-    if agent.status == AgentStatus::Blocked {
-        return make_verdict(Lifecycle::WaitsOnUser, "blocked");
-    }
-    if agent.marked {
-        return make_verdict(Lifecycle::WaitsOnUser, "needs you");
+    if let Some(why) = find_tab_wait(agent) {
+        return make_verdict(Lifecycle::WaitsOnUser, why);
     }
     if facts
         .card
@@ -299,7 +295,9 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
             if card.newer_session_live {
                 make_close_unless_user_waits(facts, agent, "newer session")
             } else if !facts.reports.ever_reported {
-                make_verdict(Lifecycle::WaitsOnUser, "never reported")
+                // The hub adopts such a session, so it waits on the hub
+                // and not on the user.
+                make_verdict(Lifecycle::WaitsOnHub, "never reported")
             } else if facts.reports.replied_since_report {
                 make_verdict(Lifecycle::WaitsOnHub, "idle after reply")
             } else {
@@ -320,6 +318,24 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
         (None, _) => find_kept_reason(facts, agent, false)
             .unwrap_or_else(|| make_verdict(Lifecycle::ToClose, "report read")),
     }
+}
+
+/// Returns why a live session waits in its tab for the user, `blocked`
+/// or `needs you`, or `None` when it does not. Rules 2 and 3 flag a
+/// session by it, and the board and `run_waiting` list sessions by it,
+/// so they name the same sessions while a hub runs. With no hub running
+/// the board lists none, and `run_waiting` still lists them. A session
+/// at work on another machine never waits, even when marked.
+pub(crate) fn find_tab_wait(agent: &Agent) -> Option<&'static str> {
+    let on_other_machine = agent.machine.is_some();
+    let is_working = agent.status == AgentStatus::Working;
+    if on_other_machine && is_working {
+        return None;
+    }
+    if agent.status == AgentStatus::Blocked {
+        return Some("blocked");
+    }
+    agent.marked.then_some("needs you")
 }
 
 /// Tells whether a name belongs to a hub, such as `kanban-hub-13`.
@@ -560,6 +576,15 @@ mod tests {
                 expected: Lifecycle::Kept(KeptReason::OtherMachine),
             },
             Row {
+                id: "other-machine-working-marked",
+                facts: make_facts_with_agent(|agent| {
+                    agent.machine = Some("laptop".to_owned());
+                    agent.status = AgentStatus::Working;
+                    agent.marked = true;
+                }),
+                expected: Lifecycle::Working,
+            },
+            Row {
                 id: "blocked-card-done",
                 facts: SessionFacts {
                     agent: Some(make_agent(worker, AgentStatus::Blocked)),
@@ -664,7 +689,7 @@ mod tests {
             Row {
                 id: "never-reported",
                 facts: make_active_facts_with_reports(ReportFacts::default()),
-                expected: Lifecycle::WaitsOnUser,
+                expected: Lifecycle::WaitsOnHub,
             },
             Row {
                 id: "read-no-reply",

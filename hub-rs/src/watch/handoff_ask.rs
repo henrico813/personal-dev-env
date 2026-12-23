@@ -1,8 +1,7 @@
 //! Asks each idle session past the handoff point to hand off, with or
-//! without a hub. The ask comes again at each 20k more tokens, and from
-//! 190k the session is also marked "needs you". The highest context
-//! asked for each session is saved, so a restarted watch does not ask
-//! again at the same step.
+//! without a hub. The ask comes again at each 20k more tokens. The
+//! highest context asked for each session is saved, so a restarted
+//! watch does not ask again at the same step.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,7 +10,7 @@ use std::path::Path;
 
 use super::{IdleClock, WATCH_FOLDER, count_held, is_idle, prod_worker};
 use crate::commands::sidebar;
-use crate::external::herdr::{Agent, AgentStatus};
+use crate::external::herdr::Agent;
 use crate::external::programs::Role;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::lifecycle;
@@ -25,9 +24,6 @@ const ASKS_FILE: &str = "handoff-asks.json";
 
 /// The tokens past the last ask that bring the next one.
 const ASK_AGAIN_EVERY: u64 = 20_000;
-
-/// The first step whose ask also marks the session "needs you", 190k.
-const MARK_FROM_STEP: u64 = 2;
 
 /// Asks each idle OpenCode session that is not a hub and has reached a
 /// new step past `HANDOFF_TOKENS`, and saves the ask. A hub gets no ask,
@@ -63,14 +59,6 @@ pub(super) fn ask_for_handoffs(
         if desk_id == Some(agent.workspace_id.as_str()) {
             continue;
         }
-        if find_ask_step(tokens) >= Some(MARK_FROM_STEP) && !agent.marked {
-            let marked = tools
-                .herdr
-                .mark_needs_you(&agent.pane_id, &[AgentStatus::Idle, AgentStatus::Done]);
-            if let Err(error) = marked {
-                failures.push(HubError::from(error).to_string());
-            }
-        }
         let held_count = held.iter().map(|run| count_held(run, &agent.name)).sum();
         match prod_worker(tools, agent, held_count, &make_ask(tokens)) {
             Ok(true) => {}
@@ -87,8 +75,7 @@ pub(super) fn ask_for_handoffs(
 }
 
 /// Saves that the session started its successor, so the watch never
-/// asks or marks it again, whatever its context. Marked again, it would
-/// wait on the user and `run_clean` would keep it open.
+/// asks it again, whatever its context.
 ///
 /// # Errors
 ///

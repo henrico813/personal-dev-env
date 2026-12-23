@@ -1016,6 +1016,45 @@ fn board_json_counts_match_board_headings() {
     }
 }
 
+/// The strip shows two numbers, the questions and the sessions that
+/// wait in their tabs, and the user opens a tab for each session it
+/// counts. A session that waits only on its card's question is counted
+/// by that question, and one that never reported is not the user's to
+/// open, so the reply lists neither.
+#[test]
+fn board_json_lists_only_tab_waits() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-001",
+        vec![make_question(1, Some("2026-11-24"), &[])],
+    );
+    add_card_with_questions(&mut test_tools, "DEMO-KB-002", Vec::new());
+    let marked = Agent {
+        marked: true,
+        ..make_agent("docs-fix", AgentStatus::Idle)
+    };
+    test_tools.herdr.agents.extend([
+        make_agent("build-fix", AgentStatus::Blocked),
+        marked,
+        // Waits only on its card's open question.
+        make_agent("demo-kb-001-impl", AgentStatus::Idle),
+        // Never reported.
+        make_agent("demo-kb-002-impl", AgentStatus::Idle),
+    ]);
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        reply["waiting_sessions"],
+        json!([
+            {"name": "build-fix", "why": "blocked"},
+            {"name": "docs-fix", "why": "needs you"},
+        ])
+    );
+    assert_eq!(reply["questions"].as_array().unwrap().len(), 1);
+}
+
 /// When `card` fails, no question can be listed, yet the read must
 /// still print. The failure must show in `problems`, or the strip says
 /// nothing waits on the user when it cannot know.

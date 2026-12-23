@@ -45,9 +45,8 @@ on request; here that means when the user or `hub watch` asks.
 `hub watch`, run on each PC outside every chat, types an ask into
 your idle pane once your context passes 150k tokens, if you run in
 OpenCode and are not a hub. It asks again at each 20k more, in case
-you missed one, and marks your pane "needs you" from 190k. Hand off
-at once with no yes, as each turn past the limit costs more and the
-user may not be watching:
+you missed one. Hand off at once with no yes, as each turn past the
+limit costs more and the user may not be watching:
 
 1. Write the handoff file as Write the handoff file says.
 2. Name the new session after yours: raise the last number of your
