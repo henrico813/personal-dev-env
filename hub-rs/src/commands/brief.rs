@@ -10,7 +10,7 @@ use crate::shared::questions::{OpenQuestion, find_typed_since_asked, read_open_q
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools, format_span};
 
-/// Prints the board line, one line per pending approval request,
+/// Prints the board line, one line per pending pde-gh-write request,
 /// read fresh at `now`, `reviews.md`, then each open question in
 /// full, so the user never has to ask what a question was. Under a
 /// question's title come `Check first:` lines for sessions on its card

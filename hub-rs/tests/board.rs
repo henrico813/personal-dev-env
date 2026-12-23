@@ -172,10 +172,10 @@ fn print_board_gathers_live_hubs_and_questions() {
     assert!(row.ends_with(" answer"), "{screen}");
 }
 
-/// The board judges sessions with the first live hub's run, but a
-/// worker reports only to its own hub. A read in any live run must
-/// start the worker's 10 minutes, or the clean dialog offers to close
-/// it the moment its hub reads its report.
+/// The board judges sessions with the first running hub's run, but a
+/// worker reports only to its own hub. A read in any running hub's run
+/// must start the worker's 10 minutes, or the clean dialog offers to
+/// close it the moment its hub reads its report.
 #[test]
 fn control_board_clean_counts_other_hubs_reads() {
     let mut test_tools = TestTools::new();
@@ -374,7 +374,7 @@ fn print_board_away_starts_at_saved_time() {
     );
 }
 
-/// A live hub with a note from 20 minutes ago, and a gone hub, which
+/// A running hub with a note from 20 minutes ago, and a gone hub, which
 /// Herdr no longer lists, with a note from 40 minutes ago that names a
 /// done card.
 fn make_live_and_gone_hubs(test_tools: &mut TestTools) -> Hubs {
@@ -408,7 +408,7 @@ fn make_live_and_gone_hubs(test_tools: &mut TestTools) -> Hubs {
 }
 
 /// With no saved visit time, SINCE YOU LEFT shows the newest events of
-/// the live hubs only. A hub that ended long ago must not fill the
+/// the running hubs only. A hub that ended long ago must not fill the
 /// block with old news.
 #[test]
 fn print_board_skips_gone_hubs_until_saved() {
@@ -433,7 +433,7 @@ fn print_board_skips_gone_hubs_until_saved() {
 /// A hub that ended, or handed off to a hub in a new run folder, is gone
 /// from Herdr, but what it did while the user was away is still news.
 /// Once a board saved a time, SINCE YOU LEFT counts the gone hub's
-/// notes beside the live hub's. The gone hub's note names a card, so it
+/// notes beside the running hub's. The gone hub's note names a card, so it
 /// gets a row of its own.
 #[test]
 fn print_board_counts_gone_hubs_once_saved() {

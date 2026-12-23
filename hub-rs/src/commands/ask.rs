@@ -75,7 +75,7 @@ pub fn run_answer(
     number: u32,
     answer: &str,
 ) -> Result<Outcome, HubError> {
-    // `card` would read a second line as an item or Log line of its own.
+    // `card` would read a second line as an entry or Log line of its own.
     if answer.trim().is_empty() || answer.contains(['\n', '\r']) {
         return Err(HubError::NotDone(
             "the answer must be one line of text".to_owned(),
@@ -260,8 +260,8 @@ fn find_problems(lines: &[String]) -> Vec<String> {
     problems
 }
 
-/// Returns `lines` as one card item. Each line after the first starts
-/// with two spaces, so `card` keeps the whole question as one item.
+/// Returns `lines` as one card entry. Each line after the first starts
+/// with two spaces, so `card` keeps the whole question as one entry.
 fn format_entry(lines: &[String]) -> String {
     lines.join("\n  ")
 }

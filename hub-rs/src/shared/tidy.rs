@@ -83,7 +83,7 @@ pub(crate) enum TidyAction<'a> {
         why: String,
     },
     /// Deletes a parked record whose card's work is over or whose
-    /// session is live again.
+    /// session runs again.
     Forget { name: String },
     /// Leaves a `to-close` or `to-park` session open because closing
     /// its tab would close another pane's work too. `why` names that
@@ -114,6 +114,8 @@ pub(crate) enum TidyOutcome {
     Forgot {
         name: String,
     },
+    /// A session, pane, workspace or record the pass left as it was,
+    /// printed as `kept`.
     Stayed {
         name: String,
         reason: String,
@@ -159,19 +161,11 @@ impl TidyOutcome {
     }
 }
 
-/// Closes, parks and forgets what the collected facts allow, one
-/// action at a time, and adds a `Stayed` outcome for each kept session
-/// in `scope.names`. Only tabs that hold a session in `scope.names`,
-/// or tabs of a retiring workspace, close or park, as
-/// `plan_tidy_actions` says. Each agent in a retiring workspace that
-/// is not finished gets a `Stayed` outcome too, and a retiring workspace
-/// whose every tab closed gets a `Closed` outcome. A live session's
-/// old parked record is deleted whatever its run.
-/// One failed action becomes a `Stayed` outcome, and the pass keeps
-/// going. So one bad card call does not leave every other finished
-/// session open.
-/// With `dry_run`, it only plans. The caller holds the tidy lock from
-/// before it collected the facts.
+/// Closes and parks what the collected facts and `scope` allow and
+/// forgets old parked records, one action at a time, so a failed
+/// action becomes a `Stayed` outcome and the rest still run. The caller
+/// holds the tidy lock from before it collected the facts, and with
+/// `dry_run` the pass only plans.
 ///
 /// # Errors
 ///
@@ -217,8 +211,9 @@ pub(crate) fn run_tidy_pass(
         tools.herdr.list_panes()?
     };
     let quiet_shells = find_quiet_shells(tools.herdr, &panes, &closing_tabs);
-    // A live session's old record goes before any park, so a park in
-    // this pass saves its new record after the delete.
+    // A running session's old record goes whatever its run, and before
+    // any park, so a park in this pass saves its new record after the
+    // delete.
     let mut actions: Vec<TidyAction<'_>> = collected
         .live_records
         .iter()
@@ -288,7 +283,7 @@ pub(crate) fn run_tidy_pass(
 
 /// Returns the workspaces whose every tab `run_tidy_pass` may close.
 /// Each holds an adopted auto hub that is `to-close`, as
-/// `memory.auto_runs` names it, or a live session that hub's run
+/// `memory.auto_runs` names it, or a running session that hub's run
 /// started, as its `notes.md` says. The desk and a workspace with this
 /// hub's pane or another open hub are left out. When it cannot tell
 /// which workspaces those are, none retire, and each such hub gets a
@@ -319,7 +314,7 @@ pub(crate) fn find_retiring_workspaces(
     }
 }
 
-/// Returns the workspaces of `old_hubs` and of the live sessions their
+/// Returns the workspaces of `old_hubs` and of the running sessions their
 /// runs started, or why none may retire. A workspace is left out when
 /// its tabs hold this hub's own pane, when it holds a hub that stays
 /// open, or when it is the user's desk, since its other tabs are not

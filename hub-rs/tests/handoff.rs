@@ -678,8 +678,9 @@ fn run_adopt_records_old_and_new_program() {
     assert_eq!(events[0]["new_program"], "opencode");
 }
 
-/// Adopting the newer hub would make the tidy pass close the hub that
-/// runs the board. The command must refuse and record nothing.
+/// Adopting the newer hub would make the tidy pass close the newest
+/// kanban hub, the one that works the cards now. The command must
+/// refuse and record nothing.
 #[test]
 fn run_adopt_refuses_newer_hub() {
     let mut test_tools = TestTools::new();
@@ -702,7 +703,7 @@ fn run_adopt_refuses_newer_hub() {
 /// its run was over. The front hub adopts it, which records the
 /// `handoff` event that lets the tidy pass close it. Before its end
 /// brief, an idle auto hub may only be between turns, and adopting it
-/// would close a live run.
+/// would close an auto run still at work.
 #[test]
 fn run_adopt_needs_auto_hub_end_brief() {
     let mut test_tools = TestTools::new();

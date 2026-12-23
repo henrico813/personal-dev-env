@@ -41,7 +41,7 @@ fn make_run_folder(test_tools: &TestTools) -> RunFolder {
     RunFolder::open(&path).unwrap()
 }
 
-/// Makes the run folder, with the live hub `kanban-hub-1` named in its
+/// Makes the run folder, with the running hub `kanban-hub-1` named in its
 /// log, as `hub watch start` names it.
 fn make_watched_run(test_tools: &mut TestTools) -> RunFolder {
     let run = make_run_folder(test_tools);
@@ -473,8 +473,8 @@ fn check_once_prods_and_drops_ended_wait() {
     }
 }
 
-/// A worker idle beside a job it registered with `hub wait` is not
-/// stalled. Prodded, it would wake every 10 minutes to say the job
+/// A worker idle beside a job it registered with `hub wait` needs no
+/// prod. Prodded, it would wake every 10 minutes to say the job
 /// still runs.
 #[test]
 fn check_once_skips_idle_prod_during_wait() {
@@ -757,11 +757,12 @@ fn write_approved_run(run: &RunFolder, approved: &str) {
     .unwrap();
 }
 
-/// A run once stalled for three hours while nothing told the user. A
-/// run whose card has no worker must reach the phone once the stall
-/// lasts 15 minutes, with the run and the card named, then at most once
-/// an hour, so the alert neither waits nor nags. The run is approved
-/// just before midnight, since overnight runs are the usual kind.
+/// An auto run once stalled for three hours while nothing told the
+/// user. An auto run whose card has no worker must reach the phone once
+/// the stall lasts 15 minutes, with the run and the card named, then at
+/// most once an hour, so the alert neither waits nor nags. The run is
+/// approved just before midnight, since overnight auto runs are the
+/// usual kind.
 #[test]
 fn check_once_phones_stall_at_most_hourly() {
     let mut test_tools = TestTools::new();

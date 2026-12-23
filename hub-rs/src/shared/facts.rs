@@ -30,10 +30,10 @@ pub(crate) struct CollectedFacts {
     pub sessions: Vec<SessionFacts>,
     /// The names with an unread report, a gone session's included.
     pub unread: Vec<String>,
-    /// Cards in progress or needing the user's review, with no live
+    /// Cards in progress or needing the user's review, with no running
     /// or parked session.
     pub no_session: Vec<(CardKey, Stage)>,
-    /// The names of parked records whose session is live again, left by
+    /// The names of parked records whose session runs again, left by
     /// a failed close or a reopen. The tidy pass deletes them.
     pub live_records: Vec<String>,
     /// Every card in the order `Cards::list_cards` gives, or none when
@@ -101,11 +101,11 @@ pub(crate) fn find_own_agent(
     }
 }
 
-/// Gathers the facts of every live session but the hub's own, and of
-/// every parked session that is not live again. A card, database,
-/// report or request file failure becomes a problem line, not an
-/// error. A request file that does not parse also keeps every live
-/// session. Finish times count back from `now`.
+/// Gathers the facts of every running session but the hub's own, and
+/// of every parked session that is not running again. A card,
+/// database, report or request file failure becomes a problem line,
+/// not an error. A request file that does not parse also keeps every
+/// running session. Finish times count back from `now`.
 pub(crate) fn collect_session_facts(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -183,7 +183,7 @@ pub(crate) fn collect_session_facts(
             source,
         })?;
     // A file that does not parse may hold a session's waiting approval,
-    // so every live session stays until the file is fixed.
+    // so every running session stays until the file is fixed.
     let has_bad_request = open_requests.bad_files > 0;
     if has_bad_request {
         problems.push(format!(
@@ -352,9 +352,9 @@ fn find_session_card(
 }
 
 /// A worker keeps its own card while `is_work_open` holds for it and no
-/// newer live session took it over. Otherwise it takes the first other
-/// card its newest report names that has not gone past the user's
-/// review in `Stage` order, if any.
+/// newer running session took it over. Otherwise it takes the first
+/// other card its newest report names that has not gone past the
+/// user's review in `Stage` order, if any.
 fn choose_own_or_reported_card(
     own_key: Option<&CardKey>,
     reported_keys: &[CardKey],
@@ -372,7 +372,7 @@ fn choose_own_or_reported_card(
             from_report: true,
             ..card
         });
-    // When a newer live session took over the session's own card, a
+    // When a newer running session took over the session's own card, a
     // card the report names decides instead.
     match own_card {
         Some(own) if is_work_open(own.stage) && !own.newer_session_live => Some(own),
@@ -475,7 +475,7 @@ fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
 }
 
 /// Tells whether this session has a later session on the card's list
-/// that is still live. A session the card does not list never counts
+/// that is still running. A session the card does not list never counts
 /// as handed off.
 fn has_newer_running_session(
     note: &CardNote,

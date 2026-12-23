@@ -170,7 +170,7 @@ impl ParkedFolder {
 /// A state other than `to-park` at step 1 or 4 returns
 /// `ParkOutcome::Stays`, and a changed tab `ParkOutcome::TabInUse`,
 /// and neither closes anything. A record left by step 4, or by a card
-/// failure, belongs to a live session, and the next tidy pass deletes
+/// failure, belongs to a running session, and the next tidy pass deletes
 /// it.
 ///
 /// # Errors
@@ -250,7 +250,7 @@ pub(crate) fn park_session(
 /// session ID, so a failed start keeps the way back.
 ///
 /// The caller holds the tidy lock, and the record is read again under
-/// it. A record that is gone, or a session that is live again, means
+/// it. A record that is gone, or a session that runs again, means
 /// another process already reopened it. This then returns with nothing
 /// done, and the message stays held.
 ///

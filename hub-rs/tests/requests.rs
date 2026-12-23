@@ -12,7 +12,7 @@ use common::{TestTools, make_agent};
 
 const NOW: &str = "2026-11-16T10:00:00Z";
 
-/// Test tools with two live agents, demo-kb-007-impl matched by pane
+/// Test tools with two running agents, demo-kb-007-impl matched by pane
 /// and demo-kb-008-impl by session ID `ses_008`, and an empty
 /// pde-gh-write request folder.
 fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
@@ -50,7 +50,7 @@ fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDurati
 /// Hubs read a request gone from a quick check as stale when its file
 /// said `ran`, and repeated "approval waits" after the user approved.
 /// Each row must give the file's own state, with `expired` for a
-/// pending request past four hours, and name the live session that
+/// pending request past four hours, and name the running session that
 /// filed it, newest change first.
 #[test]
 fn run_requests_shows_state_and_filing_session() {
@@ -99,10 +99,10 @@ fn run_requests_shows_state_and_filing_session() {
     );
 }
 
-/// A live session's finished request from over a day ago, a closed
+/// A running session's finished request from over a day ago, a closed
 /// session's finished request, and a run that died weeks ago would
 /// bury the requests a hub must act on, so they do not show beside
-/// a live session's recent one.
+/// a running session's recent one.
 #[test]
 fn run_requests_hides_old_or_orphaned_requests() {
     let (test_tools, requests) = make_tools_with_live_agents();

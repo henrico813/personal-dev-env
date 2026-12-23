@@ -74,7 +74,8 @@ impl SessionGroup {
 /// One line of the sessions panel.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct PanelLine {
-    /// The row's place in the queue's sessions, or `None` on a heading.
+    /// The row's place in the board reading's sessions, or `None` on a
+    /// heading.
     pub session: Option<usize>,
     /// True on the extra line that holds a row's why, when the why did
     /// not fit beside the row.
@@ -198,7 +199,8 @@ fn push_group_lines(
     }
 }
 
-/// Returns the indexes of the sessions in `group`, in queue order.
+/// Returns the indexes of the sessions in `group`, in the board
+/// reading's order.
 fn list_group_members(sessions: &[SessionRow], group: SessionGroup) -> Vec<usize> {
     (0..sessions.len())
         .filter(|&index| SessionGroup::from_state(sessions[index].state) == group)

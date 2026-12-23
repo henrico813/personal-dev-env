@@ -63,17 +63,17 @@ pub(crate) struct BoardReading {
     pub questions: Vec<OpenQuestion>,
     /// Sessions that wait on the user, by name.
     pub waiting: Vec<SessionLine>,
-    /// Every session, live or parked, by name, for the sessions panel.
+    /// Every session, running or parked, by name, for the sessions panel.
     pub sessions: Vec<SessionRow>,
     pub gauges: Gauges,
-    /// The reports and `notes.md` lines of the live runs, and of gone
-    /// hubs' runs once a board saved a time, newest first.
+    /// The reports and `notes.md` lines of running hubs' runs, and of
+    /// gone hubs' runs once a board saved a time, newest first.
     pub events: Vec<AwayEvent>,
     /// True when no hub ran at the read, so WAITING ON YOU says `NO_HUB`.
     pub no_hub: bool,
-    /// The live runs, empty with no hub running. The board shows the
-    /// first one's facts, and y in the clean dialog cleans in it. The
-    /// others add when each session finished.
+    /// The running hubs' runs, empty with no hub running. The board
+    /// shows the first one's facts and y in the clean dialog cleans in
+    /// it, and the others add when each session finished.
     pub runs: Vec<PathBuf>,
     /// What `Cards::read_cards` gave for each open card a session, a
     /// parked record or a report names.
@@ -99,7 +99,7 @@ pub(crate) struct CardLine {
     /// The folder the card is in, such as `DevEnv`.
     pub project: String,
     pub title: String,
-    /// The names of live sessions whose card this is.
+    /// The names of running sessions whose card this is.
     pub workers: Vec<String>,
 }
 
@@ -164,9 +164,9 @@ pub(crate) struct WorkerStatus {
 }
 
 /// Reads the cards, sessions and questions once. Times print in
-/// `time_zone`. With no hub running, the queue holds the cards, their
-/// open questions and, once a board saved a time, the SINCE YOU LEFT
-/// events of hubs that are gone.
+/// `time_zone`. With no hub running, the board reading holds the cards,
+/// their open questions and, once a board saved a time, the SINCE YOU
+/// LEFT events of hubs that are gone.
 ///
 /// # Errors
 ///
@@ -266,8 +266,8 @@ pub(crate) fn read_board_reading(
     };
     // Sessions come from Herdr for the whole machine, so one run's facts
     // cover every hub's workers. A worker reports only to its own hub,
-    // so a report in any live run counts as reported, and a read in any
-    // live run counts as its finish.
+    // so a report in any running hub's run counts as reported, and a
+    // read in any running hub's run counts as its finish.
     let mut memory = events::load_memory(first_run)?;
     for run in &runs[1..] {
         memory.add_finish_times(events::load_memory(run)?);

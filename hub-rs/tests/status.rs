@@ -58,7 +58,7 @@ fn write_parked_record(test_tools: &TestTools, name: &str, card: &str) {
 /// source must reach its row. A pending approval from a worker's pane
 /// keeps it open. A message a killed process left half sent shows as
 /// unsure. A hub a handoff named closes. A parked record shows with
-/// its time. A worker whose name holds the key of no card on the board
+/// its time. A worker whose name holds the key of no card in `card list`
 /// is a session with no card, so it closes once its report is read. A
 /// card needing the user's review, with an open question, shows its
 /// worker as `flagged`, or the tidy pass parks a worker whose question
@@ -140,7 +140,7 @@ fn run_status_rows_cover_sessions_not_hub() {
         "new": "kanban-hub-18",
     });
     fs::write(run_path.join("events.jsonl"), format!("{handoff}\n")).unwrap();
-    // The approval request came from the finished worker's pane.
+    // The pde-gh-write request came from the finished worker's pane.
     let requests = test_tools.state_folder().join("pr-write");
     fs::create_dir(&requests).unwrap();
     let request = json!({"state": "pending", "pane_id": "w1:demo-kb-007-impl"});
@@ -320,7 +320,7 @@ fn run_status_keeps_rows_when_card_fails() {
     );
 }
 
-/// A session named `merge-553` looks like a worker, but the board has
+/// A session named `merge-553` looks like a worker, but `card list` has
 /// no such card. It is a session with no card, so `run_status` must
 /// show it as the user's own with no card, not tie it to a card.
 #[test]
@@ -346,7 +346,7 @@ fn run_status_keeps_off_board_name_yours() {
 }
 
 /// Work named `merge-553-impl` looks like a worker's name but has no
-/// card on the board. The tidy pass still closes nothing while its
+/// card in `card list`. The tidy pass still closes nothing while its
 /// linked worktree holds uncommitted files, or the files would go with
 /// the tab.
 #[test]
@@ -386,7 +386,7 @@ fn run_status_keeps_off_board_dirty_worktree() {
 }
 
 /// When `card list` fails, no name with a card shape can be checked
-/// against the board, such as `merge-553`. Its session must stay
+/// against the cards, such as `merge-553`. Its session must stay
 /// `kept` as `card unknown`, or the tidy pass closes a worker whose
 /// card the run cannot read.
 #[test]
@@ -736,9 +736,9 @@ fn run_status_keeps_session_with_recent_request() {
     );
 }
 
-/// A card in progress or needing the user's review, with no live or
+/// A card in progress or needing the user's review, with no running or
 /// parked session, is work nobody is doing, and the hub must list it
-/// as unworked. A card that already has a live or parked session
+/// as unworked. A card that already has a running or parked session
 /// must not appear there, since the work is already under way.
 #[test]
 fn run_status_names_cards_with_no_session() {

@@ -93,7 +93,7 @@ pub(super) enum Action {
     None,
     /// Act on the list line at this index, as Enter does.
     Line(usize),
-    /// Pick the session at this index in the queue's sessions.
+    /// Pick the session at this index in the board reading's sessions.
     Choose(usize),
     /// Jump to the chosen session.
     Go,
