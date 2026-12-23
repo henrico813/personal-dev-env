@@ -355,8 +355,8 @@ number, ends the list. With no open question it prints only
   `hub picks` lists them.
 - A held pick is a pick whose card item has a `Held:` line of its own,
   which names the parts of its work that wait for the user. `hub` only
-  reads that line, so it gets on a card through `card edit` or a hand
-  edit. A held pick is listed as a question, with its `Pick:` and
+  reads that line. A `card edit` or a hand edit puts it on a card. A
+  held pick is listed as a question, with its `Pick:` and
   `Held:` lines printed as one line,
   `Went ahead on A. Waits for you: PARTS.`
 - When `questions.json` cannot be locked, read or written, it prints
@@ -421,8 +421,9 @@ work must change. The ending is `(same as the pick)`,
 `(the pick was A)` for any other answer, such as `B, but test first`.
 
 - Exits 3, changing nothing, when no pick holds P2, its card no longer
-  has it open, or it is no longer a pick with no `Held:` line. A held
-  pick is answered by the Q number `hub waiting` shows.
+  has it open, or the item now waits on the user, as a question or a
+  held pick. A held pick is answered by the Q number `hub waiting`
+  shows.
 
 `hub answer KEY N ANSWER` adds card number N of card KEY to its
 Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
@@ -447,11 +448,12 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 
 A pick is an Open Questions item with a `Pick:` line right under its
 title, which names the choice its work goes on with.
-`hub picks` prints the picks that went ahead without the user: a
-count line such as `2 picks went ahead without you.`, then each pick
-as `**P1. TITLE (KEY, asked 2026-12-14)**`, a `Went ahead on A.` line
-and its question, then a ``Reply like `P1B` to change one, or `P1A`
-to keep it.`` line. With none it prints
+`hub picks` prints the picks that went ahead without the user. The
+first line counts them, such as `2 picks went ahead without you.`
+Each pick follows as `**P1. TITLE (KEY, asked 2026-12-14)**`, a
+`Went ahead on A.` line and its question. A
+``Reply like `P1B` to change one, or `P1A` to keep it.`` line ends
+the list. With no pick it prints only
 `No pick went ahead without you.` A held pick is left out, since
 `hub waiting` lists it.
 
@@ -471,7 +473,8 @@ the `Recommended:` line names no single choice.
 `hub picks change KEY Q3 B REASON` adds `Pick: B` right under the
 title of pick Q3, then the Log note
 `pick-changed: Q3 from A to B by NAME: REASON`, where NAME is the
-caller's Herdr name. It prints
+caller's Herdr name. The old `Pick: A` line stays below the new one,
+and the first `Pick:` line is the pick. It prints
 `KEY Q3 'TITLE' now goes on with pick B, changed from A`.
 
 - Exits 3, changing nothing, outside a named Herdr pane, when REASON

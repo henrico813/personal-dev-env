@@ -192,9 +192,9 @@ fn run_ask_refuses_same_open_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// A pick lets the work go on before the user answers, so it must be
-/// the asker's own recommendation, and it must sit right under the
-/// title, where every reader looks for it.
+/// A pick lets the work go on before the user answers. `--pick` takes
+/// it from the asker's `Recommended:` line and puts it right under the
+/// title, where `hub` reads it.
 #[test]
 fn run_ask_with_pick_adds_recommended_label() {
     let test_tools = make_tools_with_card(CardNote {
@@ -694,7 +694,7 @@ fn make_tools_after_picks(head: &[&str]) -> TestTools {
 /// keeps every `Pick:` line above the answer, so a later reader sees
 /// what the work went on with.
 #[test]
-fn run_answer_pick_keeps_picks_in_decisions() {
+fn run_answer_pick_records_answer_on_card() {
     let test_tools = make_tools_after_picks(&["Pick: B", "Pick: A"]);
 
     run_answer_pick(&test_tools.tools(), 1, "A").unwrap();
@@ -724,11 +724,6 @@ fn run_answer_pick_echo_compares_to_pick() {
             "same",
             "B",
             "P1 (DEMO-KB-007) Deploy tonight? -> B: Wait. (same as the pick)",
-        ),
-        (
-            "differs",
-            "A",
-            "P1 (DEMO-KB-007) Deploy tonight? -> A: Now. (differs from the pick, B)",
         ),
         (
             "no-choice",

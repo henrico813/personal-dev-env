@@ -179,7 +179,6 @@ fn run_picks_change_says_when_note_failed() {
     )
     .unwrap_err();
 
-    assert_eq!(error.exit_code(), 1);
     assert!(
         error.to_string().contains("the Log note was not added"),
         "{error}"

@@ -881,7 +881,7 @@ fn board_json_question_carries_its_card_title() {
 /// pick's text starts with the choice the work went ahead on, or the
 /// user answers with no sign of it.
 #[test]
-fn board_json_words_a_held_pick() {
+fn board_json_text_names_held_pick() {
     let mut test_tools = TestTools::new();
     add_card_with_questions(
         &mut test_tools,

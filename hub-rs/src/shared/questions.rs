@@ -34,7 +34,7 @@ pub(crate) const PICK: &str = "Pick:";
 
 /// Starts the line that makes a pick a held pick. The line names the
 /// parts of the pick's work that still wait for the user. `hub` only
-/// reads it, so it gets on a card through `card edit` or a hand edit.
+/// reads the line. A `card edit` or a hand edit puts it on a card.
 pub(crate) const HELD: &str = "Held:";
 
 /// The starts of an item's field lines, which `hub ask` does not count
@@ -85,7 +85,7 @@ pub(crate) struct ChoiceLine {
     pub text: String,
 }
 
-/// A question's later lines, split into what the user reads and picks.
+/// A question's later lines, split into the parts `hub` reads.
 #[derive(Debug, Default)]
 pub(crate) struct QuestionParts {
     /// Lines that are neither choices nor fields, in order.

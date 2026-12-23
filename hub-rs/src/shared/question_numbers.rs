@@ -108,8 +108,8 @@ impl Batch {
     }
 }
 
-/// Reads the batch from `file` in `state_folder`. A missing
-/// file is an empty batch. A reader needs no lock, since a write
+/// Reads the batch from the file that `file` names, in `state_folder`.
+/// A missing file is an empty batch. A reader needs no lock, since a write
 /// replaces the file by a rename.
 ///
 /// # Errors
@@ -135,7 +135,7 @@ pub(crate) fn read_batch(state_folder: &Path, file: NumberFile) -> Result<Batch,
 ///
 /// # Errors
 ///
-/// `HubError::File`, with `file` unchanged.
+/// `HubError::File`, with the batch file unchanged.
 pub(crate) fn give_and_save_numbers(
     state_folder: &Path,
     file: NumberFile,

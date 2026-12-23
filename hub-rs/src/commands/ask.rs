@@ -23,10 +23,11 @@ const DECISIONS: &str = "Decisions";
 /// # Errors
 ///
 /// `HubError::NotDone`, changing nothing, when `text` lacks a part the
-/// user needs to decide, the card is in a stage the hub lists no
-/// questions from, such as draft or done, or the card already asks
-/// a question with the same title. With `pick`, also when the
-/// `Recommended:` line starts with no choice's label.
+/// user needs to decide or has a `Pick:` or `Held:` line, the card is
+/// in a stage the hub lists no questions from, such as draft or done,
+/// or the card already asks a question with the same title. With
+/// `pick`, also when the `Recommended:` line starts with no choice's
+/// label.
 pub fn run_ask(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -223,8 +224,8 @@ pub fn run_answer_number(
 ///
 /// `HubError::NotDone`, changing nothing, when no pick holds
 /// P`number`, its card no longer has it open under the title the user
-/// saw, or it is no longer a pick with no `Held:` line, so it waits
-/// under a Q number. Otherwise as `run_answer`.
+/// saw, or the item now waits on the user, as a question or a held
+/// pick. Otherwise as `run_answer`.
 pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<Outcome, HubError> {
     let batch = read_batch(tools.state_folder, NumberFile::Picks)?;
     let Some(entry) = batch.find_number(number) else {
