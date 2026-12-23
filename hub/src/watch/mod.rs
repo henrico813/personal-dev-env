@@ -409,9 +409,11 @@ pub fn check_once(
             continue;
         };
         if agent.status == AgentStatus::Blocked && !agent.marked {
+            // This loop leaves out every hub, so no row here shows the
+            // word `away`.
             let marked = tools
                 .herdr
-                .mark_needs_you(&agent.pane_id, &[AgentStatus::Blocked]);
+                .mark_needs_you(&agent.pane_id, &[AgentStatus::Blocked], false);
             if let Err(error) = marked {
                 failures.push(HubError::from(error).to_string());
             }
