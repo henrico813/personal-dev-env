@@ -298,7 +298,7 @@ function parseBoard(stdout: string): Board | string {
   const hasSessions = Array.isArray(sessions) && sessions.every(isWaitingSession);
   if (!hasSessions) return "bad field waiting_sessions";
   // A question the screens cannot draw is left out, and a problem line
-  // says so. The rest of the shape comes from `hub`, which hub-rs tests pin.
+  // says so. The rest of the shape comes from `hub`, which hub's tests pin.
   const listed: unknown[] = Array.isArray(fields.questions) ? fields.questions : [];
   const questions = listed.filter(isQuestion);
   const board = { ...fields, questions } as unknown as Board;

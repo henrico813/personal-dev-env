@@ -359,6 +359,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/herdr-handoff",
 		".agents/skills/herdr-hub",
 		".agents/skills/implement-plan",
+		".agents/skills/nix-development",
 		".agents/skills/pull-request",
 		".agents/skills/python-development",
 		".agents/skills/research-codebase",
