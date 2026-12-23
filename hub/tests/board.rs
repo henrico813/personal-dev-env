@@ -877,6 +877,30 @@ fn board_json_question_carries_its_card_title() {
     assert_eq!(question["card_title"], "Keep the log folder small");
 }
 
+/// The answer screen shows an item's state only through `text`. A held
+/// pick's text starts with the choice the work went ahead on, or the
+/// user answers with no sign of it.
+#[test]
+fn board_json_text_names_held_pick() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-007",
+        vec![make_question(
+            5,
+            Some("2026-11-24"),
+            &["Held: data-shape", "Pick: B", "- B. Split it"],
+        )],
+    );
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        reply["questions"][0]["text"][0],
+        "Went ahead on B. Waits for you: data-shape."
+    );
+}
+
 /// The Pi hub's strip shows SINCE YOU LEFT's five newest rows, each a
 /// card named by its newest event. A card listed twice, or by an older
 /// event, shows the user stale news. Here DEMO-KB-001 has two events
@@ -1068,4 +1092,16 @@ fn board_json_card_failure_becomes_problem() {
     assert_eq!(reply["questions"], json!([]));
     let first_problem = reply["problems"][0].as_str().unwrap();
     assert!(first_problem.starts_with("questions: card:"), "{reply}");
+}
+
+/// The Pi hub's strip reads the away state from `away_since`, which
+/// must carry the saved text unchanged.
+#[test]
+fn board_json_carries_away_since() {
+    let test_tools = TestTools::new();
+    test_tools.save_away_sample("away.json");
+
+    let board = print_json(&test_tools);
+
+    assert_eq!(board["away_since"], "2026-12-14T17:51:00+00:00");
 }
