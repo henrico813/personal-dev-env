@@ -71,6 +71,20 @@ the existing `models` map and prints one warning on stderr. On a first run
 with no prior models, the legacy provider stays in place until a run
 discovers a non-empty model map.
 
+## Pi gets the same models
+
+The same run writes a `goog` provider into Pi's
+`~/.pi/agent/models.json`. It copies the base URL and model names from
+OpenCode's `providers.goog`, and Pi reads the key from
+`~/.config/opencode/goog.key` for each request. Regent runs inside Pi, so it
+gets these models too. When OpenCode has no goog models, the run leaves Pi's
+file as it is.
+
+```bash
+pi --list-models | grep '^goog'
+pi -p --model goog/muse-glimmer-1.5 'say hi'
+```
+
 ## Vibe keeps its own key
 
 Vibe reads its Goog credentials from `~/.config/vibe/goog.env`
