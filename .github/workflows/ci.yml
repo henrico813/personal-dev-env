@@ -73,11 +73,11 @@ jobs:
       - name: check
         run: make check
 
-  hub-rs:
+  hub:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: hub-rs
+        working-directory: hub
     steps:
       - uses: actions/checkout@v4
       - name: check
