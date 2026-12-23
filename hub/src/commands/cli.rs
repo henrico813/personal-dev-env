@@ -319,8 +319,10 @@ pub enum Command {
     /// cards in full, each with a question number Q1 to Q9 that every
     /// hub on this PC shares. A number stays with its question until no
     /// numbered question waits; past Q9, a Held line counts the rest.
-    /// It also shows the count on the hub's sidebar row. The hub ends
-    /// every message to the user with this output.
+    /// It also shows the count on the hub's sidebar row. After the
+    /// questions it names each session that waits in its own tab,
+    /// blocked or marked "needs you", with why. The hub ends every
+    /// message to the user with this output.
     #[command(after_help = "Example: hub waiting")]
     Waiting {
         #[command(flatten)]

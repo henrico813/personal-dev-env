@@ -189,7 +189,9 @@ no session: DEMO-KB-004 active
   session whose todo, active, in-review or blocked card has an open
   question is `flagged`, with WHY `open question`. A pick with no
   `Held:` line, which [picks](#picks) describes, does not count, since
-  its work goes on without the user.
+  its work goes on without the user. An idle session whose card's work
+  goes on and that never reported is `hub`, with WHY `never reported`,
+  since the hub adopts it.
 - `no session:` names active and in-review cards that no session works
   on.
 - `--json` prints the same facts as one JSON object, except the away
@@ -369,6 +371,17 @@ Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
 them, and a `Reply like `Q3A`.` line, with the first question's
 number, ends the list. With no open question,
 `No question waits on you.` takes the list's place.
+
+After the questions, and after the pick count and the `You are away`
+line when they print, it names each session that waits in its tab, one that is
+blocked or carries the "needs you" mark. It prints an empty
+line, `2 sessions wait in their tabs:` or `1 session waits in its
+tab:`, then a `- NAME: WHY` line for each, by name. WHY is `blocked`
+or `needs you` alone, while the board and regent's `/qu` can say more,
+such as `needs you, hand off`. When Herdr cannot list the sessions, one
+`Sessions could not be read:` line stands in their place. The question
+numbers, the `Reply like` line and the sidebar count cover questions
+only.
 
 - The number is a question number, Q1 to Q9, kept in
   `~/.local/state/pde/questions.json`, so every hub on this PC shows
@@ -755,6 +768,10 @@ line reads `started NAME in regent on MODEL; ...`. The second line
 reads `no session review: hub cannot read this hub's session` when
 this hub runs in a program hub cannot read, such as Claude Code.
 
+The next hub's session title is NAME and then the heading of FILE,
+and a review session's title comes from its review handoff the same
+way, as [launch](#launch) says for a worker with no card.
+
 - Exits 3 before it starts anything when `rules.md` has no line for
   the harness, the `--regent-model` line names no thinking level,
   FILE does not exist, or it runs outside the hub's pane.
@@ -830,6 +847,16 @@ card list shows no KEY, so no card is linked
 The second line comes only when it made a workspace, and the third
 only when NAME holds a key that no card has.
 
+The worker's session gets a title, which its program's session list
+shows and searches. The title is NAME and then the card's title, as
+in `demo-007-impl Retry failed uploads`. Work with no card takes the
+first `# ` heading of HANDOFF instead, without a leading `Handoff:`.
+The words after NAME end at the last whole word within 48
+characters, and a HANDOFF with no heading gives NAME alone. So typing
+NAME into the session search of OpenCode or Pi finds the session.
+OpenCode takes the title as `--title` of PDE's `opencode` launcher,
+and Pi as `--name`.
+
 - Exits 3 before it changes anything when HANDOFF does not exist, a
   live agent is named NAME, or work with no card runs outside the
   hub's pane.
@@ -890,7 +917,7 @@ The watch also asks each idle OpenCode session on this machine at
 asks a hub, or a session in the `desk` workspace. The ask starts
 `hub watch: your context is about 152k` and names
 `hub launch --successor`. It comes again at each 20k more, such as
-170k and 190k, and from 190k the session is also marked "needs you".
+170k and 190k.
 `hub/handoff-asks.json` keeps the highest context asked for each
 session, so a restarted watch does not ask again at the same step.
 
@@ -1246,7 +1273,9 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   the first screen, at `--size`, default 40x16.
 - `--json` prints one read as one JSON line, for the Pi hub's
   board strip and answer screen. It holds `read_at`,
-  `waiting_count`, each waiting question split into `text`,
+  `waiting_count`, which the strip does not show,
+  `waiting_sessions` with the `name` and `why` of each session that
+  waits in its tab, each waiting question split into `text`,
   `choices`, `recommended`, `recommended_why` and `if_no_reply`,
   the ACTIVE and IN REVIEW counts with their limits, the five
   newest SINCE YOU LEFT rows over all events, `problems`, and
