@@ -59,7 +59,7 @@ one used last.
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
-  rules*   Print only the live rules
+  rules*   Print or ask to change rules
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -332,7 +332,7 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
-    /// Print only the live rules
+    /// Print or ask to change rules
     ///
     /// Prints each rules.md line whose end has not come, then a count.
     /// A rule ends at the tag at its line's end, as below. A rule with
@@ -347,10 +347,11 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules {
-        #[command(flatten)]
-        run: RunArg,
-        /// prune, to move ended rules to rules-archive.md
-        action: Option<RulesAction>,
+        /// The hub's run folder
+        #[arg(long, value_name = "DIR", global = true)]
+        run: Option<PathBuf>,
+        #[command(subcommand)]
+        step: Option<RulesStep>,
     },
     // `request`, pdev's approval program, runs this command once to
     // check a proposed change to `rules.md`, and again to write it after the
@@ -741,10 +742,61 @@ a merge, a done card, or never
     },
 }
 
-/// What `hub rules` does besides printing.
-#[derive(Clone, Copy, clap::ValueEnum)]
-pub enum RulesAction {
+#[derive(clap::Subcommand)]
+pub enum RulesStep {
+    /// Move ended rules to rules-archive.md
     Prune,
+    /// Ask the user to add, change or end rules
+    ///
+    /// Sends FILE's lines to `request`, the program that asks the user,
+    /// and exits with its code. Exit 3 means no answer yet; run the same
+    /// command again later. After exit 5, add --retry to ask again.
+    #[command(after_help = "Example: hub rules propose --change FILE
+
+A FILE for --change, where was: marks
+the rule to remove
+was: - old rule
+- new rule
+
+With --end, each line starts with was:")]
+    Propose {
+        /// Replace the old rules with the new ones
+        #[arg(long, conflicts_with = "end")]
+        change: bool,
+        /// Move the old rules to rules-archive.md
+        #[arg(long)]
+        end: bool,
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rules to propose, one per line
+        file: PathBuf,
+    },
+    /// Ask the user to approve hand-written rules
+    ///
+    /// Asks once to approve each rules.md rule that has no hash in
+    /// rules-approved.json, ended ones too. Prints "nothing to adopt"
+    /// when every rule has one. Exits with the code of `request`.
+    /// Exit 3 means no answer yet; run the same command again later.
+    /// After a yes, the rerun prints "nothing to adopt". After exit 5,
+    /// add --retry to ask again.
+    #[command(after_help = "Example: hub rules adopt")]
+    Adopt {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+    },
+    /// Copy approved live rules from an old run
+    ///
+    /// Copies each live rule of the --from folder that has a hash in
+    /// rules-approved.json into the --run folder, and asks the user
+    /// nothing.
+    #[command(after_help = "Example: hub rules carry \\\n  --from ~/old-run")]
+    Carry {
+        /// The old hub's run folder
+        #[arg(long, value_name = "DIR")]
+        from: PathBuf,
+    },
 }
 
 #[derive(clap::Subcommand)]
