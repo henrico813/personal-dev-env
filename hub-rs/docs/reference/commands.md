@@ -301,7 +301,7 @@ through `request-approval hub-rules` and exits with its code, 0 to 6.
 lists what each code means. `request-approval` prints its own lines,
 with no `hub: ` in front.
 A FILE line that starts with `was: ` names a rule to remove, and each
-other line is a new rule. Plain propose takes only new rules.
+other line that is not empty is a new rule. Plain propose takes only new rules.
 `--change` takes both kinds. With `--end`, each line starts with
 `was: `. `hub approval-adapter` writes the lines to `rules.md` and
 their hashes to `rules-approved.json` only after the user says yes.

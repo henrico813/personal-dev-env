@@ -201,7 +201,7 @@ pub fn run_rules(
 /// in the run folder. Returns `HubError::Exited` with the code when
 /// `request-approval` exits nonzero, such as 3 for no answer yet. A line
 /// that starts with `was: ` names a rule to remove, and each other line
-/// is a new rule.
+/// that is not empty is a new rule.
 pub fn run_rules_propose(
     request_approval: &Path,
     run: &RunFolder,
@@ -275,9 +275,9 @@ pub fn run_rules_carry(
         if has_line && new_approved.lines.contains_key(&hash) {
             continue;
         }
-        // `new` may already hold the line, such as one copied by hand, or
-        // only its hash. Add the part it lacks. When `new` already has the
-        // hash, keep its approval entry as it is.
+        // The new folder may already hold the line, such as one copied by
+        // hand, or only its hash. Add the part it lacks. When the new
+        // folder already has the hash, keep its approval entry as it is.
         if !has_line {
             if !new_text.is_empty() && !new_text.ends_with('\n') {
                 new_text.push('\n');
@@ -494,8 +494,9 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
 /// Runs `request-approval hub-rules ACTION FILE` in the run folder,
 /// where FILE holds the payload, and passes on the exit code.
 /// `request-approval` reads FILE once and finds an earlier request by
-/// the file's bytes and the working folder. So FILE is deleted at once,
-/// and a rerun with the same payload reaches the same request.
+/// the file's bytes and the working folder. So this function deletes
+/// FILE when `request-approval` exits, and a rerun with the same payload
+/// reaches the same request.
 fn ask_for_approval(
     request_approval: &Path,
     run: &RunFolder,

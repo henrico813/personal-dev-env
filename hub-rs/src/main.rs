@@ -48,7 +48,8 @@ const REOPEN_POLL: Duration = Duration::from_secs(1);
 
 /// Parses the command line, runs the command, prints its lines or its
 /// error, and returns its exit code. It prints nothing for
-/// `HubError::Exited`, since the other program already did.
+/// `HubError::Exited`, since the program `hub` ran already printed its
+/// own messages.
 fn main() -> ExitCode {
     match cli::parse_command().and_then(|cli| run_command(&cli)) {
         Ok(outcome) => print_lines(&outcome.lines),
