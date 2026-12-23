@@ -298,7 +298,8 @@ oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
 then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` Another tool's request shows `- -` in
 place of the repository and action. A pending request does not show
-once it expires, four hours after its last change. A question's section starts
+once it expires, four hours after its last change. A question's
+section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line

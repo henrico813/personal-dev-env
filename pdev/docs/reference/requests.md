@@ -361,12 +361,12 @@ adds no line. A request ID on two lines ran again, as after `--retry` or
 expiry. No program trims the log.
 
 The table below lists a GitHub request's fields. Those omitted when
-empty are marked optional. `args`, `title`, `body`, `body_file`, `approval_text`, `gh`,
-`repo` and `pr_title` are under `payload`. The rest are top-level
-keys, and the payload holds a copy of them. A run updates only the
-top-level keys, so `payload.state` can still read `approved` after the
-run. Read `state` and the other copied keys at the top level, never in
-`payload`.
+empty are marked optional. `args`, `title`, `body`, `body_file`,
+`approval_text`, `gh`, `repo` and `pr_title` are under `payload`. The
+rest are top-level keys, and the payload holds a copy of them. A run
+updates only the top-level keys, so `payload.state` can still read
+`approved` after the run. Read `state` and the other copied keys at the
+top level, never in `payload`.
 
 | Field | Meaning |
 |---|---|
@@ -399,7 +399,7 @@ does not copy:
 | `version` | The file format's version, `1`. A request with a higher version came from a newer pdev and is never answered or run |
 | `tool` | The tool the request changes, `github` for a GitHub request |
 | `adapter` | The program that runs the request. For a GitHub request it is `builtin:github`. For another tool it is the program registered for that tool when the request was saved, and a run refuses the request once another program is registered |
-| `action` | For a GitHub request, the `gh pr` subcommand, such as `merge` |
+| `action` | What the request does, in the tool's own words. For a GitHub request it is the `gh pr` subcommand, such as `merge` |
 | `payload` | The tool's own fields; for a GitHub request, those named above |
 | `payload_sha256` | SHA-256 of `payload` as saved. A run refuses a payload that no longer matches it |
 | `card` | The lines the popup and the phone show for the request |
