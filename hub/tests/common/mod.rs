@@ -1349,8 +1349,8 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
     main
 }
 
-/// Approves `lines` in the run folder at `folder`, as `hub
-/// approval-adapter` does after the user says yes to `hub rules adopt`.
+/// Approves `lines` in the run folder at `folder`, as `hub approval`
+/// does after the user says yes to `hub rules adopt`.
 /// The lines must already be in its `rules.md`. The call also removes
 /// `rules-adopt-pending`, so a test writes that file after it.
 pub fn approve_rules(folder: &Path, lines: &[&str]) {
