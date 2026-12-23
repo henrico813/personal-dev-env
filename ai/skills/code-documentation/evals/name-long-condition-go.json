@@ -1,0 +1,12 @@
+{
+  "id": "name-long-condition-go",
+  "source": "an example of naming a long condition before testing it",
+  "rule": "Code that explains itself",
+  "correction": true,
+  "prompt": "Write a Go function in package locks:\n\n```go\ntype Lock struct {\n\tName      string\n\tOwnerPID  int\n\tLeaseEnds time.Time\n\tRenewedAt time.Time\n}\n\nfunc ReleaseExpired(locks []Lock, now time.Time, selfPID int, release func(Lock) error) error\n```\n\nIt calls release for each lock whose lease ended before now, that the current process (selfPID) does not own, and whose owner has not renewed it in the last 30 seconds. It returns the first error from release.\n\nReply with only the code, in one code block.",
+  "judge": [
+    "Look at each if, else if, elif, while or ternary condition in the answer's code. Find each one that joins two or more parts with &&, ||, `and` or `or`. Is every part of every such condition a plain name, a field such as `job.permanent`, or the negation of one, so that each call, comparison and arithmetic in it was first given a name, such as a local variable or a small named function? Answer yes when the code has no such condition."
+  ],
+  "good": "```go\nfunc ReleaseExpired(locks []Lock, now time.Time, selfPID int, release func(Lock) error) error {\n\tfor _, lock := range locks {\n\t\texpired := lock.LeaseEnds.Before(now)\n\t\townedBySelf := lock.OwnerPID == selfPID\n\t\trecentlyRenewed := now.Sub(lock.RenewedAt) < 30*time.Second\n\t\tif expired && !ownedBySelf && !recentlyRenewed {\n\t\t\tif err := release(lock); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t}\n\treturn nil\n}\n```",
+  "bad": "```go\nfunc ReleaseExpired(locks []Lock, now time.Time, selfPID int, release func(Lock) error) error {\n\tfor _, lock := range locks {\n\t\tif lock.LeaseEnds.Before(now) && lock.OwnerPID != selfPID && now.Sub(lock.RenewedAt) >= 30*time.Second {\n\t\t\tif err := release(lock); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t}\n\treturn nil\n}\n```"
+}

@@ -192,6 +192,18 @@ export function describeNoQuestions(state: BoardState): string | null {
 }
 
 /**
+ * Returns the `/qu` line for the waiting questions, such as
+ * `questions: 3 (/qq)`. When the questions went unread it says why,
+ * since a count of 0 would hide them.
+ */
+export function describeQuestionCount(state: BoardState): string {
+  if (state.last === null) return "questions: board not read yet";
+  const failure = findQuestionsFailure(state.last);
+  if (failure !== null) return `questions not read: ${failure}`;
+  return `questions: ${listVisibleQuestions(state).length} (/qq)`;
+}
+
+/**
  * Returns the strip's six rows for `width` columns, which hold the
  * counts, the most urgent news, and the four newest events. It always gives six
  * rows, some of them empty, so the chat below does not jump. Below 80
@@ -266,7 +278,7 @@ function parseBoard(stdout: string): Board | string {
   if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad field events";
   if (!isStringArray(fields.problems)) return "bad field problems";
   // A question the screens cannot draw is left out, and a problem line
-  // says so. The rest of the shape comes from `hub`, which hub-rs tests pin.
+  // says so. The rest of the shape comes from `hub`, which hub's tests pin.
   const listed: unknown[] = Array.isArray(fields.questions) ? fields.questions : [];
   const questions = listed.filter(isQuestion);
   const board = { ...fields, questions } as unknown as Board;
@@ -330,12 +342,14 @@ function findQuestionsFailure(board: Board): string | null {
 /**
  * Returns the strip's first row in short words, such as `act 5/8`. A
  * red `!` after the review count says a pull request fails a check.
+ * The row must fit a phone's 40 columns with two-digit counts and
+ * limits, or its cut hides the review limit and the `!`.
  */
 function describeNarrow(board: Board, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const fails = review.failing > 0 ? ` ${paint("problem", "!")}` : "";
   return [
-    describeWaiting(board, "/q", paint),
+    describeWaiting(board, "narrow", paint),
     `act ${formatCount(active, "/", paint)}`,
     `rev ${formatCount(review, "/", paint)}${fails}`,
   ];
@@ -345,7 +359,7 @@ function describeNarrow(board: Board, paint: Paint): string[] {
 function describeWide(board: Board, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const parts = [
-    describeWaiting(board, "(/q)", paint),
+    describeWaiting(board, "wide", paint),
     `active ${formatCount(active, ", max ", paint)}`,
     paint("works", `${active.working} working`),
     `in review ${formatCount(review, ", max ", paint)}`,
@@ -356,12 +370,18 @@ function describeWide(board: Board, paint: Paint): string[] {
   return parts;
 }
 
-/** Returns the waiting part, such as `3 wait on you /q`, its count magenta. */
-function describeWaiting(board: Board, command: string, paint: Paint): string {
+/**
+ * Returns the waiting part, such as `3 wait on you`, its count magenta.
+ * Only the wide row has room for the `(/q)` hint and the board's words
+ * `nothing waits on you`.
+ */
+function describeWaiting(board: Board, row: "narrow" | "wide", paint: Paint): string {
   const failure = findQuestionsFailure(board);
   if (failure !== null) return paint("problem", `questions not read: ${failure}`);
-  if (board.waiting_count === 0) return "nothing waits on you";
-  return `${paint("waits", String(board.waiting_count))} wait on you ${command}`;
+  const isWide = row === "wide";
+  if (board.waiting_count === 0) return isWide ? "nothing waits on you" : "nothing waits";
+  const waiting = `${paint("waits", String(board.waiting_count))} wait on you`;
+  return isWide ? `${waiting} (/q)` : waiting;
 }
 
 /**
