@@ -5,7 +5,7 @@ use std::io::Write;
 use std::time::{Duration, SystemTime};
 
 use hub::board::{self, Hubs, ScreenSize};
-use hub::external::cards::{BoardCounts, CardNote, OpenItem, Stage};
+use hub::external::cards::{CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
 use hub::shared::HubError;
 use jiff::tz::TimeZone;
@@ -304,7 +304,7 @@ fn print_board_active_uses_card_board_count() {
             .card_notes
             .insert(key.to_owned(), CardNote::default());
     }
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 1,
         in_review: 0,
         active_limit: 8,
@@ -963,7 +963,7 @@ fn board_json_counts_match_board_headings() {
         .herdr
         .agents
         .push(make_agent("docs-fix", AgentStatus::Blocked));
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 2,
         in_review: 1,
         active_limit: 8,

@@ -60,7 +60,7 @@ use crate::external::cards::{CardCli, CardKey, CardNote, Cards};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, OwnedTools, Tools};
 use listen::StepListener;
-use queue::{Queue, read_queue};
+use queue::{BoardReading, read_board_reading};
 use seen::Visits;
 use terminal::Screen;
 use view::{Board, Step};
@@ -106,7 +106,7 @@ enum Job {
 /// What the reader thread sends back to the board.
 enum Reply {
     /// Boxed, since a queue is far larger than the other replies.
-    Reading(Box<Result<Queue, String>>),
+    Reading(Box<Result<BoardReading, String>>),
     /// A jump failed, with the reason.
     JumpFailed(String),
     /// The clean pass's lines, or why it could not run.
@@ -293,7 +293,7 @@ pub fn print_board(
     size: ScreenSize,
 ) -> Result<Outcome, HubError> {
     let mut board = control::make_read_only_board(tools, time_zone);
-    board.show_reading(Ok(read_queue(tools, hubs, time_zone)?));
+    board.show_reading(Ok(read_board_reading(tools, hubs, time_zone)?));
     Ok(Outcome {
         lines: board.render_lines(size.columns, size.rows),
     })
@@ -358,7 +358,7 @@ fn read_until_closed(
 ) {
     let tools = tools.lend();
     loop {
-        let reading = read_queue(&tools, hubs, time_zone).map(|mut queue| {
+        let reading = read_board_reading(&tools, hubs, time_zone).map(|mut queue| {
             if let Err(error) = snapshot::save_snapshot(tools.state_folder, &queue) {
                 queue.problems.push(format!("snapshot: {error}"));
             }

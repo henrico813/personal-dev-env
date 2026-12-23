@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
-use crate::external::cards::BoardCounts;
+use crate::external::cards::CardBoardCounts;
 use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
@@ -84,13 +84,13 @@ pub(crate) enum EventKind {
     /// run's first minute pass found it over and printed nothing.
     BoardOver {
         #[serde(flatten)]
-        counts: BoardCounts,
+        counts: CardBoardCounts,
     },
     /// The minute pass saw the board back within its limit, or within
     /// it at the run's first pass.
     BoardUnder {
         #[serde(flatten)]
-        counts: BoardCounts,
+        counts: CardBoardCounts,
     },
     /// `run_next` printed that NAMES became `state`, `to-close` or
     /// `to-park`.

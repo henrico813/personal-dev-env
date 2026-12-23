@@ -14,9 +14,9 @@ use super::elements::{
 use super::groups::{Group, Item, Status, Target};
 use super::panels::Panel;
 use super::pull_requests::CheckResult;
-use super::queue::{NO_HUB, Queue};
+use super::queue::{BoardReading, NO_HUB};
 use super::view::{Details, Line};
-use crate::external::cards::BoardCounts;
+use crate::external::cards::CardBoardCounts;
 
 /// The space after the breadcrumb.
 const BACK_GAP: &str = "  ";
@@ -39,7 +39,7 @@ pub(super) struct ListScreen<'a> {
     pub groups: &'a [(Group, Vec<Item>)],
     pub lines: &'a [Line],
     /// The read the counts come from, or `None` before the first read.
-    pub queue: Option<&'a Queue>,
+    pub queue: Option<&'a BoardReading>,
     /// The bottom line's end, such as `read 10:42 0.6s`.
     pub status: &'a str,
     pub color: bool,
@@ -362,7 +362,7 @@ pub(super) fn format_page_title(panel: Panel) -> String {
 /// research cards.
 pub(super) fn format_active_spans(
     groups: &[(Group, Vec<Item>)],
-    board: Option<&BoardCounts>,
+    board: Option<&CardBoardCounts>,
     color: bool,
 ) -> Vec<Span<'static>> {
     let (active, working) = count_active(groups, board);
@@ -380,7 +380,7 @@ pub(super) fn format_active_spans(
 /// list and at least one failing check.
 pub(super) fn format_review_spans(
     groups: &[(Group, Vec<Item>)],
-    queue: Option<&Queue>,
+    queue: Option<&BoardReading>,
     color: bool,
 ) -> Vec<Span<'static>> {
     let count = count_in_review(groups);
@@ -407,7 +407,7 @@ pub(super) fn format_review_spans(
 /// answered, which leaves out research cards.
 pub(super) fn count_active(
     groups: &[(Group, Vec<Item>)],
-    board: Option<&BoardCounts>,
+    board: Option<&CardBoardCounts>,
 ) -> (usize, usize) {
     let listed: usize = [Group::Working, Group::NoWorker, Group::Idle]
         .into_iter()
@@ -445,7 +445,7 @@ fn format_limit_spans(count: usize, limit: Option<u32>, color: bool) -> Vec<Span
 
 /// Returns how many listed pull requests fail a check, 0 without the
 /// `prs` tool's list.
-pub(super) fn count_failing_prs(queue: Option<&Queue>) -> usize {
+pub(super) fn count_failing_prs(queue: Option<&BoardReading>) -> usize {
     queue
         .and_then(|queue| queue.pull_requests.as_deref())
         .unwrap_or_default()

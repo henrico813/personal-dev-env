@@ -477,7 +477,7 @@ fn check_once_prods_and_drops_ended_wait() {
 /// stalled. Prodded, it would wake every 10 minutes to say the job
 /// still runs.
 #[test]
-fn check_once_skips_stall_while_wait_runs() {
+fn check_once_skips_idle_prod_during_wait() {
     let mut test_tools = TestTools::new();
     let run = make_watched_run(&mut test_tools);
     add_worker(run.path(), WORKER);

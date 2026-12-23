@@ -49,7 +49,7 @@ pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, 
     }
     tools
         .cards
-        .add_item(key, OPEN_QUESTIONS, &format_item(&question))?;
+        .add_entry(key, OPEN_QUESTIONS, &format_entry(&question))?;
     Ok(Outcome::from_line(format!(
         "{} asks '{}'",
         key.as_str(),
@@ -106,7 +106,7 @@ pub fn run_answer(
     // listed rather than losing it.
     tools
         .cards
-        .add_item(key, DECISIONS, &format_item(&decision))?;
+        .add_entry(key, DECISIONS, &format_entry(&decision))?;
     let make_partly_done = |error: HubError| HubError::PartlyDone {
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),
         error: Box::new(error),
@@ -262,6 +262,6 @@ fn find_problems(lines: &[String]) -> Vec<String> {
 
 /// Returns `lines` as one card item. Each line after the first starts
 /// with two spaces, so `card` keeps the whole question as one item.
-fn format_item(lines: &[String]) -> String {
+fn format_entry(lines: &[String]) -> String {
     lines.join("\n  ")
 }

@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use hub::commands::brief::run_brief;
-use hub::external::cards::{BlockedCard, BoardCounts, CardNote, OpenItem, Stage};
+use hub::external::cards::{BlockedCard, CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -20,7 +20,7 @@ use common::{OpenCodeRow, TestTools, make_agent, write_opencode_db};
 #[test]
 fn run_brief_prints_board_reviews_then_questions() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 5,
         in_review: 19,
         active_limit: 8,
@@ -92,7 +92,7 @@ fn run_brief_prints_board_reviews_then_questions() {
 #[test]
 fn run_brief_says_when_nothing_waits() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -118,7 +118,7 @@ fn run_brief_says_when_nothing_waits() {
 #[test]
 fn run_brief_shows_blocked_cards_without_action() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -165,7 +165,7 @@ fn run_brief_shows_blocked_cards_without_action() {
 #[test]
 fn run_brief_reports_failed_question_read() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -192,7 +192,7 @@ fn run_brief_reports_failed_question_read() {
 #[test]
 fn run_brief_lists_only_live_pending_approvals() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,

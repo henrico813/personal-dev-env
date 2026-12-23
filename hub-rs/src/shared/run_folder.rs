@@ -422,7 +422,7 @@ impl RunFolder {
     }
 
     /// Tells whether a newer `run_next` process claimed the watcher.
-    pub(crate) fn is_replaced(&self, process_id: u32) -> Result<bool, HubError> {
+    pub(crate) fn is_superseded(&self, process_id: u32) -> Result<bool, HubError> {
         let claimed = self.read_optional_file(".watcher-pid")?;
         let claimed = claimed.trim();
         Ok(!claimed.is_empty() && claimed != process_id.to_string())

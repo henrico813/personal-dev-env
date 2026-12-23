@@ -720,7 +720,7 @@ fn count_trusted_context(steps: impl IntoIterator<Item = TokenStep>) -> Option<u
 fn judge_activity(newest: &MessageRow, now_ms: i64) -> ActivityWord {
     if newest.kind == "idle" {
         return if newest.data["outcome"] == "succeeded" {
-            ActivityWord::Finished
+            ActivityWord::Done
         } else {
             ActivityWord::Stopped
         };
@@ -805,7 +805,7 @@ mod tests {
                 "idle",
                 ten_minutes_ago,
                 json!({"outcome": "succeeded"}),
-                ActivityWord::Finished,
+                ActivityWord::Done,
             ),
             (
                 "turn-interrupted",

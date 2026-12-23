@@ -89,7 +89,7 @@ pub(crate) enum Target {
     /// A session the hub parked, which a message reopens.
     Parked(ParkedRecord),
     /// The newest live session of the same card, after a handoff.
-    HandedOff(String),
+    Successor(String),
     Gone,
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn choose_delivery(target: &Target, older_waiting: usize) -> Delivery
     let agent = match target {
         Target::Live(agent) => agent,
         Target::Parked(record) => return Delivery::Reopen(record.clone()),
-        Target::HandedOff(successor) => return Delivery::MoveTo(successor.clone()),
+        Target::Successor(successor) => return Delivery::MoveTo(successor.clone()),
         Target::Gone => return Delivery::Gone,
     };
     let hold = match (&agent.kind, agent.status) {
@@ -392,7 +392,7 @@ pub(crate) fn find_card_successor(cards: &dyn Cards, name: &str, agents: &[Agent
             .find(|agent| agent.name != name && agent.session_id.as_deref() == Some(session))
     });
     match successor {
-        Some(agent) => Target::HandedOff(agent.name.clone()),
+        Some(agent) => Target::Successor(agent.name.clone()),
         None => Target::Gone,
     }
 }
@@ -735,7 +735,7 @@ mod tests {
     /// work, and holding a working worker's message until after it hands
     /// off loses it, as happened before this rule.
     #[test]
-    fn choose_delivery_follows_state_kind_and_queue() {
+    fn choose_delivery_follows_state_kind_and_order() {
         struct Case {
             name: &'static str,
             target: Target,
@@ -817,8 +817,8 @@ mod tests {
                 expected: Delivery::Hold(HoldReason::OlderWaits(1)),
             },
             Case {
-                name: "handed-off",
-                target: Target::HandedOff("docs-fix-2".to_owned()),
+                name: "successor",
+                target: Target::Successor("docs-fix-2".to_owned()),
                 older_waiting: 0,
                 expected: Delivery::MoveTo("docs-fix-2".to_owned()),
             },

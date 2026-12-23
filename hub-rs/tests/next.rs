@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use hub::commands::clean::run_clean;
 use hub::commands::next::{NextOptions, run_next};
 use hub::commands::send::{SendRequest, run_send};
-use hub::external::cards::{BoardCounts, CardNote, Stage};
+use hub::external::cards::{CardBoardCounts, CardNote, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Pane};
 use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
@@ -431,7 +431,7 @@ fn run_next_reads_log_past_broken_lines() {
 /// check. The older one must then record nothing, or the newer one
 /// never prints that report and the hub never reads it.
 #[test]
-fn run_next_records_nothing_once_replaced() {
+fn run_next_records_nothing_once_superseded() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![make_agent("docs-fix", AgentStatus::Blocked)];
     let request = SendRequest {
@@ -466,7 +466,7 @@ fn run_next_wakes_once_per_board_crossing() {
     let mut test_tools = TestTools::new();
     // The review count alone passes its limit; a combined count once
     // hid this.
-    let make_board_counts = |in_review| BoardCounts {
+    let make_board_counts = |in_review| CardBoardCounts {
         active: 2,
         in_review,
         active_limit: 8,

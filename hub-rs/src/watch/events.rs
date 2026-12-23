@@ -16,7 +16,7 @@ use crate::shared::events;
 use crate::shared::run_folder::RunFolder;
 
 /// The `why` of a stall prod, which `load_watch_memory` looks for.
-pub(crate) const STALL_WHY: &str = "stalled";
+pub(crate) const IDLE_PROD_WHY: &str = "stalled";
 
 /// One line of the log that the watch reads or writes.
 #[derive(Serialize, Deserialize)]
@@ -68,7 +68,7 @@ pub(crate) struct WatchMemory {
     /// The Herdr state number of each worker's last prod.
     pub prodded: BTreeMap<String, u64>,
     /// When each worker's last stall prod went out.
-    pub stall_prods: BTreeMap<String, Timestamp>,
+    pub idle_prods: BTreeMap<String, Timestamp>,
     /// The `mtime_ns` of each name's last report that sent a phone
     /// notification.
     pub alerted: BTreeMap<String, u64>,
@@ -110,8 +110,8 @@ pub(crate) fn load_watch_memory(run: &RunFolder) -> Result<WatchMemory, HubError
                 state_seq,
                 why,
             } => {
-                if why == STALL_WHY {
-                    memory.stall_prods.insert(name.clone(), line.at);
+                if why == IDLE_PROD_WHY {
+                    memory.idle_prods.insert(name.clone(), line.at);
                 }
                 memory.prodded.insert(name, state_seq);
             }

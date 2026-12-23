@@ -1,6 +1,6 @@
 //! Prints `hub board --json`, one board read trimmed to what the Pi
 //! hub's board strip and answer screen show. It reads through
-//! `read_queue`, as `print_board` does, and takes each count from the
+//! `read_board_reading`, as `print_board` does, and takes each count from the
 //! code that draws the board's headings, so the two never disagree.
 //! Read `print_board_json` first.
 
@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::control::wrap_output_error;
 use super::draw::{count_active, count_failing_prs, count_in_review};
 use super::groups::{self, Group};
-use super::queue::{Hubs, Queue, read_queue};
+use super::queue::{BoardReading, Hubs, read_board_reading};
 use super::since;
 use crate::commands::Outcome;
 use crate::shared::questions::{ChoiceLine, OpenQuestion, find_recommended, split_question};
@@ -104,21 +104,21 @@ pub fn print_board_json(
     hubs: &Hubs,
     time_zone: &TimeZone,
 ) -> Result<Outcome, HubError> {
-    let queue = read_queue(tools, hubs, time_zone)?;
+    let queue = read_board_reading(tools, hubs, time_zone)?;
     let line = serde_json::to_string(&build_board_json(&queue))
         .map_err(|error| wrap_output_error(io::Error::from(error)))?;
     Ok(Outcome::from_line(line))
 }
 
 /// Returns the trimmed read of `queue`.
-fn build_board_json(queue: &Queue) -> BoardJson {
+fn build_board_json(queue: &BoardReading) -> BoardJson {
     let groups = groups::build_groups(queue);
     let waiting_count = groups
         .iter()
         .find(|(group, _)| *group == Group::NeedsYou)
         .map_or(0, |(_, items)| items.len());
     let mut questions: Vec<&OpenQuestion> = queue.questions.iter().collect();
-    // `read_queue` puts the oldest first. A stable sort keeps the key
+    // `read_board_reading` puts the oldest first. A stable sort keeps the key
     // and number order of questions asked on one day.
     questions.sort_by_key(|question| (question.asked_on.is_none(), Reverse(question.asked_on)));
     let (active, working) = count_active(&groups, queue.board.as_ref());
@@ -161,7 +161,7 @@ fn build_board_json(queue: &Queue) -> BoardJson {
 
 /// Returns one question with its lines split into parts and its card's
 /// title from `queue.cards`.
-fn build_question(queue: &Queue, question: &OpenQuestion) -> QuestionJson {
+fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson {
     let parts = split_question(&question.lines);
     let (recommended, recommended_why) = match &parts.recommended_line {
         Some(line) => find_recommended(line, &parts.choices),
