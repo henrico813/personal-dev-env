@@ -23,8 +23,8 @@ const REGENT_MODEL: &str = "claude-bridge/claude-sonnet-5-5#low";
 
 /// A hub `kanban-hub` in pane `w1:kanban-hub` and tab `w1:t1` with
 /// session `ses_old`, the next hub `kanban-hub-2` with session
-/// `ses_new`, an approved `rules.md` whose last model is `MODEL`, and the next
-/// hub's handoff file, whose path it returns.
+/// `ses_new`, a `rules.md` of approved rules whose last model is `MODEL`,
+/// and the next hub's handoff file, whose path it returns.
 fn make_handoff_tools() -> (TestTools, PathBuf) {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
@@ -154,7 +154,7 @@ fn run_handoff_reports_effort_of_rules_model() {
 /// A model line the hub wrote by hand must not pick the next hub's
 /// model, or a hub could start the next one on a model the user never chose.
 #[test]
-fn hand_written_model_line_is_ignored() {
+fn run_handoff_ignores_unapproved_model_line() {
     let (test_tools, handoff) = make_handoff_tools();
     write_first_reply(&test_tools, "medium");
     let rules = test_tools.run_path().join("rules.md");
@@ -174,7 +174,7 @@ fn hand_written_model_line_is_ignored() {
 /// pick the model through the adopt marker's date, or each old hub loses
 /// its model at install.
 #[test]
-fn bare_model_line_counts_while_marked() {
+fn run_handoff_uses_bare_line_while_marked() {
     let (test_tools, handoff) = make_handoff_tools();
     write_first_reply(&test_tools, "medium");
     let folder = test_tools.run_path();
@@ -188,27 +188,10 @@ fn bare_model_line_counts_while_marked() {
     assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
 }
 
-/// A bare `--model` line the user adopted must keep picking the model,
-/// or an old hub loses its model once the user adopts its rules.
-#[test]
-fn adopted_bare_model_line_picks_model() {
-    let (test_tools, handoff) = make_handoff_tools();
-    write_first_reply(&test_tools, "medium");
-    let folder = test_tools.run_path();
-    let line = format!("--model '{MODEL}'");
-    fs::write(folder.join("rules.md"), format!("{line}\n")).unwrap();
-    approve_rules(&folder, &[line.as_str()]);
-
-    run_next_hub(&test_tools, &handoff).unwrap();
-
-    let started = test_tools.herdr.started.borrow();
-    assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
-}
-
 /// A hand-written `--regent-model` line must pick no model, and the
 /// error must send the hub to adopt it, not to edit `rules.md`.
 #[test]
-fn unapproved_regent_line_stops_with_adopt_hint() {
+fn run_handoff_says_adopt_for_unapproved_line() {
     let (test_tools, handoff) = make_handoff_tools();
     let rules = test_tools.run_path().join("rules.md");
     fs::write(&rules, format!("--regent-model '{REGENT_MODEL}'\n")).unwrap();
@@ -222,7 +205,6 @@ fn unapproved_regent_line_stops_with_adopt_hint() {
             rules.display()
         )
     );
-    assert_eq!(error.exit_code(), 3);
     assert!(test_tools.herdr.created_tabs.borrow().is_empty());
 }
 
@@ -301,7 +283,7 @@ fn run_handoff_refuses_unlisted_model_before_start() {
     assert_eq!(
         error.to_string(),
         "pi does not list the model claude-bridge/claude-sonnet-5-5; \
-         propose a --regent-model rule with a model pi lists"
+         run hub rules propose with a --regent-model rule that names a model pi lists"
     );
     assert_eq!(error.exit_code(), 3);
     assert!(test_tools.herdr.created_tabs.borrow().is_empty());

@@ -185,9 +185,9 @@ struct RunFailure {
     unchanged: bool,
 }
 
-/// Prints the kept lines of `rules.md` but the unapproved rules, then
-/// "Unapproved" and those rules, then a count line and the warnings. With
-/// `prune`, it moves the ended rules to `rules-archive.md`, drops their
+/// Prints the kept lines of `rules.md` except the unapproved rules. Then
+/// it prints "Unapproved" with those rules, a count line and the warnings.
+/// With `prune`, it moves the ended rules to `rules-archive.md`, drops their
 /// hashes from `rules-approved.json`, and prints the count line and warnings.
 pub fn run_rules(
     tools: &Tools<'_>,
@@ -507,10 +507,8 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
         unchanged: action == RuleAction::Adopt,
     })?;
     // The hashes now keep the adopted lines live, so the marker can go.
-    if action == RuleAction::Adopt
-        && let Err(error) = fs::remove_file(run.path().join(ADOPT_MARKER_FILE))
-        && error.kind() != io::ErrorKind::NotFound
-    {
+    let is_adopt = action == RuleAction::Adopt;
+    if is_adopt && let Err(error) = remove_adopt_marker(&run) {
         return Err(RunFailure {
             reason: format!("could not remove {ADOPT_MARKER_FILE}, {error}"),
             unchanged: false,
@@ -595,6 +593,14 @@ fn read_adopt_marker(run: &RunFolder) -> Result<Option<AdoptMarker>, HubError> {
     Ok(Some(marker))
 }
 
+/// Removes `rules-adopt-pending`, where a missing file is no error.
+fn remove_adopt_marker(run: &RunFolder) -> io::Result<()> {
+    match fs::remove_file(run.path().join(ADOPT_MARKER_FILE)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
 /// Replaces `rules-approved.json` whole, so a reader never sees half of it.
 fn write_approved_lines(run: &RunFolder, approved: &ApprovedLines) -> Result<(), HubError> {
     let mut text =
@@ -674,7 +680,7 @@ fn is_rule_line(line: &str) -> bool {
 }
 
 /// Splits `rules.md` text into kept lines and ended rules.
-pub(crate) fn sort_rules(text: &str, tools: &Tools<'_>, today: Date) -> SortedRules {
+fn sort_rules(text: &str, tools: &Tools<'_>, today: Date) -> SortedRules {
     let mut sorted = SortedRules::default();
     // `card list` runs at most once, on the first rule that names a card.
     let mut card_list = None;

@@ -307,8 +307,8 @@ func reconcile(config config, runner run.Runner) error {
 	if err := fsutil.CommitJournals(journals...); err != nil {
 		return fmt.Errorf("clean successful backups: %w", err)
 	}
-	// The stamp waits until every stage succeeded, so a failed install
-	// marks the hub folders again next time.
+	// The stamp waits until the journals commit, so an install that fails
+	// before then marks the hub folders again next time.
 	if markedHubFolders {
 		if err := writeAdoptStamp(config.Home); err != nil {
 			return fmt.Errorf("rules adopt stamp: %w", err)

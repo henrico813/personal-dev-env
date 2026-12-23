@@ -60,8 +60,9 @@ The folder holds these files, among others:
 - `rules-approved.json`: a hash of each rule line the user approved
   through `request-approval`.
 - `rules-adopt-pending`: `{"until": "DATE"}`. Through DATE, rules
-  without a hash stay live. The installer writes it once into each hub
-  folder made before rules needed approval.
+  without a hash stay live. The installer writes it into each
+  `herdr-hub.*` folder under `~/.local/state` that was made before
+  rules needed approval.
 
 ## --machine
 
@@ -298,8 +299,8 @@ lines, and is left out of the count. Through the date in
 `N unapproved rules stay live through DATE; run hub rules adopt`
 follows the count. After that date,
 `unapproved rules stopped counting after DATE; run hub rules adopt`
-follows it. A damaged `rules-adopt-pending` stops `hub rules` with an
-error.
+follows it. When a rule has no hash, a damaged `rules-adopt-pending`
+stops `hub rules` with an error.
 
 `prune` appends the ended rules to `rules-archive.md`, rewrites
 `rules.md` without them, drops their hashes from
@@ -638,7 +639,8 @@ and no review handoff is written.
   model's line is there but unapproved, the error says
   `run hub rules adopt`.
 - Exits 3 before it starts anything with `pi does not list the model
-  MODEL; propose a --regent-model rule with a model pi lists`, or with
+  MODEL; run hub rules propose with a --regent-model rule that names a
+  model pi lists`, or with
   `regent: FILE is missing; run pde-installer install` when the
   regent copy or the Claude bridge is missing.
 - Exits 1 before it starts anything when `regent --pi-args` or

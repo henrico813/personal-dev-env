@@ -98,7 +98,7 @@ fn set_hub_context(test_tools: &mut TestTools, tokens: u64) {
 }
 
 /// Makes this hub `kanban-hub-2`, in pane `w1:kanban-hub-2`, with an
-/// approved `rules.md` model at medium effort and a `handoff` event from
+/// approved `--model` rule at medium effort and a `handoff` event from
 /// the old hub `kanban-hub-1` whose review is due. Returns the review file.
 fn add_due_review(test_tools: &mut TestTools) -> PathBuf {
     test_tools

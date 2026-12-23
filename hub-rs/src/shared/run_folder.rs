@@ -326,7 +326,7 @@ impl RunFolder {
 
     /// Returns the model of the last `--model '...'` in a live rule of
     /// `rules.md`, or `None`. A line the user never approved counts only
-    /// through the adopt marker's date.
+    /// through the date in the `rules-adopt-pending` file.
     pub(crate) fn read_rules_model(
         &self,
         tools: &Tools<'_>,

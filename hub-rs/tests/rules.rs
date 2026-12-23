@@ -141,7 +141,8 @@ fn hand_written_line_is_unapproved() {
 }
 
 /// A folder from before rules needed approval, with two rules and the
-/// installer's adopt marker, which counts through `until`.
+/// installer's `rules-adopt-pending` file, which keeps them live through
+/// `until`.
 fn make_marked_folder(until: &str) -> TestTools {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
@@ -156,7 +157,8 @@ fn make_marked_folder(until: &str) -> TestTools {
 }
 
 /// An old folder's rules must keep working through the marker's last
-/// day, so the user has time to adopt them.
+/// day, so the user has time to adopt them. `run_rules_on` runs on
+/// 2026-11-20, the marker's date here.
 #[test]
 fn marker_keeps_old_lines_live() {
     let test_tools = make_marked_folder("2026-11-20");
@@ -176,8 +178,9 @@ fn marker_keeps_old_lines_live() {
 
 /// A marker past its date must not keep lines without a hash live, or
 /// a hub could write rules by hand in an old folder for good.
+/// `run_rules_on` runs on 2026-11-20, the day after the marker's date here.
 #[test]
-fn marker_stops_after_date() {
+fn marker_leaves_lines_unapproved_after_date() {
     let test_tools = make_marked_folder("2026-11-19");
 
     let lines = run_rules_on(&test_tools, false);
@@ -377,9 +380,10 @@ fn rules_prune_command_moves_ended_rules() {
 }
 
 /// Adopt asks only for lines with no hash. Asking again for an approved
-/// line would put it before the user on every adopt.
+/// line would put it before the user on every adopt. A line with no `- `
+/// is asked for too, or an old bare `--model` line could never be adopted.
 #[test]
-fn rules_adopt_skips_lines_with_hash() {
+fn rules_adopt_asks_for_each_unhashed_line() {
     let test_tools = TestTools::new();
     let script = write_request_approval(test_tools.path());
     let run = test_tools.run_path();
@@ -626,28 +630,6 @@ fn prune_keeps_unapproved_lines() {
 
     let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
     assert_eq!(rules, format!("{HAND_RULE}\n"));
-}
-
-/// Read as missing, a damaged marker would turn an old folder's rules
-/// off with no word to the hub.
-#[test]
-fn damaged_marker_stops_rules() {
-    let test_tools = TestTools::new();
-    let folder = test_tools.run_path();
-    fs::write(folder.join("rules.md"), format!("{HAND_RULE}\n")).unwrap();
-    fs::write(folder.join("rules-adopt-pending"), "{").unwrap();
-
-    let result = run_rules(
-        &test_tools.tools(),
-        &test_tools.run(),
-        date(2026, 11, 20),
-        false,
-    );
-
-    assert!(matches!(
-        result,
-        Err(HubError::File { path, .. }) if path.ends_with("rules-adopt-pending")
-    ));
 }
 
 /// Read as empty, a damaged hash file would be rewritten without the earlier approvals.

@@ -74,7 +74,7 @@ pub(crate) enum ReviewStart {
 }
 
 /// Starts the next hub in the program `--harness` picks, on the model
-/// of its live rule in `rules.md`, with `HUB_RUN` set. Then it
+/// a live rule of `rules.md` names for that program, with `HUB_RUN` set. Then it
 /// records the handoff and reads back its first reply's effort.
 /// Checks every input, and that the program can start the model,
 /// before it starts anything. Right after the start it puts the hubs
