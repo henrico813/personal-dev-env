@@ -9,10 +9,10 @@
 use jiff::Zoned;
 
 use super::Outcome;
-use super::picks::format_picks_line;
+use super::picks::format_pick_count_line;
 use super::sidebar::list_front_hubs;
 use crate::shared::away::{self, TimeForm, format_away_time};
-use crate::shared::question_numbers::{NumberFile, give_numbers};
+use crate::shared::question_numbers::{NumberFile, give_and_save_numbers};
 use crate::shared::questions::{
     OpenQuestion, format_held_note, read_open_items, split_question, strip_state_lines,
 };
@@ -22,12 +22,16 @@ use crate::shared::{HubError, Tools};
 /// `**Q3. TITLE (KEY, asked 2026-11-25)**` line and its later lines, then
 /// a `Reply like` line, or `No question waits on you.` when none waits.
 /// The number in each title line is the question number that
-/// `give_numbers` gives, the same in every hub on this PC, so a reply
-/// key such as `Q3A` names one question. Past Q9, a `Held:` line counts
-/// the rest, and N and the sidebar count include them. A pick with no
-/// `Held:` line is not listed, and one line after the questions counts
-/// those picks, such as `2 picks went ahead without you.` While the
-/// user is away, a line after that says so, such as
+/// `give_and_save_numbers` gives, the same in every hub on this PC, so
+/// a reply key such as `Q3A` names one question. Past Q9, a line such
+/// as `Held: 1 question, shown once Q1 to Q9 are answered.` counts the
+/// rest, and N and the sidebar count include them.
+///
+/// A pick is an item whose `Pick:` line names the choice its work goes
+/// on with. It is not listed unless its item has a `Held:` line too,
+/// which makes it a held pick. One line after the questions counts
+/// the unlisted picks, such as `2 picks went ahead without you.` While
+/// the user is away, a line after that says so, such as
 /// `You are away since 17:51. Say "back" when you are back.`
 ///
 /// A failed card read or number write prints one line and changes
@@ -42,7 +46,7 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
             )));
         }
     };
-    let batch = match give_numbers(tools.state_folder, NumberFile::Questions, &questions) {
+    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Questions, &questions) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
@@ -58,7 +62,7 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
     let held = questions.len() - shown.len();
     let mut lines = format_questions(&shown, held);
     if !picks.is_empty() {
-        lines.push(format_picks_line(picks.len()));
+        lines.push(format_pick_count_line(picks.len()));
     }
     let away_since = away::read_away(tools.state_folder).state.since;
     if let Some(since) = &away_since {
@@ -126,7 +130,7 @@ fn format_questions(shown: &[(u8, &OpenQuestion)], held: usize) -> Vec<String> {
 }
 
 /// Returns the lines printed under a question's title. A held pick's
-/// `Pick:` and `Held:` lines print as one sentence.
+/// `Pick:` and `Held:` lines print as one line.
 fn format_item_lines(question: &OpenQuestion) -> Vec<String> {
     let Some(note) = format_held_note(&split_question(&question.lines)) else {
         return question.lines.clone();

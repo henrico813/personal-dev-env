@@ -1,7 +1,7 @@
 //! Keeps the question numbers Q1 to Q9 in `questions.json` and the
 //! pick numbers P1 to P9 in `picks.json`, both in the state folder, so
 //! every hub on this PC shows the same number for an item. Only `hub
-//! waiting` and `hub picks` give numbers out, through `give_numbers`.
+//! waiting` and `hub picks` give numbers out, through `give_and_save_numbers`.
 
 use std::fs;
 use std::io;
@@ -27,7 +27,7 @@ pub(crate) enum NumberFile {
 }
 
 impl NumberFile {
-    fn name(self) -> &'static str {
+    fn to_file_name(self) -> &'static str {
         match self {
             NumberFile::Questions => "questions.json",
             NumberFile::Picks => "picks.json",
@@ -67,9 +67,9 @@ pub(crate) struct Batch {
 impl Batch {
     /// Ends the batch when none of its items is in `open`. Then gives the
     /// next number to each item in `open` that has none, in list order, up
-    /// to 9; the rest are held. A number freed by an answer is not given
-    /// again until the batch ends, so a reply to an older message still
-    /// names one item.
+    /// to 9. The rest get a number once the batch ends. A number freed by
+    /// an answer is not given again until the batch ends, so a reply to an
+    /// older message still names one item.
     fn give_numbers(&mut self, open: &[OpenQuestion]) {
         let is_settled = |entry: &NumberEntry| !open.iter().any(|q| entry.is_given_to(q));
         if self.numbers.iter().all(is_settled) {
@@ -108,15 +108,15 @@ impl Batch {
     }
 }
 
-/// Reads the batch from `file` in `state_folder`. A missing
-/// file is an empty batch. A reader needs no lock, since a write
+/// Reads the batch from the file that `file` names, in `state_folder`.
+/// A missing file is an empty batch. A reader needs no lock, since a write
 /// replaces the file by a rename.
 ///
 /// # Errors
 ///
 /// `HubError::File` when the file cannot be read or is not a batch.
 pub(crate) fn read_batch(state_folder: &Path, file: NumberFile) -> Result<Batch, HubError> {
-    let path = state_folder.join(file.name());
+    let path = state_folder.join(file.to_file_name());
     let wrap_io_error = |source| HubError::File {
         path: path.clone(),
         source,
@@ -135,15 +135,15 @@ pub(crate) fn read_batch(state_folder: &Path, file: NumberFile) -> Result<Batch,
 ///
 /// # Errors
 ///
-/// `HubError::File`, with `file` unchanged.
-pub(crate) fn give_numbers(
+/// `HubError::File`, with the batch file unchanged.
+pub(crate) fn give_and_save_numbers(
     state_folder: &Path,
     file: NumberFile,
     open: &[OpenQuestion],
 ) -> Result<Batch, HubError> {
-    let path = state_folder.join(file.name());
+    let path = state_folder.join(file.to_file_name());
     // The lock lasts until `_lock` drops at the end of this function.
-    let _lock = take_file_lock(&state_folder.join(format!("{}.lock", file.name())))?;
+    let _lock = take_file_lock(&state_folder.join(format!("{}.lock", file.to_file_name())))?;
     let mut batch = read_batch(state_folder, file)?;
     batch.give_numbers(open);
     let text = serde_json::to_string_pretty(&batch).map_err(|error| HubError::File {

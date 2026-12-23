@@ -45,9 +45,9 @@ func TestReplaceItemPutsLinesUnderTitle(t *testing.T) {
 	}
 }
 
-// A blank or unindented later line would end Q2 there, leaving its own
-// lines loose or under another item, and a blank first line would leave
-// Q2 no title, so each edit must fail.
+// A blank or unindented later line would end Q2 there and cut off its
+// own lines. A blank first line would leave Q2 no title, so each edit
+// fails.
 func TestReplaceItemRefusesMalformedText(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -79,7 +79,10 @@ func TestReplaceItemRefusesMalformedText(t *testing.T) {
 
 			got, err := ReplaceItem(questionCard, item, tt.newText)
 
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			if err == nil {
+				t.Fatalf("err = nil, want %q", tt.wantErr)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("err = %v, want %q", err, tt.wantErr)
 			}
 			if got != "" {

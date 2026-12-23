@@ -81,9 +81,9 @@ pub trait Cards {
     /// logs the removal by `hub`, so no Herdr pane is needed.
     fn remove_question(&self, key: &CardKey, number: u32) -> Result<(), CardError>;
     /// Adds `line`, such as `Pick: A`, right under the title of the
-    /// card's open question Q`number`, above its other lines. `title` is
-    /// the item's first line after its `Q3 asked DATE: ` head, which
-    /// `card` keeps.
+    /// card's open question Q`number`, above its other lines. `title`
+    /// must be the item's current first line after its
+    /// `Q3 asked DATE: ` head, since `card edit` writes it back.
     fn add_question_line(
         &self,
         key: &CardKey,

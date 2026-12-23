@@ -368,6 +368,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/session-review",
 		".agents/skills/skill-development",
 		".agents/skills/skill-lessons",
+		".agents/skills/tech-debt",
 		".agents/skills/typescript-development",
 		".config/opencode/commands/cleanup_plan.md",
 		".config/opencode/commands/create_plan.md",
@@ -1219,6 +1220,76 @@ func TestColorTemplatesRenderEveryProfile(t *testing.T) {
 			}
 			if len(outputs) != len(profiles) {
 				t.Fatalf("rendered %d distinct outputs, want %d", len(outputs), len(profiles))
+			}
+		})
+	}
+}
+
+// Each Pi theme file renders as valid theme JSON for its own profile,
+// so regent can set it by the saved color profile name.
+func TestPiThemesRenderFromPalettes(t *testing.T) {
+	hexColor := regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	profiles, ok := loadTemplateData(t)["colorProfiles"].(map[string]any)
+	if !ok {
+		t.Fatal("colorProfiles is not an object")
+	}
+	required := []string{
+		"accent", "border", "borderAccent", "borderMuted", "success", "error",
+		"warning", "muted", "dim", "text", "thinkingText", "selectedBg",
+		"userMessageBg", "userMessageText", "customMessageBg", "customMessageText",
+		"customMessageLabel", "toolPendingBg", "toolSuccessBg", "toolErrorBg",
+		"toolTitle", "toolOutput", "mdHeading", "mdLink", "mdLinkUrl", "mdCode",
+		"mdCodeBlock", "mdCodeBlockBorder", "mdQuote", "mdQuoteBorder", "mdHr",
+		"mdListBullet", "toolDiffAdded", "toolDiffRemoved", "toolDiffContext",
+		"syntaxComment", "syntaxKeyword", "syntaxFunction", "syntaxVariable",
+		"syntaxString", "syntaxNumber", "syntaxType", "syntaxOperator",
+		"syntaxPunctuation", "thinkingOff", "thinkingMinimal", "thinkingLow",
+		"thinkingMedium", "thinkingHigh", "thinkingXhigh", "bashMode",
+	}
+	for _, profile := range colorprofile.List() {
+		t.Run(string(profile), func(t *testing.T) {
+			text, err := renderConfiguredTemplate(t, "dot_pi/agent/themes/"+string(profile)+".json.tmpl", "full", "tokyo-night")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var theme struct {
+				Name       string            `json:"name"`
+				Appearance string            `json:"appearance"`
+				Colors     map[string]string `json:"colors"`
+				Export     map[string]string `json:"export"`
+			}
+			if err := json.Unmarshal([]byte(text), &theme); err != nil {
+				t.Fatalf("rendered theme is not JSON: %v", err)
+			}
+			if theme.Name != string(profile) || theme.Appearance != "dark" {
+				t.Errorf("theme name/appearance = %q/%q, want %q/dark", theme.Name, theme.Appearance, profile)
+			}
+			for _, field := range required {
+				if !hexColor.MatchString(theme.Colors[field]) {
+					t.Errorf("colors.%s = %q, want a hex color", field, theme.Colors[field])
+				}
+			}
+			palette, ok := profiles[string(profile)].(map[string]any)
+			if !ok {
+				t.Fatalf("colorProfiles[%q] is missing", profile)
+			}
+			ui, _ := palette["ui"].(map[string]any)
+			terminal, _ := palette["terminal"].(map[string]any)
+			want := map[string]string{
+				"accent":     ui["accent"].(string),
+				"success":    ui["success"].(string),
+				"error":      ui["error"].(string),
+				"warning":    ui["warning"].(string),
+				"text":       terminal["foreground"].(string),
+				"selectedBg": terminal["selectionBackground"].(string),
+			}
+			for field, value := range want {
+				if theme.Colors[field] != value {
+					t.Errorf("colors.%s = %q, want %q from the palette", field, theme.Colors[field], value)
+				}
+			}
+			if theme.Export["pageBg"] != terminal["background"].(string) {
+				t.Errorf("export.pageBg = %q, want %q", theme.Export["pageBg"], terminal["background"])
 			}
 		})
 	}

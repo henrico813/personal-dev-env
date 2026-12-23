@@ -2,7 +2,7 @@
 // defaults until the per-machine settings catalog has them.
 import { execFileSync } from "node:child_process";
 
-/** @typedef {{claudeUsageCheck: "on" | "off"}} QuotaSettings */
+/** @typedef {{claudeUsageCheck: "on" | "off", antigravityUsageCheck: "on" | "off"}} QuotaSettings */
 
 // pde-installer answers from local files, so a slow answer means something is wrong.
 const SETTING_TIMEOUT_MS = 2_000;
@@ -13,7 +13,10 @@ const SETTING_TIMEOUT_MS = 2_000;
  * no `setting` command yet.
  */
 export function readSettings({ run = execFileSync } = {}) {
-  return { claudeUsageCheck: readSetting(run, "quota_claude_usage_check", ["on", "off"], "on") };
+  return {
+    claudeUsageCheck: readSetting(run, "quota_claude_usage_check", ["on", "off"], "on"),
+    antigravityUsageCheck: readSetting(run, "quota_antigravity_usage_check", ["on", "off"], "on"),
+  };
 }
 
 /** Returns the key's value when it is one of `values`, else `fallback`. */

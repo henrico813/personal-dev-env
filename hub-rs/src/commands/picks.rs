@@ -6,19 +6,21 @@
 use super::ask::find_pick_label;
 use super::{Outcome, auto};
 use crate::external::cards::{CardError, CardKey, OpenItem};
-use crate::shared::question_numbers::{NumberFile, give_numbers};
+use crate::shared::question_numbers::{NumberFile, give_and_save_numbers};
 use crate::shared::questions::{
     ItemState, OpenQuestion, PICK, QuestionParts, read_item_state, read_open_items, split_question,
     strip_state_lines,
 };
 use crate::shared::{HubError, Tools, away, facts};
 
-/// Gives the picks numbers P1 to P9 and prints the picks list, which is a
-/// count line, then each pick as a `**P1. TITLE (KEY, asked 2026-12-14)**`
-/// line, a `Went ahead on A.` line and its question, then a `Reply
-/// like` line. Prints `No pick went ahead without you.` when there is
-/// none. The numbers are kept in `picks.json`, the same in every hub on
-/// this PC, so a reply key such as `P1B` names one pick.
+/// Gives the picks numbers P1 to P9 and prints the picks list. The list
+/// starts with a count line. Each pick follows as a
+/// `**P1. TITLE (KEY, asked 2026-12-14)**` line, a `Went ahead on A.`
+/// line and its question. A `Reply like` line ends it. Past P9, a
+/// `Not shown` line counts the rest. With no pick, the list is only
+/// `No pick went ahead without you.` The numbers are kept in
+/// `picks.json`, the same in every hub on this PC, so a reply key such
+/// as `P1B` names one pick.
 ///
 /// A failed card read or number write prints one line and changes
 /// nothing, as `hub waiting` does.
@@ -31,7 +33,7 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
             )));
         }
     };
-    let batch = match give_numbers(tools.state_folder, NumberFile::Picks, &picks) {
+    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Picks, &picks) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
@@ -50,20 +52,20 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
 
 /// Returns the line that counts the picks, such as `2 picks went ahead
 /// without you.` `hub waiting` prints it after its questions.
-pub(crate) fn format_picks_line(count: usize) -> String {
+pub(crate) fn format_pick_count_line(count: usize) -> String {
     match count {
         1 => "1 pick went ahead without you.".to_owned(),
         count => format!("{count} picks went ahead without you."),
     }
 }
 
-/// Returns the lines `run_picks` prints for the numbered picks and a
-/// count of picks past P9.
+/// Returns the lines `run_picks` prints. `shown` holds the numbered
+/// picks, and `unshown` counts the picks past P9.
 fn format_picks(shown: &[(u8, &OpenQuestion)], unshown: usize) -> Vec<String> {
     let Some((first, first_pick)) = shown.first() else {
         return vec!["No pick went ahead without you.".to_owned()];
     };
-    let mut lines = vec![format_picks_line(shown.len() + unshown)];
+    let mut lines = vec![format_pick_count_line(shown.len() + unshown)];
     for (number, pick) in shown {
         let asked = match pick.asked_on {
             Some(date) => format!("asked {date}"),
@@ -89,9 +91,9 @@ fn format_picks(shown: &[(u8, &OpenQuestion)], unshown: usize) -> Vec<String> {
     lines
 }
 
-/// Returns `Went ahead on B.`, with `A hub changed the pick from A.`
-/// after it when an auto hub changed the pick, so the user knows the
-/// choice is not the one the asker recommended.
+/// Returns `Went ahead on B.` When the item has a second `Pick:` line,
+/// `A hub changed the pick from A.` follows, so the user knows a hub
+/// switched it.
 fn format_went_ahead(parts: &QuestionParts) -> String {
     let choice = parts.pick.as_deref().unwrap_or_default();
     match &parts.changed_from {
@@ -117,7 +119,7 @@ fn format_reply_line(number: u8, pick: &OpenQuestion) -> String {
 }
 
 /// Turns the card's open question Q`number` into a pick, with the label
-/// its `Recommended:` line starts with. Prints a line such as
+/// its `Recommended:` line starts with. It prints a line such as
 /// `DEMO-KB-007 Q3 'Deploy tonight?' goes on with pick A`.
 ///
 /// # Errors
@@ -125,9 +127,9 @@ fn format_reply_line(number: u8, pick: &OpenQuestion) -> String {
 /// `HubError::NotDone`, changing nothing, when the user is here and
 /// the card is on no live auto run's list, the card has no open
 /// question Q`number`, the item has a `Pick:` line already, or its
-/// `Recommended:` line starts with no choice's label. While the user
-/// is here, the `is_on_live_run` error when Herdr, the runs folder or
-/// an `approved.md` cannot be read.
+/// `Recommended:` line names no choice as `find_pick_label` reads it.
+/// While the user is here, the `is_on_live_run` error when Herdr, the
+/// runs folder or an `approved.md` cannot be read.
 pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Outcome, HubError> {
     refuse_pick_while_here(tools, key)?;
     let item = find_open_item(tools, key, number)?;
@@ -135,7 +137,7 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
     // and only `hub picks change` logs a change.
     if split_question(&item.lines).pick.is_some() {
         return Err(HubError::NotDone(format!(
-            "{} Q{number} is a pick already",
+            "{} Q{number} has a Pick: line already",
             key.as_str()
         )));
     }
@@ -158,7 +160,7 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 
 /// Changes the pick of the card's item Q`number` to the choice `label`
 /// and prints a line such as `DEMO-KB-007 Q3 'Deploy tonight?' now goes
-/// on with pick B, changed from A`. Adds `Pick: B` under the item's
+/// on with pick B, changed from A`. It adds `Pick: B` under the item's
 /// title, above its other lines, then the Log note `pick-changed: Q3
 /// from A to B by <name>: <reason>`, with this session's Herdr name.
 ///
@@ -167,12 +169,12 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 /// `HubError::NotDone`, changing nothing, when `reason` is empty or has
 /// a line break, the card is on no live auto run's list, this
 /// session's pane has no Herdr name, the card has no open question
-/// Q`number`, the item has no `Pick:` line, or `label` is no choice of
-/// the question or is the pick already. The `is_on_live_run` error
-/// when Herdr, the runs folder or an `approved.md` cannot be read. The
-/// `find_own_agent` error when Herdr cannot answer.
-/// `HubError::PartlyDone` when the `Pick:` line was added and the note
-/// failed; it exits 1, as the failed `card` call does.
+/// Q`number`, the item is no pick, or `label` is no choice of the
+/// question or is the pick already. The `is_on_live_run` error when
+/// Herdr, the runs folder or an `approved.md` cannot be read. It also
+/// returns any other `find_own_agent` error. `HubError::PartlyDone`
+/// when the `Pick:` line was added and the note failed. `hub` then
+/// exits 1, the exit code of a `card` failure.
 pub fn run_picks_change(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -182,7 +184,9 @@ pub fn run_picks_change(
 ) -> Result<Outcome, HubError> {
     // `card note` writes the reason into the Log as given, so a second
     // line would read as a Log line of its own.
-    if reason.trim().is_empty() || reason.contains(['\n', '\r']) {
+    let is_blank = reason.trim().is_empty();
+    let has_line_break = reason.contains(['\n', '\r']);
+    if is_blank || has_line_break {
         return Err(HubError::NotDone(
             "the reason must be one line of text".to_owned(),
         ));
@@ -196,8 +200,8 @@ pub fn run_picks_change(
             key.as_str()
         )));
     }
-    // `find_own_agent` refuses a pane with no name, so the Log note
-    // always names who changed the pick.
+    // The Log note names who changed the pick, so the caller is found
+    // before any write.
     let caller = facts::find_own_agent(tools, tools.own_session)?.name;
     let item = find_open_item(tools, key, number)?;
     let old = match read_item_state(&item.lines) {

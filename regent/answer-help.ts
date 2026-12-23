@@ -1,12 +1,12 @@
 /**
- * The help sections for `/q`, `/ql` and the board strip's legend. Kept
- * apart from `answer-path.ts`, which needs Pi, so plain `node --test`
- * can load them.
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql` and the board
+ * strip's legend. Kept apart from `answer-path.ts`, which needs Pi,
+ * so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/ql` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
@@ -26,9 +26,9 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
-    command: "ql",
+    command: "qq",
     usage: "pick a question from a list, then answer it",
-    title: "/ql: pick a question from a list, then answer it",
+    title: "/qq: pick a question from a list, then answer it",
     rows: [
       { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it." },
       { term: "j k", text: "pick a question" },
@@ -36,6 +36,34 @@ export const ANSWER_HELP: HelpSection[] = [
       { term: "Enter", text: "answer it" },
       { term: "?", text: "close, and print this help" },
       { term: "Esc", text: "go back" },
+    ],
+  },
+  {
+    command: "qr",
+    usage: "list the in-review cards",
+    title: "/qr: list the in-review cards",
+    rows: [
+      { term: "", text: "Enter shows a card's details and its newest next step. Esc goes back from details, or closes the list." },
+      { term: "j k", text: "move through the cards" },
+      { term: "g G", text: "first or last card" },
+      { term: "Enter", text: "show a card's details" },
+      { term: "q", text: "close from details" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "go back, or close" },
+    ],
+  },
+  {
+    command: "ql",
+    usage: "list the active cards",
+    title: "/ql: list the active cards",
+    rows: [
+      { term: "", text: "Enter shows a card's details and its newest next step. Esc goes back from details, or closes the list." },
+      { term: "j k", text: "move through the cards" },
+      { term: "g G", text: "first or last card" },
+      { term: "Enter", text: "show a card's details" },
+      { term: "q", text: "close from details" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "go back, or close" },
     ],
   },
   {

@@ -360,7 +360,10 @@ a merge, a done card, or never
     /// hub board show it. FILE starts with a ## title, then the
     /// question, two or more choices that each start with -, a
     /// Recommended line and an If no reply line. It refuses a card that
-    /// is not todo, active, in-review or blocked.
+    /// is not todo, active, in-review or blocked. With --pick the item
+    /// is a pick, so only hub picks lists it. The Recommended line must
+    /// then start with a choice's label, followed by a comma, period,
+    /// colon, ) or nothing.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
         /// The card's key, such as DEMO-KB-007
@@ -387,11 +390,12 @@ a merge, a done card, or never
     },
     /// List, add and change picks
     ///
-    /// A pick is an Open Questions item with a Pick line under its title.
-    /// The work goes on with that choice, and the item stays on the card
-    /// until the user answers it with hub answer. hub picks alone lists
-    /// the picks with no Held line as P1 to P9; hub waiting lists held
-    /// ones with the questions.
+    /// A pick is an Open Questions item with a Pick line under its title,
+    /// which names one choice. The work goes on with that choice, and the
+    /// item stays on the card until hub answer records the user's reply.
+    /// hub picks alone lists the picks as P1 to P9. A held pick, one with
+    /// a Held line too, waits on the user, so hub waiting lists it with
+    /// the questions.
     #[command(after_help = "Example: hub picks")]
     Picks {
         #[command(subcommand)]
@@ -542,7 +546,9 @@ a merge, a done card, or never
     /// started can close too. A workspace where this hub or another open
     /// hub runs keeps its tabs, and so does the desk. Herdr closes each
     /// workspace with its last tab. Run it after hub next names to-close
-    /// or to-park sessions.
+    /// or to-park sessions. Each kept line says what kept the tab. A
+    /// session kept while the user is in its pane is named by hub next
+    /// again once the user leaves.
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
     #[command(after_help = "Example: hub clean --dry-run")]
@@ -820,21 +826,23 @@ pub enum AutoStep {
     },
 }
 
+// `hub picks` alone lists the picks. Hubs run these actions to file or
+// switch one.
 #[derive(clap::Subcommand)]
 pub enum PicksAction {
     /// Turn a question into a pick
     ///
     /// Adds a Pick line under the title of the card's open question,
     /// with the choice its Recommended line starts with. It refuses an
-    /// item that is a pick already, a Recommended line that names no
-    /// single choice, and, while the user is here, a card on no live
+    /// item that has a Pick line already, a Recommended line that names
+    /// no single choice, and, while the user is here, a card on no live
     /// auto run's list. Run it for a question already open when the
     /// work should go on.
     #[command(after_help = "Example: hub picks add DEMO-KB-007 Q3")]
     Add {
         /// The card's key, such as DEMO-KB-007
         key: CardKey,
-        /// The card's Q number, such as Q3
+        /// The question's number on the card, such as Q3
         #[arg(value_parser = parse_question_number)]
         number: u32,
     },
@@ -851,7 +859,7 @@ pub enum PicksAction {
     Change {
         /// The card's key, such as DEMO-KB-007
         key: CardKey,
-        /// The card's Q number, such as Q3
+        /// The question's number on the card, such as Q3
         #[arg(value_parser = parse_question_number)]
         number: u32,
         /// The new choice's label, such as B

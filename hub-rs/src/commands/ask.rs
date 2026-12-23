@@ -1,13 +1,14 @@
-//! Runs `hub ask` and `hub answer`, which keep a question or a pick for
-//! the user on its card. `find_problems` names the parts a question
-//! file needs.
+//! Runs `hub ask` and `hub answer`, which keep a question for the user
+//! on its card. A pick is a question with a `Pick:` line under its
+//! title, which names the choice its work goes on with before the user
+//! answers. `find_problems` names the parts a question file needs.
 
 use super::{Outcome, picks};
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::shared::question_numbers::{NumberEntry, NumberFile, read_batch};
 use crate::shared::questions::{
-    FIELDS, HELD, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, read_item_state,
-    split_question,
+    FIELDS, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, is_state_line,
+    read_item_state, split_question,
 };
 use crate::shared::{HubError, Tools, away};
 
@@ -16,22 +17,23 @@ const DECISIONS: &str = "Decisions";
 
 /// Adds the question in `text` to the card's Open Questions, where
 /// `card` gives it a Q number and today's date. Prints a line such as
-/// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, adds a `Pick:`
-/// line under the title with the label the `Recommended:` line starts
-/// with, so the work goes on, and the printed line ends `, and goes on
-/// with pick A`. Without `pick`, while the user is away, a second line
-/// says that the question waits.
+/// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, it adds a `Pick:`
+/// line under the title, with the label the `Recommended:` line starts
+/// with. The printed line then ends `, and goes on with pick A`.
+/// Without `pick`, while the user is away, a second line says that the
+/// question waits.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone`, changing nothing, when `text` lacks a part the
-/// user needs to decide, the card is in a stage the hub lists no
-/// questions from, such as draft or done, or the card already asks
-/// a question with the same title. With `pick`, also when the
-/// `Recommended:` line starts with no choice's label, or the user is
-/// here and the card is on no live auto run's list. With `pick`,
-/// while the user is here, the `is_on_live_run` error when Herdr, the
-/// runs folder or an `approved.md` cannot be read.
+/// user needs to decide or has a `Pick:` or `Held:` line, the card is
+/// in a stage the hub lists no questions from, such as draft or done,
+/// or the card already asks a question with the same title. With
+/// `pick`, also when the `Recommended:` line names no choice as
+/// `find_pick_label` reads it, or the user is here and the card is on
+/// no live auto run's list. With `pick`, while the user is here, the
+/// `is_on_live_run` error when Herdr, the runs folder or an
+/// `approved.md` cannot be read.
 pub fn run_ask(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -197,8 +199,8 @@ pub fn run_answer(
 /// `run_answer` does, and prints the echo, such as
 /// `Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
 /// The echo names the question, so a reply that hit the wrong one shows
-/// at once. When the item became a pick since, the echo ends as
-/// `run_answer_pick`'s does, such as `(differs from the pick, A)`.
+/// at once. When the item is a pick, held or not, the echo ends with
+/// how the answer compares to it, such as `(differs from the pick, A)`.
 ///
 /// # Errors
 ///
@@ -233,8 +235,8 @@ pub fn run_answer_number(
 }
 
 /// Records the user's reply to pick number P`number` on its card, as
-/// `run_answer` does, so its `Pick:` lines stay above `Answer:` in
-/// Decisions. Prints the echo, such as `P2 (DEMO-102) Old logs -> B:
+/// `run_answer` does. Decisions keeps the item's `Pick:` lines above
+/// `Answer:`. It prints the echo, such as `P2 (DEMO-102) Old logs -> B:
 /// keep them (differs from the pick, A)`, so the hub sees at once that
 /// the work must change.
 ///
@@ -242,8 +244,8 @@ pub fn run_answer_number(
 ///
 /// `HubError::NotDone`, changing nothing, when no pick holds
 /// P`number`, its card no longer has it open under the title the user
-/// saw, or it was held since, so it waits under a Q number. Otherwise
-/// as `run_answer`.
+/// saw, or the item now waits on the user, as a question or a held
+/// pick. Otherwise as `run_answer`.
 pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<Outcome, HubError> {
     let batch = read_batch(tools.state_folder, NumberFile::Picks)?;
     let Some(entry) = batch.find_number(number) else {
@@ -296,7 +298,7 @@ fn find_numbered_item(
 
 /// Returns how `answer` compares to the pick, as `(same as the pick)`,
 /// `(differs from the pick, A)` for another choice's label, or `(the
-/// pick was A)` for words that name no choice.
+/// pick was A)` for any other answer, such as `B, but test first`.
 fn compare_to_pick(lines: &[String], answer: &str, pick: &str) -> String {
     let label = answer.trim();
     if label == pick {
@@ -325,7 +327,8 @@ fn find_choice(lines: &[String], answer: &str) -> String {
 /// Returns the choice label the `Recommended:` line of `lines` starts
 /// with, in the choice's own letter case and followed by a comma,
 /// period, colon, `)` or the line's end. `A, since ...` gives `A`, and
-/// `a separate card` or `A separate card` gives `None`.
+/// `A separate card` gives `None`. It is stricter than
+/// `find_recommended`, which reads `A separate card` as choice A.
 pub(super) fn find_pick_label(lines: &[String]) -> Option<String> {
     let parts = split_question(lines);
     let line = parts.recommended_line?;
@@ -368,9 +371,10 @@ fn read_question(text: &str) -> Result<Vec<String>, HubError> {
 }
 
 /// Lists each part the user needs to decide that `lines` lack, such as
-/// `no Recommended: line`, and each `Pick:` or `Held:` line, which a
-/// question file never holds. Lines that start with a space carry on
-/// the line above, so they are not parts.
+/// `no Recommended: line`. Lines that start with a space carry on the
+/// line above, so they are not parts. It adds one problem when any
+/// line, indented or not, starts with `Pick:` or `Held:`, since a
+/// question file may hold neither.
 fn find_problems(lines: &[String]) -> Vec<String> {
     let starts: Vec<&str> = lines
         .iter()
@@ -393,11 +397,11 @@ fn find_problems(lines: &[String]) -> Vec<String> {
             problems.push(format!("no {field} line"));
         }
     }
-    if starts
-        .iter()
-        .any(|line| line.starts_with(PICK) || line.starts_with(HELD))
-    {
-        problems.push("a Pick: or Held: line; ask with --pick to make a pick".to_owned());
+    // An indented line counts too, since `hub` reads a `Pick:` line
+    // right under the title whatever its indent.
+    if lines.iter().any(|line| is_state_line(line.trim_start())) {
+        problems
+            .push("has a Pick: or Held: line; remove it and pass --pick to make a pick".to_owned());
     }
     problems
 }

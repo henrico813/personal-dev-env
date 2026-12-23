@@ -1,8 +1,8 @@
-//! Reads the Open Questions items on cards in `LISTED_STAGES`, and
-//! tells questions from picks by the `Pick:` and `Held:` lines
-//! under each title. Each item is numbered and dated by `card`.
-//! `split_question` splits an item's lines
-//! into the text, choices and fields the user reads, for `hub ask`,
+//! Reads the Open Questions items on cards in `LISTED_STAGES`. A pick
+//! is an item whose work went on with one choice before the user
+//! answered, and `ItemState` tells picks from questions. `card` numbers
+//! and dates each item. `split_question` splits an item's lines into
+//! the text, choices and fields the user reads, for `hub ask`,
 //! `hub answer` and `hub board --json` alike.
 
 use jiff::Timestamp;
@@ -32,25 +32,28 @@ const DEPENDS_ON: &str = "Depends on:";
 /// Starts the line that names the choice the work went on with.
 pub(crate) const PICK: &str = "Pick:";
 
-/// Starts the line that names the wait rules, such as `data-shape`,
-/// that held part of a pick's work for the user.
+/// Starts the line that makes a pick a held pick. The line names the
+/// parts of the pick's work that still wait for the user. `hub` only
+/// reads the line. A `card edit` or a hand edit puts it on a card.
 pub(crate) const HELD: &str = "Held:";
 
-/// The field lines of an item, which stay out of its text. `hub ask`
-/// requires the first two.
+/// The starts of an item's field lines, which `hub ask` does not count
+/// as the question itself. `hub ask` requires the first two.
 pub(crate) const FIELDS: [&str; 5] = [RECOMMENDED, IF_NO_REPLY, DEPENDS_ON, PICK, HELD];
 
-/// Whether an Open Questions item stops its work, from the `Pick:` and
-/// `Held:` lines under its title. An item the reader cannot place is a
-/// `Question`, so it waits.
+/// How far an Open Questions item's work goes on before the user
+/// answers, read from the `Pick:` and `Held:` lines right under its
+/// title. An item whose `Pick:` line names no choice, or that has
+/// `Held:` and no `Pick:`, is a `Question`, so it waits.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ItemState {
-    /// No `Pick:` line. The work waits.
+    /// No `Pick:` line that names a choice. The work waits.
     Question,
     /// A `Pick:` line and no `Held:` line. The work goes on with `choice`.
     Pick { choice: String },
-    /// Both lines. The held changes wait, and the rest went ahead on `choice`.
-    HeldPick { choice: String, rules: String },
+    /// Both lines. The work went ahead on `choice`, and the parts that
+    /// `held` names wait for the user.
+    HeldPick { choice: String, held: String },
 }
 
 /// One Open Questions item on a card in `LISTED_STAGES`, a question or a pick.
@@ -81,7 +84,7 @@ pub(crate) struct ChoiceLine {
     pub text: String,
 }
 
-/// A question's later lines, split into what the user reads and picks.
+/// A question's later lines, split into the parts `hub` reads.
 #[derive(Debug, Default)]
 pub(crate) struct QuestionParts {
     /// Lines that are neither choices nor fields, in order.
@@ -91,13 +94,13 @@ pub(crate) struct QuestionParts {
     pub recommended_line: Option<String>,
     /// The rest of the `If no reply:` line.
     pub if_no_reply: Option<String>,
-    /// The rest of the first `Pick:` line, such as `B`.
+    /// The rest of the first `Pick:` line right under the title, such
+    /// as `B`.
     pub pick: Option<String>,
     /// The rest of the second `Pick:` line, such as `A`, which is the
-    /// pick before an auto hub's last change. `None` for a pick no hub
-    /// changed.
+    /// pick before the last change. `None` for a pick nobody changed.
     pub changed_from: Option<String>,
-    /// The rest of the `Held:` line, such as `data-shape, delete`.
+    /// The rest of the `Held:` line, which names what waits for the user.
     pub held: Option<String>,
 }
 
@@ -113,7 +116,7 @@ enum Part {
 }
 
 impl ItemState {
-    /// A held pick waits too, since its held changes need the user.
+    /// Tells whether the item waits on the user. A held pick does.
     pub(crate) fn waits(&self) -> bool {
         !matches!(self, ItemState::Pick { .. })
     }
@@ -138,10 +141,10 @@ impl OpenQuestion {
 
 /// The Open Questions items of the cards in `LISTED_STAGES`, split by
 /// whether they wait on the user.
-pub(crate) struct OpenItems {
+pub(crate) struct ItemsByState {
     /// Questions and held picks.
     pub questions: Vec<OpenQuestion>,
-    /// Picks with no `Held:` line, which the work went on with.
+    /// Picks with no `Held:` line.
     pub picks: Vec<OpenQuestion>,
 }
 
@@ -152,8 +155,8 @@ pub(crate) struct OpenItems {
 ///
 /// The `card` failure, so no caller shows a partial list as all that
 /// waits.
-pub(crate) fn read_open_items(cards: &dyn Cards) -> Result<OpenItems, CardError> {
-    let mut items = OpenItems {
+pub(crate) fn read_open_items(cards: &dyn Cards) -> Result<ItemsByState, CardError> {
+    let mut items = ItemsByState {
         questions: Vec::new(),
         picks: Vec::new(),
     };
@@ -240,11 +243,14 @@ pub(crate) fn find_typed_since_asked(
 /// Splits a question's later lines, such as `OpenQuestion::lines`,
 /// into parts. A line that starts with a space carries on the line
 /// above it, as `hub ask` reads a question file. A `- ` line with no
-/// label, such as `- see the PR first`, stays in `text`.
+/// label, such as `- see the PR first`, stays in `text`. The `Pick:`
+/// and `Held:` lines right under the title go to `pick`,
+/// `changed_from` and `held`.
 pub(crate) fn split_question(lines: &[String]) -> QuestionParts {
     let mut parts = QuestionParts::default();
     let body = strip_state_lines(lines);
-    for line in &lines[..lines.len() - body.len()] {
+    let state_lines = &lines[..lines.len() - body.len()];
+    for line in state_lines {
         parts.add_state_line(line.trim());
     }
     let mut last = None;
@@ -265,32 +271,30 @@ pub(crate) fn split_question(lines: &[String]) -> QuestionParts {
 }
 
 /// Reads the state from an item's lines. Only the `Pick:` and `Held:`
-/// lines right under the title count, so a choice that says `Pick: A`
-/// is no pick. The first `Pick:` line gives `choice`, which must be a
-/// choice's label.
+/// lines right under the title count, so a `Pick: A` line lower down
+/// makes no pick. The first `Pick:` line gives `choice`. When it names
+/// no choice's label, the item is a `Question`.
 pub(crate) fn read_item_state(lines: &[String]) -> ItemState {
     let parts = split_question(lines);
     let names_choice = |label: &String| parts.choices.iter().any(|line| &line.label == label);
     match (parts.pick, parts.held) {
         (Some(choice), None) if names_choice(&choice) => ItemState::Pick { choice },
-        (Some(choice), Some(rules)) if names_choice(&choice) => {
-            ItemState::HeldPick { choice, rules }
-        }
+        (Some(choice), Some(held)) if names_choice(&choice) => ItemState::HeldPick { choice, held },
         _ => ItemState::Question,
     }
 }
 
-/// Returns the sentence shown under a held pick's title, such as
+/// Returns the line shown under a held pick's title, such as
 /// `Went ahead on A. Waits for you: data-shape.`, or `None` for an
 /// item that is not a held pick, such as one whose `Pick:` names no choice.
 pub(crate) fn format_held_note(parts: &QuestionParts) -> Option<String> {
-    let (Some(choice), Some(rules)) = (&parts.pick, &parts.held) else {
+    let (Some(choice), Some(held)) = (&parts.pick, &parts.held) else {
         return None;
     };
     if !parts.choices.iter().any(|line| &line.label == choice) {
         return None;
     }
-    Some(format!("Went ahead on {choice}. Waits for you: {rules}."))
+    Some(format!("Went ahead on {choice}. Waits for you: {held}."))
 }
 
 /// Returns `lines` without the `Pick:` and `Held:` lines right under
@@ -298,12 +302,14 @@ pub(crate) fn format_held_note(parts: &QuestionParts) -> Option<String> {
 pub(crate) fn strip_state_lines(lines: &[String]) -> &[String] {
     let head = lines
         .iter()
-        .take_while(|line| {
-            let line = line.trim();
-            line.starts_with(PICK) || line.starts_with(HELD)
-        })
+        .take_while(|line| is_state_line(line.trim()))
         .count();
     &lines[head..]
+}
+
+/// Tells whether `line` starts with `Pick:` or `Held:`.
+pub(crate) fn is_state_line(line: &str) -> bool {
+    line.starts_with(PICK) || line.starts_with(HELD)
 }
 
 /// Returns the label `recommended_line` names, as its choice writes
@@ -333,9 +339,9 @@ pub(crate) fn find_recommended(
 }
 
 impl QuestionParts {
-    /// Keeps the first two `Pick:` lines and the first `Held:` line of
-    /// the lines right under the title. The second `Pick:` line is the pick before the
-    /// last change.
+    /// Records one `Pick:` or `Held:` line from right under the title.
+    /// It keeps the first two `Pick:` lines and the first `Held:` line.
+    /// The second `Pick:` line is the pick before the last change.
     fn add_state_line(&mut self, line: &str) {
         if let Some(rest) = line.strip_prefix(PICK) {
             let label = Some(rest.trim().to_owned());
@@ -344,10 +350,8 @@ impl QuestionParts {
             } else if self.changed_from.is_none() {
                 self.changed_from = label;
             }
-        } else if let Some(rest) = line.strip_prefix(HELD)
-            && self.held.is_none()
-        {
-            self.held = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix(HELD) {
+            self.held.get_or_insert_with(|| rest.trim().to_owned());
         }
     }
 
@@ -410,7 +414,8 @@ fn parse_choice(line: &str) -> Option<ChoiceLine> {
 mod tests {
     use super::*;
 
-    /// The item lines of the sample question, after `head`.
+    /// The sample question's lines, with the given `Pick:` and `Held:`
+    /// lines above them.
     fn make_item_lines(head: &[&str]) -> Vec<String> {
         let question = [
             "Which name?",
@@ -424,22 +429,21 @@ mod tests {
             .collect()
     }
 
-    /// An item the reader cannot place must wait, or a hand edit could
-    /// hide a question from the user.
+    /// A hand edit can leave a `Pick:` line that `hub` would never
+    /// write. One below the choices is in the wrong place, and one that
+    /// names no choice gives the work nothing to go on with. Each item
+    /// still waits, or the edit would hide a question from the user.
     #[test]
-    fn read_item_state_ignores_pick_below_choices() {
-        let mut below_choices = make_item_lines(&[]);
-        below_choices.push("Pick: A".to_owned());
+    fn read_item_state_ignores_unusable_pick_lines() {
+        let cases = [
+            ("below-choices", &[][..], &["Pick: A"][..]),
+            ("unknown-label", &["Pick: whichever is faster"][..], &[][..]),
+        ];
+        for (name, head, tail) in cases {
+            let mut lines = make_item_lines(head);
+            lines.extend(tail.iter().map(|line| (*line).to_owned()));
 
-        assert_eq!(read_item_state(&below_choices), ItemState::Question);
-    }
-
-    /// A hand-typed `Pick:` line that names no choice gives the work
-    /// nothing to go on with, so the question must still wait.
-    #[test]
-    fn read_item_state_ignores_unknown_pick_label() {
-        let lines = make_item_lines(&["Pick: whichever is faster"]);
-
-        assert_eq!(read_item_state(&lines), ItemState::Question);
+            assert_eq!(read_item_state(&lines), ItemState::Question, "{name}");
+        }
     }
 }

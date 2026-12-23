@@ -12,7 +12,7 @@ import (
 var (
 	headingPattern        = regexp.MustCompile(`^(#{1,2})[` + spaceClass + `]+(.*?)[` + spaceClass + `]*$`)
 	outlineHeadingPattern = regexp.MustCompile(`^(#{1,3})[` + spaceClass + `]+[^` + spaceClass + `]`)
-	itemPrefixPattern     = regexp.MustCompile(`(?s)^(- \[[ xX]\] |[-*] )?(.*)$`) // (?s) for a multi-line card edit TEXT
+	itemPrefixPattern     = regexp.MustCompile(`(?s)^(- \[[ xX]\] |[-*] )?(.*)$`) // (?s) lets .* match the line breaks in a multi-line card edit TEXT
 	questionPattern       = regexp.MustCompile(`^Q(\d{1,6})(?: asked (\d{4}-\d\d-\d\d))?: (.*)$`)
 )
 

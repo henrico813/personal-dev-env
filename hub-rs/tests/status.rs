@@ -939,8 +939,8 @@ fn run_status_tells_watch_from_hub_next() {
 
 /// A pick lets its work go on, so a worker whose card holds only a
 /// pick must not be flagged as waiting on an open question. Flagged,
-/// the worker would stay open for an answer nobody needs before the
-/// work goes on.
+/// the row would tell the hub that the session waits on the user, when
+/// no work waits for the answer.
 #[test]
 fn run_status_skips_pick_as_open_question() {
     let mut test_tools = TestTools::new();
