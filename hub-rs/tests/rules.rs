@@ -99,9 +99,9 @@ fn run_rules_warns_and_keeps_unchecked_rules() {
     );
 }
 
-/// Prune is the one command that writes rules. Each ended rule must
-/// reach the archive and leave `rules.md`, and every other line,
-/// headings included, must stay in order.
+/// Prune rewrites `rules.md`. Each ended rule must reach the archive
+/// and leave `rules.md`, and every other line, headings included, must
+/// stay in order.
 #[test]
 fn run_rules_prune_archives_ended_rules() {
     let test_tools = make_rules_tools();
@@ -176,9 +176,10 @@ fn read_approved(folder: &Path) -> Value {
 }
 
 /// Prepare refuses proposed lines that run could not write exactly as the
-/// card shows them. Without the refusal, the user's yes would fail in run,
-/// write two rules where the card marked one, write a line `hub rules` does
-/// not count as a rule, or record a hash for a line `rules.md` lacks.
+/// card shows them. Without the refusal, the user's yes could fail in run.
+/// It could also write two rules where the card marked one, write a line
+/// `hub rules` does not count as a rule, or record a hash for a line
+/// `rules.md` lacks.
 #[test]
 fn prepare_refuses_unwritable_proposals() {
     let test_tools = TestTools::new();
@@ -335,7 +336,7 @@ fn adapter_run_refuses_changed_rules_file() {
 
 /// The `end-rules` action moves the line to `rules-archive.md`, so the user
 /// can still read a rule that ended. It also drops the line's hash, so the
-/// same line written back by hand is not approved.
+/// same line written back by hand has no hash.
 #[test]
 fn end_rules_archives_line_drops_hash() {
     let test_tools = TestTools::new();
@@ -356,7 +357,7 @@ fn end_rules_archives_line_drops_hash() {
 
 /// Adopt records rules written before approvals existed. It must record
 /// each line's hash and leave `rules.md` byte for byte as it was. A rewrite
-/// would change rules the user only asked to record.
+/// would change a file the user only asked to record lines from.
 #[test]
 fn adopt_rules_records_hash_keeps_file() {
     let test_tools = TestTools::new();
@@ -373,7 +374,7 @@ fn adopt_rules_records_hash_keeps_file() {
 }
 
 /// Prune drops the hash of each rule it archives, so a hand-written copy
-/// of an ended rule is not approved again.
+/// of an ended rule has no hash.
 #[test]
 fn run_rules_prune_drops_approved_hashes() {
     let test_tools = TestTools::new();

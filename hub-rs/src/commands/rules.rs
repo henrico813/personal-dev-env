@@ -3,12 +3,12 @@
 //! end, such as `(until: 2026-12-01)`, says when it ends, and a rule with no
 //! tag stays live.
 //!
-//! Also runs `hub approval-adapter`, which writes a change to `rules.md` only
-//! after the user approves it. `request-approval`, a program in this
-//! repository's `pdev` folder, asks the user. It runs the command once to
-//! check the change and, after the user's yes, once more to write it. Each
-//! approved line's SHA-256 hash goes in `rules-approved.json`, so a rule line
-//! with no hash there never got the user's yes.
+//! This module also runs `hub approval-adapter`, which writes a change to
+//! `rules.md` only after the user approves it. `request-approval`, a program
+//! in this repository's `pdev` folder, asks the user. It runs the command
+//! once to check the change and, after the user's yes, once more to write it.
+//! `rules-approved.json` holds the SHA-256 hash of each line the user
+//! approved.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -127,7 +127,8 @@ struct ApprovedLines {
     lines: BTreeMap<String, ApprovedLine>,
 }
 
-/// Which request approved a line, and on what day.
+/// The ID of the request in which the user approved a line, and the day of
+/// that approval.
 #[derive(Clone, Serialize, Deserialize)]
 struct ApprovedLine {
     request: String,
@@ -142,7 +143,8 @@ struct AdapterCall {
     /// The folder `request-approval` ran in, which the adapter opens as the
     /// run folder.
     directory: PathBuf,
-    /// The request file's JSON, sent to prepare.
+    /// The JSON of the file the agent passed to `request-approval`, sent to
+    /// prepare.
     #[serde(default)]
     input: Value,
     #[serde(default)]
