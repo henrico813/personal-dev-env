@@ -8,10 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 
 use super::events::Memory;
+use super::hub_line::format_unnamed_pane_warning;
 use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
 use super::messages;
 use super::parking::ParkedRecord;
 use super::questions::LISTED_STAGES;
+use super::request_match::match_open_request;
 use super::run_folder::{ReportedNames, RunFolder};
 use super::{HubError, Tools};
 use crate::commands::sidebar;
@@ -19,7 +21,6 @@ use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::{ProgramError, ProgramName, SessionRef};
-use crate::external::requests::PrRequest;
 use crate::watch::wait;
 
 /// The facts of every session, and what the status view needs beside
@@ -44,30 +45,6 @@ pub(crate) struct CollectedFacts {
     pub notes: BTreeMap<CardKey, CardNote>,
     /// One line per failed source, such as `cards: ...`.
     pub problems: Vec<String>,
-}
-
-/// The hub's own name, session and context, for the first status line
-/// and the end of each news line.
-#[derive(Debug, Default)]
-pub(crate) struct HubLine {
-    pub name: Option<String>,
-    /// The hub's session, with the program Herdr reports for its pane,
-    /// else the one its ID's shape gives. `None` when Herdr knows no
-    /// session there, or neither gives a program.
-    pub session: Option<SessionRef>,
-    pub context_tokens: Option<u64>,
-    /// The hub's pane ID when Herdr gives that pane no name.
-    pub unnamed_pane: Option<String>,
-}
-
-impl HubLine {
-    /// Returns the warning for a hub pane with no name, such as
-    /// `hub pane has no name -> herdr agent rename w1:p3 NAME`.
-    pub(crate) fn format_pane_warning(&self) -> Option<String> {
-        self.unnamed_pane
-            .as_deref()
-            .map(format_unnamed_pane_warning)
-    }
 }
 
 /// Returns the hub's own agent from its pane. A pane with no name is
@@ -124,19 +101,11 @@ pub(crate) fn find_own_agent(
     }
 }
 
-fn format_unnamed_pane_warning(pane: &str) -> String {
-    format!("hub pane has no name -> herdr agent rename {pane} NAME")
-}
-
 /// Gathers the facts of every live session but the hub's own, and of
 /// every parked session that is not live again. A card, database,
 /// report or request file failure becomes a problem line, not an
 /// error. A request file that does not parse also keeps every live
-/// session. A worker keeps its own card while `is_work_open` holds
-/// for it and no newer live session took it over. Otherwise it takes
-/// the first other card its newest report names that has not gone
-/// past the user's review in `Stage` order, if any. Finish times count
-/// back from `now`.
+/// session. Finish times count back from `now`.
 pub(crate) fn collect_session_facts(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -250,27 +219,14 @@ pub(crate) fn collect_session_facts(
             })
         };
         let key = find_session_card(&agent.name, session_id, &board, &notes);
-        let own_card = key.as_ref().and_then(read_card_facts);
         let reported_keys = report_keys.get(&agent.name);
-        let reported_card = reported_keys
-            .and_then(Option::as_ref)
-            .into_iter()
-            .flatten()
-            .filter(|reported| Some(*reported) != key.as_ref())
-            .filter_map(&read_card_facts)
-            // A worker that reported a card needing the user's review
-            // may still have merges to run for it.
-            .find(|card| is_work_open(card.stage) || card.stage == Stage::InReview)
-            .map(|card| CardFacts {
-                from_report: true,
-                ..card
-            });
-        // When a newer live session took over the session's own card, a
-        // card the report names decides instead.
-        let card = match own_card {
-            Some(own) if is_work_open(own.stage) && !own.newer_session_live => Some(own),
-            own => reported_card.or(own),
-        };
+        let card = choose_own_or_reported_card(
+            key.as_ref(),
+            reported_keys
+                .and_then(Option::as_ref)
+                .map_or(&[], Vec::as_slice),
+            read_card_facts,
+        );
         // A report that cannot be read, or a card it names whose note
         // failed to read, may hide work the worker still has.
         let report_unknown = match reported_keys {
@@ -377,36 +333,6 @@ pub(crate) fn collect_session_facts(
     })
 }
 
-/// Reads the hub's own agent and its context by its pane ID, so a pane
-/// with no name still gives its context. Anything that fails leaves a
-/// field `None`, so a news line still prints.
-pub(crate) fn read_hub_line(tools: &Tools<'_>) -> HubLine {
-    let Some(pane) = tools.own_pane else {
-        return HubLine::default();
-    };
-    let Ok(agent) = tools.herdr.get_agent(pane) else {
-        return HubLine::default();
-    };
-    // Herdr reports a starting pane's kind as unknown, so the ID's shape
-    // names the program until Herdr detects it.
-    let session = agent.session_id.and_then(|id| {
-        let program =
-            ProgramName::from_kind(&agent.kind).or_else(|| ProgramName::from_id_shape(&id))?;
-        Some(SessionRef { program, id })
-    });
-    let context_tokens = session.as_ref().and_then(|session| {
-        let program = tools.programs.get(session.program);
-        program.read_context_tokens(&session.id).ok().flatten()
-    });
-    let named = !agent.name.is_empty();
-    HubLine {
-        name: named.then_some(agent.name),
-        session,
-        context_tokens,
-        unnamed_pane: (!named).then(|| pane.to_owned()),
-    }
-}
-
 /// Returns the key in a session's name when `board` holds it, else the
 /// key of a card read here whose `sessions` list holds its ID.
 fn find_session_card(
@@ -423,6 +349,35 @@ fn find_session_card(
         .iter()
         .find(|(_, note)| note.sessions.iter().any(|session| session == session_id))
         .map(|(key, _)| key.clone())
+}
+
+/// A worker keeps its own card while `is_work_open` holds for it and no
+/// newer live session took it over. Otherwise it takes the first other
+/// card its newest report names that has not gone past the user's
+/// review in `Stage` order, if any.
+fn choose_own_or_reported_card(
+    own_key: Option<&CardKey>,
+    reported_keys: &[CardKey],
+    read_card_facts: impl Fn(&CardKey) -> Option<CardFacts>,
+) -> Option<CardFacts> {
+    let own_card = own_key.and_then(&read_card_facts);
+    let reported_card = reported_keys
+        .iter()
+        .filter(|reported| Some(*reported) != own_key)
+        .filter_map(&read_card_facts)
+        // A worker that reported a card needing the user's review
+        // may still have merges to run for it.
+        .find(|card| is_work_open(card.stage) || card.stage == Stage::InReview)
+        .map(|card| CardFacts {
+            from_report: true,
+            ..card
+        });
+    // When a newer live session took over the session's own card, a
+    // card the report names decides instead.
+    match own_card {
+        Some(own) if is_work_open(own.stage) && !own.newer_session_live => Some(own),
+        own => reported_card.or(own),
+    }
 }
 
 /// Returns the keys of cards on `board` that the session's newest
@@ -537,20 +492,6 @@ fn has_newer_live_session(
         .any(|session| live_ids.contains(session))
 }
 
-/// Tells whether one of the requests came from the agent's pane or
-/// session.
-pub(crate) fn match_open_request(agent: &Agent, requests: &[PrRequest]) -> bool {
-    requests
-        .iter()
-        .any(|request| is_request_from(agent, request))
-}
-
-/// Tells whether the request came from the agent's pane or session.
-pub(crate) fn is_request_from(agent: &Agent, request: &PrRequest) -> bool {
-    request.pane_id.as_deref() == Some(agent.pane_id.as_str())
-        || (request.session_id.is_some() && request.session_id == agent.session_id)
-}
-
 /// Adds one `cards:` problem line, once however many card calls fail.
 fn add_card_problem(problems: &mut Vec<String>, error: &CardError) {
     add_problem_once(problems, format!("cards: {error}"));
@@ -570,62 +511,6 @@ fn add_problem_once(problems: &mut Vec<String>, line: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::test_values::make_agent;
-
-    /// An open request keeps its session open, so the agent can read
-    /// the result after the user approves. Matching the wrong session
-    /// lets the tidy pass close the one that waits. A request and an
-    /// agent that both lack a session ID must not match.
-    #[test]
-    fn match_open_request_needs_pane_or_session() {
-        struct Case {
-            name: &'static str,
-            request: PrRequest,
-            agent_session: Option<&'static str>,
-            matched: bool,
-        }
-        let make_request = |pane_id: Option<&str>, session_id: Option<&str>| PrRequest {
-            pane_id: pane_id.map(str::to_owned),
-            session_id: session_id.map(str::to_owned),
-        };
-        let cases = [
-            Case {
-                name: "same-pane",
-                request: make_request(Some("w1:demo-kb-007-impl"), None),
-                agent_session: None,
-                matched: true,
-            },
-            Case {
-                name: "same-session",
-                request: make_request(Some("w1:p9"), Some("ses_007")),
-                agent_session: Some("ses_007"),
-                matched: true,
-            },
-            Case {
-                name: "other-session",
-                request: make_request(None, Some("ses_009")),
-                agent_session: Some("ses_007"),
-                matched: false,
-            },
-            Case {
-                name: "neither-has-session",
-                request: make_request(Some("w1:p9"), None),
-                agent_session: None,
-                matched: false,
-            },
-        ];
-
-        for case in cases {
-            let agent = Agent {
-                session_id: case.agent_session.map(str::to_owned),
-                ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
-            };
-
-            let matched = match_open_request(&agent, &[case.request]);
-
-            assert_eq!(matched, case.matched, "{}", case.name);
-        }
-    }
 
     /// After a handoff, the old session on a card closes and the newest
     /// stays. Reading the order backwards, or counting a session the

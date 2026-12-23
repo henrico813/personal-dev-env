@@ -10,7 +10,8 @@ use super::{Outcome, format_columns};
 use crate::external::cards::{Board, CardKey, Stage};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events;
-use crate::shared::facts::{self, HubLine};
+use crate::shared::facts;
+use crate::shared::hub_line::{HubLine, read_hub_line};
 use crate::shared::hub_names;
 use crate::shared::lifecycle::{self, Lifecycle, SessionFacts, Verdict, describe_why};
 use crate::shared::messages::MessageCounts;
@@ -35,7 +36,7 @@ pub fn run_status(
 ) -> Result<Outcome, HubError> {
     let memory = events::load_memory(run)?;
     let collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
-    let hub = facts::read_hub_line(tools);
+    let hub = read_hub_line(tools);
     let unadopted = hub.name.as_deref().and_then(|own| {
         collected
             .sessions

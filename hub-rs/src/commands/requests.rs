@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Outcome, format_columns};
 use crate::external::requests::SavedRequest;
-use crate::shared::facts::is_request_from;
+use crate::shared::request_match::is_request_from;
 use crate::shared::{HubError, Tools, format_span};
 
 /// How far back a finished request of a live session still shows.

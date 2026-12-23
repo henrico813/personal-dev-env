@@ -21,7 +21,8 @@ use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events::{self, Event, EventKind, Memory};
-use crate::shared::facts::{self, CollectedFacts, HubLine};
+use crate::shared::facts::{self, CollectedFacts};
+use crate::shared::hub_line::{HubLine, read_hub_line};
 use crate::shared::hub_names;
 use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::messages::{self, SendOutcome};
@@ -164,7 +165,7 @@ pub fn run_next(
             ));
         }
         let now = Zoned::now();
-        let hub = facts::read_hub_line(tools);
+        let hub = read_hub_line(tools);
         if let Some(news) = check_for_news(tools, run, &hub, options, &now)? {
             // A newer watcher that took over during the check finds this
             // news again, so this one records nothing.
