@@ -197,8 +197,6 @@ never closes or parks a session.
 - `no hub handoff for OLD -> hub adopt OLD (hub 131k)`: an older hub
   of the run is open, and no `handoff` named it. Each hub sees this
   once for each such OLD.
-- `old send file: PATH (hub 131k)`: a message file the Python hub
-  left, which `next` never sends.
 - `review started NAME (hub 131k)`, or
   `review not started for OLD: REASON; start it from FILE with
   herdr-handoff (hub 131k)`: only with `--start-reviews`, the session

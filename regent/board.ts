@@ -278,7 +278,7 @@ function parseBoard(stdout: string): Board | string {
   if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad field events";
   if (!isStringArray(fields.problems)) return "bad field problems";
   // A question the screens cannot draw is left out, and a problem line
-  // says so. The rest of the shape comes from `hub`, which hub-rs tests pin.
+  // says so. The rest of the shape comes from `hub`, which hub's tests pin.
   const listed: unknown[] = Array.isArray(fields.questions) ? fields.questions : [];
   const questions = listed.filter(isQuestion);
   const board = { ...fields, questions } as unknown as Board;

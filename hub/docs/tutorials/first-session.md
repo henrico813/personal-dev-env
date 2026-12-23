@@ -16,7 +16,7 @@ pde-installer.
 
 ## 1. Install hub
 
-`pde-installer install full` builds `hub` from `hub-rs/` and puts it
+`pde-installer install full` builds `hub` from `hub/` and puts it
 in `~/.local/bin/hub`. Check it:
 
 ```sh

@@ -97,8 +97,6 @@ pub(crate) enum EventKind {
     Listed { state: String, names: Vec<String> },
     /// The minute pass saw NAMES leave the state they were listed in.
     Unlisted { names: Vec<String> },
-    /// `run_next` printed that the old hub's message file `path` waits.
-    OldSendSeen { path: PathBuf },
     /// `run_handoff` started `new` after `old`, whose tab is `tab`, or
     /// `run_adopt` made `new` take over `old`. `review` is the handoff
     /// for the session review of `old`, which `run_next` with
@@ -219,8 +217,6 @@ pub(crate) struct Memory {
     pub board_known: bool,
     /// The state, `to-close` or `to-park`, each name was last listed in.
     pub listed: BTreeMap<String, String>,
-    /// Old hub message files `run_next` already printed.
-    pub old_send_seen: BTreeSet<PathBuf>,
     /// Timed messages held but whose line has not printed, by ID.
     pub timed_untold: BTreeMap<String, UntoldTimed>,
     /// How many `read` events the log holds, for the minute pass.
@@ -370,9 +366,6 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             EventKind::BoardUnder { .. } => {
                 memory.board_over = false;
                 memory.board_known = true;
-            }
-            EventKind::OldSendSeen { path } => {
-                memory.old_send_seen.insert(path);
             }
             EventKind::TimedHeld { id, file, names } => {
                 let sessions = names.len();

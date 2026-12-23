@@ -83,9 +83,6 @@ for people and skills that used the Python one.
   `hand off now: hub at <tokens>` once instead. A newer `next` makes
   an older one print `replaced by a newer hub next` and exit.
   `--json` prints the same facts as JSON.
-- `next` prints `old send file: PATH (hub 131k)` once for each old
-  `send-NAME.*` file in the run folder, which it never sends, after
-  every other line but `no hub handoff`.
 - `next` runs a minute pass at most once a minute, and only after a
   session's state changed or a report was read. It reads
   `card board`. Each time active or in-review goes over its limit, it
