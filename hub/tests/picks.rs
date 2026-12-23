@@ -18,7 +18,7 @@ const QUESTION_LINES: [&str; 5] = [
 
 /// Doubles with the active card `DEMO-KB-007`, whose open question Q3
 /// has `head` above `QUESTION_LINES`, and an auto hub named
-/// `auto-hub-17` running in this pane.
+/// `auto-hub-17` running in this pane, whose live run lists the card.
 fn make_tools_with_q3(head: &[&str]) -> TestTools {
     let lines = head.iter().chain(&QUESTION_LINES);
     let mut test_tools = TestTools::new();
@@ -40,6 +40,7 @@ fn make_tools_with_q3(head: &[&str]) -> TestTools {
         .agents
         .push(make_agent("auto-hub-17", AgentStatus::Working));
     test_tools.own_pane = Some("w1:auto-hub-17".to_owned());
+    test_tools.write_auto_run("auto-hub-17", "DEMO-KB-007");
     test_tools
 }
 
@@ -77,6 +78,24 @@ fn run_picks_add_refuses_item_with_pick() {
     let error = run_picks_add(&test_tools.tools(), &make_demo_key(), 3).unwrap_err();
 
     assert!(matches!(error, HubError::NotDone(_)), "{error:?}");
+    assert!(test_tools.cards.writes.borrow().is_empty());
+}
+
+/// While the user is here, a kanban hub must leave a question waiting
+/// for the user. With the run's hub gone from Herdr, the card is on no
+/// live run, so the item is refused before the card changes.
+#[test]
+fn run_picks_add_refused_while_here() {
+    let mut test_tools = make_tools_with_q3(&[]);
+    test_tools.herdr.agents.clear();
+
+    let error = run_picks_add(&test_tools.tools(), &make_demo_key(), 3).unwrap_err();
+
+    assert_eq!(error.exit_code(), 3);
+    assert!(
+        error.to_string().starts_with("The user is here:"),
+        "{error}"
+    );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
@@ -162,6 +181,34 @@ fn run_picks_change_says_when_note_failed() {
         *test_tools.cards.writes.borrow(),
         ["edit DEMO-KB-007 Q3: Deploy tonight?\n  Pick: B"]
     );
+}
+
+/// Only an auto hub checks a worker's pick, so a card on no live auto
+/// run's list keeps its pick. A kanban hub could otherwise change a
+/// pick no second session checked. The user is away here, when
+/// `hub picks add` would let the same card through.
+#[test]
+fn run_picks_change_refused_off_live_run() {
+    let mut test_tools = make_tools_with_q3(&["Pick: A"]);
+    test_tools.herdr.agents.clear();
+    test_tools.save_away_sample("away.json");
+
+    let error = run_picks_change(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "B",
+        "the user's rule names B",
+    )
+    .unwrap_err();
+
+    assert_eq!(error.exit_code(), 3);
+    assert_eq!(
+        error.to_string(),
+        "DEMO-KB-007 is on no live auto run's list: only an auto hub changes a pick."
+    );
+    assert!(test_tools.cards.writes.borrow().is_empty());
+    assert!(test_tools.cards.notes.borrow().is_empty());
 }
 
 /// Doubles from `make_tools_with_q3` with the card listed as active, so
