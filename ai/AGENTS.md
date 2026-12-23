@@ -91,6 +91,8 @@
 - When asked to review a session for token use, cost, efficiency,
   skill lessons or local model handoff, or for a day review or what
   a day of sessions cost, load and follow the `session-review` skill.
+- When asked to find, rank or cut tech debt in a repository, or to
+  hunt for dead code, load and follow the `tech-debt` skill.
 - When the user types `conclude-session` or asks to close out or
   wrap up a session, load and follow the `conclude-session` skill.
 - When the user asks to do the shutdown, to close out the day, or
@@ -141,6 +143,8 @@ pattern over the whole file.
   `go-development` skill.
 - When planning changes to, changing, or reviewing Rust code, load and follow
   the `rust-development` skill.
+- When planning changes to, changing, or reviewing Nix code, load and
+  follow the `nix-development` skill.
 - When planning changes to, changing, or reviewing Python code, load and follow
   the `python-development` skill.
 - When planning changes to, changing, or reviewing JavaScript or

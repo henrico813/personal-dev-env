@@ -1,15 +1,15 @@
 ---
 name: session-review
-description: Reviews an OpenCode session for token use, corrections
+description: Reviews an agent session's token use, corrections
   worth writing into skill text, and work a local model could take.
   Scripts read a session's numbers and list-price cost, or a whole
-  day's usage, from the OpenCode database, so the review spends
-  tokens only on judgment. A session review proposes at most three
-  changes and changes nothing until the user picks. A day review
-  saves a file with a day's list-price cost by token kind and by
-  model, a table of its ten costliest sessions and at most three
-  patterns, and sends a short summary. Use when
-  the user asks for a day review or what a day of sessions cost, or
+  day's usage of all agent programs, so the review spends tokens only
+  on judgment. A session review proposes at most three changes and
+  changes nothing until the user picks. A day review saves a file
+  with a day's list-price cost by token kind and by model, a table of
+  its ten costliest sessions and at most three patterns, and sends a
+  short summary. Use when the user asks for a day review or what a
+  day of sessions cost, or
   asks to review this session for cost, token usage, efficiency, skill
   lessons or local model handoff. Do not use it to close out a
   session; conclude-session owns that. Do not use it for the
@@ -42,9 +42,13 @@ Run the script, read-only, from anywhere:
 
     python3 ~/.agents/skills/session-review/scripts/session_stats.py
 
-It reads the session in `$OPENCODE_SESSION_ID`. In a subagent that
-variable holds the subagent's own ID, so pass the parent's ID with
-`--session <ID>`.
+It reads the session it runs in through `hub transcript`. `hub` is a
+command installed with these skills. `hub transcript --help` lists
+the agent programs it reads and how it finds the session it runs in.
+A subagent runs in its own session, so to review its parent it needs
+the parent's ID in its prompt, passed as `--session <ID>`. When a
+handoff also names the session's program, pass that name as
+`--program <name>`, since an ID alone may not show its program.
 
 The script prints totals, user messages and model steps, the peak
 context, compactions, each skill with the step that first loaded it,
@@ -57,29 +61,39 @@ approximate, because the claude-code provider logs some steps with
 zero tokens and adds them to the next step; the script leaves that
 next step out.
 
-It also prints a list-price cost line for the session's own steps,
-the session model's rates per million tokens, and a `subagents
-list-price cost` line for its direct subagents. Each step is priced
-from OpenCode's `~/.cache/opencode/models.json`, or from
-`LISTED_PRICES` in `scripts/opencode_source.py` for models that file
-lacks. The cost is an estimate at API list price, not a bill.
-Cache writes cost more than ten times cache reads, so cost often
-follows tokens written to the cache, such as after a compaction or a
-cache that expired, more than tokens read. Models of the providers
-in `LOCAL_PROVIDERS` run locally and cost nothing, so
-they add $0.00, and the day script's by-model list calls them
-`free`. The cost line ends with each other model that has no price,
-with its tokens of all four kinds. The total leaves those models
+It also prints a list-price cost line for the session's own steps, the
+session model's rates per million tokens, and a `subagents list-price
+cost` line for its direct subagents. Each step is priced from OpenCode's
+`~/.cache/opencode/models.json`, whatever program ran it, or from
+`LISTED_PRICES` in `scripts/prices.py` for models that file lacks. The
+cost line names the tokens of each model that neither prices. When
+`models.json` is missing, the line ends with `no model list at
+<path>`; say in the review that the cost leaves those steps out.
+The cost is an estimate at API list price, not a bill.
+Cache writes cost more than ten times cache reads, so
+cost often follows tokens written to the cache, such as after a
+compaction or a cache that expired, more than tokens read. Models of the
+providers in `LOCAL_PROVIDERS`, also in `scripts/prices.py`, run locally
+and cost nothing, so they add $0.00, and the day script's by-model list
+calls them `free`. The cost line ends with each other model that has no
+price, with its tokens of all four kinds. The total leaves those models
 out, so the first line of each review message names them, as Output
 format shows. To price one, add it to `LISTED_PRICES`.
 
 For a whole day across all sessions, follow "Day review" below
 instead of these steps.
 
-Query the database yourself only for a fact the scripts do not
-print. Open it read-only with `python3` (there is no `sqlite3`
-binary), and name the query in the review. Never use the database's
-`cost` column: it is 0 for claude-code sessions.
+Read the session yourself only for a fact the scripts do not print,
+such as which files the session read. `hub transcript --session
+<ID>` prints it as one line of JSON. Filter that line with `jq` or
+`python3`, never print it whole, since it holds every message and
+tool output. Its `entries` hold each user message, reply and
+compaction, and each has a `kind` such as `reply`. A reply lists its
+tool calls in `tools`, each with a `name`, `input` and `output`. Name
+the query in the review, such as:
+
+    hub transcript | jq -c '.entries[] | select(.kind == "reply")
+      | .tools[] | select(.name == "read") | .input'
 
 If the session script exits non-zero, review from the conversation
 alone and say so at the top of the review and the message.
@@ -352,8 +366,8 @@ as a fix. It holds in every review once the fix merges.
 
 ## When a tool is missing
 
-- The session script fails or the database is missing: review the
-  session from the conversation alone and say so. A failed day
+- The session script fails, such as when `hub` is missing: review
+  the session from the conversation alone and say so. A failed day
   script ends a day review, as Day review says.
 - No subagent tool: check the review yourself and say so.
 - `skill-fix` is not installed: list the fixes, and say they hold

@@ -100,7 +100,7 @@ For a card that covers several sessions, add the others with
 `card link <KEY> --session <agent>`. Put what the sessions found and
 what is left in the card with `card add <KEY> Context "<text>"`.
 
-Adoption skips the board's limits, 8 cards in `active` and 6 in
+Adoption skips the board's limits, 16 cards in `active` and 12 in
 `in-review`, as `card board` shows, so the board can go over them.
 Start no `todo` card until both counts are back within their limits.
 
