@@ -131,7 +131,7 @@ go on.`
 the count per state, the unread reports and one row per session:
 
 ```text
-hub kanban-hub-18 131k, watch running, hub next running
+hub kanban-hub-18 131k, user away since 17:51, watch running, hub next running
 board active 5 of 16, in-review 19 of 12
 blocked 1, oldest 8 days
 open 6: 1 working, 1 hub, 1 flagged,
@@ -152,6 +152,22 @@ no session: DEMO-KB-004 active
 
 - The hub's line adds `: hand off now` after its context at 150k or
   more.
+- `user here` or `user away since 17:51` is the away state that
+  `hub away` and `hub back` save. On another day the time carries its
+  date, as in `user away since 2026-12-13 17:51`. When
+  `~/.local/state/pde/away.json` cannot be read the line says
+  `user here`, and a line at the end of the output, after a blank
+  line, reads
+  `away: away.json could not be read, so the user counts as here:
+  REASON`.
+- The pde-away plugin for OpenCode tells each session that the user
+  is away, which is the away line. It saves the start time of that
+  away period in `~/.local/state/pde/away-shown.json`. From ten
+  minutes after the user went away, a line in the same place reads
+  `away: no OpenCode session got the away line for 17:51; check the
+  pde-away plugin` when that file names another start time or cannot
+  be read. With no such file, as when the plugin is not installed, the
+  line never shows.
 - `watch` is this machine's `hub watch`, the one `watch start`
   checks. `hub next` is a `next` waiting for this run folder. Either
   can read `stopped`, as in `watch stopped, hub next stopped`. A
@@ -169,7 +185,8 @@ no session: DEMO-KB-004 active
   its work goes on without the user.
 - `no session:` names active and in-review cards that no session works
   on.
-- `--json` prints the same facts as one JSON object.
+- `--json` prints the same facts as one JSON object, except the away
+  state, which `hub board --json` gives as `away_since`.
 
 ### next
 
@@ -365,9 +382,13 @@ number, ends the list. With no open question,
   `hub free, N for you`, where N counts held questions too, or plain
   `hub busy` and `hub free` when nothing waits. When that fails, a last line starts
   `Sidebar count not set:`.
+- While the user is away, the row reads `hub free, away, 2 for you`,
+  and a line after the questions and the picks line reads
+  `You are away since 17:51. Say "back" when you are back.`
 - When `card` cannot list the questions, it prints only
   `Questions could not be read: REASON` and changes nothing.
-- With `--set-count N` it only labels the sidebar row with N. It reads
+- With `--set-count N` it labels only the sidebar row, with N and,
+  while the user is away, the word `away`. It reads
   no card, gives no question numbers and prints nothing, or one
   `Sidebar count not set:` line. regent runs it after each board read.
 
@@ -387,6 +408,12 @@ herdr-hub's Questions for the user shows.
 `Recommended:` line starts with. The work goes on with A until the
 user answers. The printed line ends `, and goes on with pick A`.
 
+While the user is here, `--pick` works only for a card on a live auto
+run. A run is live while Herdr lists its hub, and its cards stand
+under `## Run` in its `approved.md`. Without `--pick`, while the user
+is away, a second line reads `The user is away: this question waits.
+Use --pick to build on the recommended choice.`
+
 - Exits 3 with `the question must start with a ## title line`, with
   `question 'TITLE': PROBLEMS` when FILE lacks the question, two or
   more `- ` choices, `Recommended:` or `If no reply:`, and with
@@ -402,6 +429,14 @@ user answers. The printed line ends `, and goes on with pick A`.
   --pick` unless the `Recommended:` line starts with a choice's label,
   in its exact letter case, followed by `,`, `.`, `:`, `)` or the
   line's end.
+- Exits 3 with `The user is here: ask a plain question. Picks are for
+  auto runs and for while the user is away.` when KEY, with --pick, is
+  a card on no live auto run while the user is here. An `away.json`
+  that cannot be read counts as here. With --pick while the user is
+  here, it exits 1 when Herdr cannot list the agents, or when the runs
+  folder or a run's `approved.md` cannot be read. A run whose
+  `events.jsonl` cannot be read counts as not live. Neither exit
+  writes to the card.
 
 ### answer
 
@@ -473,7 +508,9 @@ the list. With no pick it prints only
 label its `Recommended:` line starts with, and prints
 `KEY Q3 'TITLE' goes on with pick A`. It exits 3, changing nothing,
 when the card has no open Q3, the item has a `Pick:` line already, or
-the `Recommended:` line names no single choice.
+the `Recommended:` line names no single choice. While the user is here
+it follows the rule of `hub ask --pick`: only a card on a live auto
+run takes a pick.
 
 `hub picks change KEY Q3 B REASON` adds `Pick: B` right under the
 title of pick Q3, then the Log note
@@ -486,7 +523,42 @@ and the first `Pick:` line is the pick. It prints
   REASON is empty or has a line break. It does the same when the card
   has no open Q3, Q3 is no pick, B is the pick already, or B is no
   choice's exact label.
+- Exits 3, changing nothing, with `KEY is on no live auto run's list:
+  only an auto hub changes a pick.` when no run whose hub Herdr lists
+  has KEY under `## Run` in its `approved.md`. This holds whether the
+  user is here or away. Exits 1 when Herdr cannot list the agents, or
+  when the runs folder or a run's `approved.md` cannot be read.
 - Exits 1 when the `Pick:` line was added and the Log note failed.
+
+### away
+
+`hub away` saves that the user is away in
+`~/.local/state/pde/away.json`, which every hub on this PC reads, and
+prints `Away since 17:51.` A hub runs it only on the user's word.
+When the user is away already, it prints `Already away since 17:51.`
+and keeps the first time.
+
+- When `away.json` cannot be read, it replaces the file and adds
+  `away.json could not be read and was replaced; its earlier periods
+  are lost.`
+- It labels the sidebar row of the first front hub, the hub the
+  "go to" list shows first, with the word `away`, as `hub waiting`
+  does. A flagged first front hub then reads `needs you, away`. When
+  the label write fails, a last line starts `Sidebar not set:`, and
+  it still exits 0.
+- Exits 1 when `away.json` cannot be written.
+
+### back
+
+`hub back` ends the away period and saves it in `away.json`, which
+keeps the 60 newest ended periods. It prints what `hub picks` prints,
+so the user reads what went ahead without them. A hub runs it only on
+the user's word. It takes the word `away` off the first front hub's
+sidebar row, with a last `Sidebar not set:` line when that fails.
+
+- While the user is here, or when `away.json` cannot be read, it
+  prints `The user is here.` and writes nothing.
+- Exits 1 when `away.json` cannot be written.
 
 ### typed
 
@@ -671,6 +743,9 @@ this hub runs in a program hub cannot read, such as Claude Code.
   `pi --list-models` fails for another reason.
 - Exits 3 with `started NAME, but REASON` when a step after the start
   failed. Do not run it again, since the next hub already runs.
+- While the user is away, FILE gains a `## The user is away` section,
+  which gives the time with its date and says to run `hub back` only
+  on the user's word.
 - Adds `warning: N live rules, over 40; run hub rules prune and ask
   the user which to end` when `hub rules` would count more than 40.
 
@@ -1151,7 +1226,9 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   `waiting_count`, each waiting question split into `text`,
   `choices`, `recommended`, `recommended_why` and `if_no_reply`,
   the ACTIVE and IN REVIEW counts with their limits, the five
-  newest SINCE YOU LEFT rows over all events, and `problems`. Its
+  newest SINCE YOU LEFT rows over all events, `problems`, and
+  `away_since`, the time the user went away as `away.json` saves it,
+  such as `2026-12-14T17:51:00+00:00`, or null. Its
   counts are the ones the headings show. A failed `card` read of
   questions or cards still exits 0, with a `questions:` or
   `cards:` line in `problems`. When `card board` fails, both

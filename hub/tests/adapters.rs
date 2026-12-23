@@ -45,14 +45,14 @@ mod herdr_cli {
         let herdr = HerdrCli::new(script.clone(), None, folder.path().join("herdr.sock"));
 
         herdr
-            .mark_needs_you("w1:p7", &[AgentStatus::Idle, AgentStatus::Done])
+            .mark_needs_you("w1:p7", &[AgentStatus::Idle, AgentStatus::Done], false)
             .unwrap();
         herdr
-            .mark_needs_you("w1:p7", &[AgentStatus::Blocked])
+            .mark_needs_you("w1:p7", &[AgentStatus::Blocked], false)
             .unwrap();
-        herdr.clear_marks("w1:p7").unwrap();
-        herdr.tag_hub_pane("w1:p7", "1-hub-0").unwrap();
-        herdr.show_waiting_count("w1:p7", 2).unwrap();
+        herdr.clear_marks("w1:p7", false).unwrap();
+        herdr.tag_hub_pane("w1:p7", "1-hub-0", false).unwrap();
+        herdr.show_waiting_count("w1:p7", 2, false).unwrap();
         herdr.set_go_to("w1:p7", Some("2-desk-0-00")).unwrap();
         herdr.set_go_to("w1:p7", None).unwrap();
 
@@ -106,6 +106,77 @@ mod herdr_cli {
                 .concat(),
                 [&pane[..], &["--token", "go_to=2-desk-0-00"]].concat(),
                 [&pane[..], &["--clear-token", "go_to"]].concat(),
+            ]
+        );
+    }
+
+    /// Herdr 0.9.1 replaces a source's whole label set on each call that
+    /// sets a label, and refuses a call that clears and sets labels.
+    /// So on the row that shows the word `away`, each writer sends the
+    /// whole set in one call, or the word drops off the states it left
+    /// out. A marked blocked state keeps plain "needs you".
+    #[test]
+    fn herdr_cli_sends_all_labels_while_away() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("herdr", OK_ANSWER, "", 0);
+        let herdr = HerdrCli::new(script.clone(), None, folder.path().join("herdr.sock"));
+
+        herdr
+            .mark_needs_you("w1:p7", &[AgentStatus::Idle, AgentStatus::Done], true)
+            .unwrap();
+        herdr
+            .mark_needs_you("w1:p7", &[AgentStatus::Blocked], true)
+            .unwrap();
+        herdr.clear_marks("w1:p7", true).unwrap();
+        herdr.show_waiting_count("w1:p7", 2, true).unwrap();
+        herdr.tag_hub_pane("w1:p7", "1-hub-0", true).unwrap();
+
+        let pane = ["pane", "report-metadata", "w1:p7", "--source", "pde-hub"];
+        let hub_labels = [
+            "--state-label",
+            "working=hub busy, away",
+            "--state-label",
+            "idle=hub free, away",
+            "--state-label",
+            "done=hub free, away",
+        ];
+        assert_eq!(
+            read_script_calls(&script),
+            [
+                [
+                    &pane[..],
+                    &[
+                        "--state-label",
+                        "working=hub busy, away",
+                        "--state-label",
+                        "idle=needs you, away",
+                        "--state-label",
+                        "done=needs you, away",
+                        "--token",
+                        "needs_you=yes",
+                    ],
+                ]
+                .concat(),
+                [
+                    &pane[..],
+                    &hub_labels[..],
+                    &["--state-label", "blocked=needs you"],
+                ]
+                .concat(),
+                [&pane[..], &["--clear-token", "needs_you"], &hub_labels[..]].concat(),
+                [
+                    &pane[..],
+                    &[
+                        "--state-label",
+                        "working=hub busy, away, 2 for you",
+                        "--state-label",
+                        "idle=hub free, away, 2 for you",
+                        "--state-label",
+                        "done=hub free, away, 2 for you",
+                    ],
+                ]
+                .concat(),
+                [&pane[..], &["--token", "go_to=1-hub-0"], &hub_labels[..]].concat(),
             ]
         );
     }
