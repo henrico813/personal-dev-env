@@ -229,9 +229,9 @@ fn describe_pull_request(raw: &Value) -> String {
 }
 
 /// Returns a summary of a request file's `card` object, such as
-/// `Tracker: create issue, PROJ project`. It joins the tool, action and
-/// target with the `where` field, which the approval popup shows in its
-/// first two rows. A `card` object with none of them gives `-`.
+/// `Tracker: create issue, PROJ project`. It joins the approval popup's
+/// first row, which is the tool, action and target, with its second
+/// row, the `where` field. A `card` object with none of them gives `-`.
 fn describe_approval_card(card: &Value) -> String {
     let read_text = |field: &str| card[field].as_str().unwrap_or_default();
     let action = format!("{} {}", read_text("action"), read_text("target"));

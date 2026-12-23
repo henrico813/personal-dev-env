@@ -215,11 +215,12 @@ class TestDescribeRequest:
         assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
 
     def test_other_tool_request_uses_approval_card(self) -> None:
-        """Another tool's request is named by its approval card.
+        """Another tool's request is named by its ``card`` object.
 
         Only a GitHub request has a gh command in its payload. Without
-        the approval card, a lost request of another tool would show
-        only ``-``, and the user could not tell which request it was.
+        that object, which holds what the approval popup shows, a lost
+        request of another tool would show ``-`` for its place and
+        subject, and the user could not tell what it asked for.
         """
         record = {
             "id": "cd1234ef99",
@@ -444,8 +445,8 @@ class TestRun:
                     "id": "ab5246d8ffff",
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    # pdev saves an approval card for a GitHub request
-                    # too, but the sweep's line for it must come from the
+                    # pdev saves a card object for a GitHub request too,
+                    # but the sweep's line for it must come from the
                     # payload.
                     "tool": "github",
                     "card": {

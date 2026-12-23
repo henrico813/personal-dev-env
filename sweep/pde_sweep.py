@@ -513,8 +513,8 @@ def describe_request(record: dict[str, Any]) -> str:
 
     Returns:
         A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``. Another tool's request is named by its
-        approval card, as ``describe_approval_card`` shows.
+        create | title``. Another tool's request is named by the
+        ``card`` object in its file, as ``describe_approval_card`` shows.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]

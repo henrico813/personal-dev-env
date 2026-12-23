@@ -298,7 +298,7 @@ oldest first, such as `approval A0016cd 1h12m left app #515 merge` or
 `approval A3f9c21 3h40m left Tracker: create issue, PROJ project`,
 then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` A pending request past pdev's
-four-hour expiry does not show, nor does one in state
+four-hour expiry does not show. Nor does a request in state
 `needs a newer hub`, which [requests](#requests) explains. A
 question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
@@ -559,11 +559,12 @@ STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when pdev no
 longer runs it. A file of a version this hub does not know, or with
 no version, shows `needs a newer hub`. The hub never counts such a
-file as open. The hub keeps the session that filed it for only an
-hour after the file's last change, as it does for a request that
-ran. Only `pending` waits on the user. A `running` request four
-hours after its last change is a run that died. It shows only as a
-live session's request. With no rows it prints
+file as open. `hub clean` keeps the session that filed it for only
+an hour after the file's last change, as it does for a request that
+ran. Updating `hub` helps only when the file's version is newer than
+the one this hub knows. Only `pending` waits on the user. A `running`
+request four hours after its last change is a run that died. It
+shows only as a live session's request. With no rows it prints
 `No requests from live sessions in the last day.` A last line
 `requests: N files did not parse` names unreadable files.
 
