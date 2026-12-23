@@ -19,9 +19,6 @@ does not list, or when a session runs on another machine.
   user at once, with the board line, and propose cards to pause as
   SKILL.md's Cards says. Start no todo card until both counts are
   back within their limits or the user says to go on.
-- `old send file: <path>`: the Python hub left this send file in the
-  run folder, and `hub status` lists it too. Send again any message
-  in it that still matters, with `hub send`, then delete the file.
 - `no hub handoff for <old> -> hub adopt <old>`: an older hub of this
   run is still open, and no `hub handoff` started you from it. Run `hub
   adopt --run "<run folder>" <old>`. It writes the old hub's review
