@@ -19,8 +19,12 @@
   lastRunFile,
 }:
 let
+  # makeBinPath turns a list of packages into a PATH string of their
+  # bin folders.
   programsOnPath = lib.makeBinPath [ curl ];
 
+  # runHook preCheck and postCheck run any extra commands that
+  # another file added before or after this phase.
   runTests = ''
     runHook preCheck
     pytest -q test_backup_check.py
@@ -40,6 +44,8 @@ let
     runHook postInstall
   '';
 in
+# mkDerivation describes how to build the package. stdenvNoCC is the
+# build setup without a C compiler, since nothing here is compiled.
 stdenvNoCC.mkDerivation {
   pname = "backup-check";
   version = "0.1.0";
@@ -47,7 +53,9 @@ stdenvNoCC.mkDerivation {
   src = ./.;
 
   nativeBuildInputs = [ makeWrapper ];
+  # Programs only the test phase needs; the command does not get them.
   nativeCheckInputs = [ python3Packages.pytest ];
+  # A Python script needs no compile step, so skip the build phase.
   dontBuild = true;
 
   doCheck = true;

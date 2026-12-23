@@ -97,17 +97,26 @@ Read both before you write a file in this layout.
 
    What the parts use comes before them in the same `let` block, in
    this order: the settings, the packages, then the functions. These
-   are values, not steps, so name them with nouns, such as `checker`.
-   The test: the last block places a part, and never a value. So a
-   build result that only a later part uses, such as an unpacked
-   archive, is a value. Name it with a noun, such as `unpackedApp`,
-   even when a header step says how it is made.
+   are values, not steps, so name the settings and packages with
+   nouns, such as `checker`. A function is the one value named verb
+   first, as "Write a function only for a real difference" says,
+   since calling it makes something.
+
+   The test: the last block places the parts, plus only
+   `hostSettings` and a package's plain facts, as step 5 says. Any
+   other value stays in the `let` block. So a build result that only
+   a later part uses, such as an unpacked archive, is a value. Name
+   it with a noun, such as `unpackedApp`, even when a header step
+   says how it is made.
 
 5. End with a short block that only assigns each name to its place,
    in the order of the steps. This block is the file's table of
-   contents. A module with options assigns them first, then puts the
-   parts under `config`. A package's last block also holds its plain
-   facts, such as its name and version.
+   contents. A module with options assigns `hostSettings` first,
+   then puts the parts under `config`. A package's last block also
+   holds its plain facts, such as `pname`, `version`, `src`, `meta`,
+   its build inputs and its build flags, such as `doCheck`. A step's
+   result is a part. A plain fact or the options set is not, so the
+   header lists no step for it.
 
    ```nix
    in
@@ -126,11 +135,14 @@ Read both before you write a file in this layout.
    options under several paths, such as a desktop session that sets
    both `services.xserver` and `environment.systemPackages`, its part
    may hold all of them. Then list the parts in `lib.mkMerge` under
-   `config`, in step order, and explain `mkMerge` there:
+   `config`, in step order, and explain `mkMerge` there. With an
+   enable option, `lib.mkIf` goes outside and wraps the merge:
 
    ```nix
    # mkMerge joins several sets of options into one.
-   config = lib.mkMerge [ startDesktop installApps ];
+   config = lib.mkIf settings.enable (
+     lib.mkMerge [ startDesktop installApps ]
+   );
    ```
 
 6. Write no comment that numbers or restates a step above a part,
@@ -139,10 +151,10 @@ Read both before you write a file in this layout.
 
 A file with one part, such as a package that only wraps one script,
 needs only the header's first sentence. Do not split it into names to
-follow the layout. A file has one part when its last block places no
-name from its `let` block, such as a wrapper whose `let` holds only
-values for one call, like its flags. The example package has two
-parts, since its last block places two named build phases.
+follow the layout. A wrapper whose `let` block holds only values for
+its one call, such as its flags, is such a file. The example package
+is not: its last block places two named build phases, so it has two
+parts.
 
 ## Name the settings
 
@@ -165,8 +177,12 @@ are fixed.
   };
   ```
 
-- A module that no host configures has no options and no
-  `hostSettings`.
+- Right after `hostSettings`, read the values the host gave through
+  one name: `settings = config.services.backupCheck;`. Parts then
+  use `settings.reportUrl`. `hostSettings` declares the options, and
+  `settings` holds what the host set them to.
+- A module that no host configures has no options, no
+  `hostSettings` and no `settings`.
 - Keep the values the file fixes in one named set. Name it
   `fixedPaths` when it holds only folders and files. When it also
   holds one other value, such as a user name or a screen size, name
@@ -215,9 +231,11 @@ script that a package builds.
   data, not a script. Keep it in a string while it fits in 20 lines,
   and move a longer one to its own file beside the module, since a
   long string hides the parts around it.
-- Keep packages in the repository's packages folder, apart from the
-  modules that use them. A module only gives a package its settings
-  and wires the result into the machine.
+- Keep each package in its own folder under the repository's
+  packages folder, such as `packages/backup-check`, apart from the
+  modules that use them. A module calls it with `pkgs.callPackage`
+  and that folder's path, gives it only its settings, and wires the
+  result into the machine.
 - Run a script's tests in the package's build, so a failing test
   stops the build before a deploy.
 - Pass settings from Nix to a script in one visible place, such as
@@ -283,13 +301,24 @@ Nix can prove it.
    a finding. Compare the package's phases instead. Print them before
    and after, and compare the two outputs:
 
+   In a flake repository, run this from its top folder:
+
    ```bash
-   nix eval --impure --json --expr '<call of the package>' \
-     --apply 'p: { inherit (p) checkPhase installPhase; }'
+   nix eval --impure --json --expr '
+     let
+       flake = builtins.getFlake (toString ./.);
+       pkgs = import flake.inputs.nixpkgs {
+         system = builtins.currentSystem;
+       };
+     in
+     pkgs.callPackage ./packages/backup-check {
+       reportUrl = "http://192.0.2.10/";
+       lastRunFile = "/run/last-run.json";
+     }' --apply 'p: { inherit (p) checkPhase installPhase; }'
    ```
 
-   Here `<call of the package>` is the same `callPackage` call the
-   module makes, with any values for the settings.
+   Use the package's folder and the settings its module passes; any
+   values do, as long as both runs use the same ones.
 4. Run the repository's check command and its formatter.
 
 Report which of these you ran. A different path after a change you
@@ -317,11 +346,11 @@ that reader cannot tell one of these:
 In a review, each hard part is one finding under `review-plan`'s
 required corrections. A better name or comment for a part the reader
 can already follow goes under its optional suggestions. A finding
-says what the reader cannot tell, and gives the fix with its new name
-or comment text:
+keeps `review-plan`'s line. Its problem says what the reader cannot
+tell, and its reason gives the fix with its new name or comment text:
 
 ```text
-- <file>:<line>: <what the reader cannot tell> - <the fix>
+- <what the reader cannot tell> - <the fix> - <file>:<line>
 ```
 
 Also say which checks you ran from "Check that a refactor changed
