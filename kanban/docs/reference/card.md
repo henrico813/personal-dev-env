@@ -65,13 +65,13 @@ An **item** of a section is a line that is not blank or indented,
 with the indented lines right after it. `card edit` refuses an item
 that changed since `card` read the card, so a hand edit is never
 replaced by mistake. Replacing or ticking keeps the item's indented
-lines; `--remove` also removes them. A TEXT of more lines puts its
-later lines right under the first, above the item's own indented
+lines; `--remove` also removes them. A TEXT of two or more lines puts
+its later lines right under the first, above the item's own indented
 lines. Each later line must start with two spaces, since a blank or
-unindented line would end the item; `card edit` refuses such a TEXT,
-or one whose first line is blank, and leaves the card unchanged.
-`card edit` takes no
-Log items, though each edit adds a note line to the Log.
+unindented line would end the item. `card edit` refuses a TEXT that
+breaks this rule, or whose first line is blank, and leaves the card
+unchanged. `card edit` takes no Log items, though each edit adds a
+note line to the Log.
 
 `new`, `move`, `edit` and plain notes need an author for the Log.
 `--by NAME` gives one; otherwise `card` uses the name of the Herdr

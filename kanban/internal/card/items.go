@@ -70,15 +70,17 @@ func ReplaceItem(text string, item Item, newText string) (string, error) {
 // since such a line would end the item there.
 func hasLooseLine(later string) bool {
 	for _, line := range strings.Split(later, "\n") {
-		if strings.TrimSpace(line) == "" || !strings.HasPrefix(line, "  ") {
+		isBlank := strings.TrimSpace(line) == ""
+		isIndented := strings.HasPrefix(line, "  ")
+		if isBlank || !isIndented {
 			return true
 		}
 	}
 	return false
 }
 
-// Reports whether a newText of more lines has a blank first line, which
-// would leave the item no title.
+// Reports whether a newText of two or more lines has a blank first line,
+// which would leave the item no title.
 func hasBlankTitle(newText string) bool {
 	title, _, multiLine := strings.Cut(newText, "\n")
 	if !multiLine {

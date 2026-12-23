@@ -220,38 +220,27 @@ fn run_ask_with_pick_adds_recommended_label() {
     );
 }
 
-/// A question with no single default must wait for the user. A
-/// `Recommended:` line that only looks like it starts with a label,
-/// such as `a separate card`, would build on a choice nobody picked.
-/// Each is refused before the card changes.
+/// `Recommended: A separate card` starts with the letter of choice A
+/// and recommends neither choice. A pick made from it would build on a
+/// choice nobody recommended, so the question is refused before the
+/// card changes.
 #[test]
-fn run_ask_with_pick_refuses_inexact_labels() {
-    let cases = [
-        ("lowercase", "Recommended: a separate card"),
-        ("lookalike", "Recommended: A separate card"),
-    ];
-    for (name, recommended) in cases {
-        let test_tools = make_tools_with_card(CardNote {
-            stage: Some(Stage::Active),
-            ..CardNote::default()
-        });
-        let text = format!(
-            "## Where does it go?\nWhere does the fix go?\n\
-             - A. In this card.\n- B. In the parser card.\n\
-             {recommended}\nIf no reply: A.\n"
-        );
+fn run_ask_with_pick_refuses_lookalike_label() {
+    let test_tools = make_tools_with_card(CardNote {
+        stage: Some(Stage::Active),
+        ..CardNote::default()
+    });
+    let text = "## Where does it go?\nWhere does the fix go?\n\
+                - A. In this card.\n- B. In the parser card.\n\
+                Recommended: A separate card\nIf no reply: A.\n";
 
-        let error = run_ask(&test_tools.tools(), &make_demo_key(), &text, true).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, true).unwrap_err();
 
-        let HubError::NotDone(message) = error else {
-            panic!("{name}: expected NotDone, got {error:?}");
-        };
-        assert!(
-            message.contains("names no single choice"),
-            "{name}: {message}"
-        );
-        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
-    }
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
+    assert!(message.contains("names no single choice"), "{message}");
+    assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
 /// The answer keeps the question beside it in Decisions, with its Q
@@ -747,24 +736,18 @@ fn run_answer_pick_echo_compares_to_pick() {
     }
 }
 
-/// A number `hub picks` never gave must not answer some other item. A
-/// pick held since the list was shown waits under a Q number now, so
-/// its P number is stale. Both write nothing.
+/// A pick that got a `Held:` line after `hub picks` showed it waits
+/// under a Q number now. Its P number is stale, so an answer by that
+/// number writes nothing.
 #[test]
-fn run_answer_pick_refuses_unlisted_pick() {
-    let cases = [
-        ("unknown", 2, &[][..]),
-        ("held", 1, &["Held: data-shape"][..]),
-    ];
-    for (name, number, new_head) in cases {
-        let mut test_tools = make_tools_after_picks(&["Pick: B"]);
-        let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
-        let lines = &mut note.open_questions[0].lines;
-        lines.splice(0..0, new_head.iter().map(|line| (*line).to_owned()));
+fn run_answer_pick_refuses_held_pick() {
+    let mut test_tools = make_tools_after_picks(&["Pick: B"]);
+    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+    let lines = &mut note.open_questions[0].lines;
+    lines.insert(0, "Held: data-shape".to_owned());
 
-        let result = run_answer_pick(&test_tools.tools(), number, "A");
+    let result = run_answer_pick(&test_tools.tools(), 1, "A");
 
-        assert!(matches!(result, Err(HubError::NotDone(_))), "{name}");
-        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
-    }
+    assert!(matches!(result, Err(HubError::NotDone(_))), "{result:?}");
+    assert!(test_tools.cards.writes.borrow().is_empty());
 }

@@ -283,10 +283,9 @@ fn run_waiting_holds_questions_past_q9() {
     );
 }
 
-/// A pick goes on without the user, so `hub waiting` only counts it,
-/// and the count points the user to `hub picks`. A held pick waits, so
-/// it must stay in the user's sight, with its state lines worded as one
-/// sentence.
+/// A pick goes on without the user, so `hub waiting` only counts it.
+/// A held pick waits, so it stays in the user's sight, with its `Pick:`
+/// and `Held:` lines worded as one sentence.
 #[test]
 fn run_waiting_counts_picks_lists_held_pick() {
     let mut test_tools = TestTools::new();

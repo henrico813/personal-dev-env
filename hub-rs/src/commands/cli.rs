@@ -384,11 +384,12 @@ a merge, a done card, or never
     },
     /// List, add and change picks
     ///
-    /// A pick is an Open Questions item with a Pick line under its title.
-    /// The work goes on with that choice, and the item stays on the card
-    /// until the user answers it with hub answer. hub picks alone lists
-    /// the picks with no Held line as P1 to P9; hub waiting lists held
-    /// ones with the questions.
+    /// A pick is an Open Questions item with a Pick line under its title,
+    /// which names one choice. The work goes on with that choice, and the
+    /// item stays on the card until the user answers it with hub answer.
+    /// hub picks alone lists the picks as P1 to P9. A held pick, one with
+    /// a Held line too, waits on the user, so hub waiting lists it with
+    /// the questions.
     #[command(after_help = "Example: hub picks")]
     Picks {
         #[command(subcommand)]
@@ -802,15 +803,17 @@ pub enum AutoStep {
     },
 }
 
+// `hub picks` alone lists the picks. Hubs run these steps to file or
+// switch one.
 #[derive(clap::Subcommand)]
 pub enum PicksAction {
     /// Turn a question into a pick
     ///
     /// Adds a Pick line under the title of the card's open question,
     /// with the choice its Recommended line starts with. It refuses an
-    /// item that is a pick already, and a Recommended line that names
-    /// no single choice. Run it for a question already open when the
-    /// work should go on.
+    /// item that has a Pick line already, and a Recommended line that
+    /// names no single choice. Run it for a question already open when
+    /// the work should go on.
     #[command(after_help = "Example: hub picks add DEMO-KB-007 Q3")]
     Add {
         /// The card's key, such as DEMO-KB-007
@@ -823,9 +826,8 @@ pub enum PicksAction {
     ///
     /// Adds a Pick line with LABEL under the item's title, above its other
     /// lines, and a pick-changed note with REASON to the card's Log. LABEL
-    /// must be a choice of the question, in its own letter case. An auto
-    /// hub runs it when a rule or decision of the user names another
-    /// choice.
+    /// must be a choice of the question, in its own letter case. A hub
+    /// runs it when a rule or decision of the user names another choice.
     #[command(
         after_help = "Example: hub picks change DEMO-KB-007 \\\n  Q3 B \"the user's rule names B\""
     )]

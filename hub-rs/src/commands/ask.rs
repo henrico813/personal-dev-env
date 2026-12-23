@@ -17,9 +17,8 @@ const DECISIONS: &str = "Decisions";
 /// Adds the question in `text` to the card's Open Questions, where
 /// `card` gives it a Q number and today's date. Prints a line such as
 /// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, adds a `Pick:`
-/// line under the title with the label the `Recommended:` line starts
-/// with, so the work goes on, and the printed line ends `, and goes on
-/// with pick A`.
+/// line under the title, with the label the `Recommended:` line starts
+/// with. The printed line then ends `, and goes on with pick A`.
 ///
 /// # Errors
 ///
@@ -179,8 +178,8 @@ pub fn run_answer(
 /// `run_answer` does, and prints the echo, such as
 /// `Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
 /// The echo names the question, so a reply that hit the wrong one shows
-/// at once. When the item became a pick since, the echo ends as
-/// `run_answer_pick`'s does, such as `(differs from the pick, A)`.
+/// at once. When the item is a pick, held or not, the echo ends with
+/// how the answer compares to it, such as `(differs from the pick, A)`.
 ///
 /// # Errors
 ///

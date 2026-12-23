@@ -67,9 +67,9 @@ pub(crate) struct Batch {
 impl Batch {
     /// Ends the batch when none of its items is in `open`. Then gives the
     /// next number to each item in `open` that has none, in list order, up
-    /// to 9; the rest are held. A number freed by an answer is not given
-    /// again until the batch ends, so a reply to an older message still
-    /// names one item.
+    /// to 9. The rest get a number once the batch ends. A number freed by
+    /// an answer is not given again until the batch ends, so a reply to an
+    /// older message still names one item.
     fn give_numbers(&mut self, open: &[OpenQuestion]) {
         let is_settled = |entry: &NumberEntry| !open.iter().any(|q| entry.is_given_to(q));
         if self.numbers.iter().all(is_settled) {

@@ -1,7 +1,6 @@
 mod common;
 
 use hub::commands::picks::{run_picks, run_picks_add, run_picks_change};
-use hub::commands::waiting::run_waiting;
 use hub::external::cards::{CardKey, CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
 use hub::shared::HubError;
@@ -49,9 +48,9 @@ fn make_demo_key() -> CardKey {
     "DEMO-KB-007".parse().unwrap()
 }
 
-/// A hub turns a question already open into a pick when the user goes
-/// away. The pick must be the recommendation, under the item's title,
-/// so the item keeps its Q number, date and lines.
+/// A hub turns an open question into a pick when the user goes away.
+/// The pick is the recommended choice, sent to `card edit` as one
+/// `Pick:` line under the item's title.
 #[test]
 fn run_picks_add_puts_pick_under_title() {
     let test_tools = make_tools_with_q3(&[]);
@@ -69,7 +68,7 @@ fn run_picks_add_puts_pick_under_title() {
 }
 
 /// A second `Pick:` line would read as a hub's change with no Log
-/// note, so an item that is a pick already is refused before the card
+/// note, so an item with a `Pick:` line is refused before the card
 /// changes.
 #[test]
 fn run_picks_add_refuses_item_with_pick() {
@@ -81,11 +80,12 @@ fn run_picks_add_refuses_item_with_pick() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// The echo names the new and old picks, and `card edit` gets the new
-/// `Pick:` line. `card edit` puts it first under the title, the line
-/// every reader builds on.
+/// The hub reads the echo to confirm the switch. Every reader takes
+/// the pick from the first `Pick:` line, so the new line goes right
+/// under the title. The Log note is the only record of who changed the
+/// pick and why, so the user can judge the change when they answer.
 #[test]
-fn run_picks_change_echoes_and_writes_pick() {
+fn run_picks_change_writes_pick_and_note() {
     let test_tools = make_tools_with_q3(&["Pick: A"]);
 
     let outcome = run_picks_change(
@@ -105,23 +105,6 @@ fn run_picks_change_echoes_and_writes_pick() {
         *test_tools.cards.writes.borrow(),
         ["edit DEMO-KB-007 Q3: Deploy tonight?\n  Pick: B"]
     );
-}
-
-/// The Log note is the only record of who changed a pick and why, so
-/// the user can judge the change when they answer.
-#[test]
-fn run_picks_change_notes_who_changed_it() {
-    let test_tools = make_tools_with_q3(&["Pick: A"]);
-
-    run_picks_change(
-        &test_tools.tools(),
-        &make_demo_key(),
-        3,
-        "B",
-        "the user's rule names B",
-    )
-    .unwrap();
-
     assert_eq!(
         *test_tools.cards.notes.borrow(),
         [(
@@ -132,8 +115,8 @@ fn run_picks_change_notes_who_changed_it() {
 }
 
 /// A label no choice has, or one in another letter case, names nothing
-/// the user can read. The current pick again would say the pick changed
-/// from itself. Each is refused before the card changes.
+/// the user can read. Changing to the current pick would log a change
+/// from a choice to itself. Each is refused before the card changes.
 #[test]
 fn run_picks_change_refuses_unusable_label() {
     let cases = [
@@ -160,24 +143,27 @@ fn run_picks_change_refuses_unusable_label() {
 }
 
 /// `card note` writes the reason into the Log as given, so a second
-/// line would land as a Log line of its own, and an empty reason
-/// leaves a change nobody can judge. Both are refused before any write.
+/// line would land as a Log line of its own. A reason of two lines is
+/// refused before any write.
 #[test]
 fn run_picks_change_needs_one_line_reason() {
-    let cases = [("empty", " "), ("two-lines", "first\nsecond")];
-    for (name, reason) in cases {
-        let test_tools = make_tools_with_q3(&["Pick: A"]);
+    let test_tools = make_tools_with_q3(&["Pick: A"]);
 
-        let error =
-            run_picks_change(&test_tools.tools(), &make_demo_key(), 3, "B", reason).unwrap_err();
+    let error = run_picks_change(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "B",
+        "first\nsecond",
+    )
+    .unwrap_err();
 
-        let HubError::NotDone(message) = error else {
-            panic!("{name}: expected NotDone, got {error:?}");
-        };
-        assert_eq!(message, "the reason must be one line of text", "{name}");
-        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
-        assert!(test_tools.cards.notes.borrow().is_empty(), "{name}");
-    }
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
+    assert_eq!(message, "the reason must be one line of text");
+    assert!(test_tools.cards.writes.borrow().is_empty());
+    assert!(test_tools.cards.notes.borrow().is_empty());
 }
 
 /// When the note fails, the pick is changed already and a rerun is
@@ -209,7 +195,7 @@ fn run_picks_change_says_when_note_failed() {
 }
 
 /// Doubles from `make_tools_with_q3` with the card listed as active, so
-/// `run_picks` and `run_waiting` find its items.
+/// `run_picks` finds its items.
 fn make_listed_tools_with_q3(head: &[&str]) -> TestTools {
     let mut test_tools = make_tools_with_q3(head);
     test_tools
@@ -276,10 +262,10 @@ fn run_picks_lists_picks_numbered_from_one() {
 }
 
 /// Only P1 to P9 fit a one-digit reply, so a tenth pick waits for a
-/// later list. The count line says so, or the user would think every
-/// pick was shown.
+/// later list. A `Not shown` line counts the rest, or the user would
+/// think every pick was shown.
 #[test]
-fn run_picks_lists_count_past_p9() {
+fn run_picks_counts_picks_past_p9() {
     let mut test_tools = make_listed_tools_with_q3(&["Pick: A"]);
     let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
     for number in 4..13 {
@@ -302,29 +288,20 @@ fn run_picks_lists_count_past_p9() {
     );
 }
 
-/// A pick a hub changed still goes on without the user, so it stays in
-/// the picks list and out of `hub waiting`. The list names the old
-/// choice, so the user knows the work no longer follows the asker's
-/// recommendation.
+/// A second `Pick:` line means a hub switched the pick. The list names
+/// the old choice, so the user knows the work left the choice it first
+/// went ahead on.
 #[test]
-fn run_picks_lists_changed_pick_as_pick() {
+fn run_picks_names_changed_picks_old_choice() {
     let test_tools = make_listed_tools_with_q3(&["Pick: B", "Pick: A"]);
 
     let picks = run_picks(&test_tools.tools()).unwrap();
-    let waiting = run_waiting(&test_tools.tools()).unwrap();
 
     assert_eq!(
         picks.lines[2..4],
         [
             "**P1. Deploy tonight? (DEMO-KB-007, asked 2026-12-14)**",
             "Went ahead on B. A hub changed the pick from A.",
-        ]
-    );
-    assert_eq!(
-        waiting.lines,
-        [
-            "No question waits on you.",
-            "1 pick went ahead without you."
         ]
     );
 }

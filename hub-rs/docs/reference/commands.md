@@ -309,8 +309,10 @@ or the session ID when Herdr does not list it. When
 `card` cannot list the questions, the board line ends
 `questions unread`, a `questions: REASON` section follows, and the
 brief never says that nothing waits.
-A pick with no `Held:` line gets no section, since its work goes on
-without the user; `hub picks` lists it.
+A pick is an Open Questions item with a `Pick:` line right under its
+title, which names the choice its work goes on with. A pick gets no
+section unless its item has a `Held:` line too, since its work goes on
+without the user. `hub picks` lists it.
 When cards are blocked, the board line is followed by
 `blocked 2, oldest 8 days`, and the brief ends with a list
 the user need not act on:
@@ -347,9 +349,11 @@ number, ends the list. With no open question it prints only
 - A pick, an item with a `Pick:` line right under its title, goes on
   without the user, so it is not listed. One line after the questions
   counts the picks, such as `2 picks went ahead without you.`, and
-  `hub picks` lists them. A held pick, which has a `Held:` line too,
-  waits, so it is listed as a question, its two lines worded as
-  `Went ahead on A. Waits for you: RULES.`
+  `hub picks` lists them.
+- A held pick is a pick whose card item has a `Held:` line of its own,
+  which names the parts of its work that wait for the user. It is
+  listed as a question, with its two lines worded as
+  `Went ahead on A. Waits for you: PARTS.`
 - When `questions.json` cannot be locked, read or written, it prints
   only `Question numbers could not be saved: REASON`.
 - It labels the front hub's sidebar row `hub busy, N for you` or
@@ -386,9 +390,11 @@ user answers. The printed line ends `, and goes on with pick A`.
   with `KEY already asks 'TITLE' as QN` when an open question on the
   card has the same title. None writes to the card.
 - Exits 3 with `question 'TITLE': a Pick: or Held: line; ask with
-  --pick to make a pick` when FILE has such a line, and with --pick
-  when the `Recommended:` line starts with no choice's label, in the
-  choice's own letter case.
+  --pick to make a pick` when FILE has a `Pick:` or `Held:` line.
+- With `--pick`, exits 3 with `question 'TITLE': the Recommended: line
+  names no single choice, so it cannot be a pick; ask it without
+  --pick` when the `Recommended:` line does not start with a choice's
+  label in its exact letter case.
 
 ### answer
 
@@ -403,11 +409,14 @@ A bare choice label, such as `A`, shows with its choice's text.
 
 `hub answer P2 ANSWER` does the same for pick number P2 from
 `hub picks`. When the item is a pick, the echo of a Q or P answer
-ends `(same as the pick)`, `(differs from the pick, A)` for another
-choice, or `(the pick was A)` for words that name no choice, so the
-hub sees whether the work must change. It exits 3, changing nothing,
-when no pick holds P2, its card no longer has it open, or it was held
-since; a held pick is answered by the Q number `hub waiting` shows.
+ends with how the answer compares to it, so the hub sees whether the
+work must change. The ending is `(same as the pick)`,
+`(differs from the pick, A)` for another choice, or
+`(the pick was A)` for words that name no choice.
+
+- Exits 3, changing nothing, when no pick holds P2, its card no longer
+  has it open, or it became a held pick since. A held pick is answered
+  by the Q number `hub waiting` shows.
 
 `hub answer KEY N ANSWER` adds card number N of card KEY to its
 Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
@@ -442,14 +451,14 @@ to keep it.`` line. With none it prints
   as `hub waiting` keeps Q numbers. Past P9, a
   `Not shown: N picks, shown once P1 to P9 are answered.` line counts
   the rest.
-- When a pick changed, its line reads
+- When a hub changed a pick, its line reads
   `Went ahead on B. A hub changed the pick from A.`
 
 `hub picks add KEY Q3` turns open question Q3 into a pick with the
 label its `Recommended:` line starts with, and prints
 `KEY Q3 'TITLE' goes on with pick A`. It exits 3, changing nothing,
-when the card has no open Q3, the item is a pick already, or the
-`Recommended:` line names no single choice.
+when the card has no open Q3, the item has a `Pick:` line already, or
+the `Recommended:` line names no single choice.
 
 `hub picks change KEY Q3 B REASON` adds `Pick: B` right under the
 title of pick Q3, then the Log note
