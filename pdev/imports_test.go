@@ -27,7 +27,7 @@ var toolFamilies = map[string]toolFamily{
 	},
 	"pdev/internal/requesttool": {
 		allowed:  []string{"pdev/internal/approval"},
-		importer: "pdev/cmd/request-approval",
+		importer: "pdev/cmd/request",
 	},
 	"pdev/internal/branchcheck": {
 		allowed:  []string{"pdev/internal/toolcli"},
@@ -56,7 +56,7 @@ func TestToolFamiliesImportOnlySharedPackages(t *testing.T) {
 	}
 }
 
-// The gh and request-approval families share approval, so a pdev import in
+// The gh and request families share approval, so a pdev import in
 // approval would join them through it.
 func TestApprovalImportsNoPdevPackage(t *testing.T) {
 	for _, imported := range listModuleImports(t)["pdev/internal/approval"] {

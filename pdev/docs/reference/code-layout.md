@@ -125,7 +125,7 @@ Each approval promise, and the tests that fail when it breaks:
 | Only a failed run can be asked again, and the rerun says how | `TestRetryAsksAgainOnlyAfterFailure`, `TestFailedRunRerunNamesRetryOption` |
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
 | An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
-| An approval starts pde-gh for a GitHub request and request-approval for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
+| An approval starts pde-gh for a GitHub request and the `request` program for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
 | request-approval runs an approved change once, and reruns print the saved result | `TestRerunReadsResultWithoutRunningAgain` |
 | A change approved after request-approval stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestApprovalRunner` |
 | A declined request never runs its adapter | `TestDeclinedRequestExitsFourWithoutRun` |

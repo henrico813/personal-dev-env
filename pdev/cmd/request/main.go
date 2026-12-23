@@ -1,4 +1,4 @@
-// Package main is request-approval, which asks the user before an agent
+// Package main is the request program, which asks the user before an agent
 // changes a tool other than GitHub, and runs the change once approved.
 package main
 
