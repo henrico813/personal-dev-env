@@ -21,6 +21,7 @@ use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStart, NewPlace, PlaceIds};
 use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest, opencode, pi};
+use crate::shared::away::{self, SavedTime, TimeForm, format_away_time};
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
@@ -79,8 +80,9 @@ pub(crate) enum ReviewStart {
 /// not an error. It appends the old hub's steps to the caller's
 /// handoff file and writes a review handoff in the state folder before
 /// the next hub gets its prompt, so the prompt reads the whole
-/// handoff. A rerun appends the steps twice. More than
-/// `LIVE_RULE_LIMIT` live rules add a warning line.
+/// handoff. While the user is away it also appends a
+/// `## The user is away` section. A rerun appends the steps twice.
+/// More than `LIVE_RULE_LIMIT` live rules add a warning line.
 ///
 /// # Errors
 ///
@@ -171,6 +173,9 @@ pub fn run_handoff(
     };
     events::append_event(run, &handoff_event).map_err(started_but)?;
     append_old_hub_steps(&handoff, &old, review.as_deref()).map_err(started_but)?;
+    if let Some(since) = away::read_away(tools.state_folder).state.since {
+        append_away_section(&handoff, &since, now).map_err(started_but)?;
+    }
     tools
         .herdr
         .prompt(name.as_str(), &make_handoff_prompt(&handoff))
@@ -738,6 +743,25 @@ it as to-close; run `hub clean` to close its tab.
         .append(true)
         .open(handoff)
         .and_then(|mut file| file.write_all(steps.as_bytes()))
+        .map_err(|source| HubError::File {
+            path: handoff.to_owned(),
+            source,
+        })
+}
+
+/// Adds the section `## The user is away` to the next hub's handoff.
+/// The section always gives the date, since the file is read later.
+fn append_away_section(handoff: &Path, since: &SavedTime, now: &Zoned) -> Result<(), HubError> {
+    let section = format!(
+        "\n## The user is away\n\nThe user is away since {}. Away ends only when the user \
+         says they are back; run hub back then, and never before. Run hub status at the \
+         start: its first line gives the state.\n",
+        format_away_time(since, now, TimeForm::Dated)
+    );
+    OpenOptions::new()
+        .append(true)
+        .open(handoff)
+        .and_then(|mut file| file.write_all(section.as_bytes()))
         .map_err(|source| HubError::File {
             path: handoff.to_owned(),
             source,

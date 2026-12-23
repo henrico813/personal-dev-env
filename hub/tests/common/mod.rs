@@ -90,6 +90,10 @@ pub struct InMemoryHerdr {
     pub tagged_hubs: RefCell<Vec<(String, String)>>,
     /// Each `show_waiting_count` call, as its pane ID and count.
     pub waiting_counts: RefCell<Vec<(String, usize)>>,
+    /// The pane ID of each `mark_needs_you`, `clear_marks`,
+    /// `tag_hub_pane` or `show_waiting_count` call made with `away`
+    /// set, in call order.
+    pub away_panes: RefCell<Vec<String>>,
     /// Each `set_go_to` call, as its pane ID and value, `None` for a
     /// clear.
     pub go_to_writes: RefCell<Vec<(String, Option<String>)>>,
@@ -166,6 +170,13 @@ impl InMemoryHerdr {
         agents
     }
 
+    /// Logs `pane_id` in `away_panes` when a row write had `away` set.
+    fn log_away(&self, pane_id: &str, away: bool) {
+        if away {
+            self.away_panes.borrow_mut().push(pane_id.to_owned());
+        }
+    }
+
     /// Returns the failure set for `method`, once.
     fn take_failure(&self, method: &str) -> Result<(), HerdrError> {
         let mut failures = self.failures.borrow_mut();
@@ -230,33 +241,47 @@ impl Herdr for InMemoryHerdr {
         self.take_failure("wait_until_started")
     }
 
-    fn mark_needs_you(&self, pane_id: &str, states: &[AgentStatus]) -> Result<(), HerdrError> {
+    fn mark_needs_you(
+        &self,
+        pane_id: &str,
+        states: &[AgentStatus],
+        away: bool,
+    ) -> Result<(), HerdrError> {
         self.take_failure("mark_needs_you")?;
         self.marks
             .borrow_mut()
             .push((pane_id.to_owned(), states.to_vec()));
+        self.log_away(pane_id, away);
         Ok(())
     }
 
-    fn clear_marks(&self, pane_id: &str) -> Result<(), HerdrError> {
+    fn clear_marks(&self, pane_id: &str, away: bool) -> Result<(), HerdrError> {
         self.take_failure("clear_marks")?;
         self.cleared.borrow_mut().push(pane_id.to_owned());
+        self.log_away(pane_id, away);
         Ok(())
     }
 
-    fn tag_hub_pane(&self, pane_id: &str, go_to: &str) -> Result<(), HerdrError> {
+    fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError> {
         self.take_failure("tag_hub_pane")?;
         self.tagged_hubs
             .borrow_mut()
             .push((pane_id.to_owned(), go_to.to_owned()));
+        self.log_away(pane_id, away);
         Ok(())
     }
 
-    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError> {
+    fn show_waiting_count(
+        &self,
+        pane_id: &str,
+        count: usize,
+        away: bool,
+    ) -> Result<(), HerdrError> {
         self.take_failure("show_waiting_count")?;
         self.waiting_counts
             .borrow_mut()
             .push((pane_id.to_owned(), count));
+        self.log_away(pane_id, away);
         Ok(())
     }
 
@@ -481,20 +506,30 @@ impl Herdr for &InMemoryHerdr {
         (**self).wait_until_started(name)
     }
 
-    fn mark_needs_you(&self, pane_id: &str, states: &[AgentStatus]) -> Result<(), HerdrError> {
-        (**self).mark_needs_you(pane_id, states)
+    fn mark_needs_you(
+        &self,
+        pane_id: &str,
+        states: &[AgentStatus],
+        away: bool,
+    ) -> Result<(), HerdrError> {
+        (**self).mark_needs_you(pane_id, states, away)
     }
 
-    fn clear_marks(&self, pane_id: &str) -> Result<(), HerdrError> {
-        (**self).clear_marks(pane_id)
+    fn clear_marks(&self, pane_id: &str, away: bool) -> Result<(), HerdrError> {
+        (**self).clear_marks(pane_id, away)
     }
 
-    fn tag_hub_pane(&self, pane_id: &str, go_to: &str) -> Result<(), HerdrError> {
-        (**self).tag_hub_pane(pane_id, go_to)
+    fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError> {
+        (**self).tag_hub_pane(pane_id, go_to, away)
     }
 
-    fn show_waiting_count(&self, pane_id: &str, count: usize) -> Result<(), HerdrError> {
-        (**self).show_waiting_count(pane_id, count)
+    fn show_waiting_count(
+        &self,
+        pane_id: &str,
+        count: usize,
+        away: bool,
+    ) -> Result<(), HerdrError> {
+        (**self).show_waiting_count(pane_id, count, away)
     }
 
     fn set_go_to(&self, pane_id: &str, go_to: Option<&str>) -> Result<(), HerdrError> {
@@ -954,6 +989,43 @@ impl TestTools {
         &self.state_folder
     }
 
+    /// Saves the sample `name` from `tests/samples` as `away.json`,
+    /// such as `away.json` for the user away since `17:51`.
+    pub fn save_away_sample(&self, name: &str) {
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/samples")
+            .join(name);
+        fs::copy(sample, self.state_folder.join("away.json")).unwrap();
+    }
+
+    /// Writes the folder of an auto run whose log names the hub `hub`,
+    /// with the card `key` under `## Run` of its `approved.md`. The run
+    /// is live only while `herdr.agents` lists `hub`.
+    pub fn write_auto_run(&self, hub: &str, key: &str) {
+        let run = self.write_run_log("auto", hub);
+        let approved = format!("# Auto run 3\n\n## Run\n- {key} demo: retry\n");
+        fs::write(run.join("approved.md"), approved).unwrap();
+    }
+
+    /// Writes the folder of a run whose log names the hub `hub`, with
+    /// no `approved.md`, as a kanban hub's run has. The folder's name
+    /// sorts before the one `write_auto_run` writes, so the program
+    /// under test reads this run first.
+    pub fn write_kanban_run(&self, hub: &str) {
+        self.write_run_log("a-kanban", hub);
+    }
+
+    /// Makes the run folder `herdr-hub.<word>` with a log that names
+    /// the hub `hub`, and returns the folder.
+    fn write_run_log(&self, word: &str, hub: &str) -> PathBuf {
+        let run = self.folder.path().join(format!("herdr-hub.{word}"));
+        fs::create_dir(&run).unwrap();
+        let started =
+            format!(r#"{{"at":"2026-12-14T08:00:00Z","event":"watch_started","hub":"{hub}"}}"#);
+        fs::write(run.join("events.jsonl"), started + "\n").unwrap();
+        run
+    }
+
     /// The OpenCode database file, which no test has made yet.
     pub fn build_opencode_path(&self) -> PathBuf {
         self.folder.path().join("opencode.db")
@@ -1079,6 +1151,12 @@ fn open_session_table(path: &Path) -> Connection {
 /// A fixed local time, such as `2026-11-11T22:14:00+00:00[UTC]`.
 pub fn make_time(text: &str) -> Zoned {
     text.parse().unwrap()
+}
+
+/// The clock at `18:30` on the day of the away samples, in which the
+/// user went away at `17:51`. Its offset zone needs no time zone files.
+pub fn make_time_1830() -> Zoned {
+    make_time("2026-12-14T18:30:00+00:00[+00:00]")
 }
 
 /// Returns each line of the run folder's event log as JSON.
