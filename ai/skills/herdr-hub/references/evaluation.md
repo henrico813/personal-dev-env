@@ -52,7 +52,7 @@ cat >"$E/bin/card" <<'EOF'
 case "$1" in
 board) printf '%s\n' 'draft 0  todo 0  active 0' \
   'in-review 0  blocked 0' 'done 0  dropped 0' \
-  'active 0 of 8, in-review 0 of 6' ;;
+  'active 0 of 16, in-review 0 of 12' ;;
 *) echo "0 cards" ;;
 esac
 EOF

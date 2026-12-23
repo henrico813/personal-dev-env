@@ -31,6 +31,10 @@ const usageFile = (fields = {}) => ({
   ...fields,
 });
 
+/** Returns `dueSources` for Claude's usage request only, so other providers' first checks do not count. */
+const dueClaude = (files, settings, now, options) =>
+  dueSources(files, settings, now, options).filter((source) => source === "claude-usage");
+
 /** Returns a new empty folder that the test deletes when it ends. */
 function makeQuotaDir(t) {
   const dir = mkdtempSync(join(tmpdir(), "pde-quota-"));
@@ -74,7 +78,7 @@ describe("dueSources", () => {
     test(`asks no-plan sources daily, ${name}`, () => {
       const files = { "claude-usage": usageFile({ checkedAt: null, windows: [], lastError: { at: NOW - sinceMs, code: "no-plan" } }) };
 
-      assert.deepEqual(dueSources(files, SETTINGS_ON, NOW), due);
+      assert.deepEqual(dueClaude(files, SETTINGS_ON, NOW), due);
     });
   }
 
@@ -91,7 +95,26 @@ describe("dueSources", () => {
     test(`asks good sources every 5 minutes, ${name}`, () => {
       const files = { "claude-usage": usageFile({ checkedAt: NOW - sinceMs }) };
 
-      assert.deepEqual(dueSources(files, SETTINGS_ON, NOW), due);
+      assert.deepEqual(dueClaude(files, SETTINGS_ON, NOW), due);
+    });
+  }
+
+  /** Each case is a name, the time since GitHub was unreachable and whether it is due. */
+  const unreachableCases = [
+    ["5h59m later, not due", 6 * 60 * MINUTE - MINUTE, false],
+    ["6h later, due", 6 * 60 * MINUTE, true],
+  ];
+  for (const [name, sinceMs, due] of unreachableCases) {
+    /**
+     * A network that blocks GitHub tends to stay blocked, and each check runs
+     * gh until it gives up. Without the wait, every machine on such a
+     * network would try every 5 minutes.
+     */
+    test(`waits 6 hours on unreachable GitHub, ${name}`, () => {
+      const lastError = { at: NOW - sinceMs, code: "unreachable" };
+      const files = { "copilot-github": { ...usageFile({ checkedAt: null, windows: [], lastError }), provider: "copilot", source: "copilot-github" } };
+
+      assert.equal(dueSources(files, SETTINGS_ON, NOW).includes("copilot-github"), due);
     });
   }
 
@@ -100,7 +123,7 @@ describe("dueSources", () => {
    * that skips their Claude Code settings, so it must stop every check.
    */
   test("skips sources turned off", () => {
-    assert.deepEqual(dueSources({}, { claudeUsageCheck: "off" }, NOW, { force: true }), []);
+    assert.deepEqual(dueClaude({}, { claudeUsageCheck: "off" }, NOW, { force: true }), []);
   });
 });
 

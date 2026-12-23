@@ -46,6 +46,22 @@ if b and c:
 raise ValueError("pass a, or b and c")
 ```
 
+Name each part of a long condition, in tests too. A long condition is an
+`if`, `while` or ternary condition that joins two or more parts with
+`&&`, `||`, `and` or `or`. Before the condition, name each call,
+comparison or computation in it, as a local value or a small function,
+even `err != nil`, `firstErr == nil` or `len(got) != 1`. Each part left
+is then a plain name, a field or the negation of one, so the condition
+reads as a sentence. A local value runs once, before the condition, so
+make a part a small function when it must not run early, as `p.x > 3`
+waits for `p != nil`, or must run on each pass of a `while`:
+
+```go
+failed := err != nil
+isFirstFailure := firstErr == nil
+if failed && isFirstFailure {
+```
+
 When a comment spends most of its words on how the code works, rather
 than why it exists or what can go wrong, simplify the code instead.
 Split it, name its steps, or move setup into named helpers. Long tests
@@ -455,6 +471,8 @@ Before declaring source or test work complete, check:
 
 - each check and branch reads one way from its names and shape, and
   no comment explains how code works that a clearer shape could show
+- each long condition, in tests too, holds only plain names, fields
+  and their negations, with each call and comparison named first
 - changed documentation is still accurate
 - important behavior does not require unnecessary tracing
 - new prose does not merely repeat the code
