@@ -248,8 +248,9 @@ fn prepare_puts_only_one_line_on_phone() {
     assert_eq!(two["card"]["phone"], "notice");
 }
 
-/// The card's diff is all the user reads before the yes. A removed line
-/// without `-`, or an added line without `+`, would show a different change.
+/// The card's diff is the only place the user reads a change of two or more
+/// lines before the yes. A removed line without `-`, or an added line
+/// without `+`, would show a different change.
 #[test]
 fn prepare_card_shows_change_as_diff() {
     let test_tools = TestTools::new();
@@ -266,7 +267,7 @@ fn prepare_card_shows_change_as_diff() {
 
 /// Run writes the payload that prepare returned, after the user's yes. A
 /// line it altered would be a rule the user never read, and a missing hash
-/// would make the approved line look unapproved.
+/// would leave the approved line out of `rules-approved.json`.
 #[test]
 fn add_rules_writes_line_and_hash() {
     let test_tools = TestTools::new();

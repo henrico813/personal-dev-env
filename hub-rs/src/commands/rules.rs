@@ -4,9 +4,10 @@
 //! tag stays live.
 //!
 //! This module also runs `hub approval-adapter`, which writes a change to
-//! `rules.md` only after the user approves it. `request-approval`, a program
-//! in this repository's `pdev` folder, asks the user. It runs the command
-//! once to check the change and, after the user's yes, once more to write it.
+//! `rules.md` for `request-approval`, a program in this repository's `pdev`
+//! folder. `request-approval` asks the user about the change. It runs the
+//! command once to check the change and, after the user's yes, once more to
+//! write it. The command itself does not check for that yes.
 //! `rules-approved.json` holds the SHA-256 hash of each line the user
 //! approved.
 
@@ -140,8 +141,8 @@ struct ApprovedLine {
 struct AdapterCall {
     protocol: u32,
     action: String,
-    /// The folder `request-approval` ran in, which the adapter opens as the
-    /// run folder.
+    /// The folder `request-approval` ran in, which `hub approval-adapter`
+    /// opens as the run folder.
     directory: PathBuf,
     /// The JSON of the file the agent passed to `request-approval`, sent to
     /// prepare.
@@ -298,12 +299,12 @@ fn check_payload_shape(action: ApprovalAction, payload: &RulesPayload) -> Result
 /// two spaces where a changed line has `-` or `+`, since `rules.md` keeps the
 /// line as it is.
 ///
-/// A one-line change has its line as the subject. Its `phone` value is `ask`,
-/// so `request-approval` sends the question to the user's phone. The subject
-/// then holds the whole line, and the card's action says what happens to it.
-/// A longer change has a count as the subject. Its `phone` value is `notice`,
-/// so nothing goes to the phone and the user answers in the Herdr popup or a
-/// terminal.
+/// The phone question shows the card's action and subject, and not the
+/// diff. A one-line change has its line as the subject and `ask` as its
+/// `phone` value, so the question holds the whole change. A longer change
+/// has a count as the subject and `notice` as its `phone` value.
+/// `request-approval` then sends nothing to the phone, and the user answers
+/// in the Herdr popup or a terminal.
 fn build_approval_card(action: ApprovalAction, payload: &RulesPayload) -> Value {
     let marked: Vec<(&str, &String)> = payload
         .remove
