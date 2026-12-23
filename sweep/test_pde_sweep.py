@@ -214,7 +214,7 @@ class TestDescribeRequest:
 
         assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
 
-    def test_other_tool_request_uses_card(self) -> None:
+    def test_other_tool_request_uses_approval_card(self) -> None:
         """Another tool's request is named by its approval card.
 
         Only a GitHub request has a gh command in its payload. Without
@@ -228,8 +228,8 @@ class TestDescribeRequest:
             "tool": "tracker",
             "card": {
                 "tool": "Tracker",
-                "action": "create issue",
-                "target": "",
+                "action": "close issue",
+                "target": "#12",
                 "where": "PROJ project",
                 "subject": "Save fails",
             },
@@ -239,7 +239,7 @@ class TestDescribeRequest:
 
         assert line == (
             "cd1234ef pending 2026-12-20T10:00 PROJ project Tracker"
-            " create issue | Save fails"
+            " close issue #12 | Save fails"
         )
 
 
@@ -444,8 +444,9 @@ class TestRun:
                     "id": "ab5246d8ffff",
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    # pdev saves a GitHub request's card too, but its
-                    # line must come from the payload.
+                    # pdev saves an approval card for a GitHub request
+                    # too, but the sweep's line for it must come from the
+                    # payload.
                     "tool": "github",
                     "card": {
                         "action": "create PR",

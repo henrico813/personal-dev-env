@@ -60,10 +60,11 @@ pub struct SavedRequest {
     /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file of
     /// another version or with no version.
     pub state: String,
-    /// Tells whether pdev may still act on the request. That needs a
-    /// file of version `APPROVAL_VERSION`, a state of pending, approved
-    /// or running, and a last change within `REQUEST_EXPIRY`. A run that
-    /// died stays `running` in its file, and pdev never retries it.
+    /// Tells whether the hub counts the request as open. An open request
+    /// has a file of version `APPROVAL_VERSION`, a state of pending,
+    /// approved or running, and a last change within `REQUEST_EXPIRY`. A
+    /// run that died stays `running` in its file, and pdev never retries
+    /// it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
@@ -171,6 +172,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         (false, true) => "expired",
         (false, false) => saved_state,
     };
+    let has_open_state = OPEN_STATES.contains(&saved_state);
     let id = read_text("id").unwrap_or_else(|| {
         let stem = path.file_stem().unwrap_or_default();
         stem.to_string_lossy().into_owned()
@@ -178,7 +180,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     Some(SavedRequest {
         id,
         state: state.to_owned(),
-        is_open: OPEN_STATES.contains(&saved_state) && !is_old && !needs_newer_hub,
+        is_open: has_open_state && !is_old && !needs_newer_hub,
         changed,
         summary: match raw["tool"].as_str() {
             Some(tool) if tool != GITHUB_TOOL => describe_approval_card(&raw["card"]),

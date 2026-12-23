@@ -523,13 +523,13 @@ def describe_request(record: dict[str, Any]) -> str:
         f" {updated}"
     )
     tool = record.get("tool")
-    card = record.get("card")
+    approval_card = record.get("card")
     # A file with no tool is a GitHub request. Another tool's request with
     # no card object falls through to the payload below.
     is_other_tool = isinstance(tool, str) and tool != "github"
-    has_card = isinstance(card, dict)
-    if is_other_tool and has_card:
-        return f"{head} {describe_approval_card(card)}"
+    has_approval_card = isinstance(approval_card, dict)
+    if is_other_tool and has_approval_card:
+        return f"{head} {describe_approval_card(approval_card)}"
     # A GitHub request keeps its gh command in the payload. A file edited
     # by hand may hold any JSON value there.
     payload = record.get("payload")
@@ -556,9 +556,9 @@ def describe_approval_card(card: dict[str, Any]) -> str:
             the approval popup shows.
 
     Returns:
-        Text such as ``PROJ project Tracker create issue | Save fails``.
-        A part that is not text is left out, and a missing place or
-        subject shows as ``-``.
+        Text such as ``PROJ project Tracker close issue #12 | Save
+        fails``. A tool, action or target that is not text is left out.
+        A place or subject that is missing or not text shows as ``-``.
     """
     text = {
         key: value for key, value in card.items() if isinstance(value, str)

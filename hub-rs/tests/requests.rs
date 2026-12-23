@@ -168,7 +168,7 @@ fn run_requests_names_other_tool_by_card() {
         "tool": "tracker",
         "updated": "2026-11-16T09:58:00Z",
         "pane_id": "w1:demo-kb-007-impl",
-        "card": {"tool": "Tracker", "action": "create issue", "target": "", "where": "PROJ project"},
+        "card": {"tool": "Tracker", "action": "close issue", "target": "#12", "where": "PROJ project"},
     });
     fs::write(requests.join("bb0001.json"), approval.to_string()).unwrap();
 
@@ -178,7 +178,7 @@ fn run_requests_names_other_tool_by_card() {
         outcome.lines,
         [
             "REF      SESSION           STATE    AGE  SUMMARY",
-            "Abb0001  demo-kb-007-impl  pending  2m   Tracker: create issue, PROJ project",
+            "Abb0001  demo-kb-007-impl  pending  2m   Tracker: close issue #12, PROJ project",
             "Aaa0004  demo-kb-008-impl  pending  5m   app #20 merge",
         ]
     );
