@@ -143,6 +143,8 @@ pattern over the whole file.
   `go-development` skill.
 - When planning changes to, changing, or reviewing Rust code, load and follow
   the `rust-development` skill.
+- When planning changes to, changing, or reviewing Nix code, load and
+  follow the `nix-development` skill.
 - When planning changes to, changing, or reviewing Python code, load and follow
   the `python-development` skill.
 - When planning changes to, changing, or reviewing JavaScript or
