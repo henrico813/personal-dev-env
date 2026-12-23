@@ -147,7 +147,7 @@ fn run_handoff_reports_effort_of_rules_model() {
     );
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started.len(), 1);
-    assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
+    assert_eq!(started[0].args[..2], ["--model", MODEL]);
     assert_eq!(started[0].kind, "opencode");
 }
 
@@ -185,7 +185,7 @@ fn run_handoff_uses_bare_line_while_marked() {
     run_next_hub(&test_tools, &handoff).unwrap();
 
     let started = test_tools.herdr.started.borrow();
-    assert_eq!(started[0].args, ["--model", MODEL, "--auto"]);
+    assert_eq!(started[0].args[..2], ["--model", MODEL]);
 }
 
 /// A hand-written `--regent-model` line must pick no model, and the
@@ -208,6 +208,45 @@ fn run_handoff_says_adopt_for_unapproved_line() {
     assert!(test_tools.herdr.created_tabs.borrow().is_empty());
 }
 
+/// The next hub's session title is its name and then its handoff's
+/// heading. The user looks for a hub by the name Herdr shows, such as
+/// `kanban-hub-2`, and a title made from the first prompt does not
+/// hold it.
+#[test]
+fn run_handoff_titles_next_hub() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+
+    run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert_eq!(
+        test_tools.herdr.started.borrow()[0].args,
+        [
+            "--model",
+            MODEL,
+            "--title",
+            "kanban-hub-2 run the hub",
+            "--auto"
+        ]
+    );
+}
+
+/// A regent hub gets the same title, which Pi takes as `--name`. A hub
+/// the user moved to regent must be as easy to find as one in
+/// OpenCode.
+#[test]
+fn run_handoff_titles_regent_hub() {
+    let (mut test_tools, handoff) = make_handoff_tools();
+    prepare_regent_hub(&mut test_tools, "claude-bridge  claude-sonnet-5-5  200K");
+
+    run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap();
+
+    assert_eq!(
+        test_tools.herdr.started.borrow()[0].args[6..],
+        ["--name", "kanban-hub-2 run the hub"]
+    );
+}
+
 /// A regent hub runs Pi with the launcher's arguments, then the model
 /// and level of the `--regent-model` line. Herdr must start kind `pi`,
 /// or nothing reads the new hub's session, and the line and the event
@@ -226,7 +265,7 @@ fn run_handoff_starts_regent_on_regent_model() {
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started[0].kind, "pi");
     assert_eq!(
-        started[0].args,
+        started[0].args[..6],
         [
             "-e",
             "/x/regent.ts",
