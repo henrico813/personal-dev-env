@@ -65,7 +65,7 @@ The folder holds these files, among others:
   approved. The `hub approval` command, which `hub --help`
   does not list, writes it when `request`, pdev's approval
   program, runs that command.
-  `pdev/docs/reference/request.md` describes the JSON that
+  `pdev/docs/reference/request-command.md` describes the JSON that
   `request` and the command exchange.
 
 ## --machine
