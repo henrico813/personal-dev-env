@@ -1,0 +1,56 @@
+# Builds the `backup-check` command from the Python script here.
+#
+# Read the block after `in` at the end first. The build has two steps:
+#
+# 1. Run the tests, so a failing test stops the build and the deploy.
+# 2. Install the command with its settings.
+#
+# Each step is defined above that block under the same name.
+{
+  # Programs the build and the command use, filled in by callPackage.
+  lib,
+  makeWrapper,
+  python3,
+  python3Packages,
+  stdenvNoCC,
+  curl,
+  # Settings, given by the module that calls this package.
+  reportUrl,
+  lastRunFile,
+}:
+let
+  programsOnPath = lib.makeBinPath [ curl ];
+
+  runTests = ''
+    runHook preCheck
+    pytest -q test_backup_check.py
+    runHook postCheck
+  '';
+
+  # The command is a wrapper that starts the script with its programs
+  # on PATH and each setting in a BACKUP_CHECK_* variable.
+  installCommandWithSettings = ''
+    runHook preInstall
+    install -D -m 0755 backup_check.py "$out/libexec/backup_check.py"
+    makeWrapper ${python3}/bin/python3 "$out/bin/backup-check" \
+      --add-flags "$out/libexec/backup_check.py" \
+      --prefix PATH : "${programsOnPath}" \
+      --set BACKUP_CHECK_REPORT_URL "${reportUrl}" \
+      --set BACKUP_CHECK_LAST_RUN "${lastRunFile}"
+    runHook postInstall
+  '';
+in
+stdenvNoCC.mkDerivation {
+  pname = "backup-check";
+  version = "0.1.0";
+  # Copies this whole folder, the test file included, into the store.
+  src = ./.;
+
+  nativeBuildInputs = [ makeWrapper ];
+  nativeCheckInputs = [ python3Packages.pytest ];
+  dontBuild = true;
+
+  doCheck = true;
+  checkPhase = runTests;
+  installPhase = installCommandWithSettings;
+}
