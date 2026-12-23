@@ -13,7 +13,7 @@ use hub::shared::Tools;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use common::{InMemoryProgram, TestTools, make_agent, make_card_repo, make_time};
+use common::{InMemoryProgram, TestTools, make_agent, make_card_repo, make_time, make_time_1830};
 
 /// Runs `run_status` for JSON and returns what it printed.
 fn read_status_json(test_tools: &TestTools) -> Value {
@@ -975,4 +975,111 @@ fn run_status_skips_pick_as_open_question() {
             "cannot reopen".to_owned()
         )]
     );
+}
+
+/// Every hub reads the away state from this line at its start, so a
+/// successor goes on as away. A time from another day needs
+/// its date, or a hub reads yesterday's start as today's. The time
+/// shows in the zone of the hub's clock, not the offset the file
+/// saved.
+#[test]
+fn run_status_first_line_names_away_state() {
+    let cases = [
+        (
+            "next-day",
+            "2026-12-15T08:00:00+00:00[+00:00]",
+            "user away since 2026-12-14 17:51",
+        ),
+        (
+            "other-zone",
+            "2026-12-14T19:00:00+02:00[+02:00]",
+            "user away since 19:51",
+        ),
+    ];
+
+    for (case_name, clock, words) in cases {
+        let test_tools = TestTools::new();
+        test_tools.save_away_sample("away.json");
+
+        let outcome = run_status(
+            &test_tools.tools(),
+            &test_tools.run(),
+            false,
+            &make_time(clock),
+        )
+        .unwrap();
+
+        assert_eq!(
+            outcome.lines[0],
+            format!("hub - -, {words}, watch stopped, hub next stopped"),
+            "{case_name}"
+        );
+    }
+}
+
+/// A damaged `away.json` ends away for every reader. Until the next
+/// `hub away`, only this problem line tells anyone why the hub now
+/// counts the user as here.
+#[test]
+fn run_status_reports_unreadable_away_as_here() {
+    let test_tools = TestTools::new();
+    fs::write(test_tools.state_folder().join("away.json"), "{").unwrap();
+
+    let outcome = run_status(
+        &test_tools.tools(),
+        &test_tools.run(),
+        false,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    assert!(
+        outcome.lines[0].contains(", user here,"),
+        "{}",
+        outcome.lines[0]
+    );
+    let problem = "away: away.json could not be read, so the user counts as here: ";
+    assert!(
+        outcome.lines.iter().any(|line| line.starts_with(problem)),
+        "{:?}",
+        outcome.lines
+    );
+}
+
+/// The pde-away plugin for OpenCode tells each session that the user
+/// is away, and saves that away period's start time in
+/// `away-shown.json`. This problem line is the only sign that the
+/// plugin stopped doing so. `hub status` must not print the line when
+/// the plugin is not installed, which leaves no such file, or in the
+/// first ten minutes away.
+#[test]
+fn run_status_reports_missing_away_line() {
+    let older = r#"{"since": "2026-12-13T12:10:00+00:00"}"#;
+    let same = r#"{"since": "2026-12-14T17:51:00+00:00"}"#;
+    let cases = [
+        ("older-since", Some(older), "18:02", true),
+        ("same-since", Some(same), "18:02", false),
+        ("no-file", None, "18:02", false),
+        ("nine-minutes", Some(older), "18:00", false),
+    ];
+
+    for (case_name, shown, clock, reported) in cases {
+        let test_tools = TestTools::new();
+        test_tools.save_away_sample("away.json");
+        if let Some(text) = shown {
+            fs::write(test_tools.state_folder().join("away-shown.json"), text).unwrap();
+        }
+        let now = make_time(&format!("2026-12-14T{clock}:00+00:00[+00:00]"));
+
+        let outcome = run_status(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+
+        let problem =
+            "away: no OpenCode session got the away line for 17:51; check the pde-away plugin";
+        assert_eq!(
+            outcome.lines.iter().any(|line| line == problem),
+            reported,
+            "{case_name}: {:?}",
+            outcome.lines
+        );
+    }
 }
