@@ -297,6 +297,40 @@ fn run_waiting_holds_questions_past_q9() {
     );
 }
 
+/// The hub ends each message with this output, so a session that waits
+/// in its tab must show there, or the user sees only a count of it. The
+/// session lines come after the questions, and with no question open
+/// they still show, or the user reads that nothing waits. A session at
+/// work does not wait.
+#[test]
+fn run_waiting_names_tab_waits_after_questions() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        Agent {
+            marked: true,
+            ..make_agent("docs-fix", AgentStatus::Idle)
+        },
+        make_agent("build-fix", AgentStatus::Blocked),
+        make_agent("demo-impl", AgentStatus::Working),
+    ];
+    let session_lines = [
+        "",
+        "2 sessions wait in their tabs:",
+        "- build-fix: blocked",
+        "- docs-fix: needs you",
+    ];
+
+    let alone = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Deploy", Some(21));
+    let after_question = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(alone.lines[0], "No question waits on you.");
+    assert_eq!(alone.lines[1..], session_lines);
+    assert_eq!(after_question.lines[6], "Reply like `Q1A`.");
+    assert_eq!(after_question.lines[7..], session_lines);
+}
+
 /// A pick goes on without the user, so `hub waiting` only counts it.
 /// A held pick waits, so it stays in the user's sight, with its `Pick:`
 /// and `Held:` lines worded as one line.
@@ -351,7 +385,7 @@ fn run_waiting_counts_picks_lists_held_pick() {
 }
 
 /// The hub ends every message to the user with this output, so its
-/// last line and the hub's row are where the user sees that they are
+/// `You are away` line and the hub's row are where the user sees that they are
 /// still away, and the line says how to end it.
 #[test]
 fn run_waiting_says_away_and_labels_row() {
