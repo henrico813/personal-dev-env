@@ -350,11 +350,11 @@ a merge, a done card, or never
         /// prune, to move ended rules to rules-archive.md
         action: Option<RulesAction>,
     },
-    // `request-approval`, pdev's approval program, runs this command once to
+    // `request`, pdev's approval program, runs this command once to
     // check a proposed change to `rules.md`, and again to write it after the
     // user approves. A person never types it, so help hides it.
     #[command(hide = true)]
-    ApprovalAdapter { step: AdapterStep },
+    Approval { step: AdapterStep },
     /// Put a question on a card
     ///
     /// Adds the question in FILE to the card's Open Questions, where
@@ -925,7 +925,7 @@ impl Command {
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
             Command::Rules { .. } => "rules",
-            Command::ApprovalAdapter { .. } => "approval-adapter",
+            Command::Approval { .. } => "approval",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
@@ -1080,7 +1080,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Brief { .. }
         | Command::Waiting { .. }
         | Command::Rules { .. }
-        | Command::ApprovalAdapter { .. }
+        | Command::Approval { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }

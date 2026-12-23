@@ -3,9 +3,9 @@
 //! end, such as `(until: 2026-12-01)`, says when it ends, and a rule with no
 //! tag stays live.
 //!
-//! This module also runs `hub approval-adapter`, which writes a change to
-//! `rules.md` for `request-approval`, a program in this repository's `pdev`
-//! folder. `request-approval` asks the user about the change. It runs the
+//! This module also runs `hub approval`, which writes a change to
+//! `rules.md` for `request`, a program in this repository's `pdev`
+//! folder. `request` asks the user about the change. It runs the
 //! command once to check the change and, after the user's yes, once more to
 //! write it. The command itself does not check for that yes.
 //! `rules-approved.json` holds the SHA-256 hash of each line the user
@@ -61,7 +61,7 @@ pub(crate) struct SortedRules {
     pub(crate) warnings: Vec<String>,
 }
 
-/// The action word an agent passes to `request-approval`, such as `add-rules`.
+/// The action word an agent passes to `request`, such as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ApprovalAction {
     Add,
@@ -100,7 +100,7 @@ impl FromStr for ApprovalAction {
     }
 }
 
-/// Which half of an approval `request-approval` wants. Prepare comes before
+/// Which half of an approval `request` wants. Prepare comes before
 /// it asks the user, and run comes after the user's yes.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 pub enum AdapterStep {
@@ -137,15 +137,15 @@ struct ApprovedLine {
     approved: Date,
 }
 
-/// One call from `request-approval`, as JSON on standard input.
+/// One call from `request`, as JSON on standard input.
 #[derive(Deserialize)]
 struct AdapterCall {
     protocol: u32,
     action: String,
-    /// The folder `request-approval` ran in, which `hub approval-adapter`
+    /// The folder `request` ran in, which `hub approval`
     /// opens as the run folder.
     directory: PathBuf,
-    /// The JSON of the file the agent passed to `request-approval`, sent to
+    /// The JSON of the file the agent passed to `request`, sent to
     /// prepare.
     #[serde(default)]
     input: Value,
@@ -202,7 +202,7 @@ pub fn run_rules(
     Ok(Outcome { lines })
 }
 
-/// Answers one JSON call from `request-approval` with one JSON line. Prepare
+/// Answers one JSON call from `request` with one JSON line. Prepare
 /// checks a proposed change and builds the approval card, the summary the
 /// user reads before answering. Run writes the change after the user's yes.
 ///
@@ -210,7 +210,7 @@ pub fn run_rules(
 /// Returns an error only when the call does not parse or its protocol is
 /// not 1. A refusal or a failed run is an `Ok` reply whose JSON holds
 /// `refused` or an `exit` of 1. After an error on the run step,
-/// `request-approval` treats the change as possibly made.
+/// `request` treats the change as possibly made.
 pub fn run_approval_adapter(
     step: AdapterStep,
     call: &str,
@@ -243,7 +243,7 @@ pub fn run_approval_adapter(
 
 /// Checks a proposal against `rules.md` and returns the payload and the
 /// approval card. It only reads files. Each `Err` holds the refusal text
-/// that `request-approval` prints.
+/// that `request` prints.
 fn prepare_rule_change(call: AdapterCall) -> Result<Value, String> {
     let action: ApprovalAction = call.action.parse()?;
     let payload: RulesPayload =
@@ -304,7 +304,7 @@ fn check_payload_shape(action: ApprovalAction, payload: &RulesPayload) -> Result
 /// diff. A one-line change has its line as the subject and `ask` as its
 /// `phone` value, so the question holds the whole change. A longer change
 /// has a count as the subject and `notice` as its `phone` value.
-/// `request-approval` then sends nothing to the phone, and the user answers
+/// `request` then sends nothing to the phone, and the user answers
 /// in the Herdr popup or a terminal.
 fn build_approval_card(action: ApprovalAction, payload: &RulesPayload) -> Value {
     let marked: Vec<(&str, &String)> = payload
@@ -339,7 +339,7 @@ fn build_approval_card(action: ApprovalAction, payload: &RulesPayload) -> Value 
 
 /// Writes an approved change if `rules.md` still holds each remove and adopt
 /// line, and no add line. A failure that may have left a file changed sets
-/// `unchanged` to false, so `request-approval` keeps the request for a check
+/// `unchanged` to false, so `request` keeps the request for a check
 /// by hand.
 fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFailure> {
     let action: ApprovalAction = call.action.parse().map_err(fail_unchanged)?;

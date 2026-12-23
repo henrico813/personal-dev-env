@@ -290,7 +290,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             now.date(),
             matches!(action, Some(RulesAction::Prune)),
         ),
-        Command::ApprovalAdapter { step } => {
+        Command::Approval { step } => {
             let mut call = String::new();
             io::stdin()
                 .read_to_string(&mut call)

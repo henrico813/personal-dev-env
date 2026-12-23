@@ -138,8 +138,8 @@ const DAY_HASH: &str = "47795e91e042429c9985b01ea05a2232469a183be01c37a42ce6bb8e
 /// A second rule, for tests that need two.
 const WEEK_RULE: &str = "- keep app logs for a week";
 
-/// Sends one call to `hub approval-adapter` for the run folder at `folder`,
-/// on 2026-12-01. `request-approval`, the program that asks the user before
+/// Sends one call to `hub approval` for the run folder at `folder`,
+/// on 2026-12-01. `request`, the program that asks the user before
 /// an agent changes `rules.md`, calls it twice. Prepare checks the proposed
 /// lines and returns the approval card, a summary of the change that the
 /// user reads. Run writes the lines after the user's yes. `body` is the
@@ -161,7 +161,7 @@ fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> 
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
 
-/// Takes a proposal through both steps, as `request-approval` does when the
+/// Takes a proposal through both steps, as `request` does when the
 /// user says yes. It sends the proposal to prepare, sends the payload prepare
 /// returned to run, and returns run's reply.
 fn approve_proposal(folder: &Path, action: &str, proposal: Value) -> Value {
@@ -288,7 +288,7 @@ fn add_rules_writes_line_and_hash() {
 
 /// When `rules.md` changed after the user saw the card, run writes nothing,
 /// since the card no longer shows what a write would do. Its reply sets
-/// `unchanged` to true, which lets `request-approval` ask again.
+/// `unchanged` to true, which lets `request` ask again.
 #[test]
 fn adapter_run_fails_on_changed_rules_file() {
     let test_tools = TestTools::new();
