@@ -141,7 +141,7 @@ when it is missing, then renames the report to `report-<name>.read`.
 ## Set for the first week
 ---
 
-- The limits are 8 active cards and 6 in-review cards.
+- The limits are 16 active cards and 12 in-review cards.
   `blocked` has no limit. The user
   revisits them from that week's merges per day and the age of the
   oldest item waiting on the user.
