@@ -215,12 +215,14 @@ pub fn run_rules(
 /// in the run folder. Returns `HubError::Exited` with the code when
 /// `request` exits nonzero, such as 3 for no answer yet. A line
 /// that starts with `was: ` names a rule to remove, and each other line
-/// that is not empty is a new rule.
+/// that is not empty is a new rule. With `retry`, a request for the same
+/// lines whose run failed and changed nothing is asked again.
 pub fn run_rules_propose(
     request_approval: &Path,
     run: &RunFolder,
     action: ApprovalAction,
     file: &Path,
+    retry: bool,
 ) -> Result<Outcome, HubError> {
     let text = fs::read_to_string(file).map_err(|source| HubError::File {
         path: file.to_owned(),
@@ -233,12 +235,17 @@ pub fn run_rules_propose(
             None => payload.add.push(line.to_owned()),
         }
     }
-    ask_for_approval(request_approval, run, action, &payload)
+    ask_for_approval(request_approval, run, action, &payload, retry)
 }
 
 /// Asks the user, through `request` as propose does, to approve
 /// each `- ` line of `rules.md` that has no hash. Ended lines count too.
-pub fn run_rules_adopt(request_approval: &Path, run: &RunFolder) -> Result<Outcome, HubError> {
+/// `retry` asks again after a failed run, as in propose.
+pub fn run_rules_adopt(
+    request_approval: &Path,
+    run: &RunFolder,
+    retry: bool,
+) -> Result<Outcome, HubError> {
     let text = run.read_optional_file("rules.md")?;
     let approved = read_approved_lines(run)?;
     let mut payload = RulesPayload::default();
@@ -251,7 +258,13 @@ pub fn run_rules_adopt(request_approval: &Path, run: &RunFolder) -> Result<Outco
     if payload.adopt.is_empty() {
         return Ok(Outcome::from_line("nothing to adopt"));
     }
-    ask_for_approval(request_approval, run, ApprovalAction::Adopt, &payload)
+    ask_for_approval(
+        request_approval,
+        run,
+        ApprovalAction::Adopt,
+        &payload,
+        retry,
+    )
 }
 
 /// Copies each live rule that has a hash from the old run folder to
@@ -529,12 +542,14 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
 /// `request` reads FILE once and finds an earlier request by
 /// the file's bytes and the working folder. So this function deletes
 /// FILE when `request` exits, and a rerun with the same payload
-/// reaches the same request.
+/// reaches the same request. `retry` passes `--retry`, so `request`
+/// asks again when that request's run failed and changed nothing.
 fn ask_for_approval(
     request_approval: &Path,
     run: &RunFolder,
     action: ApprovalAction,
     payload: &RulesPayload,
+    retry: bool,
 ) -> Result<Outcome, HubError> {
     let request = run
         .path()
@@ -544,7 +559,12 @@ fn ask_for_approval(
         path: request.clone(),
         source,
     })?;
-    let status = Command::new(request_approval)
+    let mut command = Command::new(request_approval);
+    // `request` takes `--retry` only before the tool's name.
+    if retry {
+        command.arg("--retry");
+    }
+    let status = command
         .args(["hub-rules", action.as_str()])
         .arg(&request)
         .current_dir(run.path())

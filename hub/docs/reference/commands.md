@@ -319,8 +319,8 @@ the tag is unknown, stays live, and a line
 When rules have ended and `rules-approved.json` does not parse, `prune`
 exits 1 and moves no rule.
 
-`hub rules propose [--run DIR] [--change | --end] FILE` asks the user
-through `request hub-rules`, pdev's program that gets the
+`hub rules propose [--run DIR] [--change | --end] [--retry] FILE` asks
+the user through `request hub-rules`, pdev's program that gets the
 user's yes before an agent changes a tool, and exits with its code, 0
 to 6.
 [The `request` command's exit codes](../../../pdev/docs/reference/request-command.md#exit-codes)
@@ -340,16 +340,21 @@ Exit 3 means the user has not answered yet; run the same command again
 later to read the answer. Ignore the `request` command's own rerun
 hint, which names a request file that propose or adopt has already
 removed.
-Neither propose nor adopt takes the `--retry` that `request`
-names after exit 5. Until the request expires, 4 hours after its last
-change, the same command exits 5 again.
+Exit 5 means the user said yes, but writing the rules failed and
+changed nothing. Propose and adopt both take `--retry`, which asks the
+user again for the same lines, as in `hub rules propose --retry FILE`.
+`request` prints a hint to rerun its own command with `--retry`; run
+the `hub` command with `--retry` instead. Without `--retry`, the same
+command exits 5 again until the request expires, 4 hours after its
+last change. For a request in any other state, `--retry` changes
+nothing.
 
 `hub`'s own errors, such as an unreadable FILE, also exit 1 or 2, the
 codes `request` uses for failed and refused. A line on
 standard error that starts with `hub:` or `error:` comes from `hub`,
 not from `request`.
 
-`hub rules adopt [--run DIR]` asks through `request`, as
+`hub rules adopt [--run DIR] [--retry]` asks through `request`, as
 propose does, to approve each `- ` line that has no hash, ended ones
 too. It prints `nothing to adopt` when there is none. Exit 3 means the
 user has not answered yet; run the same command again later. After a

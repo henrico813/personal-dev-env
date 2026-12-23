@@ -186,13 +186,16 @@ const WAITING_LINE: &str = "request: waiting\n";
 /// A stand-in `request` in `folder`. It saves its arguments
 /// and request file in the folder it runs in, writes `WAITING_LINE` to
 /// standard error as the real one writes its status, then exits 3.
+/// The request file is its last argument, and `args.txt` gets the rest.
 fn write_fake_request_approval(folder: &Path) {
     let script = folder.join("request");
     fs::write(
         &script,
         "#!/bin/sh\n\
-         echo \"$1 $2\" > args.txt\n\
-         cp \"$3\" request.json\n\
+         args=\n\
+         while [ $# -gt 1 ]; do args=\"$args $1\"; shift; done\n\
+         echo \"${args# }\" > args.txt\n\
+         cp \"$1\" request.json\n\
          echo 'request: waiting' >&2\n\
          exit 3\n",
     )
@@ -288,6 +291,40 @@ fn rules_propose_flags_pick_request_action() {
 
         let args = fs::read_to_string(run.join("args.txt")).unwrap();
         assert_eq!(args, sent, "{flags:?}");
+    }
+}
+
+/// After its run fails and changes nothing, `request` asks again only
+/// when `--retry` comes before the tool's name. If `hub` dropped the flag,
+/// a hub could not ask again for the same lines until the request expires.
+#[test]
+fn rules_retry_flag_reaches_request() {
+    let test_tools = TestTools::new();
+    write_fake_request_approval(test_tools.path());
+    let run = test_tools.run_path();
+    fs::write(run.join("rules.md"), "- hand-written rule\n").unwrap();
+    let file = test_tools.path().join("proposal.txt");
+    fs::write(&file, "- new rule\n").unwrap();
+    let file = file.to_str().unwrap();
+    let cases: [(&[&str], &str); 2] = [
+        (
+            &["propose", "--retry", file],
+            "--retry hub-rules add-rules\n",
+        ),
+        (&["adopt", "--retry"], "--retry hub-rules adopt-rules\n"),
+    ];
+
+    for (step, sent) in cases {
+        make_hub_command(&test_tools)
+            .arg("rules")
+            .args(step)
+            .arg("--run")
+            .arg(&run)
+            .output()
+            .unwrap();
+
+        let args = fs::read_to_string(run.join("args.txt")).unwrap();
+        assert_eq!(args, sent, "{step:?}");
     }
 }
 

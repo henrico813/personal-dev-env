@@ -748,7 +748,7 @@ pub enum RulesStep {
     ///
     /// Sends FILE's lines to `request`, the program that asks the user,
     /// and exits with its code. Exit 3 means no answer yet; run the same
-    /// command again later.
+    /// command again later. After exit 5, add --retry to ask again.
     #[command(after_help = "Example: hub rules propose --change FILE
 
 A FILE for --change, where was: marks
@@ -764,6 +764,9 @@ With --end, each line starts with was:")]
         /// Move the old rules to rules-archive.md
         #[arg(long)]
         end: bool,
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
         /// The rules to propose, one per line
         file: PathBuf,
     },
@@ -773,9 +776,14 @@ With --end, each line starts with was:")]
     /// rules-approved.json, ended ones too. Prints "nothing to adopt"
     /// when every rule has one. Exits with the code of `request`.
     /// Exit 3 means no answer yet; run the same command again later.
-    /// After a yes, the rerun prints "nothing to adopt".
+    /// After a yes, the rerun prints "nothing to adopt". After exit 5,
+    /// add --retry to ask again.
     #[command(after_help = "Example: hub rules adopt")]
-    Adopt,
+    Adopt {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+    },
     /// Copy approved live rules from an old run
     ///
     /// Copies each live rule of the --from folder that has a hash in
