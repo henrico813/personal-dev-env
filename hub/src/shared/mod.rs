@@ -84,7 +84,7 @@ pub enum HubError {
     /// step's code.
     PartlyDone { done: String, error: Box<HubError> },
     /// A program that printed its own messages, such as
-    /// `request-approval`, exited with this code. hub exits with the same
+    /// `request`, exited with this code. hub exits with the same
     /// code and prints nothing.
     Exited(u8),
 }

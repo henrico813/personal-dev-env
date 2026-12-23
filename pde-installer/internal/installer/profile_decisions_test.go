@@ -128,7 +128,7 @@ func TestDryRunKeepsEachProfilesDecisions(t *testing.T) {
 				"build and atomically activate vibe",
 				"build and atomically activate pde-gh",
 				"build and atomically activate pde-pr-approve",
-				"build and atomically activate request-approval",
+				"build and atomically activate request",
 				"build and atomically activate glimmer",
 				"build and atomically activate hub",
 				"build and atomically activate skill-lessons",

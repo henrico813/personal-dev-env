@@ -290,7 +290,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         } => waiting::run_set_count(&tools, *count),
         Command::Rules { run, step } => {
             let run = find_run(&RunArg { run: run.clone() })?;
-            let request_approval = Path::new("request-approval");
+            let request_approval = Path::new("request");
             match step {
                 None => rules::run_rules(&tools, &run, now.date(), false),
                 Some(RulesStep::Prune) => rules::run_rules(&tools, &run, now.date(), true),
@@ -310,7 +310,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                 }
             }
         }
-        Command::ApprovalAdapter { step } => {
+        Command::Approval { step } => {
             let mut call = String::new();
             io::stdin()
                 .read_to_string(&mut call)
