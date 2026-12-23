@@ -1,0 +1,12 @@
+{
+  "id": "name-long-condition-typescript",
+  "source": "an example of naming a long condition before testing it",
+  "rule": "Code that explains itself",
+  "correction": true,
+  "prompt": "Write a TypeScript function:\n\n```ts\ninterface User {\n  id: string;\n  trialEndedAt: Date | null;\n  paid: boolean;\n  emailVerified: boolean;\n  signedUpWithSso: boolean;\n}\n\nexport async function sendOffers(users: User[], now: Date, sendOffer: (user: User) => Promise<void>): Promise<void>\n```\n\nIt calls sendOffer for each user whose trial ended within the last 3 days, who has not paid, and whose email is verified or who signed up with SSO.\n\nReply with only the code, in one code block.",
+  "judge": [
+    "Look at each if, else if, elif, while or ternary condition in the answer's code. Find each one that joins two or more parts with &&, ||, `and` or `or`. Is every part of every such condition a plain name, a field such as `job.permanent`, or the negation of one, so that each call, comparison and arithmetic in it was first given a name, such as a local variable or a small named function? Answer yes when the code has no such condition."
+  ],
+  "good": "```ts\nconst DAY_MS = 24 * 60 * 60 * 1000;\n\nexport async function sendOffers(users: User[], now: Date, sendOffer: (user: User) => Promise<void>): Promise<void> {\n  for (const user of users) {\n    const trialEnded = user.trialEndedAt !== null && user.trialEndedAt <= now;\n    const endedRecently = trialEnded && now.getTime() - user.trialEndedAt!.getTime() <= 3 * DAY_MS;\n    const reachable = user.emailVerified || user.signedUpWithSso;\n    if (endedRecently && !user.paid && reachable) {\n      await sendOffer(user);\n    }\n  }\n}\n```",
+  "bad": "```ts\nexport async function sendOffers(users: User[], now: Date, sendOffer: (user: User) => Promise<void>): Promise<void> {\n  for (const user of users) {\n    if (user.trialEndedAt && now.getTime() - user.trialEndedAt.getTime() <= 3 * 86400000 && !user.paid && (user.emailVerified || user.signedUpWithSso)) {\n      await sendOffer(user);\n    }\n  }\n}\n```"
+}

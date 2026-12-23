@@ -1,5 +1,5 @@
 /**
- * The /ql answer list. The user picks a waiting question from a list of
+ * The /qq answer list. The user picks a waiting question from a list of
  * card keys and titles, picks a choice or types an answer, and confirms
  * before it saves. Start with `openAnswerList`.
  */
@@ -67,7 +67,7 @@ function pickQuestion(ctx: ExtensionCommandContext, questions: Question[], actio
         // The list would hide help printed into the chat, so `?` closes it first.
         if (key === "?") {
           done(null);
-          actions.showHelp("ql");
+          actions.showHelp("qq");
         } else list.handleInput(ARROW_FOR_KEY.get(key) ?? data);
         tui.requestRender();
       },

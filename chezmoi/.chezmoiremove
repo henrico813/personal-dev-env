@@ -36,6 +36,7 @@
 .agents/skills/herdr-handoff
 .agents/skills/herdr-hub
 .agents/skills/implement-plan
+.agents/skills/nix-development
 .agents/skills/pull-request
 .agents/skills/python-development
 .agents/skills/research-codebase
@@ -45,6 +46,7 @@
 .agents/skills/session-review
 .agents/skills/skill-development
 .agents/skills/skill-lessons
+.agents/skills/tech-debt
 .agents/skills/typescript-development
 .config/opencode/commands/cleanup_plan.md
 .config/opencode/commands/create_plan.md
