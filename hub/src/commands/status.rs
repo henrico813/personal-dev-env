@@ -61,9 +61,6 @@ pub fn run_status(
         .collect();
     let mut problems = collected.problems;
     problems.extend(hub.format_pane_warning());
-    for old in run.find_old_send_files()? {
-        problems.push(format!("old send file: {}", old.display()));
-    }
     if let Some(old) = unadopted {
         problems.push(format!("no hub handoff for {old} -> hub adopt {old}"));
     }
