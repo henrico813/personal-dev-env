@@ -180,20 +180,20 @@ fn read_approved(folder: &Path) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// The line the stand-in `request-approval` writes to standard error.
-const WAITING_LINE: &str = "request-approval: waiting\n";
+/// The line the stand-in `request` writes to standard error.
+const WAITING_LINE: &str = "request: waiting\n";
 
-/// A stand-in `request-approval` in `folder`. It saves its arguments
+/// A stand-in `request` in `folder`. It saves its arguments
 /// and request file in the folder it runs in, writes `WAITING_LINE` to
 /// standard error as the real one writes its status, then exits 3.
 fn write_fake_request_approval(folder: &Path) {
-    let script = folder.join("request-approval");
+    let script = folder.join("request");
     fs::write(
         &script,
         "#!/bin/sh\n\
          echo \"$1 $2\" > args.txt\n\
          cp \"$3\" request.json\n\
-         echo 'request-approval: waiting' >&2\n\
+         echo 'request: waiting' >&2\n\
          exit 3\n",
     )
     .unwrap();
@@ -201,7 +201,7 @@ fn write_fake_request_approval(folder: &Path) {
 }
 
 /// The built `hub`, run with only the variables it needs. The test
-/// folder is first on `PATH`, so a stand-in `request-approval` written
+/// folder is first on `PATH`, so a stand-in `request` written
 /// there is the one `hub` runs. `hub` cannot reach a running Herdr,
 /// since `HERDR_SOCKET_PATH` names a socket that does not exist.
 fn make_hub_command(test_tools: &TestTools) -> Command {
@@ -217,7 +217,7 @@ fn make_hub_command(test_tools: &TestTools) -> Command {
     command
 }
 
-/// The caller acts on `request-approval`'s exit code and reads its
+/// The caller acts on the exit code of `request` and reads its
 /// lines, so `hub` must exit with that code and add no line of its own
 /// to standard error.
 #[test]
@@ -237,7 +237,7 @@ fn rules_propose_passes_exit_code_and_messages() {
     assert_eq!(String::from_utf8_lossy(&output.stderr), WAITING_LINE);
 }
 
-/// The user approves exactly the lines `request-approval` gets. Propose
+/// The user approves exactly the lines `request` gets. Propose
 /// must run it in the run folder and send it FILE's `was: ` lines as
 /// rules to remove and the other lines as new rules.
 #[test]
@@ -261,8 +261,8 @@ fn rules_propose_sends_old_and_new_lines() {
     );
 }
 
-/// The flag picks the action sent to `request-approval`. With a wrong
-/// action, `hub approval-adapter` refuses the request, since the kinds
+/// The flag picks the action sent to `request`. With a wrong
+/// action, `hub approval` refuses the request, since the kinds
 /// of lines no longer match the action.
 #[test]
 fn rules_propose_flags_pick_request_action() {

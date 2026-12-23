@@ -12,7 +12,7 @@
 //! approved.
 //!
 //! `hub rules propose` and `hub rules adopt` ask the user through
-//! `request-approval`, and `hub rules carry` copies approved rules to a new
+//! `request`, and `hub rules carry` copies approved rules to a new
 //! run folder.
 
 use std::collections::BTreeMap;
@@ -211,9 +211,9 @@ pub fn run_rules(
     Ok(Outcome { lines })
 }
 
-/// Sends the lines of `file` to `request-approval hub-rules`, which runs
+/// Sends the lines of `file` to `request hub-rules`, which runs
 /// in the run folder. Returns `HubError::Exited` with the code when
-/// `request-approval` exits nonzero, such as 3 for no answer yet. A line
+/// `request` exits nonzero, such as 3 for no answer yet. A line
 /// that starts with `was: ` names a rule to remove, and each other line
 /// that is not empty is a new rule.
 pub fn run_rules_propose(
@@ -236,7 +236,7 @@ pub fn run_rules_propose(
     ask_for_approval(request_approval, run, action, &payload)
 }
 
-/// Asks the user, through `request-approval` as propose does, to approve
+/// Asks the user, through `request` as propose does, to approve
 /// each `- ` line of `rules.md` that has no hash. Ended lines count too.
 pub fn run_rules_adopt(request_approval: &Path, run: &RunFolder) -> Result<Outcome, HubError> {
     let text = run.read_optional_file("rules.md")?;
@@ -524,11 +524,11 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
     }
 }
 
-/// Runs `request-approval hub-rules ACTION FILE` in the run folder,
+/// Runs `request hub-rules ACTION FILE` in the run folder,
 /// where FILE holds the payload, and passes on the exit code.
-/// `request-approval` reads FILE once and finds an earlier request by
+/// `request` reads FILE once and finds an earlier request by
 /// the file's bytes and the working folder. So this function deletes
-/// FILE when `request-approval` exits, and a rerun with the same payload
+/// FILE when `request` exits, and a rerun with the same payload
 /// reaches the same request.
 fn ask_for_approval(
     request_approval: &Path,
