@@ -574,6 +574,10 @@ line reads `started NAME in regent on MODEL; ...`. The second line
 reads `no session review: hub cannot read this hub's session` when
 this hub runs in a program hub cannot read, such as Claude Code.
 
+The next hub's session title is NAME and then the heading of FILE,
+and a review session's title comes from its review handoff the same
+way, as [launch](#launch) says for a worker with no card.
+
 - Exits 3 before it starts anything when `rules.md` has no line for
   the harness, the `--regent-model` line names no thinking level,
   FILE does not exist, or it runs outside the hub's pane.
@@ -645,6 +649,16 @@ card list shows no KEY, so no card is linked
 
 The second line comes only when it made a workspace, and the third
 only when NAME holds a key that no card has.
+
+The worker's session gets a title, which its program's session list
+shows and searches. The title is NAME and then the card's title, as
+in `demo-007-impl Retry failed uploads`. Work with no card takes the
+first `# ` heading of HANDOFF instead, without a leading `Handoff:`.
+The words after NAME end at the last whole word within 48
+characters, and a HANDOFF with no heading gives NAME alone. So typing
+NAME into the session search of OpenCode or Pi finds the session.
+OpenCode takes the title as `--title` of PDE's `opencode` launcher,
+and Pi as `--name`.
 
 - Exits 3 before it changes anything when HANDOFF does not exist, a
   live agent is named NAME, or work with no card runs outside the

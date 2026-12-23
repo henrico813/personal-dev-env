@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hub::commands::launch::{LaunchMode, LaunchRequest, run_launch};
-use hub::external::cards::Stage;
+use hub::external::cards::{CardNote, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Workspace};
 use hub::external::programs::{SessionRef, pi};
 use hub::shared::HubError;
@@ -190,6 +190,76 @@ fn run_launch_prompts_and_records_worker() {
     assert_eq!(events[0]["name"], "demo-kb-007-impl");
 }
 
+/// A worker's session title is its agent name, then its card's title,
+/// or without a card its handoff's heading. Without the name, the user
+/// cannot find the session by the name Herdr shows, and without the
+/// words after it a title does not say what the session works on.
+/// Herdr refuses a start with a control character in an argument, so
+/// one in a heading must not reach the title.
+#[test]
+fn run_launch_titles_session_with_its_work() {
+    struct Case {
+        name: &'static str,
+        worker: &'static str,
+        handoff: &'static str,
+        title: &'static str,
+    }
+    let cases = [
+        Case {
+            name: "card-title",
+            worker: "demo-kb-007-impl",
+            handoff: "# Handoff: build it\n",
+            title: "demo-kb-007-impl Retry failed uploads",
+        },
+        Case {
+            name: "handoff-heading",
+            worker: "docs-fix",
+            handoff: "# Handoff: fix the docs\n",
+            title: "docs-fix fix the docs",
+        },
+        Case {
+            name: "long-heading-ends-at-a-word",
+            worker: "docs-fix",
+            handoff: "# Handoff: retry failed uploads and report every late one, then stop\n",
+            title: "docs-fix retry failed uploads and report every late one",
+        },
+        Case {
+            name: "control-character-ends-a-word",
+            worker: "docs-fix",
+            handoff: "# Handoff: fix\u{7}the docs\n",
+            title: "docs-fix fix the docs",
+        },
+        Case {
+            name: "no-heading",
+            worker: "docs-fix",
+            handoff: "Fix the docs.\n",
+            title: "docs-fix",
+        },
+    ];
+
+    for case in cases {
+        let (mut test_tools, handoff) = make_launch_tools();
+        let card = CardNote {
+            title: "Retry failed uploads".to_owned(),
+            ..CardNote::default()
+        };
+        test_tools
+            .cards
+            .card_notes
+            .insert("DEMO-KB-007".to_owned(), card);
+        fs::write(&handoff, case.handoff).unwrap();
+
+        launch_worker(&test_tools, case.worker, &handoff, None).unwrap();
+
+        assert_eq!(
+            test_tools.herdr.started.borrow()[0].args,
+            ["--model", MODEL, "--title", case.title, "--auto"],
+            "{}",
+            case.name
+        );
+    }
+}
+
 /// A worker near its context limit starts its own successor. The
 /// successor opens in a new tab beside the worker, not by the sidebar
 /// rule, on the worker's model and effort, so the work goes on as it
@@ -228,8 +298,8 @@ fn run_launch_successor_takes_over_from_caller() {
 
     assert_eq!(test_tools.herdr.created_tabs.borrow()[0].0, "w3");
     assert_eq!(
-        test_tools.herdr.started.borrow()[0].args,
-        ["--model", "claude-code/claude-opus-5-5#high", "--auto"]
+        test_tools.herdr.started.borrow()[0].args[..2],
+        ["--model", "claude-code/claude-opus-5-5#high"]
     );
     assert_eq!(*test_tools.herdr.cleared.borrow(), ["w3:demo-kb-007-impl"]);
     let asks = fs::read_to_string(test_tools.state_folder().join("hub/handoff-asks.json")).unwrap();

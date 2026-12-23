@@ -769,13 +769,41 @@ fn run_next_starts_review_once_old_closes() {
     assert_eq!(created_tabs[0].0, "w1");
     assert_eq!(created_tabs[0].1.label, "review-kanban-hub-1");
     assert_eq!(
-        test_tools.herdr.started.borrow()[0].args,
-        ["--model", "claude-code/claude-opus-5-5#high", "--auto"]
+        test_tools.herdr.started.borrow()[0].args[..2],
+        ["--model", "claude-code/claude-opus-5-5#high"]
     );
     let prompts = test_tools.herdr.prompts.borrow();
     assert_eq!(prompts.len(), 1);
     assert_eq!(prompts[0].0, "review-kanban-hub-1");
     assert!(prompts[0].1.contains(&review.display().to_string()));
+}
+
+/// A review session's title is its name and then the heading of its
+/// review handoff, which names the hub it reviews. Without the name,
+/// the user cannot find the review by the name Herdr shows.
+#[test]
+fn start_due_review_titles_review_session() {
+    let mut test_tools = TestTools::new();
+    let review = add_due_review(&mut test_tools);
+    fs::create_dir_all(review.parent().unwrap()).unwrap();
+    fs::write(
+        &review,
+        "# Handoff: session review of the hub kanban-hub-1\n",
+    )
+    .unwrap();
+
+    check_once_starting_reviews(&test_tools);
+
+    assert_eq!(
+        test_tools.herdr.started.borrow()[0].args,
+        [
+            "--model",
+            "claude-code/claude-opus-5-5#high",
+            "--title",
+            "review-kanban-hub-1 session review of the hub kanban-hub-1",
+            "--auto"
+        ]
+    );
 }
 
 /// An older `hub` recorded reviews of Pi hubs and then skipped them.

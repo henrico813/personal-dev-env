@@ -166,3 +166,9 @@ Run `opencode --model <provider/model> ...` to open the TUI on a chosen model;
 `--model` must come before other flags, such as `--auto`. The launcher waits
 up to 15 seconds for the model to appear in `opencode models`, creates a session on it in the current folder, and opens
 that session. The configured default model does not change.
+
+Add `--title "<title>"` to give the new session that title. Like `--model`,
+it must come before other flags, and the two may come in either order. Without
+it, OpenCode makes the title from the first prompt. `hub` passes the Herdr
+agent name and a few words on the work, so a search for the name finds the
+session.
