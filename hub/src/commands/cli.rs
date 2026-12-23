@@ -746,9 +746,9 @@ pub enum RulesStep {
     Prune,
     /// Ask the user to add, change or end rules
     ///
-    /// Runs the command request hub-rules with FILE's lines and exits
-    /// with its code. Exit 3 means no answer yet; run the same command
-    /// again later.
+    /// Sends FILE's lines to `request`, the program that asks the user,
+    /// and exits with its code. Exit 3 means no answer yet; run the same
+    /// command again later.
     #[command(after_help = "Example: hub rules propose --change FILE
 
 A FILE for --change, where was: marks
@@ -771,7 +771,7 @@ With --end, each line starts with was:")]
     ///
     /// Asks once to approve each rules.md rule that has no hash in
     /// rules-approved.json, ended ones too. Prints "nothing to adopt"
-    /// when every rule has one. Exits with the request command's code.
+    /// when every rule has one. Exits with the code of `request`.
     /// Exit 3 means no answer yet; run the same command again later.
     /// After a yes, the rerun prints "nothing to adopt".
     #[command(after_help = "Example: hub rules adopt")]

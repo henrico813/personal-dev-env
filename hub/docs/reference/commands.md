@@ -323,7 +323,7 @@ exits 1 and moves no rule.
 through `request hub-rules`, pdev's program that gets the
 user's yes before an agent changes a tool, and exits with its code, 0
 to 6.
-[The `request` command's exit codes](../../../pdev/docs/reference/request.md#exit-codes)
+[The `request` command's exit codes](../../../pdev/docs/reference/request-command.md#exit-codes)
 lists what each code means. `request` prints its own lines,
 with no `hub: ` in front.
 
