@@ -731,13 +731,18 @@ With --end, each line starts with was:")]
     },
     /// Ask the user to approve hand-written rules
     ///
-    /// Exits with request-approval's code, or prints nothing to adopt.
+    /// Asks once to approve each rules.md rule that has no hash in
+    /// rules-approved.json, ended ones too. Prints "nothing to adopt"
+    /// when every rule has one. Exits with request-approval's code.
     /// Exit 3 means no answer yet; run the same command again later.
+    #[command(after_help = "Example: hub rules adopt")]
     Adopt,
     /// Copy approved live rules from an old run
     ///
     /// Copies each live rule of the --from folder that has a hash in
-    /// rules-approved.json, and asks the user nothing.
+    /// rules-approved.json into the --run folder, and asks the user
+    /// nothing.
+    #[command(after_help = "Example: hub rules carry \\\n  --from ~/old-run")]
     Carry {
         /// The old hub's run folder
         #[arg(long, value_name = "DIR")]
