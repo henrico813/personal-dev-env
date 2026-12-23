@@ -28,7 +28,7 @@ use crate::external::cards::{CardKey, CardNote, KEY_PATTERN, ListedCard, Stage};
 use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RunFolder};
 use crate::shared::{HubError, Tools};
-use crate::watch::stall;
+use crate::watch::{self, stall};
 
 /// The title line of `run.md`, such as `# Auto run 2`.
 static RUN_TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^# Auto run ([0-9]+)$").unwrap());
@@ -319,6 +319,29 @@ pub(crate) fn read_run_list(text: &str) -> RunList {
         }
     }
     list
+}
+
+/// Tells whether `key` stands under `## Run` in the `approved.md` of a
+/// run whose hub Herdr lists now. A live run with no `approved.md`,
+/// such as a kanban hub's, lists no card. A run whose event log cannot
+/// be read counts as not live.
+///
+/// # Errors
+///
+/// `HubError::Herdr` when Herdr cannot list the agents.
+/// `HubError::File` when the runs folder or an `approved.md` cannot be
+/// read.
+pub(crate) fn is_on_live_run(tools: &Tools<'_>, key: &CardKey) -> Result<bool, HubError> {
+    let agents = tools.herdr.list_agents()?;
+    for run in watch::find_hub_runs(tools.runs_folder, &agents)?.live {
+        let Some(approved) = run.read_file_if_exists(APPROVED_FILE)? else {
+            continue;
+        };
+        if read_run_list(&approved).run_keys().contains(key) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Returns the reply in lower case with single spaces and no quotes or

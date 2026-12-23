@@ -17,7 +17,10 @@ use super::groups::{self, Group};
 use super::queue::{BoardReading, Hubs, read_board_reading};
 use super::since;
 use crate::commands::Outcome;
-use crate::shared::questions::{ChoiceLine, OpenQuestion, find_recommended, split_question};
+use crate::shared::away::{self, SavedTime};
+use crate::shared::questions::{
+    ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
+};
 use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
@@ -42,6 +45,9 @@ struct BoardJson {
     /// Fault rows, such as `hub watcher stopped`, then failed reads,
     /// such as `questions: card: no default vault`.
     problems: Vec<String>,
+    /// The `since` of `away.json` as saved, such as
+    /// `2026-12-14T17:51:00+00:00`, or `null` while the user is here.
+    away_since: Option<SavedTime>,
 }
 
 /// One waiting question.
@@ -105,13 +111,14 @@ pub fn print_board_json(
     time_zone: &TimeZone,
 ) -> Result<Outcome, HubError> {
     let queue = read_board_reading(tools, hubs, time_zone)?;
-    let line = serde_json::to_string(&build_board_json(&queue))
+    let away_since = away::read_away(tools.state_folder).state.since;
+    let line = serde_json::to_string(&build_board_json(&queue, away_since))
         .map_err(|error| wrap_output_error(io::Error::from(error)))?;
     Ok(Outcome::from_line(line))
 }
 
 /// Returns the trimmed read of `queue`.
-fn build_board_json(queue: &BoardReading) -> BoardJson {
+fn build_board_json(queue: &BoardReading, away_since: Option<SavedTime>) -> BoardJson {
     let groups = groups::build_groups(queue);
     let waiting_count = groups
         .iter()
@@ -156,13 +163,18 @@ fn build_board_json(queue: &BoardReading) -> BoardJson {
         },
         events,
         problems: queue.problems.clone(),
+        away_since,
     }
 }
 
 /// Returns one question with its lines split into parts and its card's
-/// title from `queue.cards`.
+/// title from `queue.cards`. A held pick's `Went ahead on` line goes
+/// first in `text`.
 fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson {
-    let parts = split_question(&question.lines);
+    let mut parts = split_question(&question.lines);
+    if let Some(note) = format_held_note(&parts) {
+        parts.text.insert(0, note);
+    }
     let (recommended, recommended_why) = match &parts.recommended_line {
         Some(line) => find_recommended(line, &parts.choices),
         None => (None, String::new()),

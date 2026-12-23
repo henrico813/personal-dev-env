@@ -61,6 +61,9 @@ one used last.
   rules*   Print only the live rules
   ask      Put a question on a card
   answer   Save the user's answer
+  picks    List, add and change picks
+  away     Save that the user is away
+  back     Save that the user is back
   typed    Print what the user typed
   week     Count last week's messages
   transcript Print a session as JSON
@@ -321,8 +324,8 @@ pub enum Command {
     Waiting {
         #[command(flatten)]
         run: RunArg,
-        /// Only put N on the hub's sidebar row, with no card read and
-        /// no question numbers. regent runs it after each board read.
+        /// Label only the hub's sidebar row, with N and, while the user is
+        /// away, the word "away". regent runs it after each board read.
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
@@ -353,26 +356,62 @@ a merge, a done card, or never
     /// hub board show it. FILE starts with a ## title, then the
     /// question, two or more choices that each start with -, a
     /// Recommended line and an If no reply line. It refuses a card that
-    /// is not todo, active, in-review or blocked.
+    /// is not todo, active, in-review or blocked. With --pick the item
+    /// is a pick, so only hub picks lists it. The Recommended line must
+    /// then start with a choice's label, followed by a comma, period,
+    /// colon, ) or nothing.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
         /// The card's key, such as DEMO-KB-007
         key: CardKey,
         /// The question file
         file: PathBuf,
+        /// Go on with the recommended choice until the user answers. While
+        /// the user is here, it works only for a card on a live auto run's list
+        #[arg(long)]
+        pick: bool,
     },
     /// Save the user's answer
     ///
     /// With Q2 ANSWER, records the reply to question number Q2 and prints
-    /// the question's title and the answer. With KEY Q3 ANSWER, moves
-    /// the card's own question Q3 to its Decisions. Run it when the
-    /// user answers.
+    /// the question's title and the answer. With P2 ANSWER, does the
+    /// same for pick number P2 and says whether the answer is the pick.
+    /// With KEY Q3 ANSWER, moves the card's own question Q3 to its
+    /// Decisions. Run it when the user answers.
     #[command(after_help = "Example: hub answer Q2 \"A\"")]
     Answer {
-        /// Q2 ANSWER, or KEY Q3 ANSWER
+        /// Q2 ANSWER, P2 ANSWER, or KEY Q3 ANSWER
         #[arg(num_args = 2..=3, required = true, value_name = "VALUES")]
         values: Vec<String>,
     },
+    /// List, add and change picks
+    ///
+    /// A pick is an Open Questions item with a Pick line under its title,
+    /// which names one choice. The work goes on with that choice, and the
+    /// item stays on the card until hub answer records the user's reply.
+    /// hub picks alone lists the picks as P1 to P9. A held pick, one with
+    /// a Held line too, waits on the user, so hub waiting lists it with
+    /// the questions.
+    #[command(after_help = "Example: hub picks")]
+    Picks {
+        #[command(subcommand)]
+        action: Option<PicksAction>,
+    },
+    /// Save that the user is away
+    ///
+    /// Saves the away state for every hub on this machine and prints
+    /// the time it started. While away, a hub may file a question as a
+    /// pick, so the work goes on with the recommended choice. Run it
+    /// only when the user says they are away.
+    #[command(after_help = "Example: hub away")]
+    Away,
+    /// Save that the user is back
+    ///
+    /// Saves that the user is here and prints the picks that went ahead
+    /// without the user, as hub picks does. Run it only when the user
+    /// says they are back.
+    #[command(after_help = "Example: hub back")]
+    Back,
     /// Print what the user typed
     ///
     /// Prints each message the user typed in any top-level OpenCode or
@@ -783,6 +822,49 @@ pub enum AutoStep {
     },
 }
 
+// `hub picks` alone lists the picks. Hubs run these actions to file or
+// switch one.
+#[derive(clap::Subcommand)]
+pub enum PicksAction {
+    /// Turn a question into a pick
+    ///
+    /// Adds a Pick line under the title of the card's open question,
+    /// with the choice its Recommended line starts with. It refuses an
+    /// item that has a Pick line already, a Recommended line that names
+    /// no single choice, and, while the user is here, a card on no live
+    /// auto run's list. Run it for a question already open when the
+    /// work should go on.
+    #[command(after_help = "Example: hub picks add DEMO-KB-007 Q3")]
+    Add {
+        /// The card's key, such as DEMO-KB-007
+        key: CardKey,
+        /// The question's number on the card, such as Q3
+        #[arg(value_parser = parse_question_number)]
+        number: u32,
+    },
+    /// Switch a pick to another choice
+    ///
+    /// Adds a Pick line with LABEL under the item's title, above its other
+    /// lines, and a pick-changed note with REASON to the card's Log. LABEL
+    /// must be a choice of the question, in its own letter case. An auto
+    /// hub runs it when a rule or decision of the user names another
+    /// choice, so it refuses a card on no live auto run's list.
+    #[command(
+        after_help = "Example: hub picks change DEMO-KB-007 \\\n  Q3 B \"the user's rule names B\""
+    )]
+    Change {
+        /// The card's key, such as DEMO-KB-007
+        key: CardKey,
+        /// The question's number on the card, such as Q3
+        #[arg(value_parser = parse_question_number)]
+        number: u32,
+        /// The new choice's label, such as B
+        label: String,
+        /// Why, on one line
+        reason: String,
+    },
+}
+
 // `hub desk` alone makes the desk. Hubs run these steps only when the
 // user asks, as the `herdr-hub` skill says.
 #[derive(clap::Subcommand)]
@@ -839,6 +921,9 @@ impl Command {
             Command::Rules { .. } => "rules",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
+            Command::Picks { .. } => "picks",
+            Command::Away => "away",
+            Command::Back => "back",
             Command::Typed { .. } => "typed",
             Command::Week { .. } => "week",
             Command::Transcript { .. } => "transcript",
@@ -891,6 +976,15 @@ fn parse_question_number(text: &str) -> Result<u32, String> {
     }
 }
 
+/// Reads a pick number, given as `P2` or `p2`.
+fn parse_pick_number(text: &str) -> Result<u32, String> {
+    let digits = text.strip_prefix(['P', 'p']).unwrap_or(text);
+    match digits.parse::<u32>() {
+        Ok(number) if number > 0 => Ok(number),
+        _ => Err(format!("'{text}' is not a P number, such as P2")),
+    }
+}
+
 /// Reads `--since` as a local date, which means its midnight, or a
 /// local date and time, such as `2026-12-16T09:00` or
 /// `2026-12-16 09:00`, the form `hub typed` prints.
@@ -921,25 +1015,42 @@ fn parse_date(text: &str) -> Result<Date, String> {
         .map_err(|_| format!("'{text}' is not a date such as 2026-12-16"))
 }
 
-/// Splits `hub answer`'s values, `Q2 ANSWER` or `KEY Q3 ANSWER`, into
-/// the card key, if any, the number and the answer. The number is a
-/// question number for `Q2 ANSWER` and a card number for `KEY Q3 ANSWER`.
+/// The item `hub answer` answers, by the number the user or agent gave.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AnswerTarget {
+    /// A question number from `hub waiting`, such as `Q2`.
+    Question(u32),
+    /// A pick number from `hub picks`, such as `P2`.
+    Pick(u32),
+    /// A card's own item number, such as `DEMO-KB-007 Q3`.
+    CardItem(CardKey, u32),
+}
+
+/// Splits `hub answer`'s values, `Q2 ANSWER`, `P2 ANSWER` or
+/// `KEY Q3 ANSWER`, into the item they name and the answer.
 ///
 /// # Errors
 ///
 /// `HubError::Usage` for a bad number or card key.
-pub fn read_answer_values(values: &[String]) -> Result<(Option<CardKey>, u32, &str), HubError> {
-    let (key, number, answer) = match values {
-        [number, answer] => (None, number, answer),
-        [key, number, answer] => (Some(key.parse().map_err(HubError::Usage)?), number, answer),
-        _ => {
-            return Err(HubError::Usage(
-                "hub answer takes Q2 ANSWER or KEY Q3 ANSWER".to_owned(),
-            ));
+pub fn read_answer_values(values: &[String]) -> Result<(AnswerTarget, &str), HubError> {
+    match values {
+        [number, answer] if number.starts_with(['P', 'p']) => {
+            let number = parse_pick_number(number).map_err(HubError::Usage)?;
+            Ok((AnswerTarget::Pick(number), answer))
         }
-    };
-    let number = parse_question_number(number).map_err(HubError::Usage)?;
-    Ok((key, number, answer))
+        [number, answer] => {
+            let number = parse_question_number(number).map_err(HubError::Usage)?;
+            Ok((AnswerTarget::Question(number), answer))
+        }
+        [key, number, answer] => {
+            let key = key.parse().map_err(HubError::Usage)?;
+            let number = parse_question_number(number).map_err(HubError::Usage)?;
+            Ok((AnswerTarget::CardItem(key, number), answer))
+        }
+        _ => Err(HubError::Usage(
+            "hub answer takes Q2 ANSWER, P2 ANSWER or KEY Q3 ANSWER".to_owned(),
+        )),
+    }
 }
 
 /// Tells whether a command works with `--machine`, which only
@@ -964,6 +1075,9 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Rules { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
+        | Command::Picks { .. }
+        | Command::Away
+        | Command::Back
         | Command::Typed { .. }
         | Command::Week { .. }
         | Command::Transcript { .. }
@@ -1000,6 +1114,7 @@ mod tests {
         let hub = Cli::command();
         let auto = hub.find_subcommand("auto").unwrap();
         let desk = hub.find_subcommand("desk").unwrap();
+        let picks = hub.find_subcommand("picks").unwrap();
         let commands = hub
             .get_subcommands()
             .map(|command| (format!("hub {}", command.get_name()), command))
@@ -1010,6 +1125,11 @@ mod tests {
             .chain(
                 desk.get_subcommands()
                     .map(|step| (format!("hub desk {}", step.get_name()), step)),
+            )
+            .chain(
+                picks
+                    .get_subcommands()
+                    .map(|step| (format!("hub picks {}", step.get_name()), step)),
             );
 
         for (path, command) in commands {
@@ -1091,18 +1211,29 @@ mod tests {
         assert_eq!(listed, expected);
     }
 
-    /// The user replies with the question number as the hub lists it, such
-    /// as `Q2`, and agents still name a card's own number, such as
-    /// `DEMO-KB-007 Q3`. Reading one form as the other records the
-    /// answer on the wrong question.
+    /// The user replies with the number as the hub lists it, such as
+    /// `Q2` or `P2`, and agents still name a card's own number, such as
+    /// `DEMO-KB-007 Q3`. Reading one form as another records the answer
+    /// on the wrong item.
     #[test]
     fn read_answer_values_tells_forms_apart() {
         let numbered = ["q2".to_owned(), "A".to_owned()];
+        let pick = ["p2".to_owned(), "A".to_owned()];
         let card = ["DEMO-KB-007".to_owned(), "3".to_owned(), "A".to_owned()];
 
         let key: CardKey = "DEMO-KB-007".parse().unwrap();
-        assert_eq!(read_answer_values(&numbered).unwrap(), (None, 2, "A"));
-        assert_eq!(read_answer_values(&card).unwrap(), (Some(key), 3, "A"));
+        assert_eq!(
+            read_answer_values(&numbered).unwrap(),
+            (AnswerTarget::Question(2), "A")
+        );
+        assert_eq!(
+            read_answer_values(&pick).unwrap(),
+            (AnswerTarget::Pick(2), "A")
+        );
+        assert_eq!(
+            read_answer_values(&card).unwrap(),
+            (AnswerTarget::CardItem(key, 3), "A")
+        );
     }
 
     /// A hub passes the day a question was asked, or a time `hub
