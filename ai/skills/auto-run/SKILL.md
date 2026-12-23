@@ -64,10 +64,9 @@ The user's rules for every run:
   `active` and `in-review`.
 - The run ends when every card on the list has stopped.
 - Nothing merges without the user's explicit yes.
-- Agents and scripts make each scratch folder under `~/.local/state`,
-  such as with `mktemp -d ~/.local/state/pde-work.XXXXXX`. They never
-  make one in `/tmp`, which every agent shares. A tool's own temp
-  folder, such as pytest's `tmp_path`, may stay in `/tmp`.
+- Agents and scripts make each scratch folder with
+  `mktemp -d ~/.local/state/pde-work.XXXXXX`, never in `/tmp`, as
+  `ai/AGENTS.md` says.
 
 ## Before the run (front hub)
 

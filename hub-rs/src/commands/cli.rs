@@ -12,8 +12,10 @@ use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
+use super::handoff::Harness;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
+use crate::external::programs::ProgramName;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError};
 
@@ -65,6 +67,9 @@ one used last.
   ask      Put a question on a card
   answer   Save the user's answer
   typed    Print what the user typed
+  week     Count last week's messages
+  transcript Print a session as JSON
+  usage    Print a day's model steps
   handoff* Start the next hub
   launch*  Start a worker from a handoff
   adopt*   Take on an old hub or worker
@@ -320,6 +325,10 @@ pub enum Command {
     Waiting {
         #[command(flatten)]
         run: RunArg,
+        /// Only put N on the hub's sidebar row, with no card read and
+        /// no question numbers. regent runs it after each board read.
+        #[arg(long, value_name = "N")]
+        set_count: Option<usize>,
     },
     /// Print only the live rules
     ///
@@ -370,12 +379,12 @@ a merge, a done card, or never
     },
     /// Print what the user typed
     ///
-    /// Prints each message the user typed in any top-level OpenCode
-    /// session on this machine since TIME, oldest first, with its time
-    /// and session ID. Subagent sessions, hub and watch messages and
-    /// each session's first prompt are left out. Pi sessions are not
-    /// read yet. A hub runs it before it lists a question as waiting,
-    /// since the user may have answered in another chat.
+    /// Prints each message the user typed in any top-level OpenCode or
+    /// Pi session on this machine since TIME, oldest first, with its
+    /// time and session ID, which is a file path for Pi. Subagent
+    /// sessions, hub and watch messages and each session's first prompt
+    /// are left out. A hub runs it before it lists a question as
+    /// waiting, since the user may have answered in another chat.
     #[command(after_help = "Example: hub typed --since 2026-12-16")]
     Typed {
         /// A local date, which means its midnight, or a local date and
@@ -383,13 +392,56 @@ a merge, a done card, or never
         #[arg(long, value_name = "TIME", value_parser = parse_since)]
         since: DateTime,
     },
+    /// Count last week's messages
+    ///
+    /// Prints the median messages a day, share of half-hours with a
+    /// message and longest gap over last week's days with 20 or more of
+    /// the messages `hub typed` prints. Each number has its baseline
+    /// beside it when ~/.config/hub/week-baselines sets one. A timer
+    /// runs `hub week --send` on Mondays at 09:00.
+    #[command(after_help = "Example: hub week --send")]
+    Week {
+        /// Also send the lines to the phone with moshi-hook
+        #[arg(long)]
+        send: bool,
+    },
+    /// Print a session as JSON
+    ///
+    /// Prints one line of JSON with a session's messages, model steps,
+    /// tool calls and subagents, from any program hub reads. Without
+    /// --session it reads the session it runs in. session-review's
+    /// scripts read it.
+    #[command(after_help = "Example: hub transcript")]
+    Transcript {
+        /// A session ID, such as an OpenCode ID or the path of a Pi
+        /// session file
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+        /// The session's program, such as pi, when its ID's shape
+        /// cannot tell it
+        #[arg(long, value_name = "NAME", requires = "session", value_parser = parse_program)]
+        program: Option<ProgramName>,
+    },
+    /// Print a day's model steps
+    ///
+    /// Prints one line of JSON for each model step saved on DATE, a
+    /// local day, in every OpenCode and Pi session on this machine,
+    /// oldest first. session-review's day review reads it.
+    #[command(after_help = "Example: hub usage --date 2026-12-16")]
+    Usage {
+        /// A local date, such as 2026-12-16
+        #[arg(long, value_name = "DATE", value_parser = parse_date)]
+        date: Date,
+    },
     /// Start the next hub
     ///
-    /// Starts the next hub in a new tab, on the model rules.md names,
-    /// and gives it the handoff file. Then it checks the reasoning
-    /// effort of its first reply. Run it when hub next or hub status
-    /// says hand off now.
-    #[command(after_help = "Example: hub handoff kanban-hub-14 \\\n  /tmp/hub-14.md")]
+    /// Starts the next hub in a new tab, in OpenCode or regent, on the
+    /// model rules.md names for it, and gives it the handoff file. Then
+    /// it checks the reasoning effort of its first reply. Run it when
+    /// hub next or hub status says hand off now.
+    #[command(
+        after_help = "Example: hub handoff kanban-hub-14 \\\n  /tmp/hub-14.md --harness regent"
+    )]
     Handoff {
         #[command(flatten)]
         run: RunArg,
@@ -397,6 +449,9 @@ a merge, a done card, or never
         name: AgentName,
         /// The handoff file for the next hub
         handoff: PathBuf,
+        /// The program the next hub runs in; the default is this hub's
+        #[arg(long, value_enum)]
+        harness: Option<Harness>,
     },
     /// Start a worker from a handoff
     ///
@@ -452,7 +507,9 @@ a merge, a done card, or never
     /// started can close too. A workspace where this hub or another open
     /// hub runs keeps its tabs, and so does the desk. Herdr closes each
     /// workspace with its last tab. Run it after hub next names to-close
-    /// or to-park sessions.
+    /// or to-park sessions. Each kept line says what kept the tab. A
+    /// session kept while the user is in its pane is named by hub next
+    /// again once the user leaves.
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
     #[command(after_help = "Example: hub clean --dry-run")]
@@ -787,6 +844,9 @@ impl Command {
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Typed { .. } => "typed",
+            Command::Week { .. } => "week",
+            Command::Transcript { .. } => "transcript",
+            Command::Usage { .. } => "usage",
             Command::Handoff { .. } => "handoff",
             Command::Launch { .. } => "launch",
             Command::Adopt { .. } => "adopt",
@@ -849,6 +909,20 @@ fn parse_since(text: &str) -> Result<DateTime, String> {
                 .map(|date| date.to_datetime(Time::midnight()))
         })
         .ok_or_else(|| format!("'{text}' is not a date such as 2026-12-16 or 2026-12-16T09:00"))
+}
+
+/// Reads `--program` as a saved program name, such as `pi`.
+fn parse_program(text: &str) -> Result<ProgramName, String> {
+    ProgramName::from_saved_name(text).ok_or_else(|| {
+        let names = ProgramName::ALL.map(ProgramName::to_saved_name);
+        format!("'{text}' is not one of {}", names.join(", "))
+    })
+}
+
+/// Reads `--date` as a local date, such as `2026-12-16`.
+fn parse_date(text: &str) -> Result<Date, String> {
+    Date::strptime("%Y-%m-%d", text)
+        .map_err(|_| format!("'{text}' is not a date such as 2026-12-16"))
 }
 
 /// Splits `hub answer`'s values, `Q2 ANSWER` or `KEY Q3 ANSWER`, into
@@ -1049,6 +1123,9 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Typed { .. }
+        | Command::Week { .. }
+        | Command::Transcript { .. }
+        | Command::Usage { .. }
         | Command::Handoff { .. }
         | Command::Launch { .. }
         | Command::Adopt { .. }

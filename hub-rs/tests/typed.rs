@@ -1,5 +1,7 @@
 mod common;
 
+use std::fs;
+
 use hub::commands::typed::run_typed;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -73,6 +75,47 @@ fn run_typed_keeps_user_text_since_midnight() {
             "2026-12-16 09:15 ses_hub do the small one first",
             "2026-12-16 09:20 ses_build keep the old name",
         ]
+    );
+}
+
+/// A regent hub is a Pi session, and the user answers questions in its
+/// chat too. The session's starting prompt, the model's replies, tool
+/// output and text from before local midnight are left out. Missing a
+/// Pi answer makes a hub ask again.
+#[test]
+fn run_typed_lists_pi_messages_since_midnight() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.build_pi_sessions_path().join("--home-u--");
+    fs::create_dir_all(&folder).unwrap();
+    let session = folder.join("2026-12-16T02-00-00-000Z_0a1b.jsonl");
+    let make_line = |role: &str, time: &str, text: &str| {
+        let content = json!([{ "type": "text", "text": text }]);
+        let message = json!({ "role": role, "content": content });
+        json!({ "type": "message", "timestamp": time, "message": message }).to_string()
+    };
+    let lines = [
+        json!({ "type": "session", "version": 3 }).to_string(),
+        make_line("user", "2026-12-16T02:00:00Z", "You are the hub"),
+        make_line("user", "2026-12-16T03:00:00Z", "late last night"),
+        make_line("user", "2026-12-16T14:15:00Z", "do the small one first"),
+        make_line("assistant", "2026-12-16T14:16:00Z", "Starting it"),
+        make_line("toolResult", "2026-12-16T14:17:00Z", "notes.md"),
+    ];
+    fs::write(&session, lines.join("\n")).unwrap();
+
+    let outcome = run_typed(
+        &test_tools.tools(),
+        make_since_midnight(),
+        &make_fixed_zone(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [format!(
+            "2026-12-16 09:15 {} do the small one first",
+            session.display()
+        )]
     );
 }
 

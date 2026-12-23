@@ -5,7 +5,7 @@ use jiff::tz::TimeZone;
 
 use super::Outcome;
 use crate::external::cards::{Board, format_days};
-use crate::external::programs::ProgramName;
+use crate::external::programs::opencode;
 use crate::shared::questions::{OpenQuestion, find_typed_since_asked, read_open_questions};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools, format_span};
@@ -100,7 +100,7 @@ fn check_typed_replies(
     time_zone: &TimeZone,
 ) -> Vec<String> {
     // A card's sessions are workers, and workers always run OpenCode.
-    let opencode = tools.programs.get(ProgramName::OpenCode);
+    let opencode = tools.programs.get(opencode::PROGRAM);
     let typed = match find_typed_since_asked(opencode, question, time_zone) {
         Ok(typed) if typed.is_empty() => return Vec::new(),
         Ok(typed) => typed,

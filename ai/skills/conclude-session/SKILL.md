@@ -34,32 +34,16 @@ session, because a subagent would have to read the whole
 conversation again. Session-review's fresh check in its step 5 still
 runs, since it reads no messages.
 
-When the script's `compactions` line is above 0, the corrections
-made before the last compaction are no longer in your context. Print
-only the user's messages from before it, each cut to 200 characters:
+When the `compactions` line of `session_stats.py`, from
+session-review's step 1, is above 0, the corrections made before the
+last compaction are no longer in your context. This command reads the
+same session and prints only the user's messages from before it, each
+cut to 200 characters:
 
-    python3 - <<'EOF'
-    import json, os, sqlite3
-    from pathlib import Path
-    db = Path.home() / ".local/share/opencode/opencode.db"
-    rows = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute(
-        "select type, seq, data from session_message"
-        " where session_id = ? order by seq",
-        (os.environ["OPENCODE_SESSION_ID"],),
-    ).fetchall()
-    last = max(
-        (seq for kind, seq, data in rows if kind == "compaction"
-         and json.loads(data).get("status") == "completed"),
-        default=0,
-    )
-    for kind, seq, data in rows:
-        if kind == "user" and seq < last:
-            text = json.loads(data)["text"].replace("\n", " ")
-            print(seq, text[:200])
-    EOF
+    python3 ~/.agents/skills/session-review/scripts/session_stats.py \
+      --before-compaction
 
-Name this query in the review, as session-review asks for any query
-of your own. Never print whole messages.
+Read them for corrections, as you read the rest of the session.
 
 ### 2. Ask once
 
@@ -172,7 +156,7 @@ Step 2's message, for a session with one proposal and one fix:
   edit them on the default branch, in the
   installed copy under `~/.agents/skills`, or on the session's
   feature branch.
-- Read no other session, and no whole message from the database.
+- Read no other session, and print no whole message.
 - Never turn saved lessons into skill text. That is a separate job
   the user starts with the `skill-fix` skill, since each lesson then
   becomes a fix the user reviews on its own.
@@ -181,8 +165,8 @@ Step 2's message, for a session with one proposal and one fix:
 
 - The script fails, or `skill-fix` is not installed: do what
   session-review's When a tool is missing section says.
-- The compaction query fails: say in the review that it leaves out
-  corrections from before the compaction.
+- The `--before-compaction` run fails: say in the review that it
+  leaves out corrections from before the compaction.
 - The pull request cannot be opened: give the user the branch and
   worktree path, and leave both in place.
 

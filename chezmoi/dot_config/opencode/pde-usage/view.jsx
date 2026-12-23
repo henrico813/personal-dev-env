@@ -26,6 +26,9 @@ import {
   readJsonFile,
 } from "./usage.js";
 
+// OpenCode never runs these plans' models, so the sidebar shows them whenever they have a number.
+const OUTSIDE_PLANS = ["antigravity"];
+
 const NOTICE_MS = 10_000;
 const WATCH_MS = 5_000;
 // Each OpenCode window starts at most one refresh a minute, and the refresh
@@ -131,7 +134,10 @@ export function addUsageSlots(api, { catalogModels, quotaDir, rateLimitFile, lin
       const priced = priceFor(root);
       const used = listPlanProvidersUsed(priced, sessions.get(root)?.model?.providerID);
       const shown = planViews().filter(
-        (view) => used.includes(view.provider) || view.windows.some((window) => levelOf(window.usedPercent) !== "normal"),
+        (view) =>
+          used.includes(view.provider) ||
+          (OUTSIDE_PLANS.includes(view.provider) && view.windows.length > 0) ||
+          view.windows.some((window) => levelOf(window.usedPercent) !== "normal"),
       );
       const lines = describeGroupLines(priced, describePlanLines(shown, { now: Date.now() }));
       return lines.length === 0 ? null : (
@@ -148,7 +154,8 @@ export function addUsageSlots(api, { catalogModels, quotaDir, rateLimitFile, lin
   });
 
   // Every text part is read when the screen renders, so the lines follow the
-  // run while the screen is open. /usage shows every plan with a login.
+  // run while the screen is open. /usage shows every plan with a login, and
+  // Antigravity without one.
   const usageLines = () =>
     describeGroupLines(
       rootID ? priceFor(rootID) : { rows: [], tokens: 0, dollars: 0 },

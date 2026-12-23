@@ -25,8 +25,8 @@ use crate::watch;
 ///
 /// `HubError::Herdr` when Herdr cannot list the agents, since no row
 /// is left to print. A failed read of the run, parked or request
-/// folder also stops it. A failed `Cards` or OpenCode database read
-/// becomes a problem line instead.
+/// folder also stops it. A failed `Cards` or session read becomes a
+/// problem line instead.
 pub fn run_status(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -391,7 +391,7 @@ mod tests {
     use super::*;
     use crate::external::cards::{BlockedCard, BoardCounts};
     use crate::external::git::Unsaved;
-    use crate::external::programs::{ProgramName, SessionRef};
+    use crate::external::programs::{SessionRef, opencode};
     use crate::shared::lifecycle::KeptReason;
     use crate::shared::test_values::{make_facts, make_parked_record};
 
@@ -456,7 +456,7 @@ mod tests {
             hub: HubLine {
                 name: Some("kanban-hub-18".to_owned()),
                 session: Some(SessionRef {
-                    program: ProgramName::OpenCode,
+                    program: opencode::PROGRAM,
                     id: "ses_hub".to_owned(),
                 }),
                 context_tokens: Some(131_204),

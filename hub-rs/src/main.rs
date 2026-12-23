@@ -15,18 +15,19 @@ use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
     self, AutoRunArg, AutoStep, Cli, Command, DeskStep, RulesAction, RunArg, WatchStep,
 };
+use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    rules, send, sidebar, status, typed, waiting,
+    rules, send, sidebar, status, transcript, typed, usage, waiting, week,
 };
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
 use hub::external::herdr::HerdrCli;
-use hub::external::programs::{self, SessionRef, opencode::OpenCodeProgram};
+use hub::external::programs::{self, SessionRef, opencode::OpenCodeProgram, pi::PiProgram};
 use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
@@ -97,7 +98,8 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         ),
         cards: CardCli::new(PathBuf::from("card")),
         pull_requests: GhCli::new(PathBuf::from("gh")),
-        opencode: OpenCodeProgram::new(home.join(".local/share/opencode/opencode.db")),
+        opencode: OpenCodeProgram::from_home(&home),
+        pi: PiProgram::from_home(&home),
         requests: RequestFolder::new(find_request_folder(&home)),
         parked: ParkedFolder::new(state_folder.join("hub/parked")),
         own_pane: env::var("HERDR_PANE_ID").ok(),
@@ -273,7 +275,14 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Note { run, text } => reports::run_note(&find_run(run)?, text, &now),
         Command::Brief { run } => brief::run_brief(&tools, &find_run(run)?, now.timestamp()),
         // Every hub on this PC shares the question numbers, so `--run` goes unread.
-        Command::Waiting { run: _ } => waiting::run_waiting(&tools),
+        Command::Waiting {
+            run: _,
+            set_count: None,
+        } => waiting::run_waiting(&tools),
+        Command::Waiting {
+            run: _,
+            set_count: Some(count),
+        } => waiting::run_set_count(&tools, *count),
         Command::Rules { run, action } => rules::run_rules(
             &tools,
             &find_run(run)?,
@@ -291,11 +300,21 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             (Some(key), number, answer) => ask::run_answer(&tools, &key, number, answer),
             (None, number, answer) => ask::run_answer_number(&tools, number, answer),
         },
-        Command::Handoff { run, name, handoff } => {
+        Command::Handoff {
+            run,
+            name,
+            handoff,
+            harness,
+        } => {
             let run = find_run(run)?;
             let poll = read_poll_interval()?;
-            let cwd = read_current_folder()?;
-            handoff::run_handoff(&tools, &run, name, handoff, &cwd, &now, poll)
+            let request = HandoffRequest {
+                name: name.clone(),
+                handoff: handoff.clone(),
+                harness: *harness,
+                cwd: read_current_folder()?,
+            };
+            handoff::run_handoff(&tools, &run, &request, &now, poll)
         }
         Command::Launch {
             run,
@@ -360,8 +379,21 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Flag { name } => flag::run_flag(&tools, name, cli.machine.is_none()),
         Command::Unflag { name } => flag::run_unflag(&tools, name, cli.machine.is_none()),
         Command::Typed { since } => typed::run_typed(&tools, *since, now.time_zone()),
+        Command::Week { send: to_phone } => {
+            let notifier = to_phone.then_some(Path::new("moshi-hook"));
+            week::run_week(&tools, &now, &find_week_baselines(&home), notifier)
+        }
+        Command::Transcript { session, program } => {
+            transcript::run_transcript(&tools, session.as_deref(), *program)
+        }
+        Command::Usage { date } => usage::run_usage(&tools, *date, now.time_zone()),
         Command::Alive { session } => {
-            alive::run_alive(&tools, &SessionRef::from_typed_id(session), &now)
+            let session = SessionRef::from_typed_id(session).ok_or_else(|| {
+                HubError::Usage(format!(
+                    "hub knows no program whose session IDs look like {session}"
+                ))
+            })?;
+            alive::run_alive(&tools, &session, &now)
         }
         Command::Requests { json } => requests::run_requests(&tools, *json, now.timestamp()),
         Command::Go => sidebar::run_go(&tools),
@@ -444,6 +476,16 @@ fn find_pr_list(home: &Path) -> PathBuf {
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".cache"), PathBuf::from);
     cache_home.join("prs/list.json")
+}
+
+/// Returns the file of the user's own baselines for `hub week`. It
+/// looks in `XDG_CONFIG_HOME` when that is set and not empty, else in
+/// `~/.config`.
+fn find_week_baselines(home: &Path) -> PathBuf {
+    let config_home = env::var_os("XDG_CONFIG_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from);
+    config_home.join("hub/week-baselines")
 }
 
 /// Returns the report text from FILE, or from standard input when FILE

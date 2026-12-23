@@ -210,40 +210,45 @@ func reportOrRun(id, gh string) int {
 	return reportOrRunOutput(id, gh, os.Stdout)
 }
 
-// The lock stays held while gh runs. A running record found under the lock
-// therefore means that run died, and it is never rerun. gh runs an approved
-// request: the foreground writer passes the gh it found on PATH, and the
-// runner passes rec.GH because its PATH may lack gh.
+// Runs an approved request through approval.RunApproved, prints the result to
+// output and returns gh's exit code. The foreground writer passes the gh on
+// its PATH, and the runner passes rec.GH, since its own PATH may lack gh.
 func reportOrRunOutput(id, gh string, output io.Writer) int {
-	lockFile, err := approval.Lock(id)
-	if err != nil {
+	outcome, result, err := approval.RunApproved(id, githubRunner{gh: gh})
+	switch outcome {
+	case approval.OutcomeFailed:
 		return printError(err)
-	}
-	defer lockFile.Close()
-	rec, err := approval.Load(id)
-	if err != nil {
-		return printError(err)
-	}
-	switch rec.State {
-	case approval.StateApproved:
-		return runGH(rec, gh, output)
-	case approval.StateRan:
-		fmt.Fprintf(stderr, "pde-gh-write: already ran %s, exit %d\n", id, rec.Exit)
-		if hasFailedRun(rec) {
+	case approval.OutcomeRefused:
+		// The request stays approved, so rerunning the command runs it.
+		fmt.Fprintf(stderr, "pde-gh-write: cannot find gh to run approved %s; rerun this exact command\n", id)
+		return exitFailed
+	case approval.OutcomeRan:
+		if err != nil {
+			// The record stays running, so reruns report interrupted and never rerun.
+			fmt.Fprintf(stderr, "pde-gh-write: gh exited %d but the result was not saved: %v\n", result.Exit, err)
+		}
+		fmt.Fprint(output, result.Output)
+		return result.Exit
+	case approval.OutcomeRanEarlier:
+		fmt.Fprintf(stderr, "pde-gh-write: already ran %s, exit %d\n", id, result.Exit)
+		if result.Exit != 0 {
 			fmt.Fprintf(stderr, "pde-gh-write: to ask for approval again, rerun this exact command with %s before pr\n", retryOption)
 		}
-		fmt.Fprint(output, rec.Output)
-		return rec.Exit
-	case approval.StateDeclined:
+		fmt.Fprint(output, result.Output)
+		return result.Exit
+	case approval.OutcomeDeclined:
 		fmt.Fprintf(stderr, "pde-gh-write: declined %s\n", id)
 		return exitDeclined
-	case approval.StateRunning:
+	case approval.OutcomeInterrupted:
 		fmt.Fprintf(stderr, "pde-gh-write: interrupted %s\n", id)
+		if err != nil {
+			fmt.Fprintf(stderr, "pde-gh-write: the run failed: %v\n", err)
+		}
 		return exitInterrupted
 	}
 	fmt.Fprintf(stderr, "pde-gh-write: still waiting for approval of %s; it runs once approved, so rerun this exact command later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
-	if rec.MoshiError != "" {
+	if rec, err := approval.Load(id); err == nil && rec.MoshiError != "" {
 		fmt.Fprintf(stderr, "pde-gh-write: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", rec.MoshiError)
 	}
 	return exitWaiting

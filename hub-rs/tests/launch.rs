@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use hub::commands::launch::{LaunchMode, LaunchRequest, run_launch};
 use hub::external::cards::Stage;
-use hub::external::herdr::{Agent, AgentStatus, HerdrCode, Workspace};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Workspace};
+use hub::external::programs::{SessionRef, pi};
 use hub::shared::HubError;
 use serde_json::json;
 
@@ -238,6 +239,44 @@ fn run_launch_successor_takes_over_from_caller() {
         read_events(&test_tools.run_path())[0]["after"],
         "demo-kb-007-impl"
     );
+}
+
+/// Workers always run OpenCode, so a Pi caller's model, such as
+/// `claude-bridge/claude-haiku-5-5`, would start a broken successor. A
+/// Pi caller must be refused before the card moves or a tab opens.
+#[test]
+fn run_launch_refuses_pi_successor() {
+    let (mut test_tools, handoff) = make_launch_tools();
+    let session = test_tools.path().join("caller.jsonl");
+    let reply = r#"{"type":"message","id":"a1","parentId":null,"message":{"role":"assistant","provider":"claude-bridge","model":"claude-haiku-5-5","usage":{"input":10,"output":2,"cacheRead":0,"cacheWrite":0},"stopReason":"stop"}}"#;
+    fs::write(&session, format!("{reply}\n")).unwrap();
+    let session = session.display().to_string();
+    test_tools.herdr.agents.push(Agent {
+        kind: AgentKind::Pi,
+        session_id: Some(session.clone()),
+        ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
+    });
+    test_tools.own_session = Some(SessionRef {
+        program: pi::PROGRAM,
+        id: session,
+    });
+    let request = LaunchRequest {
+        name: "demo-kb-007-impl-2".parse().unwrap(),
+        handoff,
+        mode: LaunchMode::Successor,
+        cwd: test_tools.path().to_owned(),
+    };
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let error = run_launch(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "hub cannot launch a successor from a Pi session yet"
+    );
+    assert!(test_tools.cards.moves.borrow().is_empty());
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
+    assert!(test_tools.herdr.started.borrow().is_empty());
 }
 
 /// Each refusal comes before any tab, workspace, agent, card change or

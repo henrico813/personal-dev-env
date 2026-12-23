@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use hub::commands::handoff::run_adopt;
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Workspace};
 use hub::external::programs::Programs;
+use hub::external::programs::pi::PiProgram;
 use hub::shared::Tools;
 use hub::shared::run_folder::RunFolder;
 use hub::watch::background::start_in_background;
@@ -622,8 +623,13 @@ fn check_once_skips_program_without_worker_starts() {
             context_tokens: Some(191_000),
             can_start,
         };
+        let pi = PiProgram::new(
+            PathBuf::from("unused-regent"),
+            PathBuf::from("unused-pi"),
+            PathBuf::from("unused-sessions"),
+        );
         let tools = Tools {
-            programs: Programs::new(&program),
+            programs: Programs::new([&program, &pi]),
             ..test_tools.tools()
         };
         let notifier = test_tools.path().join("moshi-hook");

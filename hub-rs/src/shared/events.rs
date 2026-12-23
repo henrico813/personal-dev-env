@@ -110,9 +110,7 @@ pub(crate) enum EventKind {
     /// written before sessions were recorded have none. `old_program`
     /// is that session's program and `new_program` the one `new` runs
     /// in, as `ProgramName::to_saved_name` names them. Logs written
-    /// before programs were saved have neither. No code reads the two
-    /// programs yet. They are saved so a later `hub` can tell which
-    /// program ran the old hub.
+    /// before programs were saved have neither.
     Handoff {
         old: String,
         tab: String,

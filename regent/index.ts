@@ -1,25 +1,55 @@
 /**
  * Regent, the Pi extension a hub runs in. It draws the board strip above
- * the input, `/q` and `/ql` answer the waiting questions, each tool call
- * shows as one line, `/tools` shows or hides their full output, and
- * `/help` explains each feature. Load it with `pi -ne -e <path>/index.ts`.
+ * the input, `/q` and `/qq` answer the waiting questions, `/qr` and
+ * `/ql` list the in-review and active cards, `/qu` lists
+ * all that waits on the user, each tool call
+ * shows as one line, `/tools` shows or hides their full output, `/usage`
+ * shows plan usage, and `/help` explains each feature. It masks secrets in tool results and refuses
+ * sops decrypt commands. It runs `hub next` in the background, so its news
+ * line starts the hub's next turn. A footer row shows the model, when the
+ * last news came and how many reports wait unread. It repairs the session files after
+ * a full disk cuts a write short. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { ANSWER_HELP } from "./answer-help.ts";
 import { registerAnswerPath } from "./answer-path.ts";
+import { registerCutOffRepair } from "./cut-off-repair.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
+import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
+import { setHubCommandTimeout } from "./hub-timeout.ts";
+import { registerSecretMasking } from "./secret-masking.ts";
+import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
+import { registerColorTheme } from "./theme.ts";
 import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
+import { registerUsage, USAGE_HELP } from "./usage.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
 export default function hubView(pi: ExtensionAPI): void {
+  // The launcher loads regent before the Claude bridge, so masking and refusal run before the bridge sees a call or result.
+  registerSecretMasking(pi);
+  // Runs before the Claude bridge's handler, which gives a call with no timeout 120 seconds.
+  pi.on("tool_call", (event) => {
+    if (isToolCallEventType("bash", event)) setHubCommandTimeout(event.input);
+  });
+  registerColorTheme(pi, homedir());
   registerAnswerPath(pi);
+  // The same folders the Claude bridge reads.
+  registerCutOffRepair(pi, { agentDir: getAgentDir(), claudeDir: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude") });
   registerToolLines(pi, process.cwd());
+  registerHubNext(pi);
+  registerStatusLine(pi);
+  registerUsage(pi);
+  pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
   pi.registerCommand("tools", {
     description: "Show or hide full tool output",
     handler: async (args, ctx) => (isHelpRequest(args) ? showHelp(pi, "tools") : toggleTools(ctx)),
   });
-  registerHelp(pi, [...ANSWER_HELP, ...TOOL_HELP]);
+  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP]);
 }
 
 /** Flips full tool output for every tool line. The `/tools` handler. */
@@ -28,3 +58,7 @@ function toggleTools(ctx: ExtensionContext): void {
   ctx.ui.setToolsExpanded(expanded);
   ctx.ui.notify(expanded ? "tool output shown" : "tool output hidden", "info");
 }
+
+/** Draws a `hub-news` line in the transcript in the theme's accent color. */
+const renderHubNews: MessageRenderer = (message, _options, theme) =>
+  typeof message.content === "string" ? new Text(theme.fg("accent", message.content), 0, 0) : undefined;

@@ -9,11 +9,11 @@ Herdr session on the model `model-routing` picks for a
 subagent of the hub. The user cannot watch or steer a subagent, and
 it dies if the hub's process exits. Start the merge worker with
 `herdr-handoff`. Pass `--auto`, and set `--model` to that model.
-Make a folder with `mktemp -d`. Brief the worker as `model-routing`
-says for a local job. In that brief, put the command below in place
-of `bash <script>`, and name `<folder>/summary.txt` as the summary
-file. When the repository has more than one remote, put
-`--remote <remote>` after the test command.
+Make a folder with `mktemp -d ~/.local/state/pde-work.XXXXXX`.
+Brief the worker as `model-routing` says for a local job. In that
+brief, put the command below in place of `bash <script>`, and name
+`<folder>/summary.txt` as the summary file. When the repository has
+more than one remote, put `--remote <remote>` after the test command.
 For a personal-dev-env pull request, add `--update` at the end, as in
 `'<test command>' --remote <remote> --update`. `--update` makes the
 same worker run `pde-installer update` once the pull request has
@@ -76,7 +76,8 @@ merge request. The line before `exit:` says what happened:
   When the summary ends in `done`, get the privacy review that
   `pull-request` Guardrail 5 asks for a merge commit. Push the merge
   from the branch's worktree with `git push <remote> HEAD` only when
-  that review reports zero hits. Then start a new merge worker with a
+  that review reports zero hits, or Guardrail 5's setting skipped
+  it. Then start a new merge worker with a
   new folder. It runs the merge checks on the pushed merge and sends
   the merge request, which the first worker never sent. When the check
   script fails, or the new merge worker reports a conflict again,

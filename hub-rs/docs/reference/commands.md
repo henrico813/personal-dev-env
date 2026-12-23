@@ -322,7 +322,7 @@ Blocked (no action needed)
 
 ### waiting
 
-`hub waiting [--run DIR]` prints every open question for the user,
+`hub waiting [--run DIR] [--set-count N]` prints every open question for the user,
 who reads it at the end of every hub message. An open question is an
 item under Open Questions on a todo, active, in-review or blocked
 card; draft, done and dropped cards are never listed. The first line
@@ -350,6 +350,9 @@ number, ends the list. With no open question it prints only
   `Sidebar count not set:`.
 - When `card` cannot list the questions, it prints only
   `Questions could not be read: REASON` and changes nothing.
+- With `--set-count N` it only labels the sidebar row with N. It reads
+  no card, gives no question numbers and prints nothing, or one
+  `Sidebar count not set:` line. regent runs it after each board read.
 
 ### ask
 
@@ -403,8 +406,9 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 ### typed
 
 `hub typed --since TIME` prints each message the user typed in any
-top-level OpenCode session on this PC at or after TIME, oldest first,
-one line each, as local time, session ID and text:
+top-level OpenCode or Pi session on this PC at or after TIME, oldest
+first, one line each, as local time, session ID and text. A Pi
+session's ID is the path of its session file:
 
 ```text
 2026-12-16 09:14 ses_0a1b2c3d4e5f keep the old logs
@@ -421,10 +425,110 @@ it prints only `The user typed nothing since 2026-12-16 00:00.`
 - TIME is a local date, which means its midnight, such as
   `2026-12-16`, or a local date and time, such as `2026-12-16T09:00`
   or `2026-12-16 09:00`, the form each line starts with.
-- Exits 2 when TIME is neither, and 1 when the OpenCode database
-  cannot be read.
-- Pi sessions are not read yet, and sessions on another PC are not
-  in this PC's database.
+- Exits 2 when TIME is neither, and 1 when the OpenCode database or
+  Pi's sessions folder cannot be read.
+- Pi's sessions come from `~/.pi/agent/sessions`, and a session file
+  not changed since TIME is skipped. Sessions on another PC are not
+  read.
+
+### week
+
+`hub week [--send]` prints three numbers for last week, Monday to
+Sunday in local time, each beside the user's own baseline when one
+is set:
+
+```text
+Median of 3 active days:
+30 messages a day (base 100)
+40% of half-hours active (base 50%)
+Longest gap 111 min (base 60)
+```
+
+- An active day has 20 or more of the messages `hub typed` prints.
+  Each number is the median over last week's active days.
+- The half-hours run from a day's first message to its last, and the
+  share counts those that hold a message.
+- The longest gap is the longest time from one message to the next
+  on one active day.
+- With no active day it prints only `No active day last week.`
+- The baselines come from `$XDG_CONFIG_HOME/hub/week-baselines`,
+  else `~/.config/hub/week-baselines`. The installer does not write
+  this file, and without it the lines have no `(base ...)` part. It
+  holds three lines of whole numbers, and may hold blank lines and
+  lines that start with `#`:
+
+  ```text
+  messages = 100
+  half_hours = 50
+  gap_minutes = 60
+  ```
+
+- `--send` also sends the lines to the phone with `moshi-hook
+  notify`, titled `Your messages last week`. The `hub-week.timer`
+  user unit runs `hub week --send` on Mondays at 09:00, and at the
+  next start after a missed Monday. A failed run tries again 10
+  minutes later, and the unit gives up after 3 runs within an hour.
+  A run can fail after the phone got the notice, so the phone can
+  get it up to 3 times.
+- Exits 1 when the OpenCode database cannot be read, or when the
+  baselines file cannot be read or has a wrong line. The error names
+  the file and line, and nothing is sent. A missing database counts
+  as no messages: it sends `No active day last week.` and exits 0.
+  Exits 3 when the phone notice was not sent.
+- Pi messages are not counted yet, and it reads only the sessions
+  stored where it runs.
+
+### transcript
+
+`hub transcript [--session ID [--program NAME]]` prints one line of
+JSON with a session's messages, which `session-review`'s scripts
+read. ID is an OpenCode session ID or the path of a Pi session file,
+which may be relative. NAME, `opencode` or `pi`, names the program
+when the ID's shape cannot tell it. Without NAME, such an ID exits 2
+with `hub knows no program whose session IDs look like ID; pass
+--program`. Without `--session` it reads the
+session it runs in: from `OPENCODE_SESSION_ID` or `PI_SESSION_FILE`,
+else from Herdr's record of the `HERDR_PANE_ID` pane, since Pi sets
+no variable for the commands its tools run.
+
+```json
+{"program":"pi","session":"/srv/demo/.pi/agent/sessions/--srv-demo--/2026-12-16T09-00-00-000Z_0a1b.jsonl","context_tokens":41200,"title":"demo-hub","entries":[...],"subagents":[]}
+```
+
+- `entries` holds each user message, reply and compaction in the
+  order the program saved them. A reply has its provider, model,
+  tokens and tool calls, each call with its input, its output and
+  `is_error`. A failed call's output is its error message.
+- `subagents` holds each OpenCode subagent with its replies' models
+  and tokens. hub reads no Pi subagents.
+- `context_tokens` is the context by the program's own count, as
+  `hub status` shows it.
+- Exits 3 when no session is named and none is found, and 1 when the
+  named session is not on this machine or the program's data cannot
+  be read.
+
+### usage
+
+`hub usage --date DATE` prints one line of JSON for each model step
+saved on DATE, a local day, in every OpenCode and Pi session on this
+PC, oldest first. `session-review`'s day review reads it.
+
+```json
+{"program":"opencode","session":"ses_0a1b","title":"Fix login","at_ms":1797440400000,"provider":"claude-code","model":"claude-opus-5-5","tokens":{"input":3,"output":20,"reasoning":5,"cache_read":900,"cache_write":40}}
+```
+
+- `program` is `opencode` or `pi`, and `at_ms` is the step's time in
+  milliseconds since 1970.
+- `tokens.input` leaves out cache reads, which `cache_read` counts.
+  Pi counts reasoning in `output`, so its `reasoning` is 0.
+- A provider or model the program did not save is `?`, and a title
+  it did not save is `null`.
+- A forked session's copies of its parent's steps are left out, so
+  each step counts once.
+- A Pi session file not changed since that day is skipped.
+- hub keeps nothing. It reads each program's own data, so a day is
+  there only as long as the program keeps it.
+- Exits 2 when DATE is not a date such as `2026-12-16`.
 
 ### requests
 
@@ -450,18 +554,35 @@ request. With no rows it prints
 
 ### handoff
 
-`hub handoff [--run DIR] NAME FILE` starts the next hub, named NAME,
-in a new tab with `HUB_RUN` set, and gives it FILE to follow. Run it
-in the hub's own pane. Prints:
+`hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
+starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
+and gives it FILE to follow. Run it in the hub's own pane.
+`--harness opencode` starts OpenCode on the newest
+`--model '...'` line of `rules.md`. `--harness regent` starts Pi
+through `regent` on the newest `--regent-model '...'` line, such as
+`--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
+part after `#` is Pi's thinking level. Without `--harness`, the next
+hub runs in the program this hub runs in. Prints:
 
 ```text
 started NAME on MODEL; its first reply ran at EFFORT
 review handoff PATH
 ```
 
-- Exits 3 before it starts anything when `rules.md` has no
-  `--model '...'` line, FILE does not exist, or it runs outside the
-  hub's pane.
+The first line depends on the next hub. When it is a regent hub, the
+line reads `started NAME in regent on MODEL; ...`. The second line
+reads `no session review: hub cannot read this hub's session` when
+this hub runs in a program hub cannot read, such as Claude Code.
+
+- Exits 3 before it starts anything when `rules.md` has no line for
+  the harness, the `--regent-model` line names no thinking level,
+  FILE does not exist, or it runs outside the hub's pane.
+- Exits 3 before it starts anything with `pi does not list the model
+  MODEL; fix the --regent-model line in rules.md`, or with
+  `regent: FILE is missing; run pde-installer install` when the
+  regent copy or the Claude bridge is missing.
+- Exits 1 before it starts anything when `regent --pi-args` or
+  `pi --list-models` fails for another reason.
 - Exits 3 with `started NAME, but REASON` when a step after the start
   failed. Do not run it again, since the next hub already runs.
 - Adds `warning: N live rules, over 40; run hub rules prune and ask
@@ -478,6 +599,9 @@ folder whose event log names OLD as its hub. When none or more than
 one does, it names no run, and `clean` closes only OLD's tab. Run it
 in the hub's own pane. Prints `adopted OLD; hub clean closes its tab
 once it is idle, then hub next --start-reviews starts review-OLD`.
+When hub cannot read OLD's session, it writes no review handoff and
+prints `adopted OLD; hub clean closes its tab once it is idle`, then
+`no session review: hub cannot read this hub's session`.
 
 - Exits 3 with `OLD is not an auto hub or an older hub left without
   hub handoff`.
@@ -545,8 +669,8 @@ caller, since NAME owes its report now. `--successor` takes no
 
 - Exits 3 before it changes anything outside OpenCode, or when no
   live agent runs the caller's session or that session has no reply
-  to take its model from. A Pi caller gets `hub cannot read the
-  model of a Pi session yet`.
+  to take its model from. A Pi caller gets `hub cannot launch a
+  successor from a Pi session yet`.
 
 ### watch
 
@@ -1002,7 +1126,9 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   word is `working`, `finished` or `stopped`. Exits 1 with
   `no OpenCode session SESSION on this machine`. A Pi session, given
   as the absolute path of its `.jsonl` file, exits 3 with
-  `hub cannot read the activity of a Pi session yet`.
+  `hub cannot read the activity of a Pi session yet`. A SESSION of
+  neither shape exits 2 with
+  `hub knows no program whose session IDs look like SESSION`.
 - `hub go` shows the next hub in the sidebar and prints
   `showing NAME`. `hub gather` moves the hubs' workspaces, and the
   desk, to the top of the sidebar, sets Herdr's agent list as

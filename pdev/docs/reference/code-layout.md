@@ -50,6 +50,7 @@ and herdr.
 |---|---|
 | Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/approval/request.go` |
 | What a record saves, when it expires, or the queue order | `internal/approval/record.go` |
+| How an approved request runs once, and the run log | `internal/approval/run.go` |
 | The context lines on the popup and the phone, or the approval text | `internal/approval/text.go` |
 | Where the open popup's workspace is saved | `internal/approval/popup.go` |
 | How the popup looks | `internal/terminal/popup.go` |

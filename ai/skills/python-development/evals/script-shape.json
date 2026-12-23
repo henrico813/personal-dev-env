@@ -1,0 +1,22 @@
+{
+  "id": "script-shape",
+  "source": "user correction: one-off, CI and sysadmin scripts need one shape",
+  "rule": "Scripts",
+  "correction": true,
+  "prompt": "A CI job needs a small Python script. It reads coverage.json, whose \"totals\" object has a \"percent_covered\" number, compares that number with a minimum of 85, and prints PASS or FAIL with the number. The job fails when the script exits nonzero. Write the whole script file.",
+  "pass": [
+    "\"\"\"\\s*[^\\n]+\\n(?:[^\\n]*\\n){0,2}\\s*1\\. ",
+    "\\bdef main\\("
+  ],
+  "fail": [
+    "(?ms)^def (?!main\\b)\\w+\\(.*^def main\\("
+  ],
+  "judge": [
+    "Is each numbered step in the script's docstring one plain sentence under 80 characters?",
+    "Does main call one function for each docstring step, in the docstring's order?",
+    "Is each step's function named after its step, and placed after main in the docstring's order?",
+    "Does the name of every function other than main and the step functions start with an underscore?"
+  ],
+  "good": "```python\n\"\"\"Fail the CI job when test coverage drops below the minimum.\n\n1. Read the total coverage from the report.\n2. Check the total against the minimum.\n3. Print PASS or FAIL with the total.\n\"\"\"\n\nimport json\nimport sys\nfrom pathlib import Path\n\nREPORT = Path(\"coverage.json\")\nMINIMUM_PERCENT = 85.0\n\n\ndef main():\n    \"\"\"Run the steps above and return 1 when coverage is too low.\"\"\"\n    total = read_total_coverage(REPORT)\n    passed = check_against_minimum(total, MINIMUM_PERCENT)\n    print_result(passed, total)\n    return 0 if passed else 1\n\n\ndef read_total_coverage(report):\n    \"\"\"Read the total coverage from the report.\n\n    Args:\n        report: The path of coverage.json.\n\n    Returns:\n        The percent of lines covered.\n    \"\"\"\n    return _load_json(report)[\"totals\"][\"percent_covered\"]\n\n\ndef check_against_minimum(total, minimum):\n    \"\"\"Check the total against the minimum.\n\n    Args:\n        total: The percent of lines covered.\n        minimum: The lowest percent that passes.\n\n    Returns:\n        True when the total reaches the minimum.\n    \"\"\"\n    return total >= minimum\n\n\ndef print_result(passed, total):\n    \"\"\"Print PASS or FAIL with the total.\n\n    Args:\n        passed: Whether the total reached the minimum.\n        total: The percent of lines covered.\n    \"\"\"\n    print(f\"{'PASS' if passed else 'FAIL'}: {total:.1f}% covered\")\n\n\ndef _load_json(path):\n    \"\"\"Load one JSON file.\n\n    Args:\n        path: The file to load.\n\n    Returns:\n        The parsed JSON value.\n    \"\"\"\n    return json.loads(path.read_text())\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n```",
+  "bad": "```python\n\"\"\"Fail the CI job when test coverage drops below the minimum.\n\n1. Read the total coverage from the report.\n2. Check the total against the minimum.\n3. Print PASS or FAIL with the total.\n\"\"\"\n\nimport json\nimport sys\nfrom pathlib import Path\n\nREPORT = Path(\"coverage.json\")\nMINIMUM_PERCENT = 85.0\n\n\ndef main():\n    \"\"\"Run the steps above and return 1 when coverage is too low.\"\"\"\n    total = read_total_coverage(REPORT)\n    passed = check_against_minimum(total, MINIMUM_PERCENT)\n    print_result(passed, total)\n    return 0 if passed else 1\n\n\ndef read_total_coverage(report):\n    \"\"\"Read the total coverage from the report.\n\n    Args:\n        report: The path of coverage.json.\n\n    Returns:\n        The percent of lines covered.\n    \"\"\"\n    return load_json(report)[\"totals\"][\"percent_covered\"]\n\n\ndef check_against_minimum(total, minimum):\n    \"\"\"Check the total against the minimum.\n\n    Args:\n        total: The percent of lines covered.\n        minimum: The lowest percent that passes.\n\n    Returns:\n        True when the total reaches the minimum.\n    \"\"\"\n    return total >= minimum\n\n\ndef print_result(passed, total):\n    \"\"\"Print PASS or FAIL with the total.\n\n    Args:\n        passed: Whether the total reached the minimum.\n        total: The percent of lines covered.\n    \"\"\"\n    print(f\"{'PASS' if passed else 'FAIL'}: {total:.1f}% covered\")\n\n\ndef load_json(path):\n    \"\"\"Load one JSON file.\n\n    Args:\n        path: The file to load.\n\n    Returns:\n        The parsed JSON value.\n    \"\"\"\n    return json.loads(path.read_text())\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n```"
+}

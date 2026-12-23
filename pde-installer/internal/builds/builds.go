@@ -255,17 +255,34 @@ func (m Manager) InstallPlugin(name string) (*fsutil.Journal, error) {
 	}
 	source := filepath.Join(m.RepoRoot, "nvim-plugins", name, "lua")
 	destination := filepath.Join(m.Home, ".config", "nvim", "pack", "plugins", "start", name)
+	return m.installCopy(name, source, destination, "lua")
+}
+
+// Copies the repository's regent extension to
+// ~/.local/share/pde/regent, where the regent launcher loads it, so a
+// running hub does not change when the checkout does.
+func (m Manager) InstallRegent() (*fsutil.Journal, error) {
+	source := filepath.Join(m.RepoRoot, "regent")
+	destination := filepath.Join(m.Home, ".local", "share", "pde", "regent")
+	return m.installCopy("regent", source, destination, "")
+}
+
+// Copies source into destination/<inside>, such as "lua" for a plugin,
+// or into destination itself when inside is "". It swaps in destination
+// whole through a journal, and changes nothing when the copy already
+// matches source.
+func (m Manager) installCopy(name, source, destination, inside string) (*fsutil.Journal, error) {
 	sourceHash, err := hashTree(source)
 	if err != nil {
 		return nil, fmt.Errorf("hash %s source: %w", name, err)
 	}
 	if info, statErr := os.Lstat(destination); statErr == nil && info.IsDir() {
-		installedHash, hashErr := hashTree(filepath.Join(destination, "lua"))
+		installedHash, hashErr := hashTree(filepath.Join(destination, inside))
 		if hashErr == nil && installedHash == sourceHash {
 			return &fsutil.Journal{}, nil
 		}
 	} else if statErr != nil && !os.IsNotExist(statErr) {
-		return nil, fmt.Errorf("inspect installed plugin %s: %w", name, statErr)
+		return nil, fmt.Errorf("inspect installed %s: %w", name, statErr)
 	}
 	if m.Runner.DryRun {
 		if err := m.Runner.Plan("install and atomically activate "+name, nil); err != nil {
@@ -281,9 +298,9 @@ func (m Manager) InstallPlugin(name string) (*fsutil.Journal, error) {
 		return nil, err
 	}
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create plugin state directory: %w", err)
+		return nil, fmt.Errorf("create %s state directory: %w", name, err)
 	}
-	workspace, err := os.MkdirTemp(stateDir, ".nvim-plugin-")
+	workspace, err := os.MkdirTemp(stateDir, ".install-copy-")
 	if err != nil {
 		return nil, fmt.Errorf("create %s staging directory: %w", name, err)
 	}
@@ -293,16 +310,16 @@ func (m Manager) InstallPlugin(name string) (*fsutil.Journal, error) {
 			_ = os.RemoveAll(workspace)
 		}
 	}()
-	stage := filepath.Join(workspace, "plugin")
-	if err := fsutil.CopyTree(source, filepath.Join(stage, "lua")); err != nil {
-		return nil, fmt.Errorf("stage plugin %s: %w", name, err)
+	stage := filepath.Join(workspace, "copy")
+	if err := fsutil.CopyTree(source, filepath.Join(stage, inside)); err != nil {
+		return nil, fmt.Errorf("stage %s: %w", name, err)
 	}
 	journal, err := fsutil.NewJournal(fsutil.JournalConfig{Home: m.Home})
 	if err != nil {
 		return nil, err
 	}
 	if err := journal.Activate(stage, destination); err != nil {
-		return nil, journal.Revert(fmt.Errorf("activate plugin %s: %w", name, err))
+		return nil, journal.Revert(fmt.Errorf("activate %s: %w", name, err))
 	}
 	if err := journal.AddCleanup(workspace); err != nil {
 		return nil, journal.Revert(err)

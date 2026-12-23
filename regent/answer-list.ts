@@ -1,5 +1,5 @@
 /**
- * The /ql answer list. The user picks a waiting question from a list of
+ * The /qq answer list. The user picks a waiting question from a list of
  * card keys and titles, picks a choice or types an answer, and confirms
  * before it saves. Start with `openAnswerList`.
  */
@@ -15,6 +15,12 @@ const LIST_ROWS = 5;
 
 /** The last option of the choice list, which opens a text box. */
 const TYPE_OWN = "Type an answer";
+
+/** Sent to the list as the Down and Up arrow codes, so j and k wrap at the ends as the arrows do. */
+const ARROW_FOR_KEY = new Map([
+  ["j", "\x1b[B"],
+  ["k", "\x1b[A"],
+]);
 
 /** Lists the waiting questions and saves the answer to the one picked. */
 export async function openAnswerList(
@@ -52,16 +58,17 @@ function pickQuestion(ctx: ExtensionCommandContext, questions: Question[], actio
     list.onSelect = (item) => done(questions[Number(item.value)] ?? null);
     list.onCancel = () => done(null);
     container.addChild(list);
-    container.addChild(new Text(paint("quiet", "Up/Down pick  Enter answer  ?  Esc")));
+    container.addChild(new Text(paint("quiet", "j/k pick  Enter answer  ?  Esc")));
     return {
       render: (width: number) => container.render(width),
       invalidate: () => container.invalidate(),
       handleInput(data: string): void {
+        const key = decodeKittyPrintable(data) ?? data;
         // The list would hide help printed into the chat, so `?` closes it first.
-        if ((decodeKittyPrintable(data) ?? data) === "?") {
+        if (key === "?") {
           done(null);
-          actions.showHelp("ql");
-        } else list.handleInput(data);
+          actions.showHelp("qq");
+        } else list.handleInput(ARROW_FOR_KEY.get(key) ?? data);
         tui.requestRender();
       },
     };

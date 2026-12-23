@@ -4,10 +4,11 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use hub::commands::clean::run_clean;
 use hub::commands::next::{NextOptions, run_next};
 use hub::commands::send::{SendRequest, run_send};
 use hub::external::cards::{BoardCounts, CardNote, Stage};
-use hub::external::herdr::{Agent, AgentStatus, HerdrCode};
+use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Pane};
 use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
 
@@ -306,6 +307,30 @@ fn run_next_tells_hub_hand_off_once() {
     assert_eq!(second, "timeout (hub 150k)");
 }
 
+/// A Pi hub must hear "hand off now" at 150k, and only once, so its
+/// saved `hub_context_told` line must read back as the same Pi session.
+/// The count includes the reply's output, which joins the next request,
+/// so this hub is at the mark only with its 10 output tokens.
+#[test]
+fn run_next_tells_pi_hub_handoff_once() {
+    let mut test_tools = TestTools::new();
+    let session = test_tools.path().join("pi-hub.jsonl");
+    let reply = r#"{"type":"message","id":"a1","parentId":null,"message":{"role":"assistant","usage":{"input":9990,"output":10,"cacheRead":130000,"cacheWrite":10000},"stopReason":"stop"}}"#;
+    fs::write(&session, format!("{reply}\n")).unwrap();
+    test_tools.herdr.agents.push(Agent {
+        kind: AgentKind::Pi,
+        session_id: Some(session.display().to_string()),
+        ..make_agent("kanban-hub", AgentStatus::Working)
+    });
+    test_tools.own_pane = Some("w1:kanban-hub".to_owned());
+
+    let first = check_once(&test_tools);
+    let second = check_once(&test_tools);
+
+    assert_eq!(first, "hand off now: hub at 150k");
+    assert_eq!(second, "timeout (hub 150k)");
+}
+
 /// A hub told to hand off before `hub` saved programs has a
 /// `hub_context_told` line with no program. It must still count for
 /// that OpenCode hub, or every hub past 150k is told again after an
@@ -592,6 +617,76 @@ fn run_next_lists_each_finished_session_once() {
     );
 }
 
+/// An old hub that `run_clean` keeps while the user is in its pane must
+/// be named again once the user leaves. Otherwise its tab stays open
+/// until someone closes it by hand.
+#[test]
+fn run_next_relists_hub_kept_for_focus() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_kanban-hub-3".to_owned()),
+        ..make_agent("kanban-hub-3", AgentStatus::Idle)
+    });
+    let handoff = r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#;
+    fs::write(test_tools.run_path().join("events.jsonl"), handoff).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let listed = check_once(&test_tools);
+    // The user steps into the old hub's pane as the hub runs clean.
+    test_tools.herdr.agents[0].focused = true;
+    let kept = run_clean(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+    // The user leaves the pane.
+    test_tools.herdr.agents[0].focused = false;
+    forget_minute_pass(&test_tools);
+    let named_again = check_once(&test_tools);
+
+    assert_eq!(listed, "to-close kanban-hub-3: handed off; run hub clean");
+    assert_eq!(
+        kept.lines,
+        ["kept kanban-hub-3: user in pane", "nothing to close"]
+    );
+    assert_eq!(named_again, listed);
+}
+
+/// An old hub kept because a busy shell shares its tab is named once.
+/// Naming it again after each clean wakes the hub for nothing while the
+/// shell runs.
+#[test]
+fn run_next_names_shell_kept_hub_once() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_kanban-hub-3".to_owned()),
+        ..make_agent("kanban-hub-3", AgentStatus::Idle)
+    });
+    // A shell whose process the fake cannot read counts as busy.
+    test_tools.herdr.on_list_panes = Some(Box::new(|| {
+        vec![Pane {
+            pane_id: "w1:p-shell".to_owned(),
+            tab_id: "w1:t-kanban-hub-3".to_owned(),
+            focused: false,
+            has_agent: false,
+        }]
+    }));
+    let handoff = r#"{"at":"2026-11-11T22:00:00Z","event":"handoff","old":"kanban-hub-3","old_session":"ses_kanban-hub-3","tab":"w1:t-kanban-hub-3","new":"kanban-hub-4"}"#;
+    fs::write(test_tools.run_path().join("events.jsonl"), handoff).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let listed = check_once(&test_tools);
+    let kept = run_clean(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+    forget_minute_pass(&test_tools);
+    let after_clean = check_once(&test_tools);
+
+    assert_eq!(listed, "to-close kanban-hub-3: handed off; run hub clean");
+    assert_eq!(
+        kept.lines,
+        [
+            "kept kanban-hub-3: shell in use in pane w1:p-shell",
+            "nothing to close"
+        ]
+    );
+    assert_eq!(after_clean, "timeout (hub -)");
+}
+
 /// A finished worker over the handoff limit gets no handoff ask. The
 /// ask makes a worker the user is reviewing write a handoff nobody
 /// needs, and once `run_clean` parks it, the held ask reopens it.
@@ -681,6 +776,24 @@ fn run_next_starts_review_once_old_closes() {
     assert_eq!(prompts.len(), 1);
     assert_eq!(prompts[0].0, "review-kanban-hub-1");
     assert!(prompts[0].1.contains(&review.display().to_string()));
+}
+
+/// An older `hub` recorded reviews of Pi hubs and then skipped them.
+/// session-review now reads Pi sessions, so such a review must start
+/// like any other, or that hub is never reviewed.
+#[test]
+fn start_due_review_starts_pi_hub_review() {
+    let mut test_tools = TestTools::new();
+    add_due_review(&mut test_tools);
+    let events = test_tools.run_path().join("events.jsonl");
+    let mut handoff: Value = serde_json::from_str(&fs::read_to_string(&events).unwrap()).unwrap();
+    handoff["old_session"] = json!("/x/sessions/2026-11-11T22-00-00-000Z_0a1b.jsonl");
+    handoff["old_program"] = json!("pi");
+    fs::write(&events, format!("{handoff}\n")).unwrap();
+
+    let line = check_once_starting_reviews(&test_tools);
+
+    assert_eq!(line, "review started review-kanban-hub-1 (hub -)");
 }
 
 /// A review that cannot start must reach the hub once, with the file

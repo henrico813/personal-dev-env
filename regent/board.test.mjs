@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard } from "./board.ts";
+import { describeQuestionCount, drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
 
 /** The sample `hub board --json` reply, with one question on DEMO-102. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
@@ -26,8 +26,8 @@ async function readState(reply = SAMPLE) {
 }
 
 describe("drawStrip", () => {
-  /** The strip must fit a phone's 40 columns with short words, use the board's words when wider, and keep four rows. */
-  test("drawStrip fills four rows per width", async () => {
+  /** The strip must fit a phone's 40 columns with short words, use the board's words when wider, and keep six rows. */
+  test("drawStrip fills six rows per width", async () => {
     const state = await readState();
     const cases = [
       { width: 40, first: "14 wait on you /q · act 26/8 · rev 6/6 !" },
@@ -37,8 +37,18 @@ describe("drawStrip", () => {
     for (const { width, first } of cases) {
       const rows = drawStrip(state, width, paintNothing, cutAscii);
       const question = cutAscii("DEMO-102 Old logs: delete them each night?", width);
-      assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", ""], `width ${width}`);
+      assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", "", "", ""], `width ${width}`);
     }
+  });
+
+  /** `hub board --json` gives up to five events, and the strip has room for the four newest. */
+  test("drawStrip shows four newest of five events", async () => {
+    const events = ["15:05", "15:04", "15:03", "15:02", "15:01"].map((time) => ({ time, text: `event at ${time}` }));
+    const state = await readState(JSON.stringify({ ...JSON.parse(SAMPLE), events }));
+
+    const rows = drawStrip(state, 40, paintNothing, cutAscii);
+
+    assert.deepEqual(rows.slice(2), ["15:05 event at 15:05", "15:04 event at 15:04", "15:03 event at 15:03", "15:02 event at 15:02"]);
   });
 
   /** Colors must match hub board's, so a count or time reads the same in both. */
@@ -109,7 +119,7 @@ describe("drawStrip", () => {
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
       const event = "15:05 DEMO-118 Faster search: report";
-      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6 !", second, event, ""], id);
+      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6 !", second, event, "", "", ""], id);
     }
   });
 });
@@ -178,5 +188,50 @@ describe("listVisibleQuestions", () => {
     clock.now = 3000;
     await readBoard(exec, state);
     assert.deepEqual(listVisibleQuestions(state), [question]);
+  });
+});
+
+describe("describeQuestionCount", () => {
+  /** A count of 0 for questions `card` failed to read would tell the user nothing waits. */
+  test("says why when questions went unread", async () => {
+    const reply = { ...JSON.parse(SAMPLE), questions: [], problems: ["questions: card: no default vault"] };
+    const state = await readState(JSON.stringify(reply));
+
+    assert.equal(describeQuestionCount(state), "questions not read: card: no default vault");
+  });
+
+  /** The count line must name /qq, where the question list opens now. */
+  test("names /qq for the waiting questions", async () => {
+    const state = await readState(SAMPLE);
+
+    assert.equal(describeQuestionCount(state), "questions: 1 (/qq)");
+  });
+});
+
+describe("showWaitingCount", () => {
+  /**
+   * The sidebar count must follow each read's questions, and a read whose
+   * questions failed must not set 0, or the row would hide waiting questions.
+   */
+  test("showWaitingCount sets count only from read questions", async () => {
+    const sample = JSON.parse(SAMPLE);
+    const failed = { ...sample, questions: [], problems: ["questions: card: no default vault"] };
+    const cases = [
+      { id: "read", reply: sample, calls: [["hub", ["waiting", "--set-count", String(sample.questions.length)]]] },
+      { id: "questions-failed", reply: failed, calls: [] },
+    ];
+
+    for (const { id, reply, calls } of cases) {
+      const state = await readState(JSON.stringify(reply));
+      const seen = [];
+      const exec = async (command, args) => {
+        seen.push([command, args]);
+        return makeExitZeroRun("");
+      };
+
+      await showWaitingCount(exec, state);
+
+      assert.deepEqual(seen, calls, id);
+    }
   });
 });

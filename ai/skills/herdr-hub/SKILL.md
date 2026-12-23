@@ -26,6 +26,9 @@ update after each step of delegated work.
 Load `status-updates` at the start. Load each other skill only when
 its step comes, such as `herdr-handoff` when you start a session.
 
+In Pi with regent, also read
+[references/regent-hub.md](references/regent-hub.md) at the start.
+
 ## The sessions
 
 The hub's run folder is the one its handoff names. Without one, make
@@ -120,7 +123,8 @@ with `hub next`. An auto hub, which never messages the user, lists the
 reason in its end brief instead.
 
 Keep one `hub next` running in the background at all times, started
-once the first session works:
+once the first session works. In a regent hub, run it as
+regent-hub.md's Wake on news says instead:
 
     hub next --run "<run folder>"
 
@@ -194,11 +198,12 @@ Send every message, such as an answer, with `hub send`:
     hub send --run "<run folder>" <name> "<message>"
     hub send --run "<run folder>" <name> --file <path>
 
-It sends at once to an OpenCode or Claude Code session that works,
-idles or is done, when the user is not in its pane, and prints
-`sent <name>`. Otherwise it prints `held <name>: <why>` and the
-running `hub next` sends it later, oldest first. A second message
-waits behind the first. A message to a parked session reopens it.
+It sends at once when the user is not in its pane: to any session
+that idles or is done, and to an OpenCode or Claude Code session that
+works. It then prints `sent <name>`. Otherwise, as for a working Pi
+session, it prints `held <name>: <why>` and the running `hub next`
+sends it later, oldest first. A second message waits behind the
+first. A message to a parked session reopens it.
 Use `--file` for any message that names a tool or holds quotes. For a
 session on another machine, put `--machine <label>` after `hub`.
 When `hub send` prints anything else or exits 1, follow
@@ -331,7 +336,9 @@ Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
 to the card's Open Questions with a card number and the date.
 Have each card draft, yours or another session's, reviewed as
-`card-writing` says before a question asks the user to make it.
+`card-writing` says before a question asks the user to make it. A
+regent hub starts the reviewers as regent-hub.md's Card reviewers
+says.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
@@ -438,7 +445,8 @@ push a conflict merge only after the `pull-request` privacy review.
 When you hand the hub to a new session, write its handoff with
 `herdr-handoff`. Read
 [references/hand-off-hub.md](references/hand-off-hub.md) for the
-handoff command, naming, and what it checks before and after.
+handoff command, naming, and what it checks before and after. A
+regent hub also reads regent-hub.md's Hand off first.
 
 ## Rules
 
@@ -456,6 +464,8 @@ handoff command, naming, and what it checks before and after.
 - Card reviews are the other exception. Start the reviewers that
   `card-writing` asks for as subagents, since you need their findings
   before the user sees the card. Start them again after an interrupt.
+  In a regent hub, which has no subagent tool, start them as
+  regent-hub.md's Card reviewers says.
 - Hand a small chore that `model-routing` counts as a local job to a
   worker on the local model, as that skill says. Never hand it to a
   cloud subagent.

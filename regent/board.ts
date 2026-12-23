@@ -1,6 +1,6 @@
 /**
  * Reads the board with `hub board --json` in the background and draws
- * the four-row board strip from the last good read. It writes nothing
+ * the six-row board strip from the last good read. It writes nothing
  * to disk. It imports nothing from Pi at run time, so `node --test`
  * runs its tests. Start with `readBoard` and `drawStrip`.
  */
@@ -95,8 +95,14 @@ export type Cut = (text: string, width: number) => string;
 /** Reads took up to 63 s; this allows about three times that. */
 const READ_TIMEOUT_MS = 180_000;
 
+/** A sidebar write is one Herdr call; this leaves room for a slow one. */
+const COUNT_TIMEOUT_MS = 30_000;
+
 /** At this width and wider, the strip uses the board's own words. */
 const WIDE_COLUMNS = 80;
+
+/** The strip's event rows; `hub board --json` gives up to five events. */
+const EVENT_ROWS = 4;
 
 /** The start of the `problems` line that says `card` failed. */
 const QUESTIONS_PROBLEM = "questions:";
@@ -150,6 +156,19 @@ export async function readBoard(exec: Exec, state: BoardState): Promise<ReadResu
   return result;
 }
 
+/**
+ * Puts the last read's question count on the hub's sidebar row with
+ * `hub waiting --set-count`, so the row follows the questions even when
+ * the hub agent skips `hub waiting`. It skips a failed read and one whose
+ * questions went unread, since their count of 0 would hide questions.
+ * A failed run changes nothing; the next read tries again.
+ */
+export async function showWaitingCount(exec: Exec, state: BoardState): Promise<void> {
+  const board = state.last;
+  if (state.error !== null || board === null || findQuestionsFailure(board) !== null) return;
+  await exec("hub", ["waiting", "--set-count", String(board.questions.length)], { timeout: COUNT_TIMEOUT_MS });
+}
+
 /** Hides `question` from every read that started before now. */
 export function hideSaved(state: BoardState, question: Question): void {
   state.hidden.set(formatQuestionId(question), state.now());
@@ -173,20 +192,33 @@ export function describeNoQuestions(state: BoardState): string | null {
 }
 
 /**
- * Returns the strip's four rows for `width` columns, which hold the
- * counts, the most urgent news, and the two newest events. It always gives four
+ * Returns the `/qu` line for the waiting questions, such as
+ * `questions: 3 (/qq)`. When the questions went unread it says why,
+ * since a count of 0 would hide them.
+ */
+export function describeQuestionCount(state: BoardState): string {
+  if (state.last === null) return "questions: board not read yet";
+  const failure = findQuestionsFailure(state.last);
+  if (failure !== null) return `questions not read: ${failure}`;
+  return `questions: ${listVisibleQuestions(state).length} (/qq)`;
+}
+
+/**
+ * Returns the strip's six rows for `width` columns, which hold the
+ * counts, the most urgent news, and the four newest events. It always gives six
  * rows, some of them empty, so the chat below does not jump. Below 80
  * columns the counts use short words, such as `act 5/8`, and from 80
  * the board's, such as `active 5, max 8`.
  */
 export function drawStrip(state: BoardState, width: number, paint: Paint, cut: Cut): string[] {
   const board = state.last;
+  const noEvents = Array<string>(EVENT_ROWS).fill("");
   if (board === null) {
     const failed = state.error === null ? "" : paint("problem", `board not read: ${state.error}`);
-    return ["reading the board...", failed, "", ""].map((row) => cut(row, width));
+    return ["reading the board...", failed, ...noEvents].map((row) => cut(row, width));
   }
   const counts = width >= WIDE_COLUMNS ? describeWide(board, paint) : describeNarrow(board, paint);
-  const events = [board.events[0], board.events[1]].map((event) => describeEvent(event, paint));
+  const events = noEvents.map((_row, at) => describeEvent(board.events[at], paint));
   return [counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
 }
 

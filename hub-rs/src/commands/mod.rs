@@ -21,8 +21,11 @@ pub mod rules;
 pub mod send;
 pub mod sidebar;
 pub mod status;
+pub mod transcript;
 pub mod typed;
+pub mod usage;
 pub mod waiting;
+pub mod week;
 
 /// The lines a command prints on standard output when it did its
 /// work. The program then exits 0.
