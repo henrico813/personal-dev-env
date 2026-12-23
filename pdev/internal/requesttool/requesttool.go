@@ -1,6 +1,6 @@
-// Package requesttool is request-approval, which asks the user before an
-// agent changes a tool other than GitHub. Read RunCommand and requestChange first.
-// It imports only the approval package from pdev, and starts the
+// Package requesttool is the request program, which asks the user before an
+// agent changes a tool other than GitHub; read RunCommand and requestChange
+// first. It imports only the approval package from pdev, and starts the
 // pde-pr-approve installed beside it for the Herdr popup and the phone.
 package requesttool
 
@@ -40,7 +40,7 @@ func RunCommand(args []string) int {
 		args = args[1:]
 	}
 	if len(args) != 3 {
-		fmt.Fprintln(stderr, "usage: request-approval [--retry] TOOL ACTION FILE")
+		fmt.Fprintln(stderr, "usage: request [--retry] TOOL ACTION FILE")
 		return exitRefused
 	}
 	return requestChange(args[0], args[1], args[2], retry)
@@ -61,7 +61,7 @@ var answerTimeout = 90 * time.Second
 func requestChange(tool, action, file string, retry bool) int {
 	request, err := os.ReadFile(file)
 	if err != nil {
-		fmt.Fprintf(stderr, "request-approval: %v\n", err)
+		fmt.Fprintf(stderr, "request: %v\n", err)
 		return exitRefused
 	}
 	adapter, err := approval.FindAdapter(tool)
@@ -76,7 +76,7 @@ func requestChange(tool, action, file string, retry bool) int {
 	env, err := approval.LoadOrCreateEnvelope(adapter, action, requestDir, id, request, retry)
 	var refusal *approval.Refusal
 	if errors.As(err, &refusal) {
-		fmt.Fprintf(stderr, "request-approval: the request was refused: %v\n", err)
+		fmt.Fprintf(stderr, "request: the request was refused: %v\n", err)
 		return exitRefused
 	}
 	if err != nil {
@@ -92,7 +92,7 @@ func requestChange(tool, action, file string, retry bool) int {
 }
 
 func printError(err error) int {
-	fmt.Fprintf(stderr, "request-approval: %v\n", err)
+	fmt.Fprintf(stderr, "request: %v\n", err)
 	return exitFailed
 }
 
@@ -115,7 +115,7 @@ func startWaitingPrograms(id, file string) error {
 	switch {
 	// No runner has started, so this is the first call or the runner failed to start.
 	case shared.RunnerPID == 0:
-		fmt.Fprintf(stderr, "request-approval: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command from this folder without editing %s.\n", id, id, file)
+		fmt.Fprintf(stderr, "request: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command from this folder without editing %s.\n", id, id, file)
 		// pde-pr-approve finds the agent's Herdr pane and opens the popup.
 		if os.Getenv("HERDR_ENV") == "1" {
 			approval.StartHerdrNotify(id, findApproveProgram())
@@ -126,7 +126,7 @@ func startWaitingPrograms(id, file string) error {
 		if err := approval.SaveKeepingAge(s); err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "request-approval: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", id)
+		fmt.Fprintf(stderr, "request: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", id)
 		approval.StartHerdrNotify(id, findApproveProgram())
 	}
 	// The user cannot answer a phone notice, so only phone policy ask gets a phone
@@ -158,15 +158,15 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 		return printError(err)
 	case approval.OutcomeRefused:
 		// The request stays approved, so a rerun runs it once the cause is fixed.
-		fmt.Fprintf(stderr, "request-approval: cannot run approved %s (%v); rerun this exact command from this folder\n", id, err)
+		fmt.Fprintf(stderr, "request: cannot run approved %s (%v); rerun this exact command from this folder\n", id, err)
 		return exitFailed
 	case approval.OutcomeRan, approval.OutcomeRanEarlier:
 		if err != nil {
 			// The request stays running, so reruns exit 6, even with --retry.
-			fmt.Fprintf(stderr, "request-approval: %s ran but its result was not saved (%v)\n", id, err)
+			fmt.Fprintf(stderr, "request: %s ran but its result was not saved (%v)\n", id, err)
 		} else if result.Exit != 0 {
 			// RunApproved saves a failed run as ran only when the adapter set unchanged.
-			fmt.Fprintf(stderr, "request-approval: the run of %s failed and changed nothing; to ask again, rerun this exact command from this folder with %s before TOOL\n", id, retryOption)
+			fmt.Fprintf(stderr, "request: the run of %s failed and changed nothing; to ask again, rerun this exact command from this folder with %s before TOOL\n", id, retryOption)
 		}
 		fmt.Fprint(output, result.Output)
 		if result.Exit != 0 {
@@ -174,19 +174,19 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 		}
 		return 0
 	case approval.OutcomeDeclined:
-		fmt.Fprintf(stderr, "request-approval: declined %s\n", id)
+		fmt.Fprintf(stderr, "request: declined %s\n", id)
 		return exitDeclined
 	case approval.OutcomeInterrupted:
-		fmt.Fprintf(stderr, "request-approval: the run of %s was cut off or failed, so the tool may have changed; check the tool by hand. Reruns exit 6 until the request expires four hours after the run; a rerun after that asks the user again.\n", id)
+		fmt.Fprintf(stderr, "request: the run of %s was cut off or failed, so the tool may have changed; check the tool by hand. Reruns exit 6 until the request expires four hours after the run; a rerun after that asks the user again.\n", id)
 		if err != nil {
-			fmt.Fprintf(stderr, "request-approval: %v\n", err)
+			fmt.Fprintf(stderr, "request: %v\n", err)
 		}
 		return exitInterrupted
 	}
-	fmt.Fprintf(stderr, "request-approval: still waiting for approval of %s; it runs once approved, so rerun this exact command from this folder later to read the result\n", id)
+	fmt.Fprintf(stderr, "request: still waiting for approval of %s; it runs once approved, so rerun this exact command from this folder later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
 	if s, err := approval.LoadAny(id); err == nil && s.Common().MoshiError != "" {
-		fmt.Fprintf(stderr, "request-approval: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", s.Common().MoshiError)
+		fmt.Fprintf(stderr, "request: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", s.Common().MoshiError)
 	}
 	return exitWaiting
 }

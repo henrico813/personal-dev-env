@@ -3,7 +3,7 @@
 Use this when an agent waits for your approval to write to a pull request
 or to change another tool, such as an issue tracker. Its command prints a
 line that starts with `pde-gh-write: waiting for approval` or
-`request-approval: waiting for the user to approve`; the long ID in that
+`request: waiting for the user to approve`; the long ID in that
 line names the request. Every popup key is in the
 [reference](../reference/requests.md#herdr-popup), and the reasons for the
 safeguards are in
@@ -89,8 +89,8 @@ the agent runs the same command again, it prints
 not 0, the agent can ask again by putting `--retry` before `pr`, and
 you see the request as a new one.
 
-For `request-approval`, the adapter starts the change within a second of
-your approval. When the agent runs the same command again, it prints the
-adapter's output. When the run failed and changed nothing, the agent can
+For the `request` command, the adapter starts the change within a
+second of your approval. When the agent runs the same command again, it
+prints the adapter's output. When the run failed and changed nothing, the agent can
 ask again by putting `--retry` before TOOL. Every exit code is in
-[request-approval](../reference/request-approval.md#exit-codes).
+[the `request` reference](../reference/request.md#exit-codes).
