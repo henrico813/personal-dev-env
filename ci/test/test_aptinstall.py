@@ -9,7 +9,7 @@ import unittest
 SCRIPT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "..",
-    "install-apt-packages",
+    "aptinstall",
 )
 
 # Stands in for sudo. It records each command and fails the one named in
@@ -20,7 +20,7 @@ if [ "$2" = "${FAIL_COMMAND:-}" ]; then exit 100; fi
 """
 
 
-class TestInstallAptPackages(unittest.TestCase):
+class TestAptinstall(unittest.TestCase):
     """The script as a CI job runs it, with a fake sudo in front."""
 
     def run_script(self, arguments, fail_command="", has_sources=True):

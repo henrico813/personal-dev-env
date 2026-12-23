@@ -3,20 +3,20 @@
 # A plain `apt-get update` reads every source on the runner image, so one
 # failed source that the job does not need fails the job.
 #
-# Usage: ci/install-apt-packages [APT_INSTALL_OPTION...] PACKAGE...
+# Usage: ci/aptinstall [APT_INSTALL_OPTION...] PACKAGE...
 set -euo pipefail
 
 # UBUNTU_SOURCES names another file when an image keeps Ubuntu's sources elsewhere.
 sources="${UBUNTU_SOURCES:-/etc/apt/sources.list.d/ubuntu.sources}"
 
 if [ "$#" -eq 0 ]; then
-  echo "usage: install-apt-packages [APT_INSTALL_OPTION...] PACKAGE..." >&2
+  echo "usage: aptinstall [APT_INSTALL_OPTION...] PACKAGE..." >&2
   exit 2
 fi
 
 # With no such file, the update would read no source at all and still pass.
 if [ ! -f "$sources" ]; then
-  echo "install-apt-packages: no Ubuntu sources file at $sources" >&2
+  echo "aptinstall: no Ubuntu sources file at $sources" >&2
   exit 1
 fi
 
