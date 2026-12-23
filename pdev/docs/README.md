@@ -24,7 +24,7 @@ Pick the page for what you need to do:
   [States, exit codes, and files](reference/requests.md).
 - Look up the `request` command's exit codes, registry file, or
   adapter messages:
-  [The request command and adapter messages](reference/request.md).
+  [The request command and adapter messages](reference/request-command.md).
 - Find the code to change:
   [Where the code lives](reference/code-layout.md).
 - Understand why it works the way it does:

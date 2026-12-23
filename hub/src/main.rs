@@ -294,7 +294,12 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             match step {
                 None => rules::run_rules(&tools, &run, now.date(), false),
                 Some(RulesStep::Prune) => rules::run_rules(&tools, &run, now.date(), true),
-                Some(RulesStep::Propose { change, end, file }) => {
+                Some(RulesStep::Propose {
+                    change,
+                    end,
+                    retry,
+                    file,
+                }) => {
                     let action = if *change {
                         ApprovalAction::Change
                     } else if *end {
@@ -302,9 +307,11 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     } else {
                         ApprovalAction::Add
                     };
-                    rules::run_rules_propose(request_approval, &run, action, file)
+                    rules::run_rules_propose(request_approval, &run, action, file, *retry)
                 }
-                Some(RulesStep::Adopt) => rules::run_rules_adopt(request_approval, &run),
+                Some(RulesStep::Adopt { retry }) => {
+                    rules::run_rules_adopt(request_approval, &run, *retry)
+                }
                 Some(RulesStep::Carry { from }) => {
                     rules::run_rules_carry(&tools, &RunFolder::open(from)?, &run, now.date())
                 }
