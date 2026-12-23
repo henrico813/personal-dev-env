@@ -122,6 +122,7 @@ Vibe binaries plus repo-managed AI config.
 | Skill development | `ai/skills/skill-development/` | `~/.agents/skills/skill-development/` | Writing and reviewing skills so each rule has one owner and reads plainly |
 | Comment review skill | `ai/skills/comment-review/` | `~/.agents/skills/comment-review/` | Saves code comments as a review you answer one per screen |
 | Go development | `ai/skills/go-development/` | `~/.agents/skills/go-development/` | Shared Go development guidance |
+| Nix development | `ai/skills/nix-development/` | `~/.agents/skills/nix-development/` | Shared Nix development guidance |
 | Python development | `ai/skills/python-development/` | `~/.agents/skills/python-development/` | Shared Python development guidance |
 | Rust development | `ai/skills/rust-development/` | `~/.agents/skills/rust-development/` | Shared Rust development guidance |
 | TypeScript development | `ai/skills/typescript-development/` | `~/.agents/skills/typescript-development/` | Shared JavaScript and TypeScript development guidance |
@@ -141,7 +142,7 @@ Vibe binaries plus repo-managed AI config.
 | Comment review | `glimmer/`, `chezmoi/` | `~/.local/bin/glimmer`, `~/.local/share/pde/herdr-plugins/glimmer/` (full only) | Decide on an AI's Go, Python and Rust comments one per phone screen with Ctrl+b e, and keep agents from changing the ones you approved; run `glimmer help` for its commands |
 | Skill lessons | `skill-lessons/` | `~/.local/bin/skill-lessons` (client and full) | Shows the lessons saved before `skill-fix` in the installed copy of a skill; see the [skill-lessons README](skill-lessons/README.md) |
 | Skill fix | `skill-fix/` | `~/.local/bin/skill-fix` (client and full) | Commits a fix to a skill's text in a separate worktree, then pushes it to one fix pull request per PC |
-| Hub | `hub-rs/`, `chezmoi/` | `~/.local/bin/hub`, `~/.local/share/pde/herdr-plugins/pde-hub/` (full only) | Shows, messages, parks and tidies the Herdr sessions a hub session runs, and puts the hubs and the desk back in Herdr's agent list after a restart; see the [hub README](hub-rs/README.md) |
+| Hub | `hub/`, `chezmoi/` | `~/.local/bin/hub`, `~/.local/share/pde/herdr-plugins/pde-hub/` (full only) | Shows, messages, parks and tidies the Herdr sessions a hub session runs, and puts the hubs and the desk back in Herdr's agent list after a restart; see the [hub README](hub/README.md) |
 | Card | `kanban/` | `~/.local/bin/card` (full only) | Keeps kanban cards as notes in the Obsidian vault; run `card --help` for its commands, or see the [card docs](kanban/docs/README.md) |
 | Desktop slowdown guard | `chezmoi/`, `pdev/` | `~/.config/picom/picom.conf` and `~/.xinputrc` (i3), `~/.local/bin/pde-x-watch` (full only), `~/.config/autostart/pde-x-watch.desktop` (full with i3) | picom composites on the GPU, the i3 session starts no ibus, and a desktop notice names an X client that leaks windows or a busy Xorg; see [the how-to](pdev/docs/how-to/answer-an-x-watch-warning.md) |
 | prs | `prs/` | `~/.local/bin/prs` (full only) | Reads your open pull requests on a phone; see [GitHub Pull Request Reviews](chezmoi/README.md#github-pull-request-reviews) |
