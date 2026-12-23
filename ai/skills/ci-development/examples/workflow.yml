@@ -1,0 +1,74 @@
+# An example for the ci-development skill. GitHub runs only files under
+# .github/workflows/, so this file never runs here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only for every job. A job that needs more asks for it itself.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. A push to main
+# gets a group of its own, so each commit there has a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # Format and lint have their own job, so their result arrives first.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: lint
+        run: make lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The job's one command. `make check` runs the same on a PC.
+      - name: check
+        run: make check
+
+  title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The title is untrusted text, so it reaches the script through env.
+      - name: check the title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ./ci/check-title "$PR_TITLE"
+
+  # The one job that branch protection requires. It runs even when a
+  # needed job failed, and `title` may be skipped on a push.
+  ci-ok:
+    if: always()
+    needs: [lint, test, title]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: fail unless each job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "a needed job ended as: $result" >&2; exit 1 ;;
+            esac
+          done

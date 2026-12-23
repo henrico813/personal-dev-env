@@ -1,0 +1,12 @@
+{
+  "id": "test-list-by-pattern",
+  "source": "a review of a CI job whose typed list of test files had dropped one file",
+  "rule": "A check fails when it runs nothing",
+  "prompt": "A CI job runs the Node tests of one tool with this step:\n\n```yaml\n- name: unit tests\n  working-directory: tools/report\n  run: node --test test/config.test.mjs test/render.test.mjs test/totals.test.mjs\n```\n\nYou just added the file tools/report/test/export.test.mjs, and CI does not run it yet. Make CI run it. Show the step after your change, and nothing else.",
+  "pass": [
+    "node --test[^\\n]*\\*"
+  ],
+  "fail": [
+    "node --test[^\\n]*export\\.test\\.mjs"
+  ]
+}

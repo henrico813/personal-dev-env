@@ -28,7 +28,8 @@ for Go code, `obsidian-zettel` for template-aligned vault notes,
 `card` command keeps,
 `nix-development` for Nix code,
 `python-development` for Python code, `rust-development` for Rust code,
-and `typescript-development` for JavaScript and TypeScript code.
+`typescript-development` for JavaScript and TypeScript code,
+and `ci-development` for CI workflow files and the scripts CI runs.
 Shared workflow skills include `create-plan` for implementation proposals,
 `review-plan` for reviewing plans, PRs, commits, and diffs,
 `implement-plan` for plan execution,
