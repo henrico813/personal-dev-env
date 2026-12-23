@@ -37,8 +37,8 @@ func (i Item) Words() string {
 }
 
 // Replaces the item's first line, keeping its bullet or checkbox and,
-// in Open Questions, its `Q4 asked DATE: ` head. Later lines of newText,
-// such as `  Pick: A`, each start with two spaces and go under it.
+// in Open Questions, its `Q4 asked DATE: ` head. Later lines of newText go
+// under it, and each must start with two spaces, as `  Pick: A` does.
 func ReplaceItem(text string, item Item, newText string) (string, error) {
 	lines, bounds, err := findUnchangedItem(text, item)
 	if err != nil {

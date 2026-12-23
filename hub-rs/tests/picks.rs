@@ -49,10 +49,10 @@ fn make_demo_key() -> CardKey {
 }
 
 /// A hub turns an open question into a pick so the work can go on
-/// before the user answers. The pick is the recommended choice, sent to
-/// `card edit` as one `Pick:` line under the item's title.
+/// before the user answers. The pick is the choice the `Recommended:`
+/// line names, and the echo tells the hub which one that is.
 #[test]
-fn run_picks_add_puts_pick_under_title() {
+fn run_picks_add_picks_recommended_choice() {
     let test_tools = make_tools_with_q3(&[]);
 
     let outcome = run_picks_add(&test_tools.tools(), &make_demo_key(), 3).unwrap();

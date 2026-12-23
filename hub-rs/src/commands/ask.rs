@@ -6,8 +6,8 @@ use super::Outcome;
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::shared::question_numbers::{NumberEntry, NumberFile, read_batch};
 use crate::shared::questions::{
-    FIELDS, HELD, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, read_item_state,
-    split_question,
+    FIELDS, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, is_state_line,
+    read_item_state, split_question,
 };
 use crate::shared::{HubError, Tools};
 
@@ -223,9 +223,8 @@ pub fn run_answer_number(
 ///
 /// `HubError::NotDone`, changing nothing, when no pick holds
 /// P`number`, its card no longer has it open under the title the user
-/// saw, or it got a `Held:` line after `hub picks` listed it, so it
-/// waits under a Q number. Otherwise
-/// as `run_answer`.
+/// saw, or it is no longer a pick with no `Held:` line, so it waits
+/// under a Q number. Otherwise as `run_answer`.
 pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<Outcome, HubError> {
     let batch = read_batch(tools.state_folder, NumberFile::Picks)?;
     let Some(entry) = batch.find_number(number) else {
@@ -278,7 +277,7 @@ fn find_numbered_item(
 
 /// Returns how `answer` compares to the pick, as `(same as the pick)`,
 /// `(differs from the pick, A)` for another choice's label, or `(the
-/// pick was A)` for words that name no choice.
+/// pick was A)` for any other answer, such as `B, but test first`.
 fn compare_to_pick(lines: &[String], answer: &str, pick: &str) -> String {
     let label = answer.trim();
     if label == pick {
@@ -377,12 +376,9 @@ fn find_problems(lines: &[String]) -> Vec<String> {
             problems.push(format!("no {field} line"));
         }
     }
-    if starts
-        .iter()
-        .any(|line| line.starts_with(PICK) || line.starts_with(HELD))
-    {
+    if starts.iter().any(|line| is_state_line(line)) {
         problems
-            .push("a Pick: or Held: line; remove it, and pass --pick to make a pick".to_owned());
+            .push("has a Pick: or Held: line; remove it and pass --pick to make a pick".to_owned());
     }
     problems
 }

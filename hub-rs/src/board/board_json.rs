@@ -162,7 +162,8 @@ fn build_board_json(queue: &Queue) -> BoardJson {
 }
 
 /// Returns one question with its lines split into parts and its card's
-/// title from `queue.cards`.
+/// title from `queue.cards`. A held pick's `Went ahead on` line goes
+/// first in `text`.
 fn build_question(queue: &Queue, question: &OpenQuestion) -> QuestionJson {
     let mut parts = split_question(&question.lines);
     if let Some(note) = format_held_note(&parts) {

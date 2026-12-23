@@ -105,7 +105,7 @@ fn run_ask_refuses_pick_line_in_question() {
     };
     assert_eq!(
         message,
-        "question 'Deploy?': a Pick: or Held: line; remove it, and pass --pick to make a pick"
+        "question 'Deploy?': has a Pick: or Held: line; remove it and pass --pick to make a pick"
     );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
@@ -576,21 +576,30 @@ fn run_answer_number_ignores_pick_numbers() {
     );
 }
 
-/// A hub can file a pick on a question after `hub waiting` showed it.
-/// The user's reply by its Q number must still tell the hub when the
-/// answer differs from the pick the work went on with.
+/// A reply by Q number can land on a pick. A hub may file the pick
+/// after `hub waiting` showed the question, and a held pick always
+/// waits under a Q number. The echo tells the hub when the answer
+/// differs from the choice the work went on with.
 #[test]
-fn run_answer_number_compares_to_later_pick() {
-    let mut test_tools = make_tools_after_waiting();
-    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
-    note.open_questions[1].lines.insert(0, "Pick: A".to_owned());
+fn run_answer_number_compares_answer_to_pick() {
+    let cases = [
+        ("pick-filed-later", &["Pick: A"][..]),
+        ("held-pick", &["Held: data-shape", "Pick: A"][..]),
+    ];
+    for (name, head) in cases {
+        let mut test_tools = make_tools_after_waiting();
+        let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+        let lines = &mut note.open_questions[1].lines;
+        lines.splice(0..0, head.iter().map(|line| (*line).to_owned()));
 
-    let outcome = run_answer_number(&test_tools.tools(), 2, "B").unwrap();
+        let outcome = run_answer_number(&test_tools.tools(), 2, "B").unwrap();
 
-    assert_eq!(
-        outcome.lines,
-        ["Q2 (DEMO-KB-007) Deploy tonight? -> B: Wait. (differs from the pick, A)"]
-    );
+        assert_eq!(
+            outcome.lines,
+            ["Q2 (DEMO-KB-007) Deploy tonight? -> B: Wait. (differs from the pick, A)"],
+            "{name}"
+        );
+    }
 }
 
 /// Workers end a choice's label with `.`, `:` or `)`, as in `- B.`,
@@ -705,9 +714,9 @@ fn run_answer_pick_keeps_picks_in_decisions() {
 }
 
 /// The echo says whether the work already follows the answer, so the
-/// hub knows whether to change it. Words that name no choice cannot be
-/// compared, so the echo only names the pick. The pick is the first
-/// `Pick:` line, which a change puts on top.
+/// hub knows whether to change it. An answer that is not a bare label
+/// is not compared, so the echo only names the pick. The pick is the
+/// first `Pick:` line, which a change puts on top.
 #[test]
 fn run_answer_pick_echo_compares_to_pick() {
     let cases = [

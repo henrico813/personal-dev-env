@@ -164,8 +164,9 @@ no session: DEMO-KB-004 active
   (waits on the user), `kept` (finished, but WHY says what keeps it
   open), `to-close`, `to-park` and `parked` (no tab, can reopen). A
   session whose todo, active, in-review or blocked card has an open
-  question is `flagged`, with WHY `open question`. A pick with no
-  `Held:` line does not count.
+  question is `flagged`, with WHY `open question`. An item that
+  `hub picks` lists does not count, since its work goes on without the
+  user.
 - `no session:` names active and in-review cards that no session works
   on.
 - `--json` prints the same facts as one JSON object.
@@ -311,7 +312,8 @@ or the session ID when Herdr does not list it. When
 `questions unread`, a `questions: REASON` section follows, and the
 brief never says that nothing waits.
 A pick is an Open Questions item with a `Pick:` line right under its
-title, which names the choice its work goes on with. A pick gets no
+title, which names the choice its work goes on with. A `Pick:` line
+that names no choice's label leaves the item a question. A pick gets no
 section unless its item has a `Held:` line too, since its work goes on
 without the user. `hub picks` lists each pick that has no section.
 When cards are blocked, the board line is followed by
@@ -392,9 +394,9 @@ user answers. The printed line ends `, and goes on with pick A`.
   in-review or blocked cards` for a draft, done or dropped card, and
   with `KEY already asks 'TITLE' as QN` when an open question on the
   card has the same title. None writes to the card.
-- Exits 3 with `question 'TITLE': a Pick: or Held: line; remove it,
-  and pass --pick to make a pick` when FILE has a `Pick:` or `Held:`
-  line.
+- Exits 3 with `question 'TITLE': has a Pick: or Held: line; remove
+  it and pass --pick to make a pick` when FILE has a `Pick:` or
+  `Held:` line.
 - With `--pick`, exits 3 with `question 'TITLE': the Recommended: line
   names no single choice, so it cannot be a pick; ask it without
   --pick` when the `Recommended:` line does not start with a choice's
@@ -416,11 +418,11 @@ A bare choice label, such as `A`, shows with its choice's text.
 ends with how the answer compares to it, so the hub sees whether the
 work must change. The ending is `(same as the pick)`,
 `(differs from the pick, A)` for another choice, or
-`(the pick was A)` for words that name no choice.
+`(the pick was A)` for any other answer, such as `B, but test first`.
 
 - Exits 3, changing nothing, when no pick holds P2, its card no longer
-  has it open, or it got a `Held:` line after `hub picks` listed it. A
-  held pick is answered by the Q number `hub waiting` shows.
+  has it open, or it is no longer a pick with no `Held:` line. A held
+  pick is answered by the Q number `hub waiting` shows.
 
 `hub answer KEY N ANSWER` adds card number N of card KEY to its
 Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
@@ -443,6 +445,8 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
 
 ### picks
 
+A pick is an Open Questions item with a `Pick:` line right under its
+title, which names the choice its work goes on with.
 `hub picks` prints the picks that went ahead without the user: a
 count line such as `2 picks went ahead without you.`, then each pick
 as `**P1. TITLE (KEY, asked 2026-12-14)**`, a `Went ahead on A.` line

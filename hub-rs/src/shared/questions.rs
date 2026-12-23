@@ -300,12 +300,14 @@ pub(crate) fn format_held_note(parts: &QuestionParts) -> Option<String> {
 pub(crate) fn strip_state_lines(lines: &[String]) -> &[String] {
     let head = lines
         .iter()
-        .take_while(|line| {
-            let line = line.trim();
-            line.starts_with(PICK) || line.starts_with(HELD)
-        })
+        .take_while(|line| is_state_line(line.trim()))
         .count();
     &lines[head..]
+}
+
+/// Tells whether `line` starts with `Pick:` or `Held:`.
+pub(crate) fn is_state_line(line: &str) -> bool {
+    line.starts_with(PICK) || line.starts_with(HELD)
 }
 
 /// Returns the label `recommended_line` names, as its choice writes

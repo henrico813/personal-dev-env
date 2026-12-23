@@ -17,10 +17,10 @@ use crate::shared::{HubError, Tools, facts};
 /// is a count line, then each pick as a
 /// `**P1. TITLE (KEY, asked 2026-12-14)**` line, a `Went ahead on A.`
 /// line and its question, then a `Reply like` line. Past P9, a
-/// `Not shown` line counts the rest. Prints
-/// `No pick went ahead without you.` when there is none. The numbers
-/// are kept in `picks.json`, the same in every hub on this PC, so a
-/// reply key such as `P1B` names one pick.
+/// `Not shown` line counts the rest. With no pick, the list is only
+/// `No pick went ahead without you.` The numbers are kept in
+/// `picks.json`, the same in every hub on this PC, so a reply key such
+/// as `P1B` names one pick.
 ///
 /// A failed card read or number write prints one line and changes
 /// nothing, as `hub waiting` does.
@@ -165,10 +165,10 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 /// `HubError::NotDone`, changing nothing, when `reason` is empty or has
 /// a line break, this session's pane has no Herdr name, the card has
 /// no open question Q`number`, the item is no pick, or `label` is no
-/// choice of the question or is the pick already. Any other
-/// `find_own_agent` error. `HubError::PartlyDone` when the `Pick:` line
-/// was added and the note failed. `hub` then exits 1, as the failed
-/// `card` call does.
+/// choice of the question or is the pick already. It also returns any
+/// other `find_own_agent` error. `HubError::PartlyDone` when the
+/// `Pick:` line was added and the note failed. `hub` then exits 1, the
+/// exit code of a `card` failure.
 pub fn run_picks_change(
     tools: &Tools<'_>,
     key: &CardKey,
