@@ -30,15 +30,15 @@ Act on the exit code. Whatever the code, never write `rules.md` by
 hand.
 
 - 0: the lines are live. Tell the user nothing more.
-- 1: `request-approval` or the hub's rules adapter failed, or the file
-  could not be read. Report its stderr line.
+- 1: the `request` program or the hub's rules adapter failed, or the
+  file could not be read. Report its stderr line.
 - 2: the request was refused, and its output says why. Fix the file
   and propose again.
 - 3: the user has not answered. The line is not live yet, so go on with
   your work. Words the user gave you in this chat still hold now; the
   line carries them to later sessions once live. To read the answer,
-  run the same command again later with the same file. Ignore
-  `request-approval`'s own rerun hint, which names a request file that
+  run the same command again later with the same file. Ignore the
+  `request` program's own rerun hint, which names a request file that
   propose has removed.
 - 4: the user declined. Ask the user what the rule should say, and
   record nothing.
