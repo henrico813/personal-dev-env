@@ -50,6 +50,8 @@ The user's rules for every run:
   waits for the user's plan review before build. That file is the
   user's rules file in the front hub's run folder, which no pull
   request shows. Approving the run does not approve that plan. The
+  front hub alone changes that file, with `hub rules propose`, and
+  the change lands only when the user approves that request. The
   auto hub's `common.md`, the rules file for workers, is not in any
   repository, so no plan changes it and none waits for it.
 - In a T1 run, the worker builds every other plan. Each card ends at
@@ -188,12 +190,14 @@ The user's rules for every run:
 
 Once `approved.md` exists, start the auto hub, agent `auto-hub-<N>`,
 by `herdr-handoff`, in its own workspace labeled `auto run <N>`, on
-the hub model your `rules.md` names. Skip `hub launch`, since the
-auto hub owes only its end brief and must get no report prods. Its
+the model of the last live `--model '...'` rule that
+`hub rules --run "<your run folder>"` prints. Skip `hub launch`, since
+the auto hub owes only its end brief and must get no report prods. Its
 handoff says only: load `auto-run` and `herdr-hub`; you are the auto
 hub of run N; the run folder; the front hub's name and run folder;
 when the user's away window ends; each rule that ends at a set time,
-with its end time; and any other rule the user gave for this run.
+with its end time; your live `--model` rule and any live
+`--regent-model` rule; and any other rule the user gave for this run.
 
 ## During the run (front hub)
 
@@ -256,12 +260,36 @@ hub has sent its end brief; wait for that brief, then run it again.
    `until <YYYY-MM-DD HH:MM>`, the models that answered, and the
    user's style rules, such as comment length or call layout, from
    your notes and from rules files such as `AGENTS.md`. It is the
-   run's one rules file. Every handoff points to it and copies none
+   workers' one rules file. Every handoff points to it and copies none
    of its rules.
+   Your own rules reach your `rules.md` only through one
+   `hub rules propose`. Put each rule your handoff gives for this run,
+   with its end tag, as one `- ` line in `<run folder>/run-rules.txt`.
+   A rule that ends at a set time goes in too, tagged with the day it
+   ends, such as `(until: 2026-12-19)`, since `hub rules` end tags take
+   no time of day. Stop following it at its end time yourself, then
+   add `(ended)` to its line in `common.md`. The model
+   rules go in too, each ending `(until: never)`, so `hub handoff`
+   and `hub next` find your model. Propose them all at once:
+
+       hub rules propose --run "<run folder>" "<run folder>/run-rules.txt"
+
+   Act on its exit code as `herdr-hub`'s hub-rules.md says. Where it
+   says to tell or ask the user, write a report to the front hub
+   instead, as step 1 says. On exit 4, the user declined the run's
+   rules: make an empty `<run folder>/run-rules.declined`, then write a
+   blocker to the front hub. Follow none of these
+   rules until `hub rules --run "<run folder>"` prints them as live.
+   Never write `rules.md` yourself, and never carry rules into this
+   folder, since the run gets only the rules the user gave for it.
+   After a restart, run the same command again only when a rule that
+   has not ended is missing from the live rules `hub rules` prints,
+   and only when `run-rules.declined` does not exist.
    Also make the two files every worker appends to: an empty
    `<run folder>/requests.log`, and `<run folder>/requests.sh` with
    the line `# Run when back: bash requests.sh`. Write each of these
-   three files only when it does not exist yet, as in
+   four files only when it does not exist yet, except a new
+   `run-rules.txt` after exit 5, as in
    `[ -e <file> ] || ...`. After a restart, do step 4 only for each
    card not yet active, do step 5 again, since it writes nothing,
    then go to step 6's check.

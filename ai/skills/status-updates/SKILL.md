@@ -42,10 +42,11 @@ its cards get these checks too. They add to the rule in
 
 - Ask only what the user alone can decide. First read the work's
   plan, its card's Decisions section, the repository's `AGENTS.md`
-  and the user's standing decisions, such as a hub run's
-  `rules.md`. When one of them answers the question, follow it and
-  ask nothing, since following a decision the user made is not
-  answering for them. Quote the line you followed in your report.
+  and the user's standing decisions, such as the live rules
+  `hub rules` prints for a hub run. When one of them answers the
+  question, follow it and ask nothing, since following a decision the
+  user made is not answering for them. Quote the line you followed in
+  your report.
 - Ask only when the user could reasonably pick any of the choices.
   When one choice is plainly right, such as fixing a doc sentence
   a change made false, do it or have its worker do it, and report

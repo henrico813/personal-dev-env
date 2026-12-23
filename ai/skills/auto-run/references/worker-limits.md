@@ -1,7 +1,7 @@
 # Rules for an auto run
 
 The auto hub copies this file to the run folder as `common.md`, and
-fills in each `<...>`. It is the run's one rules file. Every worker's
+fills in each `<...>`. It is the workers' one rules file. Every worker's
 handoff and every planner's and reviewer's brief points to it, and
 none copies its rules. Planners and reviewers follow The run and
 Every agent; workers follow the whole file.
