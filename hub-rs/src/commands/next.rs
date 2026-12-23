@@ -16,7 +16,6 @@ use serde_json::json;
 
 use super::Outcome;
 use super::at;
-use super::handoff::{self, ReviewStart};
 use crate::external::cards::BoardCounts;
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
@@ -27,6 +26,7 @@ use crate::shared::hub_names;
 use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::messages::{self, SendOutcome};
 use crate::shared::run_folder::{FinishedSession, MinuteMark, RecordedHub, ReportFile, RunFolder};
+use crate::shared::session_review::{self, ReviewStart};
 use crate::shared::tidy;
 use crate::shared::{HubError, Tools};
 
@@ -220,7 +220,7 @@ fn check_for_news(
         mark = run.read_minute_mark()?;
     }
     let review = if options.start_reviews {
-        handoff::start_due_review(tools, run, &memory, &agents, &options.cwd, now)?
+        session_review::start_due_review(tools, run, &memory, &agents, &options.cwd, now)?
     } else {
         None
     };
