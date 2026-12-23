@@ -40,9 +40,9 @@ func Queue(includeDismissed bool) []Saved {
 	return queue
 }
 
-// Loads request id of any tool. A missing request gives an error that wraps
-// os.ErrNotExist, and an envelope a newer pdev saved gives a *NewerVersion
-// error.
+// Loads one request of any tool by its ID. A missing request gives an error
+// that wraps os.ErrNotExist, and an envelope a newer pdev saved gives a
+// *NewerVersion error.
 func LoadAny(id string) (Saved, error) {
 	env, err := loadExistingEnvelope(id)
 	if err != nil {

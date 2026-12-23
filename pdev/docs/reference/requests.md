@@ -348,7 +348,7 @@ Requests of every tool are saved in one folder,
 
 | File | Purpose |
 |---|---|
-| `ID.json` | The request, saved as an envelope; a GitHub request has `tool` `github`, `adapter` `builtin:github` and its record in `payload` |
+| `ID.json` | The request, one JSON object in the format every tool uses, called an envelope. A GitHub request has `tool` `github`, `adapter` `builtin:github` and its GitHub fields in `payload` |
 | `ID.json.lock` | Lock file; only the program holding it may change the request or run it |
 | `.record-*` | Temporary file while a request is saved |
 | `open-popup` | JSON with `pid`, `workspace_id`, and for another tool's popup `name`, of the open PDE popup; removed when it closes. See [Another Tool's Popup](#another-tools-popup) |
@@ -362,10 +362,11 @@ expiry. No program trims the log.
 
 A GitHub request's fields, with those omitted when empty marked as
 optional. `args`, `title`, `body`, `body_file`, `approval_text`, `gh`,
-`repo` and `pr_title` are in the envelope's `payload`. The rest are
-top-level keys, and the payload holds a copy of them. A run updates
-only the top-level keys, so `payload.state` can still read `approved`
-after it. Read these keys at the top level.
+`repo` and `pr_title` are under `payload`. The rest are top-level
+keys, and the payload holds a copy of them. A run updates only the
+top-level keys, so `payload.state` can still read `approved` after the
+run. Read `state` and the other copied keys at the top level, never in
+`payload`.
 
 | Field | Meaning |
 |---|---|

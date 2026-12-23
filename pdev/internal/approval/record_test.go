@@ -7,9 +7,10 @@ import (
 	"time"
 )
 
-// The hub requests command and pde-sweep read these keys from a saved request,
-// Shared's at the top level and the rest in a GitHub request's payload. A
-// renamed key also drops that field from requests an older build saved.
+// The hub's requests command and pde-sweep read these keys from a saved
+// request, Shared's at the top level and the rest in a GitHub request's
+// payload. A renamed key also drops that field from requests an older build
+// saved.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{
 		Shared: Shared{ID: "id", Directory: "dir", Created: time.Now(), Updated: time.Now(),
@@ -38,5 +39,18 @@ func TestRecordKeepsJSONKeys(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("record keys = %v, want %v", got, want)
+	}
+}
+
+// Load returns a GitHub Record. Another tool's request read as one would have
+// no gh arguments, and saving it back would replace that request.
+func TestLoadRefusesOtherToolsRequest(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	saveAged(t, buildDemoEnvelope("env1"), 0)
+
+	_, err := Load("env1")
+
+	if err == nil {
+		t.Error("Load read a demo envelope as a GitHub record, want an error")
 	}
 }

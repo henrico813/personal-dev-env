@@ -68,16 +68,3 @@ func TestQueueFiltersStateAgeAndDismissed(t *testing.T) {
 		t.Errorf("Queue(true) = %v, want %v", all, want)
 	}
 }
-
-// Load returns a GitHub Record. Another tool's request read as one would have
-// no gh arguments, and saving it back would replace that request.
-func TestLoadRefusesOtherToolsRequest(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	saveAged(t, buildDemoEnvelope("env1"), 0)
-
-	_, err := Load("env1")
-
-	if err == nil {
-		t.Error("Load read a demo envelope as a GitHub record, want an error")
-	}
-}

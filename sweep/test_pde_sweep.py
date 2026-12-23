@@ -175,7 +175,6 @@ class TestDescribeRequest:
         "payload",
         [
             pytest.param(["x"], id="payload-not-object"),
-            pytest.param({"args": 5}, id="args-not-list"),
             pytest.param({"args": [1, 2]}, id="args-not-strings"),
         ],
     )

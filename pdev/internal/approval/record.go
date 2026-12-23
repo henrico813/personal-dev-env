@@ -71,7 +71,7 @@ type Shared struct {
 }
 
 // A GitHub request, saved by Write as the payload of a GitHub envelope.
-// Renaming a field or its JSON tag loses requests saved by an older build.
+// Changing a JSON tag drops that field from requests an older build saved.
 type Record struct {
 	Shared
 
@@ -191,7 +191,7 @@ func writeJSON(path string, v any) error {
 	return os.Rename(file.Name(), path)
 }
 
-// Waits for the lock of request id, of any tool, and holds it until the file
+// Waits for the lock of one request, of any tool, and holds it until the file
 // is closed.
 func Lock(id string) (*os.File, error) { return lockPath(buildEnvelopePath(id)) }
 
