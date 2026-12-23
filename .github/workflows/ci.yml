@@ -116,7 +116,7 @@ jobs:
       - name: install Node packages
         run: npm ci
       - name: install test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes zsh ripgrep
+        run: ../ci/install-apt-packages zsh ripgrep
       # The secret masking test renders a chezmoi template; same version as manifest.go.
       - name: install pinned chezmoi
         run: |
@@ -185,7 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: install checkers
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends i3-wm shellcheck
+        run: ci/install-apt-packages --no-install-recommends i3-wm shellcheck
       - name: check desktop files
         run: ./pde-installer/test/check-desktop-files.sh
 
@@ -223,7 +223,7 @@ jobs:
           # The cache is keyed on go.sum, which planner lacks: it has no dependencies.
           cache: false
       - name: install test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes zsh tmux
+        run: ../ci/install-apt-packages zsh tmux
       - uses: astral-sh/setup-uv@v6
       - name: check planning prompts
         run: uv sync --locked && uv run pytest -m "not local_ai"
