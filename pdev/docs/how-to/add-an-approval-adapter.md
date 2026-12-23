@@ -2,14 +2,14 @@
 
 Use this to make agents ask you before they change a tool other than
 GitHub, such as an issue tracker. An agent runs
-`request-approval TOOL ACTION FILE`. pdev hands the request to the
+`request TOOL ACTION FILE`. pdev hands the request to the
 tool's adapter, a program you write and register. The adapter builds a
 card, a short summary of the change for you to approve. pdev shows the
 card in the Herdr popup. Once you approve, the adapter makes the change.
 The steps below register an adapter for a demo tracker, a file named
 `issues.txt`, and try it once.
 Every exit code and message field is in the
-[reference](../reference/request-approval.md).
+[reference](../reference/request.md).
 
 Set up approval first, as in [Set up approval](set-up-approval.md).
 
@@ -79,11 +79,11 @@ Set up approval first, as in [Set up approval](set-up-approval.md).
 4. Ask for approval:
 
    ```bash
-   request-approval demo-tracker create-issue bug.json
+   request demo-tracker create-issue bug.json
    ```
 
    It prints a line that starts with
-   `request-approval: waiting for the user to approve`, followed by the
+   `request: waiting for the user to approve`, followed by the
    request's ID. The popup shows the demo tracker's card. Herdr also
    shows a notification titled `Demo tracker approval on HOST`, which
    takes its name from the card's `tool` field, not the registry's.
@@ -139,8 +139,8 @@ Start from the demo and keep these rules:
   registry file. pdev keeps the name `github` for its built-in GitHub
   tool.
 - A program that does other jobs can also be an adapter. Add
-  `"args": ["approval-adapter"]` to its registry file, and pdev starts it
-  as `PROGRAM approval-adapter prepare` or `PROGRAM approval-adapter run`.
+  `"args": ["approval"]` to its registry file, and pdev starts it
+  as `PROGRAM approval prepare` or `PROGRAM approval run`.
 
 ## Keep a Run Short
 
