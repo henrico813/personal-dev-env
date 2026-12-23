@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// A GitHub request saved by an earlier build must still load, and pde-sweep
-// and the hub requests command read these keys. Moving a field into Shared
-// must keep its key.
+// The hub's requests command and pde-sweep read a saved request by these key
+// names. A renamed key also drops that field from requests an older build
+// saved.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{
 		Shared: Shared{ID: "id", Directory: "dir", Created: time.Now(), Updated: time.Now(),
@@ -38,5 +38,20 @@ func TestRecordKeepsJSONKeys(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("record keys = %v, want %v", got, want)
+	}
+}
+
+// Load returns a GitHub Record. Another tool's request read as one would have
+// no gh arguments, and saving it back would replace that request.
+func TestLoadRefusesOtherToolsRequest(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := SaveEnvelope(buildDemoEnvelope("env1")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Load("env1")
+
+	if err == nil {
+		t.Error("Load read a demo envelope as a GitHub record, want an error")
 	}
 }

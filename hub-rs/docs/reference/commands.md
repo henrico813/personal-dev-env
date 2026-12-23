@@ -59,9 +59,14 @@ The folder holds these files, among others:
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
-- `rules-archive.md`: rules that `hub rules prune` moved out.
-- `rules-approved.json`: a hash of each rule line the user approved
-  through `request-approval`.
+- `rules-archive.md`: ended rules, moved out by `hub rules prune` or
+  by `hub approval-adapter`.
+- `rules-approved.json`: the SHA-256 hash of each rule line the user
+  approved. The `hub approval-adapter` command, which `hub --help`
+  does not list, writes it when `request-approval`, pdev's approval
+  program, runs that command.
+  `pdev/docs/reference/request-approval.md` describes the JSON that
+  `request-approval` and the command exchange.
 
 ## --machine
 
@@ -294,6 +299,8 @@ the tag is unknown, stays live, and a line
 `rules.md` without them, drops their hashes from
 `rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
+When rules have ended and `rules-approved.json` does not parse, `prune`
+exits 1 and moves no rule.
 
 `hub rules propose [--run DIR] [--change | --end] FILE` asks the user
 through `request-approval hub-rules`, pdev's program that gets the
@@ -346,9 +353,10 @@ is `board active 5 of 8, in-review 19 of 6; 2 questions`, or
 oldest first, such as `approval A0016cd 1h12m left app #515 merge` or
 `approval A3f9c21 3h40m left Tracker: create issue, PROJ project`,
 then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request past pdev's
-four-hour expiry does not show, nor does one that needs a newer
-hub. A question's section starts
+`Nothing waits on the user.` A pending request does not show once it
+expires, four hours after its last change. Nor does a request in state
+`needs a newer hub`, which [requests](#requests) explains. A
+question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -596,18 +604,23 @@ Aaa0004  demo-008-impl     pending  5m     app #20 merge
 Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
 ```
 
-SUMMARY names a GitHub request from its `gh` arguments. It names
-another tool's request from its approval card: the tool, action and
-target, then the `where` field, such as a project. `--json` gives it as the `summary` key.
+SUMMARY names a GitHub request from its repository and `gh`
+arguments. For another tool's request, `hub` reads the `card` object
+in the request file, where pdev saves what its approval popup shows.
+That summary is the object's `tool`, `action` and `target`, then its
+`where` field, such as a project. `--json` gives it as the `summary`
+key.
 
 STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when pdev no
-longer runs it. A file of a version this hub does not know, or with
+request four hours after its last change, when it can no longer
+run. A file of a version this hub does not know, or with
 no version, shows `needs a newer hub`. The hub never counts such a
-file as open. It keeps the session that filed it only for an hour
-after its last change, as a recent request does. Only `pending`
-waits on the user. A `running` request that old is a run that died;
-it shows only as a live session's request. With no rows it prints
+file as open. `hub clean` keeps the session that filed it for only
+an hour after the file's last change, as it does for a request that
+ran. Updating `hub` helps only when the file's version is newer than
+the one this hub knows. Only `pending` waits on the user. A `running`
+request four hours after its last change is a run that died. It
+shows only as a live session's request. With no rows it prints
 `No requests from live sessions in the last day.` A last line
 `requests: N files did not parse` names unreadable files.
 
