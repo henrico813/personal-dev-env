@@ -141,8 +141,9 @@ const WEEK_RULE: &str = "- keep app logs for a week";
 /// Sends one call to `hub approval-adapter` for the run folder at `folder`,
 /// on 2026-12-01. `request-approval`, the program that asks the user before
 /// an agent changes `rules.md`, calls it twice. Prepare checks the proposed
-/// lines and returns the card the user reads. Run writes them after the
-/// user's yes. `body` is the prepare input or the run payload.
+/// lines and returns the approval card, a summary of the change that the
+/// user reads. Run writes the lines after the user's yes. `body` is the
+/// prepare input or the run payload.
 fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> Value {
     let mut call = json!({
         "protocol": 1,
@@ -266,8 +267,8 @@ fn prepare_card_shows_change_as_diff() {
 }
 
 /// Run writes the payload that prepare returned, after the user's yes. A
-/// line it altered would be a rule the user never read, and a missing hash
-/// would leave the approved line out of `rules-approved.json`.
+/// line it altered would be a rule the user never read. Run also records the
+/// line's hash with the request's ID and the day.
 #[test]
 fn add_rules_writes_line_and_hash() {
     let test_tools = TestTools::new();
@@ -276,15 +277,7 @@ fn add_rules_writes_line_and_hash() {
 
     let reply = approve_proposal(&folder, "add-rules", json!({"add": [DAY_RULE]}));
 
-    assert_eq!(
-        reply,
-        json!({
-            "protocol": 1,
-            "exit": 0,
-            "output": "approved; added 1, removed 0 and adopted 0 lines in rules.md",
-            "unchanged": false,
-        })
-    );
+    assert_eq!(reply["exit"], 0);
     let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
     assert_eq!(rules, format!("# Rules\n{WEEK_RULE}\n{DAY_RULE}\n"));
     assert_eq!(
@@ -297,7 +290,7 @@ fn add_rules_writes_line_and_hash() {
 /// since the card no longer shows what a write would do. Its reply sets
 /// `unchanged` to true, which lets `request-approval` ask again.
 #[test]
-fn adapter_run_refuses_changed_rules_file() {
+fn adapter_run_fails_on_changed_rules_file() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();

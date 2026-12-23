@@ -59,8 +59,9 @@ The folder holds these files, among others:
 - `rules-archive.md`: ended rules, moved out by `hub rules prune` or
   by `hub approval-adapter`.
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
-  approved. The hidden `hub approval-adapter` command writes it when
-  `request-approval`, pdev's approval program, runs that command.
+  approved. The `hub approval-adapter` command, which `hub --help`
+  does not list, writes it when `request-approval`, pdev's approval
+  program, runs that command.
   `pdev/docs/reference/request-approval.md` describes the JSON that
   `request-approval` and the command exchange.
 
@@ -296,7 +297,7 @@ the tag is unknown, stays live, and a line
 `rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
 When rules have ended and `rules-approved.json` does not parse, `prune`
-fails and moves no rule.
+exits 1 and moves no rule.
 
 ### brief
 

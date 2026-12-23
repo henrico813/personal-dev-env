@@ -108,7 +108,8 @@ pub enum AdapterStep {
     Run,
 }
 
-/// The lines the user approves, exact, with no trimming.
+/// The lines of one change, as the agent's request file gives them. Hub
+/// compares and writes each line byte for byte.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RulesPayload {
@@ -355,6 +356,8 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
             "rules.md changed since the request; ask again",
         ));
     }
+    // The writes run in this order, archive, then `rules.md`, then the hash
+    // file. Each failure reports as unchanged only when no earlier write ran.
     let archive_untouched = action != ApprovalAction::End;
     let rules_file_untouched = action == ApprovalAction::Adopt;
     if action == ApprovalAction::End {
