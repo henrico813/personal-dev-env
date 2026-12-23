@@ -355,7 +355,7 @@ impl Program for PiProgram {
             return Ok(());
         }
         Err(ProgramError::Refused(format!(
-            "pi does not list the model {model}; fix the --regent-model line in rules.md"
+            "pi does not list the model {model}; run hub rules propose with a --regent-model rule that names a model pi lists"
         )))
     }
 }

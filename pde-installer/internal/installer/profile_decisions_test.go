@@ -108,6 +108,7 @@ func TestDryRunKeepsEachProfilesDecisions(t *testing.T) {
 				"install Ubuntu dependencies",
 				"download and verify",
 				"atomically activate tmux 3.7b",
+				"mark each hub folder so its unapproved rules stay live for 14 days",
 				"update moshi-hook",
 				"restart moshi-hook service",
 				"download and verify",

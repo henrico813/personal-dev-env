@@ -58,7 +58,7 @@ The folder holds these files, among others:
 - `sends/`: messages that wait or may not have arrived.
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
-- `rules.md`: the user's rules, one `- ` line each.
+- `rules.md`: the user's rules, one line each.
 - `rules-archive.md`: ended rules, moved out by `hub rules prune` or
   by `hub approval`.
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
@@ -67,6 +67,10 @@ The folder holds these files, among others:
   program, runs that command.
   `pdev/docs/reference/request-command.md` describes the JSON that
   `request` and the command exchange.
+- `rules-adopt-pending`: `{"until": "DATE"}`. Through DATE, rules
+  without a hash stay live. The installer writes it into each
+  `herdr-hub.*` folder under `~/.local/state` that was made before
+  rules needed approval.
 
 ## --machine
 
@@ -300,8 +304,9 @@ date heading on the day's first line. Prints `noted HHMM`.
 ### rules
 
 `hub rules [--run DIR] [prune]` prints each line of `rules.md` but
-the rules that ended, then `N live rules, M ended`. A rule ends at a
-tag at the end of its line:
+the rules that ended, then `N live rules, M ended`. Each line but a
+blank line or a `#` heading is a rule. A rule ends at a tag at the
+end of its line:
 
 - `(until: 2026-11-25)` ends after that day.
 - `(until: pr owner/name#39 merged)` ends when `gh` says it merged.
@@ -313,6 +318,16 @@ A rule with no tag stays live. A rule whose end cannot be checked,
 such as when `gh` fails, the pull request closed without a merge, or
 the tag is unknown, stays live, and a line
 `unchecked, REASON: RULE` follows the count.
+
+Only a rule the user approved is live. A rule whose hash is not in
+`rules-approved.json` prints under a line `Unapproved`, after the other
+lines, and is left out of the count. Through the date in
+`rules-adopt-pending`, such rules stay live instead, and
+`N unapproved rules stay live through DATE; run hub rules adopt`
+follows the count. After that date,
+`unapproved rules stopped counting after DATE; run hub rules adopt`
+follows it. A damaged `rules-approved.json` stops `hub rules` with an
+error. So does a damaged `rules-adopt-pending` when a rule has no hash.
 
 `prune` appends the ended rules to `rules-archive.md`, rewrites
 `rules.md` without them, drops their hashes from
@@ -330,9 +345,10 @@ lists what each code means. `request` prints its own lines,
 with no `hub: ` in front.
 
 A FILE line that starts with `was: ` names a rule to remove, and each
-other line that is not empty is a new rule. Plain propose takes only
-new rules. `--change` needs at least one line of each kind. With
-`--end`, each line starts with `was: `. After the user says yes,
+other line that is not empty is a new rule. Each new rule starts with
+`- `. Plain propose takes only new rules. `--change` needs at least one
+line of each kind. With `--end`, each line starts with `was: `. After
+the user says yes,
 `request` runs `hub approval`, which writes the new
 rules to `rules.md` and their hashes to `rules-approved.json`. A rule
 with no hash there was never approved. With `--change` it also removes
@@ -357,12 +373,12 @@ standard error that starts with `hub:` or `error:` comes from `hub`,
 not from `request`.
 
 `hub rules adopt [--run DIR] [--retry]` asks through `request`, as
-propose does, to approve each `- ` line that has no hash, ended ones
+propose does, to approve each rule line that has no hash, ended ones
 too. It prints `nothing to adopt` when there is none. Exit 3 means the
 user has not answered yet; run the same command again later. After a
-yes, the rerun prints `nothing to adopt`, since each line then has a
-hash. After a no, it exits 4, the `request` command's code for
-declined.
+yes, the adapter removes `rules-adopt-pending`, and the rerun prints
+`nothing to adopt`, since each line then has a hash. After a no, it
+exits 4, the `request` command's code for declined.
 
 `hub rules carry --from OLD [--run DIR]` copies each live rule of OLD
 that has a hash to the run folder's `rules.md`, and its hash to
@@ -805,8 +821,9 @@ shows only as a live session's request. With no rows it prints
 starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
 and gives it FILE to follow. Run it in the hub's own pane.
 `--harness opencode` starts OpenCode on the newest
-`--model '...'` line of `rules.md`. `--harness regent` starts Pi
-through `regent` on the newest `--regent-model '...'` line, such as
+`--model '...'` in a live rule, one that `hub rules` counts.
+`--harness regent` starts Pi through `regent` on the newest
+`--regent-model '...'` in a live rule, such as
 `--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
 part after `#` is Pi's thinking level. Without `--harness`, the next
 hub runs in the program this hub runs in. Prints:
@@ -825,11 +842,14 @@ The next hub's session title is NAME and then the heading of FILE,
 and a review session's title comes from its review handoff the same
 way, as [launch](#launch) says for a worker with no card.
 
-- Exits 3 before it starts anything when `rules.md` has no line for
-  the harness, the `--regent-model` line names no thinking level,
-  FILE does not exist, or it runs outside the hub's pane.
+- Exits 3 before it starts anything when `rules.md` has no live rule
+  for the harness, the `--regent-model` line names no thinking level,
+  FILE does not exist, or it runs outside the hub's pane. When the
+  model's line is there but unapproved, the error says
+  `run hub rules adopt`.
 - Exits 3 before it starts anything with `pi does not list the model
-  MODEL; fix the --regent-model line in rules.md`, or with
+  MODEL; run hub rules propose with a --regent-model rule that names a
+  model pi lists`, or with
   `regent: FILE is missing; run pde-installer install` when the
   regent copy or the Claude bridge is missing.
 - Exits 1 before it starts anything when `regent --pi-args` or

@@ -42,11 +42,13 @@ const TOPIC_LIMIT: usize = 48;
 /// The program `hub handoff` starts the next hub in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Harness {
-    /// Runs the next hub in OpenCode, on the --model '...' line of rules.md
+    /// Runs the next hub in OpenCode, on the last --model '...' in a live
+    /// rule of rules.md, one that hub rules counts
     #[value(name = "opencode")]
     OpenCode,
-    /// Runs the next hub in Pi with the regent extension, on the
-    /// --regent-model '...' line of rules.md
+    /// Runs the next hub in Pi with the regent extension, on the last
+    /// --regent-model '...' in a live rule of rules.md, one that hub
+    /// rules counts
     Regent,
 }
 
@@ -75,7 +77,7 @@ pub(crate) enum ReviewStart {
 }
 
 /// Starts the next hub in the program `--harness` picks, on the model
-/// `rules.md` names for that program, with `HUB_RUN` set. Then it
+/// a live rule of `rules.md` names for that program, with `HUB_RUN` set. Then it
 /// records the handoff and reads back its first reply's effort. The
 /// next hub's session title is its name and then the handoff's
 /// heading, which `read_handoff_topic` reads.
@@ -131,7 +133,7 @@ pub fn run_handoff(
     };
     let harness = request.harness.unwrap_or(default_harness);
     let title = make_session_title(name.as_str(), &read_handoff_topic(handoff));
-    let (new_program, start) = choose_hub_program(tools, run, harness, title)?;
+    let (new_program, start) = choose_hub_program(tools, run, harness, now.date(), title)?;
     let model = &start.model;
     let handoff = std::path::absolute(handoff).map_err(|source| HubError::File {
         path: handoff.to_owned(),
@@ -220,8 +222,9 @@ pub fn run_handoff(
     if let Some(warning) = gather_warning {
         lines.push(warning);
     }
-    let rules_text = run.read_optional_file("rules.md").map_err(started_but)?;
-    let live_count = rules::sort_rules(&rules_text, tools, now.date()).live_count;
+    let live_count = rules::read_sorted_rules(run, tools, now.date())
+        .map_err(started_but)?
+        .live_count;
     if live_count > LIVE_RULE_LIMIT {
         lines.push(format!(
             "warning: {live_count} live rules, over {LIVE_RULE_LIMIT}; \
@@ -238,27 +241,30 @@ pub fn run_handoff(
 ///
 /// # Errors
 ///
-/// `HubError::NotDone` when `rules.md` has no line for `harness`, or
+/// `HubError::NotDone` when `rules.md` has no live rule for `harness`, or
 /// when the regent model names no thinking level. `HubError::Program`
 /// when the program refuses the model or cannot list its models.
+/// `HubError::File` when `rules-approved.json` or `rules-adopt-pending`
+/// cannot be read.
 fn choose_hub_program(
     tools: &Tools<'_>,
     run: &RunFolder,
     harness: Harness,
+    today: Date,
     title: String,
 ) -> Result<(ProgramName, StartRequest), HubError> {
     let rules = run.path().join("rules.md");
-    let missing =
-        |line: &str| HubError::NotDone(format!("{} has no {line} '...' line", rules.display()));
     let (program, model) = match harness {
         Harness::OpenCode => {
-            let model = run.read_rules_model()?.ok_or_else(|| missing("--model"))?;
+            let model = run
+                .read_rules_model(tools, today)?
+                .ok_or_else(|| make_missing_model_error(tools, run, today, "--model"))?;
             (opencode::PROGRAM, model)
         }
         Harness::Regent => {
             let model = run
-                .read_rules_regent_model()?
-                .ok_or_else(|| missing("--regent-model"))?;
+                .read_rules_regent_model(tools, today)?
+                .ok_or_else(|| make_missing_model_error(tools, run, today, "--regent-model"))?;
             // Pi always records a thinking level, so a model without one
             // would fail the effort check after the hub started.
             let has_level = model
@@ -474,7 +480,7 @@ pub(crate) fn start_due_review(
         events::append_event(run, &started)?;
         return Ok(None);
     }
-    let start = match start_review(tools, run, own_pane, &reviewer, review, cwd) {
+    let start = match start_review(tools, run, own_pane, &reviewer, review, cwd, now.date()) {
         Ok(()) => ReviewStart::Started {
             old: old.clone(),
             reviewer,
@@ -488,9 +494,34 @@ pub(crate) fn start_due_review(
     Ok(Some(start))
 }
 
+/// Returns the error for a model flag, such as `--model`, when no live
+/// rule names its model. When an unapproved line names one, the error
+/// says to run `hub rules adopt`. When the rules cannot be read, it
+/// returns that file error instead.
+fn make_missing_model_error(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    today: Date,
+    flag: &str,
+) -> HubError {
+    let rules = run.path().join("rules.md");
+    let sorted = match rules::read_sorted_rules(run, tools, today) {
+        Ok(sorted) => sorted,
+        Err(error) => return error,
+    };
+    let named = format!("{flag} '");
+    if sorted.unapproved.iter().any(|line| line.contains(&named)) {
+        return HubError::NotDone(format!(
+            "{} has a {flag} '...' line the user has not approved; run hub rules adopt",
+            rules.display()
+        ));
+    }
+    HubError::NotDone(format!("{} has no live {flag} '...' rule", rules.display()))
+}
+
 /// Starts `reviewer` in a new tab of the hub's own workspace, on the
-/// `rules.md` model at `REVIEW_EFFORT`, and gives it the `review`
-/// handoff.
+/// model of the live `--model` rule at `REVIEW_EFFORT`, and gives it the
+/// `review` handoff.
 fn start_review(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -498,11 +529,10 @@ fn start_review(
     reviewer: &str,
     review: &Path,
     cwd: &Path,
+    today: Date,
 ) -> Result<(), HubError> {
-    let Some(model) = run.read_rules_model()? else {
-        return Err(HubError::NotDone(
-            "rules.md has no --model '...' line".to_owned(),
-        ));
+    let Some(model) = run.read_rules_model(tools, today)? else {
+        return Err(make_missing_model_error(tools, run, today, "--model"));
     };
     let base = model
         .split_once('#')

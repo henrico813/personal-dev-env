@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
+use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::{AgentName, HubError};
+use super::{AgentName, HubError, Tools};
+use crate::commands::rules;
 
 /// The model in `rules.md`, written as `--model '<provider>/<model>#<effort>'`.
 static RULES_MODEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"--model '([^']+)'").unwrap());
@@ -305,19 +307,40 @@ impl RunFolder {
         Ok(stamp)
     }
 
-    /// Returns the model of the last `--model '...'` line in
-    /// `rules.md`, or `None`.
-    pub(crate) fn read_rules_model(&self) -> Result<Option<String>, HubError> {
-        let rules = self.read_optional_file("rules.md")?;
-        let last = RULES_MODEL.captures_iter(&rules).last();
-        Ok(last.map(|found| found[1].to_owned()))
+    /// Returns the model of the last `--model '...'` in a live rule of
+    /// `rules.md`, or `None`. A line the user never approved counts only
+    /// through the date in the `rules-adopt-pending` file.
+    pub(crate) fn read_rules_model(
+        &self,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<Option<String>, HubError> {
+        self.find_model_in_live_rules(&RULES_MODEL, tools, today)
     }
 
-    /// Returns the model of the last `--regent-model '...'` line in
-    /// `rules.md`, or `None`.
-    pub(crate) fn read_rules_regent_model(&self) -> Result<Option<String>, HubError> {
-        let rules = self.read_optional_file("rules.md")?;
-        let last = RULES_REGENT_MODEL.captures_iter(&rules).last();
+    /// Returns the model of the last `--regent-model '...'` in a live
+    /// rule of `rules.md`, or `None`.
+    pub(crate) fn read_rules_regent_model(
+        &self,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<Option<String>, HubError> {
+        self.find_model_in_live_rules(&RULES_REGENT_MODEL, tools, today)
+    }
+
+    /// Returns the model in the last live rule that names one, or `None`.
+    /// The model is the text the pattern's first group captures.
+    fn find_model_in_live_rules(
+        &self,
+        pattern: &Regex,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<Option<String>, HubError> {
+        let sorted = rules::read_sorted_rules(self, tools, today)?;
+        let last = sorted
+            .list_live_rules()
+            .flat_map(|line| pattern.captures_iter(line))
+            .last();
         Ok(last.map(|found| found[1].to_owned()))
     }
 
