@@ -1,10 +1,15 @@
 //! Runs `hub ask` and `hub answer`, which keep a question for the user
-//! on its card. `find_problems` names the parts a question file needs.
+//! on its card. A pick is a question with a `Pick:` line under its
+//! title, which names the choice its work goes on with before the user
+//! answers. `find_problems` names the parts a question file needs.
 
 use super::Outcome;
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
-use crate::shared::question_numbers::read_batch;
-use crate::shared::questions::{FIELDS, IF_NO_REPLY, LISTED_STAGES, RECOMMENDED, split_question};
+use crate::shared::question_numbers::{NumberEntry, NumberFile, read_batch};
+use crate::shared::questions::{
+    FIELDS, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, is_state_line,
+    read_item_state, split_question,
+};
 use crate::shared::{HubError, Tools};
 
 /// The card section an answered question moves to.
@@ -12,16 +17,37 @@ const DECISIONS: &str = "Decisions";
 
 /// Adds the question in `text` to the card's Open Questions, where
 /// `card` gives it a Q number and today's date. Prints a line such as
-/// `DEMO-KB-007 asks 'Deploy tonight?'`.
+/// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, it adds a `Pick:`
+/// line under the title, with the label the `Recommended:` line starts
+/// with. The printed line then ends `, and goes on with pick A`.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone`, changing nothing, when `text` lacks a part the
-/// user needs to decide, the card is in a stage the hub lists no
-/// questions from, such as draft or done, or the card already asks
-/// a question with the same title.
-pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, HubError> {
+/// user needs to decide or has a `Pick:` or `Held:` line, the card is
+/// in a stage the hub lists no questions from, such as draft or done,
+/// or the card already asks a question with the same title. With
+/// `pick`, also when the `Recommended:` line names no choice as
+/// `find_pick_label` reads it.
+pub fn run_ask(
+    tools: &Tools<'_>,
+    key: &CardKey,
+    text: &str,
+    pick: bool,
+) -> Result<Outcome, HubError> {
     let question = read_question(text)?;
+    let label = if pick {
+        let label = find_pick_label(&question[1..]).ok_or_else(|| {
+            HubError::NotDone(format!(
+                "question '{}': the Recommended: line names no single choice, \
+                 so it cannot be a pick; ask it without --pick",
+                question[0]
+            ))
+        })?;
+        Some(label)
+    } else {
+        None
+    };
     let note = tools.cards.read_card(key)?;
     let stage = note.stage;
     let is_listed = stage.is_some_and(|stage| LISTED_STAGES.contains(&stage));
@@ -47,14 +73,16 @@ pub fn run_ask(tools: &Tools<'_>, key: &CardKey, text: &str) -> Result<Outcome, 
             open.number
         )));
     }
-    tools
-        .cards
-        .add_item(key, OPEN_QUESTIONS, &format_item(&question))?;
-    Ok(Outcome::from_line(format!(
-        "{} asks '{}'",
-        key.as_str(),
-        question[0]
-    )))
+    tools.cards.add_item(
+        key,
+        OPEN_QUESTIONS,
+        &format_item(&question, label.as_deref()),
+    )?;
+    let asked = format!("{} asks '{}'", key.as_str(), question[0]);
+    Ok(Outcome::from_line(match label {
+        Some(label) => format!("{asked}, and goes on with pick {label}"),
+        None => asked,
+    }))
 }
 
 /// Moves the card's open question Q`number` to Decisions, with `answer`
@@ -106,7 +134,7 @@ pub fn run_answer(
     // listed rather than losing it.
     tools
         .cards
-        .add_item(key, DECISIONS, &format_item(&decision))?;
+        .add_item(key, DECISIONS, &format_item(&decision, None))?;
     let make_partly_done = |error: HubError| HubError::PartlyDone {
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),
         error: Box::new(error),
@@ -152,7 +180,8 @@ pub fn run_answer(
 /// `run_answer` does, and prints the echo, such as
 /// `Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
 /// The echo names the question, so a reply that hit the wrong one shows
-/// at once.
+/// at once. When the item is a pick, held or not, the echo ends with
+/// how the answer compares to it, such as `(differs from the pick, A)`.
 ///
 /// # Errors
 ///
@@ -164,31 +193,104 @@ pub fn run_answer_number(
     number: u32,
     answer: &str,
 ) -> Result<Outcome, HubError> {
-    let batch = read_batch(tools.state_folder)?;
+    let batch = read_batch(tools.state_folder, NumberFile::Questions)?;
     let Some(entry) = batch.find_number(number) else {
         return Err(HubError::NotDone(format!(
             "Q{number} is not in the list; run hub waiting and show it to the user"
         )));
     };
-    let note = tools.cards.read_card(&entry.key)?;
-    let Some(item) = note
-        .open_questions
-        .into_iter()
-        .find(|item| item.number == entry.card_number && item.text == entry.title)
-    else {
-        return Err(HubError::NotDone(format!(
-            "Q{number} '{}' is no longer open on {}; it may be answered already",
-            entry.title,
-            entry.key.as_str()
-        )));
-    };
+    let item = find_numbered_item(tools, &format!("Q{number}"), entry)?;
     run_answer(tools, &entry.key, entry.card_number, answer)?;
-    Ok(Outcome::from_line(format!(
+    let mut echo = format!(
         "Q{number} ({}) {} -> {}",
         entry.key.as_str(),
         entry.title,
         find_choice(&item.lines, answer)
+    );
+    let state = read_item_state(&item.lines);
+    if let ItemState::Pick { choice } | ItemState::HeldPick { choice, .. } = state {
+        echo.push(' ');
+        echo.push_str(&compare_to_pick(&item.lines, answer, &choice));
+    }
+    Ok(Outcome::from_line(echo))
+}
+
+/// Records the user's reply to pick number P`number` on its card, as
+/// `run_answer` does. Decisions keeps the item's `Pick:` lines above
+/// `Answer:`. It prints the echo, such as `P2 (DEMO-102) Old logs -> B:
+/// keep them (differs from the pick, A)`, so the hub sees at once that
+/// the work must change.
+///
+/// # Errors
+///
+/// `HubError::NotDone`, changing nothing, when no pick holds
+/// P`number`, its card no longer has it open under the title the user
+/// saw, or the item now waits on the user, as a question or a held
+/// pick. Otherwise as `run_answer`.
+pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<Outcome, HubError> {
+    let batch = read_batch(tools.state_folder, NumberFile::Picks)?;
+    let Some(entry) = batch.find_number(number) else {
+        return Err(HubError::NotDone(format!(
+            "P{number} is not in the list; run hub picks and show it to the user"
+        )));
+    };
+    let item = find_numbered_item(tools, &format!("P{number}"), entry)?;
+    let ItemState::Pick { choice } = read_item_state(&item.lines) else {
+        return Err(HubError::NotDone(format!(
+            "P{number} '{}' waits on the user now; answer it by the Q number \
+             hub waiting shows",
+            entry.title
+        )));
+    };
+    run_answer(tools, &entry.key, entry.card_number, answer)?;
+    Ok(Outcome::from_line(format!(
+        "P{number} ({}) {} -> {} {}",
+        entry.key.as_str(),
+        entry.title,
+        find_choice(&item.lines, answer),
+        compare_to_pick(&item.lines, answer, &choice)
     )))
+}
+
+/// Returns the open item that `entry` numbers. `id`, such as `Q2` or
+/// `P2`, names it in the error.
+///
+/// # Errors
+///
+/// `HubError::NotDone` when the card no longer has the item open under
+/// the title the user saw.
+fn find_numbered_item(
+    tools: &Tools<'_>,
+    id: &str,
+    entry: &NumberEntry,
+) -> Result<OpenItem, HubError> {
+    let note = tools.cards.read_card(&entry.key)?;
+    note.open_questions
+        .into_iter()
+        .find(|item| item.number == entry.card_number && item.text == entry.title)
+        .ok_or_else(|| {
+            HubError::NotDone(format!(
+                "{id} '{}' is no longer open on {}; it may be answered already",
+                entry.title,
+                entry.key.as_str()
+            ))
+        })
+}
+
+/// Returns how `answer` compares to the pick, as `(same as the pick)`,
+/// `(differs from the pick, A)` for another choice's label, or `(the
+/// pick was A)` for any other answer, such as `B, but test first`.
+fn compare_to_pick(lines: &[String], answer: &str, pick: &str) -> String {
+    let label = answer.trim();
+    if label == pick {
+        return "(same as the pick)".to_owned();
+    }
+    let choices = split_question(lines).choices;
+    if choices.iter().any(|choice| choice.label == label) {
+        format!("(differs from the pick, {pick})")
+    } else {
+        format!("(the pick was {pick})")
+    }
 }
 
 /// Returns `answer` as the echo shows it. A bare choice label, such as
@@ -201,6 +303,23 @@ fn find_choice(lines: &[String], answer: &str) -> String {
         Some(choice) => format!("{label}: {}", choice.text),
         None => answer.to_owned(),
     }
+}
+
+/// Returns the choice label the `Recommended:` line of `lines` starts
+/// with, in the choice's own letter case and followed by a comma,
+/// period, colon, `)` or the line's end. `A, since ...` gives `A`, and
+/// `A separate card` gives `None`. It is stricter than
+/// `find_recommended`, which reads `A separate card` as choice A.
+pub(super) fn find_pick_label(lines: &[String]) -> Option<String> {
+    let parts = split_question(lines);
+    let line = parts.recommended_line?;
+    let line = line.trim();
+    let label = &line[..line.find([',', '.', ':', ')']).unwrap_or(line.len())];
+    parts
+        .choices
+        .into_iter()
+        .find(|choice| choice.label == label)
+        .map(|choice| choice.label)
 }
 
 /// Returns the question's title, then its other lines, blank lines
@@ -234,7 +353,9 @@ fn read_question(text: &str) -> Result<Vec<String>, HubError> {
 
 /// Lists each part the user needs to decide that `lines` lack, such as
 /// `no Recommended: line`. Lines that start with a space carry on the
-/// line above, so they are not parts.
+/// line above, so they are not parts. It adds one problem when any
+/// line, indented or not, starts with `Pick:` or `Held:`, since a
+/// question file may hold neither.
 fn find_problems(lines: &[String]) -> Vec<String> {
     let starts: Vec<&str> = lines
         .iter()
@@ -257,11 +378,22 @@ fn find_problems(lines: &[String]) -> Vec<String> {
             problems.push(format!("no {field} line"));
         }
     }
+    // An indented line counts too, since `hub` reads a `Pick:` line
+    // right under the title whatever its indent.
+    if lines.iter().any(|line| is_state_line(line.trim_start())) {
+        problems
+            .push("has a Pick: or Held: line; remove it and pass --pick to make a pick".to_owned());
+    }
     problems
 }
 
-/// Returns `lines` as one card item. Each line after the first starts
-/// with two spaces, so `card` keeps the whole question as one item.
-fn format_item(lines: &[String]) -> String {
-    lines.join("\n  ")
+/// Returns `lines` as one card item, with `pick` as a `Pick:` line
+/// right under the title. Each line after the first starts with two
+/// spaces, so `card` keeps the whole question as one item.
+fn format_item(lines: &[String], pick: Option<&str>) -> String {
+    let mut item = lines.to_vec();
+    if let Some(label) = pick {
+        item.insert(1, format!("{PICK} {label}"));
+    }
+    item.join("\n  ")
 }

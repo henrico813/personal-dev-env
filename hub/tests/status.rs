@@ -936,3 +936,41 @@ fn run_status_tells_watch_from_hub_next() {
     assert_eq!(status["watch"], "running");
     assert_eq!(status["watcher"], "stopped");
 }
+
+/// A pick lets its work go on, so a worker whose card holds only a
+/// pick must not be flagged as waiting on an open question. Flagged,
+/// the row would tell the hub that the session waits on the user, when
+/// no work waits for the answer.
+#[test]
+fn run_status_skips_pick_as_open_question() {
+    let mut test_tools = TestTools::new();
+    let plain_folder = test_tools.path().to_owned();
+    test_tools.herdr.agents = vec![Agent {
+        folders: vec![plain_folder],
+        ..make_agent("demo-kb-006-impl", AgentStatus::Idle)
+    }];
+    test_tools.cards.stages = [("DEMO-KB-006".to_owned(), Stage::InReview)].into();
+    test_tools.cards.card_notes.insert(
+        "DEMO-KB-006".to_owned(),
+        CardNote {
+            open_questions: vec![OpenItem {
+                number: 1,
+                asked: Some("2026-11-11".parse().unwrap()),
+                text: "Which bucket?".to_owned(),
+                lines: vec!["Pick: A".to_owned(), "- A. The old one".to_owned()],
+            }],
+            ..CardNote::default()
+        },
+    );
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "demo-kb-006-impl".to_owned(),
+            "kept".to_owned(),
+            "cannot reopen".to_owned()
+        )]
+    );
+}

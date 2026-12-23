@@ -17,7 +17,9 @@ use super::groups::{self, Group};
 use super::queue::{Hubs, Queue, read_queue};
 use super::since;
 use crate::commands::Outcome;
-use crate::shared::questions::{ChoiceLine, OpenQuestion, find_recommended, split_question};
+use crate::shared::questions::{
+    ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
+};
 use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
@@ -160,9 +162,13 @@ fn build_board_json(queue: &Queue) -> BoardJson {
 }
 
 /// Returns one question with its lines split into parts and its card's
-/// title from `queue.cards`.
+/// title from `queue.cards`. A held pick's `Went ahead on` line goes
+/// first in `text`.
 fn build_question(queue: &Queue, question: &OpenQuestion) -> QuestionJson {
-    let parts = split_question(&question.lines);
+    let mut parts = split_question(&question.lines);
+    if let Some(note) = format_held_note(&parts) {
+        parts.text.insert(0, note);
+    }
     let (recommended, recommended_why) = match &parts.recommended_line {
         Some(line) => find_recommended(line, &parts.choices),
         None => (None, String::new()),

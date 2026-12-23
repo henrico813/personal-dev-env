@@ -225,8 +225,8 @@ pub(super) fn build_groups(queue: &Queue) -> Vec<(Group, Vec<Item>)> {
 /// older questions, newest first.
 ///
 /// It builds the rows from `queue.questions` and `queue.waiting`.
-/// `read_open_questions` fills `queue.questions`, and `hub waiting`
-/// reads its questions through it too.
+/// `read_open_questions` fills `queue.questions`, the same list
+/// `hub waiting` gets from `read_open_items`.
 pub(super) fn list_waiting_items(queue: &Queue) -> Vec<Item> {
     // Each row's id, a card key or a session name, with the places of
     // its questions and sessions in the queue.

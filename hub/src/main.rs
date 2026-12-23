@@ -13,7 +13,8 @@ use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
-    self, AutoRunArg, AutoStep, Cli, Command, DeskStep, RulesAction, RunArg, WatchStep,
+    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesAction,
+    RunArg, WatchStep,
 };
 use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
@@ -21,8 +22,8 @@ use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
-    Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, reports, requests,
-    rules, send, sidebar, status, transcript, typed, usage, waiting, week,
+    Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, picks, reports,
+    requests, rules, send, sidebar, status, transcript, typed, usage, waiting, week,
 };
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
@@ -289,16 +290,31 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             now.date(),
             matches!(action, Some(RulesAction::Prune)),
         ),
-        Command::Ask { key, file } => {
+        Command::Ask { key, file, pick } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
                 path: file.clone(),
                 source,
             })?;
-            ask::run_ask(&tools, key, &text)
+            ask::run_ask(&tools, key, &text, *pick)
         }
         Command::Answer { values } => match cli::read_answer_values(values)? {
-            (Some(key), number, answer) => ask::run_answer(&tools, &key, number, answer),
-            (None, number, answer) => ask::run_answer_number(&tools, number, answer),
+            (AnswerTarget::Question(number), answer) => {
+                ask::run_answer_number(&tools, number, answer)
+            }
+            (AnswerTarget::Pick(number), answer) => ask::run_answer_pick(&tools, number, answer),
+            (AnswerTarget::CardItem(key, number), answer) => {
+                ask::run_answer(&tools, &key, number, answer)
+            }
+        },
+        Command::Picks { action } => match action {
+            None => picks::run_picks(&tools),
+            Some(PicksAction::Add { key, number }) => picks::run_picks_add(&tools, key, *number),
+            Some(PicksAction::Change {
+                key,
+                number,
+                label,
+                reason,
+            }) => picks::run_picks_change(&tools, key, *number, label, reason),
         },
         Command::Handoff {
             run,

@@ -15,6 +15,7 @@ pub mod flag;
 pub mod handoff;
 pub mod launch;
 pub mod next;
+pub mod picks;
 pub mod reports;
 pub mod requests;
 pub mod rules;
