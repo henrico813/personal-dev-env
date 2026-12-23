@@ -187,10 +187,10 @@ fn write_fake_request_approval(folder: &Path) {
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The built `hub`, run with only the variables it needs. It finds a
-/// stand-in `request-approval` in the test folder first on `PATH`. It
-/// cannot reach a running Herdr, since `HERDR_SOCKET_PATH` names a
-/// socket that does not exist.
+/// The built `hub`, run with only the variables it needs. The test
+/// folder is first on `PATH`, so a stand-in `request-approval` written
+/// there is the one `hub` runs. It cannot reach a running Herdr, since
+/// `HERDR_SOCKET_PATH` names a socket that does not exist.
 fn make_hub_command(test_tools: &TestTools) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hub"));
     command
@@ -303,7 +303,7 @@ fn rules_prune_command_moves_ended_rules() {
 /// Adopt asks only for lines with no hash, ended ones too. Asking again
 /// for an approved line would put it before the user on every adopt.
 #[test]
-fn rules_adopt_skips_lines_with_hash() {
+fn rules_adopt_asks_only_for_unhashed_lines() {
     let test_tools = TestTools::new();
     write_fake_request_approval(test_tools.path());
     let run = test_tools.run_path();
@@ -576,8 +576,8 @@ fn rules_carry_copies_only_approved_live_rules() {
     );
 }
 
-/// The new hub may already have rules of its own. Carry must keep them
-/// and their approvals, and add only what the new folder lacks.
+/// The new hub may already have rules of its own. Carry must keep
+/// them, and add only the lines and approvals the new folder lacks.
 #[test]
 fn rules_carry_keeps_new_folder_rules() {
     let test_tools = TestTools::new();

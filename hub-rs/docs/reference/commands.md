@@ -300,19 +300,27 @@ through `request-approval hub-rules` and exits with its code, 0 to 6.
 [request-approval's exit codes](../../../pdev/docs/reference/request-approval.md#exit-codes)
 lists what each code means. `request-approval` prints its own lines,
 with no `hub: ` in front.
+
 A FILE line that starts with `was: ` names a rule to remove, and each
-other line that is not empty is a new rule. Plain propose takes only new rules.
-`--change` takes both kinds. With `--end`, each line starts with
-`was: `. `hub approval-adapter` writes the lines to `rules.md` and
-their hashes to `rules-approved.json` only after the user says yes.
-`--end` moves the old rules to `rules-archive.md`. Exit 3 means the
-user has not answered yet; run the same command again later to read
-the answer. Ignore `request-approval`'s own rerun hint, which names a
-request file that propose has already removed. `hub`'s own errors,
-such as an unreadable FILE, also exit 1 or 2, the codes
-`request-approval` uses for failed and refused. A line on standard
-error that starts with `hub:` or `error:` marks one of `hub`'s own
-errors.
+other line that is not empty is a new rule. Plain propose takes only
+new rules. `--change` takes both kinds. With `--end`, each line starts
+with `was: `. After the user says yes, `request-approval` runs
+`hub approval-adapter`, which writes the new rules to `rules.md` and
+their hashes to `rules-approved.json`. A rule with no hash there was
+never approved. With `--change` it also removes the old rules, and
+with `--end` it moves them to `rules-archive.md`.
+
+Exit 3 means the user has not answered yet; run the same command again
+later to read the answer. Ignore `request-approval`'s own rerun hint,
+which names a request file that propose has already removed. Neither
+propose nor adopt takes the `--retry` that `request-approval` names
+after exit 5. Until the request expires, 4 hours after its last
+change, the same command exits 5 again.
+
+`hub`'s own errors, such as an unreadable FILE, also exit 1 or 2, the
+codes `request-approval` uses for failed and refused. A line on
+standard error that starts with `hub:` or `error:` comes from `hub`,
+not from `request-approval`.
 
 `hub rules adopt [--run DIR]` asks the same way to approve each `- `
 line that has no hash, ended ones too, and prints `nothing to adopt`
