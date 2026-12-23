@@ -38,7 +38,7 @@ pub mod wait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -52,6 +52,7 @@ use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
 use crate::shared::messages::{self, Delivery, MessageCounts, Target};
 use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
+use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_name, list_run_folders};
 use crate::shared::{HubError, Tools};
 use crate::shared::{facts, lifecycle};
 use events::{STALL_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
@@ -88,10 +89,6 @@ const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
 /// run approved late in the evening still counts the next morning, and
 /// old run folders stay quiet.
 pub(crate) const STALL_ALERT_MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
-
-/// The start of each run folder's name. The herdr-hub and auto-run
-/// skills make run folders as `~/.local/state/herdr-hub.XXXXXX`.
-pub(crate) const RUN_PREFIX: &str = "herdr-hub.";
 
 /// The watch's folder in the state folder, which holds its lock and its
 /// log.
@@ -935,26 +932,8 @@ fn find_watched_runs(
     agents: &[Agent],
     failures: &mut Vec<String>,
 ) -> Result<Vec<WatchedRun>, HubError> {
-    let wrap_file_error = |source| HubError::File {
-        path: runs_folder.to_owned(),
-        source,
-    };
-    let entries = match fs::read_dir(runs_folder) {
-        Ok(entries) => entries,
-        // No state folder means no hub ever ran here.
-        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => return Err(wrap_file_error(source)),
-    };
     let mut runs = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(wrap_file_error)?.path();
-        if !is_run_folder_name(&path) {
-            continue;
-        }
-        // A file with that name is not a run folder.
-        let Ok(run) = RunFolder::open(&path) else {
-            continue;
-        };
+    for run in list_run_folders(runs_folder)? {
         let read =
             load_watch_memory(&run).and_then(|watch| Ok((hub_events::load_memory(&run)?, watch)));
         let (memory, watch) = match read {
@@ -977,12 +956,6 @@ fn find_watched_runs(
     }
     runs.sort_by(|left, right| left.run.path().cmp(right.run.path()));
     Ok(runs)
-}
-
-/// Tells whether the path's last part starts with `herdr-hub.`.
-fn is_run_folder_name(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with(RUN_PREFIX))
 }
 
 /// Tells whether Herdr shows the agent idle or done.

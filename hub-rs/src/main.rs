@@ -31,6 +31,7 @@ use hub::external::programs::{self, SessionRef, opencode::OpenCodeProgram, pi::P
 use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
+use hub::shared::run_folder_search::find_run_folder;
 use hub::shared::{HubError, OwnedTools};
 use hub::watch::jobs::{self, JobPaths, RunBy};
 use hub::watch::wait::{self, WaitRequest};
@@ -111,11 +112,10 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
     };
     let tools = owned_tools.lend();
     let hub_run = env::var_os("HUB_RUN");
-    let find_run = |run: &RunArg| {
-        cli::find_run_folder(run.run.as_deref(), hub_run.as_deref(), Some(&local_state))
-    };
+    let find_run =
+        |run: &RunArg| find_run_folder(run.run.as_deref(), hub_run.as_deref(), Some(&local_state));
     let find_auto_run =
-        |run: &AutoRunArg| cli::find_run_folder(run.run.as_deref(), hub_run.as_deref(), None);
+        |run: &AutoRunArg| find_run_folder(run.run.as_deref(), hub_run.as_deref(), None);
     let now = Zoned::now();
     match &cli.command {
         Command::Status { run, json } => status::run_status(&tools, &find_run(run)?, *json, &now),

@@ -1,18 +1,17 @@
 //! Prints the hub's status, with each session and its state. Read
 //! `run_status` first. `build_status_rows` and the two format
-//! functions are pure and hold every rule of the output, so tests
-//! check them without Herdr.
+//! functions are pure, so tests check the output without Herdr.
 
 use jiff::Zoned;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
-use super::Outcome;
+use super::{Outcome, format_columns};
 use crate::external::cards::{Board, CardKey, Stage};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events;
 use crate::shared::facts::{self, HubLine};
-use crate::shared::lifecycle::{self, Lifecycle, SessionFacts, Verdict};
+use crate::shared::lifecycle::{self, Lifecycle, SessionFacts, Verdict, describe_why};
 use crate::shared::messages::MessageCounts;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools};
@@ -327,63 +326,6 @@ fn format_status_json(view: &StatusView) -> String {
 
 fn describe_running(running: bool) -> &'static str {
     if running { "running" } else { "stopped" }
-}
-
-/// Returns the short WHY cell, such as `unread report` or `1 held`,
-/// with `hand off` added at `HANDOFF_TOKENS` or more, or `-` when
-/// nothing needs saying.
-pub(crate) fn describe_why(
-    facts: &SessionFacts,
-    verdict: &Verdict,
-    time_zone: &TimeZone,
-) -> String {
-    let mut parts = Vec::new();
-    if !verdict.why.is_empty() {
-        parts.push(verdict.why.clone());
-    }
-    if let (Lifecycle::Parked, Some(record)) = (verdict.state, &facts.parked) {
-        let parked_at = record.parked_at.to_zoned(time_zone.clone());
-        parts.push(format!("since {}", parked_at.strftime("%m-%d %H:%M")));
-    }
-    if facts.messages.held > 0 {
-        parts.push(format!("{} held", facts.messages.held));
-    }
-    if facts.messages.unsure > 0 {
-        parts.push("unsure".to_owned());
-    }
-    if facts.messages.not_sent > 0 {
-        parts.push("not sent".to_owned());
-    }
-    if facts.context_tokens >= Some(HANDOFF_TOKENS) {
-        parts.push("hand off".to_owned());
-    }
-    if parts.is_empty() {
-        "-".to_owned()
-    } else {
-        parts.join(", ")
-    }
-}
-
-/// Pads each cell to its column's widest, two spaces apart, and trims
-/// the end of each line.
-pub(crate) fn format_columns<const N: usize>(table: &[[String; N]]) -> Vec<String> {
-    let mut widths = [0; N];
-    for row in table {
-        for (width, cell) in widths.iter_mut().zip(row) {
-            *width = (*width).max(cell.chars().count());
-        }
-    }
-    table
-        .iter()
-        .map(|row| {
-            let cells: Vec<String> = row
-                .iter()
-                .zip(widths)
-                .map(|(cell, width)| format!("{cell:width$}"))
-                .collect();
-            cells.join("  ").trim_end().to_owned()
-        })
-        .collect()
 }
 
 #[cfg(test)]

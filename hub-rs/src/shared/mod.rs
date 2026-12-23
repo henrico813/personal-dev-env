@@ -11,6 +11,7 @@ pub mod parking;
 pub(crate) mod question_numbers;
 pub(crate) mod questions;
 pub mod run_folder;
+pub mod run_folder_search;
 #[cfg(test)]
 pub(crate) mod test_values;
 pub(crate) mod tidy;

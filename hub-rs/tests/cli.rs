@@ -8,8 +8,8 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use hub::commands::cli::find_run_folder;
 use hub::shared::HubError;
+use hub::shared::run_folder_search::find_run_folder;
 
 use common::{TempFolder, read_script_calls};
 
