@@ -11,7 +11,7 @@ use super::events::Memory;
 use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
 use super::messages;
 use super::parking::ParkedRecord;
-use super::questions::LISTED_STAGES;
+use super::questions::{LISTED_STAGES, read_item_state};
 use super::run_folder::{ReportedNames, RunFolder};
 use super::{HubError, Tools};
 use crate::commands::sidebar;
@@ -514,9 +514,15 @@ fn check_card_worktrees(agent: &Agent, key: Option<&CardKey>) -> Unsaved {
 }
 
 /// Tells whether the card holds an open question that hub waiting
-/// lists, which needs a card in one of `LISTED_STAGES`.
+/// lists, which needs a card in one of `LISTED_STAGES`. A pick with
+/// no `Held:` line does not count, since its work goes on.
 fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
-    LISTED_STAGES.contains(&stage) && note.is_some_and(|note| !note.open_questions.is_empty())
+    LISTED_STAGES.contains(&stage)
+        && note.is_some_and(|note| {
+            note.open_questions
+                .iter()
+                .any(|item| read_item_state(&item.lines).waits())
+        })
 }
 
 /// Tells whether this session has a later session on the card's list

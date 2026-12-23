@@ -1,7 +1,8 @@
 #!/bin/bash
 # Opens the Super+q menu, or one desktop tool by name.
 # Example: desktop-menu.sh bluetooth, or desktop-menu.sh menu -filter blue
-# Inside rofi it is the "desktop" script mode, which lists the four tools.
+# Inside rofi it is the "desktop" script mode, which lists the four tools
+# and runs typed text that matches no row, such as xkill.
 set -uo pipefail
 
 self=$(readlink -f "$0")
@@ -37,6 +38,13 @@ open() {
     esac
 }
 
+# Runs text the user typed in the menu as a shell command. It starts detached
+# so this script returns at once, and with no output because rofi reads this
+# script's output as rows.
+run_typed() {
+    env -u ROFI_RETV -u ROFI_INFO setsid -f bash -c "$1" >/dev/null 2>&1
+}
+
 # Help text spans, as rofi markup.
 keys() {
     local line=""
@@ -48,11 +56,23 @@ keys() {
     printf '%s' "$line"
 }
 
-# rofi runs this script as a mode: ROFI_RETV 0 lists entries, 1 picks one.
+# rofi runs this script as a mode: ROFI_RETV 0 lists entries, 1 picks one,
+# and 2 passes typed text that matches no row in the menu.
 if [[ -n "${ROFI_RETV:-}" ]]; then
     if [[ "$ROFI_RETV" == 1 ]]; then
         open "${ROFI_INFO:-}"
         exit 0
+    fi
+    if [[ "$ROFI_RETV" == 2 ]]; then
+        # Text that starts with no command lists the rows again, which
+        # keeps the menu open. rofi clears the typed text.
+        read -r first_word _ <<<"${1:-}"
+        # The shell that runs the text expands ~/, but command -v does not.
+        first_word=${first_word/#\~\//$HOME/}
+        if command -v -- "$first_word" >/dev/null 2>&1; then
+            run_typed "$1"
+            exit 0
+        fi
     fi
     printf '\0markup-rows\x1ftrue\n'
     entry() {
