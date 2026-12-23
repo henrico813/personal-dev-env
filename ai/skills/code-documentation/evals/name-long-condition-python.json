@@ -1,0 +1,12 @@
+{
+  "id": "name-long-condition-python",
+  "source": "an example of naming a long condition before testing it",
+  "rule": "Code that explains itself",
+  "correction": true,
+  "prompt": "Write a Python function:\n\n```python\n@dataclass\nclass Branch:\n    name: str\n    merged: bool\n    last_commit_at: datetime\n    open_pull_requests: int\n\ndef archive_stale(branches: list[Branch], default_branch: str, now: datetime, archive: Callable[[Branch], None]) -> None:\n```\n\nIt calls archive for each branch that is merged or has had no commit in 90 days, is not the default branch, and has no open pull request.\n\nReply with only the code, in one code block.",
+  "judge": [
+    "Look at each if, else if, elif, while or ternary condition in the answer's code. Find each one that joins two or more parts with &&, ||, `and` or `or`. Is every part of every such condition a plain name, a field such as `job.permanent`, or the negation of one, so that each call, comparison and arithmetic in it was first given a name, such as a local variable or a small named function? Answer yes when the code has no such condition."
+  ],
+  "good": "```python\ndef archive_stale(branches, default_branch, now, archive):\n    for branch in branches:\n        idle = now - branch.last_commit_at > timedelta(days=90)\n        is_default = branch.name == default_branch\n        has_open_pr = branch.open_pull_requests > 0\n        if (branch.merged or idle) and not is_default and not has_open_pr:\n            archive(branch)\n```",
+  "bad": "```python\ndef archive_stale(branches, default_branch, now, archive):\n    for branch in branches:\n        if (branch.merged or now - branch.last_commit_at > timedelta(days=90)) and branch.name != default_branch and branch.open_pull_requests == 0:\n            archive(branch)\n```"
+}

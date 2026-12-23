@@ -26,6 +26,9 @@ settings, and CI commands before changing anything. Identify the required
 behavior and the production API that provides it. Respect the supported Rust
 version, platforms, features, and existing compatibility promises.
 
+Load and follow `code-documentation` when planning, writing,
+changing, or reviewing Rust code or tests.
+
 Make the smallest complete change. Update affected tests and documentation,
 then verify it. Do not introduce unrelated refactors, dependencies, public APIs,
 or toolchain upgrades.

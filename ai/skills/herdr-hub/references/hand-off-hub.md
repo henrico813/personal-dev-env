@@ -47,10 +47,9 @@ then add the line yourself in the form above. The new hub's tab gets
 it starts anything.
 
 Before it sends the handoff, `hub handoff` writes your review
-handoff; a regent hub gets none, as regent-hub.md says. It adds to
-the new hub's handoff that `hub clean` closes your tab once you are
-idle, and that `hub next --start-reviews` starts that review if the
-user asks for it.
+handoff. It adds to the new hub's handoff that `hub clean` closes
+your tab once you are idle, and that `hub next --start-reviews` starts
+that review if the user asks for it.
 It then reads back the reasoning effort of the new hub's first reply.
 Tell the user the effort it printed, never one you assume. When it
 exits 3 with `started <name>, but`, the new hub runs: tell the user,

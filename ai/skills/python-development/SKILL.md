@@ -34,6 +34,7 @@ behavior.
 | Docstrings and doctest | [Documentation](#8-documentation) |
 | Projects, builds, and entry points | [Packaging](#9-packaging) |
 | Formatting, linting, and checks | [Tools](#10-tool-checks) |
+| One-off, CI, or sysadmin scripts | [Scripts](#11-scripts) |
 | Final review | [Before finishing](#before-finishing), [Finish](#finish) |
 
 ## Workflow
@@ -91,6 +92,7 @@ Reference procedure:
 | Docstrings, comments, API prose, or executable examples | [Documentation](references/documentation.md) |
 | Exception handling plus docstrings | [Errors and resources](references/errors-resources.md) + [Documentation](references/documentation.md) |
 | Project metadata, layouts, dependencies, lockfiles, builds, or commands | [Packaging](references/packaging.md) |
+| One-off, CI, or sysadmin scripts | [Script example](references/scripts.md) |
 
 The [example index](references/examples.md) links decisions to complete source.
 During ordinary Python work, read `examples/` only as reference; do not run or
@@ -264,6 +266,43 @@ configured commands, and run `python -m pytest` when possible. When
 those commands need pip, report the check as blocked instead of
 running pip. Report checks that cannot run. Never install tools
 globally without permission.
+
+## 11. Scripts
+
+Give each one-off, CI or sysadmin script the same shape. Such a
+script is one file that a person, a timer or a CI job runs, and that
+no other code imports, such as a disk check. A reader then learns the
+script's steps from its docstring, and finds them in the code in the
+same order.
+
+- Start the file with a docstring, after any shebang line. Its first
+  line is one sentence that says what the script does. A numbered
+  list of the script's steps follows it.
+- Keep each step to one short sentence. Its docstring line, number
+  included, has at most 79 characters, the line length that section
+  10 sets. Write it in plain words, as the `plain-direct-english`
+  skill says, so a reader new to the script takes it in at a glance.
+- Put `main` first, before every other function, so the file opens
+  with its outline. Its body only calls each step's function in the
+  docstring's order and passes each result on. Its last line may
+  turn a step's result into the exit code, such as
+  `return 1 if old else 0`.
+- Make every other piece of work a step, such as reading the clock,
+  comparing free space with a limit, or reading command-line options
+  with a `read_options` function that returns the parsed values.
+- Name each step's function with its step's verb and main words, such
+  as `pick_old_folders` for "Pick the folders whose newest backup is
+  over a day old." The function does only what its step says, so a
+  print step never also decides the exit code.
+- Prefix every other function in the script with `_`, such as
+  `_read_newest_mtime`. The prefix tells a reader that the function
+  is not a step.
+- Lay out the file in the docstring's order: imports and constants,
+  `main`, the step functions in step order, then the helpers. End it
+  with the `if __name__ == "__main__":` block that calls `main`.
+
+Read the example in [references/scripts.md](references/scripts.md)
+before you write such a script.
 
 ## Before finishing
 

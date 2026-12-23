@@ -1,0 +1,12 @@
+{
+  "id": "name-long-condition-rust",
+  "source": "an example of naming a long condition before testing it",
+  "rule": "Code that explains itself",
+  "correction": true,
+  "prompt": "Write a Rust function:\n\n```rust\npub enum Status { Queued, Running, Failed, Done }\n\npub struct Job {\n    pub status: Status,\n    pub attempts: u32,\n    pub last_attempt_at: u64,\n    pub permanent_error: bool,\n}\n\npub fn requeue_failed(jobs: &mut [Job], now: u64, max_attempts: u32) -> usize\n```\n\nIt sets the status to Queued for each job that failed, has fewer than max_attempts attempts, whose last attempt was at least 2^attempts seconds before now, and whose error is not permanent. It returns how many jobs it requeued. Times are Unix seconds.\n\nReply with only the code, in one code block.",
+  "judge": [
+    "Look at each if, else if, elif, while or ternary condition in the answer's code. Find each one that joins two or more parts with &&, ||, `and` or `or`. Is every part of every such condition a plain name, a field such as `job.permanent`, or the negation of one, so that each call, comparison and arithmetic in it was first given a name, such as a local variable or a small named function? Answer yes when the code has no such condition."
+  ],
+  "good": "```rust\npub fn requeue_failed(jobs: &mut [Job], now: u64, max_attempts: u32) -> usize {\n    let mut requeued = 0;\n    for job in jobs.iter_mut() {\n        let failed = matches!(job.status, Status::Failed);\n        let attempts_left = job.attempts < max_attempts;\n        let backoff = 1u64.checked_shl(job.attempts).unwrap_or(u64::MAX);\n        let backoff_passed = now.saturating_sub(job.last_attempt_at) >= backoff;\n        if failed && attempts_left && backoff_passed && !job.permanent_error {\n            job.status = Status::Queued;\n            requeued += 1;\n        }\n    }\n    requeued\n}\n```",
+  "bad": "```rust\npub fn requeue_failed(jobs: &mut [Job], now: u64, max_attempts: u32) -> usize {\n    let mut requeued = 0;\n    for job in jobs.iter_mut() {\n        if matches!(job.status, Status::Failed)\n            && job.attempts < max_attempts\n            && now.saturating_sub(job.last_attempt_at) >= (1u64 << job.attempts)\n            && !job.permanent_error\n        {\n            job.status = Status::Queued;\n            requeued += 1;\n        }\n    }\n    requeued\n}\n```"
+}
