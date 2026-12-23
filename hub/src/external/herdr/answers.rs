@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::{
-    Agent, AgentKind, AgentStatus, DeskBoard, GO_TO_TOKEN, HerdrCode, HerdrError, NEEDS_YOU, Pane,
-    PlaceIds, ProcessInfo, Workspace,
+    Agent, AgentKind, AgentStatus, DeskBoard, GO_TO_TOKEN, HerdrCode, HerdrError, NEEDS_YOU,
+    NEEDS_YOU_AWAY, Pane, PlaceIds, ProcessInfo, Workspace,
 };
 
 /// Returns the refusal in an answer's `error` object, or `None` when
@@ -107,7 +107,10 @@ pub(super) fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, H
         focused: raw["focused"]
             .as_bool()
             .ok_or_else(|| make_missing_field_error("focused"))?,
-        marked: raw["state_labels"][status_word].as_str() == Some(NEEDS_YOU),
+        marked: matches!(
+            raw["state_labels"][status_word].as_str(),
+            Some(NEEDS_YOU | NEEDS_YOU_AWAY)
+        ),
         state_seq: raw["state_change_seq"]
             .as_u64()
             .ok_or_else(|| make_missing_field_error("state_change_seq"))?,
@@ -286,6 +289,20 @@ mod tests {
         let agent = parse_agent(&raw, None).unwrap();
 
         assert!(!agent.marked);
+    }
+
+    /// A flagged front hub reads `needs you, away` while the user is
+    /// away. Missing that mark, `hub status` would stop counting the
+    /// hub as waiting on the user.
+    #[test]
+    fn parse_agent_reads_mark_with_away() {
+        let answer: Value = serde_json::from_str(AGENT_LIST).unwrap();
+        let mut raw = answer["result"]["agents"][0].clone();
+        raw["state_labels"]["idle"] = Value::from("needs you, away");
+
+        let agent = parse_agent(&raw, None).unwrap();
+
+        assert!(agent.marked);
     }
 
     /// `agent get` leaves out `name` for a hub pane after the hub's

@@ -80,6 +80,17 @@ pub trait Cards {
     /// Removes the Open Questions item numbered `Q<number>`. `card`
     /// logs the removal by `hub`, so no Herdr pane is needed.
     fn remove_question(&self, key: &CardKey, number: u32) -> Result<(), CardError>;
+    /// Adds `line`, such as `Pick: A`, right under the title of the
+    /// card's open question Q`number`, above its other lines. `title`
+    /// must be the item's current first line after its
+    /// `Q3 asked DATE: ` head, since `card edit` writes it back.
+    fn add_question_line(
+        &self,
+        key: &CardKey,
+        number: u32,
+        title: &str,
+        line: &str,
+    ) -> Result<(), CardError>;
 }
 
 /// Runs the `card` command.
@@ -210,6 +221,30 @@ impl Cards for CardCli {
             key.as_str(),
             OPEN_QUESTIONS,
             &item,
+        ])
+        .map(drop)
+    }
+
+    fn add_question_line(
+        &self,
+        key: &CardKey,
+        number: u32,
+        title: &str,
+        line: &str,
+    ) -> Result<(), CardError> {
+        let item = format!("Q{number}");
+        // `card edit` replaces the title line and puts the indented line
+        // right under it, so the item's own later lines stay.
+        let text = format!("{title}\n  {line}");
+        self.run_card(&[
+            "edit",
+            "--by",
+            "hub",
+            "--",
+            key.as_str(),
+            OPEN_QUESTIONS,
+            &item,
+            &text,
         ])
         .map(drop)
     }

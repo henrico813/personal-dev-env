@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use jiff::Zoned;
 
-use super::Outcome;
+use super::{Outcome, sidebar};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
 use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, opencode};
@@ -202,9 +202,12 @@ pub fn run_launch(
         // the caller open after its successor took the work. This comes
         // last, so a failure here cannot skip the card link that
         // `run_clean` needs to close the caller.
+        let away_pane =
+            sidebar::find_away_pane(tools).map_err(|error| make_partly_done_error(&done, error))?;
+        let away = away_pane.as_ref() == Some(&caller.pane_id);
         tools
             .herdr
-            .clear_marks(&caller.pane_id)
+            .clear_marks(&caller.pane_id, away)
             .map_err(|error| make_partly_done_error(&done, error.into()))?;
         done.push(format!("cleared the mark of {}", caller.name));
         if let Some(session) = &caller.session_id {
