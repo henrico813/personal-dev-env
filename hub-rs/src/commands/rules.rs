@@ -1,9 +1,13 @@
 //! Runs `hub rules`, which prints the live rules of `rules.md`, and `hub rules
 //! prune`, which archives ended rules. A rule is a `- ` line that stays live
 //! until the tag at its end, such as `(until: 2026-12-01)`, says it ended.
-//! pdev's `request-approval` runs `hub approval-adapter` to write a rule after
-//! the user's yes. The adapter keeps each approved line's hash in
-//! `rules-approved.json`, so a line with no hash never got the user's yes.
+//!
+//! Also runs `hub approval-adapter`, which writes a change to `rules.md` only
+//! after the user approves it. `request-approval`, a program in this
+//! repository's `pdev` folder, asks the user. It runs the command twice, once
+//! to check the change and once to write it. Each approved line's SHA-256
+//! hash goes in `rules-approved.json`, so a rule line with no hash there
+//! never got the user's yes.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -31,7 +35,7 @@ pub(crate) const LIVE_RULE_LIMIT: usize = 40;
 /// Prune and each approved change hold this lock from their read of
 /// `rules.md` to their last write, so neither undoes the other.
 const RULES_LOCK: &str = "rules.md.lock";
-/// Maps the hash of each approved line to the request that approved it.
+/// Holds each approved line's hash, with the request and day of its approval.
 const APPROVED_LINES_FILE: &str = "rules-approved.json";
 
 /// The end tag at the end of a rule, such as `(until: never)`.
@@ -94,7 +98,8 @@ impl FromStr for RuleAction {
     }
 }
 
-/// The step pdev calls, prepare before it asks the user and run after a yes.
+/// Which half of an approval `request-approval` wants. Prepare comes before
+/// it asks the user, and run comes after the user's yes.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 pub enum AdapterStep {
     Prepare,
@@ -106,32 +111,34 @@ pub enum AdapterStep {
 #[serde(default, deny_unknown_fields)]
 struct RulesPayload {
     add: Vec<String>,
-    /// Lines that must still be in `rules.md` when the run starts.
+    /// Lines to take out of `rules.md`. Prepare and run refuse the change
+    /// when one is missing.
     remove: Vec<String>,
     /// Lines in `rules.md` to record as approved.
     adopt: Vec<String>,
 }
 
-/// The `rules-approved.json` file, keyed by `hash_line`.
+/// The contents of `rules-approved.json`. `lines` maps each approved line's
+/// SHA-256 hash to its approval.
 #[derive(Serialize, Deserialize)]
 struct ApprovedLines {
     version: u32,
     lines: BTreeMap<String, ApprovedLine>,
 }
 
-/// The approval of one line.
+/// Which request approved a line, and on what day.
 #[derive(Clone, Serialize, Deserialize)]
 struct ApprovedLine {
-    /// The ID of the request the user approved.
     request: String,
     approved: Date,
 }
 
-/// One call from pdev, with the keys its `execadapter.go` sends.
+/// One call from `request-approval`, as JSON on standard input.
 #[derive(Deserialize)]
 struct AdapterCall {
     protocol: u32,
     action: String,
+    /// The run folder that holds `rules.md`.
     directory: PathBuf,
     /// The request file's JSON, sent to prepare.
     #[serde(default)]
@@ -190,7 +197,13 @@ pub fn run_rules(
 }
 
 /// Answers one JSON call from `request-approval` with one JSON line. Prepare
-/// checks a proposal and builds its card, and run writes it after the yes.
+/// checks a proposed change and builds the approval card, the summary the
+/// user reads before answering. Run writes the change after the user's yes.
+///
+/// # Errors
+/// Returns an error only when the call does not parse or its protocol is
+/// not 1. A refusal or a failed run is an `Ok` reply whose JSON holds
+/// `refused` or an `exit` of 1.
 pub fn run_approval_adapter(
     step: AdapterStep,
     call: &str,
@@ -206,7 +219,7 @@ pub fn run_approval_adapter(
     }
     let mut reply = match step {
         AdapterStep::Prepare => {
-            prepare_rules(call).unwrap_or_else(|reason| json!({"refused": reason}))
+            prepare_rule_change(call).unwrap_or_else(|reason| json!({"refused": reason}))
         }
         AdapterStep::Run => match write_approved_change(call, today) {
             Ok(output) => json!({"exit": 0, "output": output, "unchanged": false}),
@@ -222,8 +235,9 @@ pub fn run_approval_adapter(
 }
 
 /// Checks a proposal against `rules.md` and returns the payload and the
-/// card to show. It only reads, and each `Err` is the refusal pdev prints.
-fn prepare_rules(call: AdapterCall) -> Result<Value, String> {
+/// approval card. It only reads files. Each `Err` holds the refusal text
+/// that `request-approval` prints.
+fn prepare_rule_change(call: AdapterCall) -> Result<Value, String> {
     let action: RuleAction = call.action.parse()?;
     let payload: RulesPayload =
         serde_json::from_value(call.input).map_err(|error| error.to_string())?;
@@ -253,34 +267,36 @@ fn prepare_rules(call: AdapterCall) -> Result<Value, String> {
     if let Some(line) = payload.add.iter().find(has_line) {
         return Err(format!("'{line}' is already in rules.md"));
     }
-    let card = build_card(action, &payload);
+    let card = build_approval_card(action, &payload);
     Ok(json!({"payload": payload, "card": card}))
 }
 
 /// Refuses a payload whose kinds of lines do not match its action.
 fn check_payload_shape(action: RuleAction, payload: &RulesPayload) -> Result<(), String> {
-    let given = (
-        !payload.add.is_empty(),
-        !payload.remove.is_empty(),
-        !payload.adopt.is_empty(),
-    );
-    let (wanted, kinds) = match action {
-        RuleAction::Add => ((true, false, false), "add lines only"),
-        RuleAction::Change => ((true, true, false), "remove and add lines"),
-        RuleAction::End => ((false, true, false), "remove lines only"),
-        RuleAction::Adopt => ((false, false, true), "adopt lines only"),
+    let adds = !payload.add.is_empty();
+    let removes = !payload.remove.is_empty();
+    let adopts = !payload.adopt.is_empty();
+    let (fits, kinds) = match action {
+        RuleAction::Add => (adds && !removes && !adopts, "add lines only"),
+        RuleAction::Change => (adds && removes && !adopts, "remove and add lines"),
+        RuleAction::End => (!adds && removes && !adopts, "remove lines only"),
+        RuleAction::Adopt => (!adds && !removes && adopts, "adopt lines only"),
     };
-    if given == wanted {
+    if fits {
         Ok(())
     } else {
         Err(format!("{} takes {kinds}", action.as_str()))
     }
 }
 
-/// Builds the card pdev shows, with the change as a diff. A one-line
-/// change asks on the phone with its line as the subject.
-/// A longer one gets a count and is answered on a screen.
-fn build_card(action: RuleAction, payload: &RulesPayload) -> Value {
+/// Builds the approval card, with the change as a diff. An adopt line gets
+/// two spaces, as an unchanged diff line does.
+///
+/// A one-line change has its line as the subject. Its `phone` value is `ask`,
+/// so `request-approval` sends the question to the user's phone. A longer
+/// change has a count as the subject. Its `phone` value is `notice`, so
+/// nothing goes to the phone and the user answers at a terminal.
+fn build_approval_card(action: RuleAction, payload: &RulesPayload) -> Value {
     let marked: Vec<(&str, &String)> = payload
         .remove
         .iter()
@@ -313,7 +329,8 @@ fn build_card(action: RuleAction, payload: &RulesPayload) -> Value {
 
 /// Writes an approved change if `rules.md` still holds each remove and adopt
 /// line, and no add line. A failure that may have left a file changed sets
-/// `unchanged` to false, so pdev keeps the request for a check by hand.
+/// `unchanged` to false, so `request-approval` keeps the request for a check
+/// by hand.
 fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFailure> {
     let action: RuleAction = call.action.parse().map_err(fail_unchanged)?;
     let payload: RulesPayload = serde_json::from_value(call.payload).map_err(fail_unchanged)?;
@@ -323,7 +340,8 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
     let mut approved = read_approved_lines(&run).map_err(fail_unchanged)?;
     let has_line = |line: &String| text.lines().any(|kept| kept == line);
     let old_lines_kept = payload.remove.iter().chain(&payload.adopt).all(has_line);
-    if !old_lines_kept || payload.add.iter().any(has_line) {
+    let new_line_present = payload.add.iter().any(has_line);
+    if !old_lines_kept || new_line_present {
         return Err(fail_unchanged(
             "rules.md changed since the request; ask again",
         ));
