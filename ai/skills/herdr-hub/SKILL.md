@@ -325,10 +325,10 @@ you make any card.
 ## Cleanup
 
 The hub owns closing. `hub next` names each session that turns
-`to-close` or `to-park` once, but closes nothing. Run `hub clean
---dry-run` to see what it would do, and `hub clean` to close each
-`to-close` session's tab and park each `to-park` session. It logs each
-to `notes.md`. A parked session's ID is kept, and a message sent to it
+`to-close` or `to-park` once, but closes nothing. Run
+`hub clean --dry-run` to see what it would do, and `hub clean` to close
+each `to-close` session's tab and park each `to-park` session. It logs
+each to `notes.md`. A parked session's ID is kept, and a message sent
 with `hub send` reopens it in a new tab. Run `hub park <name>` to park
 one `to-park` session now. Never close a `kept` session; its WHY says
 what closing would lose. `hub clean` never closes a worker whose handoff
