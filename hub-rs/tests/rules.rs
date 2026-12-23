@@ -189,8 +189,8 @@ fn write_fake_request_approval(folder: &Path) {
 
 /// The built `hub`, run with only the variables it needs. The test
 /// folder is first on `PATH`, so a stand-in `request-approval` written
-/// there is the one `hub` runs. It cannot reach a running Herdr, since
-/// `HERDR_SOCKET_PATH` names a socket that does not exist.
+/// there is the one `hub` runs. `hub` cannot reach a running Herdr,
+/// since `HERDR_SOCKET_PATH` names a socket that does not exist.
 fn make_hub_command(test_tools: &TestTools) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hub"));
     command
@@ -532,10 +532,10 @@ fn damaged_approved_file_stops_run_and_prune() {
     assert!(!folder.join("rules-archive.md").exists());
 }
 
-/// The next hub follows the carried rules without asking, so carry must
-/// copy only live rules the user approved, each with where it came
-/// from. `--from` must name the folder carry reads, or carry would
-/// write the new folder's rules into the old one.
+/// The next hub follows the carried rules without asking the user. So
+/// carry must copy only live rules the user approved, and record the
+/// folder each came from. `--from` must name the folder carry reads, or
+/// carry would write the new folder's rules into the old one.
 #[test]
 fn rules_carry_copies_only_approved_live_rules() {
     let test_tools = TestTools::new();
