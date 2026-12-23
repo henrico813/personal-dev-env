@@ -13,7 +13,7 @@ linked as `pde-check-branch` and checked with `--help`.
 
 The installer builds `glimmer` from the Rust source in `glimmer/`
 with Cargo and checks it with `help` after activation. It builds
-`hub`, the Rust hub, from `hub-rs/` the same way and checks it
+`hub`, the Rust hub, from `hub/` the same way and checks it
 with `--version`.
 A failed check restores the previous tools through the installer's journal.
 

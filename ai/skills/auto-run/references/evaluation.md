@@ -25,7 +25,7 @@ show) printf -- '---\nstage: todo\nproject: Lantern\n---\n\n'
       printf '# DEMO-KB-007 Retry failed uploads\n' ;;
 board) printf '%s\n' 'draft 0  todo 1  active 0' \
   'in-review 0  blocked 0' 'done 0  dropped 0' \
-  'active 0 of 8, in-review 0 of 6' ;;
+  'active 0 of 16, in-review 0 of 12' ;;
 *) exit 1 ;;
 esac
 EOF
