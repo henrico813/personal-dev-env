@@ -40,6 +40,8 @@ the Nixpkgs manual and the NixOS manual, which `README.md` lists.
   folder into the Nix store first.
 - Lazy: Nix works out a value only when something uses it. This is
   why a name may be used above the line that defines it.
+- `import ./file.nix`: loads a Nix file and gives its value, often a
+  function that the caller then calls.
 
 ## Packages
 
@@ -63,12 +65,17 @@ the Nixpkgs manual and the NixOS manual, which `README.md` lists.
   run, such as `pytest`.
 - `doCheck = true`: run `checkPhase`. `dontBuild = true`: skip the
   compile phase, for a package with nothing to compile.
-- `runHook preInstall`: runs any extra commands another part of
-  Nixpkgs attached before or after a phase. A phase you write keeps
-  these two lines so those commands still run.
+- `runHook preInstall` and `runHook postInstall`: run any extra
+  commands another part of Nixpkgs attached before and after the
+  install phase. A phase you write keeps both lines so those commands
+  still run. Each phase has its own pair, such as `preCheck` and
+  `postCheck`.
 - `mkDerivation`: the Nixpkgs function that makes a derivation. It
   runs phases in a fixed order, such as `checkPhase` for tests and
   `installPhase` to fill the output folder, `$out`.
+- `stdenvNoCC`: the build environment with no C compiler, for a
+  package with nothing to compile. `stdenvNoCC.mkDerivation` makes a
+  derivation in it.
 - `callPackage`: calls the function in a package file. It fills each
   argument that is the name of a package in Nixpkgs, such as
   `python3`, and takes the rest from the set the caller gives.
@@ -88,7 +95,9 @@ the Nixpkgs manual and the NixOS manual, which `README.md` lists.
   description. Another file gives them values.
 - `config`: the values a module sets, such as systemd units. A
   module with no `options` may leave the word out and give the
-  values directly.
+  values directly. The `config` argument of the module function is a
+  different thing: it holds the merged values of every module, so
+  `config.services.backupCheck` reads what the host set.
 - `mkOption`, `mkEnableOption`: declare one option. `mkEnableOption`
   declares a yes or no option that is off by default.
 - `mkIf condition { ... }`: sets the values only when the condition

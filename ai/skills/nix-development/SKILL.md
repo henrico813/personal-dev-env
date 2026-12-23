@@ -102,12 +102,14 @@ Read both before you write a file in this layout.
    first, as "Write a function only for a real difference" says,
    since calling it makes something.
 
-   The test: the last block places the parts, plus only
-   `hostSettings` and a package's plain facts, as step 5 says. Any
-   other value stays in the `let` block. So a build result that only
-   a later part uses, such as an unpacked archive, is a value. Name
-   it with a noun, such as `unpackedApp`, even when a header step
-   says how it is made.
+   To tell a part from a value, look at the last block, which step 5
+   describes. It places each part in an option or a build phase.
+   Besides the parts, it holds only `hostSettings` and a package's
+   plain facts. Any other value stays in the `let` block. So a build
+   result that only a later part uses, such as an unpacked archive,
+   is a value. Name it with a noun, such as `unpackedApp`. Give it no
+   header step of its own; the step of the part that uses it may say
+   how it is made.
 
 5. End with a short block that only assigns each name to its place,
    in the order of the steps. This block is the file's table of
@@ -214,8 +216,8 @@ makes the reader jump for nothing.
 ## Keep logic out of Nix
 
 A Nix file declares three things: what exists, when it runs and with
-which settings. Work with a step, a condition or a loop goes into a
-script that a package builds.
+which settings. Code that runs commands one after another, tests a
+condition or loops goes into a script that a package installs.
 
 - Put each script in its own file beside the package's `default.nix`,
   not in a string inside a Nix file. A linter and tests can then
@@ -256,7 +258,7 @@ Follow the `code-documentation` skill. These rules add to it.
 - Explain a Nix function, keyword or option the first time a file
   uses it, in one or two sentences, when a reader of another language
   would not guess what it does from its name. `callPackage`, `rec`,
-  `mkIf` and `symlinkJoin` need this; `systemd.services` and
+  `mkIf` and `mkMerge` need this; `systemd.services` and
   `mkEnableOption` do not.
 
   ```nix
@@ -318,7 +320,9 @@ Nix can prove it.
    ```
 
    Use the package's folder and the settings its module passes; any
-   values do, as long as both runs use the same ones.
+   values do, as long as both runs use the same ones. `--impure` lets
+   the expression read the checkout's folder and the current system,
+   which a pure evaluation does not allow.
 4. Run the repository's check command and its formatter.
 
 Report which of these you ran. A different path after a change you

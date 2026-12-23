@@ -7,9 +7,9 @@ can follow. `SKILL.md` defines when and how agents use it.
 
 The examples use the NixOS module system and Nixpkgs functions that
 have been stable for years: `mkOption`, `mkEnableOption`, `mkIf`,
-`callPackage`, `stdenvNoCC.mkDerivation`, `makeWrapper` and
-`writeShellApplication`. Check the repository's pinned Nixpkgs in
-`flake.lock` before you use a newer function.
+`callPackage`, `stdenvNoCC.mkDerivation` and `makeWrapper`. The
+glossary also covers `writeShellApplication`. Check the repository's
+pinned Nixpkgs in `flake.lock` before you use a newer function.
 
 ## Sources
 

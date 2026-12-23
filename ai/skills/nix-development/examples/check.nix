@@ -25,6 +25,8 @@ let
     };
   };
 
+  # import loads a Nix file and gives its value. eval-config.nix is the
+  # NixOS function that merges a list of modules into one configuration.
   host = import (nixpkgs + "/nixos/lib/eval-config.nix") {
     inherit system;
     modules = [
@@ -39,5 +41,7 @@ pkgs.writeText "backup-check-units" (
     stateFolder = host.config.systemd.tmpfiles.rules;
     checkTimer = host.config.systemd.timers.backup-check.timerConfig;
     checkCommand = host.config.systemd.services.backup-check.serviceConfig.ExecStart;
+    watchdogTimer = host.config.systemd.timers.backup-check-watchdog.timerConfig;
+    watchdogCommand = host.config.systemd.services.backup-check-watchdog.serviceConfig.ExecStart;
   }
 )

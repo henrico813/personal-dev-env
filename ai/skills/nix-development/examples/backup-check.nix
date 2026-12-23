@@ -29,6 +29,8 @@ let
     };
   };
 
+  # The values the host gave for the options above. The config argument
+  # holds the merged values of every module.
   settings = config.services.backupCheck;
 
   # The folder is not on the backup disk, so a failed disk cannot
