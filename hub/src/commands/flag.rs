@@ -12,9 +12,10 @@ pub fn run_flag(
     on_this_machine: bool,
 ) -> Result<Outcome, HubError> {
     let agent = tools.herdr.get_agent(name.as_str())?;
+    let away = shows_away_word(tools, &agent.pane_id, on_this_machine)?;
     tools
         .herdr
-        .mark_needs_you(&agent.pane_id, choose_marked_states(agent.status))?;
+        .mark_needs_you(&agent.pane_id, choose_marked_states(agent.status), away)?;
     let mut outcome = Outcome::from_line(format!("flagged {}", name.as_str()));
     outcome
         .lines
@@ -30,12 +31,28 @@ pub fn run_unflag(
     on_this_machine: bool,
 ) -> Result<Outcome, HubError> {
     let agent = tools.herdr.get_agent(name.as_str())?;
-    tools.herdr.clear_marks(&agent.pane_id)?;
+    let away = shows_away_word(tools, &agent.pane_id, on_this_machine)?;
+    tools.herdr.clear_marks(&agent.pane_id, away)?;
     let mut outcome = Outcome::from_line(format!("unflagged {}", name.as_str()));
     outcome
         .lines
         .extend(refresh_go_to_list(tools, on_this_machine));
     Ok(outcome)
+}
+
+/// Returns whether `pane_id` is the row that shows the word `away`,
+/// so the mark keeps the word. When `on_this_machine` is false it
+/// returns false, since another machine's away state is out of reach.
+fn shows_away_word(
+    tools: &Tools<'_>,
+    pane_id: &str,
+    on_this_machine: bool,
+) -> Result<bool, HubError> {
+    if !on_this_machine {
+        return Ok(false);
+    }
+    let away_pane = sidebar::find_away_pane(tools)?;
+    Ok(away_pane.as_deref() == Some(pane_id))
 }
 
 /// Sets the "go to" list again, so the mark's change shows even when
