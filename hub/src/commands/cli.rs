@@ -354,11 +354,11 @@ a merge, a done card, or never
         #[command(subcommand)]
         step: Option<RulesStep>,
     },
-    // `request-approval`, pdev's approval program, runs this command once to
+    // `request`, pdev's approval program, runs this command once to
     // check a proposed change to `rules.md`, and again to write it after the
     // user approves. A person never types it, so help hides it.
     #[command(hide = true)]
-    ApprovalAdapter { step: AdapterStep },
+    Approval { step: AdapterStep },
     /// Put a question on a card
     ///
     /// Adds the question in FILE to the card's Open Questions, where
@@ -749,9 +749,9 @@ pub enum RulesStep {
     Prune,
     /// Ask the user to add, change or end rules
     ///
-    /// Sends FILE's lines to request-approval hub-rules and exits with
-    /// its code. Exit 3 means no answer yet; run the same command again
-    /// later.
+    /// Runs the command request hub-rules with FILE's lines and exits
+    /// with its code. Exit 3 means no answer yet; run the same command
+    /// again later.
     #[command(after_help = "Example: hub rules propose --change FILE
 
 A FILE for --change, where was: marks
@@ -774,7 +774,7 @@ With --end, each line starts with was:")]
     ///
     /// Asks once to approve each rules.md rule that has no hash in
     /// rules-approved.json, ended ones too. Prints "nothing to adopt"
-    /// when every rule has one. Exits with request-approval's code.
+    /// when every rule has one. Exits with the request command's code.
     /// Exit 3 means no answer yet; run the same command again later.
     /// After a yes, the rerun prints "nothing to adopt".
     #[command(after_help = "Example: hub rules adopt")]
@@ -972,7 +972,7 @@ impl Command {
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
             Command::Rules { .. } => "rules",
-            Command::ApprovalAdapter { .. } => "approval-adapter",
+            Command::Approval { .. } => "approval",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
@@ -1127,7 +1127,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Brief { .. }
         | Command::Waiting { .. }
         | Command::Rules { .. }
-        | Command::ApprovalAdapter { .. }
+        | Command::Approval { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }

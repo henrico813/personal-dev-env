@@ -6,7 +6,7 @@ comment says what it holds. Five programs are built from `pdev/`:
 - `pde-gh`, from `cmd/pde-gh/`, only calls `ghtool.Main`. The installer
   links `gh`, `pde-gh-guard` and `pde-gh-write` to it.
 - `pde-pr-approve`, from `main.go`, only calls `cmd.Main`.
-- `request-approval`, from `cmd/request-approval/`, only calls
+- `request`, from `cmd/request/`, only calls
   `requesttool.RunCommand`.
 - `pde-x-watch`, from `cmd/pde-x-watch/`, only calls `xwatch.WatchDisplay`.
 - `dev-helpers`, from `cmd/dev-helpers/`, runs the tool its name picks. The
@@ -14,14 +14,14 @@ comment says what it holds. Five programs are built from `pdev/`:
 
 `approval` imports no other pdev package, and `terminal` imports only
 `approval`. `ghtool` and `requesttool` import only `approval`; only
-`cmd/pde-gh` imports `ghtool`, and only `cmd/request-approval` imports
+`cmd/pde-gh` imports `ghtool`, and only `cmd/request` imports
 `requesttool`. `TestToolFamiliesImportOnlySharedPackages` in
 `imports_test.go` fails otherwise. `cmd` imports `approval` and `terminal`.
 `xwatch` imports no other pdev package, and only `cmd/pde-x-watch` imports it.
 `branchcheck` imports only `toolcli`, which holds the exit codes, error lines
 and `--json` output every `dev-helpers` tool shares, and only
 `cmd/dev-helpers` imports `branchcheck`.
-`pde-gh` and `request-approval` each start the `pde-pr-approve` that sits
+`pde-gh` and `request` each start the `pde-pr-approve` that sits
 in their own folder. `pde-pr-approve` starts them back the same way. None of
 the three imports another's package. The popup, the terminal prompt, and
 the phone all return the same answers, `approval.ChoiceYes` and the
@@ -37,15 +37,15 @@ and `cmd.Main` and `requesttool.RunCommand` from the first argument:
 | `gh ...` and `pde-gh-guard ...` | `internal/ghtool/guard.go` |
 | `pde-gh-write pr ...` | `internal/ghtool/writecmd.go` |
 | `pde-gh --pde-runner ID`, the runner that runs a late approval | `internal/ghtool/runnercmd.go` |
-| `request-approval TOOL ACTION FILE` and `request-approval --pde-runner ID` | `internal/requesttool/requesttool.go` |
+| `request TOOL ACTION FILE` and `request --pde-runner ID` | `internal/requesttool/requesttool.go` |
 | `pde-pr-approve ID` | `internal/cmd/approvecmd.go` |
 | `pde-pr-approve --herdr-popup` and `--herdr-inbox` | `internal/cmd/popupcmd.go` |
 | `pde-pr-approve --herdr-notify ID`, the popup and marker for a request | `internal/cmd/herdr.go` |
 | `pde-pr-approve --moshi-ask ID`, the phone question | `internal/cmd/moshiaskcmd.go` |
 
 `ghtool.go` and `cmd.go` hold each `Main` and its exit codes, and what each
-program starts of the other. `requesttool.go` holds `request-approval`'s
-commands, exit codes and messages. The adapter calls and the saved
+program starts of the other. `requesttool.go` holds the
+commands, exit codes and messages of `request`. The adapter calls and the saved
 requests it uses are in `approval/`. `answer.go` saves an answer from the
 terminal, the popup, or the phone. `approval/process.go` starts and stops
 the detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
@@ -81,7 +81,7 @@ and herdr.
 | The exit codes, error lines or `--json` object every `dev-helpers` tool shares | `internal/toolcli/toolcli.go` |
 | How a merge or a new PR keeps a stack in order, and the merge of a PR in a GitHub stack | `internal/ghtool/stack.go` |
 | The wait, rerun results, and exit codes | `internal/ghtool/writecmd.go` and `internal/ghtool/ghtool.go` |
-| The wait, rerun results, and exit codes of `request-approval` | `internal/requesttool/requesttool.go` |
+| The wait, rerun results, and exit codes of `request` | `internal/requesttool/requesttool.go` |
 | An option that a new `gh` adds to a `gh pr` command | `targetFlags` in `internal/approval/request.go`, with whether it takes a value; title, body, body file, and repository options are in `valueFlags` |
 
 ## Changes That Lose Waiting Requests
@@ -125,9 +125,9 @@ Each approval promise, and the tests that fail when it breaks:
 | Only a failed run can be asked again, and the rerun says how | `TestRetryAsksAgainOnlyAfterFailure`, `TestFailedRunRerunNamesRetryOption` |
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
 | An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
-| An approval starts pde-gh for a GitHub request and request-approval for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
-| request-approval runs an approved change once, and reruns print the saved result | `TestRerunReadsResultWithoutRunningAgain` |
-| A change approved after request-approval stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestApprovalRunner` |
+| An approval starts pde-gh for a GitHub request and the `request` program for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
+| The `request` program runs an approved change once, and reruns print the saved result | `TestRerunReadsResultWithoutRunningAgain` |
+| A change approved after `request` stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestApprovalRunner` |
 | A declined request never runs its adapter | `TestDeclinedRequestExitsFourWithoutRun` |
 | `--retry` asks again only after a run that failed and changed nothing | `TestRerunAfterFailedRunExitsFive`, `TestRetryMakesNewRequest`, `TestRetryNeverRerunsInterruptedRun` |
 | A refused or failed prepare saves nothing | `TestFailedPrepareExitsWithoutSaving` |

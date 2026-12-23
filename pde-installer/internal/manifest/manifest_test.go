@@ -126,7 +126,7 @@ func TestEachProfileAddsRecordedItems(t *testing.T) {
 				"planner",
 				"pde-gh",
 				"pde-pr-approve",
-				"request-approval",
+				"request",
 				"opencode-inline-shim",
 				"vibe",
 				"blink.cmp",

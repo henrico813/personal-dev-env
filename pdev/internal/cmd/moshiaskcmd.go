@@ -20,11 +20,11 @@ const phoneDelay = 30 * time.Second
 
 var waitBeforePhone = time.Sleep
 
-// Runs as pde-pr-approve --moshi-ask ID, which pde-gh or request-approval
-// starts, and waits up to four hours for the phone answer, after phoneDelay
-// for a request from Herdr. It saves the answer only while the request is
-// pending and never runs it, which the runner, the waiting program or a
-// rerun does.
+// Runs as pde-pr-approve --moshi-ask ID, which pde-gh or the request
+// program starts, and waits up to four hours for the phone answer, after
+// phoneDelay for a request from Herdr. It saves the answer only while the
+// request is pending and never runs it, which the runner, the waiting program
+// or a rerun does.
 func moshiAsk(args []string) int {
 	if len(args) != 1 {
 		return 1
