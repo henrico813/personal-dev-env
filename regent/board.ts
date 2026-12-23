@@ -342,12 +342,14 @@ function findQuestionsFailure(board: Board): string | null {
 /**
  * Returns the strip's first row in short words, such as `act 5/8`. A
  * red `!` after the review count says a pull request fails a check.
+ * The row must fit a phone's 40 columns with two-digit counts and
+ * limits, or its cut hides the review limit and the `!`.
  */
 function describeNarrow(board: Board, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const fails = review.failing > 0 ? ` ${paint("problem", "!")}` : "";
   return [
-    describeWaiting(board, "/q", paint),
+    describeWaiting(board, "narrow", paint),
     `act ${formatCount(active, "/", paint)}`,
     `rev ${formatCount(review, "/", paint)}${fails}`,
   ];
@@ -357,7 +359,7 @@ function describeNarrow(board: Board, paint: Paint): string[] {
 function describeWide(board: Board, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const parts = [
-    describeWaiting(board, "(/q)", paint),
+    describeWaiting(board, "wide", paint),
     `active ${formatCount(active, ", max ", paint)}`,
     paint("works", `${active.working} working`),
     `in review ${formatCount(review, ", max ", paint)}`,
@@ -368,12 +370,18 @@ function describeWide(board: Board, paint: Paint): string[] {
   return parts;
 }
 
-/** Returns the waiting part, such as `3 wait on you /q`, its count magenta. */
-function describeWaiting(board: Board, command: string, paint: Paint): string {
+/**
+ * Returns the waiting part, such as `3 wait on you`, its count magenta.
+ * Only the wide row has room for the `(/q)` hint and the board's words
+ * `nothing waits on you`.
+ */
+function describeWaiting(board: Board, row: "narrow" | "wide", paint: Paint): string {
   const failure = findQuestionsFailure(board);
   if (failure !== null) return paint("problem", `questions not read: ${failure}`);
-  if (board.waiting_count === 0) return "nothing waits on you";
-  return `${paint("waits", String(board.waiting_count))} wait on you ${command}`;
+  const isWide = row === "wide";
+  if (board.waiting_count === 0) return isWide ? "nothing waits on you" : "nothing waits";
+  const waiting = `${paint("waits", String(board.waiting_count))} wait on you`;
+  return isWide ? `${waiting} (/q)` : waiting;
 }
 
 /**

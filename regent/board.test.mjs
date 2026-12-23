@@ -30,14 +30,32 @@ describe("drawStrip", () => {
   test("drawStrip fills six rows per width", async () => {
     const state = await readState();
     const cases = [
-      { width: 40, first: "14 wait on you /q · act 26/8 · rev 6/6 !" },
-      { width: 80, first: "14 wait on you (/q) · active 26, max 8 · 2 working · in review 6, max 6 · 1 PR ~" },
+      { width: 40, first: "14 wait on you · act 26/16 · rev 6/12 !" },
+      { width: 80, first: "14 wait on you (/q) · active 26, max 16 · 2 working · in review 6, max 12 · 1 P~" },
     ];
 
     for (const { width, first } of cases) {
       const rows = drawStrip(state, width, paintNothing, cutAscii);
       const question = cutAscii("DEMO-102 Old logs: delete them each night?", width);
       assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", "", "", ""], `width ${width}`);
+    }
+  });
+
+  /** A row past 40 columns is cut, and the cut hides the review limit and the `!` of a failing check. */
+  test("fits two-digit counts in 40 columns", async () => {
+    const sample = JSON.parse(SAMPLE);
+    const full = { active: { count: 26, limit: 16, working: 2 }, in_review: { count: 19, limit: 12, failing: 1 } };
+    const cases = [
+      { id: "questions wait", reply: { ...sample, ...full }, first: "14 wait on you · act 26/16 · rev 19/12 !" },
+      { id: "nothing waits", reply: { ...sample, ...full, waiting_count: 0 }, first: "nothing waits · act 26/16 · rev 19/12 !" },
+    ];
+
+    for (const { id, reply, first } of cases) {
+      const state = await readState(JSON.stringify(reply));
+
+      const rows = drawStrip(state, 40, paintNothing, cutAscii);
+
+      assert.equal(rows[0], first, id);
     }
   });
 
@@ -58,7 +76,7 @@ describe("drawStrip", () => {
 
     const [first, , event] = drawStrip(state, 40, paintTags, (text) => text);
 
-    assert.equal(first, "<waits>14</> wait on you /q · act <held>26</>/8 · rev 6/6 <problem>!</>");
+    assert.equal(first, "<waits>14</> wait on you · act <held>26</>/16 · rev 6/12 <problem>!</>");
     assert.equal(event, "<quiet>15:05</> DEMO-118 Faster search: report");
   });
 
@@ -119,7 +137,7 @@ describe("drawStrip", () => {
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
       const event = "15:05 DEMO-118 Faster search: report";
-      assert.deepEqual(rows, ["14 wait on you /q · act 26/8 · rev 6/6 !", second, event, "", "", ""], id);
+      assert.deepEqual(rows, ["14 wait on you · act 26/16 · rev 6/12 !", second, event, "", "", ""], id);
     }
   });
 });

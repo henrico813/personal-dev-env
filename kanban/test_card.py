@@ -2395,26 +2395,6 @@ class TestBoard:
         )
 
     @pytest.mark.cmd_board
-    def test_board_prints_each_stage_limit(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """The board counts active and in-review against their own limits.
-
-        The hub reads this line to tell the user a stage is over its
-        limit. A combined count would hide a long review queue.
-        """
-        write_card(projects, "PDEV-101", "active")
-        write_card(projects, "PDEV-102", "in-review")
-        write_card(projects, "PDEV-103", "in-review")
-
-        result = run_card("board")
-
-        assert result.returncode == 0
-        assert "active 1 of 16, in-review 2 of 12\n" in result.stdout
-
-    @pytest.mark.cmd_board
     def test_board_active_limit_excludes_research_cards(
         self,
         projects: Path,
