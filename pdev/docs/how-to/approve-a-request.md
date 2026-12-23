@@ -93,4 +93,4 @@ For the `request` command, the adapter starts the change within a
 second of your approval. When the agent runs the same command again, it
 prints the adapter's output. When the run failed and changed nothing, the agent can
 ask again by putting `--retry` before TOOL. Every exit code is in
-[the `request` reference](../reference/request.md#exit-codes).
+[the `request` reference](../reference/request-command.md#exit-codes).
