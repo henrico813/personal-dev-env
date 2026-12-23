@@ -22,7 +22,7 @@ use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
-    Outcome, alive, ask, at, auto, brief, clean, flag, handoff, launch, next, picks, reports,
+    Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
     requests, rules, send, sidebar, status, transcript, typed, usage, waiting, week,
 };
 use hub::external::cards::CardCli;
@@ -279,7 +279,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Waiting {
             run: _,
             set_count: None,
-        } => waiting::run_waiting(&tools),
+        } => waiting::run_waiting(&tools, &now),
         Command::Waiting {
             run: _,
             set_count: Some(count),
@@ -316,6 +316,8 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                 reason,
             }) => picks::run_picks_change(&tools, key, *number, label, reason),
         },
+        Command::Away => away::run_away(&tools, &now),
+        Command::Back => away::run_back(&tools, &now),
         Command::Handoff {
             run,
             name,

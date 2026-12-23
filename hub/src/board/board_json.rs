@@ -17,6 +17,7 @@ use super::groups::{self, Group};
 use super::queue::{Hubs, Queue, read_queue};
 use super::since;
 use crate::commands::Outcome;
+use crate::shared::away::{self, SavedTime};
 use crate::shared::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
@@ -44,6 +45,9 @@ struct BoardJson {
     /// Fault rows, such as `hub watcher stopped`, then failed reads,
     /// such as `questions: card: no default vault`.
     problems: Vec<String>,
+    /// The `since` of `away.json` as saved, such as
+    /// `2026-12-14T17:51:00+00:00`, or `null` while the user is here.
+    away_since: Option<SavedTime>,
 }
 
 /// One waiting question.
@@ -107,13 +111,14 @@ pub fn print_board_json(
     time_zone: &TimeZone,
 ) -> Result<Outcome, HubError> {
     let queue = read_queue(tools, hubs, time_zone)?;
-    let line = serde_json::to_string(&build_board_json(&queue))
+    let away_since = away::read_away(tools.state_folder).state.since;
+    let line = serde_json::to_string(&build_board_json(&queue, away_since))
         .map_err(|error| wrap_output_error(io::Error::from(error)))?;
     Ok(Outcome::from_line(line))
 }
 
 /// Returns the trimmed read of `queue`.
-fn build_board_json(queue: &Queue) -> BoardJson {
+fn build_board_json(queue: &Queue, away_since: Option<SavedTime>) -> BoardJson {
     let groups = groups::build_groups(queue);
     let waiting_count = groups
         .iter()
@@ -158,6 +163,7 @@ fn build_board_json(queue: &Queue) -> BoardJson {
         },
         events,
         problems: queue.problems.clone(),
+        away_since,
     }
 }
 

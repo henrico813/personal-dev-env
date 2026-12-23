@@ -1054,3 +1054,15 @@ fn board_json_card_failure_becomes_problem() {
     let first_problem = reply["problems"][0].as_str().unwrap();
     assert!(first_problem.starts_with("questions: card:"), "{reply}");
 }
+
+/// The Pi hub's strip reads the away state from `away_since`, which
+/// must carry the saved text unchanged.
+#[test]
+fn board_json_carries_away_since() {
+    let test_tools = TestTools::new();
+    test_tools.save_away_sample("away.json");
+
+    let board = print_json(&test_tools);
+
+    assert_eq!(board["away_since"], "2026-12-14T17:51:00+00:00");
+}
