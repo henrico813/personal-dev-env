@@ -61,6 +61,7 @@ The folder holds these files, among others:
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
   approved. The hidden `hub approval-adapter` command writes it when
   `request-approval`, pdev's approval program, runs that command.
+  `pdev/docs/reference/request-approval.md` describes its messages.
 
 ## --machine
 

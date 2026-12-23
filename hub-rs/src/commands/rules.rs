@@ -300,9 +300,10 @@ fn check_payload_shape(action: ApprovalAction, payload: &RulesPayload) -> Result
 ///
 /// A one-line change has its line as the subject. Its `phone` value is `ask`,
 /// so `request-approval` sends the question to the user's phone. The subject
-/// alone then shows the whole change. A longer change has a count as the
-/// subject. Its `phone` value is `notice`, so nothing goes to the phone and
-/// the user answers in the Herdr popup or a terminal.
+/// then holds the whole line, and the card's action says what happens to it.
+/// A longer change has a count as the subject. Its `phone` value is `notice`,
+/// so nothing goes to the phone and the user answers in the Herdr popup or a
+/// terminal.
 fn build_approval_card(action: ApprovalAction, payload: &RulesPayload) -> Value {
     let marked: Vec<(&str, &String)> = payload
         .remove
@@ -434,11 +435,11 @@ fn drop_approved_hashes(
     mut approved: ApprovedLines,
     lines: &[String],
 ) -> Result<(), HubError> {
-    let count = approved.lines.len();
+    let count_before = approved.lines.len();
     for line in lines {
         approved.lines.remove(&hash_line(line));
     }
-    if approved.lines.len() == count {
+    if approved.lines.len() == count_before {
         return Ok(());
     }
     write_approved_lines(run, &approved)

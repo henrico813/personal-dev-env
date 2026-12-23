@@ -135,7 +135,7 @@ fn run_rules_prune_archives_ended_rules() {
 const DAY_RULE: &str = "- keep app logs for a day";
 /// The SHA-256 of `DAY_RULE` in lowercase hex, worked out outside hub.
 const DAY_HASH: &str = "47795e91e042429c9985b01ea05a2232469a183be01c37a42ce6bb8e38255b76";
-/// A second rule, which some tests end or replace with `DAY_RULE`.
+/// A second rule, for tests that need two.
 const WEEK_RULE: &str = "- keep app logs for a week";
 
 /// Sends one call to `hub approval-adapter` for the run folder at `folder`,
@@ -230,9 +230,8 @@ fn prepare_refuses_unwritable_proposals() {
 }
 
 /// A one-line proposal has its line as the card's subject and `phone` set
-/// to `ask`, so the user can answer on the phone from the subject alone. A
-/// longer one sets `notice`, so the user answers on a screen that shows
-/// every line.
+/// to `ask`, so the phone question shows the whole line. A longer one sets
+/// `notice`, so the user answers on a screen that shows every line.
 #[test]
 fn prepare_puts_only_one_line_on_phone() {
     let test_tools = TestTools::new();
@@ -301,8 +300,9 @@ fn adapter_run_refuses_changed_rules_file() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
-    // The gone remove line starts a kept line, so only a whole-line match
-    // refuses it. Then come an add line already present and a gone adopt line.
+    // The remove line is only the start of the line in `rules.md`, so a
+    // match on part of a line would let it through. The add line is already
+    // in the file, and the adopt line is not in it.
     let payloads = [
         ("end-rules", json!({"remove": ["- keep app logs"]})),
         ("add-rules", json!({"add": [DAY_RULE]})),
@@ -325,6 +325,7 @@ fn adapter_run_refuses_changed_rules_file() {
         let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
         assert_eq!(rules, format!("{DAY_RULE}\n"), "{action}");
         assert!(!folder.join("rules-approved.json").exists(), "{action}");
+        assert!(!folder.join("rules-archive.md").exists(), "{action}");
     }
 }
 
@@ -335,23 +336,27 @@ fn adapter_run_refuses_changed_rules_file() {
 fn end_rules_archives_line_drops_hash() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
-    let both = json!({"add": [WEEK_RULE, DAY_RULE]});
+    // The ended line is the start of the kept one, so a match on part of a
+    // line would remove both.
+    let ended = "- keep app logs";
+    let both = json!({"add": [ended, DAY_RULE]});
     approve_proposal(&folder, "add-rules", both);
 
-    approve_proposal(&folder, "end-rules", json!({"remove": [WEEK_RULE]}));
+    approve_proposal(&folder, "end-rules", json!({"remove": [ended]}));
 
     let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
     assert_eq!(rules, format!("{DAY_RULE}\n"));
     let archive = fs::read_to_string(folder.join("rules-archive.md")).unwrap();
-    assert_eq!(archive, format!("{WEEK_RULE}\n"));
+    assert_eq!(archive, format!("{ended}\n"));
     let approved = read_approved(&folder);
     let hashes: Vec<&String> = approved["lines"].as_object().unwrap().keys().collect();
     assert_eq!(hashes, [DAY_HASH]);
 }
 
-/// Adopt records rules written before approvals existed. It must record
-/// each line's hash and leave `rules.md` byte for byte as it was. A rewrite
-/// would change a file the user only asked to record lines from.
+/// Adopt records rules already in `rules.md`, such as ones written before
+/// approvals existed. It must record each line's hash and leave `rules.md`
+/// byte for byte as it was. A rewrite would change a file the user only
+/// asked to record lines from.
 #[test]
 fn adopt_rules_records_hash_keeps_file() {
     let test_tools = TestTools::new();
