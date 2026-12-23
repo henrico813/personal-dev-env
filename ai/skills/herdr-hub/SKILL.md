@@ -31,19 +31,18 @@ In Pi with regent, also read
 
 ## The sessions
 
-The hub's run folder is the one its handoff names. Without one, make
-it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`.
-Its `rules.md` holds the user's standing decisions. Record the pull
-requests that wait for the user's review in `reviews.md`, and detail
-the user need not read in `notes.md`. Each question that waits on the
-user goes on its card, as Questions for the user says.
-Follow only the rules `hub rules --run "<run folder>"` prints as live,
-never a line under "Unapproved". Never write `rules.md` with your own
-file tools, since a line you write is not followed. Propose each rule
-the user gives, changes or ends, and ask before you propose one you
-thought of. Read [references/hub-rules.md](references/hub-rules.md)
-before each propose, adopt or carry, and when a new run folder
-follows an earlier one.
+The hub's run folder is the one its handoff names. Without one, make it
+at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`. Its
+`rules.md` holds the user's standing decisions. Record the pull requests
+that wait for the user's review in `reviews.md`, and detail the user
+need not read in `notes.md`. Each question that waits on the user goes
+on its card, as Questions for the user says. Follow only the rules
+`hub rules --run "<run folder>"` prints as live, never a line under
+"Unapproved". Never write `rules.md` with your own file tools, since a
+line you write is not followed. Propose each rule the user gives,
+changes or ends, and ask before you propose one you thought of. Read
+[references/hub-rules.md](references/hub-rules.md) before each propose,
+adopt or carry, and when a new run folder follows an earlier one.
 
 Keep no list of sessions of your own. Herdr's session names and the
 kanban cards are the record: a card's worker is named after the card,
@@ -373,18 +372,17 @@ asks about. A reply that settles one counts as fully as a reply key:
 - For a reply that settles part, `hub answer` that part, then
   `hub ask` the rest, quoting the reply the user thinks answered it.
 
-A reply key, such as `Q2A`, is the question number `hub waiting`
-showed and a choice. For `Q2A`, run `hub answer Q2 "A"`, show its echo
-line, and `hub send` the answer to the card's worker, even a parked
-one, since the answer lets its work go on. When an answer sets a rule
-for later work, propose that rule. Bring the user approvals, pull
-requests and news with `hub brief --run "<run folder>"`. Run
-`hub waiting --run "<run folder>"` right before each message to the
-user, after any `hub ask` or `hub answer`, even if you ran it earlier.
-End your reply to the user with its output, word for word through its
-last `Reply like` line, not quoted, with no text after it, since a
-question higher up the chat goes unseen. Never restate a card's
-question in your own words.
+A reply key, such as `Q2A`, is the question number `hub waiting` showed
+and a choice. For `Q2A`, run `hub answer Q2 "A"`, show its echo line,
+and `hub send` the answer to the card's worker, even a parked one, since
+the answer lets its work go on. Propose each rule an answer sets for
+later work. Bring the user approvals, pull requests and news with
+`hub brief --run "<run folder>"`. Run `hub waiting --run "<run folder>"`
+right before each message to the user, after any `hub ask` or
+`hub answer`, even if you ran it earlier. End your reply to the user
+with its output, word for word through its last `Reply like` line, not
+quoted, with no text after it, since a question higher up the chat goes
+unseen. Never restate a card's question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
 questions. It still runs `hub waiting` before each message, even if it
