@@ -117,6 +117,9 @@ install.
 Super+q lists the apps and four desktop tools: Wi-Fi (Super+n), Bluetooth
 (Super+b), Displays (Super+p) and Power (Super+x). Wi-Fi and Bluetooth open
 GNOME Settings at that page, and Displays opens Xfce's display settings.
+Typed text that matches no app or tool, such as `xkill`, runs as a command
+when you press Enter. Text that is no command is cleared, and the menu stays
+open.
 
 To leave notifications to dunst, the installer hides xfce4-notifyd's autostart
 entry. That entry applies to every session, so the plain Xubuntu (Xfce) session
