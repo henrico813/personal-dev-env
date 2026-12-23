@@ -289,6 +289,36 @@ Hand off when hub watch asks say.
    the launcher prints close names and exits, so the start fails. Read
    those names with `herdr pane read <pane>`. Without `--model`,
    OpenCode uses the `model` set in `~/.config/opencode/opencode.json`.
+
+   Give the session a title, so the user finds it by typing the
+   agent's name into the program's session search. Without one, the
+   program makes a title from the first prompt, and a search for the
+   name finds nothing. The title is the name and then a few words on
+   the work, as in `docs-p2 approvals file`. Take the words from the
+   start of the work's card title. Without a card, take them from the
+   handoff's heading, less a leading `Handoff:`, or say the job in
+   your own words when the file has no heading. Write the title in
+   single quotes, and leave apostrophes, quote marks and backticks
+   out of its words. An apostrophe would end the single quotes, and
+   inside double quotes your shell would run any command between
+   backticks. Pass the title after `--`, by the agent's own flag:
+
+   - OpenCode: `--title '<title>'` before `--auto`, as in
+     `-- --model <provider>/<model> --title '<title>' --auto`. PDE's
+     `opencode` launcher reads `--title` only before OpenCode's own
+     flags, and makes the session with that title.
+   - Pi: `--name '<title>'`, as in `-- --name '<title>'`.
+   - Claude Code: `-n '<title>'`, as in `-- -n '<title>'`.
+   - The `agy` kind has no such flag. After the start and before
+     step 5, send the title as a prompt of its own:
+
+         herdr agent prompt <name> '/rename <title>'
+
+   - Any other kind: the flag that its program's `--help` gives for
+     a session's name. When it has none, give no title.
+
+   A session that `hub` starts, such as with `hub launch`, gets its
+   title from `hub`.
 5. Send a short prompt that points to the file, such as "Read the
    handoff at <path> and follow it. Load each skill it names when it
    says. Start by <step>. Do not edit <file> yet." Keep the brief in the
@@ -371,8 +401,8 @@ or revising this skill.
 ## Final checks
 
 - A local job passed `model-routing`'s check, or you reported it as
-  that skill says. Of the checks below, only the first two
-  and the `--auto` check apply to it.
+  that skill says. Of the checks below, only the first two, and
+  the `--auto` and title checks, apply to it.
 - The handoff file is outside the repository, any pull request and
   the vault.
 - It holds no secret.
@@ -380,6 +410,10 @@ or revising this skill.
 - It names which session owns each file, branch and worktree.
 - It lists the exact files the new session may read and may edit.
 - An OpenCode session started with `--auto` in `.result.argv`.
+- A session you started with `herdr agent start` has a title that
+  begins with its agent name. Its title flag is in `.result.argv`,
+  or for `agy` you sent `/rename`. A kind with no way to take a
+  title needs none.
 - It names the new session's report file, unless this session keeps
   nothing and no hub runs.
 - The new agent was seen `working`, or `idle` or `done` after
