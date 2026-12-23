@@ -513,8 +513,8 @@ def describe_request(record: dict[str, Any]) -> str:
 
     Returns:
         A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``. Another tool's request is named by its card,
-        as ``describe_card`` shows.
+        create | title``. Another tool's request is named by the
+        ``card`` object in its file, as ``describe_approval_card`` shows.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
@@ -523,11 +523,13 @@ def describe_request(record: dict[str, Any]) -> str:
         f" {updated}"
     )
     tool = record.get("tool")
-    card = record.get("card")
+    approval_card = record.get("card")
     # A file with no tool is a GitHub request. Another tool's request with
     # no card object falls through to the payload below.
-    if isinstance(tool, str) and tool != "github" and isinstance(card, dict):
-        return f"{head} {describe_card(card)}"
+    is_other_tool = isinstance(tool, str) and tool != "github"
+    has_approval_card = isinstance(approval_card, dict)
+    if is_other_tool and has_approval_card:
+        return f"{head} {describe_approval_card(approval_card)}"
     # A GitHub request keeps its gh command in the payload. A file edited
     # by hand may hold any JSON value there.
     payload = record.get("payload")
@@ -546,16 +548,17 @@ def describe_request(record: dict[str, Any]) -> str:
     return f"{head} {payload.get('repo') or '-'} {command} | {title}"
 
 
-def describe_card(card: dict[str, Any]) -> str:
-    """Return where a request acts, its command and its subject.
+def describe_approval_card(card: dict[str, Any]) -> str:
+    """Return where another tool's request acts, what it does and its subject.
 
     Args:
-        card: The ``card`` object of a request file.
+        card: The ``card`` object of a request file, which holds what
+            the approval popup shows.
 
     Returns:
-        Text such as ``PROJ project Tracker create issue | Save fails``.
-        A part that is not text is left out, and a missing place or
-        subject shows as ``-``.
+        Text such as ``PROJ project Tracker close issue #12 | Save
+        fails``. A tool, action or target that is not text is left out.
+        A place or subject that is missing or not text shows as ``-``.
     """
     text = {
         key: value for key, value in card.items() if isinstance(value, str)

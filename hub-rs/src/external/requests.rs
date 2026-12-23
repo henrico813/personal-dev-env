@@ -19,7 +19,7 @@ pub struct RequestFolder {
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
 /// pdev's `approval.EnvelopeVersion`, the one request file version
-/// this hub reads.
+/// whose state this hub trusts.
 const APPROVAL_VERSION: u64 = 1;
 
 /// pdev's `approval.GitHubTool`, the `tool` of a GitHub request.
@@ -47,7 +47,7 @@ pub struct RequestSource {
 pub struct OpenRequests {
     pub requests: Vec<RequestSource>,
     /// Requests that changed in the last hour but are not open, such as
-    /// ones that ran, expired or need a newer hub.
+    /// ones that ran, were declined or need a newer hub.
     pub recent: Vec<RequestSource>,
     pub bad_files: usize,
 }
@@ -57,20 +57,22 @@ pub struct OpenRequests {
 pub struct SavedRequest {
     pub id: String,
     /// The saved `state`, `expired` for a pending or approved request
-    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file of
-    /// another version or with no version.
+    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file with no
+    /// version or one that is not `APPROVAL_VERSION`.
     pub state: String,
-    /// Tells whether pdev may still act on the request. Its file has
-    /// `APPROVAL_VERSION`, and its state is pending, approved or running
-    /// and changed within `REQUEST_EXPIRY`. A run that died stays
-    /// `running` in its file, and pdev never retries it.
+    /// Tells whether the hub counts the request as open. An open request
+    /// has a file of version `APPROVAL_VERSION`, a state of pending,
+    /// approved or running, and a last change within `REQUEST_EXPIRY`. A
+    /// run that died stays `running` in its file, and pdev never retries
+    /// it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
     /// What the request changes, such as `personal-dev-env #15 merge`
-    /// from a GitHub request's `gh` arguments, or
-    /// `Tracker: create issue, PROJ project` from another tool's card.
+    /// from a GitHub request's repository and `gh` arguments, or
+    /// `Tracker: create issue, PROJ project` from the `card` object of
+    /// another tool's request file.
     pub summary: String,
     pub source: RequestSource,
 }
@@ -157,7 +159,7 @@ impl RequestFolder {
 }
 
 /// Returns one request file's request, or `None` when it has no
-/// `state`.
+/// `state`. A file with no `tool` is read as a GitHub request.
 fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedRequest> {
     let saved_state = raw["state"].as_str()?;
     let read_text = |field: &str| raw[field].as_str().map(str::to_owned);
@@ -170,6 +172,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         (false, true) => "expired",
         (false, false) => saved_state,
     };
+    let has_open_state = OPEN_STATES.contains(&saved_state);
     let id = read_text("id").unwrap_or_else(|| {
         let stem = path.file_stem().unwrap_or_default();
         stem.to_string_lossy().into_owned()
@@ -177,7 +180,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     Some(SavedRequest {
         id,
         state: state.to_owned(),
-        is_open: OPEN_STATES.contains(&saved_state) && !is_old && !needs_newer_hub,
+        is_open: has_open_state && !is_old && !needs_newer_hub,
         changed,
         summary: match raw["tool"].as_str() {
             Some(tool) if tool != GITHUB_TOOL => describe_approval_card(&raw["card"]),
@@ -190,9 +193,9 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     })
 }
 
-/// Returns the request's last change. pdev sets `updated` on each save,
-/// for every tool, so a request the user approved long after it was
-/// filed counts from when it ran.
+/// Returns the request's last change. pdev sets `updated` on each
+/// answer and run, for every tool, so a request the user approved long
+/// after it was filed counts from when it ran.
 fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
     let saved = raw["updated"]
         .as_str()
@@ -225,10 +228,10 @@ fn describe_pull_request(raw: &Value) -> String {
     }
 }
 
-/// Returns the card's tool, action, target and `where`, as the approval
-/// popup's first two rows show them, such as
-/// `Tracker: create issue, PROJ project`. A card with none of them
-/// gives `-`.
+/// Returns a summary of a request file's `card` object, such as
+/// `Tracker: create issue, PROJ project`. It joins the approval popup's
+/// first row, which is the tool, action and target, with its second
+/// row, the `where` field. A `card` object with none of them gives `-`.
 fn describe_approval_card(card: &Value) -> String {
     let read_text = |field: &str| card[field].as_str().unwrap_or_default();
     let action = format!("{} {}", read_text("action"), read_text("target"));

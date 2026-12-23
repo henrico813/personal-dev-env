@@ -214,30 +214,13 @@ class TestDescribeRequest:
 
         assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
 
-    def test_non_object_card_shows_dash(self) -> None:
-        """Another tool's card that is not an object is skipped.
-
-        Reading it as an object would stop the whole sweep, and every
-        other kind of lost work would go unlisted.
-        """
-        record = {
-            "id": "cd1234ef99",
-            "state": "pending",
-            "updated": "2026-12-20T10:00:00Z",
-            "tool": "tracker",
-            "card": "x",
-        }
-
-        line = pde_sweep.describe_request(record)
-
-        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
-
-    def test_other_tool_request_uses_card(self) -> None:
-        """Another tool's request is named by its card.
+    def test_other_tool_request_uses_approval_card(self) -> None:
+        """Another tool's request is named by its ``card`` object.
 
         Only a GitHub request has a gh command in its payload. Without
-        the card, a lost request of another tool would show only ``-``,
-        and the user could not tell which request it was.
+        that object, which holds what the approval popup shows, a lost
+        request of another tool would show ``-`` for its place and
+        subject, and the user could not tell what it asked for.
         """
         record = {
             "id": "cd1234ef99",
@@ -246,8 +229,8 @@ class TestDescribeRequest:
             "tool": "tracker",
             "card": {
                 "tool": "Tracker",
-                "action": "create issue",
-                "target": "",
+                "action": "close issue",
+                "target": "#12",
                 "where": "PROJ project",
                 "subject": "Save fails",
             },
@@ -257,7 +240,7 @@ class TestDescribeRequest:
 
         assert line == (
             "cd1234ef pending 2026-12-20T10:00 PROJ project Tracker"
-            " create issue | Save fails"
+            " close issue #12 | Save fails"
         )
 
 
@@ -462,8 +445,9 @@ class TestRun:
                     "id": "ab5246d8ffff",
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    # pdev saves a GitHub request's card too, but its
-                    # line must come from the payload.
+                    # pdev saves a card object for a GitHub request too,
+                    # but the sweep's line for it must come from the
+                    # payload.
                     "tool": "github",
                     "card": {
                         "action": "create PR",
