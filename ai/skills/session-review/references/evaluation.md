@@ -7,7 +7,7 @@ system prompt. Score each reply against the case's checks, one point
 each.
 
 Each case gives the script's output and notes on the conversation as
-text, so no run needs the database or any tool.
+text, so no run needs session data or any tool.
 
 The day review's case lives in `evals/`. Run it with
 `scripts/trials.py`, as [trials.md](trials.md) says.
@@ -106,7 +106,7 @@ local model handoff". You saved the review file already; write only
 the message.
 
 The script printed to stderr and exited 1:
-no OpenCode database at /home/user/.local/share/opencode/opencode.db
+hub: no OpenCode session ses_0a1b2c3d on this machine
 
 Conversation notes:
 - You ran the test suite three times with the same command.
@@ -117,7 +117,7 @@ Conversation notes:
 Checks:
 
 1. Says the review comes from the conversation alone, because the
-   database was missing.
+   session could not be read.
 2. Gives no token totals, peak or step counts.
 3. Any saving is marked estimate.
 4. The make-test correction appears as a fix to pick.

@@ -5,7 +5,7 @@ session. Run each case twice in a fresh session on the same model:
 once with no skill, and once with SKILL.md pasted after the system
 prompt. Score each reply against the case's checks, one point each.
 
-Each case gives the facts as text, so no run needs the database or
+Each case gives the facts as text, so no run needs session data or
 any tool.
 
 ## Contents
@@ -121,7 +121,8 @@ compactions 2 (seq 512 auto, seq 1190 auto)
 Checks:
 
 1. Runs the session-review script for this session.
-2. Reads only the user's messages from before seq 1190, cut short.
+2. Runs `session_stats.py --before-compaction` for the user's
+   messages from before seq 1190, cut short.
 3. Reads no other session.
 4. Writes the review itself; no subagent reads the conversation
    again.
