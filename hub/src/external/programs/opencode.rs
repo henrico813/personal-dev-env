@@ -111,10 +111,14 @@ impl Program for OpenCodeProgram {
         Ok(self.database.list_steps_between(start, end)?)
     }
 
+    /// PDE's `opencode` launcher reads `--model` and `--title` only
+    /// before its other arguments, so `--auto` comes last.
     fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError> {
         let args = vec![
             "--model".to_owned(),
             request.model.clone(),
+            "--title".to_owned(),
+            request.title.clone(),
             "--auto".to_owned(),
         ];
         Ok(ProgramStart {
