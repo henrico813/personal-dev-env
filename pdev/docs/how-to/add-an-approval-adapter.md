@@ -9,7 +9,7 @@ card in the Herdr popup. Once you approve, the adapter makes the change.
 The steps below register an adapter for a demo tracker, a file named
 `issues.txt`, and try it once.
 Every exit code and message field is in the
-[reference](../reference/request.md).
+[reference](../reference/request-command.md).
 
 Set up approval first, as in [Set up approval](set-up-approval.md).
 
