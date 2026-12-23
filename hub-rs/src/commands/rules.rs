@@ -128,7 +128,7 @@ pub enum AdapterStep {
 }
 
 /// The lines the user approves, exact, with no trimming. `hub rules
-/// propose` writes it as the request file.
+/// propose` and `hub rules adopt` write it as the request file.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RulesPayload {
@@ -233,9 +233,10 @@ pub fn run_rules(
 }
 
 /// Sends the lines of `file` to `request-approval hub-rules`, which runs
-/// in the run folder. A nonzero exit, such as 3 for no answer yet,
-/// returns `HubError::Exited` with that code. A line that starts with
-/// `was: ` names a rule to remove, and each other line is a new rule.
+/// in the run folder. Returns `HubError::Exited` with the code when
+/// `request-approval` exits nonzero, such as 3 for no answer yet. A line
+/// that starts with `was: ` names a rule to remove, and each other line
+/// that is not empty is a new rule.
 pub fn run_rules_propose(
     request_approval: &Path,
     run: &RunFolder,
@@ -274,16 +275,18 @@ pub fn run_rules_adopt(request_approval: &Path, run: &RunFolder) -> Result<Outco
     ask_for_approval(request_approval, run, RuleAction::Adopt, &payload)
 }
 
-/// Copies each live rule of `old` that has a hash to `new`, with its
-/// approval entry, whose `from` names `old`. It asks the user nothing,
-/// so a rule without a hash stays behind.
+/// Copies each live rule that has a hash from the old run folder to
+/// the new one. Each copied approval gets a `from` field that names
+/// the old folder. Carry asks the user nothing, so a rule without a
+/// hash stays behind.
 pub fn run_rules_carry(
     tools: &Tools<'_>,
     old: &RunFolder,
     new: &RunFolder,
     today: Date,
 ) -> Result<Outcome, HubError> {
-    // Locking one folder twice would wait forever on its own lock.
+    // Carry would wait forever on its own lock if it locked one folder
+    // twice.
     if fs::canonicalize(old.path()).ok() == fs::canonicalize(new.path()).ok() {
         return Err(HubError::Usage(
             "--from names the same folder as --run".to_owned(),
@@ -307,9 +310,9 @@ pub fn run_rules_carry(
         if has_line && new_approved.lines.contains_key(&hash) {
             continue;
         }
-        // `new` may already hold the line, such as one copied by hand, or
-        // only its hash. Add the part it lacks, and keep `new`'s own entry
-        // for a hash.
+        // The new folder may already hold the line, such as one copied by
+        // hand, or only its hash. Add the part it lacks. When the new
+        // folder already has the hash, keep its approval entry as it is.
         if !has_line {
             if !new_text.is_empty() && !new_text.ends_with('\n') {
                 new_text.push('\n');
@@ -530,11 +533,12 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
     }
 }
 
-/// Writes the payload to a request file in the run folder, runs
-/// `request-approval hub-rules ACTION FILE` there, deletes the file
-/// and passes on the exit code. `request-approval` finds an earlier
-/// request by the file's bytes and the working folder, so a rerun with
-/// the same payload reaches the same request.
+/// Runs `request-approval hub-rules ACTION FILE` in the run folder,
+/// where FILE holds the payload, and passes on the exit code.
+/// `request-approval` reads FILE once and finds an earlier request by
+/// the file's bytes and the working folder. So this function deletes
+/// FILE when `request-approval` exits, and a rerun with the same payload
+/// reaches the same request.
 fn ask_for_approval(
     request_approval: &Path,
     run: &RunFolder,

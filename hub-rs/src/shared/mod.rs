@@ -89,7 +89,8 @@ pub enum HubError {
 
 impl HubError {
     /// Returns 1 for an external failure, 2 for wrong usage and 3 for
-    /// work not done. `Exited` returns the other program's code.
+    /// work not done. For `Exited`, returns the code of the program `hub`
+    /// ran.
     pub fn exit_code(&self) -> u8 {
         match self {
             HubError::Program(ProgramError::NotSupported { .. } | ProgramError::Refused(_)) => 3,
