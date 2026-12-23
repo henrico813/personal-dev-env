@@ -64,11 +64,3 @@ refuses, you stay the hub: tell the user, who updates `hub` with
 
     hub handoff --run "<run folder>" --harness regent \
       <name> <handoff file>
-
-`hub handoff` writes no review handoff for you, since `session-review`
-reads only OpenCode sessions. It prints instead:
-
-    no session review: session-review cannot read a pi session yet
-
-So it also leaves out of the new hub's handoff the line that `hub next
---start-reviews` starts your review.

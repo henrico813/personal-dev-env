@@ -14,8 +14,8 @@
       "if_no_reply": "keep them.", "asked_on": "2026-12-03"
     }
   ],
-  "active": {"count": 26, "limit": 8, "working": 2},
-  "in_review": {"count": 6, "limit": 6, "failing": 1},
+  "active": {"count": 26, "limit": 16, "working": 2},
+  "in_review": {"count": 6, "limit": 12, "failing": 1},
   "events": [{"time": "15:05", "text": "DEMO-118 Faster search: report"}],
   "problems": []
 }

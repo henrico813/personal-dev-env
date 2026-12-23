@@ -6,7 +6,7 @@
  * Read `registerCutOffRepair` first.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -27,9 +27,9 @@ export function registerCutOffRepair(pi: ExtensionAPI, dirs: SessionDirs): void 
 /** Repairs the Claude transcript, then the Pi session file, and shows one notice when either had a cut-off record. */
 function repairAndNotify(ctx: ExtensionContext, dirs: SessionDirs, opening: boolean): void {
   try {
-    // A rename needs no free space, so the bridge recovers even when the disk is still full.
+    // A truncate or a rename needs no free space, so the bridge recovers even when the disk is still full.
     const transcript = findBridgeTranscript(dirs, ctx.sessionManager.getSessionId());
-    const fromBridge = transcript === null ? 0 : moveAsideBrokenTranscript(transcript);
+    const fromBridge = transcript === null ? 0 : repairTranscript(transcript);
     const sessionFile = ctx.sessionManager.getSessionFile();
     const fromPi = sessionFile === undefined ? 0 : repairSessionFile(sessionFile);
     const skipped = fromBridge + fromPi;
@@ -53,16 +53,28 @@ function repairSessionFile(path: string): number {
 }
 
 /**
- * Moves a Claude transcript with cut-off records to `<path>.cut-off`, so the
- * bridge rebuilds it from Pi's history. The bridge's saved state names
- * transcript records by ID, so dropping one could break it.
+ * Repairs a Claude transcript. Returns how many cut-off records it skipped.
+ *
+ * A cut-off last line is cut away in place, so Claude Code's next record
+ * starts a new line. The bridge already reads past such a line, and its
+ * saved state may name that record. A cut-off line with records after it
+ * moves the file to `<path>.cut-off`, so the bridge rebuilds it from Pi's
+ * history. The rename works only while no Claude Code process writes the
+ * transcript again before the bridge's next prompt.
  */
-function moveAsideBrokenTranscript(path: string): number {
-  const text = readIfPresent(path);
-  if (text === null) return 0;
-  const { skipped } = dropCutOffRecords(text);
-  if (skipped > 0) renameSync(path, `${path}.cut-off`);
-  return skipped;
+function repairTranscript(path: string): number {
+  const bytes = readBytesIfPresent(path);
+  if (bytes === null) return 0;
+  const end = bytes.lastIndexOf(0x0a) + 1;
+  const { skipped } = dropCutOffRecords(bytes.subarray(0, end).toString("utf8"));
+  if (skipped > 0) {
+    renameSync(path, `${path}.cut-off`);
+    return skipped;
+  }
+  const lastLine = bytes.subarray(end).toString("utf8");
+  if (lastLine.trim() === "" || parseObject(lastLine) !== null) return 0;
+  truncateSync(path, end);
+  return 1;
 }
 
 /**
@@ -135,8 +147,13 @@ function makeProjectFolderName(cwd: string): string {
 
 /** Reads a file, or returns null when it does not exist. */
 function readIfPresent(path: string): string | null {
+  return readBytesIfPresent(path)?.toString("utf8") ?? null;
+}
+
+/** Reads a file's bytes, or returns null when it does not exist. */
+function readBytesIfPresent(path: string): Buffer | null {
   try {
-    return readFileSync(path, "utf8");
+    return readFileSync(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
