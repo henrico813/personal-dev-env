@@ -339,8 +339,8 @@ asked, then card key and card number, with undated items last.
 Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
 `undated` in place of `asked DATE`, then its lines as `hub ask` saved
 them, and a `Reply like `Q3A`.` line, with the first question's
-number, ends the list. With no open question it prints only
-`No question waits on you.`
+number, ends the list. With no open question,
+`No question waits on you.` takes the list's place.
 
 - The number is a question number, Q1 to Q9, kept in
   `~/.local/state/pde/questions.json`, so every hub on this PC shows
@@ -399,8 +399,9 @@ user answers. The printed line ends `, and goes on with pick A`.
   `Held:` line.
 - With `--pick`, exits 3 with `question 'TITLE': the Recommended: line
   names no single choice, so it cannot be a pick; ask it without
-  --pick` when the `Recommended:` line does not start with a choice's
-  label in its exact letter case.
+  --pick` unless the `Recommended:` line starts with a choice's label,
+  in its exact letter case, followed by `,`, `.`, `:`, `)` or the
+  line's end.
 
 ### answer
 
@@ -477,9 +478,9 @@ caller's Herdr name. The old `Pick: A` line stays below the new one,
 and the first `Pick:` line is the pick. It prints
 `KEY Q3 'TITLE' now goes on with pick B, changed from A`.
 
-- Exits 3, changing nothing, outside a named Herdr pane, when REASON
-  is empty or has a line break, Q3 is no pick, or B is the pick
-  already or no choice's exact label.
+- Exits 3, changing nothing, outside a named Herdr pane, or when
+  REASON is empty or has a line break. It does the same when Q3 is no
+  pick, B is the pick already, or B is no choice's exact label.
 - Exits 1 when the `Pick:` line was added and the Log note failed.
 
 ### typed

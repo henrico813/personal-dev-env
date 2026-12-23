@@ -43,9 +43,8 @@ pub(crate) const FIELDS: [&str; 5] = [RECOMMENDED, IF_NO_REPLY, DEPENDS_ON, PICK
 
 /// How far an Open Questions item's work goes on before the user
 /// answers, read from the `Pick:` and `Held:` lines right under its
-/// title. An item whose `Pick:` line
-/// names no choice, or that has `Held:` and no `Pick:`, is a
-/// `Question`, so it waits.
+/// title. An item whose `Pick:` line names no choice, or that has
+/// `Held:` and no `Pick:`, is a `Question`, so it waits.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ItemState {
     /// No `Pick:` line that names a choice. The work waits.
@@ -412,7 +411,8 @@ fn parse_choice(line: &str) -> Option<ChoiceLine> {
 mod tests {
     use super::*;
 
-    /// The sample question's lines, with `head` above them.
+    /// The sample question's lines, with the given `Pick:` and `Held:`
+    /// lines above them.
     fn make_item_lines(head: &[&str]) -> Vec<String> {
         let question = [
             "Which name?",

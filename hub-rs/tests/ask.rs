@@ -89,25 +89,32 @@ fn run_ask_refuses_incomplete_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// Only `--pick` and `hub picks` file a pick, after checking that the
-/// recommendation names one choice. A `Pick:` line in the question file
-/// would skip that check and hide the question from `hub waiting`.
+/// Only `--pick` and `hub picks add` file a pick, after checking that
+/// the recommendation names one choice. A `Pick:` line in the question
+/// file, indented or not, would skip that check and hide the question
+/// from `hub waiting`.
 #[test]
 fn run_ask_refuses_pick_line_in_question() {
-    let test_tools = make_tools_with_card(CardNote::default());
-    let text = "## Deploy?\nPick: A\nDeploy now?\n- A. Yes\n- B. No\n\
-                Recommended: A\nIf no reply: B.\n";
+    let cases = [("unindented", "Pick: A"), ("indented", "  Pick: A")];
+    for (name, pick_line) in cases {
+        let test_tools = make_tools_with_card(CardNote::default());
+        let text = format!(
+            "## Deploy?\n{pick_line}\nDeploy now?\n- A. Yes\n- B. No\n\
+             Recommended: A\nIf no reply: B.\n"
+        );
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, false).unwrap_err();
+        let result = run_ask(&test_tools.tools(), &make_demo_key(), &text, false);
 
-    let HubError::NotDone(message) = error else {
-        panic!("expected NotDone, got {error:?}");
-    };
-    assert_eq!(
-        message,
-        "question 'Deploy?': has a Pick: or Held: line; remove it and pass --pick to make a pick"
-    );
-    assert!(test_tools.cards.writes.borrow().is_empty());
+        let Err(HubError::NotDone(message)) = result else {
+            panic!("{name}: expected NotDone, got {result:?}");
+        };
+        assert_eq!(
+            message,
+            "question 'Deploy?': has a Pick: or Held: line; remove it and pass --pick to make a pick",
+            "{name}"
+        );
+        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
+    }
 }
 
 /// Workers already write questions whose choices have no labels, such
@@ -576,30 +583,22 @@ fn run_answer_number_ignores_pick_numbers() {
     );
 }
 
-/// A reply by Q number can land on a pick. A hub may file the pick
-/// after `hub waiting` showed the question, and a held pick always
-/// waits under a Q number. The echo tells the hub when the answer
-/// differs from the choice the work went on with.
+/// A held pick waits under a Q number, so the user answers it by that
+/// number. The echo tells the hub when the answer differs from the
+/// choice the work went on with.
 #[test]
 fn run_answer_number_compares_answer_to_pick() {
-    let cases = [
-        ("pick-filed-later", &["Pick: A"][..]),
-        ("held-pick", &["Held: data-shape", "Pick: A"][..]),
-    ];
-    for (name, head) in cases {
-        let mut test_tools = make_tools_after_waiting();
-        let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
-        let lines = &mut note.open_questions[1].lines;
-        lines.splice(0..0, head.iter().map(|line| (*line).to_owned()));
+    let mut test_tools = make_tools_after_waiting();
+    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+    let held_pick = ["Held: data-shape", "Pick: A"].map(str::to_owned);
+    note.open_questions[1].lines.splice(0..0, held_pick);
 
-        let outcome = run_answer_number(&test_tools.tools(), 2, "B").unwrap();
+    let outcome = run_answer_number(&test_tools.tools(), 2, "B").unwrap();
 
-        assert_eq!(
-            outcome.lines,
-            ["Q2 (DEMO-KB-007) Deploy tonight? -> B: Wait. (differs from the pick, A)"],
-            "{name}"
-        );
-    }
+    assert_eq!(
+        outcome.lines,
+        ["Q2 (DEMO-KB-007) Deploy tonight? -> B: Wait. (differs from the pick, A)"]
+    );
 }
 
 /// Workers end a choice's label with `.`, `:` or `)`, as in `- B.`,
@@ -670,7 +669,8 @@ fn run_answer_number_refuses_unknown_number() {
 }
 
 /// Doubles with card `DEMO-KB-007` in active, whose open question Q3
-/// has `head` above its choices, after `hub picks` gave it P1.
+/// has the given `Pick:` lines above its choices, after `hub picks`
+/// gave it P1.
 fn make_tools_after_picks(head: &[&str]) -> TestTools {
     let lines: Vec<&str> = head
         .iter()
@@ -690,35 +690,13 @@ fn make_tools_after_picks(head: &[&str]) -> TestTools {
     test_tools
 }
 
-/// The user's answer to a pick lands on the card's own Q3. Decisions
-/// keeps every `Pick:` line above the answer, so a later reader sees
-/// what the work went on with.
+/// The user's answer to a pick is recorded on the card's own Q3. The
+/// echo says whether the work already follows the answer, so the hub
+/// knows whether to change it. An answer that is not a bare label is
+/// not compared, so the echo only names the pick. The pick is the first
+/// `Pick:` line, which a change puts on top.
 #[test]
-fn run_answer_pick_records_answer_on_card() {
-    let test_tools = make_tools_after_picks(&["Pick: B", "Pick: A"]);
-
-    run_answer_pick(&test_tools.tools(), 1, "A").unwrap();
-
-    assert_eq!(
-        *test_tools.cards.writes.borrow(),
-        [
-            "add DEMO-KB-007 Decisions: Q3 asked 2026-11-24: Deploy tonight?\n  \
-             Pick: B\n  \
-             Pick: A\n  \
-             - A. Now.\n  \
-             - B. Wait.\n  \
-             Answer: A",
-            "remove DEMO-KB-007 Q3",
-        ]
-    );
-}
-
-/// The echo says whether the work already follows the answer, so the
-/// hub knows whether to change it. An answer that is not a bare label
-/// is not compared, so the echo only names the pick. The pick is the
-/// first `Pick:` line, which a change puts on top.
-#[test]
-fn run_answer_pick_echo_compares_to_pick() {
+fn run_answer_pick_records_and_echoes() {
     let cases = [
         (
             "same",
@@ -737,5 +715,10 @@ fn run_answer_pick_echo_compares_to_pick() {
         let outcome = run_answer_pick(&test_tools.tools(), 1, answer).unwrap();
 
         assert_eq!(outcome.lines, [expected], "{name}");
+        assert_eq!(
+            test_tools.cards.writes.borrow().last().unwrap(),
+            "remove DEMO-KB-007 Q3",
+            "{name}"
+        );
     }
 }

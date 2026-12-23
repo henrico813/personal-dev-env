@@ -179,10 +179,9 @@ fn run_picks_change_says_when_note_failed() {
     )
     .unwrap_err();
 
-    assert!(
-        error.to_string().contains("the Log note was not added"),
-        "{error}"
-    );
+    let message = error.to_string();
+    assert!(message.contains("now goes on with pick B"), "{message}");
+    assert!(message.contains("the Log note was not added"), "{message}");
     assert_eq!(
         *test_tools.cards.writes.borrow(),
         ["edit DEMO-KB-007 Q3: Deploy tonight?\n  Pick: B"]

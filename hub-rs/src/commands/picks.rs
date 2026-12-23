@@ -14,9 +14,9 @@ use crate::shared::questions::{
 use crate::shared::{HubError, Tools, facts};
 
 /// Gives the picks numbers P1 to P9 and prints the picks list. The list
-/// is a count line, then each pick as a
+/// starts with a count line. Each pick follows as a
 /// `**P1. TITLE (KEY, asked 2026-12-14)**` line, a `Went ahead on A.`
-/// line and its question, then a `Reply like` line. Past P9, a
+/// line and its question. A `Reply like` line ends it. Past P9, a
 /// `Not shown` line counts the rest. With no pick, the list is only
 /// `No pick went ahead without you.` The numbers are kept in
 /// `picks.json`, the same in every hub on this PC, so a reply key such
@@ -119,14 +119,14 @@ fn format_reply_line(number: u8, pick: &OpenQuestion) -> String {
 }
 
 /// Turns the card's open question Q`number` into a pick, with the label
-/// its `Recommended:` line starts with. Prints a line such as
+/// its `Recommended:` line starts with. It prints a line such as
 /// `DEMO-KB-007 Q3 'Deploy tonight?' goes on with pick A`.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone`, changing nothing, when the card has no open
 /// question Q`number`, the item has a `Pick:` line already, or its
-/// `Recommended:` line starts with no choice's label.
+/// `Recommended:` line names no choice as `find_pick_label` reads it.
 pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Outcome, HubError> {
     let item = find_open_item(tools, key, number)?;
     // A second `Pick:` line would read as a change from the first,
@@ -156,7 +156,7 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 
 /// Changes the pick of the card's item Q`number` to the choice `label`
 /// and prints a line such as `DEMO-KB-007 Q3 'Deploy tonight?' now goes
-/// on with pick B, changed from A`. Adds `Pick: B` under the item's
+/// on with pick B, changed from A`. It adds `Pick: B` under the item's
 /// title, above its other lines, then the Log note `pick-changed: Q3
 /// from A to B by <name>: <reason>`, with this session's Herdr name.
 ///

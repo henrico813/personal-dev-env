@@ -26,8 +26,8 @@ const DECISIONS: &str = "Decisions";
 /// user needs to decide or has a `Pick:` or `Held:` line, the card is
 /// in a stage the hub lists no questions from, such as draft or done,
 /// or the card already asks a question with the same title. With
-/// `pick`, also when the `Recommended:` line starts with no choice's
-/// label.
+/// `pick`, also when the `Recommended:` line names no choice as
+/// `find_pick_label` reads it.
 pub fn run_ask(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -215,8 +215,8 @@ pub fn run_answer_number(
 }
 
 /// Records the user's reply to pick number P`number` on its card, as
-/// `run_answer` does, so its `Pick:` lines stay above `Answer:` in
-/// Decisions. Prints the echo, such as `P2 (DEMO-102) Old logs -> B:
+/// `run_answer` does. Decisions keeps the item's `Pick:` lines above
+/// `Answer:`. It prints the echo, such as `P2 (DEMO-102) Old logs -> B:
 /// keep them (differs from the pick, A)`, so the hub sees at once that
 /// the work must change.
 ///
@@ -351,10 +351,10 @@ fn read_question(text: &str) -> Result<Vec<String>, HubError> {
 }
 
 /// Lists each part the user needs to decide that `lines` lack, such as
-/// `no Recommended: line`. It adds one problem when any line starts
-/// with `Pick:` or `Held:`, since a question file may hold neither.
-/// Lines that start with a space carry on the line above, so they are
-/// not parts.
+/// `no Recommended: line`. Lines that start with a space carry on the
+/// line above, so they are not parts. It adds one problem when any
+/// line, indented or not, starts with `Pick:` or `Held:`, since a
+/// question file may hold neither.
 fn find_problems(lines: &[String]) -> Vec<String> {
     let starts: Vec<&str> = lines
         .iter()
@@ -377,7 +377,9 @@ fn find_problems(lines: &[String]) -> Vec<String> {
             problems.push(format!("no {field} line"));
         }
     }
-    if starts.iter().any(|line| is_state_line(line)) {
+    // An indented line counts too, since `hub` reads a `Pick:` line
+    // right under the title whatever its indent.
+    if lines.iter().any(|line| is_state_line(line.trim_start())) {
         problems
             .push("has a Pick: or Held: line; remove it and pass --pick to make a pick".to_owned());
     }

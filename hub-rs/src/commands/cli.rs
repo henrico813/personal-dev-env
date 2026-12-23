@@ -360,7 +360,8 @@ a merge, a done card, or never
     /// Recommended line and an If no reply line. It refuses a card that
     /// is not todo, active, in-review or blocked. With --pick the item
     /// is a pick, so only hub picks lists it. The Recommended line must
-    /// then start with a choice's label.
+    /// then start with a choice's label, followed by a comma, period,
+    /// colon, ) or nothing.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
         /// The card's key, such as DEMO-KB-007
