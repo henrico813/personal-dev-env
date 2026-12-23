@@ -1,9 +1,10 @@
 /**
  * Wires the answer path into Pi. A timer reads the board, the strip, an
  * open `/q` screen and the hub's sidebar count follow, the user picks an
- * answer in `/q` or `/ql`, `saveAnswer` saves it, `sendAnswerMessage`
- * tells the hub agent, and a new read follows. `/qu` lists all that
- * waits on the user. Start with `registerAnswerPath`.
+ * answer in `/q` or `/qq`, `saveAnswer` saves it, `sendAnswerMessage`
+ * tells the hub agent, and a new read follows. `/qr` and `/ql` list the
+ * in-review and active cards. `/qu` lists all that waits on the user.
+ * Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
@@ -23,6 +24,7 @@ import {
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
 import { drawQueue, readQueue } from "./queue.ts";
+import { openStageList } from "./stage-screen.ts";
 
 /** The chat entry `/qu` appends. Like help, it never reaches the model. */
 const QUEUE_ENTRY = "regent-queue";
@@ -31,8 +33,9 @@ const QUEUE_ENTRY = "regent-queue";
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/ql`, the answer line and the prompt
- * line. Their help is `ANSWER_HELP` in answer-help.ts.
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, the answer
+ * line and the prompt line. Their help is `ANSWER_HELP` in
+ * answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
   // After a reload or a new session, the old `pi.exec` throws at once.
@@ -100,11 +103,27 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       redrawStrip(true);
     },
   });
-  pi.registerCommand("ql", {
+  pi.registerCommand("qq", {
     description: "Answer a waiting question from a list",
     handler: async (args, ctx) => {
-      if (isHelpRequest(args)) return showHelp(pi, "ql");
+      if (isHelpRequest(args)) return showHelp(pi, "qq");
       await openAnswerList(ctx, state, actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerCommand("qr", {
+    description: "List the in-review cards",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qr");
+      await openStageList(ctx, exec, "in-review", "qr", actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerCommand("ql", {
+    description: "List the active cards",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "ql");
+      await openStageList(ctx, exec, "active", "ql", actions);
       redrawStrip(true);
     },
   });

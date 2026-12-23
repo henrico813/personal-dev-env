@@ -528,7 +528,9 @@ a merge, a done card, or never
     /// started can close too. A workspace where this hub or another open
     /// hub runs keeps its tabs, and so does the desk. Herdr closes each
     /// workspace with its last tab. Run it after hub next names to-close
-    /// or to-park sessions.
+    /// or to-park sessions. Each kept line says what kept the tab. A
+    /// session kept while the user is in its pane is named by hub next
+    /// again once the user leaves.
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
     #[command(after_help = "Example: hub clean --dry-run")]

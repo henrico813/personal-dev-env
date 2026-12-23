@@ -183,6 +183,11 @@ fn clean_sessions(
     }
     let mut outcomes = tidy::run_tidy_pass(tools, run, &collected, &scope, &lock, now, dry_run)?;
     outcomes.extend(kept_workspaces);
+    let unlisted = if dry_run {
+        Ok(())
+    } else {
+        unlist_left_sessions(run, &memory, &collected, now)
+    };
     let mut lines: Vec<String> = outcomes
         .iter()
         .map(|outcome| outcome.format_line(dry_run))
@@ -190,7 +195,46 @@ fn clean_sessions(
     if !outcomes.iter().any(TidyOutcome::is_change) {
         lines.push("nothing to close".to_owned());
     }
+    // The tabs already closed, so a failed log still prints their lines.
+    if let Err(error) = unlisted {
+        return Err(HubError::PartlyDone {
+            done: lines.join("\n"),
+            error: Box::new(error),
+        });
+    }
     Ok(Outcome { lines })
+}
+
+/// Logs `unlisted` for each session `hub next` listed as `to-close` or
+/// `to-park` that left that state, so `hub next` names it again once it
+/// returns. A session kept while the user is in its pane is such a one.
+/// A session kept only because another pane holds its tab stays listed,
+/// or `hub next` would name it again after every clean.
+fn unlist_left_sessions(
+    run: &RunFolder,
+    memory: &events::Memory,
+    collected: &facts::CollectedFacts,
+    now: &Zoned,
+) -> Result<(), HubError> {
+    let names: Vec<String> = collected
+        .sessions
+        .iter()
+        .filter(|facts| {
+            memory
+                .listed
+                .get(&facts.name)
+                .is_some_and(|listed| decide_lifecycle(facts).state.word() != listed.as_str())
+        })
+        .map(|facts| facts.name.clone())
+        .collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    let unlisted = events::Event {
+        at: now.timestamp(),
+        kind: events::EventKind::Unlisted { names },
+    };
+    events::append_event(run, &unlisted)
 }
 
 /// Parks one session now, by the same steps as the tidy pass, and
