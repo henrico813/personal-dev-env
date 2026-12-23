@@ -101,10 +101,6 @@ enum News {
         names: Vec<String>,
         why: String,
     },
-    /// The old hub's message file, which this hub never sends.
-    OldSendFile {
-        path: PathBuf,
-    },
     /// What this check did about an old hub's session review.
     Review(ReviewStart),
     /// An older hub of the run that no `handoff` event names, which
@@ -132,7 +128,6 @@ struct NewsFacts<'a> {
     board: Option<&'a BoardCounts>,
     /// From the last minute pass, kept until each is listed.
     finished: &'a [FinishedSession],
-    old_send_files: &'a [PathBuf],
 }
 
 /// Claims the watcher and records the hub that runs it, takes the
@@ -213,7 +208,6 @@ fn check_for_news(
     // Delivery comes last, since an error after it would lose its
     // not-sent or unsure line.
     let reports = run.list_reports(now)?;
-    let old_send_files = run.find_old_send_files()?;
     let mut mark = run.read_minute_mark()?;
     let mut board = None;
     if is_minute_pass_due(&agents, &memory, mark.as_ref(), now) {
@@ -235,7 +229,6 @@ fn check_for_news(
         hub,
         board: board.as_ref(),
         finished: mark.as_ref().map_or(&[], |mark| &mark.finished),
-        old_send_files: &old_send_files,
     }))
 }
 
@@ -392,8 +385,7 @@ fn forget_left_sessions(
 /// nothing prints it again. Then come an old hub's review start,
 /// reports, blocked states, unanswered prods, timed messages held, the
 /// hub's own handoff, the board crossing its limit, finished sessions
-/// not listed yet, old hub message files not printed yet and older hubs
-/// left without a handoff.
+/// not listed yet and older hubs left without a handoff.
 fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     match facts.outcome {
         Some(SendOutcome::NotSent { name, reason }) => {
@@ -461,13 +453,6 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     }
     if let Some(news) = find_unlisted_finished(facts.finished, facts.memory) {
         return Some(news);
-    }
-    if let Some(path) = facts
-        .old_send_files
-        .iter()
-        .find(|path| !facts.memory.old_send_seen.contains(*path))
-    {
-        return Some(News::OldSendFile { path: path.clone() });
     }
     let own = facts.hub.name.as_deref()?;
     let handed_off_sessions = &facts.memory.handed_off_sessions;
@@ -560,7 +545,6 @@ fn record_news(news: &News) -> Option<EventKind> {
             state: state.clone(),
             names: names.clone(),
         }),
-        News::OldSendFile { path } => Some(EventKind::OldSendSeen { path: path.clone() }),
         News::Review(ReviewStart::Started { old, reviewer }) => Some(EventKind::ReviewStarted {
             old: old.clone(),
             reviewer: reviewer.clone(),
@@ -625,7 +609,6 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
         News::Finished { state, names, why } => {
             format!("{state} {}: {why}; run hub clean", names.join(", "))
         }
-        News::OldSendFile { path } => format!("old send file: {} {hub}", path.display()),
         News::Review(ReviewStart::Started { reviewer, .. }) => {
             format!("review started {reviewer} {hub}")
         }
@@ -663,7 +646,6 @@ fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&s
         News::Finished { state, names, why } => {
             (state.as_str(), Some(names.join(", ")), Some(why.clone()))
         }
-        News::OldSendFile { path } => ("old_send_file", None, Some(path.display().to_string())),
         News::Review(ReviewStart::Started { reviewer, .. }) => {
             ("review_started", Some(reviewer.clone()), None)
         }
@@ -821,7 +803,6 @@ mod tests {
             hub: &hub,
             board: None,
             finished: &[],
-            old_send_files: &[],
         };
 
         let news = choose_news(&facts);
