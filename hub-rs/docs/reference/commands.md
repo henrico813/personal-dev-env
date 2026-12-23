@@ -164,9 +164,9 @@ no session: DEMO-KB-004 active
   (waits on the user), `kept` (finished, but WHY says what keeps it
   open), `to-close`, `to-park` and `parked` (no tab, can reopen). A
   session whose todo, active, in-review or blocked card has an open
-  question is `flagged`, with WHY `open question`. An item that
-  `hub picks` lists does not count, since its work goes on without the
-  user.
+  question is `flagged`, with WHY `open question`. A pick with no
+  `Held:` line, which [picks](#picks) describes, does not count, since
+  its work goes on without the user.
 - `no session:` names active and in-review cards that no session works
   on.
 - `--json` prints the same facts as one JSON object.
@@ -315,7 +315,7 @@ A pick is an Open Questions item with a `Pick:` line right under its
 title, which names the choice its work goes on with. A `Pick:` line
 that names no choice's label leaves the item a question. A pick gets no
 section unless its item has a `Held:` line too, since its work goes on
-without the user. `hub picks` lists each pick that has no section.
+without the user. `hub picks` shows the picks that have no section.
 When cards are blocked, the board line is followed by
 `blocked 2, oldest 8 days`, and the brief ends with a list
 the user need not act on:
@@ -464,6 +464,10 @@ the list. With no pick it prints only
   the rest.
 - When a hub changed a pick, its line reads
   `Went ahead on B. A hub changed the pick from A.`
+- When the cards cannot be read, it prints only
+  `Picks could not be read: REASON`. When `picks.json` cannot be
+  locked, read or written, it prints only
+  `Pick numbers could not be saved: REASON`.
 
 `hub picks add KEY Q3` turns open question Q3 into a pick with the
 label its `Recommended:` line starts with, and prints
@@ -479,8 +483,9 @@ and the first `Pick:` line is the pick. It prints
 `KEY Q3 'TITLE' now goes on with pick B, changed from A`.
 
 - Exits 3, changing nothing, outside a named Herdr pane, or when
-  REASON is empty or has a line break. It does the same when Q3 is no
-  pick, B is the pick already, or B is no choice's exact label.
+  REASON is empty or has a line break. It does the same when the card
+  has no open Q3, Q3 is no pick, B is the pick already, or B is no
+  choice's exact label.
 - Exits 1 when the `Pick:` line was added and the Log note failed.
 
 ### typed

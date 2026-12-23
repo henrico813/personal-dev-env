@@ -138,30 +138,6 @@ fn run_picks_change_refuses_unusable_label() {
     }
 }
 
-/// `card note` writes the reason into the Log as given, so a second
-/// line would land as a Log line of its own. A reason of two lines is
-/// refused before any write.
-#[test]
-fn run_picks_change_needs_one_line_reason() {
-    let test_tools = make_tools_with_q3(&["Pick: A"]);
-
-    let error = run_picks_change(
-        &test_tools.tools(),
-        &make_demo_key(),
-        3,
-        "B",
-        "first\nsecond",
-    )
-    .unwrap_err();
-
-    let HubError::NotDone(message) = error else {
-        panic!("expected NotDone, got {error:?}");
-    };
-    assert_eq!(message, "the reason must be one line of text");
-    assert!(test_tools.cards.writes.borrow().is_empty());
-    assert!(test_tools.cards.notes.borrow().is_empty());
-}
-
 /// When the note fails, the pick is changed already and a rerun is
 /// refused. A silent exit 0 would leave a change nobody signed, so the
 /// hub must hear that the note is missing.

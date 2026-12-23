@@ -1,6 +1,7 @@
-//! Runs `hub ask` and `hub answer`, which keep a question or a pick for
-//! the user on its card. `find_problems` names the parts a question
-//! file needs.
+//! Runs `hub ask` and `hub answer`, which keep a question for the user
+//! on its card. A pick is a question with a `Pick:` line under its
+//! title, which names the choice its work goes on with before the user
+//! answers. `find_problems` names the parts a question file needs.
 
 use super::Outcome;
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};

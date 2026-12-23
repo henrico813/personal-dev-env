@@ -38,7 +38,7 @@ func (i Item) Words() string {
 
 // Replaces the item's first line, keeping its bullet or checkbox and,
 // in Open Questions, its `Q4 asked DATE: ` head. Later lines of newText go
-// under it, and each must start with two spaces, as `  Pick: A` does.
+// under it, and each must hold text after two spaces, as `  Pick: A` does.
 func ReplaceItem(text string, item Item, newText string) (string, error) {
 	lines, bounds, err := findUnchangedItem(text, item)
 	if err != nil {
@@ -51,7 +51,7 @@ func ReplaceItem(text string, item Item, newText string) (string, error) {
 	givenPrefix, words := SplitBullet(strings.TrimSpace(newText))
 	first, later, hasLater := strings.Cut(words, "\n")
 	if hasLater && hasLooseLine(later) {
-		return "", fmt.Errorf("%s %s item %s: each later line of the new text must start with two spaces", item.CardKey, item.Section, item.Given)
+		return "", fmt.Errorf("%s %s item %s: each later line of the new text must start with two spaces and must not be blank", item.CardKey, item.Section, item.Given)
 	}
 	if item.Section == OpenQuestions {
 		first = keepQuestionHead(oldWords, first)

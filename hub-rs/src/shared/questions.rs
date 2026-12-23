@@ -94,7 +94,8 @@ pub(crate) struct QuestionParts {
     pub recommended_line: Option<String>,
     /// The rest of the `If no reply:` line.
     pub if_no_reply: Option<String>,
-    /// The rest of the first `Pick:` line, such as `B`.
+    /// The rest of the first `Pick:` line right under the title, such
+    /// as `B`.
     pub pick: Option<String>,
     /// The rest of the second `Pick:` line, such as `A`, which is the
     /// pick before the last change. `None` for a pick nobody changed.
@@ -242,7 +243,9 @@ pub(crate) fn find_typed_since_asked(
 /// Splits a question's later lines, such as `OpenQuestion::lines`,
 /// into parts. A line that starts with a space carries on the line
 /// above it, as `hub ask` reads a question file. A `- ` line with no
-/// label, such as `- see the PR first`, stays in `text`.
+/// label, such as `- see the PR first`, stays in `text`. The `Pick:`
+/// and `Held:` lines right under the title go to `pick`,
+/// `changed_from` and `held`.
 pub(crate) fn split_question(lines: &[String]) -> QuestionParts {
     let mut parts = QuestionParts::default();
     let body = strip_state_lines(lines);

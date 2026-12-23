@@ -821,7 +821,7 @@ pub enum PicksAction {
     Add {
         /// The card's key, such as DEMO-KB-007
         key: CardKey,
-        /// The card's Q number, such as Q3
+        /// The question's number on the card, such as Q3
         #[arg(value_parser = parse_question_number)]
         number: u32,
     },
@@ -837,7 +837,7 @@ pub enum PicksAction {
     Change {
         /// The card's key, such as DEMO-KB-007
         key: CardKey,
-        /// The card's Q number, such as Q3
+        /// The question's number on the card, such as Q3
         #[arg(value_parser = parse_question_number)]
         number: u32,
         /// The new choice's label, such as B

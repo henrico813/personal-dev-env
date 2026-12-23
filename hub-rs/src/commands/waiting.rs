@@ -22,8 +22,9 @@ use crate::shared::{HubError, Tools};
 /// as `Held: 1 question, shown once Q1 to Q9 are answered.` counts the
 /// rest, and N and the sidebar count include them.
 ///
-/// A pick is not listed unless it is a held pick, one whose card item
-/// has a `Held:` line of its own. One line after the questions counts
+/// A pick is an item whose `Pick:` line names the choice its work goes
+/// on with. It is not listed unless its item has a `Held:` line too,
+/// which makes it a held pick. One line after the questions counts
 /// the unlisted picks, such as `2 picks went ahead without you.`
 ///
 /// A failed card read or number write prints one line and changes
