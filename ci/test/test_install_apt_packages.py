@@ -63,21 +63,31 @@ class TestInstallAptPackages(unittest.TestCase):
         """The update reads one sources file and retries a failed download.
 
         A plain update reads every source on the runner, so a source the
-        job never uses can fail the job before any test runs. The packages
-        then install with the same retries.
+        job never uses can fail the job before any test runs.
+        """
+        code, commands = self.run_script(["zsh"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            commands[0],
+            "apt-get update -o Acquire::Retries=3"
+            " -o Dir::Etc::sourcelist=SOURCES"
+            " -o Dir::Etc::sourceparts=-",
+        )
+
+    def test_install_keeps_options_and_retries(self):
+        """The install gets the caller's options, its packages and retries.
+
+        A job passes an option such as --no-install-recommends to keep
+        its image small, and a dropped package fails a later step.
         """
         code, commands = self.run_script(["--no-install-recommends", "zsh"])
 
         self.assertEqual(code, 0)
         self.assertEqual(
-            commands,
-            [
-                "apt-get update -o Acquire::Retries=3"
-                " -o Dir::Etc::sourcelist=SOURCES"
-                " -o Dir::Etc::sourceparts=-",
-                "apt-get install --yes -o Acquire::Retries=3"
-                " --no-install-recommends zsh",
-            ],
+            commands[1],
+            "apt-get install --yes -o Acquire::Retries=3"
+            " --no-install-recommends zsh",
         )
 
     def test_failed_update_fails_before_install(self):
