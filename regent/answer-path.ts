@@ -1,25 +1,41 @@
 /**
  * Wires the answer path into Pi. A timer reads the board, the strip, an
  * open `/q` screen and the hub's sidebar count follow, the user picks an
- * answer in `/q` or `/ql`, `saveAnswer` saves it, `sendAnswerMessage`
- * tells the hub agent, and a new read follows. Start with
- * `registerAnswerPath`.
+ * answer in `/q` or `/qq`, `saveAnswer` saves it, `sendAnswerMessage`
+ * tells the hub agent, and a new read follows. `/qr` and `/ql` list the
+ * in-review and active cards. `/qu` lists all that waits on the user.
+ * Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openAnswerList } from "./answer-list.ts";
 import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
 import { PROMPT_LINE, saveAnswer, sendAnswerMessage } from "./answers.ts";
-import { type BoardState, drawStrip, type Exec, hideSaved, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
+import {
+  type BoardState,
+  drawStrip,
+  type Exec,
+  hideSaved,
+  describeQuestionCount,
+  makeBoardState,
+  readBoard,
+  showWaitingCount,
+} from "./board.ts";
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
+import { drawQueue, readQueue } from "./queue.ts";
+import { openStageList } from "./stage-screen.ts";
+
+/** The chat entry `/qu` appends. Like help, it never reaches the model. */
+const QUEUE_ENTRY = "regent-queue";
 
 /** How long the timer waits after a board read ends, as hub board waits. */
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/ql`, the answer line and the prompt
- * line. Their help is `ANSWER_HELP` in answer-help.ts.
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, the answer
+ * line and the prompt line. Their help is `ANSWER_HELP` in
+ * answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
   // After a reload or a new session, the old `pi.exec` throws at once.
@@ -87,12 +103,39 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       redrawStrip(true);
     },
   });
-  pi.registerCommand("ql", {
+  pi.registerCommand("qq", {
     description: "Answer a waiting question from a list",
     handler: async (args, ctx) => {
-      if (isHelpRequest(args)) return showHelp(pi, "ql");
+      if (isHelpRequest(args)) return showHelp(pi, "qq");
       await openAnswerList(ctx, state, actions);
       redrawStrip(true);
+    },
+  });
+  pi.registerCommand("qr", {
+    description: "List the in-review cards",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qr");
+      await openStageList(ctx, exec, "in-review", "qr", actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerCommand("ql", {
+    description: "List the active cards",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "ql");
+      await openStageList(ctx, exec, "active", "ql", actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerEntryRenderer<{ lines: string[] }>(QUEUE_ENTRY, (entry) => ({
+    render: (width: number) => drawQueue(entry.data?.lines ?? [], width, (text, columns) => truncateToWidth(text, columns, "~")),
+    invalidate(): void {},
+  }));
+  pi.registerCommand("qu", {
+    description: "List all that waits on you",
+    handler: async (args) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qu");
+      pi.appendEntry(QUEUE_ENTRY, { lines: await readQueue(exec, describeQuestionCount(state)) });
     },
   });
   registerAnswerLine(pi);
