@@ -6,7 +6,8 @@ someone waits on. One pull request write sat unseen for 16 hours that
 way. The sweep looks for six kinds of lost work and writes them to
 ``$XDG_STATE_HOME/pde/sweep/latest.md``:
 
-- lost-requests: approval requests of any tool nobody will approve or run
+- lost-requests: any tool's approval requests that nobody will approve
+  or run
 - stuck-cards: cards with no session and no ``next:`` note
 - review-cards-pr-done: review cards whose pull request merged or
   closed
@@ -46,8 +47,8 @@ KINDS = [
     "hub-leftovers",
 ]
 MAX_ITEMS = 10
-# pdev stops offering a pending request this long after its
-# last change.
+# pdev's approval programs, such as pde-gh-write, stop offering a
+# pending request this long after its last change.
 REQUEST_EXPIRY = timedelta(hours=4)
 # Approved and running requests finish in minutes, so one unchanged
 # for an hour lost its runner.

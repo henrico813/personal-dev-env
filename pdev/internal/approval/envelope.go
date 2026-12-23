@@ -18,9 +18,8 @@ const EnvelopeVersion = 1
 // The Adapter of every GitHub envelope, since GitHub has no registry file.
 const GitHubAdapter = "builtin:github"
 
-// A request of any tool, saved in $XDG_STATE_HOME/pde/approval/ID.json; a
-// GitHub envelope's payload is a Record, as Write saves it. Changing a JSON tag
-// drops that field from requests an older build saved.
+// A request of any tool, saved in $XDG_STATE_HOME/pde/approval/ID.json.
+// Changing a JSON tag drops that field from requests an older build saved.
 type Envelope struct {
 	Shared
 	Version   int    `json:"version"`
