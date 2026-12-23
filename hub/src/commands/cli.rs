@@ -63,6 +63,8 @@ one used last.
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
+  away     Save that the user is away
+  back     Save that the user is back
   typed    Print what the user typed
   week     Count last week's messages
   transcript Print a session as JSON
@@ -323,8 +325,8 @@ pub enum Command {
     Waiting {
         #[command(flatten)]
         run: RunArg,
-        /// Only put N on the hub's sidebar row, with no card read and
-        /// no question numbers. regent runs it after each board read.
+        /// Label only the hub's sidebar row, with N and, while the user is
+        /// away, the word "away". regent runs it after each board read.
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
@@ -374,7 +376,8 @@ a merge, a done card, or never
         key: CardKey,
         /// The question file
         file: PathBuf,
-        /// Go on with the recommended choice until the user answers
+        /// Go on with the recommended choice until the user answers. While
+        /// the user is here, it works only for a card on a live auto run's list
         #[arg(long)]
         pick: bool,
     },
@@ -404,6 +407,21 @@ a merge, a done card, or never
         #[command(subcommand)]
         action: Option<PicksAction>,
     },
+    /// Save that the user is away
+    ///
+    /// Saves the away state for every hub on this machine and prints
+    /// the time it started. While away, a hub may file a question as a
+    /// pick, so the work goes on with the recommended choice. Run it
+    /// only when the user says they are away.
+    #[command(after_help = "Example: hub away")]
+    Away,
+    /// Save that the user is back
+    ///
+    /// Saves that the user is here and prints the picks that went ahead
+    /// without the user, as hub picks does. Run it only when the user
+    /// says they are back.
+    #[command(after_help = "Example: hub back")]
+    Back,
     /// Print what the user typed
     ///
     /// Prints each message the user typed in any top-level OpenCode or
@@ -865,9 +883,10 @@ pub enum PicksAction {
     ///
     /// Adds a Pick line under the title of the card's open question,
     /// with the choice its Recommended line starts with. It refuses an
-    /// item that has a Pick line already, and a Recommended line that
-    /// names no single choice. Run it for a question already open when
-    /// the work should go on.
+    /// item that has a Pick line already, a Recommended line that names
+    /// no single choice, and, while the user is here, a card on no live
+    /// auto run's list. Run it for a question already open when the
+    /// work should go on.
     #[command(after_help = "Example: hub picks add DEMO-KB-007 Q3")]
     Add {
         /// The card's key, such as DEMO-KB-007
@@ -880,8 +899,9 @@ pub enum PicksAction {
     ///
     /// Adds a Pick line with LABEL under the item's title, above its other
     /// lines, and a pick-changed note with REASON to the card's Log. LABEL
-    /// must be a choice of the question, in its own letter case. A hub
-    /// runs it when a rule or decision of the user names another choice.
+    /// must be a choice of the question, in its own letter case. An auto
+    /// hub runs it when a rule or decision of the user names another
+    /// choice, so it refuses a card on no live auto run's list.
     #[command(
         after_help = "Example: hub picks change DEMO-KB-007 \\\n  Q3 B \"the user's rule names B\""
     )]
@@ -956,6 +976,8 @@ impl Command {
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
+            Command::Away => "away",
+            Command::Back => "back",
             Command::Typed { .. } => "typed",
             Command::Week { .. } => "week",
             Command::Transcript { .. } => "transcript",
@@ -1109,6 +1131,8 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }
+        | Command::Away
+        | Command::Back
         | Command::Typed { .. }
         | Command::Week { .. }
         | Command::Transcript { .. }

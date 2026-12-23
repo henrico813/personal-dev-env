@@ -10,8 +10,8 @@ use hub::shared::HubError;
 use serde_json::json;
 
 use common::{
-    OpenCodeRow, TestTools, approve_rules, make_agent, make_refusal, make_time, make_workspaces,
-    read_events, write_opencode_db,
+    OpenCodeRow, TestTools, approve_rules, make_agent, make_refusal, make_time, make_time_1830,
+    make_workspaces, read_events, write_opencode_db,
 };
 
 /// The model the newest approved `rules.md` line names.
@@ -890,4 +890,33 @@ fn run_adopt_warns_when_gather_fails() {
         "could not put the hubs on top: Herdr said no; hub gather tries again"
     );
     assert_eq!(read_events(&test_tools.run_path()).len(), 1);
+}
+
+/// A successor reads the away state in its handoff, so it does not
+/// rest on the old hub's memory. The time needs its date, since the
+/// successor may read the file on a later day.
+#[test]
+fn run_handoff_writes_away_section_while_away() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+    test_tools.save_away_sample("away.json");
+    let request = HandoffRequest {
+        name: "kanban-hub-2".parse().unwrap(),
+        handoff: handoff.clone(),
+        harness: None,
+        cwd: test_tools.path().to_owned(),
+    };
+
+    run_handoff(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &request,
+        &make_time_1830(),
+        Duration::ZERO,
+    )
+    .unwrap();
+
+    let text = fs::read_to_string(&handoff).unwrap();
+    let section_start = "\n## The user is away\n\nThe user is away since 2026-12-14 17:51. ";
+    assert!(text.contains(section_start), "{text}");
 }
