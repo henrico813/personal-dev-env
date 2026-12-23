@@ -14,7 +14,7 @@ use common::{
     read_events, write_opencode_db,
 };
 
-/// The model the newest `rules.md` line names.
+/// The model the newest approved `rules.md` line names.
 const MODEL: &str = "claude-code/claude-opus-5-5#medium";
 
 /// The Pi model `prepare_regent_hub` adds to `rules.md`. Its level is

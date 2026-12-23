@@ -497,8 +497,9 @@ pub(crate) fn start_due_review(
     Ok(Some(start))
 }
 
-/// Returns the error for when no live rule names a model for `flag`, such
-/// as `--model`. When an unapproved line names one, the error says to run
+/// Returns the error for a `flag`, such as `--model`, that no live rule
+/// gives a model for, or the file error when the rules cannot be read.
+/// When an unapproved line names a model, the error says to run
 /// `hub rules adopt`.
 fn make_missing_model_error(
     tools: &Tools<'_>,

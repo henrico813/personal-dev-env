@@ -389,7 +389,7 @@ fn rules_adopt_asks_for_each_unhashed_line() {
     let run = test_tools.run_path();
     let rules = format!("# Rules\n{DAY_RULE}\n{HAND_RULE}\n{BARE_RULE}\n");
     fs::write(run.join("rules.md"), rules).unwrap();
-    call_adapter(&run, Run, "adopt-rules", json!({"adopt": [DAY_RULE]}));
+    approve_rules(&run, &[DAY_RULE]);
 
     let result = run_rules_adopt(&script, &test_tools.run());
 

@@ -1,8 +1,8 @@
 //! Runs `hub rules`, which prints the live rules of `rules.md`, and `hub rules
 //! prune`, which archives ended rules. A rule is any line but a blank line
-//! or a `#` heading, such as `- merge without asking` or `--model 'NAME'`. It
-//! stays live until the tag at its end, such as `(until: 2026-12-01)`, says
-//! it ended.
+//! or a `#` heading. Both `- merge without asking` and `--model 'NAME'` are
+//! rules. A rule stays live until the tag at its end, such as
+//! `(until: 2026-12-01)`, says it ended.
 //! pdev's `request-approval` runs `hub approval-adapter` to write a rule after
 //! the user's yes. The adapter keeps each approved line's hash in
 //! `rules-approved.json`, so a line with no hash never got the user's yes.
@@ -213,11 +213,11 @@ pub fn run_rules(
             sorted.live_count
         ));
     } else {
-        let approved = sorted
+        let lines_before_unapproved = sorted
             .kept
             .iter()
             .filter(|line| !sorted.unapproved.contains(line));
-        lines.extend(approved.cloned());
+        lines.extend(lines_before_unapproved.cloned());
         if !sorted.unapproved.is_empty() {
             lines.push("Unapproved".to_owned());
             lines.extend(sorted.unapproved.iter().cloned());
@@ -634,8 +634,14 @@ fn hash_line(line: &str) -> String {
         .collect()
 }
 
-/// Sorts `rules.md` as `sort_rules` does, then sets apart each kept rule
-/// without a hash. Through the adopt marker's date, such rules stay live.
+/// Splits `rules.md` into kept lines and ended rules, then lists each kept
+/// rule the user has not approved in `unapproved`. Through the date in
+/// `rules-adopt-pending`, such rules stay live instead.
+///
+/// # Errors
+///
+/// `HubError::File` when `rules.md`, `rules-approved.json` or
+/// `rules-adopt-pending` cannot be read or parsed.
 pub(crate) fn read_sorted_rules(
     run: &RunFolder,
     tools: &Tools<'_>,
