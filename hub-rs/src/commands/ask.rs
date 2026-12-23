@@ -16,7 +16,7 @@ const DECISIONS: &str = "Decisions";
 
 /// Adds the question in `text` to the card's Open Questions, where
 /// `card` gives it a Q number and today's date. Prints a line such as
-/// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, adds a `Pick:`
+/// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, it adds a `Pick:`
 /// line under the title, with the label the `Recommended:` line starts
 /// with. The printed line then ends `, and goes on with pick A`.
 ///
@@ -223,7 +223,8 @@ pub fn run_answer_number(
 ///
 /// `HubError::NotDone`, changing nothing, when no pick holds
 /// P`number`, its card no longer has it open under the title the user
-/// saw, or it was held since, so it waits under a Q number. Otherwise
+/// saw, or it got a `Held:` line after `hub picks` listed it, so it
+/// waits under a Q number. Otherwise
 /// as `run_answer`.
 pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<Outcome, HubError> {
     let batch = read_batch(tools.state_folder, NumberFile::Picks)?;
@@ -306,7 +307,8 @@ fn find_choice(lines: &[String], answer: &str) -> String {
 /// Returns the choice label the `Recommended:` line of `lines` starts
 /// with, in the choice's own letter case and followed by a comma,
 /// period, colon, `)` or the line's end. `A, since ...` gives `A`, and
-/// `a separate card` or `A separate card` gives `None`.
+/// `A separate card` gives `None`. It is stricter than
+/// `find_recommended`, which reads `A separate card` as choice A.
 pub(super) fn find_pick_label(lines: &[String]) -> Option<String> {
     let parts = split_question(lines);
     let line = parts.recommended_line?;
@@ -349,9 +351,10 @@ fn read_question(text: &str) -> Result<Vec<String>, HubError> {
 }
 
 /// Lists each part the user needs to decide that `lines` lack, such as
-/// `no Recommended: line`, and each `Pick:` or `Held:` line, which a
-/// question file never holds. Lines that start with a space carry on
-/// the line above, so they are not parts.
+/// `no Recommended: line`. It adds one problem when any line starts
+/// with `Pick:` or `Held:`, since a question file may hold neither.
+/// Lines that start with a space carry on the line above, so they are
+/// not parts.
 fn find_problems(lines: &[String]) -> Vec<String> {
     let starts: Vec<&str> = lines
         .iter()
@@ -378,7 +381,8 @@ fn find_problems(lines: &[String]) -> Vec<String> {
         .iter()
         .any(|line| line.starts_with(PICK) || line.starts_with(HELD))
     {
-        problems.push("a Pick: or Held: line; ask with --pick to make a pick".to_owned());
+        problems
+            .push("a Pick: or Held: line; remove it, and pass --pick to make a pick".to_owned());
     }
     problems
 }

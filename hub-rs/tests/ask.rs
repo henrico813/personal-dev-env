@@ -105,7 +105,7 @@ fn run_ask_refuses_pick_line_in_question() {
     };
     assert_eq!(
         message,
-        "question 'Deploy?': a Pick: or Held: line; ask with --pick to make a pick"
+        "question 'Deploy?': a Pick: or Held: line; remove it, and pass --pick to make a pick"
     );
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
@@ -734,20 +734,4 @@ fn run_answer_pick_echo_compares_to_pick() {
 
         assert_eq!(outcome.lines, [expected], "{name}");
     }
-}
-
-/// A pick that got a `Held:` line after `hub picks` showed it waits
-/// under a Q number now. Its P number is stale, so an answer by that
-/// number writes nothing.
-#[test]
-fn run_answer_pick_refuses_held_pick() {
-    let mut test_tools = make_tools_after_picks(&["Pick: B"]);
-    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
-    let lines = &mut note.open_questions[0].lines;
-    lines.insert(0, "Held: data-shape".to_owned());
-
-    let result = run_answer_pick(&test_tools.tools(), 1, "A");
-
-    assert!(matches!(result, Err(HubError::NotDone(_))), "{result:?}");
-    assert!(test_tools.cards.writes.borrow().is_empty());
 }

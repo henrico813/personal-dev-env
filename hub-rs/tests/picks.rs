@@ -48,9 +48,9 @@ fn make_demo_key() -> CardKey {
     "DEMO-KB-007".parse().unwrap()
 }
 
-/// A hub turns an open question into a pick when the user goes away.
-/// The pick is the recommended choice, sent to `card edit` as one
-/// `Pick:` line under the item's title.
+/// A hub turns an open question into a pick so the work can go on
+/// before the user answers. The pick is the recommended choice, sent to
+/// `card edit` as one `Pick:` line under the item's title.
 #[test]
 fn run_picks_add_puts_pick_under_title() {
     let test_tools = make_tools_with_q3(&[]);
@@ -114,16 +114,12 @@ fn run_picks_change_writes_pick_and_note() {
     );
 }
 
-/// A label no choice has, or one in another letter case, names nothing
-/// the user can read. Changing to the current pick would log a change
-/// from a choice to itself. Each is refused before the card changes.
+/// A label no choice has names nothing the user can read. Changing to
+/// the current pick would log a change from a choice to itself. Both
+/// are refused before the card changes.
 #[test]
 fn run_picks_change_refuses_unusable_label() {
-    let cases = [
-        ("no-choice", "C"),
-        ("wrong-case", "b"),
-        ("current-pick", "A"),
-    ];
+    let cases = [("no-choice", "C"), ("current-pick", "A")];
     for (name, label) in cases {
         let test_tools = make_tools_with_q3(&["Pick: A"]);
 

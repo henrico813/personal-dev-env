@@ -358,7 +358,9 @@ a merge, a done card, or never
     /// hub board show it. FILE starts with a ## title, then the
     /// question, two or more choices that each start with -, a
     /// Recommended line and an If no reply line. It refuses a card that
-    /// is not todo, active, in-review or blocked.
+    /// is not todo, active, in-review or blocked. With --pick the item
+    /// is a pick, so only hub picks lists it. The Recommended line must
+    /// then start with a choice's label.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
         /// The card's key, such as DEMO-KB-007
@@ -386,7 +388,7 @@ a merge, a done card, or never
     ///
     /// A pick is an Open Questions item with a Pick line under its title,
     /// which names one choice. The work goes on with that choice, and the
-    /// item stays on the card until the user answers it with hub answer.
+    /// item stays on the card until hub answer records the user's reply.
     /// hub picks alone lists the picks as P1 to P9. A held pick, one with
     /// a Held line too, waits on the user, so hub waiting lists it with
     /// the questions.
@@ -803,7 +805,7 @@ pub enum AutoStep {
     },
 }
 
-// `hub picks` alone lists the picks. Hubs run these steps to file or
+// `hub picks` alone lists the picks. Hubs run these actions to file or
 // switch one.
 #[derive(clap::Subcommand)]
 pub enum PicksAction {

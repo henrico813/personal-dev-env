@@ -66,7 +66,7 @@ func ReplaceItem(text string, item Item, newText string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// Reports whether a later line is blank or lacks the two-space indent,
+// Reports whether any later line is blank or lacks the two-space indent,
 // since such a line would end the item there.
 func hasLooseLine(later string) bool {
 	for _, line := range strings.Split(later, "\n") {

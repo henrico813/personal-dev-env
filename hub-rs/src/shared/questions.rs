@@ -33,15 +33,17 @@ const DEPENDS_ON: &str = "Depends on:";
 pub(crate) const PICK: &str = "Pick:";
 
 /// Starts the line that makes a pick a held pick. The line names the
-/// parts of the pick's work that still wait for the user.
+/// parts of the pick's work that still wait for the user. `hub` only
+/// reads it, so it gets on a card through `card edit` or a hand edit.
 pub(crate) const HELD: &str = "Held:";
 
 /// The starts of an item's field lines, which `hub ask` does not count
 /// as the question itself. `hub ask` requires the first two.
 pub(crate) const FIELDS: [&str; 5] = [RECOMMENDED, IF_NO_REPLY, DEPENDS_ON, PICK, HELD];
 
-/// Whether an Open Questions item stops its work, from the `Pick:` and
-/// `Held:` lines right under its title. An item whose `Pick:` line
+/// How far an Open Questions item's work goes on before the user
+/// answers, read from the `Pick:` and `Held:` lines right under its
+/// title. An item whose `Pick:` line
 /// names no choice, or that has `Held:` and no `Pick:`, is a
 /// `Question`, so it waits.
 #[derive(Debug, PartialEq, Eq)]
@@ -142,7 +144,7 @@ impl OpenQuestion {
 pub(crate) struct ItemsByState {
     /// Questions and held picks.
     pub questions: Vec<OpenQuestion>,
-    /// Picks with no `Held:` line, which the work went on with.
+    /// Picks with no `Held:` line.
     pub picks: Vec<OpenQuestion>,
 }
 
@@ -245,7 +247,8 @@ pub(crate) fn find_typed_since_asked(
 pub(crate) fn split_question(lines: &[String]) -> QuestionParts {
     let mut parts = QuestionParts::default();
     let body = strip_state_lines(lines);
-    for line in &lines[..lines.len() - body.len()] {
+    let state_lines = &lines[..lines.len() - body.len()];
+    for line in state_lines {
         parts.add_state_line(line.trim());
     }
     let mut last = None;
@@ -279,7 +282,7 @@ pub(crate) fn read_item_state(lines: &[String]) -> ItemState {
     }
 }
 
-/// Returns the sentence shown under a held pick's title, such as
+/// Returns the line shown under a held pick's title, such as
 /// `Went ahead on A. Waits for you: data-shape.`, or `None` for an
 /// item that is not a held pick, such as one whose `Pick:` names no choice.
 pub(crate) fn format_held_note(parts: &QuestionParts) -> Option<String> {
@@ -343,10 +346,8 @@ impl QuestionParts {
             } else if self.changed_from.is_none() {
                 self.changed_from = label;
             }
-        } else if let Some(rest) = line.strip_prefix(HELD)
-            && self.held.is_none()
-        {
-            self.held = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix(HELD) {
+            self.held.get_or_insert_with(|| rest.trim().to_owned());
         }
     }
 

@@ -6,7 +6,7 @@
 use super::Outcome;
 use super::ask::find_pick_label;
 use crate::external::cards::{CardError, CardKey, OpenItem};
-use crate::shared::question_numbers::{NumberFile, give_numbers};
+use crate::shared::question_numbers::{NumberFile, give_and_save_numbers};
 use crate::shared::questions::{
     ItemState, OpenQuestion, PICK, QuestionParts, read_item_state, read_open_items, split_question,
     strip_state_lines,
@@ -33,7 +33,7 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
             )));
         }
     };
-    let batch = match give_numbers(tools.state_folder, NumberFile::Picks, &picks) {
+    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Picks, &picks) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
@@ -165,10 +165,10 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 /// `HubError::NotDone`, changing nothing, when `reason` is empty or has
 /// a line break, this session's pane has no Herdr name, the card has
 /// no open question Q`number`, the item is no pick, or `label` is no
-/// choice of the question or is the pick already. The
-/// `find_own_agent` error when Herdr cannot answer.
-/// `HubError::PartlyDone` when the `Pick:` line was added and the note
-/// failed; it exits 1, as the failed `card` call does.
+/// choice of the question or is the pick already. Any other
+/// `find_own_agent` error. `HubError::PartlyDone` when the `Pick:` line
+/// was added and the note failed. `hub` then exits 1, as the failed
+/// `card` call does.
 pub fn run_picks_change(
     tools: &Tools<'_>,
     key: &CardKey,

@@ -7,7 +7,7 @@
 use super::Outcome;
 use super::picks::format_pick_count_line;
 use super::sidebar::list_front_hubs;
-use crate::shared::question_numbers::{NumberFile, give_numbers};
+use crate::shared::question_numbers::{NumberFile, give_and_save_numbers};
 use crate::shared::questions::{
     OpenQuestion, format_held_note, read_open_items, split_question, strip_state_lines,
 };
@@ -17,9 +17,9 @@ use crate::shared::{HubError, Tools};
 /// `**Q3. TITLE (KEY, asked 2026-11-25)**` line and its later lines, then
 /// a `Reply like` line, or `No question waits on you.` when none waits.
 /// The number in each title line is the question number that
-/// `give_numbers` gives, the same in every hub on this PC, so a reply
-/// key such as `Q3A` names one question. Past Q9, a line such as
-/// `Held: 1 question, shown once Q1 to Q9 are answered.` counts the
+/// `give_and_save_numbers` gives, the same in every hub on this PC, so
+/// a reply key such as `Q3A` names one question. Past Q9, a line such
+/// as `Held: 1 question, shown once Q1 to Q9 are answered.` counts the
 /// rest, and N and the sidebar count include them.
 ///
 /// A pick is not listed unless it is a held pick, one whose card item
@@ -38,7 +38,7 @@ pub fn run_waiting(tools: &Tools<'_>) -> Result<Outcome, HubError> {
             )));
         }
     };
-    let batch = match give_numbers(tools.state_folder, NumberFile::Questions, &questions) {
+    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Questions, &questions) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
@@ -113,7 +113,7 @@ fn format_questions(shown: &[(u8, &OpenQuestion)], held: usize) -> Vec<String> {
 }
 
 /// Returns the lines printed under a question's title. A held pick's
-/// `Pick:` and `Held:` lines print as one sentence.
+/// `Pick:` and `Held:` lines print as one line.
 fn format_item_lines(question: &OpenQuestion) -> Vec<String> {
     let Some(note) = format_held_note(&split_question(&question.lines)) else {
         return question.lines.clone();

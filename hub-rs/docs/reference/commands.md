@@ -164,7 +164,8 @@ no session: DEMO-KB-004 active
   (waits on the user), `kept` (finished, but WHY says what keeps it
   open), `to-close`, `to-park` and `parked` (no tab, can reopen). A
   session whose todo, active, in-review or blocked card has an open
-  question is `flagged`, with WHY `open question`.
+  question is `flagged`, with WHY `open question`. A pick with no
+  `Held:` line does not count.
 - `no session:` names active and in-review cards that no session works
   on.
 - `--json` prints the same facts as one JSON object.
@@ -312,7 +313,7 @@ brief never says that nothing waits.
 A pick is an Open Questions item with a `Pick:` line right under its
 title, which names the choice its work goes on with. A pick gets no
 section unless its item has a `Held:` line too, since its work goes on
-without the user. `hub picks` lists it.
+without the user. `hub picks` lists each pick that has no section.
 When cards are blocked, the board line is followed by
 `blocked 2, oldest 8 days`, and the brief ends with a list
 the user need not act on:
@@ -351,8 +352,10 @@ number, ends the list. With no open question it prints only
   counts the picks, such as `2 picks went ahead without you.`, and
   `hub picks` lists them.
 - A held pick is a pick whose card item has a `Held:` line of its own,
-  which names the parts of its work that wait for the user. It is
-  listed as a question, with its two lines worded as
+  which names the parts of its work that wait for the user. `hub` only
+  reads that line, so it gets on a card through `card edit` or a hand
+  edit. A held pick is listed as a question, with its `Pick:` and
+  `Held:` lines printed as one line,
   `Went ahead on A. Waits for you: PARTS.`
 - When `questions.json` cannot be locked, read or written, it prints
   only `Question numbers could not be saved: REASON`.
@@ -377,9 +380,9 @@ then the question, two or more `- ` choices, a `Recommended:` line,
 an `If no reply:` line and an optional `Depends on:` line, as
 herdr-hub's Questions for the user shows.
 
-`hub ask --pick KEY FILE` also makes the question a pick: it adds a
+`hub ask --pick KEY FILE` also makes the question a pick. It adds a
 `Pick: A` line right under the title, where A is the choice label the
-`Recommended:` line starts with, and the work goes on with A until the
+`Recommended:` line starts with. The work goes on with A until the
 user answers. The printed line ends `, and goes on with pick A`.
 
 - Exits 3 with `the question must start with a ## title line`, with
@@ -389,8 +392,9 @@ user answers. The printed line ends `, and goes on with pick A`.
   in-review or blocked cards` for a draft, done or dropped card, and
   with `KEY already asks 'TITLE' as QN` when an open question on the
   card has the same title. None writes to the card.
-- Exits 3 with `question 'TITLE': a Pick: or Held: line; ask with
-  --pick to make a pick` when FILE has a `Pick:` or `Held:` line.
+- Exits 3 with `question 'TITLE': a Pick: or Held: line; remove it,
+  and pass --pick to make a pick` when FILE has a `Pick:` or `Held:`
+  line.
 - With `--pick`, exits 3 with `question 'TITLE': the Recommended: line
   names no single choice, so it cannot be a pick; ask it without
   --pick` when the `Recommended:` line does not start with a choice's
@@ -415,8 +419,8 @@ work must change. The ending is `(same as the pick)`,
 `(the pick was A)` for words that name no choice.
 
 - Exits 3, changing nothing, when no pick holds P2, its card no longer
-  has it open, or it became a held pick since. A held pick is answered
-  by the Q number `hub waiting` shows.
+  has it open, or it got a `Held:` line after `hub picks` listed it. A
+  held pick is answered by the Q number `hub waiting` shows.
 
 `hub answer KEY N ANSWER` adds card number N of card KEY to its
 Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
