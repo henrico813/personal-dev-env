@@ -26,8 +26,8 @@ use crate::external::herdr::{
 };
 use crate::shared::lifecycle::{is_auto_hub, is_hub_name, parse_kanban_hub_number};
 use crate::shared::run_folder::{RecordedHub, RunFolder};
+use crate::shared::run_folder_search::RUN_PREFIX;
 use crate::shared::{AgentName, HubError, Tools};
-use crate::watch::RUN_PREFIX;
 
 /// The desk workspace's label, which is how `hub desk` and `hub gather`
 /// find it.

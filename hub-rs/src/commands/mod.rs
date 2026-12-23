@@ -41,3 +41,25 @@ impl Outcome {
         }
     }
 }
+
+/// Pads each cell to its column's widest, two spaces apart, and trims
+/// the end of each line.
+pub(crate) fn format_columns<const N: usize>(table: &[[String; N]]) -> Vec<String> {
+    let mut widths = [0; N];
+    for row in table {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.chars().count());
+        }
+    }
+    table
+        .iter()
+        .map(|row| {
+            let cells: Vec<String> = row
+                .iter()
+                .zip(widths)
+                .map(|(cell, width)| format!("{cell:width$}"))
+                .collect();
+            cells.join("  ").trim_end().to_owned()
+        })
+        .collect()
+}

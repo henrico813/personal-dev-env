@@ -6,12 +6,18 @@
 //! rule that gives one of those decides what the hub may close. A
 //! session in the user's desk never gets either state, and neither
 //! does one that finished less than `FINISH_WAIT` ago.
+//!
+//! `describe_why` gives the short reason, such as `1 held`, that
+//! `hub status` shows in its WHY column and `hub board` shows beside
+//! each session that is not kept.
 
 use std::collections::BTreeSet;
 
 use jiff::SignedDuration;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
+use super::context::HANDOFF_TOKENS;
 use super::messages::MessageCounts;
 use super::parking::ParkedRecord;
 use crate::external::cards::{CardKey, Stage};
@@ -477,6 +483,41 @@ fn make_kept_why(reason: KeptReason, why: String) -> Verdict {
     Verdict {
         state: Lifecycle::Kept(reason),
         why,
+    }
+}
+
+/// Returns the short WHY cell, such as `unread report` or `1 held`,
+/// with `hand off` added at `HANDOFF_TOKENS` or more, or `-` when
+/// nothing needs saying.
+pub(crate) fn describe_why(
+    facts: &SessionFacts,
+    verdict: &Verdict,
+    time_zone: &TimeZone,
+) -> String {
+    let mut parts = Vec::new();
+    if !verdict.why.is_empty() {
+        parts.push(verdict.why.clone());
+    }
+    if let (Lifecycle::Parked, Some(record)) = (verdict.state, &facts.parked) {
+        let parked_at = record.parked_at.to_zoned(time_zone.clone());
+        parts.push(format!("since {}", parked_at.strftime("%m-%d %H:%M")));
+    }
+    if facts.messages.held > 0 {
+        parts.push(format!("{} held", facts.messages.held));
+    }
+    if facts.messages.unsure > 0 {
+        parts.push("unsure".to_owned());
+    }
+    if facts.messages.not_sent > 0 {
+        parts.push("not sent".to_owned());
+    }
+    if facts.context_tokens >= Some(HANDOFF_TOKENS) {
+        parts.push("hand off".to_owned());
+    }
+    if parts.is_empty() {
+        "-".to_owned()
+    } else {
+        parts.join(", ")
     }
 }
 
