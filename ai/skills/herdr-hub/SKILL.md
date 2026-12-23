@@ -87,7 +87,8 @@ session that asks nothing is stale: run `hub unflag <name>`; leave it
 out. Tell the user what each `flagged` session waits on, and keep that
 in every later message until the session no longer waits on the user, as
 `status-updates` says. When such a session has never reported to you,
-run `hub adopt --run "<run folder>" <name>` at once and send it the new
+or a session shows STATE `hub` with WHY `never reported`, run
+`hub adopt --run "<run folder>" <name>` at once and send it the new
 rules that Rules gives for a worker the user hands you.
 
 Before you send a worker new build work, check its CTX in `hub status`.
@@ -324,26 +325,24 @@ you make any card.
 ## Cleanup
 
 The hub owns closing. `hub next` names each session that turns
-`to-close` or `to-park` once, but closes nothing. Run
-`hub clean --dry-run` to see what it would do, and `hub clean` to
-close each `to-close` session's tab and park each `to-park` session.
-It logs each to `notes.md`. A parked session's ID is kept, and a
-message sent to it with `hub send` reopens it in a new tab. Run
-`hub park <name>` to park one `to-park` session now.
-Never close a `kept` session; its WHY says what closing would lose.
-`hub clean` never closes a worker whose handoff paused its card, since
-its card is back in todo. Close its tab yourself once you have read
-that report. Never ask the user to close a worker.
+`to-close` or `to-park` once, but closes nothing. Run `hub clean
+--dry-run` to see what it would do, and `hub clean` to close each
+`to-close` session's tab and park each `to-park` session. It logs each
+to `notes.md`. A parked session's ID is kept, and a message sent to it
+with `hub send` reopens it in a new tab. Run `hub park <name>` to park
+one `to-park` session now. Never close a `kept` session; its WHY says
+what closing would lose. `hub clean` never closes a worker whose handoff
+paused its card, since its card is back in todo. Close its tab yourself
+once you have read that report. Never ask the user to close a worker.
 
 ## Questions for the user
 
 Put each question that waits on the user on the card it blocks with
-`hub ask <key> <question file>`, which adds the file's whole question
-to the card's Open Questions with a card number and the date.
-Have each card draft, yours or another session's, reviewed as
-`card-writing` says before a question asks the user to make it. A
-regent hub starts the reviewers as regent-hub.md's Card reviewers
-says.
+`hub ask <key> <question file>`, which adds the file's whole question to
+the card's Open Questions with a card number and the date. Have each
+card draft, yours or another session's, reviewed as `card-writing` says
+before a question asks the user to make it. A regent hub starts the
+reviewers as regent-hub.md's Card reviewers says.
 
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
@@ -380,9 +379,10 @@ later work. Bring the user approvals, pull requests and news with
 `hub brief --run "<run folder>"`. Run `hub waiting --run "<run folder>"`
 right before each message to the user, after any `hub ask` or
 `hub answer`, even if you ran it earlier. End your reply to the user
-with its output, word for word through its last `Reply like` line, not
-quoted, with no text after it, since a question higher up the chat goes
-unseen. Never restate a card's question in your own words.
+with its output, word for word through its last `Reply like` line and
+the session lines `references/hub-brief.md` names, not quoted, with no
+text after it, since a question higher up the chat goes unseen. Never
+restate a card's question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
 questions. It still runs `hub waiting` before each message, even if it

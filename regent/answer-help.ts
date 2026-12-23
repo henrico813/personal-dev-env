@@ -71,17 +71,18 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list all that waits on you",
     title: "/qu: list all that waits on you",
     rows: [
-      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, and how many questions wait. Each line is cut at 40 columns." },
+      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, how many questions wait, and each session that waits in its tab with why. Each line is cut at 40 columns." },
     ],
   },
   {
     title: "Board strip, row 1:",
     rows: [
-      { term: `${paint("waits", "3")} wait on you`, text: "WAITING ON YOU: cards with a question or a worker that waits on you" },
+      { term: `/q ${paint("waits", "3")}`, text: "questions that wait on you, the ones /q lists" },
+      { term: `tab ${paint("waits", "2")}`, text: "sessions that wait in their tabs, blocked or marked needs you; /qu names them" },
       { term: "act 5/8", text: "ACTIVE: 5 cards, max 8" },
       { term: "rev 6/6", text: "IN REVIEW: 6, max 6" },
       { term: paint("problem", "!"), text: "a pull request fails a check" },
-      { term: "", text: "From 80 columns it uses hub board's words, such as active 5, max 8 and in review 6, max 6." },
+      { term: "", text: "From 80 columns it uses hub board's words, such as active 5, max 8 and in review 6, max 6, and nothing waits on you when both counts are 0." },
     ],
   },
   {

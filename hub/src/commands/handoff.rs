@@ -34,6 +34,11 @@ const REPLY_TIME_LIMIT: Duration = Duration::from_secs(120);
 /// The effort a session review runs at, whatever the hub's own effort.
 const REVIEW_EFFORT: &str = "high";
 
+/// The words after the agent name in a session's title end within
+/// this many characters, unless the first word alone is longer. It
+/// keeps most card titles whole.
+const TOPIC_LIMIT: usize = 48;
+
 /// The program `hub handoff` starts the next hub in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Harness {
@@ -73,7 +78,9 @@ pub(crate) enum ReviewStart {
 
 /// Starts the next hub in the program `--harness` picks, on the model
 /// a live rule of `rules.md` names for that program, with `HUB_RUN` set. Then it
-/// records the handoff and reads back its first reply's effort.
+/// records the handoff and reads back its first reply's effort. The
+/// next hub's session title is its name and then the handoff's
+/// heading, which `read_handoff_topic` reads.
 /// Checks every input, and that the program can start the model,
 /// before it starts anything. Right after the start it puts the hubs
 /// at the top of the sidebar, and a failure there adds a warning line,
@@ -125,7 +132,8 @@ pub fn run_handoff(
         Harness::OpenCode
     };
     let harness = request.harness.unwrap_or(default_harness);
-    let (new_program, start) = choose_hub_program(tools, run, harness, now.date())?;
+    let title = make_session_title(name.as_str(), &read_handoff_topic(handoff));
+    let (new_program, start) = choose_hub_program(tools, run, harness, now.date(), title)?;
     let model = &start.model;
     let handoff = std::path::absolute(handoff).map_err(|source| HubError::File {
         path: handoff.to_owned(),
@@ -227,7 +235,7 @@ pub fn run_handoff(
 }
 
 /// Returns the program the next hub runs in for `harness`, and its
-/// start on the model `rules.md` names for it, such as
+/// start under `title` on the model `rules.md` names for it, such as
 /// `claude-bridge/claude-sonnet-5-5#medium` for regent. The program
 /// checks the model here, so a refusal comes before anything starts.
 ///
@@ -243,6 +251,7 @@ fn choose_hub_program(
     run: &RunFolder,
     harness: Harness,
     today: Date,
+    title: String,
 ) -> Result<(ProgramName, StartRequest), HubError> {
     let rules = run.path().join("rules.md");
     let (program, model) = match harness {
@@ -274,6 +283,7 @@ fn choose_hub_program(
     let start = StartRequest {
         role: Role::Hub,
         model,
+        title,
     };
     Ok((program, start))
 }
@@ -530,6 +540,7 @@ fn start_review(
     let request = StartRequest {
         role: Role::Worker,
         model: format!("{base}#{REVIEW_EFFORT}"),
+        title: make_session_title(reviewer, &read_handoff_topic(review)),
     };
     let hub = tools.herdr.get_agent(own_pane)?;
     let place = SessionPlace::Tab {
@@ -555,6 +566,53 @@ pub(crate) fn make_handoff_prompt(handoff: &Path) -> String {
         "Read the handoff at {} and follow it. Load each skill it names when it says.",
         handoff.display()
     )
+}
+
+/// Returns the title of the session `name` for its program's session
+/// list, the name and then the start of `topic`, such as
+/// `demo-kb-007-impl Retry failed uploads`. The name comes first, so a
+/// search for it finds the session and a narrow list cuts off only the
+/// topic. The topic ends at its last whole word within `TOPIC_LIMIT`
+/// characters, and an empty topic gives the name alone. A control
+/// character ends a word as a space does, since Herdr refuses to start
+/// a program with one in an argument.
+pub(crate) fn make_session_title(name: &str, topic: &str) -> String {
+    let is_gap = |character: char| character.is_whitespace() || character.is_control();
+    let mut short = String::new();
+    for word in topic.split(is_gap).filter(|word| !word.is_empty()) {
+        let is_first_word = short.is_empty();
+        let fits = short.chars().count() + 1 + word.chars().count() <= TOPIC_LIMIT;
+        if is_first_word {
+            // Kept even over the limit, so a topic never loses its only word.
+            short.push_str(word);
+        } else if fits {
+            short.push(' ');
+            short.push_str(word);
+        } else {
+            break;
+        }
+    }
+    let short = short.trim_end_matches([',', ';', ':']);
+    if short.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {short}")
+    }
+}
+
+/// Returns the words of the first `# ` heading of `handoff` without a
+/// leading `Handoff:`, such as `build it` for `# Handoff: build it`.
+/// Returns an empty string when the file has no such heading. A file
+/// that cannot be read gives an empty string too, since a missing
+/// title must not stop a session from starting.
+pub(crate) fn read_handoff_topic(handoff: &Path) -> String {
+    let text = fs::read_to_string(handoff).unwrap_or_default();
+    let heading = text
+        .lines()
+        .find_map(|line| line.strip_prefix("# "))
+        .unwrap_or_default();
+    let topic = heading.strip_prefix("Handoff:").unwrap_or(heading);
+    topic.trim().to_owned()
 }
 
 /// Writes the review handoff of the old hub and returns its path, or
