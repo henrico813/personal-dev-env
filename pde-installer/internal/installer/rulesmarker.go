@@ -15,9 +15,9 @@ import (
 const adoptMarkerDays = 14
 
 // Writes rules-adopt-pending into each herdr-hub.* folder under
-// ~/.local/state, unless an earlier install left its stamp, and returns
-// true when it marked them.
-// The caller writes the stamp with writeAdoptStamp once the install succeeds.
+// ~/.local/state and returns true, unless an earlier install left its
+// stamp. The caller writes the stamp with writeAdoptStamp once the
+// install succeeds.
 func markHubFoldersForAdopt(home string, runner run.Runner, now time.Time) (bool, error) {
 	stamp := buildAdoptStampPath(home)
 	if _, err := os.Stat(stamp); err == nil {

@@ -160,7 +160,7 @@ fn make_marked_folder(until: &str) -> TestTools {
 /// day, so the user has time to adopt them. `run_rules_on` runs on
 /// 2026-11-20, the marker's date here.
 #[test]
-fn marker_keeps_old_lines_live() {
+fn marker_keeps_rules_live_through_its_date() {
     let test_tools = make_marked_folder("2026-11-20");
 
     let lines = run_rules_on(&test_tools, false);
@@ -588,7 +588,7 @@ fn adopt_run_removes_marker() {
 /// folder's rules that are not yet adopted would stop counting.
 #[test]
 fn add_run_keeps_old_lines_live() {
-    let test_tools = make_marked_folder("2026-11-20");
+    let test_tools = make_marked_folder("2099-01-01");
     let folder = test_tools.run_path();
     call_adapter(&folder, Run, "add-rules", json!({"add": ["- new rule"]}));
 
