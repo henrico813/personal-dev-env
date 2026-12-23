@@ -173,7 +173,7 @@ const WAITING_LINE: &str = "request-approval: waiting\n";
 /// A stand-in `request-approval` in `folder`. It saves its arguments
 /// and request file in the folder it runs in, writes `WAITING_LINE` to
 /// standard error as the real one writes its status, then exits 3.
-fn write_request_approval(folder: &Path) {
+fn write_fake_request_approval(folder: &Path) {
     let script = folder.join("request-approval");
     fs::write(
         &script,
@@ -205,26 +205,41 @@ fn make_hub_command(test_tools: &TestTools) -> Command {
 
 /// The caller acts on `request-approval`'s exit code and reads its
 /// lines, so `hub` must exit with that code and add no line of its own
-/// to standard error. Propose must also send FILE's old and new lines
-/// from the run folder.
+/// to standard error.
 #[test]
-fn propose_sends_lines_and_passes_exit_code() {
+fn propose_passes_exit_code_and_messages() {
     let test_tools = TestTools::new();
-    write_request_approval(test_tools.path());
+    write_fake_request_approval(test_tools.path());
     let file = test_tools.path().join("proposal.txt");
-    fs::write(&file, format!("was: {WEEK_RULE}\n{DAY_RULE}\n")).unwrap();
-    let run = test_tools.run_path();
+    fs::write(&file, "- new rule\n").unwrap();
 
     let output = make_hub_command(&test_tools)
-        .args(["rules", "propose", "--change", "--run"])
-        .args([&run, &file])
+        .args(["rules", "propose", "--run"])
+        .args([&test_tools.run_path(), &file])
         .output()
         .unwrap();
 
     assert_eq!(output.status.code(), Some(3));
     assert_eq!(String::from_utf8_lossy(&output.stderr), WAITING_LINE);
-    let args = fs::read_to_string(run.join("args.txt")).unwrap();
-    assert_eq!(args, "hub-rules change-rules\n");
+}
+
+/// The user approves exactly the lines `request-approval` gets. Propose
+/// must run it in the run folder and send it FILE's `was: ` lines as
+/// rules to remove and the other lines as new rules.
+#[test]
+fn propose_sends_old_and_new_lines() {
+    let test_tools = TestTools::new();
+    write_fake_request_approval(test_tools.path());
+    let file = test_tools.path().join("proposal.txt");
+    fs::write(&file, format!("was: {WEEK_RULE}\n{DAY_RULE}\n")).unwrap();
+    let run = test_tools.run_path();
+
+    make_hub_command(&test_tools)
+        .args(["rules", "propose", "--change", "--run"])
+        .args([&run, &file])
+        .output()
+        .unwrap();
+
     let request = fs::read_to_string(run.join("request.json")).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&request).unwrap(),
@@ -233,16 +248,18 @@ fn propose_sends_lines_and_passes_exit_code() {
 }
 
 /// The flag picks the action sent to `request-approval`. With a wrong
-/// action, it refuses every plain or `--end` propose, since the lines
-/// no longer match the action.
+/// action, `request-approval` refuses the propose, since the lines no
+/// longer match the action.
 #[test]
-fn propose_flags_pick_add_or_end_action() {
+fn propose_flags_pick_request_action() {
     let test_tools = TestTools::new();
-    write_request_approval(test_tools.path());
+    write_fake_request_approval(test_tools.path());
     let file = test_tools.path().join("proposal.txt");
     let run = test_tools.run_path();
-    let cases: [(&[&str], &str, &str); 2] = [
+    let change = "was: - old rule\n- new rule";
+    let cases: [(&[&str], &str, &str); 3] = [
         (&[], "- new rule", "hub-rules add-rules\n"),
+        (&["--change"], change, "hub-rules change-rules\n"),
         (&["--end"], "was: - old rule", "hub-rules end-rules\n"),
     ];
 
@@ -288,7 +305,7 @@ fn rules_prune_command_moves_ended_rules() {
 #[test]
 fn rules_adopt_skips_lines_with_hash() {
     let test_tools = TestTools::new();
-    write_request_approval(test_tools.path());
+    write_fake_request_approval(test_tools.path());
     let run = test_tools.run_path();
     let rules = format!("# Rules\n{DAY_RULE}\n- hand-written rule\n");
     fs::write(run.join("rules.md"), rules).unwrap();
@@ -565,7 +582,7 @@ fn carry_copies_only_approved_live_rules() {
 /// Carry locks both folders. Without the refusal, a `--from` that names
 /// the run folder would wait on its own lock and never return.
 #[test]
-fn carry_refuses_same_folder_twice() {
+fn carry_refuses_own_run_folder() {
     let test_tools = TestTools::new();
 
     let result = run_rules_carry(

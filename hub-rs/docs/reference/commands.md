@@ -317,7 +317,9 @@ errors.
 `hub rules adopt [--run DIR]` asks the same way to approve each `- `
 line that has no hash, ended ones too, and prints `nothing to adopt`
 when there is none. Exit 3 means the user has not answered yet; run
-the same command again later to read the answer.
+the same command again later. After a yes, the rerun prints
+`nothing to adopt`, since each line then has a hash. After a no, it
+exits 4, `request-approval`'s code for declined.
 
 `hub rules carry --from OLD [--run DIR]` copies each live rule of OLD
 that has a hash to the run folder's `rules.md`, and its hash to

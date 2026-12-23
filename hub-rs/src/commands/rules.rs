@@ -198,9 +198,10 @@ pub fn run_rules(
 }
 
 /// Sends the lines of `file` to `request-approval hub-rules`, which runs
-/// in the run folder. A nonzero exit, such as 3 for no answer yet,
-/// returns `HubError::Exited` with that code. A line that starts with
-/// `was: ` names a rule to remove, and each other line is a new rule.
+/// in the run folder. Returns `HubError::Exited` with the code when
+/// `request-approval` exits nonzero, such as 3 for no answer yet. A line
+/// that starts with `was: ` names a rule to remove, and each other line
+/// is a new rule.
 pub fn run_rules_propose(
     request_approval: &Path,
     run: &RunFolder,
@@ -490,11 +491,11 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
     }
 }
 
-/// Writes the payload to a request file in the run folder, runs
-/// `request-approval hub-rules ACTION FILE` there, deletes the file
-/// and passes on the exit code. `request-approval` finds an earlier
-/// request by the file's bytes and the working folder, so a rerun with
-/// the same payload reaches the same request.
+/// Runs `request-approval hub-rules ACTION FILE` in the run folder,
+/// where FILE holds the payload, and passes on the exit code.
+/// `request-approval` reads FILE once and finds an earlier request by
+/// the file's bytes and the working folder. So FILE is deleted at once,
+/// and a rerun with the same payload reaches the same request.
 fn ask_for_approval(
     request_approval: &Path,
     run: &RunFolder,

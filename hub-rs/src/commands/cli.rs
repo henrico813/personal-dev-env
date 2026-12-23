@@ -726,7 +726,7 @@ With --end, each line starts with was:")]
         /// Move the old rules to rules-archive.md
         #[arg(long)]
         end: bool,
-        /// The proposed lines
+        /// The rules to propose, one per line
         file: PathBuf,
     },
     /// Ask the user to approve hand-written rules
@@ -735,6 +735,7 @@ With --end, each line starts with was:")]
     /// rules-approved.json, ended ones too. Prints "nothing to adopt"
     /// when every rule has one. Exits with request-approval's code.
     /// Exit 3 means no answer yet; run the same command again later.
+    /// After a yes, the rerun prints "nothing to adopt".
     #[command(after_help = "Example: hub rules adopt")]
     Adopt,
     /// Copy approved live rules from an old run
