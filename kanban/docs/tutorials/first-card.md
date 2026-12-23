@@ -81,7 +81,7 @@ card board
 ```
 
 It prints how many cards sit in each stage, then the `active` count
-out of its limit of 8 and the `in-review` count out of its limit of 6.
+out of its limit of 16 and the `in-review` count out of its limit of 12.
 The limits keep the work waiting on you small enough to clear. Last
 comes the in-review queue, the cards waiting for you to accept them,
 oldest first.

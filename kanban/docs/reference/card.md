@@ -64,9 +64,14 @@ types, so an agent passes it only when the user said so.
 An **item** of a section is a line that is not blank or indented,
 with the indented lines right after it. `card edit` refuses an item
 that changed since `card` read the card, so a hand edit is never
-replaced by mistake. Replacing or ticking changes only the item's
-first line; `--remove` also removes its indented lines. `card edit`
-takes no Log items, though each edit adds a note line to the Log.
+replaced by mistake. Replacing or ticking keeps the item's indented
+lines; `--remove` removes the item with them. A TEXT of two or more
+lines puts its later lines right under the first, above the item's own
+indented lines. Each later line must start with two spaces and hold
+text, since a blank or unindented line would end the item. `card edit` refuses a TEXT that
+breaks this rule, or whose first line is blank, and leaves the card
+unchanged. `card edit` takes no Log items, though each edit adds a
+note line to the Log.
 
 `new`, `move`, `edit` and plain notes need an author for the Log.
 `--by NAME` gives one; otherwise `card` uses the name of the Herdr
@@ -128,7 +133,7 @@ move is refused with the move it can make, such as
 `card move KEY in-review`. A stage no chain reaches, such as any
 stage after `done`, is refused. Only `draft` -> `todo` needs a
 checkbox, so paused work with no criteria can still go back to
-`todo`. The **limits** are 8 cards in `active` and 6 in `in-review`,
+`todo`. The **limits** are 16 cards in `active` and 12 in `in-review`,
 each counted across every project. `blocked` cards count against
 neither. Research cards run in the background, so they move into
 `active` with no limit check and do not count toward its limit. The
@@ -188,7 +193,7 @@ so their words stay as shown:
 draft 4  todo 2  active 3
 in-review 2  blocked 2
 done 9  dropped 1
-active 3 of 8, in-review 2 of 6
+active 3 of 16, in-review 2 of 12
 blocked 2, oldest 8 days
 
 IN-REVIEW, oldest first (2)

@@ -40,8 +40,8 @@ rather than a change. `card` prints the new card's name, such as
 then `- 2026-11-06 session: fix-login (opencode ses_...)`.
 
 Adoption skips the stage limits and the check for acceptance criteria,
-since the work is already running. The board can then show more than 8
-cards in `active` or more than 6 in `in-review`. Until both counts are
+since the work is already running. The board can then show more than 16
+cards in `active` or more than 12 in `in-review`. Until both counts are
 back within their limits, the staff agent starts no new card.
 
 ## 3. Fill in Context and Acceptance Criteria
