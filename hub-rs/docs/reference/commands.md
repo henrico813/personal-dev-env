@@ -56,7 +56,8 @@ The folder holds these files, among others:
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
-- `rules-archive.md`: rules that `hub rules prune` moved out.
+- `rules-archive.md`: ended rules, moved out by `hub rules prune` or
+  by `hub approval-adapter`.
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
   approved. The hidden `hub approval-adapter` command writes it when
   `request-approval`, pdev's approval program, runs that command.

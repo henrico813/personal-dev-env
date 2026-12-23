@@ -160,9 +160,9 @@ fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> 
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
 
-/// Approves a proposal as `request-approval` does after the user's yes. It
-/// sends the proposal to prepare, sends the payload prepare returned to run,
-/// and returns run's reply.
+/// Takes a proposal through both steps, as `request-approval` does when the
+/// user says yes. It sends the proposal to prepare, sends the payload prepare
+/// returned to run, and returns run's reply.
 fn approve_proposal(folder: &Path, action: &str, proposal: Value) -> Value {
     let prepared = call_adapter(folder, Prepare, action, proposal);
     assert_eq!(prepared.get("refused"), None, "prepare refused {action}");
@@ -177,9 +177,9 @@ fn read_approved(folder: &Path) -> Value {
 
 /// Prepare refuses proposed lines that run could not write exactly as the
 /// card shows them. Without the refusal, the user's yes could fail in run.
-/// It could also write two rules where the card marked one, write a line
-/// `hub rules` does not count as a rule, or record a hash for a line
-/// `rules.md` lacks.
+/// Run could also write two rules where the card marked one, write a line
+/// `hub rules` does not count as a rule, or record a hash for an add line
+/// that an adopt never writes.
 #[test]
 fn prepare_refuses_unwritable_proposals() {
     let test_tools = TestTools::new();
@@ -209,12 +209,6 @@ fn prepare_refuses_unwritable_proposals() {
             "add-rules",
             json!({"add": ["keep app logs"]}),
             "'keep app logs' does not start with '- ', so it is not a rule".to_owned(),
-        ),
-        (
-            "adopt line is gone",
-            "adopt-rules",
-            json!({"adopt": [WEEK_RULE]}),
-            format!("'{WEEK_RULE}' is not in rules.md"),
         ),
         (
             "lines of the wrong kind for the action",
@@ -307,10 +301,10 @@ fn adapter_run_refuses_changed_rules_file() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
-    // A remove line that is gone, an add line already present, then an
-    // adopt line that is gone.
+    // The gone remove line starts a kept line, so only a whole-line match
+    // refuses it. Then come an add line already present and a gone adopt line.
     let payloads = [
-        ("end-rules", json!({"remove": [WEEK_RULE]})),
+        ("end-rules", json!({"remove": ["- keep app logs"]})),
         ("add-rules", json!({"add": [DAY_RULE]})),
         ("adopt-rules", json!({"adopt": [WEEK_RULE]})),
     ];

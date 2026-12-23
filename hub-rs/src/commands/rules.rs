@@ -163,7 +163,7 @@ struct RunFailure {
 /// Prints the kept lines of `rules.md`, a count line, then a warning
 /// per rule it could not check. With `prune`, it moves the ended
 /// rules to `rules-archive.md`, drops their hashes from
-/// `rules-approved.json`, and prints the count line and warnings.
+/// `rules-approved.json`, and prints how many it moved, then the warnings.
 pub fn run_rules(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -207,7 +207,8 @@ pub fn run_rules(
 /// # Errors
 /// Returns an error only when the call does not parse or its protocol is
 /// not 1. A refusal or a failed run is an `Ok` reply whose JSON holds
-/// `refused` or an `exit` of 1.
+/// `refused` or an `exit` of 1. After an error on the run step,
+/// `request-approval` treats the change as possibly made.
 pub fn run_approval_adapter(
     step: AdapterStep,
     call: &str,
@@ -352,6 +353,8 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
             "rules.md changed since the request; ask again",
         ));
     }
+    let archive_untouched = action != ApprovalAction::End;
+    let rules_file_untouched = action == ApprovalAction::Adopt;
     if action == ApprovalAction::End {
         append_to_archive(&run, &payload.remove).map_err(|error| RunFailure {
             reason: error.to_string(),
@@ -368,7 +371,7 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
             .collect();
         write_file_whole(&run.path().join("rules.md"), &new_text).map_err(|error| RunFailure {
             reason: error.to_string(),
-            unchanged: action != ApprovalAction::End,
+            unchanged: archive_untouched,
         })?;
     }
     for line in &payload.remove {
@@ -383,7 +386,7 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
     }
     write_approved_lines(&run, &approved).map_err(|error| RunFailure {
         reason: error.to_string(),
-        unchanged: action == ApprovalAction::Adopt,
+        unchanged: rules_file_untouched,
     })?;
     Ok(format!(
         "approved; added {}, removed {} and adopted {} lines in rules.md",
