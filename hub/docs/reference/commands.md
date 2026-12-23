@@ -132,7 +132,7 @@ the count per state, the unread reports and one row per session:
 
 ```text
 hub kanban-hub-18 131k, watch running, hub next running
-board active 5 of 8, in-review 19 of 6
+board active 5 of 16, in-review 19 of 12
 blocked 1, oldest 8 days
 open 6: 1 working, 1 hub, 1 flagged,
   1 kept, 1 to-close, 1 to-park; 1 parked
@@ -189,7 +189,7 @@ never closes or parks a session.
 - `timed message to N sessions: PATH (hub 131k)`: a message stored
   with `at` reached its time and is held for each session. PATH is
   the `--file` given to `at`.
-- `board over its limit: active 10 of 8, in-review 18 of 6 (hub 131k)`:
+- `board over its limit: active 18 of 16, in-review 18 of 12 (hub 131k)`:
   active or in-review holds more cards than its limit.
 - `hand off now: hub at 152k`: the hub should hand off now.
 - `to-close NAMES: WHY; run hub clean`, or the same with `to-park`:
@@ -290,7 +290,7 @@ the tag is unknown, stays live, and a line
 ### brief
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
-is `board active 5 of 8, in-review 19 of 6; 2 questions`, or
+is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
 `board: REASON`. Then come one line per pending pde-gh-write request,
 oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
 then `reviews.md` and one section per open question, or
@@ -901,14 +901,14 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - ACTIVE shows the active cards: those with a worker at work, then
   those with no worker, then the idle ones. Its heading counts them
   against the active limit from `card board`, then the cards at
-  work, such as `23, max 8 · 2 working`. The count turns yellow over
+  work, such as `23, max 16 · 2 working`. The count turns yellow over
   the limit, and `max` is left out when `card board` gave no limits.
 - From 100 columns each WAITING ON YOU row has a dim line below it
   with its question or why its tab waits. Each ACTIVE row has one
   with its card's newest event since your visit, such as
   `19:43: new worker`. A row with neither has no such line.
 - IN REVIEW counts the cards in review the same way, then the pull
-  requests with a failed check, such as `7, max 6 · 1 PR fails`.
+  requests with a failed check, such as `13, max 12 · 1 PR fails`.
   Below 100 columns it shows only its heading.
 - A row starts with its status word: `you` waits on the user, `run`
   a worker is at work on it, `idle` it has a worker and none is at
@@ -1023,7 +1023,7 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   record or a report names the card. So a card that none of them
   names shows no pull request line, and its pull request is listed
   under OTHER PULL REQUESTS. The IN REVIEW heading adds its limit,
-  such as `, max 6`, and the OTHER PULL REQUESTS heading its failing
+  such as `, max 12`, and the OTHER PULL REQUESTS heading its failing
   count, such as ` · 1 failing`.
 - A card's details page lists its open questions under the title,
   and each worker's status line with its age, such as

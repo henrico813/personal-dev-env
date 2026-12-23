@@ -16,7 +16,7 @@ screen shows the questions, or when you write a question for `hub ask`.
 - [What hub ask refuses](#what-hub-ask-refuses)
 
 `hub brief`'s first line is
-`board active A of 8, in-review R of 6; K questions`.
+`board active A of 16, in-review R of 12; K questions`.
 When cards are blocked, a `blocked W, oldest D days`
 line follows. Then it prints one line per pull request approval
 that waits on the user, read fresh from the request files, with its

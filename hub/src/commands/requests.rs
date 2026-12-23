@@ -7,8 +7,7 @@
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::Outcome;
-use super::status::format_columns;
+use super::{Outcome, format_columns};
 use crate::external::requests::SavedRequest;
 use crate::shared::facts::is_request_from;
 use crate::shared::{HubError, Tools, format_span};

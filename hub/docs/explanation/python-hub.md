@@ -44,7 +44,7 @@ for people and skills that used the Python one.
   `archived report-NAME.HHMM.read, but`. The exit code is that failed
   step's own code.
 - `brief`'s first line is
-  `board active 5 of 8, in-review 19 of 6; 2 questions`, or
+  `board active 5 of 16, in-review 19 of 12; 2 questions`, or
   `board: REASON` when `card` fails. When nothing else waits, the
   board line is followed by `Nothing waits on the user.`, the same
   line the Python hub printed.
@@ -87,7 +87,7 @@ for people and skills that used the Python one.
   session's state changed or a report was read. It reads
   `card board`. Each time active or in-review goes over its limit, it
   wakes the hub once with
-  `board over its limit: active 10 of 8, in-review 18 of 6 (hub 131k)`.
+  `board over its limit: active 18 of 16, in-review 18 of 12 (hub 131k)`.
   A board already over a limit at the run's first pass prints nothing.
 - The minute pass never closes or parks a session. It lists each
   session that becomes `to-close` or `to-park` once, in one line per
