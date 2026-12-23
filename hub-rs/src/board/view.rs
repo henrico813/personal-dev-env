@@ -21,7 +21,9 @@ use ratatui::widgets::{ListState, Paragraph};
 
 use super::away;
 use super::draw::{self, ListScreen};
-use super::elements::{self, Action, Element, Kind, ScreenDump};
+use super::elements::{
+    self, Action, Element, Kind, ScreenDump, build_back_element, build_text_element,
+};
 use super::glance::{self, Glance};
 use super::groups::{self, Group, Item, Target};
 use super::panels::{self, GLANCE_HELP, Panel, PanelText, WIDE_COLUMNS};
@@ -632,10 +634,7 @@ impl Board {
     /// them. A page 2 card row taps `unfold` or `fold`.
     fn build_view_elements(&self, panel: Panel) -> Vec<Element> {
         let [title, body, hint] = draw::split_screen(self.area);
-        let mut elements = vec![draw::build_back_element(
-            &self.format_view_title(panel),
-            title,
-        )];
+        let mut elements = vec![build_back_element(&self.format_view_title(panel), title)];
         if panel == Panel::Machine {
             let machine = self.format_machine_rows(usize::from(body.width));
             let [top, below] = split_rows_off_top(body, machine.len());
@@ -672,7 +671,7 @@ impl Board {
                 },
             ));
         }
-        elements.push(draw::build_text_element(
+        elements.push(build_text_element(
             "hint",
             &draw::format_view_hint(&self.status),
             hint,
@@ -1098,13 +1097,13 @@ impl Board {
     fn build_confirm_elements(&self) -> Vec<Element> {
         let [top, middle, bottom] = draw::split_screen(self.area);
         let (title, rows) = self.format_confirm_lines(usize::from(middle.height));
-        let mut elements = vec![draw::build_text_element("title", &title, top)];
+        let mut elements = vec![build_text_element("title", &title, top)];
         elements.extend(rows.iter().zip(middle.y..middle.bottom()).enumerate().map(
             |(number, (row, y))| {
-                draw::build_text_element(&format!("confirm:{number}"), row, Rect { y, ..middle })
+                build_text_element(&format!("confirm:{number}"), row, Rect { y, ..middle })
             },
         ));
-        elements.push(draw::build_text_element("hint", CONFIRM_HINT, bottom));
+        elements.push(build_text_element("hint", CONFIRM_HINT, bottom));
         elements
     }
 

@@ -4,9 +4,14 @@
 //! the same list, so an agent taps what the user taps. The list also
 //! holds what the page does not draw, such as rows scrolled off or the
 //! cards of a folded group, each with the step that shows it.
+//!
+//! `build_text_element` and `build_back_element` make the elements
+//! that the page builders in the other board files start from.
 
+use ratatui::layout::Rect;
 use serde::Serialize;
 
+use super::draw::measure_width;
 use super::panels::Panel;
 
 /// One thing the page holds, on one row.
@@ -157,4 +162,40 @@ pub(super) fn find_element_at(elements: &[Element], column: u16, row: u16) -> Op
                 && (place.column..place.column.saturating_add(place.width)).contains(&column)
         })
     })
+}
+
+/// Returns an element that shows `text` on `area`'s first row and does
+/// nothing on a tap.
+pub(super) fn build_text_element(id: &str, text: &str, area: Rect) -> Element {
+    Element {
+        id: id.to_owned(),
+        kind: Kind::Text,
+        text: text.trim_end().to_owned(),
+        place: Some(Place {
+            column: area.x,
+            row: area.y,
+            width: area.width,
+        }),
+        tap: None,
+        chosen: false,
+        hidden: false,
+        hiding: None,
+        action: Action::None,
+    }
+}
+
+/// Returns the element of a view's breadcrumb, such as `< 3 ACTIVE`,
+/// on `area`'s first row. A tap on it goes back to the glance page.
+pub(super) fn build_back_element(text: &str, area: Rect) -> Element {
+    Element {
+        kind: Kind::Back,
+        tap: Some("back"),
+        action: Action::Back,
+        place: Some(Place {
+            column: area.x,
+            row: area.y,
+            width: measure_width(text),
+        }),
+        ..build_text_element("back", text, area)
+    }
 }

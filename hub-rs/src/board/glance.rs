@@ -17,7 +17,7 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
 use super::away;
 use super::draw;
-use super::elements::{Action, Element, HiddenBy, Kind, Place};
+use super::elements::{Action, Element, HiddenBy, Kind, Place, build_text_element};
 use super::groups::{Group, Item, Status, Target};
 use super::panels::{Panel, WIDE_COLUMNS};
 use super::queue::{CardLine, NO_HUB, Queue};
@@ -139,7 +139,7 @@ pub(super) fn draw_glance(frame: &mut Frame, area: Rect, glance: &Glance<'_>) ->
 /// key that scrolls toward it, as on the list pages.
 pub(super) fn build_glance_elements(area: Rect, glance: &Glance<'_>) -> Vec<Element> {
     let parts = split_glance(area);
-    let mut elements = vec![draw::build_text_element(
+    let mut elements = vec![build_text_element(
         "status",
         &format_top_line(glance),
         parts.top,
@@ -163,7 +163,7 @@ pub(super) fn build_glance_elements(area: Rect, glance: &Glance<'_>) -> Vec<Elem
                 tap,
                 chosen: is_chosen(&line, glance),
                 action: line.place.map_or(Action::Open(panel), Action::Line),
-                ..draw::build_text_element(&line.id, &draw::join_line_text(&line.text), *column)
+                ..build_text_element(&line.id, &draw::join_line_text(&line.text), *column)
             };
             let Some(drawn_row) = drawn_row else {
                 let show = format!("press {}", panel.number());
@@ -197,7 +197,7 @@ pub(super) fn build_glance_elements(area: Rect, glance: &Glance<'_>) -> Vec<Elem
         elements.push(Element {
             tap: (action != Action::None).then_some("open"),
             action,
-            ..draw::build_text_element(&id, words, place)
+            ..build_text_element(&id, words, place)
         });
     }
     elements
