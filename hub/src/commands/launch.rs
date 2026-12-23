@@ -1,0 +1,315 @@
+//! Starts a worker from its handoff file and does the bookkeeping a
+//! hub once did by hand. A worker also runs it with `--successor` to
+//! start its own next session. Read `run_launch` first.
+
+use std::path::PathBuf;
+
+use jiff::Zoned;
+
+use super::handoff::{SessionPlace, make_handoff_prompt, start_session};
+use super::{Outcome, sidebar};
+use crate::external::cards::{CardKey, Stage};
+use crate::external::herdr::Agent;
+use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, opencode};
+use crate::shared::events::{self, Event, EventKind};
+use crate::shared::parking::find_card_workspace;
+use crate::shared::run_folder::RunFolder;
+use crate::shared::{AgentName, HubError, Tools};
+use crate::watch::handoff_ask;
+
+/// What `run_launch` starts, from its command line.
+pub struct LaunchRequest {
+    /// A card key at its start, as in `demo-kb-007-impl`, makes the
+    /// worker that card's worker.
+    pub name: AgentName,
+    pub handoff: PathBuf,
+    pub mode: LaunchMode,
+    /// The folder the worker opens in.
+    pub cwd: PathBuf,
+}
+
+/// Who picks the new session's model and place.
+pub enum LaunchMode {
+    /// A hub starts a worker on this model, in `--workspace` or by the
+    /// sidebar rule. The model holds its effort, such as
+    /// `github-copilot/claude-sonnet-5#high`.
+    Worker {
+        model: String,
+        workspace: Option<String>,
+    },
+    /// A worker starts its own successor, in a new tab beside it on its
+    /// own model and effort. The caller is `Tools::own_session`.
+    Successor,
+}
+
+/// Starts the worker NAME and gives it its handoff. A `worker_added`
+/// line in the run's log makes the watch watch it, and a successor's
+/// line makes the watch stop watching its caller. A worker with a
+/// card also gets a `Handoff PATH` note and its session on the card.
+/// Every start adds a line to `notes.md`. A card ready to start moves
+/// into progress before the start, so the work limit is checked
+/// first. A successor opens beside its caller, and the caller's "needs
+/// you" mark goes once the successor has its handoff.
+///
+/// # Errors
+///
+/// `HubError::NotDone` before anything changes, for a missing handoff,
+/// a live agent named NAME, or no workspace to open in. For a
+/// successor, also when no live agent runs the caller's session or the
+/// session has no reply to take the model from. `HubError::Card` when
+/// `Cards::move_to_active` refuses the move, also before the start. A
+/// start that fails after the move is `HubError::PartlyDone` worded
+/// `moved KEY to active, but ...`. After the start,
+/// `HubError::PartlyDone` starts with `started NAME` and lists each
+/// later step that finished, as in `started NAME, sent the handoff
+/// prompt, but ...`, so the hub finishes the rest by hand instead of
+/// running the command again.
+pub fn run_launch(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    request: &LaunchRequest,
+    now: &Zoned,
+) -> Result<Outcome, HubError> {
+    let name = request.name.as_str();
+    if !request.handoff.is_file() {
+        return Err(HubError::NotDone(format!(
+            "{} does not exist",
+            request.handoff.display()
+        )));
+    }
+    let handoff = std::path::absolute(&request.handoff).map_err(|source| HubError::File {
+        path: request.handoff.clone(),
+        source,
+    })?;
+    // A rerun after a failed step must not start a second worker.
+    let agents = tools.herdr.list_agents()?;
+    if agents.iter().any(|agent| agent.name == name) {
+        return Err(HubError::NotDone(format!("{name} already runs")));
+    }
+    // A name such as `merge-553` has a key's shape, so only a card on
+    // the board makes it a card session.
+    let named_key = CardKey::find_in_name(name);
+    let card = match &named_key {
+        Some(key) => tools
+            .cards
+            .list_cards()?
+            .into_iter()
+            .find(|card| card.key == *key)
+            .map(|card| (card.key, card.stage)),
+        None => None,
+    };
+    let (place, model, caller) = match &request.mode {
+        LaunchMode::Worker { model, workspace } => {
+            let card_key = card.as_ref().map(|(key, _)| key);
+            let place = choose_place(tools, name, workspace.as_deref(), card_key)?;
+            (place, model.clone(), None)
+        }
+        LaunchMode::Successor => {
+            let (caller, model) = find_caller_and_model(tools, &agents, tools.own_session)?;
+            let place = SessionPlace::Tab {
+                workspace_id: caller.workspace_id.clone(),
+            };
+            (place, model, Some(caller))
+        }
+    };
+    let moved = match &card {
+        Some((key, Stage::Todo)) => {
+            tools.cards.move_to_active(key)?;
+            Some(key)
+        }
+        _ => None,
+    };
+
+    let start_request = StartRequest {
+        role: Role::Worker,
+        model: model.clone(),
+    };
+    let started = start_session(
+        tools,
+        // Workers always run OpenCode.
+        opencode::PROGRAM,
+        &place,
+        name,
+        &start_request,
+        run,
+        &request.cwd,
+    );
+    let ids = match (started, moved) {
+        (Ok(ids), _) => ids,
+        (Err(error), Some(key)) => {
+            return Err(HubError::PartlyDone {
+                done: format!("moved {} to active", key.as_str()),
+                error: Box::new(error),
+            });
+        }
+        (Err(error), None) => return Err(error),
+    };
+    // The error lists each step that finished, so the hub redoes only
+    // the rest by hand.
+    let mut done = vec![format!("started {name}")];
+    let make_partly_done_error = |done: &[String], error: HubError| HubError::PartlyDone {
+        done: done.join(", "),
+        error: Box::new(error),
+    };
+    let added = Event {
+        at: now.timestamp(),
+        kind: EventKind::WorkerAdded {
+            name: name.to_owned(),
+            after: caller.as_ref().map(|caller| caller.name.clone()),
+            owed_from: None,
+        },
+    };
+    events::append_event(run, &added).map_err(|error| make_partly_done_error(&done, error))?;
+    done.push("recorded the worker".to_owned());
+    tools
+        .herdr
+        .prompt(name, &make_handoff_prompt(&handoff))
+        .map_err(|error| make_partly_done_error(&done, error.into()))?;
+    done.push("sent the handoff prompt".to_owned());
+    let mut lines = vec![format!("started {name} ({}) on {model}", ids.root_pane_id)];
+    if let SessionPlace::Workspace { label } = &place {
+        lines.push(format!("new workspace {label}"));
+    }
+    if let (Some(key), None) = (&named_key, &card) {
+        lines.push(format!(
+            "card list shows no {}, so no card is linked",
+            key.as_str()
+        ));
+    }
+    if let Some((key, _)) = &card {
+        let note = format!("Handoff {}", handoff.display());
+        tools
+            .cards
+            .add_note(key, &note)
+            .map_err(|error| make_partly_done_error(&done, error.into()))?;
+        done.push("added the card note".to_owned());
+        tools
+            .cards
+            .link_session(key, name)
+            .map_err(|error| make_partly_done_error(&done, error.into()))?;
+        done.push("linked the session".to_owned());
+    }
+    let note = format!(
+        "started {name} ({}) from {}",
+        ids.root_pane_id,
+        handoff.display()
+    );
+    run.append_note_line(&note, now)
+        .map_err(|error| make_partly_done_error(&done, error))?;
+    done.push("wrote the notes line".to_owned());
+    if let Some(caller) = &caller {
+        // A marked session waits on the user, so `run_clean` would keep
+        // the caller open after its successor took the work. This comes
+        // last, so a failure here cannot skip the card link that
+        // `run_clean` needs to close the caller.
+        let away_pane =
+            sidebar::find_away_pane(tools).map_err(|error| make_partly_done_error(&done, error))?;
+        let away = away_pane.as_ref() == Some(&caller.pane_id);
+        tools
+            .herdr
+            .clear_marks(&caller.pane_id, away)
+            .map_err(|error| make_partly_done_error(&done, error.into()))?;
+        done.push(format!("cleared the mark of {}", caller.name));
+        if let Some(session) = &caller.session_id {
+            handoff_ask::stop_asking(tools.state_folder, session)
+                .map_err(|error| make_partly_done_error(&done, error))?;
+            done.push(format!("stopped the handoff asks to {}", caller.name));
+        }
+    }
+    Ok(Outcome { lines })
+}
+
+/// Returns where the worker opens, by the sidebar rule of the hub's
+/// skill. `--workspace` names the workspace, made when
+/// missing. Otherwise a card's worker opens in its card's workspace,
+/// else in a new one named after the card. Work with no card opens in
+/// the hub's own workspace.
+fn choose_place(
+    tools: &Tools<'_>,
+    name: &str,
+    workspace: Option<&str>,
+    card: Option<&CardKey>,
+) -> Result<SessionPlace, HubError> {
+    if let Some(label) = workspace {
+        let workspaces = tools.herdr.list_workspaces()?;
+        let found = workspaces
+            .into_iter()
+            .find(|workspace| workspace.label.eq_ignore_ascii_case(label));
+        return Ok(match found {
+            Some(workspace) => SessionPlace::Tab {
+                workspace_id: workspace.workspace_id,
+            },
+            None => SessionPlace::Workspace {
+                label: label.to_owned(),
+            },
+        });
+    }
+    if let Some(card) = card {
+        let workspaces = tools.herdr.list_workspaces()?;
+        return Ok(match find_card_workspace(&workspaces, card) {
+            Some(workspace) => SessionPlace::Tab {
+                workspace_id: workspace.workspace_id.clone(),
+            },
+            None => SessionPlace::Workspace {
+                label: name_card_workspace(name, card),
+            },
+        });
+    }
+    let Some(own_pane) = tools.own_pane else {
+        return Err(HubError::NotDone(
+            "run hub launch in the hub's own pane, or pass --workspace".to_owned(),
+        ));
+    };
+    let hub = tools.herdr.get_agent(own_pane)?;
+    Ok(SessionPlace::Tab {
+        workspace_id: hub.workspace_id,
+    })
+}
+
+/// Returns the agent that runs the caller's session, and the model and
+/// effort of its newest reply, read by the session's program.
+fn find_caller_and_model(
+    tools: &Tools<'_>,
+    agents: &[Agent],
+    session: Option<&SessionRef>,
+) -> Result<(Agent, String), HubError> {
+    let Some(SessionRef { program, id }) = session else {
+        return Err(HubError::NotDone(
+            "run hub launch --successor from an OpenCode session".to_owned(),
+        ));
+    };
+    // Workers always run OpenCode, so only an OpenCode caller's model can
+    // start a successor.
+    if *program != opencode::PROGRAM {
+        return Err(ProgramError::NotSupported {
+            program: *program,
+            ability: "launch a successor from",
+        }
+        .into());
+    }
+    let Some(caller) = agents
+        .iter()
+        .find(|agent| agent.session_id.as_deref() == Some(id.as_str()))
+    else {
+        return Err(HubError::NotDone(format!(
+            "no live agent runs {program} session {id}"
+        )));
+    };
+    let Some(model) = tools.programs.get(opencode::PROGRAM).read_model(id)? else {
+        return Err(HubError::NotDone(format!(
+            "{program} session {id} has no reply to take its model from"
+        )));
+    };
+    Ok((caller.clone(), model))
+}
+
+/// Returns the label of a card's new workspace, the key and the rest
+/// of the name, such as `demo-kb-007 plan-2` for `demo-kb-007-plan-2`.
+fn name_card_workspace(name: &str, card: &CardKey) -> String {
+    let key = card.to_lowercase();
+    let role = name
+        .strip_prefix(key.as_str())
+        .unwrap_or_default()
+        .trim_start_matches('-');
+    format!("{key} {role}").trim_end().to_owned()
+}

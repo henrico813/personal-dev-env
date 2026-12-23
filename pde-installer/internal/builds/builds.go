@@ -729,7 +729,7 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 		},
 		{
 			name:   "hub",
-			source: filepath.Join(m.RepoRoot, "hub-rs"),
+			source: filepath.Join(m.RepoRoot, "hub"),
 			output: filepath.Join(stageRoot, "hub-target", "release", "hub"),
 			command: run.Command{
 				Name: cargo,
@@ -737,7 +737,7 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 					"build", "--locked", "--release", "--bin", "hub",
 					"--target-dir", filepath.Join(stageRoot, "hub-target"),
 				},
-				Dir: filepath.Join(m.RepoRoot, "hub-rs"), Env: environment,
+				Dir: filepath.Join(m.RepoRoot, "hub"), Env: environment,
 			},
 			verifyArg: "--version",
 		},
