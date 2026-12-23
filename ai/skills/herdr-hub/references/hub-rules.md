@@ -44,8 +44,10 @@ hand.
   record nothing.
 - 5: the approved change failed and wrote nothing, such as when
   `rules.md` changed after the request. Report its output in one line.
-  To ask again, write a new file from what `hub rules` prints now.
-  Proposing the same file again only returns the same failed request.
+  When the file still fits what `hub rules` prints now, ask again by
+  adding `--retry` to the same command. Otherwise write a new file
+  from what `hub rules` prints now. Without `--retry`, proposing the
+  same file again only returns the same failed request.
 - 6: the change may be half written. Report it to the user, and read
   `hub rules` together before you propose again.
 
