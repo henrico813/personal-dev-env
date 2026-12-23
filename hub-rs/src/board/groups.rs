@@ -12,7 +12,8 @@ use ratatui::style::Color;
 use super::pull_requests::{CheckResult, PullRequestLine};
 use super::queue::{CardLine, Queue, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
-use crate::shared::lifecycle::{self, Lifecycle};
+use crate::shared::hub_names;
+use crate::shared::lifecycle::Lifecycle;
 
 /// The board's groups. `Panel::list_groups` gives each page's groups in
 /// screen order.
@@ -278,7 +279,7 @@ fn build_waiting_item(queue: &Queue, id: String, questions: &[usize], sessions: 
         .map(|card| card.title.as_str())
         .or_else(|| newest.map(|index| queue.questions[index].title.as_str()))
         .unwrap_or_default();
-    let text = match lifecycle::parse_auto_hub_number(&id) {
+    let text = match hub_names::parse_auto_hub_number(&id) {
         Some(run) => format!("Hub of auto run {run}"),
         None => format!("{id} {title}").trim_end().to_owned(),
     };

@@ -54,7 +54,7 @@ use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
 use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_name, list_run_folders};
 use crate::shared::{HubError, Tools};
-use crate::shared::{facts, lifecycle};
+use crate::shared::{facts, hub_names};
 use events::{STALL_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
 use jobs::{JobPaths, JobsMemory};
 use wait::WaitFile;
@@ -394,7 +394,7 @@ pub fn check_once(
         .collect();
     for agent in agents
         .iter()
-        .filter(|agent| !lifecycle::is_hub_name(&agent.name) && !hubs.contains(agent.name.as_str()))
+        .filter(|agent| !hub_names::is_hub_name(&agent.name) && !hubs.contains(agent.name.as_str()))
     {
         // A worker belongs to the run that added it last. Each run keeps
         // its own prods, so two runs could each prod it once per report.

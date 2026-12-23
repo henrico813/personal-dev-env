@@ -7,7 +7,8 @@ use jiff::{Timestamp, Zoned};
 
 use super::Outcome;
 use crate::external::herdr::{Agent, AgentStatus};
-use crate::shared::lifecycle::{Lifecycle, decide_lifecycle, is_hub_name};
+use crate::shared::hub_names::is_hub_name;
+use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::parking::{self, ParkOutcome};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::tidy::{self, TAB_HOLDS_WORK, TidyAction, TidyOutcome, TidyScope};

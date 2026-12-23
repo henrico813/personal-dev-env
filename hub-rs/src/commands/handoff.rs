@@ -24,7 +24,7 @@ use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest, ope
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
-use crate::shared::{facts, lifecycle};
+use crate::shared::{facts, hub_names};
 use crate::watch;
 
 /// How long the next hub has to give its first reply.
@@ -297,7 +297,7 @@ pub fn run_adopt(
     };
     let hub = facts::read_named_hub_agent(tools, own_pane)?;
     let old_hub = tools.herdr.get_agent(name.as_str())?;
-    if !lifecycle::is_hub_name(&old_hub.name) {
+    if !hub_names::is_hub_name(&old_hub.name) {
         return add_worker(run, &old_hub.name, now);
     }
     let memory = events::load_memory(run)?;
@@ -307,7 +307,7 @@ pub fn run_adopt(
             old_hub.name
         )));
     };
-    if !lifecycle::can_adopt_hub(
+    if !hub_names::can_adopt_hub(
         &hub.name,
         &old_hub.name,
         old_session,
@@ -320,7 +320,7 @@ pub fn run_adopt(
     }
     // An auto hub between turns looks idle, so only its end brief, the
     // one report it writes here, shows that its run is over.
-    if lifecycle::is_auto_hub(&old_hub.name)
+    if hub_names::is_auto_hub(&old_hub.name)
         && !run.list_reported_names()?.any.contains(&old_hub.name)
     {
         return Err(HubError::NotDone(format!(
@@ -332,7 +332,7 @@ pub fn run_adopt(
     // Only an auto run's workspaces hold nothing but its own sessions.
     // A kanban hub's run is never recorded, so clean leaves the user's
     // tabs alone.
-    let auto_run = if lifecycle::is_auto_hub(&old_hub.name) {
+    let auto_run = if hub_names::is_auto_hub(&old_hub.name) {
         watch::find_run_of_hub(tools.runs_folder, &old_hub.name)?
     } else {
         None
@@ -364,7 +364,7 @@ pub fn run_adopt(
         Some(_) => Outcome::from_line(format!(
             "adopted {}; hub clean closes its tab once it is idle, then hub next --start-reviews starts {}",
             old_hub.name,
-            name_reviewer(&old_hub.name)
+            hub_names::name_reviewer(&old_hub.name)
         )),
         None => Outcome {
             lines: vec![
@@ -447,7 +447,7 @@ pub(crate) fn start_due_review(
     let Some((old, review)) = memory.reviews_due.iter().find(|(old, _)| !is_live(old)) else {
         return Ok(None);
     };
-    let reviewer = name_reviewer(old);
+    let reviewer = hub_names::name_reviewer(old);
     if is_live(&reviewer) {
         let started = Event {
             at: now.timestamp(),
@@ -565,7 +565,7 @@ fn write_review_handoff(
     let handoffs = state_folder.join("handoffs");
     let reviews = state_folder.join("session-reviews");
     let day = today.strftime("%Y%m%d").to_string();
-    let reviewer = name_reviewer(&old.name);
+    let reviewer = hub_names::name_reviewer(&old.name);
     let previous = match find_newest_review(&reviews) {
         Some(path) => format!(
             r#"
@@ -671,11 +671,6 @@ fn find_newest_review(reviews: &Path) -> Option<PathBuf> {
         })
 }
 
-/// Returns `review-<old>`, cut to the 32 characters Herdr allows.
-fn name_reviewer(old: &str) -> String {
-    format!("review-{old}").chars().take(32).collect()
-}
-
 /// Adds to the next hub's handoff how the old hub's tab closes and how
 /// its session review starts, or that it has none.
 fn append_old_hub_steps(
@@ -689,7 +684,7 @@ fn append_old_hub_steps(
 does, run `hub next --start-reviews`, which starts `{reviewer}` from
 `{review}` once that tab has closed, and bring the review's pick list
 to the user.",
-            reviewer = name_reviewer(&old.name),
+            reviewer = hub_names::name_reviewer(&old.name),
             review = review.display(),
         ),
         None => "hub cannot read its session, so it gets no session review.".to_owned(),
