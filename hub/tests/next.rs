@@ -493,22 +493,6 @@ fn run_next_wakes_once_per_board_crossing() {
     );
 }
 
-/// A message the old hub left as `send-NAME.json` is never sent by
-/// this hub, so the hub must hear of it to send it again. Printing it
-/// on every check costs the hub a turn every 5 seconds.
-#[test]
-fn run_next_prints_old_send_file_once() {
-    let test_tools = TestTools::new();
-    let old = test_tools.run_path().join("send-docs-fix.json");
-    fs::write(&old, "{}").unwrap();
-
-    let first = check_once(&test_tools);
-    let second = check_once(&test_tools);
-
-    assert_eq!(first, format!("old send file: {} (hub -)", old.display()));
-    assert_eq!(second, "timeout (hub -)");
-}
-
 /// `run_next` must name finished sessions and leave them open, so the
 /// hub decides when to run `run_clean`. A minute pass that closed them
 /// itself once closed a worker that had moved to another card and asked

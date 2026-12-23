@@ -239,23 +239,6 @@ impl RunFolder {
         Ok(newest)
     }
 
-    /// Lists the Python hub's message files, `send-NAME.json`,
-    /// `.sending` and `.failed`, which this hub never sends.
-    pub(crate) fn find_old_send_files(&self) -> Result<Vec<PathBuf>, HubError> {
-        let mut old = Vec::new();
-        for file_name in self.list_file_names()? {
-            let is_old = file_name.starts_with("send-")
-                && [".json", ".sending", ".failed"]
-                    .iter()
-                    .any(|suffix| file_name.ends_with(suffix));
-            if is_old {
-                old.push(self.path.join(file_name));
-            }
-        }
-        old.sort();
-        Ok(old)
-    }
-
     /// Renames a report to its `HHMM` archive name, or `HHMM-2` and
     /// so on within the same minute. Returns `None` when NAME has no
     /// unread report.
