@@ -1,6 +1,7 @@
 //! Runs `hub rules`, which prints the live rules of `rules.md`, and `hub rules
-//! prune`, which archives ended rules. A rule is a `- ` line that stays live
-//! until the tag at its end, such as `(until: 2026-12-01)`, says it ended.
+//! prune`, which archives ended rules. A rule is a `- ` line. A tag at its
+//! end, such as `(until: 2026-12-01)`, says when it ends, and a rule with no
+//! tag stays live.
 //!
 //! Also runs `hub approval-adapter`, which writes a change to `rules.md` only
 //! after the user approves it. `request-approval`, a program in this
@@ -59,7 +60,7 @@ pub(crate) struct SortedRules {
     pub(crate) warnings: Vec<String>,
 }
 
-/// A proposal's `request-approval` action, such as `add-rules`.
+/// The action word an agent passes to `request-approval`, such as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RuleAction {
     Add,
@@ -111,8 +112,8 @@ pub enum AdapterStep {
 #[serde(default, deny_unknown_fields)]
 struct RulesPayload {
     add: Vec<String>,
-    /// Lines to take out of `rules.md`. Prepare and run refuse the change
-    /// when one is missing.
+    /// Lines to take out of `rules.md`. Prepare refuses the change when one
+    /// is missing, and run fails without writing.
     remove: Vec<String>,
     /// Lines in `rules.md` to record as approved.
     adopt: Vec<String>,
@@ -138,7 +139,8 @@ struct ApprovedLine {
 struct AdapterCall {
     protocol: u32,
     action: String,
-    /// The run folder that holds `rules.md`.
+    /// The folder `request-approval` ran in, which the adapter opens as the
+    /// run folder.
     directory: PathBuf,
     /// The request file's JSON, sent to prepare.
     #[serde(default)]
@@ -290,12 +292,14 @@ fn check_payload_shape(action: RuleAction, payload: &RulesPayload) -> Result<(),
 }
 
 /// Builds the approval card, with the change as a diff. An adopt line gets
-/// two spaces, as an unchanged diff line does.
+/// two spaces where a changed line has `-` or `+`, since `rules.md` keeps the
+/// line as it is.
 ///
 /// A one-line change has its line as the subject. Its `phone` value is `ask`,
 /// so `request-approval` sends the question to the user's phone. A longer
 /// change has a count as the subject. Its `phone` value is `notice`, so
-/// nothing goes to the phone and the user answers at a terminal.
+/// nothing goes to the phone and the user answers in the Herdr popup or a
+/// terminal.
 fn build_approval_card(action: RuleAction, payload: &RulesPayload) -> Value {
     let marked: Vec<(&str, &String)> = payload
         .remove
@@ -395,7 +399,7 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
     }
 }
 
-/// Reads `rules-approved.json`, where a missing file has no lines.
+/// Reads `rules-approved.json`. A missing file reads as no approved lines.
 fn read_approved_lines(run: &RunFolder) -> Result<ApprovedLines, HubError> {
     let Some(text) = run.read_file_if_exists(APPROVED_LINES_FILE)? else {
         return Ok(ApprovedLines {
@@ -417,8 +421,9 @@ fn write_approved_lines(run: &RunFolder, approved: &ApprovedLines) -> Result<(),
     write_file_whole(&run.path().join(APPROVED_LINES_FILE), &text)
 }
 
-/// Drops each line's hash from `approved`. It writes `rules-approved.json`
-/// only when it removed a hash, so a folder without the file still has none.
+/// Drops each line's hash from the approved lines. It writes
+/// `rules-approved.json` only when it removed a hash, so prune never creates
+/// the file.
 fn drop_approved_hashes(
     run: &RunFolder,
     mut approved: ApprovedLines,

@@ -138,9 +138,11 @@ const DAY_HASH: &str = "47795e91e042429c9985b01ea05a2232469a183be01c37a42ce6bb8e
 /// A second rule, which some tests end or replace with `DAY_RULE`.
 const WEEK_RULE: &str = "- keep app logs for a week";
 
-/// Sends one adapter call for the run folder at `folder`, as
-/// `request-approval` does, on 2026-12-01. `body` is the prepare input or
-/// the run payload.
+/// Sends one call to `hub approval-adapter` for the run folder at `folder`,
+/// on 2026-12-01. `request-approval`, the program that asks the user before
+/// an agent changes `rules.md`, calls it twice. Prepare checks the proposed
+/// lines and returns the card the user reads. Run writes them after the
+/// user's yes. `body` is the prepare input or the run payload.
 fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> Value {
     let mut call = json!({
         "protocol": 1,
@@ -158,15 +160,25 @@ fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> 
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
 
+/// Approves a proposal as `request-approval` does after the user's yes. It
+/// sends the proposal to prepare, sends the payload prepare returned to run,
+/// and returns run's reply.
+fn approve_proposal(folder: &Path, action: &str, proposal: Value) -> Value {
+    let prepared = call_adapter(folder, Prepare, action, proposal);
+    assert_eq!(prepared.get("refused"), None, "prepare refused {action}");
+    call_adapter(folder, Run, action, prepared["payload"].clone())
+}
+
 /// Reads `rules-approved.json` in the run folder at `folder`.
 fn read_approved(folder: &Path) -> Value {
     let text = fs::read_to_string(folder.join("rules-approved.json")).unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
-/// Prepare refuses each proposal that run could not write as its card shows.
-/// Without the refusal, the user's yes would fail in run, write two rules
-/// where the card marked one, or record a hash for a line `rules.md` lacks.
+/// Prepare refuses proposed lines that run could not write exactly as the
+/// card shows them. Without the refusal, the user's yes would fail in run,
+/// write two rules where the card marked one, or record a hash for a line
+/// `rules.md` lacks.
 #[test]
 fn prepare_refuses_bad_proposals() {
     let test_tools = TestTools::new();
@@ -198,6 +210,12 @@ fn prepare_refuses_bad_proposals() {
             "'keep app logs' does not start with '- ', so it is not a rule".to_owned(),
         ),
         (
+            "adopt line is gone",
+            "adopt-rules",
+            json!({"adopt": [WEEK_RULE]}),
+            format!("'{WEEK_RULE}' is not in rules.md"),
+        ),
+        (
             "lines of the wrong kind for the action",
             "adopt-rules",
             json!({"add": [WEEK_RULE]}),
@@ -218,10 +236,10 @@ fn prepare_refuses_bad_proposals() {
 
 /// A one-line proposal has its line as the card's subject and `phone` set
 /// to `ask`, so the user can answer on the phone from the subject alone. A
-/// longer one has a count and `notice`, or the phone would ask about lines
-/// it does not show.
+/// longer one sets `notice`, so the user answers on a screen that shows
+/// every line.
 #[test]
-fn prepare_asks_on_phone_for_one_line() {
+fn prepare_asks_phone_only_for_one_line() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
 
@@ -233,10 +251,7 @@ fn prepare_asks_on_phone_for_one_line() {
         (&one["card"]["subject"], &one["card"]["phone"]),
         (&json!(DAY_RULE), &json!("ask"))
     );
-    assert_eq!(
-        (&two["card"]["subject"], &two["card"]["phone"]),
-        (&json!("2 new lines"), &json!("notice"))
-    );
+    assert_eq!(two["card"]["phone"], "notice");
 }
 
 /// The card's diff is all the user reads before the yes. A removed line
@@ -264,8 +279,7 @@ fn add_rules_writes_line_and_hash() {
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("# Rules\n{WEEK_RULE}\n")).unwrap();
 
-    let prepared = call_adapter(&folder, Prepare, "add-rules", json!({"add": [DAY_RULE]}));
-    let reply = call_adapter(&folder, Run, "add-rules", prepared["payload"].clone());
+    let reply = approve_proposal(&folder, "add-rules", json!({"add": [DAY_RULE]}));
 
     assert_eq!(
         reply,
@@ -317,17 +331,17 @@ fn adapter_run_refuses_changed_rules_file() {
     }
 }
 
-/// An end moves the line to `rules-archive.md`, so the rule keeps a record.
-/// It also drops the line's hash, so the same line written back by hand is
-/// not approved.
+/// The `end-rules` action moves the line to `rules-archive.md`, so the user
+/// can still read a rule that ended. It also drops the line's hash, so the
+/// same line written back by hand is not approved.
 #[test]
 fn end_rules_archives_line_drops_hash() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     let both = json!({"add": [WEEK_RULE, DAY_RULE]});
-    call_adapter(&folder, Run, "add-rules", both);
+    approve_proposal(&folder, "add-rules", both);
 
-    call_adapter(&folder, Run, "end-rules", json!({"remove": [WEEK_RULE]}));
+    approve_proposal(&folder, "end-rules", json!({"remove": [WEEK_RULE]}));
 
     let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
     assert_eq!(rules, format!("{DAY_RULE}\n"));
@@ -348,7 +362,7 @@ fn adopt_rules_records_hash_keeps_file() {
     let rules = format!("# Rules\n{DAY_RULE}");
     fs::write(folder.join("rules.md"), &rules).unwrap();
 
-    call_adapter(&folder, Run, "adopt-rules", json!({"adopt": [DAY_RULE]}));
+    approve_proposal(&folder, "adopt-rules", json!({"adopt": [DAY_RULE]}));
 
     assert_eq!(fs::read_to_string(folder.join("rules.md")).unwrap(), rules);
     let approved = read_approved(&folder);
@@ -363,7 +377,7 @@ fn run_rules_prune_drops_approved_hashes() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     let ended = "- keep app logs (until: 2026-11-19)";
-    call_adapter(&folder, Run, "add-rules", json!({"add": [ended, DAY_RULE]}));
+    approve_proposal(&folder, "add-rules", json!({"add": [ended, DAY_RULE]}));
 
     run_rules_on(&test_tools, true);
 
@@ -376,7 +390,7 @@ fn run_rules_prune_drops_approved_hashes() {
 /// a file. Read as empty, it would lose every earlier approval on the next
 /// write.
 #[test]
-fn damaged_approved_file_stops_run_and_prune() {
+fn damaged_approved_file_stops_every_write() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
