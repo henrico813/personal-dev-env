@@ -40,12 +40,13 @@ const REVIEW_EFFORT: &str = "high";
 /// The program `hub handoff` starts the next hub in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Harness {
-    /// Runs the next hub in OpenCode, on the last --model '...' in a live
-    /// rule of rules.md
+    /// Runs the next hub in OpenCode, on the last --model '...' in a rule
+    /// of rules.md that hub rules counts as live
     #[value(name = "opencode")]
     OpenCode,
     /// Runs the next hub in Pi with the regent extension, on the last
-    /// --regent-model '...' in a live rule of rules.md
+    /// --regent-model '...' in a rule of rules.md that hub rules counts
+    /// as live
     Regent,
 }
 

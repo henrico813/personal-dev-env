@@ -333,9 +333,9 @@ pub enum Command {
     },
     /// Print or ask to change rules
     ///
-    /// Prints each rules.md line whose end has not come, then the rules
-    /// the user has not approved under Unapproved, then a count of the
-    /// live rules.
+    /// Prints each rules.md line whose end has not come. Rules the user
+    /// has not approved print last, under Unapproved. Then it prints a
+    /// count of the live rules, the approved ones whose end has not come.
     /// A rule ends at the tag at its line's end, as below. A rule with
     /// no tag, or whose end cannot be checked, stays. prune moves ended
     /// rules to rules-archive.md.

@@ -171,8 +171,8 @@ fn run_handoff_ignores_unapproved_model_line() {
 }
 
 /// Old hub folders hold a bare `--model` line, with no `- `. It must
-/// pick the model through the adopt marker's date, or each old hub loses
-/// its model at install.
+/// pick the model through the date in `rules-adopt-pending`, or each old
+/// hub loses its model at install.
 #[test]
 fn run_handoff_uses_bare_line_while_marked() {
     let (test_tools, handoff) = make_handoff_tools();

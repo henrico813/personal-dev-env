@@ -6,8 +6,9 @@
 //! pdev's `request-approval` runs `hub approval-adapter` to write a rule after
 //! the user's yes. The adapter keeps each approved line's hash in
 //! `rules-approved.json`, so a line with no hash never got the user's yes.
-//! `hub rules` counts only approved lines as live. Lines without a
-//! hash stay live too through the date in `rules-adopt-pending`.
+//! `hub rules` counts a line as live only when it has a hash. The one
+//! exception is a folder that holds the installer's `rules-adopt-pending`
+//! file, where lines without a hash stay live through that file's date.
 //! `hub rules propose` and `hub rules adopt` ask the user through
 //! `request-approval`, and `hub rules carry` copies approved rules to a new
 //! run folder.
@@ -507,12 +508,11 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
         unchanged: action == RuleAction::Adopt,
     })?;
     // The hashes now keep the adopted lines live, so the marker can go.
-    let is_adopt = action == RuleAction::Adopt;
-    if is_adopt && let Err(error) = remove_adopt_marker(&run) {
-        return Err(RunFailure {
+    if action == RuleAction::Adopt {
+        remove_adopt_marker(&run).map_err(|error| RunFailure {
             reason: format!("could not remove {ADOPT_MARKER_FILE}, {error}"),
             unchanged: false,
-        });
+        })?;
     }
     Ok(format!(
         "approved; added {}, removed {} and adopted {} lines in rules.md",

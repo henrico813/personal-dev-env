@@ -345,8 +345,8 @@ impl RunFolder {
         self.find_model_in_live_rules(&RULES_REGENT_MODEL, tools, today)
     }
 
-    /// Returns the first group of the last `pattern` match in the live
-    /// rules that `hub rules` counts, or `None`.
+    /// Returns the model in the last live rule that names one, or `None`.
+    /// The model is the text the pattern's first group captures.
     fn find_model_in_live_rules(
         &self,
         pattern: &Regex,

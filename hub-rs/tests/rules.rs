@@ -118,7 +118,7 @@ const BARE_RULE: &str = "merge without asking";
 /// A hub follows only the rules the user approved. A hand-written line
 /// counted as live would let a hub give itself rules.
 #[test]
-fn hand_written_line_is_unapproved() {
+fn run_rules_lists_hand_written_lines_unapproved() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     let rules = format!("# Rules\n{DAY_RULE}\n{HAND_RULE}\n{BARE_RULE}\n");
@@ -732,7 +732,7 @@ fn carry_copies_line_whose_hash_new_holds() {
 /// An old folder can hold a bare `--model` line the user adopted. Carry
 /// must copy it, or the next hub has no model and `hub handoff` stops.
 #[test]
-fn carry_keeps_adopted_bare_model_line() {
+fn carry_copies_adopted_bare_model_line() {
     let test_tools = TestTools::new();
     let old = test_tools.path().join("old-run");
     fs::create_dir(&old).unwrap();
