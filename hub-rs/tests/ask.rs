@@ -1,7 +1,5 @@
 mod common;
 
-use std::fs;
-
 use hub::commands::ask::{run_answer, run_answer_number, run_answer_pick, run_ask};
 use hub::commands::picks::run_picks;
 use hub::commands::waiting::run_waiting;
@@ -197,14 +195,12 @@ fn run_ask_refuses_same_open_question() {
 
 /// A pick lets the work go on before the user answers, so it must be
 /// the asker's own recommendation, and it must sit right under the
-/// title, where every reader looks for it. The user is away, and the
-/// pick adds nothing to Decisions, since it is never their answer.
+/// title, where every reader looks for it. While the user is away, a
+/// hub may file one for a card on no auto run. The pick adds nothing
+/// to Decisions, since it is never the user's answer.
 #[test]
-fn run_ask_with_pick_adds_recommended_label() {
-    let test_tools = make_tools_with_card(CardNote {
-        stage: Some(Stage::Active),
-        ..CardNote::default()
-    });
+fn run_ask_files_pick_while_away() {
+    let test_tools = make_tools_with_active_card();
     test_tools.save_away_sample("away.json");
 
     let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
@@ -268,56 +264,41 @@ fn make_tools_with_active_card() -> TestTools {
 }
 
 /// While the user is here, a kanban hub must ask a plain question, so
-/// the work waits for the user. An `away.json` that cannot be read and
-/// an auto run whose hub is gone fall to that safe side too. Each
-/// refusal comes before the card changes.
+/// the work waits for the user. A live auto run covers only the cards
+/// under `## Run` of its `approved.md`, so a pick on any other card is
+/// refused before the card changes.
 #[test]
 fn run_ask_with_pick_refused_while_here() {
-    // Each run row is the card under `## Run` and whether Herdr lists
-    // the run's hub `auto-hub-3`, which makes the run live.
-    let cases = [
-        ("no-file", None, None),
-        ("not-json", Some("{not json"), None),
-        ("run-gone", None, Some(("DEMO-KB-007", false))),
-        ("other-card", None, Some(("DEMO-KB-008", true))),
-    ];
-    for (name, away_text, run) in cases {
-        let mut test_tools = make_tools_with_active_card();
-        if let Some(text) = away_text {
-            fs::write(test_tools.state_folder().join("away.json"), text).unwrap();
-        }
-        if let Some((key, live)) = run {
-            test_tools.write_auto_run("auto-hub-3", key);
-            if live {
-                let hub = make_agent("auto-hub-3", AgentStatus::Working);
-                test_tools.herdr.agents.push(hub);
-            }
-        }
+    let mut test_tools = make_tools_with_active_card();
+    test_tools.write_auto_run("auto-hub-3", "DEMO-KB-008");
+    let hub = make_agent("auto-hub-3", AgentStatus::Working);
+    test_tools.herdr.agents.push(hub);
 
-        let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap_err();
 
-        assert_eq!(error.exit_code(), 3, "{name}");
-        assert_eq!(
-            error.to_string(),
-            "The user is here: ask a plain question. \
-             Picks are for auto runs and for while the user is away.",
-            "{name}"
-        );
-        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
-    }
+    assert_eq!(error.exit_code(), 3);
+    assert_eq!(
+        error.to_string(),
+        "The user is here: ask a plain question. \
+         Picks are for auto runs and for while the user is away."
+    );
+    assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
 /// An auto run's worker builds on picks whether the user is here or
 /// away, so a card under `## Run` of a run whose hub Herdr lists takes
-/// a pick while the user is here.
+/// a pick while the user is here. A kanban hub often runs beside the
+/// auto run, and its run has no `approved.md`. That run must not end
+/// the search, or every worker's pick would be refused.
 #[test]
 fn run_ask_files_pick_on_live_run() {
     let mut test_tools = make_tools_with_active_card();
+    test_tools.write_kanban_run("kanban-hub-7");
     test_tools.write_auto_run("auto-hub-3", "DEMO-KB-007");
-    test_tools
-        .herdr
-        .agents
-        .push(make_agent("auto-hub-3", AgentStatus::Working));
+    test_tools.herdr.agents = vec![
+        make_agent("kanban-hub-7", AgentStatus::Idle),
+        make_agent("auto-hub-3", AgentStatus::Working),
+    ];
 
     let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
 

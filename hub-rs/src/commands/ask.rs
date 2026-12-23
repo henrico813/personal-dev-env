@@ -30,8 +30,8 @@ const DECISIONS: &str = "Decisions";
 /// a question with the same title. With `pick`, also when the
 /// `Recommended:` line starts with no choice's label, or the user is
 /// here and the card is on no live auto run's list. With `pick`,
-/// the `is_on_live_run` error when Herdr or a run folder cannot be
-/// read.
+/// while the user is here, the `is_on_live_run` error when Herdr, the
+/// runs folder or an `approved.md` cannot be read.
 pub fn run_ask(
     tools: &Tools<'_>,
     key: &CardKey,
@@ -91,7 +91,8 @@ pub fn run_ask(
     });
     // The tool never adds --pick itself, since some questions with a
     // recommended choice must wait, such as whether to merge.
-    if !pick && away::read_away(tools.state_folder).state.since.is_some() {
+    let user_is_away = away::is_user_away(tools.state_folder);
+    if !pick && user_is_away {
         outcome.lines.push(
             "The user is away: this question waits. \
              Use --pick to build on the recommended choice."

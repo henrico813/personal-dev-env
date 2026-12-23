@@ -217,14 +217,14 @@ pub(crate) fn sync_go_to_list(tools: &Tools<'_>) -> Result<Synced, HubError> {
     let agents = tools.herdr.list_agent_panes()?;
     let machine_place = find_machine_place(tools.herdr)?;
     let front_hubs = list_front_hubs(tools.runs_folder, &agents)?;
-    let away = away::read_away(tools.state_folder).state.since.is_some();
+    let user_is_away = away::is_user_away(tools.state_folder);
     let synced = write_go_to_tokens(
         tools.herdr,
         &agents,
         &front_hubs,
         machine_place,
         Writes::All,
-        away,
+        user_is_away,
     )?;
     tools.herdr.filter_agent_list()?;
     Ok(synced)
@@ -250,9 +250,10 @@ pub(crate) fn restore_other_machines(tools: &Tools<'_>) -> Vec<String> {
 
 /// Sets the missing `go_to` tokens on another machine as its place 1,
 /// and clears none, so it never undoes that machine's own pass. Only
-/// that machine can read its run folders and away state, so this tags
-/// the newest `kanban-hub-N` only when no pane there has a front hub's
-/// token, and never with the word away.
+/// that machine can read its run folders, so this tags the newest
+/// `kanban-hub-N` only when no pane there has a front hub's token. It
+/// never adds the word `away`, since only that machine can read its
+/// away state.
 fn fill_in_go_to_tokens(herdr: &dyn Herdr) -> Result<(), HerdrError> {
     let agents = herdr.list_agent_panes()?;
     let has_front_hub = agents.iter().any(|agent| {
@@ -275,14 +276,15 @@ fn fill_in_go_to_tokens(herdr: &dyn Herdr) -> Result<(), HerdrError> {
 /// does not show it. That check comes after the tags, so a pane this
 /// pass tagged is never reported, since each report sets off the
 /// `pde.hub` plugin's agent hook, which runs this pass again. With
-/// `away`, a tag of the first front hub keeps the word on its row.
+/// `user_is_away` set, a tag of the first front hub keeps the word
+/// `away` on its row.
 fn write_go_to_tokens(
     herdr: &dyn Herdr,
     agents: &[Agent],
     front_hubs: &[&Agent],
     machine_place: u8,
     writes: Writes,
-    away: bool,
+    user_is_away: bool,
 ) -> Result<Synced, HerdrError> {
     let workspaces = herdr.list_workspaces()?;
     let desk = find_desk(&workspaces);
@@ -305,7 +307,7 @@ fn write_go_to_tokens(
         }
         match wanted.as_deref() {
             Some(go_to) if front_hub_rank.is_some() => {
-                let shows_away = away && front_hub_rank == Some(0);
+                let shows_away = user_is_away && front_hub_rank == Some(0);
                 herdr.tag_hub_pane(&agent.pane_id, go_to, shows_away)?;
             }
             go_to => herdr.set_go_to(&agent.pane_id, go_to)?,
@@ -369,15 +371,15 @@ fn find_machine_place(herdr: &dyn Herdr) -> Result<u8, HerdrError> {
 }
 
 /// Returns the first front hub's pane while the user is away, the row
-/// that shows the word away. Returns `None` while the user is here,
-/// without asking Herdr, and when this machine runs no hub.
+/// that shows the word `away`. Returns `None` while the user is here,
+/// without asking Herdr, and when this machine has no front hub.
 ///
 /// # Errors
 ///
 /// `HubError::Herdr` when Herdr cannot list the agents, and
 /// `HubError::File` when the runs folder cannot be read.
 pub(crate) fn find_away_pane(tools: &Tools<'_>) -> Result<Option<String>, HubError> {
-    if away::read_away(tools.state_folder).state.since.is_none() {
+    if !away::is_user_away(tools.state_folder) {
         return Ok(None);
     }
     let agents = tools.herdr.list_agent_panes()?;

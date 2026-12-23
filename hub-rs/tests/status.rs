@@ -976,40 +976,36 @@ fn run_status_skips_pick_as_open_question() {
 }
 
 /// Every hub reads the away state from this line at its start, so a
-/// successor goes on as away or as here. A time from another day needs
-/// its date, or a hub reads yesterday's start as today's.
+/// successor goes on as away. A time from another day needs
+/// its date, or a hub reads yesterday's start as today's. The time
+/// shows in the zone of the hub's clock, not the offset the file
+/// saved.
 #[test]
 fn run_status_first_line_names_away_state() {
     let cases = [
         (
-            "away",
-            Some("away.json"),
-            "2026-12-14T18:30",
-            "user away since 17:51",
-        ),
-        (
             "next-day",
-            Some("away.json"),
-            "2026-12-15T08:00",
+            "2026-12-15T08:00:00+00:00[+00:00]",
             "user away since 2026-12-14 17:51",
         ),
         (
-            "here",
-            Some("away-here.json"),
-            "2026-12-14T18:30",
-            "user here",
+            "other-zone",
+            "2026-12-14T19:00:00+02:00[+02:00]",
+            "user away since 19:51",
         ),
-        ("no-file", None, "2026-12-14T18:30", "user here"),
     ];
 
-    for (case_name, sample, clock, words) in cases {
+    for (case_name, clock, words) in cases {
         let test_tools = TestTools::new();
-        if let Some(sample) = sample {
-            test_tools.save_away_sample(sample);
-        }
-        let now = make_time(&format!("{clock}:00-05:00[-05:00]"));
+        test_tools.save_away_sample("away.json");
 
-        let outcome = run_status(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+        let outcome = run_status(
+            &test_tools.tools(),
+            &test_tools.run(),
+            false,
+            &make_time(clock),
+        )
+        .unwrap();
 
         assert_eq!(
             outcome.lines[0],
@@ -1019,10 +1015,11 @@ fn run_status_first_line_names_away_state() {
     }
 }
 
-/// A damaged `away.json` ends away for every reader. Only this
-/// problem line tells anyone why the hub now counts the user as here.
+/// A damaged `away.json` ends away for every reader. Until the next
+/// `hub away`, only this problem line tells anyone why the hub now
+/// counts the user as here.
 #[test]
-fn run_status_reports_unreadable_away_file() {
+fn run_status_reports_unreadable_away_as_here() {
     let test_tools = TestTools::new();
     fs::write(test_tools.state_folder().join("away.json"), "{").unwrap();
 
@@ -1047,29 +1044,40 @@ fn run_status_reports_unreadable_away_file() {
     );
 }
 
-/// This line is how a broken away plugin shows. Without it, sessions
-/// miss the away line and nobody notices.
+/// The pde-away plugin for OpenCode tells each session that the user
+/// is away, and saves that away period's start time in
+/// `away-shown.json`. This problem line is the only sign that the
+/// plugin stopped doing so. `hub status` must not print the line when
+/// the plugin is not installed, which leaves no such file, or in the
+/// first ten minutes away.
 #[test]
 fn run_status_reports_missing_away_line() {
-    let test_tools = TestTools::new();
-    test_tools.save_away_sample("away.json");
-    let shown =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/samples/away-shown-older.json");
-    fs::copy(shown, test_tools.state_folder().join("away-shown.json")).unwrap();
+    let older = r#"{"since": "2026-12-13T12:10:00+00:00"}"#;
+    let same = r#"{"since": "2026-12-14T17:51:00+00:00"}"#;
+    let cases = [
+        ("older-since", Some(older), "18:02", true),
+        ("same-since", Some(same), "18:02", false),
+        ("no-file", None, "18:02", false),
+        ("nine-minutes", Some(older), "18:00", false),
+    ];
 
-    let outcome = run_status(
-        &test_tools.tools(),
-        &test_tools.run(),
-        false,
-        &make_time_1830(),
-    )
-    .unwrap();
+    for (case_name, shown, clock, reported) in cases {
+        let test_tools = TestTools::new();
+        test_tools.save_away_sample("away.json");
+        if let Some(text) = shown {
+            fs::write(test_tools.state_folder().join("away-shown.json"), text).unwrap();
+        }
+        let now = make_time(&format!("2026-12-14T{clock}:00+00:00[+00:00]"));
 
-    let problem =
-        "away: no OpenCode session got the away line for 17:51; check the pde-away plugin";
-    assert!(
-        outcome.lines.iter().any(|line| line == problem),
-        "{:?}",
-        outcome.lines
-    );
+        let outcome = run_status(&test_tools.tools(), &test_tools.run(), false, &now).unwrap();
+
+        let problem =
+            "away: no OpenCode session got the away line for 17:51; check the pde-away plugin";
+        assert_eq!(
+            outcome.lines.iter().any(|line| line == problem),
+            reported,
+            "{case_name}: {:?}",
+            outcome.lines
+        );
+    }
 }

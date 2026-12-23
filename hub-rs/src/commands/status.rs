@@ -21,8 +21,9 @@ use crate::watch;
 
 /// Prints the hub line, the board line, the counts, the unread reports
 /// and one row per session with its lifecycle state. The hub line
-/// says whether the user is away, and up to two problem lines say
-/// why that may be wrong.
+/// says whether the user is away. A problem line reports an unreadable
+/// `away.json`. Another reports that the pde-away plugin has not told
+/// the OpenCode sessions in time that the user is away.
 ///
 /// # Errors
 ///
@@ -72,7 +73,7 @@ pub fn run_status(
         problems.push(format!("no hub handoff for {old} -> hub adopt {old}"));
     }
     let away = away::read_away(tools.state_folder);
-    problems.extend(away::find_shown_problem(
+    problems.extend(away::find_away_line_problem(
         tools.state_folder,
         &away.state,
         now,
@@ -222,13 +223,13 @@ fn format_status_text(view: &StatusView) -> Vec<String> {
     } else {
         format!("unread {}: {}", view.unread.len(), view.unread.join(" "))
     };
-    // `: hand off now` stays right after the size, where the
-    // `herdr-hub` skill reads it.
     let user = match &view.away_since {
         Some(since) => format!("user away since {since}"),
         None => "user here".to_owned(),
     };
     let mut lines = vec![
+        // The `herdr-hub` skill reads `: hand off now` on this first
+        // line. The away words come after that mark.
         format!("hub {hub_name} {tokens}{hand_off}, {user}, watch {watch}, hub next {hub_next}"),
         board,
     ];
@@ -271,7 +272,8 @@ fn format_status_text(view: &StatusView) -> Vec<String> {
     lines
 }
 
-/// Writes the view as one JSON object holding the same facts.
+/// Writes the view as one JSON object holding the same facts, except
+/// `away_since`, which `hub board --json` gives.
 fn format_status_json(view: &StatusView) -> String {
     let board = match &view.board {
         Ok(board) => {
@@ -544,8 +546,9 @@ mod tests {
         );
     }
 
-    /// The `herdr-hub` skill looks for `: hand off now` right after the
-    /// size, so a hub at the limit that misses it runs into compaction.
+    /// The `herdr-hub` skill reads `hand off now` on the first line of
+    /// `hub status`, so a hub at the limit that misses it goes on until
+    /// its context is summarized.
     #[test]
     fn format_status_text_shows_hand_off_mark() {
         let mut view = make_example_view();

@@ -329,7 +329,7 @@ pub enum Command {
         #[command(flatten)]
         run: RunArg,
         /// Label only the hub's sidebar row, with N and, while the user is
-        /// away, the word away. regent runs it after each board read.
+        /// away, the word "away". regent runs it after each board read.
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
@@ -401,8 +401,8 @@ a merge, a done card, or never
     ///
     /// Saves the away state for every hub on this machine and prints
     /// the time it started. While away, a hub may file a question as a
-    /// pick, which goes on with its recommended choice. Run it only
-    /// when the user says they are away.
+    /// pick, so the work goes on with the recommended choice. Run it
+    /// only when the user says they are away.
     #[command(after_help = "Example: hub away")]
     Away,
     /// Save that the user is back

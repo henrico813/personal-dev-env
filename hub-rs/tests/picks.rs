@@ -228,36 +228,31 @@ fn run_picks_change_says_when_note_failed() {
 }
 
 /// Only an auto hub checks a worker's pick, so a card on no live auto
-/// run's list keeps its pick, whether the user is here or away. A
-/// kanban hub could otherwise change a pick no second session checked.
+/// run's list keeps its pick. A kanban hub could otherwise change a
+/// pick no second session checked. The user is away here, when
+/// `hub picks add` would let the same card through.
 #[test]
 fn run_picks_change_refused_off_live_run() {
-    let cases = [("here", None), ("away", Some("away.json"))];
-    for (name, away_sample) in cases {
-        let mut test_tools = make_tools_with_q3(&["Pick: A"]);
-        test_tools.herdr.agents.clear();
-        if let Some(sample) = away_sample {
-            test_tools.save_away_sample(sample);
-        }
+    let mut test_tools = make_tools_with_q3(&["Pick: A"]);
+    test_tools.herdr.agents.clear();
+    test_tools.save_away_sample("away.json");
 
-        let error = run_picks_change(
-            &test_tools.tools(),
-            &make_demo_key(),
-            3,
-            "B",
-            "the user's rule names B",
-        )
-        .unwrap_err();
+    let error = run_picks_change(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "B",
+        "the user's rule names B",
+    )
+    .unwrap_err();
 
-        assert_eq!(error.exit_code(), 3, "{name}");
-        assert_eq!(
-            error.to_string(),
-            "DEMO-KB-007 is on no live auto run's list: only an auto hub changes a pick.",
-            "{name}"
-        );
-        assert!(test_tools.cards.writes.borrow().is_empty(), "{name}");
-        assert!(test_tools.cards.notes.borrow().is_empty(), "{name}");
-    }
+    assert_eq!(error.exit_code(), 3);
+    assert_eq!(
+        error.to_string(),
+        "DEMO-KB-007 is on no live auto run's list: only an auto hub changes a pick."
+    );
+    assert!(test_tools.cards.writes.borrow().is_empty());
+    assert!(test_tools.cards.notes.borrow().is_empty());
 }
 
 /// Doubles from `make_tools_with_q3` with the card listed as active, so

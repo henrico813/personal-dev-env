@@ -185,8 +185,8 @@ fn run_set_count_shows_count_on_hub_row() {
 }
 
 /// regent's timer sets the count after each board read. While the user
-/// is away it must keep the word on the row, or the row would lose it
-/// every few seconds.
+/// is away it must keep the word `away` on the row, or the row would
+/// lose it at the next board read.
 #[test]
 fn run_set_count_keeps_away_word() {
     let mut test_tools = TestTools::new();
@@ -355,7 +355,7 @@ fn run_waiting_counts_picks_lists_held_pick() {
 /// last line and the hub's row are where the user sees that they are
 /// still away, and the line says how to end it.
 #[test]
-fn run_waiting_shows_away_line_and_row() {
+fn run_waiting_says_away_and_labels_row() {
     let cases = [
         (
             "away.json",

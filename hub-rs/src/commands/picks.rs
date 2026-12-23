@@ -126,8 +126,8 @@ fn format_reply_line(number: u8, pick: &OpenQuestion) -> String {
 /// the card is on no live auto run's list, the card has no open
 /// question Q`number`, the item has a `Pick:` line already, or its
 /// `Recommended:` line starts with no choice's label. While the user
-/// is here, the `is_on_live_run` error when Herdr or a run folder
-/// cannot be read.
+/// is here, the `is_on_live_run` error when Herdr, the runs folder or
+/// an `approved.md` cannot be read.
 pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Outcome, HubError> {
     refuse_pick_while_here(tools, key)?;
     let item = find_open_item(tools, key, number)?;
@@ -168,8 +168,9 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
 /// a line break, the card is on no live auto run's list, this
 /// session's pane has no Herdr name, the card has no open question
 /// Q`number`, the item has no `Pick:` line, or `label` is no choice of
-/// the question or is the pick already. The `is_on_live_run` or
-/// `find_own_agent` error when Herdr or a run folder cannot be read.
+/// the question or is the pick already. The `is_on_live_run` error
+/// when Herdr, the runs folder or an `approved.md` cannot be read. The
+/// `find_own_agent` error when Herdr cannot answer.
 /// `HubError::PartlyDone` when the `Pick:` line was added and the note
 /// failed; it exits 1, as the failed `card` call does.
 pub fn run_picks_change(
@@ -186,8 +187,9 @@ pub fn run_picks_change(
             "the reason must be one line of text".to_owned(),
         ));
     }
-    // Only an auto hub checks a worker's pick. A kanban hub files its
-    // picks itself, so no other session has one to change.
+    // Only an auto hub checks the picks its workers file. A kanban hub
+    // files its own picks, so a change by it would be checked by no
+    // second session.
     if !auto::is_on_live_run(tools, key)? {
         return Err(HubError::NotDone(format!(
             "{} is on no live auto run's list: only an auto hub changes a pick.",
@@ -243,9 +245,10 @@ pub fn run_picks_change(
     Ok(Outcome::from_line(line))
 }
 
-/// Refuses a new pick on `key` while the user is here, unless the card
-/// is on a live auto run's list, since a kanban hub files picks only
-/// while the user is away. An unreadable `away.json` counts as here.
+/// Refuses a new pick on `key` while the user is here and the card is
+/// on no live auto run's list. So a card on no auto run takes a pick
+/// only while the user is away. An unreadable `away.json` counts as
+/// here.
 ///
 /// # Errors
 ///
@@ -254,7 +257,7 @@ pub fn run_picks_change(
 /// `is_on_live_run` returns when the live runs cannot be read.
 pub(super) fn refuse_pick_while_here(tools: &Tools<'_>, key: &CardKey) -> Result<(), HubError> {
     // While away, a pick costs one file read and no Herdr call.
-    if away::read_away(tools.state_folder).state.since.is_some() {
+    if away::is_user_away(tools.state_folder) {
         return Ok(());
     }
     if auto::is_on_live_run(tools, key)? {

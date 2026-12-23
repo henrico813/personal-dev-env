@@ -88,8 +88,9 @@ pub struct InMemoryHerdr {
     pub tagged_hubs: RefCell<Vec<(String, String)>>,
     /// Each `show_waiting_count` call, as its pane ID and count.
     pub waiting_counts: RefCell<Vec<(String, usize)>>,
-    /// The pane ID of each of the four row writes above made with
-    /// `away` set, in call order.
+    /// The pane ID of each `mark_needs_you`, `clear_marks`,
+    /// `tag_hub_pane` or `show_waiting_count` call made with `away`
+    /// set, in call order.
     pub away_panes: RefCell<Vec<String>>,
     /// Each `set_go_to` call, as its pane ID and value, `None` for a
     /// clear.
@@ -987,7 +988,7 @@ impl TestTools {
     }
 
     /// Saves the sample `name` from `tests/samples` as `away.json`,
-    /// such as `away.json` for the user away since 17:51.
+    /// such as `away.json` for the user away since `17:51`.
     pub fn save_away_sample(&self, name: &str) {
         let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/samples")
@@ -999,13 +1000,28 @@ impl TestTools {
     /// with the card `key` under `## Run` of its `approved.md`. The run
     /// is live only while `herdr.agents` lists `hub`.
     pub fn write_auto_run(&self, hub: &str, key: &str) {
-        let run = self.folder.path().join("herdr-hub.auto");
+        let run = self.write_run_log("auto", hub);
+        let approved = format!("# Auto run 3\n\n## Run\n- {key} demo: retry\n");
+        fs::write(run.join("approved.md"), approved).unwrap();
+    }
+
+    /// Writes the folder of a run whose log names the hub `hub`, with
+    /// no `approved.md`, as a kanban hub's run has. The folder's name
+    /// sorts before the one `write_auto_run` writes, so the program
+    /// under test reads this run first.
+    pub fn write_kanban_run(&self, hub: &str) {
+        self.write_run_log("a-kanban", hub);
+    }
+
+    /// Makes the run folder `herdr-hub.<word>` with a log that names
+    /// the hub `hub`, and returns the folder.
+    fn write_run_log(&self, word: &str, hub: &str) -> PathBuf {
+        let run = self.folder.path().join(format!("herdr-hub.{word}"));
         fs::create_dir(&run).unwrap();
         let started =
             format!(r#"{{"at":"2026-12-14T08:00:00Z","event":"watch_started","hub":"{hub}"}}"#);
         fs::write(run.join("events.jsonl"), started + "\n").unwrap();
-        let approved = format!("# Auto run 3\n\n## Run\n- {key} demo: retry\n");
-        fs::write(run.join("approved.md"), approved).unwrap();
+        run
     }
 
     /// The OpenCode database file, which no test has made yet.
@@ -1135,10 +1151,10 @@ pub fn make_time(text: &str) -> Zoned {
     text.parse().unwrap()
 }
 
-/// The clock at 18:30 on the day of the away samples, which went away
-/// at 17:51. Its offset zone needs no time zone files.
+/// The clock at `18:30` on the day of the away samples, in which the
+/// user went away at `17:51`. Its offset zone needs no time zone files.
 pub fn make_time_1830() -> Zoned {
-    make_time("2026-12-14T18:30:00-05:00[-05:00]")
+    make_time("2026-12-14T18:30:00+00:00[+00:00]")
 }
 
 /// Returns each line of the run folder's event log as JSON.

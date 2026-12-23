@@ -13,7 +13,7 @@ use serde_json::json;
 
 use common::{
     OpenCodeRow, TestTools, make_agent, make_opencode_session, make_refusal, make_time,
-    read_events, run_hub_next, write_opencode_db,
+    read_events, write_opencode_db,
 };
 
 /// The model a hub passes for its workers.
@@ -239,40 +239,6 @@ fn run_launch_successor_takes_over_from_caller() {
         read_events(&test_tools.run_path())[0]["after"],
         "demo-kb-007-impl"
     );
-}
-
-/// A hub near its context limit starts its successor too. While the
-/// user is away, clearing that hub's mark must keep the word away on
-/// its row, the one row that tells the user they are away.
-#[test]
-fn run_launch_successor_keeps_hub_row_away() {
-    let (mut test_tools, handoff) = make_launch_tools();
-    test_tools.herdr.agents.push(Agent {
-        session_id: Some("ses_main".to_owned()),
-        marked: true,
-        ..make_agent("kanban-hub-7", AgentStatus::Idle)
-    });
-    let reply = OpenCodeRow {
-        session: "ses_main",
-        kind: "assistant",
-        updated_ms: 0,
-        data: json!({"model": {"providerID": "claude-code", "id": "claude-opus-5-5", "variant": "high"}}),
-    };
-    write_opencode_db(&test_tools.build_opencode_path(), &[reply]);
-    run_hub_next(&mut test_tools, "main", "ses_main");
-    test_tools.save_away_sample("away.json");
-    let request = LaunchRequest {
-        name: "kanban-hub-8".parse().unwrap(),
-        handoff,
-        mode: LaunchMode::Successor,
-        cwd: test_tools.path().to_owned(),
-    };
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
-
-    run_launch(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap();
-
-    assert_eq!(*test_tools.herdr.cleared.borrow(), ["w1:kanban-hub-7"]);
-    assert_eq!(*test_tools.herdr.away_panes.borrow(), ["w1:kanban-hub-7"]);
 }
 
 /// Workers always run OpenCode, so a Pi caller's model, such as

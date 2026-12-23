@@ -323,7 +323,8 @@ pub(crate) fn read_run_list(text: &str) -> RunList {
 
 /// Tells whether `key` stands under `## Run` in the `approved.md` of a
 /// run whose hub Herdr lists now. A live run with no `approved.md`,
-/// such as a kanban hub's, lists no card.
+/// such as a kanban hub's, lists no card. A run whose event log cannot
+/// be read counts as not live.
 ///
 /// # Errors
 ///
@@ -333,9 +334,10 @@ pub(crate) fn read_run_list(text: &str) -> RunList {
 pub(crate) fn is_on_live_run(tools: &Tools<'_>, key: &CardKey) -> Result<bool, HubError> {
     let agents = tools.herdr.list_agents()?;
     for run in watch::find_hub_runs(tools.runs_folder, &agents)?.live {
-        if let Some(approved) = run.read_file_if_exists(APPROVED_FILE)?
-            && read_run_list(&approved).run_keys().contains(key)
-        {
+        let Some(approved) = run.read_file_if_exists(APPROVED_FILE)? else {
+            continue;
+        };
+        if read_run_list(&approved).run_keys().contains(key) {
             return Ok(true);
         }
     }

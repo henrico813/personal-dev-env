@@ -112,7 +112,7 @@ mod herdr_cli {
 
     /// Herdr 0.9.1 replaces a source's whole label set on each call that
     /// sets a label, and refuses a call that clears and sets labels.
-    /// So on the row that shows the word away, each writer sends the
+    /// So on the row that shows the word `away`, each writer sends the
     /// whole set in one call, or the word drops off the states it left
     /// out. A marked blocked state keeps plain "needs you".
     #[test]

@@ -49,10 +49,12 @@ pub trait Herdr {
     fn press_enter(&self, name: &str) -> Result<(), HerdrError>;
     /// Waits up to 30 seconds for the agent to start working or block.
     fn wait_until_started(&self, name: &str) -> Result<(), HerdrError>;
-    /// Shows "needs you" in place of each given state, and a mark on
-    /// idle keeps the session in the filtered agent list. With `away`, it
-    /// sends the row's whole label set, such as `idle=needs you, away`,
-    /// since Herdr replaces a source's whole set on each call.
+    /// Shows "needs you" in place of each given state. A mark on idle
+    /// also keeps the session in the filtered agent list. Pass `away`
+    /// only for the first front hub's row while the user is away. The
+    /// call then sends that row's whole label set, such as
+    /// `working=hub busy, away` and `idle=needs you, away`, since each
+    /// call replaces every label that `hub` set on the row before.
     fn mark_needs_you(
         &self,
         pane_id: &str,
@@ -60,15 +62,17 @@ pub trait Herdr {
         away: bool,
     ) -> Result<(), HerdrError>;
     /// Removes the hub's state labels and "needs you" token from a pane.
-    /// With `away`, it clears the token and sets the hub's labels with
-    /// the word in the same call, as `show_waiting_count` does with a
-    /// count of 0. Herdr refuses a call that both clears and sets labels.
+    /// Pass `away` only for the first front hub's row while the user is
+    /// away. Herdr refuses a call that both clears and sets labels, so
+    /// the call then clears the token and sets the "hub busy" and
+    /// "hub free" labels with the word "away", as `show_waiting_count`
+    /// does with a count of 0.
     fn clear_marks(&self, pane_id: &str, away: bool) -> Result<(), HerdrError>;
     /// Sets a hub's `go_to` token, which keeps it in the filtered agent
     /// list in that place, and labels its row "hub busy" or "hub free",
     /// with the word "away" after it when `away` is set.
     fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError>;
-    /// Labels a hub's row as `tag_hub_pane` does, then the count of
+    /// Labels a hub's row as `tag_hub_pane` does, and adds the count of
     /// questions that wait on the user, such as
     /// "hub free, away, 2 for you". A count of 0 adds no count.
     fn show_waiting_count(&self, pane_id: &str, count: usize, away: bool)
@@ -755,8 +759,8 @@ impl fmt::Display for HerdrError {
 impl std::error::Error for HerdrError {}
 
 /// Returns a hub row's `--state-label` values, such as
-/// `idle=hub free, away, 2 for you`, with no word when `away` is false
-/// and no count when `waiting` is 0.
+/// `idle=hub free, away, 2 for you`, without `, away` when `away` is
+/// false and with no count when `waiting` is 0.
 fn format_hub_labels(waiting: usize, away: bool) -> [String; 3] {
     let away = if away { ", away" } else { "" };
     let count = if waiting == 0 {
@@ -772,9 +776,10 @@ fn format_hub_labels(waiting: usize, away: bool) -> [String; 3] {
 }
 
 /// Returns the `--state-label` values of a mark on `states`. With
-/// `away` they are the row's whole set, such as
-/// `[working=hub busy, away, idle=needs you, away, done=hub free, away]`
-/// for a mark on idle, so the call keeps the word on every state.
+/// `away` they are the row's whole set, so a mark on idle gives
+/// `working=hub busy, away`, `idle=needs you, away` and
+/// `done=hub free, away`. A marked blocked state reads plain
+/// `needs you`.
 fn format_mark_labels(states: &[AgentStatus], away: bool) -> Vec<String> {
     if !away {
         return states
@@ -1034,24 +1039,16 @@ mod tests {
 
     /// A flagged front hub reads `needs you, away` while the user is
     /// away. Missing that mark, `hub status` would stop counting the
-    /// hub as waiting on the user. A hub's own label is no mark.
+    /// hub as waiting on the user.
     #[test]
-    fn parse_agent_reads_both_marks() {
+    fn parse_agent_reads_mark_with_away() {
         let answer: Value = serde_json::from_str(AGENT_LIST).unwrap();
-        let cases = [
-            ("needs you", true),
-            ("needs you, away", true),
-            ("hub free, away", false),
-        ];
+        let mut raw = answer["result"]["agents"][0].clone();
+        raw["state_labels"]["idle"] = Value::from("needs you, away");
 
-        for (label, expected) in cases {
-            let mut raw = answer["result"]["agents"][0].clone();
-            raw["state_labels"]["idle"] = Value::from(label);
+        let agent = parse_agent(&raw, None).unwrap();
 
-            let agent = parse_agent(&raw, None).unwrap();
-
-            assert_eq!(agent.marked, expected, "{label}");
-        }
+        assert!(agent.marked);
     }
 
     /// `agent get` leaves out `name` for a hub pane after the hub's

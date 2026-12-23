@@ -46,7 +46,7 @@ struct BoardJson {
     /// such as `questions: card: no default vault`.
     problems: Vec<String>,
     /// The `since` of `away.json` as saved, such as
-    /// `2026-12-14T17:51:00-05:00`, or `null` while the user is here.
+    /// `2026-12-14T17:51:00+00:00`, or `null` while the user is here.
     away_since: Option<SavedTime>,
 }
 
@@ -117,7 +117,7 @@ pub fn print_board_json(
     Ok(Outcome::from_line(line))
 }
 
-/// Returns the trimmed read of `queue`, with `away_since` as given.
+/// Returns the trimmed read of `queue`.
 fn build_board_json(queue: &Queue, away_since: Option<SavedTime>) -> BoardJson {
     let groups = groups::build_groups(queue);
     let waiting_count = groups

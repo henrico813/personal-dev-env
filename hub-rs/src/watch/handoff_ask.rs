@@ -64,7 +64,7 @@ pub(super) fn ask_for_handoffs(
             continue;
         }
         if find_ask_step(tokens) >= Some(MARK_FROM_STEP) && !agent.marked {
-            // `find_due_asks` leaves out every hub, so no row here shows the word away.
+            // `find_due_asks` leaves out every hub, so no row here shows the word `away`.
             let marked = tools.herdr.mark_needs_you(
                 &agent.pane_id,
                 &[AgentStatus::Idle, AgentStatus::Done],

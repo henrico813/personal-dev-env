@@ -1,10 +1,11 @@
 //! Runs `hub away` and `hub back`, which save whether the user is
-//! away and show it on the first front hub's sidebar row. A hub runs
-//! them only on the user's word.
+//! away and show it on the first front hub's sidebar row. That hub is
+//! the one the "go to" list shows first. A hub runs the two commands
+//! only on the user's word.
 
 use jiff::Zoned;
 
-use super::waiting::show_state_on_front_hub;
+use super::waiting::show_count_and_away_on_hub;
 use super::{Outcome, picks};
 use crate::shared::away::{self, AwayStart, TimeForm, format_away_time};
 use crate::shared::questions::read_open_questions;
@@ -20,7 +21,8 @@ use crate::shared::{HubError, Tools, facts};
 /// `HubError::File` when `away.json` cannot be written, with the
 /// state unchanged.
 pub fn run_away(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
-    // A hub outside Herdr still goes away, with no name saved.
+    // Going away must not fail on Herdr, so `away.json` gets no name
+    // when this session's name cannot be read.
     let set_by = facts::find_own_agent(tools, tools.own_session)
         .ok()
         .map(|agent| agent.name);
@@ -46,14 +48,15 @@ pub fn run_away(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
             format_away_time(&since, now, TimeForm::Short)
         )],
     };
-    lines.extend(show_state_on_sidebar(tools, true));
+    lines.extend(sync_away_on_sidebar(tools, true));
     Ok(Outcome { lines })
 }
 
-/// Saves that the user is here, prints what `hub picks` prints, so the
-/// user reads what went ahead without them, and takes the word away
-/// off the sidebar row. Prints only `The user is here.` and writes
-/// nothing when the user was here already or the file was unreadable.
+/// Saves that the user is here and prints what `hub picks` prints, so
+/// the user reads what went ahead without them. It then takes the word
+/// `away` off the sidebar row. When the user was here already, or
+/// `away.json` was unreadable, it prints only `The user is here.` and
+/// writes nothing.
 ///
 /// # Errors
 ///
@@ -64,17 +67,17 @@ pub fn run_back(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
         return Ok(Outcome::from_line("The user is here."));
     }
     let mut outcome = picks::run_picks(tools)?;
-    outcome.lines.extend(show_state_on_sidebar(tools, false));
+    outcome.lines.extend(sync_away_on_sidebar(tools, false));
     Ok(outcome)
 }
 
 /// Puts the count of open questions and the away state on the first
 /// front hub's row, as `hub waiting` does. Returns the line to print
 /// when that fails.
-fn show_state_on_sidebar(tools: &Tools<'_>, away: bool) -> Option<String> {
+fn sync_away_on_sidebar(tools: &Tools<'_>, user_is_away: bool) -> Option<String> {
     let result = read_open_questions(tools.cards)
         .map_err(HubError::from)
-        .and_then(|questions| show_state_on_front_hub(tools, questions.len(), away));
+        .and_then(|questions| show_count_and_away_on_hub(tools, questions.len(), user_is_away));
     let error = result.err()?;
     Some(format!("Sidebar not set: {error}"))
 }

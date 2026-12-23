@@ -40,9 +40,9 @@ pub fn run_unflag(
     Ok(outcome)
 }
 
-/// Returns whether `pane_id` is the row that shows the word away, so
-/// the mark keeps the word. With `--machine` it is false, since that
-/// machine's away state is out of reach.
+/// Returns whether `pane_id` is the row that shows the word `away`,
+/// so the mark keeps the word. When `on_this_machine` is false it
+/// returns false, since another machine's away state is out of reach.
 fn shows_away_word(
     tools: &Tools<'_>,
     pane_id: &str,
