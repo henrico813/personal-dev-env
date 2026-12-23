@@ -17,6 +17,15 @@ const usageReply = {
   rate_limits_available: true,
   rate_limits: { limits: [{ kind: "weekly_all", group: "weekly", percent: 48, resets_at: null }] },
 };
+/** A `/copilot_internal/user` answer with chat at 25%, completions at 10% and no reset date. */
+const copilotAnswer = {
+  quota_snapshots: {
+    chat: { entitlement: 100, has_quota: true, percent_remaining: 75, unlimited: false },
+    completions: { entitlement: 500, has_quota: true, percent_remaining: 90, unlimited: false },
+  },
+};
+/** A Codex rate-limits result with a monthly window at 40% and no reset time. */
+const codexAnswer = { rateLimits: { primary: { usedPercent: 40, windowDurationMins: 43200 }, secondary: null } };
 
 /**
  * Returns a function that runs `pde-quota` with its arguments and stdin, a
@@ -45,6 +54,24 @@ describe("pde-quota", () => {
   });
 
   /**
+   * The Copilot and Codex lines reach the user only through their plan
+   * files. A break in an asker, the store or the picker hides them.
+   */
+  test("refresh saves and shows Copilot and Codex", (t) => {
+    const { run, quotaDir } = makeQuotaRunner(t, { ghReply: copilotAnswer, codexReply: codexAnswer });
+
+    const refresh = run(["refresh"]);
+    const show = run(["show"]);
+
+    assert.equal(refresh.status, 0, refresh.stderr);
+    assert.deepEqual(Object.keys(readPlanFiles(quotaDir)).sort(), ["claude-usage", "codex-app-server", "copilot-github"]);
+    assert.equal(
+      show.stdout,
+      "Claude weekly 48% used\nCopilot chat 25% used\nCopilot completions 10% used\nCodex monthly 40% used\n",
+    );
+  });
+
+  /**
    * A machine without Claude Code must get `no-tool` and show no Claude line.
    * A `check failed` line there would be about a plan nobody uses.
    */
@@ -55,6 +82,19 @@ describe("pde-quota", () => {
     const show = run(["show"]);
 
     assert.equal(show.stdout, "");
+  });
+
+  /**
+   * With the Antigravity app but no `agy`, pde-quota must say so, so the
+   * user knows the Antigravity plan is not counted rather than unused.
+   */
+  test("refresh shows Antigravity unknown without agy", (t) => {
+    const { run } = makeQuotaRunner(t, { claude: "missing", antigravity: "on" });
+
+    run(["refresh"]);
+    const show = run(["show"]);
+
+    assert.equal(show.stdout, "Antigravity plan unknown\n  agy not signed in\n");
   });
 
   /** Output or a failure here lands in, or breaks, the user's Claude Code status line. */

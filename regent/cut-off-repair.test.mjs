@@ -81,6 +81,21 @@ describe("registerCutOffRepair", () => {
     assert.deepEqual(notices, [{ text: "regent: skipped 2 cut-off records from a failed write", level: "warning" }]);
   });
 
+  /**
+   * A live Claude Code process writes its next record under the same name, so
+   * a moved transcript comes back with only that record. The bridge then fails
+   * every prompt, since its saved state names records that the file lacks.
+   */
+  test("cuts a cut-off last transcript line in place", (t) => {
+    const files = makeSessionFiles(t, { piLines: [HEADER, ASSISTANT, REPLY], transcriptLines: ['{"type":"user","uuid":"u1"}'] });
+    writeFileSync(files.transcript, '{"type":"user","uuid":"u1"}\n{"type":"assistant","uuid":"u2","message":{"con');
+
+    const notices = runBeforeAgentStart(files);
+
+    assert.equal(readFileSync(files.transcript, "utf8"), '{"type":"user","uuid":"u1"}\n');
+    assert.deepEqual(notices, [{ text: "regent: skipped 1 cut-off record from a failed write", level: "warning" }]);
+  });
+
   /** A needless move would cost the bridge its prompt cache on every prompt, and show a false notice. */
   test("leaves whole files untouched", (t) => {
     const files = makeSessionFiles(t, { piLines: [HEADER, ASSISTANT, REPLY], transcriptLines: ['{"type":"user","uuid":"u1"}'] });
