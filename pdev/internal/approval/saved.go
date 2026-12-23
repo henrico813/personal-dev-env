@@ -1,8 +1,9 @@
 package approval
 
 // A saved request that the popup, StartMoshi, StartRunner and RunApproved read
-// and save. *Envelope implements it for any tool's request, and *Record for a
-// GitHub request read with Load; RunApproved and Queue read an *Envelope.
+// and save, as an *Envelope or as the *Record that Load returns. StartMoshi and
+// StartRunner work only for a GitHub request, since SaveKeepingAge reads the
+// stored time with Load.
 type Saved interface {
 	// The fields every request saves. StartMoshi, StartRunner and
 	// SaveKeepingAge change them in place, so write must save them.

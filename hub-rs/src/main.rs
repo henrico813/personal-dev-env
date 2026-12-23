@@ -469,8 +469,8 @@ fn find_job_paths(home: &Path, state_folder: &Path) -> JobPaths {
 }
 
 /// Returns the folder that holds every tool's approval requests. Like
-/// pdev, it uses `XDG_STATE_HOME` when that is set and not
-/// empty, else `~/.local/state`.
+/// the programs that save them, it uses `XDG_STATE_HOME` when that is
+/// set and not empty, else `~/.local/state`.
 fn find_request_folder(home: &Path) -> PathBuf {
     let state_home = env::var_os("XDG_STATE_HOME")
         .filter(|folder| !folder.is_empty())
