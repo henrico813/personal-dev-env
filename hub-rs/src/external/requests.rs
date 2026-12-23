@@ -57,8 +57,8 @@ pub struct OpenRequests {
 pub struct SavedRequest {
     pub id: String,
     /// The saved `state`, `expired` for a pending or approved request
-    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file of
-    /// another version or with no version.
+    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file with no
+    /// version or one that is not `APPROVAL_VERSION`.
     pub state: String,
     /// Tells whether the hub counts the request as open. An open request
     /// has a file of version `APPROVAL_VERSION`, a state of pending,

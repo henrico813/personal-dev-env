@@ -549,8 +549,8 @@ Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
 ```
 
 SUMMARY names a GitHub request from its repository and `gh`
-arguments. For another tool's request it reads the `card` object in
-the request file, where pdev saves what its approval popup shows.
+arguments. For another tool's request, `hub` reads the `card` object
+in the request file, where pdev saves what its approval popup shows.
 That summary is the object's `tool`, `action` and `target`, then its
 `where` field, such as a project. `--json` gives it as the `summary`
 key.
