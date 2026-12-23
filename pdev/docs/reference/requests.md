@@ -362,10 +362,10 @@ expiry. No program trims the log.
 
 A GitHub request's fields, with those omitted when empty marked as
 optional. `args`, `title`, `body`, `body_file`, `approval_text`, `gh`,
-`repo` and `pr_title` are in the envelope's `payload`; the rest are
-top-level keys. Answers and runs update the top-level keys only. The
-payload's copy of the top-level keys is not updated after a run, so
-`payload.state` can still read `approved`; read them at the top level.
+`repo` and `pr_title` are in the envelope's `payload`. The rest are
+top-level keys, and the payload holds a copy of them. A run updates
+only the top-level keys, so `payload.state` can still read `approved`
+after it. Read these keys at the top level.
 
 | Field | Meaning |
 |---|---|

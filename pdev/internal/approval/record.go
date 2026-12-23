@@ -43,9 +43,8 @@ const (
 	ChoiceGone = "gone"
 )
 
-// The fields every saved request holds. Record and Envelope embed it, and
-// encoding/json writes embedded fields as top-level keys, so a saved request
-// keeps its keys.
+// The fields every saved request holds. Record and Envelope embed it, so
+// encoding/json writes its fields as top-level keys of every saved request.
 type Shared struct {
 	ID        string    `json:"id"`
 	Directory string    `json:"directory,omitempty"`
@@ -105,8 +104,9 @@ func (rec Record) RunInput() (RunInput, error) {
 	return in, nil
 }
 
-// Reads the GitHub request saved as envelope id. Its Shared fields come from
-// the envelope, since RunApproved saves the result there.
+// Reads a GitHub request from its envelope, and gives an error for another
+// tool's request. The record's Shared fields come from the envelope, since
+// RunApproved saves the result there.
 func Load(id string) (Record, error) {
 	var rec Record
 	env, err := loadExistingEnvelope(id)
@@ -151,8 +151,9 @@ func Write(rec Record) error {
 	return env.write()
 }
 
-// The payload is what rec.RunInput gives the GitHub runner, and Action is its
-// gh subcommand, which githubRunner.CheckReady requires.
+// Builds the envelope that Write saves, with the whole record as its payload.
+// Its Action is the gh subcommand, since githubRunner.CheckReady refuses an
+// envelope whose Action differs.
 func buildGitHubEnvelope(rec Record) (*Envelope, error) {
 	in, err := rec.RunInput()
 	if err != nil {

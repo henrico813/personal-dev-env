@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// A GitHub request saved by an earlier build must still load, and pde-sweep
-// and the hub requests command read these keys. Moving a field into Shared
-// must keep its key.
+// The hub requests command and pde-sweep read these keys from a saved request,
+// Shared's at the top level and the rest in a GitHub request's payload. A
+// renamed key also drops that field from requests an older build saved.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{
 		Shared: Shared{ID: "id", Directory: "dir", Created: time.Now(), Updated: time.Now(),

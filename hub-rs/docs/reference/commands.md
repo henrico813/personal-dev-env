@@ -296,8 +296,9 @@ is `board active 5 of 8, in-review 19 of 6; 2 questions`, or
 `board: REASON`. Then come one line per pending request of any tool,
 oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
 then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request past pdev's
-four-hour expiry does not show. A question's section starts
+`Nothing waits on the user.` Another tool's request shows `- -` in
+place of the repository and action. A pending request does not show
+once it expires, four hours after its last change. A question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -545,8 +546,9 @@ Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
 ```
 
 STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when pdev no
-longer runs it. Only `pending` waits on the user. A `running` request
+request four hours after its last change, when it can no longer
+run. PULL REQUEST is `- -` for another tool's request. Only
+`pending` waits on the user. A `running` request
 that old is a run that died; it shows only as a live session's
 request. With no rows it prints
 `No requests from live sessions in the last day.` A last line

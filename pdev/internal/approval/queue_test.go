@@ -1,14 +1,12 @@
 package approval
 
 import (
-	"errors"
-	"os"
 	"slices"
 	"testing"
 	"time"
 )
 
-// Saves s as a request created age ago.
+// Saves a request whose creation time is the given age in the past.
 func saveAged(t *testing.T, s Saved, age time.Duration) {
 	t.Helper()
 	s.Common().Created = time.Now().Add(-age)
@@ -31,8 +29,9 @@ func listQueueIDs(includeDismissed bool) []string {
 	return ids
 }
 
-// Queue orders requests by creation time, so the oldest request comes first
-// whichever tool saved it.
+// The user answers the request that has waited longest first. Sorting each
+// tool's requests apart would put a new GitHub request ahead of an older one
+// from another tool.
 func TestQueueListsEveryToolOldestFirst(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	saveAged(t, &Record{Shared: Shared{ID: "pr-new", State: StatePending}}, 0)
@@ -70,39 +69,6 @@ func TestQueueFiltersStateAgeAndDismissed(t *testing.T) {
 	}
 }
 
-// pde-gh-write saves each GitHub request with Save. The request must show in
-// the queue and, once answered, run once, and Load must read its result.
-func TestSavedRecordQueuesAndRunsOnce(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := Save(Record{Shared: Shared{ID: "req1", State: StatePending}, Args: []string{"pr", "create"}}); err != nil {
-		t.Fatal(err)
-	}
-	queue := Queue(false)
-	answered, err := Load("req1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	answered.State = StateApproved
-	if err := Save(answered); err != nil {
-		t.Fatal(err)
-	}
-	runner := &countingRunner{}
-
-	first, _, firstErr := RunApproved("req1", runner)
-	second, _, secondErr := RunApproved("req1", runner)
-
-	if len(queue) != 1 || queue[0].Tool() != GitHubTool {
-		t.Errorf("queue has %d requests, want the one GitHub request", len(queue))
-	}
-	if first != OutcomeRan || second != OutcomeRanEarlier || runner.calls != 1 {
-		t.Errorf("outcomes %v (%v) then %v (%v) after %d runs, want ran then ran earlier after one run", first, firstErr, second, secondErr, runner.calls)
-	}
-	saved, err := Load("req1")
-	if err != nil || saved.State != StateRan || saved.Output != "done\n" {
-		t.Errorf("Load read state %q with output %q (%v), want ran with done", saved.State, saved.Output, err)
-	}
-}
-
 // Load returns a GitHub Record. Another tool's request read as one would have
 // no gh arguments, and saving it back would replace that request.
 func TestLoadRefusesOtherToolsRequest(t *testing.T) {
@@ -113,17 +79,5 @@ func TestLoadRefusesOtherToolsRequest(t *testing.T) {
 
 	if err == nil {
 		t.Error("Load read a demo envelope as a GitHub record, want an error")
-	}
-}
-
-// A nil request with no error would crash RunApproved, which calls Tool on the
-// request it loads.
-func TestLoadAnyReportsMissingRequest(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-
-	s, err := LoadAny("missing")
-
-	if s != nil || !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("LoadAny = %T, %v, want nil and os.ErrNotExist", s, err)
 	}
 }

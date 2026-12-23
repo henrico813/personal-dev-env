@@ -28,7 +28,10 @@ func Queue(includeDismissed bool) []Saved {
 			continue
 		}
 		shared := s.Common()
-		if shared.State == StatePending && time.Since(shared.Updated) <= Expiry && (includeDismissed || !shared.Dismissed) {
+		isPending := shared.State == StatePending
+		isUnexpired := time.Since(shared.Updated) <= Expiry
+		isListed := includeDismissed || !shared.Dismissed
+		if isPending && isUnexpired && isListed {
 			queue = append(queue, s)
 		}
 	}

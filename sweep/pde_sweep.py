@@ -46,8 +46,8 @@ KINDS = [
     "hub-leftovers",
 ]
 MAX_ITEMS = 10
-# pdev stops offering a pending request this long after its
-# last change.
+# The approval programs stop offering a pending request this long
+# after its last change.
 REQUEST_EXPIRY = timedelta(hours=4)
 # Approved and running requests finish in minutes, so one unchanged
 # for an hour lost its runner.

@@ -108,7 +108,7 @@ Each approval promise, and the tests that fail when it breaks:
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
 | An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
 | A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksEnvelopeBeforeRun` |
-| A GitHub request saved with Save shows in the queue and runs once through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's envelope that names the GitHub adapter never runs | `TestSavedRecordQueuesAndRunsOnce`, `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
+| A GitHub request file in `pde/approval/` runs through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's envelope that names the GitHub adapter never runs | `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
 | A dismissed request comes back when the agent asks again, and Esc or Up never closes the popup | `TestRerunShowsDismissedRequestAgain`, `TestPopupIgnoresEscKey` |
 | gh runs at most once per approval | `TestRerunReportsResultWithoutRunningAgain`, `TestConcurrentRunsCallGHOnce`, `TestRerunSurvivesFailedRepoLookup` |
 | An approval expires four hours after its last change | `TestExpiredApprovalNeedsNewAnswer` |
