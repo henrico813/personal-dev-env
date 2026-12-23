@@ -169,7 +169,7 @@ own Herdr pane, with `HUB_RUN` set to your run folder.
      If the message is not there, delete the
      `demo-001-impl.*.sending` file in `$HUB_RUN/sends/` and send
      the message again.
-   - `board over its limit: active 10 of 8, in-review 18 of 6 (hub 131k)`:
+   - `board over its limit: active 18 of 16, in-review 18 of 12 (hub 131k)`:
      too many cards are in progress. Tell the user, with the board
      line from `hub status`.
      Start no new work until the user says to go on.

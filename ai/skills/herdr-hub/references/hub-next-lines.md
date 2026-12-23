@@ -14,7 +14,7 @@ does not list, or when a session runs on another machine.
   `hub at` has reached its time and is held for N sessions. `<path>` is
   the `--file` given to `hub at`. A session that is gone or turns it
   down gets its own `not sent` or `unsure` line.
-- `board over its limit: active N of 8, in-review N of 6`: the cards
+- `board over its limit: active N of 16, in-review N of 12`: the cards
   now in active or in-review passed that stage's limit. Tell the
   user at once, with the board line, and propose cards to pause as
   SKILL.md's Cards says. Start no todo card until both counts are

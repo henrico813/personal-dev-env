@@ -958,14 +958,14 @@ class TestMove:
     @pytest.mark.parametrize(
         ("source", "target", "limit"),
         [
-            pytest.param("todo", "active", 8, id="start"),
+            pytest.param("todo", "active", 16, id="start"),
             pytest.param(
                 "active",
                 "in-review",
-                6,
+                12,
                 id="in-review",
             ),
-            pytest.param("todo", "in-review", 6, id="chain"),
+            pytest.param("todo", "in-review", 12, id="chain"),
         ],
     )
     @pytest.mark.parametrize(
@@ -1011,10 +1011,39 @@ class TestMove:
         assert f"stage: {stage}\n" in path.read_text()
 
     @pytest.mark.parametrize(
+        ("target", "limit"),
+        [
+            pytest.param("active", 16, id="active"),
+            pytest.param("in-review", 12, id="in-review"),
+        ],
+    )
+    def test_staff_move_takes_last_free_place(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        target: str,
+        limit: int,
+    ) -> None:
+        """A staff move fills a stage up to its limit, not one short.
+
+        The limits say how many cards a stage may hold. A check that
+        refused the last place would hold the staff agent one card
+        below what the user allowed.
+        """
+        for number in range(2, 1 + limit):
+            write_card(projects, f"PDEV-{100 + number}", target)
+        path = write_card(projects, KEY, "todo", "- [ ] Done.")
+
+        result = run_card("move", KEY, target, "--by", "general-staff")
+
+        assert result.returncode == 0
+        assert f"stage: {target}\n" in path.read_text()
+
+    @pytest.mark.parametrize(
         ("target", "limit", "moved"),
         [
-            pytest.param("active", 8, True, id="active-skipped"),
-            pytest.param("in-review", 6, False, id="in-review-kept"),
+            pytest.param("active", 16, True, id="active-skipped"),
+            pytest.param("in-review", 12, False, id="in-review-kept"),
         ],
     )
     def test_research_card_skips_only_active_limit(
@@ -1058,7 +1087,7 @@ class TestMove:
         fill review, so the user's own plans and questions could not
         reach them. Counting blocked cards would bring that back.
         """
-        for number in range(2, 2 + 6):
+        for number in range(2, 2 + 12):
             write_card(projects, f"PDEV-{100 + number}", "blocked")
         path = write_card(projects, KEY, "active")
 
@@ -2383,7 +2412,7 @@ class TestBoard:
         result = run_card("board")
 
         assert result.returncode == 0
-        assert "active 1 of 8, in-review 2 of 6\n" in result.stdout
+        assert "active 1 of 16, in-review 2 of 12\n" in result.stdout
 
     @pytest.mark.cmd_board
     def test_board_active_limit_excludes_research_cards(
@@ -2402,7 +2431,7 @@ class TestBoard:
         result = run_card("board")
 
         assert result.returncode == 0
-        assert "active 1 of 8, in-review 0 of 6\n" in result.stdout
+        assert "active 1 of 16, in-review 0 of 12\n" in result.stdout
 
     @pytest.mark.cmd_board
     def test_board_prints_blocked_lines_hub_reads(
@@ -2444,7 +2473,7 @@ class TestBoard:
             "draft 0  todo 0  active 0\n"
             "in-review 1  blocked 2\n"
             "done 0  dropped 0\n"
-            "active 0 of 8, in-review 1 of 6\n"
+            "active 0 of 16, in-review 1 of 12\n"
             "blocked 2, oldest 8 days\n"
             "\n"
             "IN-REVIEW, oldest first (1)\n"
@@ -2478,7 +2507,7 @@ class TestBoard:
 
         assert result.returncode == 0
         board = json.loads(result.stdout)
-        assert board["limits"] == {"active": 8, "in-review": 6}
+        assert board["limits"] == {"active": 16, "in-review": 12}
         assert board["counts"]["blocked"] == 1
         [blocked] = board["blocked"]
         assert (blocked["key"], blocked["days"], blocked["reason"]) == (
