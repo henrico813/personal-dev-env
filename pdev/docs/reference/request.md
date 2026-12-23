@@ -1,7 +1,7 @@
-# request-approval and Adapter Messages
+# The request Command and Adapter Messages
 
-`request-approval` asks you before an agent changes a tool other than
-GitHub. Each tool has an adapter, a program named in a registry file.
+The `request` command asks you before an agent changes a tool other
+than GitHub. Each tool has an adapter, a program named in a registry file.
 The adapter builds the card you approve, then makes the change.
 [Add an approval adapter](../how-to/add-an-approval-adapter.md) walks
 through one.
@@ -10,9 +10,9 @@ through one.
 
 | Command | Behavior |
 |---|---|
-| `request-approval TOOL ACTION FILE` | Read FILE once, have TOOL's adapter prepare it, save the request, wait up to 90 seconds for an answer, and run it once approved |
-| `request-approval --retry TOOL ACTION FILE` | The same, but if the saved request's run failed and changed nothing, it asks you again. For any other request, the command acts as it does without `--retry` |
-| `request-approval --pde-runner ID` | Not for people: started by `request-approval`, or by `pde-pr-approve` when an approval finds the runner dead, to run the change once approved |
+| `request TOOL ACTION FILE` | Read FILE once, have TOOL's adapter prepare it, save the request, wait up to 90 seconds for an answer, and run it once approved |
+| `request --retry TOOL ACTION FILE` | The same, but if the saved request's run failed and changed nothing, it asks you again. For any other request, the command acts as it does without `--retry` |
+| `request --pde-runner ID` | Not for people: started by `request`, or by `pde-pr-approve` when an approval finds the runner dead, to run the change once approved |
 
 `ACTION` is any word the adapter knows, such as `create-issue`; pdev
 passes it on. A command with the same tool, action, request file bytes
@@ -30,29 +30,29 @@ requests as you answer GitHub requests: in the Herdr popup or with
 | `0` | The change ran, now or in an earlier run; the adapter's output follows on standard output |
 | `1` | pdev or the adapter failed. Causes include an unknown tool, two registry files for one tool, a failed prepare, a card that breaks the card rules below, a saved payload that no longer matches its hash, and a registry that no longer names the program that prepared the request. A failed prepare saves nothing |
 | `2` | Refused: bad arguments, an unreadable request file, a request file that is not JSON, or the adapter refused |
-| `3` | No answer within 90 seconds. A background copy of `request-approval` runs the change once you approve, and a rerun reads the result |
+| `3` | No answer within 90 seconds. A background copy of `request` runs the change once you approve, and a rerun reads the result |
 | `4` | The request was declined |
 | `5` | The run failed and the adapter says the tool did not change; its output follows, and `--retry` asks again |
 | `6` | The run was cut off, or failed without `unchanged`, so the tool may have changed. Check the tool by hand. Reruns do not run it again until the request expires |
 
 What the adapter prints to standard error passes through to the
-agent. When the background copy of `request-approval` runs the change,
-no one sees that text. `request-approval` also writes these status
+agent. When the background copy of `request` runs the change,
+no one sees that text. `request` also writes these status
 lines to standard error:
 
 | Line starts with | When |
 |---|---|
-| `request-approval: waiting for the user to approve ID` | A new request was saved |
-| `request-approval: ID had been dismissed in the Herdr popup` | You dismissed the waiting request in the popup, and the agent ran the command again. The request is back in the popup queue |
-| `request-approval: still waiting for approval of ID` | No answer within 90 seconds; exit 3 |
-| `request-approval: the phone question failed` | After `still waiting`, when the phone question ended without an answer |
-| `request-approval: the request was refused:` | The adapter refused, or the request file is not JSON; the reason follows; exit 2 |
-| `request-approval: the run of ID failed and changed nothing` | Exit 5; rerun with `--retry` before TOOL to ask again |
-| `request-approval: declined ID` | Exit 4 |
-| `request-approval: the run of ID was cut off or failed` | Exit 6 |
-| `request-approval: ID ran but its result was not saved` | The run ended, but pdev could not save its result. This command exits 0 or 5 from the run's `exit`, and reruns exit 6 |
-| `request-approval: cannot run approved ID` | Exit 1; the request stays approved, so a rerun runs it once the cause is fixed |
-| `request-approval: request ID has version` | Exit 1; a newer pdev saved it, so update pdev, then rerun |
+| `request: waiting for the user to approve ID` | A new request was saved |
+| `request: ID had been dismissed in the Herdr popup` | You dismissed the waiting request in the popup, and the agent ran the command again. The request is back in the popup queue |
+| `request: still waiting for approval of ID` | No answer within 90 seconds; exit 3 |
+| `request: the phone question failed` | After `still waiting`, when the phone question ended without an answer |
+| `request: the request was refused:` | The adapter refused, or the request file is not JSON; the reason follows; exit 2 |
+| `request: the run of ID failed and changed nothing` | Exit 5; rerun with `--retry` before TOOL to ask again |
+| `request: declined ID` | Exit 4 |
+| `request: the run of ID was cut off or failed` | Exit 6 |
+| `request: ID ran but its result was not saved` | The run ended, but pdev could not save its result. This command exits 0 or 5 from the run's `exit`, and reruns exit 6 |
+| `request: cannot run approved ID` | Exit 1; the request stays approved, so a rerun runs it once the cause is fixed |
+| `request: request ID has version` | Exit 1; a newer pdev saved it, so update pdev, then rerun |
 
 ## Registry
 
@@ -61,7 +61,7 @@ Each adapter has one JSON file in
 `.json`:
 
 ```json
-{"tool": "demo-tracker", "program": "/usr/local/bin/tracker", "args": ["approval-adapter"]}
+{"tool": "demo-tracker", "program": "/usr/local/bin/tracker", "args": ["approval"]}
 ```
 
 | Field | Meaning |
@@ -71,8 +71,8 @@ Each adapter has one JSON file in
 | `args` (optional) | Arguments put before `prepare` or `run` |
 
 A file that is not JSON, or that holds a bad tool name, makes
-`request-approval` fail for every tool, and the error names the file.
-When two files name the same tool, `request-approval` fails for that
+`request` fail for every tool, and the error names the file.
+When two files name the same tool, `request` fails for that
 tool only, and the error names both files. pdev keeps the name `github`
 for its built-in GitHub tool, which has no file.
 
@@ -80,7 +80,7 @@ for its built-in GitHub tool, which has no file.
 
 pdev starts the program with its `args`, then `prepare` or `run`. pdev
 passes the arguments as a list, never through a shell. The program runs in
-the folder where the agent ran `request-approval`. pdev writes one JSON
+the folder where the agent ran `request`. pdev writes one JSON
 object to standard input and reads one from standard output. Every reply
 holds `"protocol": 1`. pdev treats the program as failed when it exits
 nonzero, replies after its time limit, or replies with more than 1 MiB,
@@ -97,7 +97,7 @@ Prepare gets:
 ```
 
 `input` is the request file's JSON as the agent wrote it, and `directory`
-is the folder `request-approval` ran in. Prepare must only read. It
+is the folder `request` ran in. Prepare must only read. It
 replies with `payload` and `card`, or with `refused`:
 
 | Field | Meaning |

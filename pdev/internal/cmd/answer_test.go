@@ -44,13 +44,13 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 			name:    "terminal, other tool's request",
 			request: buildDemoEnvelope("demo-terminal"),
 			answer:  terminal,
-			want:    "request-approval --pde-runner demo-terminal",
+			want:    "request --pde-runner demo-terminal",
 		},
 		{
 			name:    "phone, other tool's request",
 			request: buildDemoEnvelope("demo-phone"),
 			answer:  phone,
-			want:    "request-approval --pde-runner demo-phone",
+			want:    "request --pde-runner demo-phone",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 	}
 }
 
-// An approved request must run through the real request-approval binary. A
+// An approved request must run through the real request binary. A
 // runner that cannot read its flag would leave other tools' requests waiting.
 func TestAnswerStartsRequestApprovalRunner(t *testing.T) {
 	// Built before FakeAdapter changes XDG_CONFIG_HOME, where go reads its settings.
@@ -86,7 +86,7 @@ func TestAnswerStartsRequestApprovalRunner(t *testing.T) {
 	build := exec.Command("go", "build", "-o", bin, ".")
 	// TestMain runs the tests outside the checkout, so build from this file's folder.
 	_, thisFile, _, _ := runtime.Caller(0)
-	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request-approval")
+	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build = %v\n%s", err, out)
 	}
@@ -118,7 +118,8 @@ esac`)
 	}
 }
 
-// Saves a pending demo request, as request-approval does, and returns its ID.
+// Saves a pending demo request, as the request program does, and returns
+// its ID.
 func saveDemoRequest(t *testing.T) string {
 	t.Helper()
 	adapter, err := approval.FindAdapter("demo")
@@ -134,7 +135,7 @@ func saveDemoRequest(t *testing.T) string {
 	return id
 }
 
-// Puts fake pde-gh and request-approval programs where findSibling looks, and
+// Puts fake pde-gh and request programs where findSibling looks, and
 // returns the file the started one writes its name and arguments to.
 func writeFakeRunners(t *testing.T) string {
 	t.Helper()
@@ -142,7 +143,7 @@ func writeFakeRunners(t *testing.T) string {
 	started := filepath.Join(dir, "started")
 	// Moved into place whole, so waitForFile never sees half a line.
 	body := `echo "${0##*/} $*" > "` + started + `.tmp" && mv "` + started + `.tmp" "` + started + `"`
-	for _, name := range []string{"pde-gh", "request-approval"} {
+	for _, name := range []string{"pde-gh", "request"} {
 		approvaltest.WriteScript(t, dir, name, body)
 	}
 	approvaltest.Replace(t, &findSibling, func(name string) (string, error) { return filepath.Join(dir, name), nil })

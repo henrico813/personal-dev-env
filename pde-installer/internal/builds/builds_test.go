@@ -858,7 +858,7 @@ func assertBuildOutputs(t *testing.T, home string) {
 		"vibe":                 "cargo",
 		"pde-gh":               "go",
 		"pde-pr-approve":       "go",
-		"request-approval":     "go",
+		"request":              "go",
 		"glimmer":              "cargo",
 		"hub":                  "cargo",
 		"skill-lessons":        "python",
