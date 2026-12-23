@@ -893,14 +893,20 @@ mod requests {
 
     /// A hub cannot trust the state of a request file whose version it
     /// does not know, such as version 2 or no version. It must list the
-    /// file as `needs a newer hub` and never count it as open.
+    /// file as `needs a newer hub` and never count it as open. Otherwise
+    /// the hub could report an approval as waiting from a state it
+    /// misreads.
     #[test]
     fn list_saved_requests_distrusts_unknown_version() {
         let folder = TempFolder::new();
         let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
         let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});
-        fs::write(folder.path().join("bb0001.json"), newer.to_string()).unwrap();
-        fs::write(folder.path().join("bb0002.json"), unversioned.to_string()).unwrap();
+        fs::write(folder.path().join("version-2.json"), newer.to_string()).unwrap();
+        fs::write(
+            folder.path().join("no-version.json"),
+            unversioned.to_string(),
+        )
+        .unwrap();
 
         let saved = RequestFolder::new(folder.path().to_owned())
             .list_saved_requests(Timestamp::now())

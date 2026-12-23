@@ -298,8 +298,9 @@ oldest first, such as `approval A0016cd 1h12m left app #515 merge` or
 `approval A3f9c21 3h40m left Tracker: create issue, PROJ project`,
 then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` A pending request past pdev's
-four-hour expiry does not show, nor does one that needs a newer
-hub. A question's section starts
+four-hour expiry does not show, nor does one in state
+`needs a newer hub`, which [requests](#requests) explains. A
+question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -547,11 +548,12 @@ Aaa0004  demo-008-impl     pending  5m     app #20 merge
 Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
 ```
 
-SUMMARY names a GitHub request from its `gh` arguments. It names
-another tool's request from the `card` object pdev saves in the
-request file, which holds what the approval popup shows. That
-summary is the card's tool, action and target, then its `where`
-field, such as a project. `--json` gives it as the `summary` key.
+SUMMARY names a GitHub request from its repository and `gh`
+arguments. For another tool's request it reads the `card` object in
+the request file, where pdev saves what its approval popup shows.
+That summary is the object's `tool`, `action` and `target`, then its
+`where` field, such as a project. `--json` gives it as the `summary`
+key.
 
 STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when pdev no

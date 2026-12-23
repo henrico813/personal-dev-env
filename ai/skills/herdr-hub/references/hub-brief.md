@@ -21,11 +21,12 @@ When cards are blocked, a `blocked W, oldest D days`
 line follows. Then it prints one line per approval that waits on
 the user. It reads every tool's request files fresh, and leaves out
 a request that needs a newer hub. Each line gives the reference,
-the time before the request expires and a summary. A pull
-request's summary is its repository, number and action, such as
-`approval A0016cd 1h12m left personal-dev-env #515 merge`. Another
-tool's summary is the tool, action, target and place that the
-approval popup shows for the request, such as
+the time before the request expires and a summary. A GitHub
+request's summary is its repository, pull request number and
+action, such as
+`approval A0016cd 1h12m left personal-dev-env #515 merge`. A
+request of any other tool shows the tool, action, target and place
+that the approval popup shows for it, such as
 `approval A3f9c21 3h40m left Tracker: create issue, PROJ project`.
 `hub requests` lists the same reference. Then come
 `reviews.md` and every open question of each todo, active,

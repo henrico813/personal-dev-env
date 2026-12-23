@@ -549,7 +549,7 @@ def describe_request(record: dict[str, Any]) -> str:
 
 
 def describe_approval_card(card: dict[str, Any]) -> str:
-    """Return where a request acts, its command and its subject.
+    """Return where another tool's request acts, what it does and its subject.
 
     Args:
         card: The ``card`` object of a request file, which holds what

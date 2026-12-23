@@ -218,8 +218,8 @@ class TestDescribeRequest:
         """Another tool's request is named by its approval card.
 
         Only a GitHub request has a gh command in its payload. Without
-        the card, a lost request of another tool would show only ``-``,
-        and the user could not tell which request it was.
+        the approval card, a lost request of another tool would show
+        only ``-``, and the user could not tell which request it was.
         """
         record = {
             "id": "cd1234ef99",

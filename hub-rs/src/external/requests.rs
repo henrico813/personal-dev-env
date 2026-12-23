@@ -70,7 +70,7 @@ pub struct SavedRequest {
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
     /// What the request changes, such as `personal-dev-env #15 merge`
-    /// from a GitHub request's `gh` arguments, or
+    /// from a GitHub request's repository and `gh` arguments, or
     /// `Tracker: create issue, PROJ project` from the `card` object of
     /// another tool's request file.
     pub summary: String,
@@ -193,9 +193,9 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     })
 }
 
-/// Returns the request's last change. pdev sets `updated` on each save,
-/// for every tool, so a request the user approved long after it was
-/// filed counts from when it ran.
+/// Returns the request's last change. pdev sets `updated` on each
+/// answer and run, for every tool, so a request the user approved long
+/// after it was filed counts from when it ran.
 fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
     let saved = raw["updated"]
         .as_str()
@@ -228,10 +228,10 @@ fn describe_pull_request(raw: &Value) -> String {
     }
 }
 
-/// Returns the tool, action, target and `where` of a request file's
-/// `card` object, as the approval popup's first two rows show them,
-/// such as `Tracker: create issue, PROJ project`. A card with none of
-/// them gives `-`.
+/// Returns a summary of a request file's `card` object, such as
+/// `Tracker: create issue, PROJ project`. It joins the tool, action and
+/// target with the `where` field, which the approval popup shows in its
+/// first two rows. A `card` object with none of them gives `-`.
 fn describe_approval_card(card: &Value) -> String {
     let read_text = |field: &str| card[field].as_str().unwrap_or_default();
     let action = format!("{} {}", read_text("action"), read_text("target"));
