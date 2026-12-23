@@ -7,9 +7,8 @@ import (
 	"time"
 )
 
-// The hub's requests command and pde-sweep read these keys from a saved
-// request, Shared's at the top level and the rest in a GitHub request's
-// payload. A renamed key also drops that field from requests an older build
+// The hub's requests command and pde-sweep read a saved request by these key
+// names. A renamed key also drops that field from requests an older build
 // saved.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{

@@ -211,8 +211,9 @@ func TestRunApprovedInterruptsUntrustedRuns(t *testing.T) {
 }
 
 // A GitHub request file must run with a GitHub Runner and save its result. The
-// file is literal JSON because the hub and pde-sweep read it themselves, so a
-// key or folder renamed in both Write and the loader still fails here.
+// file is literal JSON because the hub and pde-sweep read it themselves, so the
+// folder, or a key this run reads, renamed in both Write and the loader still
+// fails here.
 func TestRunApprovedRunsGitHubEnvelope(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)

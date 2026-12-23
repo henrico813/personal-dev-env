@@ -29,9 +29,9 @@ const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 /// never runs.
 const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
-/// One request of any tool that waits on the user or on its run, or
-/// that ran lately. Each field is `None` when the request came from
-/// outside Herdr or OpenCode.
+/// The pane and session that filed one request of any tool. The
+/// request waits on the user or on its run, or ran lately. Each field
+/// is `None` when the request came from outside Herdr or OpenCode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrRequest {
     pub pane_id: Option<String>,

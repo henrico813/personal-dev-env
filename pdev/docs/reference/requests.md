@@ -397,7 +397,8 @@ does not copy:
 | Field | Meaning |
 |---|---|
 | `version` | The file format's version, `1`. A request with a higher version came from a newer pdev and is never answered or run |
-| `tool`, `adapter` | `github` and `builtin:github` for a GitHub request |
+| `tool` | The tool the request changes, `github` for a GitHub request |
+| `adapter` | The program that runs the request. For a GitHub request it is `builtin:github`. For another tool it is the program registered for that tool when the request was saved, and a run refuses the request once another program is registered |
 | `action` | For a GitHub request, the `gh pr` subcommand, such as `merge` |
 | `payload` | The tool's own fields; for a GitHub request, those named above |
 | `payload_sha256` | SHA-256 of `payload` as saved. A run refuses a payload that no longer matches it |

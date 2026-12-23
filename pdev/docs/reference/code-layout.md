@@ -78,12 +78,12 @@ and herdr.
 ## Changes That Lose Waiting Requests
 
 A request that is waiting when pdev is rebuilt must still be found by the
-new build. The request ID is a hash of the command, title, body, and
-directory (`approval.RequestID`), and the request is saved in
-`pde/approval/` as JSON with the tags in `approval.Shared`,
-`approval.Envelope` and, in a GitHub request's `payload`, `approval.Record`.
-Changing the ID, a tag or the folder makes the new build miss requests
-saved by the old one.
+new build. A GitHub request's ID is a hash of the command, title, body,
+and directory (`approval.RequestID`). Each request is saved in
+`pde/approval/` as JSON with the tags in `approval.Shared` and
+`approval.Envelope`. A GitHub request's `payload` uses the tags in
+`approval.Record`. Changing the ID, a tag or the folder makes the new
+build miss requests saved by the old one.
 
 ## Tests
 
