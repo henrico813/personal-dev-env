@@ -533,11 +533,12 @@ fn write_context(test_tools: &TestTools, sessions: &[(&str, u64)]) {
 
 /// A session past 150k runs out of context mid-task unless it hands
 /// off, and nothing else tells a session with no hub. The watch asks at
-/// 150k and again at each 20k more, and from 190k also marks it "needs
-/// you". Asked on every check, a session could never finish its
-/// handoff.
+/// 150k and again at each 20k more. Asked on every check, a session
+/// could never finish its handoff. No ask marks the session "needs
+/// you", since the ask goes to the session, and a mark would count it
+/// among the sessions that wait on the user.
 #[test]
-fn check_once_asks_then_marks_idle_workers() {
+fn check_once_asks_idle_workers_without_marking() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents.push(Agent {
         session_id: Some("ses_007".to_owned()),
@@ -545,33 +546,27 @@ fn check_once_asks_then_marks_idle_workers() {
     });
     // Each check starts a new clock, as a restarted watch does, so only
     // the saved asks keep a step from being asked twice.
-    let cases = [
-        (152_000, 1, 0),
-        (160_000, 1, 0),
-        (171_000, 2, 0),
-        (191_000, 3, 1),
-    ];
+    let cases = [(152_000, 1), (160_000, 1), (171_000, 2), (191_000, 3)];
 
-    for (tokens, asks, marks) in cases {
+    for (tokens, asks) in cases {
         write_context(&test_tools, &[("ses_007", tokens)]);
 
         check_at(&test_tools, &Zoned::now(), &[0]);
 
         let prompts = read_prompts(&test_tools, WORKER);
         assert_eq!(prompts.len(), asks, "{tokens}: {prompts:?}");
-        assert_eq!(test_tools.herdr.marks.borrow().len(), marks, "{tokens}");
     }
     let prompts = read_prompts(&test_tools, WORKER);
     assert!(
         prompts[2].starts_with("hub watch: your context is about 191k"),
         "{prompts:?}"
     );
+    assert!(test_tools.herdr.marks.borrow().is_empty());
 }
 
 /// The ask must never land mid-turn in a working session, or in a
 /// hub's pane, which is the user's own chat, or in the desk, where the
-/// successor would open. At 191k each would get both the ask and the
-/// "needs you" mark.
+/// successor would open.
 #[test]
 fn check_once_skips_busy_hub_desk_sessions() {
     let mut test_tools = TestTools::new();
@@ -604,7 +599,6 @@ fn check_once_skips_busy_hub_desk_sessions() {
     for name in ["demo-kb-008-impl", "kanban-hub-1", "notes"] {
         assert!(read_prompts(&test_tools, name).is_empty(), "{name}");
     }
-    assert!(test_tools.herdr.marks.borrow().is_empty());
 }
 
 /// The ask has the session run `hub launch --successor`, which starts
