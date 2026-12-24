@@ -1,6 +1,6 @@
 /**
  * Reads the board with `hub board --json` in the background and draws
- * the board strip from the last good read. It writes nothing
+ * the six-row board strip from the last good read. It writes nothing
  * to disk. It imports nothing from Pi at run time, so `node --test`
  * runs its tests. Start with `readBoard` and `drawStrip`.
  */
@@ -224,10 +224,11 @@ export function describeWaitingSessions(state: BoardState): string[] {
 }
 
 /**
- * Returns the strip's rows for `width` columns, which hold the counts,
- * the most urgent news, and the four newest events. It gives six rows,
- * some of them empty, so the chat below does not jump. While the user
- * is away, a seventh row on top says since when, such as `away 10:22`. Below 80
+ * Returns the strip's six rows for `width` columns, which hold the
+ * counts, the most urgent news, and the four newest events. It always gives six
+ * rows, some of them empty, so the chat below does not jump. While the
+ * user is away, the top row says since when, such as `away 10:22`, and
+ * only the three newest events show. Below 80
  * columns the counts use short words, such as `act 5/8`, and from 80
  * the board's, such as `active 5, max 8`.
  */
@@ -240,9 +241,10 @@ export function drawStrip(state: BoardState, width: number, paint: Paint, cut: C
   }
   const questions = listVisibleQuestions(state).length;
   const counts = width >= WIDE_COLUMNS ? describeWide(board, questions, paint) : describeNarrow(board, questions, paint);
-  const events = noEvents.map((_row, at) => describeEvent(board.events[at], paint));
   const since = board.away_since;
   const away = typeof since === "string" ? [paint("held", describeAway(since, new Date(state.now())))] : [];
+  // The away row takes the oldest event's place, so the strip stays six rows.
+  const events = noEvents.slice(away.length).map((_row, at) => describeEvent(board.events[at], paint));
   return [...away, counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
 }
 

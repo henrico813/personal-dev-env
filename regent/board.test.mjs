@@ -112,12 +112,14 @@ describe("drawStrip", () => {
 
   /**
    * After `hub away` the user must see that they are away and since
-   * when, on a phone's 40 columns, without losing any row the strip
-   * shows when they are here. An away that began on an earlier day
-   * shows its date, as `hub status` does.
+   * when, on a phone's 40 columns. The strip must stay six rows, or the
+   * chat on a small screen loses a line, so the oldest of four events
+   * gives way. An away that began on an earlier day shows its date, as
+   * `hub status` does.
    */
-  test("drawStrip shows away time on top", async () => {
-    const here = drawStrip(await readState(), 40, paintNothing, cutAscii);
+  test("drawStrip shows away in six rows", async () => {
+    const events = ["15:05", "15:04", "15:03", "15:02"].map((time) => ({ time, text: `event at ${time}` }));
+    const board = { ...JSON.parse(SAMPLE), events };
     const now = () => new Date(2026, 11, 23, 11, 0).getTime();
     const cases = [
       { id: "today", since: new Date(2026, 11, 23, 10, 22, 5), top: "away 10:22" },
@@ -126,12 +128,14 @@ describe("drawStrip", () => {
 
     for (const { id, since, top } of cases) {
       const state = makeBoardState(() => {}, now);
-      const reply = JSON.stringify({ ...JSON.parse(SAMPLE), away_since: since.toISOString() });
+      const reply = JSON.stringify({ ...board, away_since: since.toISOString() });
       await readBoard(makeExecFromRuns([makeExitZeroRun(reply)]), state);
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
 
-      assert.deepEqual(rows, [top, ...here], id);
+      const counts = "/q 1 · tab 2 · act 26/16 · rev 6/12 !";
+      const news = "DEMO-102 Old logs: delete them each nig~";
+      assert.deepEqual(rows, [top, counts, news, "15:05 event at 15:05", "15:04 event at 15:04", "15:03 event at 15:03"], id);
     }
   });
 

@@ -77,7 +77,7 @@ export const ANSWER_HELP: HelpSection[] = [
   {
     title: "Board strip, away row:",
     rows: [
-      { term: paint("held", "away 10:22"), text: "on top after hub away, with the date when it began on an earlier day; the rows below move down one until hub back" },
+      { term: paint("held", "away 10:22"), text: "on top after hub away, with the date when it began on an earlier day; the rows below move down one and the oldest event hides until hub back" },
     ],
   },
   {
