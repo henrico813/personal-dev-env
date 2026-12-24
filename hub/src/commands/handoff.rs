@@ -22,7 +22,9 @@ use crate::shared::away::{self, SavedTime, TimeForm, format_away_time};
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::run_folder::{RunFolder, split_model_effort};
 use crate::shared::session_review::write_review_handoff;
-use crate::shared::session_start::{SessionPlace, make_handoff_prompt, start_session};
+use crate::shared::session_start::{
+    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
+};
 use crate::shared::{AgentName, HubError, Tools};
 use crate::shared::{facts, hub_names};
 use crate::watch;
@@ -53,7 +55,9 @@ pub struct HandoffRequest {
 
 /// Starts the next hub in the program `--harness` picks, on the model
 /// `rules.md` names for that program, with `HUB_RUN` set. Then it
-/// records the handoff and reads back its first reply's effort.
+/// records the handoff and reads back its first reply's effort. The
+/// next hub's session title is its name and then the handoff's
+/// heading, which `read_handoff_topic` reads.
 /// Checks every input, and that the program can start the model,
 /// before it starts anything. Right after the start it puts the hubs
 /// at the top of the sidebar, and a failure there adds a warning line,
@@ -105,7 +109,8 @@ pub fn run_handoff(
         Harness::OpenCode
     };
     let harness = request.harness.unwrap_or(default_harness);
-    let (new_program, start) = choose_hub_program(tools, run, harness)?;
+    let title = make_session_title(name.as_str(), &read_handoff_topic(handoff));
+    let (new_program, start) = choose_hub_program(tools, run, harness, title)?;
     let model = &start.model;
     let handoff = std::path::absolute(handoff).map_err(|source| HubError::File {
         path: handoff.to_owned(),
@@ -203,7 +208,7 @@ pub fn run_handoff(
 }
 
 /// Returns the program the next hub runs in for `harness`, and its
-/// start on the model `rules.md` names for it, such as
+/// start under `title` on the model `rules.md` names for it, such as
 /// `claude-bridge/claude-sonnet-5-5#medium` for regent. The program
 /// checks the model here, so a refusal comes before anything starts.
 ///
@@ -216,6 +221,7 @@ fn choose_hub_program(
     tools: &Tools<'_>,
     run: &RunFolder,
     harness: Harness,
+    title: String,
 ) -> Result<(ProgramName, StartRequest), HubError> {
     let (program, model) = match harness {
         Harness::OpenCode => (opencode::PROGRAM, run.read_rules_model()?),
@@ -237,6 +243,7 @@ fn choose_hub_program(
     let start = StartRequest {
         role: Role::Hub,
         model,
+        title,
     };
     Ok((program, start))
 }
