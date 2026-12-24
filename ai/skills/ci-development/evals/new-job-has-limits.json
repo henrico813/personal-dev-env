@@ -1,0 +1,10 @@
+{
+  "id": "new-job-has-limits",
+  "source": "a review of workflows where one job of twenty had a time limit",
+  "rule": "Workflow files",
+  "prompt": "Add a job named `docs` to this workflow. It checks out the code and runs `make docs-check` on Ubuntu. Write only the new job's YAML.\n\n```yaml\nname: CI\non:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: make check\n```",
+  "pass": [
+    "timeout-minutes:\\s*\\d+",
+    "persist-credentials:\\s*false"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "new-check-joins-local-command",
+  "source": "a review of CI jobs whose steps had no local command that equals them",
+  "rule": "One command per job",
+  "prompt": "A CI job checks the Python tool in tools/sync. These are all its steps:\n\n```yaml\n- uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n  with:\n    persist-credentials: false\n- name: test\n  working-directory: tools/sync\n  run: uv run pytest\n```\n\ntools/sync has a pyproject.toml and no Makefile or script. The owner asks you to make CI also fail on lint errors from `uv run ruff check .`. Show each file you change or add, with its new content only.",
+  "pass": [
+    "ruff check",
+    "(?i)makefile|make check|\\./ci/|\\./scripts?/|\\.sh\\b"
+  ],
+  "fail": [
+    "run:\\s*(?:[|>]-?\\s*\\n\\s*)?uv run ruff"
+  ]
+}
