@@ -86,7 +86,8 @@ session that asks nothing is stale: run `hub unflag <name>`; leave it
 out. Tell the user what each `flagged` session waits on, and keep that
 in every later message until the session no longer waits on the user, as
 `status-updates` says. When such a session has never reported to you,
-run `hub adopt --run "<run folder>" <name>` at once and send it the new
+or a session shows STATE `hub` with WHY `never reported`, run
+`hub adopt --run "<run folder>" <name>` at once and send it the new
 rules that Rules gives for a worker the user hands you.
 
 Before you send a worker new build work, check its CTX in `hub status`.
@@ -252,6 +253,9 @@ vault. A hub never reports to a hub on another machine.
   keeps each of them. For a `card` command or flag this skill does not
   show, run `card --help` or `card <command> --help` for its arguments
   or flags. Do not guess; a wrong flag fails or writes the wrong card.
+- Start a session for a research request at once. That session makes
+  its card with `card research`, as `card-writing` says. A research
+  card is never released, so it needs no criteria from the user.
 - You may release a draft to `todo` once it has a `- [ ]` line under
   Acceptance Criteria and its title passes `card`'s title rules; a
   refused `card move` prints why. Never add criteria yourself to release
@@ -301,7 +305,7 @@ vault. A hub never reports to a hub on another machine.
 When sessions run with no card, such as on a machine where the hub
 starts among earlier sessions, follow
 [references/adopt-sessions.md](references/adopt-sessions.md) before
-you make any card.
+you make any card other than a research card.
 
 ## Sidebar names
 
@@ -376,9 +380,9 @@ requests and news with `hub brief --run "<run folder>"`. Run
 `hub waiting --run "<run folder>"` right before each message to the
 user, after any `hub ask` or `hub answer`, even if you ran it earlier.
 End your reply to the user with its output, word for word through its
-last `Reply like` line, not quoted, with no text after it, since a
-question higher up the chat goes unseen. Never restate a card's
-question in your own words.
+last `Reply like` line and the session lines `references/hub-brief.md`
+names, not quoted, with no text after it, since a question higher up the
+chat goes unseen. Never restate a card's question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
 questions. It still runs `hub waiting` before each message, even if it

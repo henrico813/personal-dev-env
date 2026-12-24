@@ -324,6 +324,10 @@ pub struct StartRequest {
     /// The model and effort as `--model` takes them, such as
     /// `claude-code/claude-opus-5-5[1m]#high`.
     pub model: String,
+    /// The title the program's session list shows, such as
+    /// `demo-kb-007-impl Retry failed uploads`. It begins with the
+    /// Herdr agent name, so a search for the name finds the session.
+    pub title: String,
 }
 
 /// How Herdr starts a program in a pane.

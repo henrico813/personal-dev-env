@@ -33,10 +33,16 @@ struct BoardJson {
     read_at: String,
     /// The count WAITING ON YOU's heading shows. It counts rows, not
     /// questions. Each card with a question or a waiting session is one
-    /// row, and so is each waiting session with no card.
+    /// row, and so is each waiting session with no card. The strip
+    /// does not show it. It stays for a Pi hub started before an
+    /// install, whose older regent rejects a reply without it.
     waiting_count: usize,
     /// Every waiting question, newest asked first, undated last.
     questions: Vec<QuestionJson>,
+    /// Each session that waits on the user in its tab, by name, as
+    /// `BoardReading.waiting` holds them. The strip counts them beside the
+    /// questions.
+    waiting_sessions: Vec<SessionJson>,
     active: ActiveJson,
     in_review: ReviewJson,
     /// SINCE YOU LEFT's newest rows over all events, not only those
@@ -67,6 +73,14 @@ struct QuestionJson {
     recommended_why: String,
     if_no_reply: Option<String>,
     asked_on: Option<Date>,
+}
+
+/// One session that waits in its tab, such as name `docs-fix` with why
+/// `blocked`.
+#[derive(Debug, Serialize)]
+struct SessionJson {
+    name: String,
+    why: String,
 }
 
 /// The ACTIVE heading's numbers.
@@ -150,6 +164,14 @@ fn build_board_json(queue: &BoardReading, away_since: Option<SavedTime>) -> Boar
         questions: questions
             .into_iter()
             .map(|question| build_question(queue, question))
+            .collect(),
+        waiting_sessions: queue
+            .waiting
+            .iter()
+            .map(|session| SessionJson {
+                name: session.name.clone(),
+                why: session.why.clone(),
+            })
             .collect(),
         active: ActiveJson {
             count: active,

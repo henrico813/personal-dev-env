@@ -61,7 +61,11 @@ pub(crate) struct BoardReading {
     pub card_keys: BTreeSet<CardKey>,
     /// Every open question, oldest first, as `read_open_questions` gives them.
     pub questions: Vec<OpenQuestion>,
-    /// Sessions that wait on the user, by name.
+    /// Sessions that wait on the user in their own tabs, by name. Each
+    /// is blocked or carries the "needs you" mark, as
+    /// `lifecycle::find_tab_wait` tells. A session that waits only on
+    /// its card's open question is left out, since `questions` holds
+    /// that question.
     pub waiting: Vec<SessionLine>,
     /// Every session, live or parked, by name, for the sessions panel.
     pub sessions: Vec<SessionRow>,
@@ -312,7 +316,12 @@ pub(crate) fn read_board_reading(
                 .or_default()
                 .push(facts.name.clone());
         }
-        if verdict.state == Lifecycle::WaitsOnUser {
+        let waits_in_tab = facts
+            .agent
+            .as_ref()
+            .and_then(lifecycle::find_tab_wait)
+            .is_some();
+        if waits_in_tab {
             waiting.push(SessionLine {
                 name: facts.name.clone(),
                 why: describe_why(facts, &verdict, time_zone),
