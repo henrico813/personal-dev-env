@@ -387,6 +387,7 @@ jobs:
       - dream
       - kanban
       - regent
+      - lintlists
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
