@@ -14,8 +14,8 @@ use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
 use super::events::{self, Event, EventKind};
-use super::facts::match_open_request;
 use super::lifecycle::{Lifecycle, SessionFacts, Verdict, decide_lifecycle};
+use super::request_match::match_open_request;
 use super::run_folder::{self, RunFolder};
 use super::{HubError, Tools, messages, tidy};
 use crate::external::cards::CardKey;
