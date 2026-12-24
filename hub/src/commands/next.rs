@@ -23,7 +23,8 @@ use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::facts::{self, CollectedFacts, HubLine};
-use crate::shared::lifecycle::{self, Lifecycle, decide_lifecycle};
+use crate::shared::hub_names;
+use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::messages::{self, SendOutcome};
 use crate::shared::run_folder::{FinishedSession, MinuteMark, RecordedHub, ReportFile, RunFolder};
 use crate::shared::tidy;
@@ -458,7 +459,7 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
         .agents
         .iter()
         .find(|agent| {
-            lifecycle::is_unadopted_hub(
+            hub_names::is_unadopted_hub(
                 own,
                 &agent.name,
                 agent.session_id.as_deref(),

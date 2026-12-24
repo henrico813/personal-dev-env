@@ -25,7 +25,7 @@ use crate::external::herdr::{
     Agent, AgentStatus, Herdr, HerdrError, NewPlace, PaneDestination, Workspace,
 };
 use crate::shared::away;
-use crate::shared::lifecycle::{is_auto_hub, is_hub_name, parse_kanban_hub_number};
+use crate::shared::hub_names::{is_auto_hub, is_hub_name, parse_kanban_hub_number};
 use crate::shared::run_folder::{RecordedHub, RunFolder};
 use crate::shared::run_folder_search::RUN_PREFIX;
 use crate::shared::{AgentName, HubError, Tools};

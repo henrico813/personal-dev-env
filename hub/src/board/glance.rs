@@ -25,7 +25,7 @@ use super::sessions::fit;
 use super::since::{self, CardEvents};
 use super::view::Line;
 use crate::shared::format_span;
-use crate::shared::lifecycle;
+use crate::shared::hub_names;
 
 /// What sits between the two columns from 100 columns on.
 const GAP: &str = " │ ";
@@ -707,7 +707,7 @@ fn describe_waiting_fold(hidden: &[&Item], queue: &Queue, color: bool) -> Vec<Sp
     let mut questions = Vec::new();
     for item in hidden {
         match item.target {
-            Target::Session(_) => match lifecycle::parse_auto_hub_number(&item.id) {
+            Target::Session(_) => match hub_names::parse_auto_hub_number(&item.id) {
                 Some(run) => hubs.push(Span::styled(format!("run {run} hub"), dim)),
                 None => tabs += 1,
             },

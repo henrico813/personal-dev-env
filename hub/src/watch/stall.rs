@@ -18,7 +18,7 @@ use crate::commands::auto;
 use crate::external::cards::{CardKey, ListedCard, Stage};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::shared::events::{self, Memory};
-use crate::shared::lifecycle;
+use crate::shared::hub_names;
 use crate::shared::questions::OpenQuestion;
 use crate::shared::run_folder::{APPROVED_FILE, RunFolder};
 use crate::shared::{HubError, Tools};
@@ -164,7 +164,7 @@ pub(crate) fn find_quiet_run(
 ) -> Result<Option<QuietRun>, HubError> {
     let card_agents: Vec<(&CardKey, &Agent)> = agents
         .iter()
-        .filter(|agent| agent.machine.is_none() && !lifecycle::is_hub_name(&agent.name))
+        .filter(|agent| agent.machine.is_none() && !hub_names::is_hub_name(&agent.name))
         .filter_map(|agent| {
             let found = CardKey::find_in_name(&agent.name)?;
             keys.iter()

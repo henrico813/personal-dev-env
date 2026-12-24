@@ -12,6 +12,7 @@ use crate::shared::away::{self, TimeForm, format_away_time};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events;
 use crate::shared::facts::{self, HubLine};
+use crate::shared::hub_names;
 use crate::shared::lifecycle::{self, Lifecycle, SessionFacts, Verdict, describe_why};
 use crate::shared::messages::MessageCounts;
 use crate::shared::run_folder::RunFolder;
@@ -45,7 +46,7 @@ pub fn run_status(
             .iter()
             .find(|session| {
                 session.agent.as_ref().is_some_and(|agent| {
-                    lifecycle::is_unadopted_hub(
+                    hub_names::is_unadopted_hub(
                         own,
                         &session.name,
                         agent.session_id.as_deref(),

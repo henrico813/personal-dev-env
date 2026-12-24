@@ -6,6 +6,7 @@ pub(crate) mod away;
 pub(crate) mod context;
 pub(crate) mod events;
 pub(crate) mod facts;
+pub(crate) mod hub_names;
 pub(crate) mod lifecycle;
 pub(crate) mod messages;
 pub mod parking;
