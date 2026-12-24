@@ -469,10 +469,16 @@ the change and adds the result to Testing and `tested`. Last, it gets
 a new privacy review with the same BASE and runs
 `bash <PR folder>/ship.sh`.
 
+When your work is a card, read `herdr-hub`'s
+[tick-criteria.md](../../herdr-hub/references/tick-criteria.md)
+now, and tick each Acceptance Criteria box you checked as it says,
+before the report below. Read only that page of `herdr-hub`, since
+the rest of that skill is for hubs.
+
 Then report finished work to the hub, with, for each pull request:
 what it does, its tier and changed lines, its stack, the worst bugs
 the reviews caught, its request's state and when it was filed,
 whether a comment review waits, its summary when it has one,
 each choice you made in place of a question in a T1 run, and the
-checks run and not run. Add your own slips and work left for
-later.
+checks run and not run. Add each card criterion you left unticked,
+with why, your own slips and work left for later.

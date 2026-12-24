@@ -14,6 +14,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::{AgentName, HubError};
+use crate::external::cards::CardKey;
 
 /// The model in `rules.md`, written as `--model '<provider>/<model>#<effort>'`.
 static RULES_MODEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"--model '([^']+)'").unwrap());
@@ -62,6 +63,19 @@ pub(crate) struct MinuteMark {
     pub read_count: usize,
     /// The `to-close` and `to-park` sessions the pass found.
     pub finished: Vec<FinishedSession>,
+    /// The open cards a merge left in their stage, as the pass found
+    /// them. A mark written before this field existed has none.
+    #[serde(default)]
+    pub merge_waits: Vec<MergeWait>,
+}
+
+/// An open card that `card merged` left in its stage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MergeWait {
+    pub card: CardKey,
+    /// What holds the card, as `card merged` logged it, such as
+    /// `3 unticked in Acceptance Criteria`.
+    pub why: String,
 }
 
 /// A session the minute pass found `to-close` or `to-park`.

@@ -183,10 +183,11 @@ tools, so you never read half a report.
   it to the review list, as Merges says.
 - A merged pull request: check the merge. For a personal-dev-env pull
   request, also check that `pde-installer update` ran. Then accept the
-  work yourself, such as by moving its card to `done`. Do not ask
-  the user, who already approved the merge. A merge worker's summary
-  shows the merge, and the update when it ran with `--update`, so
-  start no other session to check either.
+  work yourself: tick each box the evidence shows checked, then rerun
+  `card merged`, as [tick-criteria](references/tick-criteria.md) says.
+  Do not ask the user, who already approved the merge. A merge
+  worker's summary shows the merge, and the update when it ran with
+  `--update`, so start no other session to check either.
 - Status-only news, such as a passed rehearsal: send the worker
   nothing, and tell the user nothing about it.
 - A change of owner: note it on the card with `card note`, and tell

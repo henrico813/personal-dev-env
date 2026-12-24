@@ -27,6 +27,8 @@ type cardReply struct {
 	PRs           []string        `json:"prs"`
 	Sessions      []string        `json:"sessions"`
 	OpenQuestions []questionReply `json:"open_questions"`
+	// Why the newest card merged left this open card in its stage, or "".
+	MergeWait string `json:"merge_wait"`
 }
 
 // One Open Questions item in a cardReply. Asked prints null without a date.
@@ -65,6 +67,7 @@ func describeCard(c card.Card) cardReply {
 		PRs:           fields["prs"].AsList(),
 		Sessions:      fields["sessions"].AsList(),
 		OpenQuestions: questions,
+		MergeWait:     card.ReadMergeWait(c.Text),
 	}
 }
 

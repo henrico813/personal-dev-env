@@ -19,6 +19,27 @@ does not list, or when a session runs on another machine.
   user at once, with the board line, and propose cards to pause as
   SKILL.md's Cards says. Start no todo card until both counts are
   back within their limits or the user says to go on.
+- `card open after merge <KEY>: <why>`: a pull request of card
+  `<KEY>` merged, and `card merged` left the card in its stage.
+  `<why>` lists what holds it, joined by commas, such as
+  `2 unticked in Acceptance Criteria` or `<URL> is open` for another
+  pull request of the card. For an open pull request, do nothing,
+  since its merge runs `card merged` again. For unticked criteria,
+  read the merged pull request, the card's `criterion N:` notes with
+  `card show KEY`, and the worker's last report when this run folder
+  has it. Tick each criterion that one of them shows was checked, as
+  [tick-criteria.md](tick-criteria.md) says. Then run
+  `card merged <URL>` again, with the URL from the card's newest
+  `card merged` Log note. It moves the card to `done` once no box is
+  unticked. When a criterion needs the user, or nothing shows it was
+  checked, leave it unticked. Move the card to `in-review` when it is
+  in another stage, and add a `next:` note that names the criterion,
+  as SKILL.md's Cards says, so the user sees it on the review list.
+  The line prints again for a card that is still open:
+  - when its `<why>` changes;
+  - once in each new hub run.
+  A `next:` note newer than the merge stops it until another merge
+  leaves the card open.
 - `no hub handoff for <old> -> hub adopt <old>`: an older hub of this
   run is still open, and no `hub handoff` started you from it. Run `hub
   adopt --run "<run folder>" <old>`. It writes the old hub's review
