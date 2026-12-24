@@ -29,7 +29,8 @@ func approvePopup(id string) int {
 		return 0
 	}
 	s, err := approval.LoadAny(id)
-	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
+	isMissing := err != nil
+	if isMissing || !isAnswerable(s) {
 		return 1
 	}
 	// Herdr refuses every other popup while this one is open and cannot say
@@ -92,7 +93,8 @@ func dismissRequest(id string) {
 	}
 	defer lockFile.Close()
 	s, err := approval.LoadAny(id)
-	if err != nil || s.Common().State != approval.StatePending {
+	isMissing := err != nil
+	if isMissing || !isPending(s) {
 		return
 	}
 	s.Common().Dismissed = true
@@ -109,7 +111,10 @@ var popupIn, popupOut = os.Stdin, os.Stdout
 func popupAnswer(s approval.Saved, queue string, settle time.Duration) string {
 	stillWaiting := func() bool {
 		current, err := approval.LoadAny(s.Common().ID)
-		return err == nil && current.Common().State == approval.StatePending && !approval.Expired(current)
+		if err != nil {
+			return false
+		}
+		return isAnswerable(current)
 	}
 	choice, err := terminal.AskPopup(popupIn, popupOut, s, queue, settle, stillWaiting)
 	if err != nil {

@@ -50,7 +50,9 @@ func notifyRequest(s approval.Saved) {
 	shared := s.Common()
 	_ = reportMarker(shared.PaneID, true)
 	// An answer can arrive, and clear the marker, before it was set.
-	if current, err := approval.LoadAny(shared.ID); err != nil || current.Common().State != approval.StatePending {
+	current, err := approval.LoadAny(shared.ID)
+	isMissing := err != nil
+	if isMissing || !isPending(current) {
 		clearPaneMarker(s)
 		return
 	}
@@ -157,10 +159,12 @@ func clearPaneMarker(s approval.Saved) {
 	}
 	keepToken := false
 	for _, other := range approval.Queue(true) {
-		if other.Common().PaneID != pane {
+		waiting := other.Common()
+		if waiting.PaneID != pane {
 			continue
 		}
-		if other.Common().ID != s.Common().ID && !other.Common().Dismissed {
+		isAnotherRequest := waiting.ID != s.Common().ID
+		if isAnotherRequest && !waiting.Dismissed {
 			return
 		}
 		// The inbox lists dismissed requests and other machines count the
@@ -367,14 +371,17 @@ func notifyHerdr(id string) int {
 		return exitFailed
 	}
 	shared := s.Common()
-	pending := shared.State == approval.StatePending && !approval.Expired(s)
+	pending := isAnswerable(s)
+	hasNoPane := shared.PaneID == ""
 	// Saved under the lock, because a save outside it could overwrite an
 	// answer. A rerun finds the context already saved.
-	if pending && shared.PaneID == "" {
+	if pending && hasNoPane {
 		shared.PaneID, shared.Workspace, shared.SessionTitle = agentContext(shared.SessionID)
-		if shared.PaneID != "" && approval.SaveKeepingAge(s) != nil {
-			lockFile.Close()
-			return exitFailed
+		if shared.PaneID != "" {
+			if err := approval.SaveKeepingAge(s); err != nil {
+				lockFile.Close()
+				return exitFailed
+			}
 		}
 	}
 	// Herdr can be slow, so the lock is not held while it is asked.

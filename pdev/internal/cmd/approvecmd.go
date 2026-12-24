@@ -16,7 +16,8 @@ func approve(args []string) int {
 		return exitRejected
 	}
 	s, err := approval.LoadAny(args[0])
-	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
+	isMissing := err != nil
+	if isMissing || !isAnswerable(s) {
 		fmt.Fprintf(stderr, "pde-pr-approve: no pending request %s\n", args[0])
 		return exitFailed
 	}

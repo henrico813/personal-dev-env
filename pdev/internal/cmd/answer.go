@@ -16,7 +16,8 @@ func saveAnswer(id, choice string) int {
 	// Checked again under the lock, because another approver may have answered
 	// or the request may have expired while the pager was open.
 	s, err := approval.LoadAny(id)
-	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
+	isMissing := err != nil
+	if isMissing || !isAnswerable(s) {
 		fmt.Fprintf(stderr, "pde-pr-approve: request %s was already handled or expired\n", id)
 		return 0
 	}
@@ -48,4 +49,17 @@ func recordAnswer(s approval.Saved, choice string) error {
 	}
 	clearPaneMarker(s)
 	return nil
+}
+
+// Reports whether s still waits for an answer, expired or not.
+func isPending(s approval.Saved) bool {
+	return s.Common().State == approval.StatePending
+}
+
+// Reports whether s can still be answered, since an expired request cannot.
+func isAnswerable(s approval.Saved) bool {
+	if approval.Expired(s) {
+		return false
+	}
+	return isPending(s)
 }

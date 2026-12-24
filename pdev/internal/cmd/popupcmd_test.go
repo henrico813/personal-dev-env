@@ -229,9 +229,15 @@ func TestApprovePopupAnswersOtherToolsRequest(t *testing.T) {
 	approvaltest.WriteTerminal(t, master, press)
 	code := approvaltest.Receive(t, done)
 
+	if code != 0 {
+		t.Fatalf("exit %d, want 0", code)
+	}
 	got, err := approval.LoadAny("demo-popup")
-	if code != 0 || err != nil || got.Common().State != approval.StateApproved {
-		t.Fatalf("exit %d, request = %#v, %v; want exit 0 and approved", code, got, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := got.Common().State; state != approval.StateApproved {
+		t.Fatalf("request is %s, want approved", state)
 	}
 }
 

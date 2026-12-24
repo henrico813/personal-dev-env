@@ -64,8 +64,11 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 			tc.answer(id)
 
 			got, err := approval.LoadAny(id)
-			if err != nil || got.Common().State != approval.StateApproved {
-				t.Fatalf("request %s after the answer = %#v, %v, want approved", id, got, err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state := got.Common().State; state != approval.StateApproved {
+				t.Fatalf("request %s is %s after the answer, want approved", id, state)
 			}
 			waitForFile(t, started)
 			if line, _ := os.ReadFile(started); string(line) != tc.want+"\n" {

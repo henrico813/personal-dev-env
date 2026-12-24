@@ -108,8 +108,10 @@ esac`)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if shared := got.Common(); shared.PaneID != "w1:p2" || shared.Workspace != "pdev-release" || shared.SessionTitle != "OC | release" {
-				t.Fatalf("context = %#v", shared)
+			shared := got.Common()
+			context := [3]string{shared.PaneID, shared.Workspace, shared.SessionTitle}
+			if want := [3]string{"w1:p2", "pdev-release", "OC | release"}; context != want {
+				t.Fatalf("context = %q, want %q", context, want)
 			}
 			waitForFile(t, done)
 			if title, _ := os.ReadFile(done); string(title) != tc.title {
