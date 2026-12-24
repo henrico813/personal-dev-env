@@ -27,7 +27,7 @@ use super::elements::{
 use super::glance::{self, Glance};
 use super::groups::{self, Group, Item, Target};
 use super::panels::{self, GLANCE_HELP, Panel, PanelText, WIDE_COLUMNS};
-use super::queue::{NO_HUB, Queue};
+use super::queue::{BoardReading, NO_HUB};
 use super::sessions::{self, SessionGroup};
 use super::since;
 use crate::external::cards::{CardKey, CardNote};
@@ -104,7 +104,7 @@ pub(super) enum Line {
     /// A block's fold row on the first screen, such as `+ 2 more`,
     /// which opens its page with every row the block holds.
     Fold(Panel),
-    /// The first screen's fault row at this place in `Queue::problems`,
+    /// The first screen's fault row at this place in `BoardReading::problems`,
     /// which opens page 4.
     Fault(usize),
     /// The first screen's SINCE YOU LEFT row at this place in
@@ -167,7 +167,7 @@ pub(super) struct Details {
 
 /// What the screen shows, and which line is chosen.
 pub(crate) struct Board {
-    queue: Option<Queue>,
+    queue: Option<BoardReading>,
     groups: Vec<(Group, Vec<Item>)>,
     open: BTreeSet<Group>,
     /// Open groups that show every item, past `GROUP_LIMIT`.
@@ -256,7 +256,7 @@ impl Board {
     /// Shows a new read, keeping the chosen line when it is still
     /// there, else its place. A failed read keeps the old lines and
     /// shows the reason.
-    pub(crate) fn show_reading(&mut self, reading: Result<Queue, String>) {
+    pub(crate) fn show_reading(&mut self, reading: Result<BoardReading, String>) {
         let queue = match reading {
             Ok(queue) => queue,
             Err(reason) => {
@@ -278,7 +278,7 @@ impl Board {
 
     /// Shows a read a board saved before, with its time on top, until
     /// this board's first read replaces it.
-    pub(crate) fn show_saved_reading(&mut self, queue: Queue) {
+    pub(crate) fn show_saved_reading(&mut self, queue: BoardReading) {
         let saved_at = queue.read_at.clone();
         self.show_reading(Ok(queue));
         self.status = format!("saved {saved_at} · reading");
@@ -522,7 +522,7 @@ impl Board {
     }
 
     /// Returns the events SINCE YOU LEFT shows.
-    fn select_away_events<'a>(&self, queue: &'a Queue) -> &'a [away::AwayEvent] {
+    fn select_away_events<'a>(&self, queue: &'a BoardReading) -> &'a [away::AwayEvent] {
         away::find_events_since(&queue.events, self.since)
     }
 
@@ -1340,7 +1340,7 @@ pub(super) mod tests {
     /// past 90%, and its events are two reports and a `notes.md` line,
     /// the newest at `10:40`. It has no pull request list and no board
     /// limits.
-    pub(crate) fn make_sample_queue() -> Queue {
+    pub(crate) fn make_sample_reading() -> BoardReading {
         let make_session = |name: &str, state, why: &str, stage, tokens| {
             SessionRow::new(name.to_owned(), state, why.to_owned(), stage, tokens)
         };
@@ -1364,7 +1364,7 @@ pub(super) mod tests {
             criteria: vec!["- [ ] A failed upload retries.".to_owned()],
             ..CardNote::default()
         };
-        Queue {
+        BoardReading {
             read_at: "10:42".to_owned(),
             read_on: date(2026, 11, 15),
             took: Duration::from_millis(600),
@@ -1403,7 +1403,7 @@ pub(super) mod tests {
                 make_card("DEMO-KB-020", Stage::Todo, "Sort ready cards", &[]),
                 make_card("OPS-KB-001", Stage::Draft, "Watch the disks", &[]),
             ],
-            // Cards 004 and 005 are done, and `make_fold_queue` names them.
+            // Cards 004 and 005 are done, and `make_fold_reading` names them.
             card_keys: [
                 "DEMO-KB-001",
                 "DEMO-KB-002",
@@ -1509,11 +1509,11 @@ pub(super) mod tests {
         }
     }
 
-    /// Returns a board that shows `make_sample_queue` on the glance page,
+    /// Returns a board that shows `make_sample_reading` on the glance page,
     /// drawn once at 40x16.
     pub(crate) fn make_sample_board() -> Board {
         let mut board = Board::new(false);
-        board.show_reading(Ok(make_sample_queue()));
+        board.show_reading(Ok(make_sample_reading()));
         board.render_lines(40, 16);
         board
     }
@@ -1561,7 +1561,7 @@ pub(super) mod tests {
     /// off, or a fold row that miscounts, hides work from the user.
     #[test]
     fn render_lines_glance_shows_faults_then_blocks() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.problems = vec!["hub watcher stopped".to_owned()];
         let mut board = Board::new(false);
         board.show_reading(Ok(queue));
@@ -1595,7 +1595,7 @@ pub(super) mod tests {
     #[test]
     fn render_lines_glance_shows_events_since_visit() {
         let mut board = Board::new(false);
-        board.show_reading(Ok(make_sample_queue()));
+        board.show_reading(Ok(make_sample_reading()));
         let since = "2026-11-15T10:31:00Z".parse().ok();
 
         board.show_visit(since, Some(SignedDuration::from_mins(89)), &TimeZone::UTC);
@@ -1635,12 +1635,12 @@ pub(super) mod tests {
         assert_eq!(lines, expected);
     }
 
-    /// Returns `make_sample_queue` with a fold row in two blocks.
+    /// Returns `make_sample_reading` with a fold row in two blocks.
     /// WAITING ON YOU hides an auto run's hub and one question not asked
     /// today. SINCE YOU LEFT hides a report, a new worker and a finished
     /// card.
-    fn make_fold_queue() -> Queue {
-        let mut queue = make_sample_queue();
+    fn make_fold_reading() -> BoardReading {
+        let mut queue = make_sample_reading();
         queue.questions[0].asked_on = Some(queue.read_on);
         let make_question = |key: &str, asked_on| OpenQuestion {
             key: key.parse().unwrap(),
@@ -1687,7 +1687,7 @@ pub(super) mod tests {
     #[test]
     fn render_lines_glance_fold_names_hidden_rows() {
         let mut board = Board::new(false);
-        board.show_reading(Ok(make_fold_queue()));
+        board.show_reading(Ok(make_fold_reading()));
 
         let lines = board.render_lines(40, 16);
 
@@ -1731,7 +1731,7 @@ pub(super) mod tests {
     #[test]
     fn render_fold_rows_color_kinds_dim_rest() {
         let mut board = Board::new(true);
-        board.show_reading(Ok(make_fold_queue()));
+        board.show_reading(Ok(make_fold_reading()));
 
         let cells = render_cells(&mut board);
 
@@ -1766,7 +1766,7 @@ pub(super) mod tests {
     #[test]
     fn render_fold_rows_dim_when_color_off() {
         let mut board = Board::new(false);
-        board.show_reading(Ok(make_fold_queue()));
+        board.show_reading(Ok(make_fold_reading()));
 
         let cells = render_cells(&mut board);
 
@@ -1839,7 +1839,7 @@ pub(super) mod tests {
     /// they cannot see, and Enter acts on it blind.
     #[test]
     fn render_glance_scrolls_to_chosen_row_reversed() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.problems = ["one", "two", "three"]
             .map(|words| format!("fault {words}"))
             .to_vec();
@@ -1970,7 +1970,7 @@ pub(super) mod tests {
     #[test]
     fn dump_glance_lists_folded_rows_with_key() {
         let mut board = Board::new(false);
-        board.show_reading(Ok(make_sample_queue()));
+        board.show_reading(Ok(make_sample_reading()));
 
         let dump = board.dump(40, 16, None);
 
@@ -2046,7 +2046,7 @@ pub(super) mod tests {
     /// the rest, or the cards past the first four cannot be reached.
     #[test]
     fn handle_input_taps_fold_and_show_more() {
-        let (mut board, lines) = draw_active_page(make_many_ready_queue(), 16);
+        let (mut board, lines) = draw_active_page(make_many_ready_reading(), 16);
 
         board.handle_input(&tap_on(&lines, "v WORKING"));
         let folded = board.render_lines(40, 16);
@@ -2060,10 +2060,10 @@ pub(super) mod tests {
         assert_eq!(in_full[12], " none DEMO-KB-024 Ready card 24  Demo");
     }
 
-    /// `make_sample_queue` with four more cards ready to start, so UP
+    /// `make_sample_reading` with four more cards ready to start, so UP
     /// NEXT holds five and page 3 at 40x16 shows four with `+ 1 more`.
-    fn make_many_ready_queue() -> Queue {
-        let mut queue = make_sample_queue();
+    fn make_many_ready_reading() -> BoardReading {
+        let mut queue = make_sample_reading();
         queue.cards.extend((21..=24).map(|number| CardLine {
             key: format!("DEMO-KB-0{number}").parse().unwrap(),
             stage: Stage::Todo,
@@ -2076,7 +2076,7 @@ pub(super) mod tests {
 
     /// Returns a board that shows `queue` with page 3 open, drawn once
     /// at 40 by `rows`.
-    fn draw_active_page(queue: Queue, rows: u16) -> (Board, Vec<String>) {
+    fn draw_active_page(queue: BoardReading, rows: u16) -> (Board, Vec<String>) {
         let mut board = Board::new(false);
         board.show_reading(Ok(queue));
         board.render_lines(40, rows);
@@ -2090,7 +2090,7 @@ pub(super) mod tests {
     /// different card than the one they tapped.
     #[test]
     fn handle_input_scrolled_tap_opens_drawn_row() {
-        let (mut board, _) = draw_active_page(make_sample_queue(), 8);
+        let (mut board, _) = draw_active_page(make_sample_reading(), 8);
         board.handle_input(&press(KeyCode::PageDown));
         let scrolled = board.render_lines(40, 8);
 
@@ -2211,7 +2211,7 @@ pub(super) mod tests {
     /// still reports that it opened everything.
     #[test]
     fn dump_lists_hidden_cards_with_show_steps() {
-        let (mut board, _) = draw_active_page(make_many_ready_queue(), 16);
+        let (mut board, _) = draw_active_page(make_many_ready_reading(), 16);
 
         let dump = serde_json::to_value(board.dump(40, 16, None)).unwrap();
 
@@ -2255,7 +2255,7 @@ pub(super) mod tests {
     /// sends an agent's steps away from the row forever.
     #[test]
     fn dump_names_scroll_toward_hidden_rows() {
-        let (mut board, _) = draw_active_page(make_sample_queue(), 5);
+        let (mut board, _) = draw_active_page(make_sample_reading(), 5);
         board.handle_input(&press(KeyCode::PageDown));
 
         let dump = board.dump(40, 5, None);
@@ -2378,9 +2378,9 @@ pub(super) mod tests {
         let (mut board, lines) = open_sample_page('1');
         board.handle_input(&tap_on(&lines, "DEMO-KB-001"));
         board.handle_input(&press(KeyCode::Esc));
-        let tab_closed = Queue {
+        let tab_closed = BoardReading {
             waiting: Vec::new(),
-            ..make_sample_queue()
+            ..make_sample_reading()
         };
 
         board.show_reading(Ok(tab_closed));
@@ -2498,7 +2498,7 @@ pub(super) mod tests {
     /// user reads there whether a card in review can merge.
     #[test]
     fn render_lines_review_page_shows_card_pr() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.pull_requests = Some(vec![PullRequestLine {
             name_with_owner: "demo/app".to_owned(),
             number: 301,
@@ -2567,7 +2567,7 @@ pub(super) mod tests {
     /// row is there.
     #[test]
     fn render_lines_wide_glance_shows_detail_lines() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.events[1].text = "started demo-kb-001-build (p_1) from /h/handoff.md".to_owned();
         let mut board = Board::new(false);
         board.show_reading(Ok(queue));
@@ -2629,7 +2629,7 @@ pub(super) mod tests {
         board.handle_input(&press(KeyCode::Char('4')));
         let before = board.render_lines(40, 16);
         board.handle_input(&tap_on(&before, "card-sync"));
-        let mut later = make_sample_queue();
+        let mut later = make_sample_reading();
         later.sessions.retain(|row| row.name != "card-sync");
 
         board.show_reading(Ok(later));
@@ -2665,7 +2665,7 @@ pub(super) mod tests {
     /// nothing of.
     #[test]
     fn handle_input_c_refuses_when_nothing_closes() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue
             .sessions
             .retain(|row| !["old-search", "ship-docs"].contains(&row.name.as_str()));
@@ -2685,7 +2685,7 @@ pub(super) mod tests {
     /// sessions the user never saw listed.
     #[test]
     fn render_lines_clean_dialog_counts_hidden_rows() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.sessions.extend((1..=15).map(|number| SessionRow {
             name: format!("old-{number:02}"),
             state: Lifecycle::ToClose,
@@ -2786,7 +2786,7 @@ pub(super) mod tests {
         let mut board = make_sample_board();
         let start = Instant::now();
         board.handle_input_at(&press(KeyCode::Char('c')), start);
-        let mut later = make_sample_queue();
+        let mut later = make_sample_reading();
         later.runs = vec![PathBuf::from("/runs/other")];
         later.sessions.push(SessionRow {
             name: "late-close".to_owned(),

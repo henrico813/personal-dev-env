@@ -298,7 +298,7 @@ fn format_gauge_bar(usage: Usage) -> String {
 mod tests {
     use super::*;
 
-    use crate::board::view::tests::make_sample_queue;
+    use crate::board::view::tests::make_sample_reading;
 
     /// New OpenCode sessions crashed at 122 of 128 watch slots, so the
     /// gauge must warn from 90%, 116 of 128, and not at 115. A warning
@@ -306,7 +306,7 @@ mod tests {
     /// says `high`.
     #[test]
     fn machine_lines_mark_watch_high_at_90() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
         let below = Gauges {
             watch: Some(Usage {
                 used: 115,
@@ -330,7 +330,7 @@ mod tests {
     /// stopped.
     #[test]
     fn machine_lines_show_watcher_ok_when_checked() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines = format_machine_lines(&[], &queue.gauges, false, 40);
         let hubless = format_machine_lines(&[], &queue.gauges, true, 40);
@@ -345,7 +345,7 @@ mod tests {
     /// the fold hides a stopped watcher.
     #[test]
     fn machine_lines_put_red_faults_above_gauges() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
         let problems = ["hub watcher stopped".to_owned()];
 
         let lines = format_machine_lines(&problems, &queue.gauges, false, 40);
@@ -359,7 +359,7 @@ mod tests {
     /// kibibytes. A wrong unit misstates the free disk.
     #[test]
     fn machine_lines_show_free_disk_in_gib() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines = format_machine_lines(&[], &queue.gauges, false, 40);
 

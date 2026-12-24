@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::Outcome;
 use super::at;
-use crate::external::cards::BoardCounts;
+use crate::external::cards::CardBoardCounts;
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
@@ -94,7 +94,7 @@ enum News {
         session: SessionRef,
         tokens: u64,
     },
-    BoardOver(BoardCounts),
+    BoardOver(CardBoardCounts),
     /// Sessions that became `state` for the same `why`.
     Finished {
         state: String,
@@ -109,7 +109,7 @@ enum News {
         old: String,
         hub: String,
     },
-    Replaced,
+    Superseded,
     Timeout,
 }
 
@@ -125,7 +125,7 @@ struct NewsFacts<'a> {
     memory: &'a Memory,
     hub: &'a HubLine,
     /// Read only when the minute pass ran in this check.
-    board: Option<&'a BoardCounts>,
+    board: Option<&'a CardBoardCounts>,
     /// From the last minute pass, kept until each is listed.
     finished: &'a [FinishedSession],
 }
@@ -152,9 +152,9 @@ pub fn run_next(
     let _lock = run.take_watcher_lock()?;
     let started = Instant::now();
     loop {
-        if run.is_replaced(options.process_id)? {
+        if run.is_superseded(options.process_id)? {
             return Ok(make_outcome(
-                &News::Replaced,
+                &News::Superseded,
                 &HubLine::default(),
                 options.json,
             ));
@@ -164,8 +164,8 @@ pub fn run_next(
         if let Some(news) = check_for_news(tools, run, &hub, options, &now)? {
             // A newer watcher that took over during the check finds this
             // news again, so this one records nothing.
-            if run.is_replaced(options.process_id)? {
-                return Ok(make_outcome(&News::Replaced, &hub, options.json));
+            if run.is_superseded(options.process_id)? {
+                return Ok(make_outcome(&News::Superseded, &hub, options.json));
             }
             if let Some(kind) = record_news(&news) {
                 let event = Event {
@@ -281,7 +281,7 @@ fn run_minute_pass(
     agents: &[Agent],
     memory: &Memory,
     now: &Zoned,
-) -> Result<Option<BoardCounts>, HubError> {
+) -> Result<Option<CardBoardCounts>, HubError> {
     // A `card` failure skips the board, as `run_status` shows it.
     let mut board = tools.cards.read_board().ok().map(|board| board.counts);
     if let Some(counts) = &board {
@@ -313,7 +313,7 @@ fn run_minute_pass(
 /// Records `board_over` or `board_under` with the board's counts.
 fn record_board_state(
     run: &RunFolder,
-    counts: &BoardCounts,
+    counts: &CardBoardCounts,
     is_over: bool,
     now: &Zoned,
 ) -> Result<(), HubError> {
@@ -557,7 +557,7 @@ fn record_news(news: &News) -> Option<EventKind> {
             old: old.clone(),
             hub: hub.clone(),
         }),
-        News::NotSent { .. } | News::Unsure { .. } | News::Replaced | News::Timeout => None,
+        News::NotSent { .. } | News::Unsure { .. } | News::Superseded | News::Timeout => None,
     }
 }
 
@@ -623,7 +623,7 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
         News::UnadoptedHub { old, .. } => {
             format!("no hub handoff for {old} -> hub adopt {old} {hub}")
         }
-        News::Replaced => "replaced by a newer hub next".to_owned(),
+        News::Superseded => "replaced by a newer hub next".to_owned(),
         News::Timeout => format!("timeout {hub}"),
     }
 }
@@ -659,7 +659,7 @@ fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&s
             Some(format!("{reason}; start it from {}", review.display())),
         ),
         News::UnadoptedHub { old, .. } => ("unadopted_hub", Some(old.clone()), None),
-        News::Replaced => ("replaced", None, None),
+        News::Superseded => ("replaced", None, None),
         News::Timeout => ("timeout", None, None),
     };
     json!({
@@ -844,7 +844,7 @@ mod tests {
             ),
             (
                 "board-over",
-                News::BoardOver(BoardCounts {
+                News::BoardOver(CardBoardCounts {
                     active: 10,
                     in_review: 18,
                     active_limit: 8,

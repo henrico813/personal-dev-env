@@ -424,7 +424,7 @@ pub(super) fn fit(text: &str, width: usize) -> String {
 mod tests {
     use super::*;
 
-    use crate::board::view::tests::make_sample_queue;
+    use crate::board::view::tests::make_sample_reading;
 
     /// The sessions panel must sort each session into the group the
     /// clean pass sees, with its context and why, at 40 columns. A
@@ -433,7 +433,7 @@ mod tests {
     /// why it stays.
     #[test]
     fn session_lines_group_sessions_with_reasons() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines: Vec<String> = format_session_lines(&queue.sessions, 40, true)
             .into_iter()
@@ -465,7 +465,7 @@ mod tests {
     /// ones that wait on the hub would tell the user idle workers run.
     #[test]
     fn session_lines_count_working_when_room() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let wide = format_session_lines(&queue.sessions, 60, false);
         let phone = format_session_lines(&queue.sessions, 40, false);
@@ -479,7 +479,7 @@ mod tests {
     /// there hides sessions the user would close with c.
     #[test]
     fn session_lines_end_in_fold_row() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines: Vec<String> = format_session_lines(&queue.sessions, 40, false)
             .into_iter()

@@ -7,7 +7,7 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::{Outcome, format_columns};
-use crate::external::cards::{Board, CardKey, Stage};
+use crate::external::cards::{CardBoard, CardKey, Stage};
 use crate::shared::away::{self, TimeForm, format_away_time};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events;
@@ -113,7 +113,7 @@ struct StatusView {
     hub_next_running: bool,
     /// The board counts and the cards waiting on people outside the
     /// team, or why `Cards::read_board` failed.
-    board: Result<Board, String>,
+    board: Result<CardBoard, String>,
     counts: StateCounts,
     unread: Vec<String>,
     rows: Vec<StatusRow>,
@@ -213,7 +213,7 @@ fn format_status_text(view: &StatusView) -> Vec<String> {
         .board
         .as_ref()
         .ok()
-        .and_then(Board::format_blocked_line);
+        .and_then(CardBoard::format_blocked_line);
     let counts = &view.counts;
     let open = view.rows.len() - counts.parked;
     let unread = if view.unread.is_empty() {
@@ -355,7 +355,7 @@ fn describe_running(running: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::external::cards::{BlockedCard, BoardCounts};
+    use crate::external::cards::{BlockedCard, CardBoardCounts};
     use crate::external::git::Unsaved;
     use crate::external::programs::{SessionRef, opencode};
     use crate::shared::lifecycle::KeptReason;
@@ -430,8 +430,8 @@ mod tests {
             },
             watch_running: true,
             hub_next_running: false,
-            board: Ok(Board {
-                counts: BoardCounts {
+            board: Ok(CardBoard {
+                counts: CardBoardCounts {
                     active: 5,
                     in_review: 19,
                     active_limit: 8,

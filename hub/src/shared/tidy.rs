@@ -114,7 +114,7 @@ pub(crate) enum TidyOutcome {
     Forgot {
         name: String,
     },
-    Kept {
+    Stayed {
         name: String,
         reason: String,
     },
@@ -144,7 +144,7 @@ impl TidyOutcome {
                 card.as_str()
             ),
             TidyOutcome::Forgot { name } => format!("{} {name}", pick("forgot", "would forget")),
-            TidyOutcome::Kept { name, reason } => format!("kept {name}: {reason}"),
+            TidyOutcome::Stayed { name, reason } => format!("kept {name}: {reason}"),
             TidyOutcome::Stopped { problem } => format!("kept every session: {problem}"),
         }
     }
@@ -160,14 +160,14 @@ impl TidyOutcome {
 }
 
 /// Closes, parks and forgets what the collected facts allow, one
-/// action at a time, and adds a `Kept` outcome for each kept session
+/// action at a time, and adds a `Stayed` outcome for each kept session
 /// in `scope.names`. Only tabs that hold a session in `scope.names`,
 /// or tabs of a retiring workspace, close or park, as
 /// `plan_tidy_actions` says. Each agent in a retiring workspace that
-/// is not finished gets a `Kept` outcome too, and a retiring workspace
+/// is not finished gets a `Stayed` outcome too, and a retiring workspace
 /// whose every tab closed gets a `Closed` outcome. A live session's
 /// old parked record is deleted whatever its run.
-/// One failed action becomes a `Kept` outcome, and the pass keeps
+/// One failed action becomes a `Stayed` outcome, and the pass keeps
 /// going. So one bad card call does not leave every other finished
 /// session open.
 /// With `dry_run`, it only plans. The caller holds the tidy lock from
@@ -272,7 +272,7 @@ pub(crate) fn run_tidy_pass(
             | Lifecycle::ToPark
             | Lifecycle::Parked => continue,
         };
-        outcomes.push(TidyOutcome::Kept {
+        outcomes.push(TidyOutcome::Stayed {
             name: facts.name.clone(),
             reason: reason.to_owned(),
         });
@@ -310,7 +310,7 @@ pub(crate) fn find_retiring_workspaces(
     match list_auto_run_workspaces(tools, collected, &old_hubs) {
         Ok(retiring) => (retiring, Vec::new()),
         Err(why) => {
-            let kept = old_hubs.iter().map(|(facts, _)| TidyOutcome::Kept {
+            let kept = old_hubs.iter().map(|(facts, _)| TidyOutcome::Stayed {
                 name: format!("workspaces of {}", facts.name),
                 reason: why.clone(),
             });
@@ -644,7 +644,7 @@ pub(crate) fn plan_tidy_actions<'a>(
 
 /// Carries out one action after working out each session's state
 /// again, with `panes` as the pass read them. Any failure becomes a
-/// `Kept` outcome with its reason.
+/// `Stayed` outcome with its reason.
 fn apply_tidy_action(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -652,7 +652,7 @@ fn apply_tidy_action(
     panes: &[Pane],
     now: &Zoned,
 ) -> Vec<TidyOutcome> {
-    let make_kept_outcome = |name: &str, reason: String| TidyOutcome::Kept {
+    let make_stayed_outcome = |name: &str, reason: String| TidyOutcome::Stayed {
         name: name.to_owned(),
         reason,
     };
@@ -664,12 +664,12 @@ fn apply_tidy_action(
                     card: card.clone(),
                 },
                 Ok(ParkOutcome::Stays(verdict)) => {
-                    make_kept_outcome(&facts.name, verdict.pick_why_or_state().to_owned())
+                    make_stayed_outcome(&facts.name, verdict.pick_why_or_state().to_owned())
                 }
                 Ok(ParkOutcome::TabInUse) => {
-                    make_kept_outcome(&facts.name, TAB_HOLDS_WORK.to_owned())
+                    make_stayed_outcome(&facts.name, TAB_HOLDS_WORK.to_owned())
                 }
-                Err(error) => make_kept_outcome(&facts.name, error.to_string()),
+                Err(error) => make_stayed_outcome(&facts.name, error.to_string()),
             };
             vec![outcome]
         }
@@ -681,23 +681,23 @@ fn apply_tidy_action(
             |error| {
                 sessions
                     .iter()
-                    .map(|facts| make_kept_outcome(&facts.name, error.to_string()))
+                    .map(|facts| make_stayed_outcome(&facts.name, error.to_string()))
                     .collect()
             },
         ),
         TidyAction::Forget { name } => match tools.parked.delete_parked_record(name) {
             Ok(()) => vec![TidyOutcome::Forgot { name: name.clone() }],
-            Err(error) => vec![make_kept_outcome(name, error.to_string())],
+            Err(error) => vec![make_stayed_outcome(name, error.to_string())],
         },
         TidyAction::CloseShells { tab_id, names } => match close_shell_tab(tools, tab_id, panes) {
             Ok(true) => vec![describe_planned_action(action)],
             Ok(false) => names
                 .iter()
-                .map(|name| make_kept_outcome(name, TAB_HOLDS_WORK.to_owned()))
+                .map(|name| make_stayed_outcome(name, TAB_HOLDS_WORK.to_owned()))
                 .collect(),
             Err(error) => names
                 .iter()
-                .map(|name| make_kept_outcome(name, error.to_string()))
+                .map(|name| make_stayed_outcome(name, error.to_string()))
                 .collect(),
         },
         TidyAction::Keep { .. } | TidyAction::KeepPane { .. } => {
@@ -719,7 +719,7 @@ fn close_shell_tab(tools: &Tools<'_>, tab_id: &str, planned: &[Pane]) -> Result<
 
 /// Closes a tab once every session in it is still `to-close` and its
 /// panes still lose nothing, then logs `closed` and one `notes.md` line
-/// for each. A kept tab gives one `Kept` outcome per session.
+/// for each. A kept tab gives one `Stayed` outcome per session.
 fn close_finished_tab(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -743,7 +743,7 @@ fn close_finished_tab(
         let kept = sessions
             .iter()
             .zip(kept_whys)
-            .map(|(facts, kept_why)| TidyOutcome::Kept {
+            .map(|(facts, kept_why)| TidyOutcome::Stayed {
                 name: facts.name.clone(),
                 reason: kept_why.unwrap_or_else(|| TAB_NOW_IN_USE.to_owned()),
             });
@@ -787,7 +787,7 @@ fn describe_planned_action(action: &TidyAction<'_>) -> TidyOutcome {
             why: why.clone(),
         },
         TidyAction::Forget { name } => TidyOutcome::Forgot { name: name.clone() },
-        TidyAction::Keep { facts, why } => TidyOutcome::Kept {
+        TidyAction::Keep { facts, why } => TidyOutcome::Stayed {
             name: facts.name.clone(),
             reason: why.clone(),
         },
@@ -795,7 +795,7 @@ fn describe_planned_action(action: &TidyAction<'_>) -> TidyOutcome {
             names: names.clone(),
             why: RUN_OVER.to_owned(),
         },
-        TidyAction::KeepPane { name, reason } => TidyOutcome::Kept {
+        TidyAction::KeepPane { name, reason } => TidyOutcome::Stayed {
             name: name.clone(),
             reason: (*reason).to_owned(),
         },

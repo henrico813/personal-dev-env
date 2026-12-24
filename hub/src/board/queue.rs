@@ -1,5 +1,5 @@
 //! Reads what the board shows, through the same steps as `run_status`,
-//! into plain values the screen draws. Read `read_queue` first.
+//! into plain values the screen draws. Read `read_board_reading` first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -16,7 +16,7 @@ use super::machine::{self, Gauges};
 use super::pull_requests::{PullRequestLine, read_pull_requests};
 use super::seen;
 use crate::commands::auto;
-use crate::external::cards::{BoardCounts, CardKey, CardNote, ListedCard, Stage};
+use crate::external::cards::{CardBoardCounts, CardKey, CardNote, ListedCard, Stage};
 use crate::external::herdr::Agent;
 use crate::shared::lifecycle::{self, Lifecycle, describe_why};
 use crate::shared::questions::{OpenQuestion, read_open_questions};
@@ -45,7 +45,7 @@ const WATCH_STOPPED: &str = "hub watcher stopped";
 
 /// Everything the board shows, read at one moment.
 #[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct Queue {
+pub(crate) struct BoardReading {
     /// The time of the read, such as `10:42`.
     pub read_at: String,
     /// The day of the read, which question ages count up to.
@@ -92,7 +92,7 @@ pub(crate) struct Queue {
     pub pull_requests: Option<Vec<PullRequestLine>>,
     /// The active and in-review counts and limits `card board` gave, or
     /// `None` when it failed.
-    pub board: Option<BoardCounts>,
+    pub board: Option<CardBoardCounts>,
 }
 
 /// One card and the sessions that work on it.
@@ -178,11 +178,11 @@ pub(crate) struct WorkerStatus {
 /// `HubError::File` when the runs folder or a run folder file cannot be
 /// read. A failed `Cards` or OpenCode read becomes a problem line
 /// instead.
-pub(crate) fn read_queue(
+pub(crate) fn read_board_reading(
     tools: &Tools<'_>,
     hubs: &Hubs,
     time_zone: &TimeZone,
-) -> Result<Queue, HubError> {
+) -> Result<BoardReading, HubError> {
     let started = Instant::now();
     let now = Timestamp::now().to_zoned(time_zone.clone());
     let mut problems = Vec::new();
@@ -249,7 +249,7 @@ pub(crate) fn read_queue(
                 title: card.title,
                 workers: Vec::new(),
             });
-        return Ok(Queue {
+        return Ok(BoardReading {
             read_at: format_read_time(time_zone),
             read_on: now.date(),
             took: started.elapsed(),
@@ -358,7 +358,7 @@ pub(crate) fn read_queue(
             title: card.title,
         })
         .collect();
-    Ok(Queue {
+    Ok(BoardReading {
         read_at: format_read_time(time_zone),
         read_on: now.date(),
         took: started.elapsed(),

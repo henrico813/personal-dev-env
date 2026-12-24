@@ -64,7 +64,7 @@ pub trait Cards {
     }
     /// Returns the board's counts, their limits, and the cards waiting
     /// on people outside the team.
-    fn read_board(&self) -> Result<Board, CardError>;
+    fn read_board(&self) -> Result<CardBoard, CardError>;
     /// Adds one line to the card's Log.
     fn add_note(&self, key: &CardKey, text: &str) -> Result<(), CardError>;
     /// Adds a live agent's session ID to the card's sessions list.
@@ -76,7 +76,7 @@ pub trait Cards {
     /// Adds `text` as a new item at the end of a section; in Open Questions
     /// `card` puts a Q number and today's date in front. Each later line of
     /// `text` must start with two spaces, or `card` reads it as an item of its own.
-    fn add_item(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError>;
+    fn add_entry(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError>;
     /// Removes the Open Questions item numbered `Q<number>`. `card`
     /// logs the removal by `hub`, so no Herdr pane is needed.
     fn remove_question(&self, key: &CardKey, number: u32) -> Result<(), CardError>;
@@ -180,11 +180,11 @@ impl Cards for CardCli {
         notes
     }
 
-    fn read_board(&self) -> Result<Board, CardError> {
+    fn read_board(&self) -> Result<CardBoard, CardError> {
         let printed = self.run_card(&["board"])?;
         let counts = parse_board_counts(&printed)
             .ok_or_else(|| CardError::Failed("card board printed no counts".to_owned()))?;
-        Ok(Board {
+        Ok(CardBoard {
             counts,
             blocked: parse_blocked_cards(&printed),
         })
@@ -205,7 +205,7 @@ impl Cards for CardCli {
             .map(drop)
     }
 
-    fn add_item(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
+    fn add_entry(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
         self.run_card(&["add", "--", key.as_str(), section, text])
             .map(drop)
     }
@@ -461,14 +461,14 @@ pub struct LoggedSession {
 /// What `card board` gives. `board_over` and `board_under` events
 /// keep these fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BoardCounts {
+pub struct CardBoardCounts {
     pub active: u32,
     pub in_review: u32,
     pub active_limit: u32,
     pub in_review_limit: u32,
 }
 
-impl BoardCounts {
+impl CardBoardCounts {
     /// Returns true when a limited stage holds more cards than its
     /// limit.
     pub fn is_over(&self) -> bool {
@@ -478,7 +478,7 @@ impl BoardCounts {
 
 /// Writes the counts as `card board` prints them, such as
 /// `active 10 of 8, in-review 18 of 6`.
-impl fmt::Display for BoardCounts {
+impl fmt::Display for CardBoardCounts {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
@@ -495,13 +495,13 @@ impl fmt::Display for BoardCounts {
 
 /// What `card board` gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Board {
-    pub counts: BoardCounts,
+pub struct CardBoard {
+    pub counts: CardBoardCounts,
     /// The cards waiting on people outside the team, oldest first.
     pub blocked: Vec<BlockedCard>,
 }
 
-impl Board {
+impl CardBoard {
     /// Returns a line such as `blocked 2, oldest 8 days`, or `None`
     /// when the list is empty.
     pub fn format_blocked_line(&self) -> Option<String> {
@@ -683,7 +683,7 @@ fn parse_logged_session(words: &str) -> Option<LoggedSession> {
 
 /// Reads `card board` text. Returns `None` when the text lacks its
 /// `active N of M, in-review N of M` line.
-fn parse_board_counts(text: &str) -> Option<BoardCounts> {
+fn parse_board_counts(text: &str) -> Option<CardBoardCounts> {
     text.lines().find_map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
         let [
@@ -704,7 +704,7 @@ fn parse_board_counts(text: &str) -> Option<BoardCounts> {
         {
             return None;
         }
-        Some(BoardCounts {
+        Some(CardBoardCounts {
             active: active.parse().ok()?,
             in_review: in_review.parse().ok()?,
             active_limit: active_limit.trim_end_matches(',').parse().ok()?,
@@ -914,7 +914,7 @@ mod tests {
             (
                 "board",
                 board,
-                Some(BoardCounts {
+                Some(CardBoardCounts {
                     active: 9,
                     in_review: 24,
                     active_limit: 8,

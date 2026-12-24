@@ -185,7 +185,7 @@ impl HerdrCli {
     }
 
     /// Sends pane label options to Herdr for one pane.
-    fn report_pane_labels(&self, pane_id: &str, options: &[&str]) -> Result<(), HerdrError> {
+    fn send_pane_labels(&self, pane_id: &str, options: &[&str]) -> Result<(), HerdrError> {
         // Herdr takes the pane ID before --source and refuses it after.
         let mut args = vec!["pane", "report-metadata", pane_id, "--source", LABEL_SOURCE];
         args.extend_from_slice(options);
@@ -292,13 +292,13 @@ impl Herdr for HerdrCli {
         if states.contains(&AgentStatus::Idle) {
             options.extend(["--token", token.as_str()]);
         }
-        self.report_pane_labels(pane_id, &options)
+        self.send_pane_labels(pane_id, &options)
     }
 
     fn clear_marks(&self, pane_id: &str, away: bool) -> Result<(), HerdrError> {
         if !away {
             let options = ["--clear-state-labels", "--clear-token", NEEDS_YOU_TOKEN];
-            return self.report_pane_labels(pane_id, &options);
+            return self.send_pane_labels(pane_id, &options);
         }
         // Setting the labels replaces the marks, and Herdr refuses a
         // call that also sends --clear-state-labels.
@@ -307,7 +307,7 @@ impl Herdr for HerdrCli {
         for label in &labels {
             options.extend(["--state-label", label.as_str()]);
         }
-        self.report_pane_labels(pane_id, &options)
+        self.send_pane_labels(pane_id, &options)
     }
 
     fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError> {
@@ -317,7 +317,7 @@ impl Herdr for HerdrCli {
         for label in &labels {
             options.extend(["--state-label", label.as_str()]);
         }
-        self.report_pane_labels(pane_id, &options)
+        self.send_pane_labels(pane_id, &options)
     }
 
     fn show_waiting_count(
@@ -331,16 +331,16 @@ impl Herdr for HerdrCli {
         for label in &labels {
             options.extend(["--state-label", label.as_str()]);
         }
-        self.report_pane_labels(pane_id, &options)
+        self.send_pane_labels(pane_id, &options)
     }
 
     fn set_go_to(&self, pane_id: &str, go_to: Option<&str>) -> Result<(), HerdrError> {
         match go_to {
             Some(go_to) => {
                 let token = format!("{GO_TO_TOKEN}={go_to}");
-                self.report_pane_labels(pane_id, &["--token", token.as_str()])
+                self.send_pane_labels(pane_id, &["--token", token.as_str()])
             }
-            None => self.report_pane_labels(pane_id, &["--clear-token", GO_TO_TOKEN]),
+            None => self.send_pane_labels(pane_id, &["--clear-token", GO_TO_TOKEN]),
         }
     }
 
@@ -371,7 +371,7 @@ impl Herdr for HerdrCli {
             "--state-label",
             "done=your desk",
         ];
-        self.report_pane_labels(board_pane_id, &options)
+        self.send_pane_labels(board_pane_id, &options)
     }
 
     fn filter_agent_list(&self) -> Result<(), HerdrError> {

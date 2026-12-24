@@ -81,10 +81,10 @@ pub fn run_ask(
     if label.is_some() {
         picks::refuse_pick_while_here(tools, key)?;
     }
-    tools.cards.add_item(
+    tools.cards.add_entry(
         key,
         OPEN_QUESTIONS,
-        &format_item(&question, label.as_deref()),
+        &format_entry(&question, label.as_deref()),
     )?;
     let asked = format!("{} asks '{}'", key.as_str(), question[0]);
     let mut outcome = Outcome::from_line(match label {
@@ -153,7 +153,7 @@ pub fn run_answer(
     // listed rather than losing it.
     tools
         .cards
-        .add_item(key, DECISIONS, &format_item(&decision, None))?;
+        .add_entry(key, DECISIONS, &format_entry(&decision, None))?;
     let make_partly_done = |error: HubError| HubError::PartlyDone {
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),
         error: Box::new(error),
@@ -409,7 +409,7 @@ fn find_problems(lines: &[String]) -> Vec<String> {
 /// Returns `lines` as one card item, with `pick` as a `Pick:` line
 /// right under the title. Each line after the first starts with two
 /// spaces, so `card` keeps the whole question as one item.
-fn format_item(lines: &[String], pick: Option<&str>) -> String {
+fn format_entry(lines: &[String], pick: Option<&str>) -> String {
     let mut item = lines.to_vec();
     if let Some(label) = pick {
         item.insert(1, format!("{PICK} {label}"));

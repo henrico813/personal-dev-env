@@ -214,7 +214,7 @@ pub(crate) fn collect_session_facts(
                 stage,
                 has_open_question: has_listed_question(note, stage),
                 newer_session_live: note
-                    .is_some_and(|note| has_newer_live_session(note, session_id, &live_ids)),
+                    .is_some_and(|note| has_newer_running_session(note, session_id, &live_ids)),
                 from_report: false,
             })
         };
@@ -483,7 +483,7 @@ fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
 /// Tells whether this session has a later session on the card's list
 /// that is still live. A session the card does not list never counts
 /// as handed off.
-fn has_newer_live_session(
+fn has_newer_running_session(
     note: &CardNote,
     session_id: Option<&str>,
     live_ids: &BTreeSet<String>,
@@ -522,7 +522,7 @@ mod tests {
     /// stays. Reading the order backwards, or counting a session the
     /// card never listed, would close the session that does the work.
     #[test]
-    fn has_newer_live_session_needs_later_id() {
+    fn has_newer_running_session_needs_later_id() {
         let note = CardNote {
             sessions: vec![
                 "ses_plan".to_owned(),
@@ -567,7 +567,7 @@ mod tests {
         for case in cases {
             let live_ids = case.live.iter().map(|id| (*id).to_owned()).collect();
 
-            let newer = has_newer_live_session(&note, Some(case.session_id), &live_ids);
+            let newer = has_newer_running_session(&note, Some(case.session_id), &live_ids);
 
             assert_eq!(newer, case.newer, "{}", case.name);
         }
