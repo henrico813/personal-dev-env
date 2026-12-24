@@ -55,7 +55,10 @@ func TestFindAdapterRefusesCapitalToolName(t *testing.T) {
 
 	_, err := FindAdapter("Tracker")
 
-	if err == nil || !strings.Contains(err.Error(), "tracker.json") {
+	if err == nil {
+		t.Fatal("FindAdapter() = nil, want an error naming tracker.json")
+	}
+	if !strings.Contains(err.Error(), "tracker.json") {
 		t.Errorf("FindAdapter() = %v, want an error naming tracker.json", err)
 	}
 }

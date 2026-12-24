@@ -80,16 +80,8 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 
 // An approved request must run through the real request binary. A
 // runner that cannot read its flag would leave other tools' requests waiting.
-func TestAnswerStartsRequestApprovalRunner(t *testing.T) {
-	// Built before FakeAdapter changes XDG_CONFIG_HOME, where go reads its settings.
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", bin, ".")
-	// TestMain runs the tests outside the checkout, so build from this file's folder.
-	_, thisFile, _, _ := runtime.Caller(0)
-	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build = %v\n%s", err, out)
-	}
+func TestAnswerStartsRequestRunner(t *testing.T) {
+	bin := buildRequestProgram(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	log := approvaltest.FakeAdapter(t, "demo", `case $1 in
 prepare) echo '{"protocol": 1, "payload": {}, "card": {"full": "add a comment", "risk": "normal", "phone": "ask"}}' ;;
@@ -103,12 +95,9 @@ esac`)
 
 	// The runner is detached, so its result shows up only in the saved request.
 	deadline := time.Now().Add(10 * time.Second)
-	for {
-		env, _, err := approval.LoadEnvelope(id)
-		if err == nil && env.State == approval.StateRan {
-			break
-		}
+	for !hasRequestRun(id) {
 		if time.Now().After(deadline) {
+			env, _, err := approval.LoadEnvelope(id)
 			t.Fatalf("request %s = %#v, %v after 10 seconds, want ran", id, env, err)
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -116,6 +105,30 @@ esac`)
 	if data, _ := os.ReadFile(log); string(data) != "prepare\nrun\n" {
 		t.Errorf("adapter log = %q, want one prepare and one run", data)
 	}
+}
+
+// Builds the real request program and returns its folder. Call it before
+// FakeAdapter changes XDG_CONFIG_HOME, where go reads its settings.
+func buildRequestProgram(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	build := exec.Command("go", "build", "-o", bin, ".")
+	// TestMain runs the tests outside the checkout, so build from this file's folder.
+	_, thisFile, _, _ := runtime.Caller(0)
+	build.Dir = filepath.Join(filepath.Dir(thisFile), "..", "..", "cmd", "request")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build = %v\n%s", err, out)
+	}
+	return bin
+}
+
+// Reports whether the detached runner has saved request id as ran.
+func hasRequestRun(id string) bool {
+	env, _, err := approval.LoadEnvelope(id)
+	if err != nil {
+		return false
+	}
+	return env.State == approval.StateRan
 }
 
 // Saves a pending demo request, as the request program does, and returns

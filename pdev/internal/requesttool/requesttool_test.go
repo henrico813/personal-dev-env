@@ -89,7 +89,7 @@ func approveWaitingRequest(t *testing.T) string {
 }
 
 // Runs the request program with args and returns its exit code and stdout.
-func runRequestApproval(t *testing.T, args ...string) (int, string) {
+func runRequestProgram(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	var out strings.Builder
 	approvaltest.Replace[io.Writer](t, &stdout, &out)
@@ -108,10 +108,13 @@ func TestDeclinedRequestExitsFourWithoutRun(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, addsComment))
 	answerAfterWaitStarts(t, approval.StateDeclined)
 
-	code, _ := runRequestApproval(t, "demo", "comment", file)
+	code, _ := runRequestProgram(t, "demo", "comment", file)
 
-	if code != 4 || readLog(log) != "prepare\n" {
-		t.Errorf("request = %d with log %q, want 4 and no run", code, readLog(log))
+	runLog := readLog(log)
+	exitedFour := code == 4
+	ranNothing := runLog == "prepare\n"
+	if !exitedFour || !ranNothing {
+		t.Errorf("request = %d with log %q, want 4 and no run", code, runLog)
 	}
 }
 
@@ -120,19 +123,23 @@ func TestDeclinedRequestExitsFourWithoutRun(t *testing.T) {
 func TestLateYesResultReachesAgentRerun(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, addsComment))
 	leaveUnanswered(t)
-	if code, _ := runRequestApproval(t, "demo", "comment", file); code != 3 {
+	if code, _ := runRequestProgram(t, "demo", "comment", file); code != 3 {
 		t.Fatalf("first request = %d, want 3", code)
 	}
 	id := approveWaitingRequest(t)
 
-	runnerCode, _ := runRequestApproval(t, approval.RunnerFlag, id)
+	runnerCode, _ := runRequestProgram(t, approval.RunnerFlag, id)
 	runLog := readLog(log)
-	code, out := runRequestApproval(t, "demo", "comment", file)
+	code, out := runRequestProgram(t, "demo", "comment", file)
 
-	if runnerCode != 0 || runLog != "prepare\nrun\n" {
+	runnerSucceeded := runnerCode == 0
+	ranOnce := runLog == "prepare\nrun\n"
+	if !runnerSucceeded || !ranOnce {
 		t.Errorf("runner = %d with log %q, want 0 and one run", runnerCode, runLog)
 	}
-	if code != 0 || out != "added app-31" {
+	rerunSucceeded := code == 0
+	printedResult := out == "added app-31"
+	if !rerunSucceeded || !printedResult {
 		t.Errorf("rerun = %d, %q, want 0, %q", code, out, "added app-31")
 	}
 }
@@ -145,7 +152,10 @@ func TestRerunReadsResultWithoutRunningAgain(t *testing.T) {
 	answerAfterWaitStarts(t, approval.StateApproved)
 
 	for i := 0; i < 3; i++ {
-		if code, out := runRequestApproval(t, "demo", "comment", file); code != 0 || out != "added app-31" {
+		code, out := runRequestProgram(t, "demo", "comment", file)
+		succeeded := code == 0
+		printedResult := out == "added app-31"
+		if !succeeded || !printedResult {
 			t.Errorf("call %d = %d, %q, want 0, %q", i+1, code, out, "added app-31")
 		}
 	}
@@ -160,7 +170,7 @@ func TestRerunReadsResultWithoutRunningAgain(t *testing.T) {
 func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	_, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneNone, addsComment))
 	leaveUnanswered(t)
-	runRequestApproval(t, "demo", "comment", file)
+	runRequestProgram(t, "demo", "comment", file)
 	// A live runner PID keeps the rerun from treating the request as new.
 	dismissed := approval.Queue(false)[0]
 	dismissed.Common().Dismissed = true
@@ -169,9 +179,12 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _ := runRequestApproval(t, "demo", "comment", file)
+	code, _ := runRequestProgram(t, "demo", "comment", file)
 
-	if queued := approval.Queue(false); code != 3 || len(queued) != 1 {
+	queued := approval.Queue(false)
+	stillWaiting := code == 3
+	queuedOnce := len(queued) == 1
+	if !stillWaiting || !queuedOnce {
 		t.Errorf("rerun = %d with %d requests in the popup queue, want 3 and 1", code, len(queued))
 	}
 }
@@ -184,7 +197,10 @@ func TestRerunAfterFailedRunExitsFive(t *testing.T) {
 	answerAfterWaitStarts(t, approval.StateApproved)
 
 	for i := 0; i < 2; i++ {
-		if code, out := runRequestApproval(t, "demo", "comment", file); code != 5 || out != "the tracker is read-only" {
+		code, out := runRequestProgram(t, "demo", "comment", file)
+		exitedFive := code == 5
+		printedToolOutput := out == "the tracker is read-only"
+		if !exitedFive || !printedToolOutput {
 			t.Errorf("call %d = %d, %q, want 5 and the tool's output", i+1, code, out)
 		}
 	}
@@ -199,13 +215,15 @@ func TestRerunAfterFailedRunExitsFive(t *testing.T) {
 func TestRetryMakesNewRequest(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, `echo '{"protocol": 1, "exit": 1, "output": "the tracker is read-only", "unchanged": true}'`))
 	answerAfterWaitStarts(t, approval.StateApproved)
-	runRequestApproval(t, "demo", "comment", file)
+	runRequestProgram(t, "demo", "comment", file)
 	leaveUnanswered(t)
 
-	retryCode, _ := runRequestApproval(t, "--retry", "demo", "comment", file)
-	rerunCode, _ := runRequestApproval(t, "demo", "comment", file)
+	retryCode, _ := runRequestProgram(t, "--retry", "demo", "comment", file)
+	rerunCode, _ := runRequestProgram(t, "demo", "comment", file)
 
-	if retryCode != 3 || rerunCode != 3 {
+	retryWaits := retryCode == 3
+	rerunWaits := rerunCode == 3
+	if !retryWaits || !rerunWaits {
 		t.Errorf("--retry = %d, rerun = %d, want 3 and 3", retryCode, rerunCode)
 	}
 	if got := readLog(log); got != "prepare\nrun\nprepare\n" {
@@ -219,11 +237,15 @@ func TestRetryNeverRerunsInterruptedRun(t *testing.T) {
 	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneAsk, "exit 1"))
 	answerAfterWaitStarts(t, approval.StateApproved)
 
-	firstCode, _ := runRequestApproval(t, "demo", "comment", file)
-	retryCode, _ := runRequestApproval(t, "--retry", "demo", "comment", file)
+	firstCode, _ := runRequestProgram(t, "demo", "comment", file)
+	retryCode, _ := runRequestProgram(t, "--retry", "demo", "comment", file)
 
-	if firstCode != 6 || retryCode != 6 || readLog(log) != "prepare\nrun\n" {
-		t.Errorf("request = %d, --retry = %d with log %q, want 6, 6 and one prepare and one run", firstCode, retryCode, readLog(log))
+	runLog := readLog(log)
+	firstInterrupted := firstCode == 6
+	retryInterrupted := retryCode == 6
+	ranOnce := runLog == "prepare\nrun\n"
+	if !firstInterrupted || !retryInterrupted || !ranOnce {
+		t.Errorf("request = %d, --retry = %d with log %q, want 6, 6 and one prepare and one run", firstCode, retryCode, runLog)
 	}
 }
 
@@ -249,10 +271,12 @@ func TestFailedPrepareExitsWithoutSaving(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, file := setUpDemoRequest(t, tc.script)
 
-			code, _ := runRequestApproval(t, "demo", "comment", file)
+			code, _ := runRequestProgram(t, "demo", "comment", file)
 
 			saved, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_STATE_HOME"), "pde", "approval", "*.json"))
-			if code != tc.want || len(saved) != 0 {
+			exitedAsWanted := code == tc.want
+			savedNothing := len(saved) == 0
+			if !exitedAsWanted || !savedNothing {
 				t.Errorf("request = %d and saved %v, want %d and nothing saved", code, saved, tc.want)
 			}
 		})
@@ -274,7 +298,7 @@ func TestPhoneQuestionOnlyForAskCards(t *testing.T) {
 			approvaltest.Replace(t, &approveProgram, func() (string, error) { return program, nil })
 			leaveUnanswered(t)
 
-			runRequestApproval(t, "demo", "comment", file)
+			runRequestProgram(t, "demo", "comment", file)
 
 			if asked := approval.Queue(false)[0].Common().MoshiPID != 0; asked != want {
 				t.Errorf("phone question started = %v, want %v", asked, want)
