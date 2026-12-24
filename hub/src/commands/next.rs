@@ -2,10 +2,11 @@
 //! prints one line. Read `run_next`, then `check_for_news`.
 //! `choose_news` is pure and holds the order of the news lines.
 //! `run_minute_pass` is the slow part, at most once a minute, which
-//! reads the `card board` counts and finds finished sessions. It never
-//! closes or parks a session, which only `run_clean` and `run_park` do.
-//! The one session it starts is an old hub's session review, once that
-//! hub's tab has closed, and only with `--start-reviews`.
+//! reads the `card board` counts and finds finished sessions and the
+//! cards a merge left open. It never closes or parks a session, which
+//! only `run_clean` and `run_park` do. The one session it starts is an
+//! old hub's session review, once that hub's tab has closed, and only
+//! with `--start-reviews`.
 
 use std::path::PathBuf;
 use std::thread;
@@ -16,7 +17,7 @@ use serde_json::json;
 
 use super::Outcome;
 use super::at;
-use crate::external::cards::CardBoardCounts;
+use crate::external::cards::{CardBoardCounts, ListedCard};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
@@ -26,7 +27,9 @@ use crate::shared::hub_line::{HubLine, read_hub_line};
 use crate::shared::hub_names;
 use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::messages::{self, SendOutcome};
-use crate::shared::run_folder::{FinishedSession, MinuteMark, RecordedHub, ReportFile, RunFolder};
+use crate::shared::run_folder::{
+    FinishedSession, MergeWait, MinuteMark, RecordedHub, ReportFile, RunFolder,
+};
 use crate::shared::session_review::{self, ReviewStart};
 use crate::shared::tidy;
 use crate::shared::{HubError, Tools};
@@ -101,6 +104,8 @@ enum News {
         names: Vec<String>,
         why: String,
     },
+    /// A card that `card merged` left open, with what holds it.
+    CardOpen(MergeWait),
     /// What this check did about an old hub's session review.
     Review(ReviewStart),
     /// An older hub of the run that no `handoff` event names, which
@@ -129,6 +134,8 @@ struct NewsFacts<'a> {
     board: Option<&'a CardBoardCounts>,
     /// From the last minute pass, kept until each is listed.
     finished: &'a [FinishedSession],
+    /// From the last minute pass, kept until each is printed.
+    merge_waits: &'a [MergeWait],
 }
 
 /// Claims the watcher and records the hub that runs it, takes the
@@ -230,6 +237,7 @@ fn check_for_news(
         hub,
         board: board.as_ref(),
         finished: mark.as_ref().map_or(&[], |mark| &mark.finished),
+        merge_waits: mark.as_ref().map_or(&[], |mark| &mark.merge_waits),
     }))
 }
 
@@ -271,11 +279,12 @@ fn is_minute_pass_due(
     state_changed || memory.read_count != last.read_count
 }
 
-/// Reads the `card board` counts and finds the finished sessions.
-/// Records whether they are over their limit on the run's first pass,
-/// and `board_under` when they fell back within it. Saves the minute
-/// mark with the finished sessions. Returns the counts when
-/// `card board` answered and the run's memory already held their state.
+/// Reads the `card board` counts and finds the finished sessions and
+/// the cards a merge left open. Records whether the counts are over
+/// their limit on the run's first pass, and `board_under` when they
+/// fell back within it. Saves the minute mark with the finished
+/// sessions and those cards. Returns the counts when `card board`
+/// answered and the run's memory already held their state.
 fn run_minute_pass(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -307,8 +316,23 @@ fn run_minute_pass(
             .collect(),
         read_count: memory.read_count,
         finished,
+        merge_waits: find_merge_waits(&collected.cards),
     })?;
     Ok(board)
+}
+
+/// Returns each card a merge left open, with what holds it, in the
+/// order `Cards::list_cards` gives.
+fn find_merge_waits(cards: &[ListedCard]) -> Vec<MergeWait> {
+    cards
+        .iter()
+        .filter_map(|card| {
+            Some(MergeWait {
+                card: card.key.clone(),
+                why: card.merge_wait.clone()?,
+            })
+        })
+        .collect()
 }
 
 /// Records `board_over` or `board_under` with the `card board` counts.
@@ -386,8 +410,8 @@ fn forget_left_sessions(
 /// nothing prints it again. Then come an old hub's review start,
 /// reports, blocked states, unanswered prods, timed messages held, the
 /// hub's own handoff, the `card board` counts crossing their limit,
-/// finished sessions not listed yet and older hubs left without a
-/// handoff.
+/// finished sessions not listed yet, cards a merge left open for a
+/// reason not printed yet and older hubs left without a handoff.
 fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     match facts.outcome {
         Some(SendOutcome::NotSent { name, reason }) => {
@@ -455,6 +479,13 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     }
     if let Some(news) = find_unlisted_finished(facts.finished, facts.memory) {
         return Some(news);
+    }
+    if let Some(wait) = facts
+        .merge_waits
+        .iter()
+        .find(|wait| facts.memory.merge_wait_told.get(&wait.card) != Some(&wait.why))
+    {
+        return Some(News::CardOpen(wait.clone()));
     }
     let own = facts.hub.name.as_deref()?;
     let handed_off_sessions = &facts.memory.handed_off_sessions;
@@ -547,6 +578,10 @@ fn record_news(news: &News) -> Option<EventKind> {
             state: state.clone(),
             names: names.clone(),
         }),
+        News::CardOpen(wait) => Some(EventKind::MergeWaitTold {
+            card: wait.card.clone(),
+            why: wait.why.clone(),
+        }),
         News::Review(ReviewStart::Started { old, reviewer }) => Some(EventKind::ReviewStarted {
             old: old.clone(),
             reviewer: reviewer.clone(),
@@ -611,6 +646,11 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
         News::Finished { state, names, why } => {
             format!("{state} {}: {why}; run hub clean", names.join(", "))
         }
+        News::CardOpen(wait) => format!(
+            "card open after merge {}: {} {hub}",
+            wait.card.as_str(),
+            wait.why
+        ),
         News::Review(ReviewStart::Started { reviewer, .. }) => {
             format!("review started {reviewer} {hub}")
         }
@@ -648,6 +688,11 @@ fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&s
         News::Finished { state, names, why } => {
             (state.as_str(), Some(names.join(", ")), Some(why.clone()))
         }
+        News::CardOpen(wait) => (
+            "card_open_after_merge",
+            Some(wait.card.as_str().to_owned()),
+            Some(wait.why.clone()),
+        ),
         News::Review(ReviewStart::Started { reviewer, .. }) => {
             ("review_started", Some(reviewer.clone()), None)
         }
@@ -732,6 +777,7 @@ mod tests {
             state_seqs: [("docs-fix".to_owned(), state_seq)].into(),
             read_count: 3,
             finished: Vec::new(),
+            merge_waits: Vec::new(),
         };
         let cases = [
             Case {
@@ -805,6 +851,7 @@ mod tests {
             hub: &hub,
             board: None,
             finished: &[],
+            merge_waits: &[],
         };
 
         let news = choose_news(&facts);

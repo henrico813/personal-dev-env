@@ -195,8 +195,8 @@ no session: DEMO-KB-004 active
 `hub next [--run DIR] [--timeout SECONDS] [--json]
 [--start-reviews]` waits until something needs the hub, prints one
 line, or two with a warning, and exits 0. While it waits, it sends held messages. At most
-once a minute it reads the board and finds finished sessions. It
-never closes or parks a session.
+once a minute it reads the board and finds finished sessions and the
+cards a merge left open. It never closes or parks a session.
 
 - `report NAME (hub 131k)`: NAME wrote a report.
 - `missed report NAME (hub 131k)`: the report waited 10 minutes with
@@ -215,6 +215,11 @@ never closes or parks a session.
 - `hand off now: hub at 152k`: the hub should hand off now.
 - `to-close NAMES: WHY; run hub clean`, or the same with `to-park`:
   sessions that finished, listed once.
+- `card open after merge KEY: WHY (hub 131k)`: `card merged` left
+  card KEY in its stage, and WHY is its reason, such as
+  `3 unticked in Acceptance Criteria`. Each card prints once for each
+  WHY. A new run prints it again until the card closes or gets a
+  `next:` note.
 - `no hub handoff for OLD -> hub adopt OLD (hub 131k)`: an older hub
   of the run is open, and no `handoff` named it. Each hub sees this
   once for each such OLD.

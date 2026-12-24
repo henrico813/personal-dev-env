@@ -1695,6 +1695,7 @@ CARD_REPLY_FIELDS = [
     "prs",
     "sessions",
     "open_questions",
+    "merge_wait",
 ]
 
 
@@ -2367,6 +2368,7 @@ class TestList:
                 "prs": [],
                 "sessions": ["opencode ses_abc"],
                 "open_questions": [],
+                "merge_wait": "",
             },
         ]
 
@@ -3570,6 +3572,89 @@ class TestMerged:
 
         assert result.returncode == 0
         assert path.read_text() == before
+
+    @pytest.mark.cmd_list
+    def test_list_json_gives_merge_wait(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card list --json says why a merge left an open card in its stage.
+
+        The hub learns that a merged card is still open from this field
+        alone. Without the reason, the card stays open and no one is told
+        what holds it.
+        """
+        write_card(
+            projects,
+            KEY,
+            "active",
+            "- [ ] Tested.\n- [ ] Read.",
+            prs=(MERGED_PR,),
+        )
+        run_card("merged", MERGED_PR)
+
+        result = run_card("list", "--json")
+
+        (listed,) = json.loads(result.stdout)
+        assert listed["merge_wait"] == "2 unticked in Acceptance Criteria"
+
+    @pytest.mark.cmd_list
+    @pytest.mark.cmd_edit
+    def test_list_json_drops_done_merge_wait(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """A card that closed after a merge left it open gives no reason.
+
+        Its Log keeps the old note for good. Reading that note for a done
+        card would have the hub report every such card as still open.
+        """
+        write_card(projects, KEY, "active", "- [ ] Tested.", prs=(MERGED_PR,))
+        run_card("merged", MERGED_PR)
+        run_card("edit", KEY, "Acceptance Criteria", "1", "--tick", "--by", "tester")
+        run_card("merged", MERGED_PR)
+
+        result = run_card("list", "--json")
+
+        (listed,) = json.loads(result.stdout)
+        assert listed["stage"] == "done"
+        assert listed["merge_wait"] == ""
+
+    @pytest.mark.cmd_list
+    @pytest.mark.cmd_note
+    def test_next_note_pauses_merge_wait_until_remerge(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        pr_states: Path,
+    ) -> None:
+        """A next note after the merge empties the reason until a new merge.
+
+        The note hands the card to the user. Without this, every new hub
+        run would report a card that only the user can close. A later
+        merge that leaves the card open must be reported again.
+        """
+        write_card(
+            projects,
+            KEY,
+            "in-review",
+            "- [ ] Looks right.",
+            prs=(MERGED_PR, OTHER_PR),
+        )
+        pr_states.write_text(f"{MERGED_PR} MERGED\n{OTHER_PR} MERGED\n")
+        run_card("merged", MERGED_PR)
+        run_card("note", KEY, "next: check the screen", "--by", "hub")
+
+        handed_over = run_card("list", "--json")
+        run_card("merged", OTHER_PR)
+        merged_again = run_card("list", "--json")
+
+        (listed,) = json.loads(handed_over.stdout)
+        assert listed["merge_wait"] == ""
+        (listed,) = json.loads(merged_again.stdout)
+        assert listed["merge_wait"] == "1 unticked in Acceptance Criteria"
 
     def test_moves_other_cards_when_gh_fails(
         self,
