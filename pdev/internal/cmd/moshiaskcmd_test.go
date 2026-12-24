@@ -36,7 +36,14 @@ func TestMoshiAnswersPendingRequest(t *testing.T) {
 			// moshiAsk runs in this test process, so the PID saved for the
 			// question is the test's own; the record was last changed an hour ago.
 			saved := time.Now().Add(-time.Hour).Round(0)
-			rec := approval.Record{Shared: approval.Shared{ID: tc.name, State: tc.state, Updated: saved, MoshiPID: os.Getpid()}}
+			rec := approval.Record{
+				Shared: approval.Shared{
+					ID:       tc.name,
+					State:    tc.state,
+					Updated:  saved,
+					MoshiPID: os.Getpid(),
+				},
+			}
 			if err := approval.Write(rec); err != nil {
 				t.Fatal(err)
 			}
@@ -79,7 +86,9 @@ func TestAnsweredRequestStopsPhoneAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := approval.Record{Shared: approval.Shared{ID: "popup", State: approval.StatePending, MoshiPID: pid}}
+	rec := approval.Record{
+		Shared: approval.Shared{ID: "popup", State: approval.StatePending, MoshiPID: pid},
+	}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +124,13 @@ func TestPhoneWaitsForPopupInHerdr(t *testing.T) {
 			t.Setenv("HERDR_ENV", tc.herdrEnv)
 			// The fake moshi-hook logs each call and approves.
 			log := approvaltest.FakeMoshiHook(t, `echo ask >> "$log"`)
-			rec := approval.Record{Shared: approval.Shared{ID: "new", State: approval.StatePending, Created: time.Now()}}
+			rec := approval.Record{
+				Shared: approval.Shared{
+					ID:      "new",
+					State:   approval.StatePending,
+					Created: time.Now(),
+				},
+			}
 			if err := approval.Save(rec); err != nil {
 				t.Fatal(err)
 			}
@@ -151,7 +166,9 @@ func TestPhoneAnswerClearsMarker(t *testing.T) {
 	// The fake moshi-hook approves at once; the fake herdr logs each call.
 	approvaltest.FakeMoshiHook(t, "exit 0")
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	if err := approval.Save(approval.Record{Shared: approval.Shared{ID: "phone", State: approval.StatePending, PaneID: "w1:p2"}}); err != nil {
+	if err := approval.Save(approval.Record{
+		Shared: approval.Shared{ID: "phone", State: approval.StatePending, PaneID: "w1:p2"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -172,7 +189,13 @@ func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 	approvaltest.FakeMoshiHook(t, `echo 'moshi-hook: not paired; run moshi-hook pair' >&2; exit 4`)
 	// moshiAsk runs in this test process, so the saved question PID is the
 	// test's own.
-	rec := approval.Record{Shared: approval.Shared{ID: "unpaired", State: approval.StatePending, MoshiPID: os.Getpid()}}
+	rec := approval.Record{
+		Shared: approval.Shared{
+			ID:       "unpaired",
+			State:    approval.StatePending,
+			MoshiPID: os.Getpid(),
+		},
+	}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +216,9 @@ func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 // request and let gh post.
 func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := approval.Save(approval.Record{Shared: approval.Shared{ID: "declined", State: approval.StateDeclined}}); err != nil {
+	if err := approval.Save(approval.Record{
+		Shared: approval.Shared{ID: "declined", State: approval.StateDeclined},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	discardStderr(t)
@@ -223,9 +248,19 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			// Record runner starts instead of starting the test binary.
 			var started []string
-			approvaltest.Replace(t, &runnerStart, func(s approval.Saved) { started = append(started, s.Common().ID) })
+			approvaltest.Replace(
+				t,
+				&runnerStart,
+				func(s approval.Saved) { started = append(started, s.Common().ID) },
+			)
 			// The saved runner PID belongs to a process that has already exited.
-			if err := approval.Save(approval.Record{Shared: approval.Shared{ID: "late", State: approval.StatePending, RunnerPID: deadPID(t)}}); err != nil {
+			if err := approval.Save(approval.Record{
+				Shared: approval.Shared{
+					ID:        "late",
+					State:     approval.StatePending,
+					RunnerPID: deadPID(t),
+				},
+			}); err != nil {
 				t.Fatal(err)
 			}
 

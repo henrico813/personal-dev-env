@@ -63,16 +63,23 @@ func StartRunner(s Saved, program string) {
 // Calls start when s has no live runner, such as one killed or lost on
 // reboot, so a late approval still runs. Callers hold the request lock.
 func EnsureRunner(s Saved, start func(Saved)) {
-	if pid := s.Common().RunnerPID; pid == 0 || !ProcessAlive(pid) {
-		start(s)
+	pid := s.Common().RunnerPID
+	hasRunner := pid != 0
+	if hasRunner && ProcessAlive(pid) {
+		return
 	}
+	start(s)
 }
 
 // Starts program, the pde-pr-approve path, as the phone question of s unless the
 // saved one still runs, and saves its PID in s. Callers hold the request lock.
 func StartMoshi(s Saved, program string) {
 	shared := s.Common()
-	if program == "" || shared.MoshiPID != 0 && ProcessAlive(shared.MoshiPID) {
+	if program == "" {
+		return
+	}
+	hasQuestion := shared.MoshiPID != 0
+	if hasQuestion && ProcessAlive(shared.MoshiPID) {
 		return
 	}
 	pid, err := StartDetached(program, "--moshi-ask", shared.ID)

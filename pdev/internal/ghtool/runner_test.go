@@ -27,7 +27,11 @@ func TestRunnerSavesApprovedOutputForRerun(t *testing.T) {
 	// Check the record every 10 milliseconds instead of every second, so the
 	// test is quick.
 	approvaltest.Replace(t, &runnerPoll, 10*time.Millisecond)
-	rec := approval.Record{Shared: approval.Shared{ID: "runner", State: approval.StatePending, Directory: workdir}, Args: []string{"pr", "create"}, GH: gh}
+	rec := approval.Record{
+		Shared: approval.Shared{ID: "runner", State: approval.StatePending, Directory: workdir},
+		Args:   []string{"pr", "create"},
+		GH:     gh,
+	}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +65,11 @@ func TestRunnerSavesApprovedOutputForRerun(t *testing.T) {
 func TestRunnerWithMissingGHKeepsApproval(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	discardStderr(t)
-	rec := approval.Record{Shared: approval.Shared{ID: "moved", State: approval.StateApproved}, Args: []string{"pr", "create"}, GH: filepath.Join(t.TempDir(), "gh")}
+	rec := approval.Record{
+		Shared: approval.Shared{ID: "moved", State: approval.StateApproved},
+		Args:   []string{"pr", "create"},
+		GH:     filepath.Join(t.TempDir(), "gh"),
+	}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +94,14 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 	// The saved runner PID belongs to a process that has already exited, and
 	// the request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
-	rec := approval.Record{Shared: approval.Shared{ID: "dead", RunnerPID: deadPID(t), State: approval.StatePending, Updated: saved}}
+	rec := approval.Record{
+		Shared: approval.Shared{
+			ID:        "dead",
+			RunnerPID: deadPID(t),
+			State:     approval.StatePending,
+			Updated:   saved,
+		},
+	}
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}

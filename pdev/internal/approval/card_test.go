@@ -51,7 +51,10 @@ func TestCheckCardRefusesBadCards(t *testing.T) {
 
 			err := CheckCard(card)
 
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err == nil {
+				t.Fatalf("CheckCard() = nil, want an error with %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("CheckCard() = %v, want an error with %q", err, tc.want)
 			}
 		})
