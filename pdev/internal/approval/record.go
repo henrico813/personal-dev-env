@@ -137,13 +137,13 @@ func Save(rec Record) error {
 // restart expiry, and the request would never expire. The caller holds the
 // request lock.
 func SaveKeepingAge(s Saved) error {
-	shared := s.Common()
+	shared := s.SharedFields()
 	stored, err := Load(shared.ID)
 	if err != nil {
 		return err
 	}
 	shared.Updated = stored.Updated
-	return s.write()
+	return s.writeFile()
 }
 
 // Write saves rec with its Updated time as given; Save is for a change.

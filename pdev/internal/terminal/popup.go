@@ -227,8 +227,8 @@ func AskPopup(
 		return "", err
 	}
 	defer leave()
-	card := s.Card()
-	v := &View{Card: card, Who: *s.Common(), Queue: queue}
+	card := s.BuildCard()
+	v := &View{Card: card, Who: *s.SharedFields(), Queue: queue}
 	if settle > 0 {
 		v.notice = SettleNotice
 	}

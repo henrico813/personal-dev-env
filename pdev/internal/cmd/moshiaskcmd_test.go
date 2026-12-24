@@ -251,7 +251,7 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 			approvaltest.Replace(
 				t,
 				&runnerStart,
-				func(s approval.Saved) { started = append(started, s.Common().ID) },
+				func(s approval.Saved) { started = append(started, s.SharedFields().ID) },
 			)
 			// The saved runner PID belongs to a process that has already exited.
 			if err := approval.Save(approval.Record{
