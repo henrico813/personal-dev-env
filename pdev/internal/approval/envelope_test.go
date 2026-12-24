@@ -57,11 +57,17 @@ func TestEnvelopeRunsPayloadOnceKeepsResult(t *testing.T) {
 		t.Fatal(loadErr)
 	}
 	runs, _ := os.ReadFile(runner.entry.Program + ".runs")
-	if first != OutcomeRan || second != OutcomeRanEarlier || saved.State != StateRan || saved.Key != "app-31" {
+	ranFirst := first == OutcomeRan
+	reportedEarlierRun := second == OutcomeRanEarlier
+	savedRan := saved.State == StateRan
+	savedKey := saved.Key == "app-31"
+	if !ranFirst || !reportedEarlierRun || !savedRan || !savedKey {
 		t.Errorf("outcomes %v (%v) then %v, saved %q with key %q, want ran then ran earlier with key app-31", first, err, second, saved.State, saved.Key)
 	}
 	// Saving escapes "<", so the program gets the payload as saved.
-	if strings.Count(string(runs), "\n") != 1 || !strings.Contains(string(runs), `"payload":{"add":["a \u003c b"]}`) {
+	ranOnce := strings.Count(string(runs), "\n") == 1
+	gotSavedPayload := strings.Contains(string(runs), `"payload":{"add":["a \u003c b"]}`)
+	if !ranOnce || !gotSavedPayload {
 		t.Errorf("program got %q, want the approved payload once", runs)
 	}
 }
@@ -161,7 +167,9 @@ func TestRunApprovedChecksEnvelopeBeforeRun(t *testing.T) {
 			if loadErr != nil {
 				t.Fatal(loadErr)
 			}
-			if outcome != tc.want || saved.State != StateApproved {
+			gotWantedOutcome := outcome == tc.want
+			stayedApproved := saved.State == StateApproved
+			if !gotWantedOutcome || !stayedApproved {
 				t.Errorf("outcome %v (%v), saved state %q, want %v and still approved", outcome, err, saved.State, tc.want)
 			}
 			if _, err := os.Stat(runner.entry.Program + ".runs"); !errors.Is(err, os.ErrNotExist) {
@@ -202,7 +210,10 @@ func TestRunApprovedInterruptsUntrustedRuns(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if first != OutcomeInterrupted || second != OutcomeInterrupted || saved.State != StateInterrupted {
+			interruptedFirst := first == OutcomeInterrupted
+			interruptedSecond := second == OutcomeInterrupted
+			savedInterrupted := saved.State == StateInterrupted
+			if !interruptedFirst || !interruptedSecond || !savedInterrupted {
 				t.Errorf("outcomes %v then %v, saved state %q, want interrupted", first, second, saved.State)
 			}
 		})
@@ -234,7 +245,11 @@ func TestRunApprovedRunsGitHubEnvelope(t *testing.T) {
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if outcome != OutcomeRan || runner.calls != 1 || saved.State != StateRan || saved.Output != "done\n" {
+	ran := outcome == OutcomeRan
+	ranOnce := runner.calls == 1
+	savedRan := saved.State == StateRan
+	savedOutput := saved.Output == "done\n"
+	if !ran || !ranOnce || !savedRan || !savedOutput {
 		t.Errorf("outcome %v (%v) after %d runs, saved %q with output %q, want ran once with done", outcome, err, runner.calls, saved.State, saved.Output)
 	}
 }

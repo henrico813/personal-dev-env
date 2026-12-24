@@ -11,10 +11,10 @@ type Saved interface {
 	Tool() string // The registry name, such as "github".
 	// What the Runner gets. An error, such as a payload that fails its hash,
 	// leaves the request approved and runs nothing.
-	RunInput() (RunInput, error)
+	BuildRunInput() (RunInput, error)
 	SetResult(res RunResult) // Copies the run's result into the request.
 	// Saves a change and restarts the four-hour expiry.
-	Save() error
+	SaveChange() error
 	// Saves the request with its Updated time as given.
 	write() error
 }
@@ -28,6 +28,6 @@ func (rec *Record) Tool() string { return GitHubTool }
 // Keeps only Exit and Output, since a pr-write record has no other result field.
 func (rec *Record) SetResult(res RunResult) { rec.Exit, rec.Output = res.Exit, res.Output }
 
-func (rec *Record) Save() error { return Save(*rec) }
+func (rec *Record) SaveChange() error { return Save(*rec) }
 
 func (rec *Record) write() error { return Write(*rec) }

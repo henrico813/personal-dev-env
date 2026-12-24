@@ -26,8 +26,8 @@ type Envelope struct {
 	Version   int    `json:"version"`
 	SavedTool string `json:"tool"` // Not Tool, which is Saved's method name.
 	Action    string `json:"action"`
-	// The registry program at creation, or GitHubAdapter. RunInput refuses to
-	// run once the registry names another.
+	// The registry program at creation, or GitHubAdapter. BuildRunInput
+	// refuses to run once the registry names another.
 	Adapter       string          `json:"adapter"`
 	Payload       json.RawMessage `json:"payload"`
 	PayloadSHA256 string          `json:"payload_sha256"`
@@ -50,12 +50,10 @@ func (e *NewerVersion) Error() string {
 	return fmt.Sprintf("request %s has version %d and needs a newer pdev", e.ID, e.Version)
 }
 
-// Returns SHA-256 of tool, action, request and requestDir, where request is
-// the request file's exact bytes. The ID needs no adapter call, so a rerun
-// finds its saved request even after the tool changed.
+// Hashes tool, action, the request file's bytes and requestDir as one JSON
+// array, so no file content can move a field boundary. The ID needs no adapter
+// call, so a rerun finds its saved request even after the tool changed.
 func BuildEnvelopeID(tool, action string, request []byte, requestDir string) string {
-	// json.Marshal writes request as one base64 string, so no file content can
-	// move a field boundary.
 	fields, _ := json.Marshal([]any{tool, action, request, requestDir})
 	return hashSHA256(fields)
 }
@@ -73,8 +71,7 @@ func LoadOrCreateEnvelope(a Adapter, action, requestDir, id string, request []by
 	if err != nil {
 		return nil, err
 	}
-	failedUnchanged := found && env.State == StateRan && env.Exit != 0 && env.Unchanged
-	if found && time.Since(env.Updated) <= Expiry && !(retry && failedUnchanged) {
+	if found && !env.needsPreparingAgain(retry) {
 		return env, nil
 	}
 	entry, err := findEntry(a.Tool())
@@ -98,6 +95,16 @@ func LoadOrCreateEnvelope(a Adapter, action, requestDir, id string, request []by
 		Payload: payload, PayloadSHA256: hashSHA256(payload), SavedCard: prepared.Card,
 	}
 	return env, SaveEnvelope(env)
+}
+
+// Reports whether env expired, or retry asks again after a run that failed
+// with Unchanged.
+func (env *Envelope) needsPreparingAgain(retry bool) bool {
+	expired := time.Since(env.Updated) > Expiry
+	ran := env.State == StateRan
+	exitedNonzero := env.Exit != 0
+	failedUnchanged := ran && exitedNonzero && env.Unchanged
+	return expired || (retry && failedUnchanged)
 }
 
 // Returns the adapter's error, or CheckCard's error when the adapter succeeds.
@@ -148,7 +155,7 @@ func (env *Envelope) Tool() string { return env.SavedTool }
 
 // Refuses a payload that no longer matches its hash, such as one changed by
 // a careless hand edit, and a request whose program is no longer registered.
-func (env *Envelope) RunInput() (RunInput, error) {
+func (env *Envelope) BuildRunInput() (RunInput, error) {
 	if hashSHA256(env.Payload) != env.PayloadSHA256 {
 		return RunInput{}, fmt.Errorf("request %s: its payload does not match payload_sha256", env.ID)
 	}
@@ -173,7 +180,7 @@ func (env *Envelope) SetResult(res RunResult) {
 	env.Key, env.URL, env.Verified, env.Unchanged = res.Key, res.URL, res.Verified, res.Unchanged
 }
 
-func (env *Envelope) Save() error { return SaveEnvelope(env) }
+func (env *Envelope) SaveChange() error { return SaveEnvelope(env) }
 
 func (env *Envelope) write() error { return writeJSON(buildEnvelopePath(env.ID), env) }
 

@@ -64,7 +64,9 @@ func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "req1 github ") {
+	loggedOnce := len(lines) == 1
+	loggedGitHubRun := strings.HasPrefix(lines[0], "req1 github ")
+	if !loggedOnce || !loggedGitHubRun {
 		t.Errorf("run log %q, want one line for req1 and github", log)
 	}
 }
@@ -107,7 +109,10 @@ func TestRunApprovedWaitsForRecordLock(t *testing.T) {
 	}
 	// Releasing the lock lets the waiting call run the request once.
 	lock.Close()
-	if outcome := <-done; outcome != OutcomeRan || len(runner.ran) != 1 {
+	outcome := <-done
+	outcomeRan := outcome == OutcomeRan
+	ranOnce := len(runner.ran) == 1
+	if !outcomeRan || !ranOnce {
 		t.Errorf("outcome %v after %d runs, want ran after 1", outcome, len(runner.ran))
 	}
 }
