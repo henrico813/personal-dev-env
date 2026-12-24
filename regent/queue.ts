@@ -1,8 +1,9 @@
 /**
  * The `/qu` queue, everything that waits on the user in one list. It
  * holds the approval requests that wait, each in-review card's next
- * step, and how many card questions wait. It imports nothing from Pi at
- * run time, so `node --test` runs its tests. Start with `readQueue`.
+ * step, how many card questions wait, and the sessions that wait in
+ * their tabs. It imports nothing from Pi at run time, so `node --test`
+ * runs its tests. Start with `readQueue`.
  */
 import { type Cut, type Exec, type ExecResult, readErrorLine } from "./board.ts";
 
@@ -14,13 +15,14 @@ const READ_TIMEOUT_MS = 30_000;
 
 /**
  * Reads the approvals and in-review cards, and returns the queue's
- * lines, uncut, ending with `questions`, the line `describeQuestionCount`
- * gives. A failed read gives a line that says why, and the other parts
- * still show.
+ * lines, uncut, ending with the lines the caller passes. Those are the
+ * line `describeQuestionCount` gives, then the lines
+ * `describeWaitingSessions` gives. A failed read gives a line that says
+ * why, and the other parts still show.
  */
-export async function readQueue(exec: Exec, questions: string): Promise<string[]> {
+export async function readQueue(exec: Exec, waits: string[]): Promise<string[]> {
   const [approvals, reviews] = await Promise.all([readApprovals(exec), readReviews(exec)]);
-  return [...approvals, ...reviews, questions];
+  return [...approvals, ...reviews, ...waits];
 }
 
 /** Cuts each line to `width` or 40 columns, whichever is less, so none wraps. */
