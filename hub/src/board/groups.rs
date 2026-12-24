@@ -1,6 +1,6 @@
 //! Sorts a `BoardReading` into the board's groups, such as one for cards
-//! needing the user's review, and writes each row's words and its
-//! details page. Nothing here draws. Read `build_groups` and
+//! needing the user's review, and writes each item's words and its
+//! details page without drawing them. Read `build_groups` and
 //! `describe_item` first.
 
 use std::cmp::Reverse;
@@ -27,15 +27,15 @@ pub(super) enum Group {
     /// that waits on the user.
     Idle,
     InReview,
-    /// Open pull requests no IN REVIEW row shows.
+    /// Open pull requests no IN REVIEW item shows.
     OtherPrs,
     Blocked,
     Todo,
     Draft,
 }
 
-/// The word a row starts with, which says whether anyone works on it
-/// now. Each word takes at most `Status::WIDTH` columns.
+/// The word an item starts with, which says whether anyone works on
+/// it now. Each word takes at most `Status::WIDTH` columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Status {
     /// It waits on the user.
@@ -128,23 +128,23 @@ impl Status {
     }
 }
 
-/// One line of the board's queue, the list of what waits on the user
-/// and what runs, such as ` run  DEMO-KB-001 Faster search  DevEnv`.
-/// A line is about a card, a question an agent asked the user, a
-/// waiting session or a problem.
+/// One line of a board group, such as
+/// ` run  DEMO-KB-001 Faster search  DevEnv`. An item is about a card, a
+/// pull request, a question an agent asked the user or a waiting
+/// session.
 #[derive(Debug)]
 pub(super) struct Item {
-    /// Stays the same across reads, so the choice can follow the row.
-    /// It is a card key, a question title, a session name or the
-    /// problem.
+    /// Stays the same across reads, so the choice can follow the item.
+    /// It is a card key, a session name, a pull request's repository
+    /// and number, or `passing-prs` for the folded item.
     pub id: String,
     /// The words in the middle of the line, such as
     /// `DEMO-KB-001 Faster search`.
     pub text: String,
-    /// A short word for the row's right end, such as `DevEnv` for the
-    /// project folder of a card, or `answer` on a WAITING ON YOU row.
+    /// A short word for the item's right end, such as `DevEnv` for the
+    /// project folder of a card, or `answer` on a WAITING ON YOU item.
     pub tag: String,
-    /// The dim line under the row, such as `today: Deploy tonight?`.
+    /// The dim line under the item, such as `today: Deploy tonight?`.
     pub detail: Option<String>,
     pub status: Status,
     pub target: Target,
@@ -159,7 +159,7 @@ pub(super) enum Target {
     Session(usize),
     /// A pull request in `BoardReading::pull_requests`.
     PullRequest(usize),
-    /// The folded row of passing pull requests no card links, with how
+    /// The folded item of passing pull requests no card links, with how
     /// many it folds.
     PassingPrs(usize),
 }
@@ -218,20 +218,20 @@ pub(super) fn build_groups(queue: &BoardReading) -> Vec<(Group, Vec<Item>)> {
     groups
 }
 
-/// Returns the WAITING ON YOU rows, one per card, where the card's
-/// open questions and its waiting sessions share a row. A waiting
-/// session with no card key has a row of its own, named by its auto
+/// Returns the WAITING ON YOU items, one per card, where the card's
+/// open questions and its waiting sessions share an item. A waiting
+/// session with no card key has an item of its own, named by its auto
 /// run, such as `Hub of auto run 24`, when it is that run's hub, else
-/// by its session name. Rows whose newest
-/// question was asked today come first, then `see tab` rows, then the
-/// older questions, newest first.
+/// by its session name. Items whose newest question was asked today
+/// come first, then `see tab` items, then the older questions, newest
+/// first.
 ///
-/// It builds the rows from `queue.questions` and `queue.waiting`.
+/// It builds the items from `queue.questions` and `queue.waiting`.
 /// `read_open_questions` fills `queue.questions`, the same list
 /// `hub waiting` gets from `read_open_items`.
 pub(super) fn list_waiting_items(queue: &BoardReading) -> Vec<Item> {
-    // Each row's id, a card key or a session name, with the places of
-    // its questions and sessions in the queue.
+    // Each item's id, a card key or a session name, with the places of
+    // its questions and sessions in `queue`.
     let mut rows: BTreeMap<String, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
     for (index, question) in queue.questions.iter().enumerate() {
         let id = question.key.as_str().to_owned();
@@ -261,9 +261,9 @@ pub(super) fn list_waiting_items(queue: &BoardReading) -> Vec<Item> {
     items
 }
 
-/// Returns one WAITING ON YOU row from the places in `queue` of a
+/// Returns one WAITING ON YOU item from the places in `queue` of a
 /// card's questions and waiting sessions, of which there is at least
-/// one. With two or more questions, the row shows the newest one with
+/// one. With two or more questions, the item shows the newest one with
 /// the oldest one's age and a count, such as
 /// `16 days old, +3 questions: Who updates the docs?`.
 fn build_waiting_item(
@@ -316,10 +316,10 @@ fn build_waiting_item(
     }
 }
 
-/// Returns the IN REVIEW rows, each card with its pull request's line
-/// under it, and the OTHER PULL REQUESTS rows, failing first. A pull
+/// Returns the IN REVIEW items, each card with its pull request's line
+/// under it, and the OTHER PULL REQUESTS items, failing first. A pull
 /// request belongs to a card only when the card's `prs:` link names it.
-/// Passing pull requests of no card fold into one last row.
+/// Passing pull requests of no card fold into one last item.
 fn list_review_items(queue: &BoardReading, mut cards: Vec<Item>) -> (Vec<Item>, Vec<Item>) {
     let pull_requests = list_pull_requests(queue);
     let mut shown = BTreeSet::new();
@@ -376,7 +376,7 @@ fn list_review_items(queue: &BoardReading, mut cards: Vec<Item>) -> (Vec<Item>, 
     (cards, rows)
 }
 
-/// Returns an OTHER PULL REQUESTS row, such as
+/// Returns an OTHER PULL REQUESTS item, such as
 /// `DevEnv #60 DEMO-KB-002 Faster board`, with its check word as the
 /// tag.
 /// Its status word takes the check's color, red for a failed check.
@@ -402,7 +402,7 @@ fn build_pr_item(queue: &BoardReading, pull_requests: &[PullRequestLine], at: us
     }
 }
 
-/// Returns the project label of a pull request's row, such as
+/// Returns the project label of a pull request's item, such as
 /// `DevEnv`, from a card whose `prs:` link names the same repository.
 /// The `prs` list names no project, so without such a card in
 /// `BoardReading::notes` the label is the repository name, such as `app`.
@@ -429,7 +429,7 @@ fn list_pull_requests(queue: &BoardReading) -> &[PullRequestLine] {
     queue.pull_requests.as_deref().unwrap_or_default()
 }
 
-/// Tells whether `pull_request` folds into the `+ N pass, no card` row.
+/// Tells whether `pull_request` folds into the `+ N pass, no card` item.
 fn is_folded(queue: &BoardReading, pull_request: &PullRequestLine) -> bool {
     pull_request.check == CheckResult::Pass && find_pr_card(queue, pull_request).is_none()
 }
@@ -570,7 +570,7 @@ fn describe_question_age(asked_on: Date, read_on: Date) -> String {
     }
 }
 
-/// Returns a question's age on its WAITING ON YOU row, such as `today`,
+/// Returns a question's age on its WAITING ON YOU item, such as `today`,
 /// `2 days old` or `undated`.
 fn format_question_age(asked_on: Option<Date>, read_on: Date) -> String {
     let Some(asked_on) = asked_on else {
@@ -591,7 +591,7 @@ fn count_days_between(asked_on: Date, read_on: Date) -> i32 {
         .max(0)
 }
 
-/// Returns a board line's words with the card key in front, such as
+/// Returns an item's words with the card key in front, such as
 /// `DEMO-KB-001 Faster search` from `Faster search`. A card key is the
 /// ID at the start of a card's name. Words with no card, or that
 /// already start with the card key, come back unchanged. Empty words
@@ -605,7 +605,7 @@ pub(super) fn put_card_key_first(key: Option<&CardKey>, words: &str) -> String {
     }
 }
 
-/// Returns the queue line of one card, such as
+/// Returns the item of one card, such as
 /// ` run  DEMO-KB-001 Faster search  DevEnv`, where `DevEnv` is the
 /// card's project folder. `sessions` give the states of its workers.
 fn build_card_item(index: usize, card: &CardLine, sessions: &[SessionRow]) -> Item {
@@ -790,7 +790,7 @@ mod tests {
     }
 
     /// A card with a question and a waiting tab must take one WAITING
-    /// ON YOU row, or the user counts two things to do where there is
+    /// ON YOU item, or the user counts two things to do where there is
     /// one. A tab with no question comes before older questions.
     #[test]
     fn list_waiting_items_merges_question_and_tab() {
@@ -826,7 +826,7 @@ mod tests {
         );
     }
 
-    /// An auto run's hub has no card, so its row must name the run it
+    /// An auto run's hub has no card, so its item must name the run it
     /// leads. A bare session name such as `auto-hub-24` makes the user
     /// work out which run waits on them.
     #[test]
@@ -844,9 +844,9 @@ mod tests {
         assert_eq!(texts, ["Hub of auto run 24", "DEMO-KB-001 Faster search"]);
     }
 
-    /// A waiting session named after a card the board lacks, such as
-    /// `merge-553`, keeps its own name for its row. Folding it under a
-    /// card key would point the user at a card that does not exist.
+    /// A waiting session named after a card that `card list` lacks, such
+    /// as `merge-553`, keeps its own name for its item. Folding it under
+    /// a card key would point the user at a card that does not exist.
     #[test]
     fn list_waiting_items_off_board_keeps_name() {
         let mut queue = make_sample_reading();
@@ -872,7 +872,7 @@ mod tests {
         );
     }
 
-    /// A card with several questions keeps one row that says how many
+    /// A card with several questions keeps one item that says how many
     /// more wait, how old the oldest is and what the newest asks, so
     /// the user sees both the backlog and the next thing to answer.
     #[test]
@@ -901,7 +901,7 @@ mod tests {
     }
 
     /// Page 5 lists the pull requests of no card failing first and
-    /// folds the passing ones into one row, so a failing one is never
+    /// folds the passing ones into one item, so a failing one is never
     /// lost below them on a phone.
     #[test]
     fn build_groups_folds_passing_prs_after_failing() {

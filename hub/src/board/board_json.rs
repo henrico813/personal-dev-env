@@ -1,8 +1,8 @@
 //! Prints `hub board --json`, one board read trimmed to what the Pi
-//! hub's board strip and answer screen show. It reads through
-//! `read_board_reading`, as `print_board` does, and takes each count from the
-//! code that draws the board's headings, so the two never disagree.
-//! Read `print_board_json` first.
+//! hub's board strip and answer screen show. Read `print_board_json`
+//! first, which reads through `read_board_reading` and takes each
+//! count from the code that draws the board's headings, so the JSON
+//! and the board never disagree.
 
 use std::cmp::Reverse;
 use std::io;

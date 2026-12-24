@@ -111,7 +111,7 @@ struct StatusView {
     /// A running `run_next` holds this run folder's `.watcher.lock`. It ends
     /// after each line, so the hub starts it again.
     hub_next_running: bool,
-    /// The board counts and the cards waiting on people outside the
+    /// The `card board` counts and the cards waiting on people outside the
     /// team, or why `Cards::read_board` failed.
     board: Result<CardBoard, String>,
     counts: StateCounts,

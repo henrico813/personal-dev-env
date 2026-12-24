@@ -688,7 +688,7 @@ impl HerdrError {
         )
     }
 
-    /// Tells whether no live agent has the name.
+    /// Tells whether no running agent has the name.
     pub(crate) fn is_agent_not_found(&self) -> bool {
         matches!(
             self,

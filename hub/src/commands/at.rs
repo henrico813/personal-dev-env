@@ -41,7 +41,7 @@ pub struct AtRequest {
 pub enum Recipients {
     /// These agent names.
     Names(Vec<String>),
-    /// Every live worker, found when the time comes.
+    /// Every running worker, found when the time comes.
     AllWorkers,
 }
 
@@ -137,9 +137,9 @@ pub(crate) fn hold_due_messages(
     Ok(())
 }
 
-/// Returns the names of the live workers. A worker's name holds the key
-/// of a card on the board, or it has reported in this run, and it is
-/// never a hub. Other sessions are the user's own.
+/// Returns the names of the running workers. A worker's name holds the
+/// key of a card that `card list` gave, or it has reported in this run,
+/// and it is never a hub. Other sessions are the user's own.
 fn list_running_workers(
     run: &RunFolder,
     agents: &[Agent],

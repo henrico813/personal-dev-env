@@ -202,7 +202,7 @@ fn run_next_prints_unanswered_prod_once() {
 
 /// A worker that ignores a second prod, for a later report it owes,
 /// must wake the hub again. Otherwise the hub never learns that the
-/// worker stalled a second time.
+/// worker sat idle a second time.
 #[test]
 fn run_next_prints_later_prod_again() {
     let test_tools = TestTools::new();
@@ -455,12 +455,12 @@ fn run_next_records_nothing_once_superseded() {
     assert_eq!(next_check, "report notes-fix (hub -)");
 }
 
-/// The hub must hear once when the board goes over its limit, so it
-/// starts no new work, and again after it fell back and rose again.
-/// Telling it on every check costs a hub turn each time, and never
-/// telling it again lets the board pile up a second time. A board
-/// already over its limit when the run starts is not a crossing, so
-/// the first check stays quiet.
+/// The hub must hear once when the `card board` counts go over their
+/// limit, so it starts no new work, and again after they fell back and
+/// rose again. Telling it on every check costs a hub turn each time,
+/// and never telling it again lets the cards pile up a second time.
+/// Counts already over their limit when the run starts are not a
+/// crossing, so the first check stays quiet.
 #[test]
 fn run_next_wakes_once_per_board_crossing() {
     let mut test_tools = TestTools::new();
@@ -862,7 +862,7 @@ fn run_next_skips_review_already_running() {
         .push(make_agent("review-kanban-hub-1", AgentStatus::Working));
 
     let line = check_once_starting_reviews(&test_tools);
-    // Once the live review is gone, the recorded start must still stop
+    // Once the review session is gone, the recorded start must still stop
     // a later check from starting a second one.
     test_tools
         .herdr

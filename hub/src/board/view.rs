@@ -1145,8 +1145,8 @@ impl Board {
         Step::Stay
     }
 
-    /// Chooses the session at `index` in the queue's sessions. It never
-    /// jumps.
+    /// Chooses the session at `index` in the board reading's sessions.
+    /// It never jumps.
     fn choose_session(&mut self, index: usize) {
         self.chosen_session = self
             .queue
@@ -1332,7 +1332,7 @@ pub(super) mod tests {
     use crate::shared::lifecycle::{KeptReason, Lifecycle};
     use crate::shared::questions::OpenQuestion;
 
-    /// A queue with five cards in progress, one needing the user's
+    /// A board reading with five cards in progress, one needing the user's
     /// review, a question, a session that waits on the user as the
     /// worker of DEMO-KB-003, one card ready to start and one the user
     /// has not refined. Its sessions fill every session group, one
@@ -1637,8 +1637,8 @@ pub(super) mod tests {
 
     /// Returns `make_sample_reading` with a fold row in two blocks.
     /// WAITING ON YOU hides an auto run's hub and one question not asked
-    /// today. SINCE YOU LEFT hides a report, a new worker and a finished
-    /// card.
+    /// today, and SINCE YOU LEFT hides a report, a new worker and a
+    /// finished card.
     fn make_fold_reading() -> BoardReading {
         let mut queue = make_sample_reading();
         queue.questions[0].asked_on = Some(queue.read_on);

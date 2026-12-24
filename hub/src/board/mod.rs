@@ -105,7 +105,8 @@ enum Job {
 
 /// What the reader thread sends back to the board.
 enum Reply {
-    /// Boxed, since a queue is far larger than the other replies.
+    /// Boxed, since a board reading is far larger than the other
+    /// replies.
     Reading(Box<Result<BoardReading, String>>),
     /// A jump failed, with the reason.
     JumpFailed(String),

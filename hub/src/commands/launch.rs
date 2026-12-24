@@ -58,8 +58,8 @@ pub enum LaunchMode {
 /// # Errors
 ///
 /// `HubError::NotDone` before anything changes, for a missing handoff,
-/// a live agent named NAME, or no workspace to open in. For a
-/// successor, also when no live agent runs the caller's session or the
+/// a running agent named NAME, or no workspace to open in. For a
+/// successor, also when no agent runs the caller's session or the
 /// session has no reply to take the model from. `HubError::Card` when
 /// `Cards::move_to_active` refuses the move, also before the start. A
 /// start that fails after the move is `HubError::PartlyDone` worded
@@ -90,8 +90,8 @@ pub fn run_launch(
     if agents.iter().any(|agent| agent.name == name) {
         return Err(HubError::NotDone(format!("{name} already runs")));
     }
-    // A name such as `merge-553` has a key's shape, so only a card on
-    // the board makes it a card session.
+    // A name such as `merge-553` has a key's shape, so only a card
+    // that `card list` gives makes it a card session.
     let named_key = CardKey::find_in_name(name);
     let listed_card = match &named_key {
         Some(key) => tools

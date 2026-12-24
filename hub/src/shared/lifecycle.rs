@@ -145,13 +145,13 @@ pub(crate) struct SessionFacts {
     pub reports: ReportFacts,
     pub messages: MessageCounts,
     pub unsaved: Unsaved,
-    /// True when a pending, approved or running approval request came
-    /// from this session's pane or session ID. Such a request
+    /// True when a pending, approved or running pde-gh-write request
+    /// came from this session's pane or session ID. Such a request
     /// asks the user to approve a pull request change. A request file
-    /// that does not parse sets it for every live session.
+    /// that does not parse sets it for every running session.
     pub approval_pending: bool,
     /// True when this session's pane or session ID filed a
-    /// approval request that is no longer open and changed in the
+    /// pde-gh-write request that is no longer open and changed in the
     /// last hour. A worker that just merged one pull request may still
     /// have more to do.
     pub filed_request_recently: bool,
@@ -178,7 +178,7 @@ pub(crate) struct CardFacts {
     pub stage: Stage,
     /// The card holds an Open Questions item that `hub waiting` lists.
     pub has_open_question: bool,
-    /// A later session on the same card is live, as after a handoff.
+    /// A later session on the same card runs, as after a handoff.
     pub newer_session_live: bool,
     /// The card comes from the session's newest report, not its name
     /// or session ID.
@@ -225,7 +225,7 @@ fn count_minutes_up(duration: SignedDuration) -> i64 {
 /// Returns the verdict of the first lifecycle rule that matches.
 fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
     let stage = facts.card.as_ref().map(|card| card.stage);
-    // Rule 1. Facts give a session with no live agent only for a
+    // Rule 1. Facts give a session with no running agent only for a
     // parked record. Its record goes once its card's work is over.
     let Some(agent) = &facts.agent else {
         return match stage {
@@ -337,7 +337,7 @@ pub(crate) fn find_tab_wait(agent: &Agent) -> Option<&'static str> {
 
 /// Returns the first check that keeps a finished session open. The
 /// checks look for unsaved work, then the user in its pane, then a
-/// waiting or recent approval request, then an open wait record. A
+/// waiting or recent pde-gh-write request, then an open wait record. A
 /// session that would be parked also needs a way to reopen it.
 fn find_kept_reason(facts: &SessionFacts, agent: &Agent, needs_reopen: bool) -> Option<Verdict> {
     match &facts.unsaved {
@@ -374,15 +374,15 @@ fn find_kept_reason(facts: &SessionFacts, agent: &Agent, needs_reopen: bool) -> 
     None
 }
 
-/// Returns `to-close` with WHY, unless the user is in the pane or an
-/// approval request waits or changed lately. git does not look,
+/// Returns `to-close` with WHY, unless the user is in the pane or a
+/// pde-gh-write request waits or changed lately. git does not look,
 /// since a newer hub or session owns the worktree.
 fn make_close_unless_user_waits(facts: &SessionFacts, agent: &Agent, why: &str) -> Verdict {
     find_focus_or_approval(facts, agent).unwrap_or_else(|| make_verdict(Lifecycle::ToClose, why))
 }
 
-/// Returns a kept verdict when the user is in the pane, or an approval
-/// request from it waits or changed in the last hour.
+/// Returns a kept verdict when the user is in the pane, or a
+/// pde-gh-write request from it waits or changed in the last hour.
 fn find_focus_or_approval(facts: &SessionFacts, agent: &Agent) -> Option<Verdict> {
     if agent.focused {
         return Some(make_kept(KeptReason::UserInPane));

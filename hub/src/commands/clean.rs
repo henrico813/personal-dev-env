@@ -300,7 +300,7 @@ pub fn run_park(
 ///
 /// # Errors
 ///
-/// `HubError::NotDone` when NAME is no live session, is a hub, is
+/// `HubError::NotDone` when NAME is no running session, is a hub, is
 /// working and `force` is not set, has a card that cannot be read, or
 /// shares its tab with other work.
 /// A Herdr or card failure otherwise. A card failure leaves the tab

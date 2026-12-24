@@ -63,7 +63,7 @@ pub(crate) enum EventKind {
         id: MessageId,
         reason: String,
     },
-    /// NAME handed off, so its message now waits for `to`.
+    /// The message to NAME now waits for `to`, its successor.
     Moved {
         name: String,
         id: MessageId,
@@ -80,14 +80,15 @@ pub(crate) enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         program: Option<String>,
     },
-    /// `run_next` printed that the board went over its limit, or the
-    /// run's first minute pass found it over and printed nothing.
+    /// `run_next` printed that the `card board` counts went over their
+    /// limit, or the run's first minute pass found them over and printed
+    /// nothing.
     BoardOver {
         #[serde(flatten)]
         counts: CardBoardCounts,
     },
-    /// The minute pass saw the board back within its limit, or within
-    /// it at the run's first pass.
+    /// The minute pass saw the `card board` counts back within their
+    /// limit, or within it at the run's first pass.
     BoardUnder {
         #[serde(flatten)]
         counts: CardBoardCounts,
@@ -210,10 +211,10 @@ pub(crate) struct Memory {
     /// Hub sessions told to hand off. A line from an older log names
     /// no program, so the session ID's shape gives it.
     pub hub_context_told: BTreeSet<SessionRef>,
-    /// The board was over its limit at the last crossing.
+    /// The `card board` counts were over their limit at the last crossing.
     pub board_over: bool,
-    /// A minute pass saw the board, so a later pass can tell a
-    /// crossing from the board as it was when the run started.
+    /// A minute pass read `card board`, so a later pass can tell a
+    /// crossing from the counts the run started with.
     pub board_known: bool,
     /// The state, `to-close` or `to-park`, each name was last listed in.
     pub listed: BTreeMap<String, String>,
@@ -230,7 +231,7 @@ pub(crate) struct Memory {
     /// names another.
     pub handed_off_names: BTreeSet<String>,
     /// The OpenCode session ID of every old hub a `handoff` event
-    /// named, so a live session that reuses an old hub's name does not
+    /// named, so a running session that reuses an old hub's name does not
     /// inherit that handoff.
     pub handed_off_sessions: BTreeSet<String>,
     /// When a `handoff` event last named each old hub, by its OpenCode
@@ -259,8 +260,9 @@ pub(crate) struct Memory {
 impl Memory {
     /// Adds the read and handoff times of another run's memory, keeping
     /// the later time for each session. A worker reports only to its
-    /// own hub, so the board and its clean dialog need every live run's
-    /// times to tell how long ago each session finished.
+    /// own hub, so the board and its clean dialog need the times of
+    /// every running hub's run to tell how long ago each session
+    /// finished.
     pub(crate) fn add_finish_times(&mut self, other: Memory) {
         keep_later_times(&mut self.last_read, other.last_read);
         keep_later_times(&mut self.last_handoff, other.last_handoff);
