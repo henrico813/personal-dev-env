@@ -8,7 +8,8 @@
  * sops decrypt commands. It runs `hub next` in the background, so its news
  * line starts the hub's next turn. A footer row shows the model, when the
  * last news came and how many reports wait unread. It repairs the session files after
- * a full disk cuts a write short. Load it with `pi -ne -e <path>/index.ts`.
+ * a full disk cuts a write short. It draws Pi's `/tree` screen over the
+ * whole terminal, so the selected row stays in view on a phone. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
 import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
@@ -26,6 +27,8 @@ import { registerSecretMasking } from "./secret-masking.ts";
 import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
 import { registerColorTheme } from "./theme.ts";
 import { registerToolLines, TOOL_HELP } from "./tool-lines.ts";
+import { TREE_HELP } from "./tree-rows.ts";
+import { registerTreeScreen } from "./tree-screen.ts";
 import { registerUsage, USAGE_HELP } from "./usage.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
@@ -44,12 +47,13 @@ export default function hubView(pi: ExtensionAPI): void {
   registerHubNext(pi);
   registerStatusLine(pi);
   registerUsage(pi);
+  registerTreeScreen(pi);
   pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
   pi.registerCommand("tools", {
     description: "Show or hide full tool output",
     handler: async (args, ctx) => (isHelpRequest(args) ? showHelp(pi, "tools") : toggleTools(ctx)),
   });
-  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP]);
+  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP, ...TREE_HELP]);
 }
 
 /** Flips full tool output for every tool line. The `/tools` handler. */
