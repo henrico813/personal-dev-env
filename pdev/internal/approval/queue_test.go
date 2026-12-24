@@ -20,10 +20,10 @@ func buildDemoEnvelope(id string) *Envelope {
 	return &Envelope{Shared: Shared{ID: id, State: StatePending}, Version: EnvelopeVersion, SavedTool: "demo"}
 }
 
-// The IDs of Queue(includeDismissed), in its order.
+// The IDs of ListQueue(includeDismissed), in its order.
 func listQueueIDs(includeDismissed bool) []string {
 	var ids []string
-	for _, s := range Queue(includeDismissed) {
+	for _, s := range ListQueue(includeDismissed) {
 		ids = append(ids, s.Common().ID)
 	}
 	return ids
@@ -32,7 +32,7 @@ func listQueueIDs(includeDismissed bool) []string {
 // The user answers the request that has waited longest first. Sorting each
 // tool's requests apart would put a new GitHub request ahead of an older one
 // from another tool.
-func TestQueueListsEveryToolOldestFirst(t *testing.T) {
+func TestListQueueOrdersToolsOldestFirst(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	saveAged(t, &Record{Shared: Shared{ID: "pr-new", State: StatePending}}, 0)
 	saveAged(t, &Record{Shared: Shared{ID: "pr-old", State: StatePending}}, 2*time.Minute)
@@ -47,7 +47,7 @@ func TestQueueListsEveryToolOldestFirst(t *testing.T) {
 
 // A request that ran, expired or was dismissed must not be asked about again.
 // includeDismissed brings back only the dismissed one.
-func TestQueueFiltersStateAgeAndDismissed(t *testing.T) {
+func TestListQueueFiltersStateAgeDismissed(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// Created long ago but saved just now, since expiry counts from the last change.
 	saveAged(t, buildDemoEnvelope("pending"), Expiry+time.Minute)
@@ -63,9 +63,9 @@ func TestQueueFiltersStateAgeAndDismissed(t *testing.T) {
 	hidden, all := listQueueIDs(false), listQueueIDs(true)
 
 	if want := []string{"pending"}; !slices.Equal(hidden, want) {
-		t.Errorf("Queue(false) = %v, want %v", hidden, want)
+		t.Errorf("ListQueue(false) = %v, want %v", hidden, want)
 	}
 	if want := []string{"pending", "dismissed"}; !slices.Equal(all, want) {
-		t.Errorf("Queue(true) = %v, want %v", all, want)
+		t.Errorf("ListQueue(true) = %v, want %v", all, want)
 	}
 }

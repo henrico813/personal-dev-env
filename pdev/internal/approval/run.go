@@ -38,7 +38,7 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := LoadAny(id)
+	s, err := LoadSavedRequest(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}

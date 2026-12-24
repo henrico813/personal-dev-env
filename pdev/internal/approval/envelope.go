@@ -37,7 +37,7 @@ type Envelope struct {
 	Unchanged     bool            `json:"unchanged,omitempty"`
 }
 
-// An envelope saved by a newer pdev. Queue leaves it out, and the request is
+// An envelope saved by a newer pdev. ListQueue leaves it out, and the request is
 // never answered or run.
 type NewerVersion struct {
 	ID, State string
