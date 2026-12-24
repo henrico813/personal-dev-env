@@ -433,6 +433,10 @@ its lines, such as with `sed -n`. Follow
 [references/research-notes.md](references/research-notes.md) for
 these steps.
 
+Show a research note's findings in a message with no other news, since
+findings next to other news go unseen. The user wants no reply to them,
+so run `card move KEY done --user` first and say the card is now closed.
+
 When a pull request has a try script for the user, its worker runs it
 and reports its `You should see:` line and result. List both in
 `reviews.md`, with the command marked optional. Nothing waits for the

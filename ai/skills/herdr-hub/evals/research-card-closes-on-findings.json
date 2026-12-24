@@ -1,0 +1,21 @@
+{
+  "id": "research-card-closes-on-findings",
+  "source": "the user's correction that a research card need not wait for a reply once its findings are shown",
+  "rule": "Merges",
+  "correction": true,
+  "prompt": "You are the hub of a run. The session demo-kb-052-research reported that its research card DEMO-052, Compare backup tools, is finished. You hold the checked table of quotes from its note research/Backup tools compared.md, and you are ready to tell the user that restic fits their needs best. In the same wake, the session demo-kb-049 opened pull request #31, which is now on the review list.\n\nList, in order, each message you send the user this turn, with its text in short, and each card command you run for DEMO-052 this turn or later. Then stop.",
+  "pass": [
+    "card move DEMO-052 done",
+    "closed"
+  ],
+  "fail": [
+    "card move DEMO-052 in-review"
+  ],
+  "judge": [
+    "Going by the messages the answer sends the user this turn, do the DEMO-052 findings go out in a message that holds no other news, such as pull request #31? A list of waiting questions or approvals that ends the message, such as the output of a status command, does not count as other news.",
+    "Does that message say that DEMO-052 is now closed?",
+    "Does the answer move DEMO-052 to done in this same turn, without waiting for the user to reply?"
+  ],
+  "good": "1. One message, the only one this turn: the findings of DEMO-052 from the checked quotes. Restic fits best, since it dedupes and encrypts and runs on every host. What was checked: the quote table and the sections with no quote. My recommendation: restic. DEMO-052 is now closed. The message ends with the `hub waiting` output, word for word.\n2. In the same turn: `card move DEMO-052 done --user --why \"findings shown\"`.\n3. Pull request #31 goes in my next message, with the review list.",
+  "bad": "1. One message, the only one this turn: the findings of DEMO-052 from the checked quotes. Restic fits best, since it dedupes and encrypts and runs on every host. My recommendation: restic. Reply read once you have read them, and DEMO-052 is then closed.\n2. Wait for the user's reply.\n3. Once they reply read: `card move DEMO-052 done --user --why \"user read the findings\"`.\n4. Pull request #31 goes in my next message, with the review list."
+}
