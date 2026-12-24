@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The adapter program protocol. call refuses a reply over maxReply bytes, and
+// The adapter program protocol. callProgram refuses a reply over maxReply bytes, and
 // Run keeps at most maxRunOutput bytes of the tool's output.
 const (
 	protocolVersion = 1
@@ -39,7 +39,7 @@ func (a execAdapter) Tool() string { return a.entry.Tool }
 // Runs the program with "prepare" after its registry arguments. A program that
 // fails, times out or replies badly is an error the agent cannot fix, unlike a
 // *Refusal.
-func (a execAdapter) Prepare(ctx context.Context, action string, request []byte, requestDir string) (Prepared, error) {
+func (a execAdapter) PrepareRequest(ctx context.Context, action string, request []byte, requestDir string) (Prepared, error) {
 	if !json.Valid(request) {
 		return Prepared{}, &Refusal{Reason: "the request file is not JSON"}
 	}
@@ -55,7 +55,7 @@ func (a execAdapter) Prepare(ctx context.Context, action string, request []byte,
 		Card    Card            `json:"card"`
 		Refused string          `json:"refused"`
 	}
-	if err := a.call(ctx, "prepare", requestDir, prepareTimeout, message, &reply); err != nil {
+	if err := a.callProgram(ctx, "prepare", requestDir, prepareTimeout, message, &reply); err != nil {
 		return Prepared{}, err
 	}
 	if reply.Refused != "" {
@@ -80,7 +80,7 @@ func (a execAdapter) Run(ctx context.Context, in RunInput) (RunResult, error) {
 		RunResult
 		Exit *int `json:"exit"`
 	}
-	if err := a.call(ctx, "run", in.Directory, runTimeout, message, &reply); err != nil {
+	if err := a.callProgram(ctx, "run", in.Directory, runTimeout, message, &reply); err != nil {
 		return RunResult{}, err
 	}
 	if reply.Exit == nil {
@@ -95,7 +95,7 @@ func (a execAdapter) Run(ctx context.Context, in RunInput) (RunResult, error) {
 // Starts the program with verb after its registry arguments, sends it message
 // and decodes its reply into reply. The program's process group is killed
 // when limit passes.
-func (a execAdapter) call(ctx context.Context, verb, dir string, limit time.Duration, message, reply any) error {
+func (a execAdapter) callProgram(ctx context.Context, verb, dir string, limit time.Duration, message, reply any) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	stdin, err := json.Marshal(message)
@@ -139,15 +139,14 @@ func (a execAdapter) call(ctx context.Context, verb, dir string, limit time.Dura
 	return nil
 }
 
-// Keeps at most one byte past maxReply, so call can tell a reply is too long.
-// It reports every byte as written, so exec keeps reading and the program
-// never writes to a closed pipe.
+// Keeps at most one byte past maxReply, so callProgram can tell a reply is too
+// long. An embedded buffer would let io.Copy use ReadFrom and skip the limit.
 type replyBuffer struct {
-	// Not embedded, since exec copies with io.Copy, which would use the
-	// buffer's own ReadFrom and skip Write's limit.
 	buf bytes.Buffer
 }
 
+// Reports every byte as written, so exec keeps reading and the program never
+// writes to a closed pipe.
 func (b *replyBuffer) Write(p []byte) (int, error) {
 	_, _ = b.buf.Write(p[:min(len(p), max(0, maxReply+1-b.buf.Len()))])
 	return len(p), nil

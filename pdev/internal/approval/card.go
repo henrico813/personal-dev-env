@@ -61,8 +61,11 @@ type cardFields Card
 // Writes the card's fields and the unknown keys UnmarshalJSON kept.
 func (c Card) MarshalJSON() ([]byte, error) {
 	data, err := json.Marshal(cardFields(c))
-	if err != nil || len(c.extra) == 0 {
-		return data, err
+	if err != nil {
+		return nil, err
+	}
+	if len(c.extra) == 0 {
+		return data, nil
 	}
 	merged := maps.Clone(c.extra)
 	if err := json.Unmarshal(data, &merged); err != nil {

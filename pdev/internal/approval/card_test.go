@@ -72,7 +72,9 @@ func TestCardKeepsUnknownFields(t *testing.T) {
 	card.Subject = "one line"
 	again, err := json.Marshal(card)
 
-	if err != nil || !strings.Contains(string(again), `"badge":{"color":"red"}`) || !strings.Contains(string(again), `"subject":"one line"`) {
+	keepsBadge := strings.Contains(string(again), `"badge":{"color":"red"}`)
+	hasSubject := strings.Contains(string(again), `"subject":"one line"`)
+	if !keepsBadge || !hasSubject {
 		t.Errorf("saved again as %s (%v), want the badge key and the new subject", again, err)
 	}
 }

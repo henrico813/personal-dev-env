@@ -26,12 +26,11 @@ type Adapter interface {
 	Runner
 	// Must not change the tool. It returns *Refusal for a request the agent
 	// must fix, such as one with an unknown field.
-	Prepare(ctx context.Context, action string, request []byte, requestDir string) (Prepared, error)
+	PrepareRequest(ctx context.Context, action string, request []byte, requestDir string) (Prepared, error)
 }
 
-// What the user approves for one request.
+// What the user approves. Run reads Payload and never the request file.
 type Prepared struct {
-	// The frozen change. Run reads it and never the request file.
 	Payload json.RawMessage
 	Card    Card
 }
