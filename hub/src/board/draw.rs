@@ -8,7 +8,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line as TextLine, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
-use super::elements::{Action, Element, HiddenBy, Kind, Place};
+use super::elements::{
+    Action, Element, HiddenBy, Kind, Place, build_back_element, build_text_element,
+};
 use super::groups::{Group, Item, Status, Target};
 use super::panels::Panel;
 use super::pull_requests::CheckResult;
@@ -170,22 +172,6 @@ pub(super) fn pick_chosen_style() -> Style {
 /// `esc back  ? help  read 10:42 0.6s`, with the board's `status` last.
 pub(super) fn format_view_hint(status: &str) -> String {
     format!("esc back  ? help  {status}")
-}
-
-/// Returns the element of a view's breadcrumb, such as `< 3 ACTIVE`,
-/// on `area`'s first row. A tap on it goes back to the glance page.
-pub(super) fn build_back_element(text: &str, area: Rect) -> Element {
-    Element {
-        kind: Kind::Back,
-        tap: Some("back"),
-        action: Action::Back,
-        place: Some(Place {
-            column: area.x,
-            row: area.y,
-            width: measure_width(text),
-        }),
-        ..build_text_element("back", text, area)
-    }
 }
 
 /// Returns the columns `text` takes, where a mark such as `·` takes
@@ -351,26 +337,6 @@ pub(super) fn describe_line(
         Line::Block(_) | Line::Fault(_) | Line::Event(_) => {
             (String::new(), Kind::Text, Some("open"))
         }
-    }
-}
-
-/// Returns an element that shows `text` on `area`'s first row and does
-/// nothing on a tap.
-pub(super) fn build_text_element(id: &str, text: &str, area: Rect) -> Element {
-    Element {
-        id: id.to_owned(),
-        kind: Kind::Text,
-        text: text.trim_end().to_owned(),
-        place: Some(Place {
-            column: area.x,
-            row: area.y,
-            width: area.width,
-        }),
-        tap: None,
-        chosen: false,
-        hidden: false,
-        hiding: None,
-        action: Action::None,
     }
 }
 

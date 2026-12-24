@@ -10,7 +10,7 @@ use ratatui::text::Line as TextLine;
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
 use super::draw;
-use super::elements::{Action, Element, HiddenBy, Kind};
+use super::elements::{Action, Element, HiddenBy, Kind, build_text_element};
 use super::queue::SessionRow;
 use crate::shared::context::HANDOFF_TOKENS;
 use crate::shared::lifecycle::Lifecycle;
@@ -293,8 +293,8 @@ pub(super) fn build_session_elements(
                 None => format!("sessions:{number}"),
             };
             let element = match draw::find_row_or_scroll(number, list.offset(), rows) {
-                Ok(row) => draw::build_text_element(&id, &line.text, Rect { y: row, ..rows }),
-                Err(step) => draw::build_text_element(&id, &line.text, rows)
+                Ok(row) => build_text_element(&id, &line.text, Rect { y: row, ..rows }),
+                Err(step) => build_text_element(&id, &line.text, rows)
                     .hide(HiddenBy::Scroll, step.to_owned()),
             };
             match line.session {
@@ -322,7 +322,7 @@ pub(super) fn build_session_elements(
         elements.extend(build_folded_elements(sessions));
     }
     let bar_element =
-        draw::build_text_element("bar", &format_bar_text(chosen, usize::from(bar.width)), bar);
+        build_text_element("bar", &format_bar_text(chosen, usize::from(bar.width)), bar);
     elements.push(match chosen {
         Some(_) => Element {
             kind: Kind::Bar,
@@ -347,11 +347,8 @@ fn build_folded_elements(sessions: &[SessionRow]) -> Vec<Element> {
         .map(|index| {
             let session = &sessions[index];
             let text = format!("{} {}", describe_session(session), describe_why(session));
-            let element = draw::build_text_element(
-                &format!("session:{}", session.name),
-                &text,
-                Rect::default(),
-            );
+            let element =
+                build_text_element(&format!("session:{}", session.name), &text, Rect::default());
             Element {
                 kind: Kind::Item,
                 tap: Some("choose"),

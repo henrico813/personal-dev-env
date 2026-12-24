@@ -18,6 +18,7 @@ pub mod run_folder;
 pub mod run_folder_search;
 pub(crate) mod session_review;
 pub(crate) mod session_start;
+pub(crate) mod tab_still_free;
 #[cfg(test)]
 pub(crate) mod test_values;
 pub(crate) mod tidy;

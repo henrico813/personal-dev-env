@@ -9,7 +9,7 @@ use ratatui::text::Line as TextLine;
 use ratatui::widgets::Paragraph;
 
 use super::draw;
-use super::elements::{Element, HiddenBy};
+use super::elements::{Element, HiddenBy, build_text_element};
 use super::groups::Group;
 use super::machine::{Gauges, Usage};
 use super::sessions::fit;
@@ -168,8 +168,8 @@ pub(super) fn build_text_elements(
         .map(|(number, line)| {
             let id = format!("{}:{number}", panel.slug());
             match draw::find_row_or_scroll(number, scroll, area) {
-                Ok(row) => draw::build_text_element(&id, &line.text, Rect { y: row, ..area }),
-                Err(step) => draw::build_text_element(&id, &line.text, area)
+                Ok(row) => build_text_element(&id, &line.text, Rect { y: row, ..area }),
+                Err(step) => build_text_element(&id, &line.text, area)
                     .hide(HiddenBy::Scroll, step.to_owned()),
             }
         })

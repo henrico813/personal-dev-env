@@ -17,7 +17,7 @@ use super::events::{self, Event, EventKind};
 use super::lifecycle::{Lifecycle, SessionFacts, Verdict, decide_lifecycle};
 use super::request_match::match_open_request;
 use super::run_folder::{self, RunFolder};
-use super::{HubError, Tools, messages, tidy};
+use super::{HubError, Tools, messages, tab_still_free};
 use crate::external::cards::CardKey;
 use crate::external::herdr::{Agent, AgentStart, NewPlace, Pane, Workspace};
 use crate::external::programs::opencode;
@@ -216,7 +216,7 @@ pub(crate) fn park_session(
     if recheck.state != Lifecycle::ToPark {
         return Ok(ParkOutcome::Stays(recheck));
     }
-    if !tidy::is_tab_still_free(tools, &agent.tab_id, planned)? {
+    if !tab_still_free::is_tab_still_free(tools, &agent.tab_id, planned)? {
         return Ok(ParkOutcome::TabInUse);
     }
     tools.herdr.close_tab(&agent.tab_id)?;

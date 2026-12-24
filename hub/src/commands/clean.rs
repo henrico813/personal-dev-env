@@ -12,7 +12,7 @@ use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::parking::{self, ParkOutcome};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::tidy::{self, TAB_HOLDS_WORK, TidyAction, TidyOutcome, TidyScope};
-use crate::shared::{AgentName, HubError, Tools, events, facts};
+use crate::shared::{AgentName, HubError, Tools, events, facts, tab_still_free};
 use crate::watch::{self, stall};
 
 /// Runs the tidy pass now on the sessions this run knows, as
@@ -265,7 +265,7 @@ pub fn run_park(
         return Err(make_stays_error(problem));
     }
     let (panes, quiet_shells) = match &facts.agent {
-        Some(agent) => tidy::read_tab_panes(tools, &agent.tab_id)?,
+        Some(agent) => tab_still_free::read_tab_panes(tools, &agent.tab_id)?,
         None => (Vec::new(), BTreeSet::new()),
     };
     let verdict = decide_lifecycle(facts);
@@ -338,7 +338,7 @@ pub fn run_stop(
     if facts.card.is_none() && facts.card_unknown {
         return Err(make_stays_error("its card cannot be read"));
     }
-    let (panes, quiet_shells) = tidy::read_tab_panes(tools, &agent.tab_id)?;
+    let (panes, quiet_shells) = tab_still_free::read_tab_panes(tools, &agent.tab_id)?;
     let holds_other_work = panes
         .iter()
         .any(|pane| pane.pane_id != agent.pane_id && !quiet_shells.contains(&pane.pane_id));
