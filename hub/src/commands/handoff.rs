@@ -2,42 +2,35 @@
 //! through regent and checks its effort. Also runs `hub adopt`, which
 //! takes over an older hub left open without a handoff, or records a
 //! worker the hub did not launch.
-//! `start_due_review` starts the old hub's session review for
-//! `run_next` with `start_reviews` set. Read
-//! `run_handoff` first. A hub once told the user the wrong effort
-//! because nothing checked it. `start_session` also starts the workers
-//! of `run_launch`.
+//! Read `run_handoff` first. A hub once told the user the wrong effort
+//! because nothing checked it.
 
-use std::fs::{self, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 
 use super::rules::{self, LIVE_RULE_LIMIT};
 use super::{Outcome, sidebar};
-use crate::external::herdr::{Agent, AgentStart, NewPlace, PlaceIds};
+use crate::external::herdr::Agent;
 use crate::external::programs::{ProgramName, Role, SessionRef, StartRequest, opencode, pi};
 use crate::shared::away::{self, SavedTime, TimeForm, format_away_time};
-use crate::shared::events::{self, Event, EventKind, Memory};
+use crate::shared::events::{self, Event, EventKind};
 use crate::shared::run_folder::{RunFolder, split_model_effort};
+use crate::shared::session_review::write_review_handoff;
+use crate::shared::session_start::{
+    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
+};
 use crate::shared::{AgentName, HubError, Tools};
 use crate::shared::{facts, hub_names};
 use crate::watch;
 
 /// How long the next hub has to give its first reply.
 const REPLY_TIME_LIMIT: Duration = Duration::from_secs(120);
-
-/// The effort a session review runs at, whatever the hub's own effort.
-const REVIEW_EFFORT: &str = "high";
-
-/// The words after the agent name in a session's title end within
-/// this many characters, unless the first word alone is longer. It
-/// keeps most card titles whole.
-const TOPIC_LIMIT: usize = 48;
 
 /// The program `hub handoff` starts the next hub in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -58,20 +51,6 @@ pub struct HandoffRequest {
     pub harness: Option<Harness>,
     /// The folder the next hub opens in.
     pub cwd: PathBuf,
-}
-
-/// What `start_due_review` did, for the line `run_next` prints.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ReviewStart {
-    Started {
-        old: String,
-        reviewer: String,
-    },
-    Failed {
-        old: String,
-        review: PathBuf,
-        reason: String,
-    },
 }
 
 /// Starts the next hub in the program `--harness` picks, on the model
@@ -420,152 +399,6 @@ fn add_worker(run: &RunFolder, name: &str, now: &Zoned) -> Result<Outcome, HubEr
     )))
 }
 
-/// Starts the session review of an old hub once its tab has closed,
-/// and returns what happened. Returns `None` when no review is due,
-/// outside Herdr, and when the review already runs, as when the hub
-/// started it by hand. Only that last case is recorded here. `run_next`
-/// records a start or a failure when it prints the line, so a lost
-/// line means one more try. `agents` are the live agents `run_next`
-/// listed.
-///
-/// # Errors
-///
-/// `HubError::File` when the event log cannot be written. A failed
-/// start is `ReviewStart::Failed`, not an error.
-pub(crate) fn start_due_review(
-    tools: &Tools<'_>,
-    run: &RunFolder,
-    memory: &Memory,
-    agents: &[Agent],
-    cwd: &Path,
-    now: &Zoned,
-) -> Result<Option<ReviewStart>, HubError> {
-    let Some(own_pane) = tools.own_pane else {
-        return Ok(None);
-    };
-    let is_live = |name: &str| agents.iter().any(|agent| agent.name == name);
-    // The review's handoff tells the reviewer the old hub's tab is
-    // closed, so the review waits for that.
-    let Some((old, review)) = memory.reviews_due.iter().find(|(old, _)| !is_live(old)) else {
-        return Ok(None);
-    };
-    let reviewer = hub_names::name_reviewer(old);
-    if is_live(&reviewer) {
-        let started = Event {
-            at: now.timestamp(),
-            kind: EventKind::ReviewStarted {
-                old: old.clone(),
-                reviewer,
-            },
-        };
-        events::append_event(run, &started)?;
-        return Ok(None);
-    }
-    let start = match start_review(tools, run, own_pane, &reviewer, review, cwd) {
-        Ok(()) => ReviewStart::Started {
-            old: old.clone(),
-            reviewer,
-        },
-        Err(error) => ReviewStart::Failed {
-            old: old.clone(),
-            review: review.clone(),
-            reason: error.to_string(),
-        },
-    };
-    Ok(Some(start))
-}
-
-/// Starts `reviewer` in a new tab of the hub's own workspace, on the
-/// `rules.md` model at `REVIEW_EFFORT`, and gives it the `review`
-/// handoff.
-fn start_review(
-    tools: &Tools<'_>,
-    run: &RunFolder,
-    own_pane: &str,
-    reviewer: &str,
-    review: &Path,
-    cwd: &Path,
-) -> Result<(), HubError> {
-    let rules_model = run.read_rules_model()?;
-    let (base, _) = split_model_effort(&rules_model);
-    let request = StartRequest {
-        role: Role::Worker,
-        model: format!("{base}#{REVIEW_EFFORT}"),
-        title: make_session_title(reviewer, &read_handoff_topic(review)),
-    };
-    let hub = tools.herdr.get_agent(own_pane)?;
-    let place = SessionPlace::Tab {
-        workspace_id: hub.workspace_id,
-    };
-    start_session(
-        tools,
-        // Reviews start as workers, and workers always run OpenCode.
-        opencode::PROGRAM,
-        &place,
-        reviewer,
-        &request,
-        run,
-        cwd,
-    )?;
-    tools.herdr.prompt(reviewer, &make_handoff_prompt(review))?;
-    Ok(())
-}
-
-/// Returns the first prompt of a session started from `handoff`.
-pub(crate) fn make_handoff_prompt(handoff: &Path) -> String {
-    format!(
-        "Read the handoff at {} and follow it. Load each skill it names when it says.",
-        handoff.display()
-    )
-}
-
-/// Returns the title of the session `name` for its program's session
-/// list, the name and then the start of `topic`, such as
-/// `demo-kb-007-impl Retry failed uploads`. The name comes first, so a
-/// search for it finds the session and a narrow list cuts off only the
-/// topic. The topic ends at its last whole word within `TOPIC_LIMIT`
-/// characters, and an empty topic gives the name alone. A control
-/// character ends a word as a space does, since Herdr refuses to start
-/// a program with one in an argument.
-pub(crate) fn make_session_title(name: &str, topic: &str) -> String {
-    let is_gap = |character: char| character.is_whitespace() || character.is_control();
-    let mut short = String::new();
-    for word in topic.split(is_gap).filter(|word| !word.is_empty()) {
-        let is_first_word = short.is_empty();
-        let fits = short.chars().count() + 1 + word.chars().count() <= TOPIC_LIMIT;
-        if is_first_word {
-            // Kept even over the limit, so a topic never loses its only word.
-            short.push_str(word);
-        } else if fits {
-            short.push(' ');
-            short.push_str(word);
-        } else {
-            break;
-        }
-    }
-    let short = short.trim_end_matches([',', ';', ':']);
-    if short.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{name} {short}")
-    }
-}
-
-/// Returns the words of the first `# ` heading of `handoff` without a
-/// leading `Handoff:`, such as `build it` for `# Handoff: build it`.
-/// Returns an empty string when the file has no such heading. A file
-/// that cannot be read gives an empty string too, since a missing
-/// title must not stop a session from starting.
-pub(crate) fn read_handoff_topic(handoff: &Path) -> String {
-    let text = fs::read_to_string(handoff).unwrap_or_default();
-    let heading = text
-        .lines()
-        .find_map(|line| line.strip_prefix("# "))
-        .unwrap_or_default();
-    let topic = heading.strip_prefix("Handoff:").unwrap_or(heading);
-    topic.trim().to_owned()
-}
-
 /// Writes the review handoff of the old hub and returns its path, or
 /// returns `None` when hub cannot read the old hub's session, such as
 /// a Claude Code session. A reviewer started then would have nothing
@@ -592,127 +425,6 @@ fn describe_review(review: Option<&Path>) -> String {
         Some(path) => format!("review handoff {}", path.display()),
         None => "no session review: hub cannot read this hub's session".to_owned(),
     }
-}
-
-/// Writes the handoff for the session review of the old hub and
-/// returns its path. Replaces a file of the same name. The handoff
-/// names the session's program too, since an ID's shape cannot always
-/// tell it.
-fn write_review_handoff(
-    state_folder: &Path,
-    run: &RunFolder,
-    old: &Agent,
-    session: &SessionRef,
-    new: &str,
-    today: Date,
-) -> Result<PathBuf, HubError> {
-    let handoffs = state_folder.join("handoffs");
-    let reviews = state_folder.join("session-reviews");
-    let day = today.strftime("%Y%m%d").to_string();
-    let reviewer = hub_names::name_reviewer(&old.name);
-    let previous = match find_newest_review(&reviews) {
-        Some(path) => format!(
-            r#"
-The newest earlier review is `{path}`. Read it so you do not repeat
-its proposals, and say when `{old}` repeated a mistake it named.
-"#,
-            path = path.display(),
-            old = old.name,
-        ),
-        None => String::new(),
-    };
-    let text = format!(
-        r#"# Handoff: session review of the hub {old}
-
-You are a new session, agent `{reviewer}`, started by the hub
-`{new}`. Review the hub session `{old}`, which ran the hub in Herdr
-workspace `{workspace}` and handed off to `{new}` on {date}. Its
-session ID is `{session}`. Its tab is closed; do not look for it in
-Herdr.
-
-Load `session-review` now.
-
-## The session to review
-
-Follow `session-review` with `--session {session} --program {program}`.
-The hub's run
-folder `{run}` holds `notes.md` (a dated log) and `rules.md` (the
-user's standing decisions).
-{previous}
-## Your work
-
-Follow `session-review`: collect the session's numbers, give at most
-three proposals, list lessons as a pick list, and say what local
-models could do. Also judge the autonomous workflow in its own
-section:
-
-- what ran without the user
-- what still needed the user, and whether it had to
-- mistakes made without the user, and how the user would have caught
-  them
-- proposals that cut both the user's load and those mistakes
-
-Save the review as `{review}`, have it checked by one fresh subagent
-as the skill says, then report in the skill's output format.
-
-## Coordination
-
-- Read: the session through `session-review`'s script, the run
-  folder, the handoffs folder `{handoffs}`, the session-reviews
-  folder `{reviews}`, and skills (read only).
-- Edit: only `{review}` and your report `{report}`.
-- Never edit skills, lessons, memories, rules files, cards or the run
-  folder; the user picks what to apply.
-- Never read or repeat a card or session the hub's handoffs mark as
-  private.
-- Report only to the hub `{new}`: write your report (replace its old
-  text), then end your turn. Put questions there too. Never prompt the
-  hub. Never use an interactive question tool, since Herdr then
-  rejects every message to you.
-- When the hub says the work is done, close your own tab with
-  `herdr tab close <tab>`, where `<tab>` is `.result.agent.tab_id`
-  from `herdr agent get "$HERDR_PANE_ID"`.
-
-## Rules
-
-No emojis; never the words "canonical" or "contract". Never report
-dollars. Never print secret values.
-"#,
-        old = old.name,
-        new = new,
-        workspace = old.workspace_id,
-        date = today,
-        session = session.id,
-        program = session.program.to_saved_name(),
-        run = run.path().display(),
-        review = reviews.join(format!("{day}-{}.md", old.name)).display(),
-        handoffs = handoffs.display(),
-        reviews = reviews.display(),
-        report = run.path().join(format!("report-{reviewer}.md")).display(),
-    );
-    let path = handoffs.join(format!("{day}-{}-review.md", old.name));
-    fs::create_dir_all(&handoffs)
-        .and_then(|()| fs::write(&path, text))
-        .map_err(|source| HubError::File {
-            path: path.clone(),
-            source,
-        })?;
-    Ok(path)
-}
-
-/// Returns the most recently changed review in `reviews`, or `None`
-/// when the folder holds none.
-fn find_newest_review(reviews: &Path) -> Option<PathBuf> {
-    let entries = fs::read_dir(reviews).ok()?;
-    entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
-        .max_by_key(|path| {
-            fs::metadata(path)
-                .and_then(|metadata| metadata.modified())
-                .unwrap_or(SystemTime::UNIX_EPOCH)
-        })
 }
 
 /// Adds to the next hub's handoff how the old hub's tab closes and how
@@ -770,63 +482,6 @@ fn append_away_section(handoff: &Path, since: &SavedTime, now: &Zoned) -> Result
             path: handoff.to_owned(),
             source,
         })
-}
-
-/// Where `start_session` opens a session.
-pub(crate) enum SessionPlace {
-    /// A new tab, named after the session, in the workspace with this
-    /// ID.
-    Tab { workspace_id: String },
-    /// A new workspace with this label.
-    Workspace { label: String },
-}
-
-/// Starts a session of `program` in a new tab or workspace, with
-/// `HUB_RUN` set in the pane, so the session's `hub` commands need no
-/// `--run`. Returns the IDs Herdr gave the new place.
-///
-/// # Errors
-///
-/// `HubError::Program` when the program cannot build this start, before
-/// any tab opens. `HubError::Herdr` when Herdr fails, which can leave
-/// an empty tab or workspace.
-pub(crate) fn start_session(
-    tools: &Tools<'_>,
-    program: ProgramName,
-    place: &SessionPlace,
-    name: &str,
-    request: &StartRequest,
-    run: &RunFolder,
-    cwd: &Path,
-) -> Result<PlaceIds, HubError> {
-    let program_start = tools.programs.get(program).build_start(request)?;
-    let env = vec![("HUB_RUN".to_owned(), run.path().display().to_string())];
-    let ids = match place {
-        SessionPlace::Tab { workspace_id } => {
-            let tab = NewPlace {
-                label: name.to_owned(),
-                cwd: cwd.to_owned(),
-                env,
-            };
-            tools.herdr.create_tab(workspace_id, &tab)?
-        }
-        SessionPlace::Workspace { label } => {
-            let workspace = NewPlace {
-                label: label.clone(),
-                cwd: cwd.to_owned(),
-                env,
-            };
-            tools.herdr.create_workspace(&workspace)?
-        }
-    };
-    let start = AgentStart {
-        name: name.to_owned(),
-        pane_id: ids.root_pane_id.clone(),
-        kind: program_start.kind,
-        args: program_start.args,
-    };
-    tools.herdr.start_agent(&start)?;
-    Ok(ids)
 }
 
 /// Waits up to two minutes for the first reply of the session that
