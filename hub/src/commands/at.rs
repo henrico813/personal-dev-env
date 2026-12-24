@@ -20,7 +20,7 @@ use crate::external::cards::{CardKey, Cards};
 use crate::external::herdr::Agent;
 use crate::shared::HubError;
 use crate::shared::events::{self, Event, EventKind};
-use crate::shared::lifecycle::is_hub_name;
+use crate::shared::hub_names::is_hub_name;
 use crate::shared::messages;
 use crate::shared::run_folder::RunFolder;
 

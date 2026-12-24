@@ -6,9 +6,6 @@ use std::path::PathBuf;
 
 use jiff::Zoned;
 
-use super::handoff::{
-    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
-};
 use super::{Outcome, sidebar};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
@@ -16,6 +13,9 @@ use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, op
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
+use crate::shared::session_start::{
+    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
+};
 use crate::shared::{AgentName, HubError, Tools};
 use crate::watch::handoff_ask;
 

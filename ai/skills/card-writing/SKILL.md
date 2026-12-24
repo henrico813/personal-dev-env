@@ -6,9 +6,13 @@ description: Writes and reviews the kanban cards that the `card`
   own wording, and proposes acceptance criteria only when the user
   gave none. It keeps Context to a short problem statement and puts
   detail for agents in the Appendix. It shows the whole proposed card
-  before `card new` runs. Use when a session needs a card written,
-  or a card's title, Context or criteria reviewed. Not for stages,
-  releases or board limits, which the `herdr-hub` skill owns.
+  before `card new` runs. For a research request, the agent instead
+  makes the card with `card research`, starts the research at once
+  and asks the user nothing. Use when a session needs a card written,
+  or a card's title, Context or criteria reviewed, and when the user
+  asks for research. Not for stages, releases or board limits, which
+  the `herdr-hub` skill owns, or for doing the research itself, which
+  skills such as `research-codebase` own.
 metadata:
   scope: personal
 ---
@@ -30,11 +34,51 @@ its adopted cards cover work already running.
 - The project, which `card new` calls PROJECT: the project folder's
   name, such as `DevEnv`, the same name `card list --project` takes.
   Ask which project the card belongs to when the user names none.
+  A research card needs no question: see "Research cards".
 - The kind: `build` ends in a change to code, config or the running
   setup; `research` ends in a document or a decision. Ask which
-  kind the user wants when the work fits both.
+  kind the user wants when the work fits both. A research request
+  needs no question: see "Research cards".
 - The `card` command. `card --help` lists the subcommands, and
   `card new --help` shows the file layout `--from FILE` takes.
+
+## Research cards
+
+A research card is a record only: the user asks for research, not for
+a card, and never reads it. So it gets no review, no approval and no
+question, and the research starts in the same turn as the request.
+For a research card, the sections "Search existing cards", "Review
+the draft before the user sees it", "Show the proposed card and get
+approval" and "Make the card" do not apply.
+
+1. Run `mktemp -d ~/.local/state/pde-card.XXXXXX` and write a file
+   there in the `--from FILE` layout. Put the user's request, word
+   for word, as its Context, in lines that start with `- `. Give it
+   a short title of your own, and one `- [ ]` criterion that names
+   the research note, the note in the vault that will hold the
+   findings. This criterion is the one an agent sets, since the card
+   skips the release at which the user sets criteria.
+2. Use the project of the repository you work in, else the one the
+   request is about.
+3. Run `card research PROJECT --from FILE --by <your agent name>`,
+   with the agent name "Make the card" step 3 describes. When
+   `HERDR_PANE_ID` is set, add `--session` so the card records this
+   session. `card` makes the card in the `active` stage and prints its
+   key. It fixes a title that breaks one of its title rules instead of
+   refusing it.
+4. Start the research.
+
+- Never ask the user about a research card: not its title, project,
+  kind, text or criteria. Never ask about the research either, such
+  as its scope. When the research could go more than one way, pick
+  the likeliest reading, say which in the research note, and go on.
+- Sending the findings, and waiting for the user to read them before
+  the card is done, is not a question about the card.
+- When `card research` refuses, such as for a project with no
+  `Project code:` line, make no card and start the research anyway.
+  Say in the findings message that no card was made, and why.
+- Name the card to the user only by its key, in the message that
+  brings the findings.
 
 ## Search existing cards
 
@@ -81,7 +125,8 @@ stay short. Detail that only an agent needs goes in the Appendix.
   it: the reader needs the reason itself.
 - The user sets the acceptance criteria, as `herdr-hub` says. Propose
   one to three short, checkable ones only when the user gave none,
-  and mark each one as your wording, like a title you wrote.
+  and mark each one as your wording, like a title you wrote. A
+  research card is the exception, as "Research cards" says.
 - A card has at most three criteria, the user's own included. When
   the user dictates more, keep them all and ask below the card which
   to drop or move to another card. More criteria make a card too big
@@ -406,12 +451,17 @@ Reply like `Q1A`.
   card as usual. After the user's yes, write the approved text file from
   "Make the card" step 2 and give its path, so a later session or the
   user can run `card new --from` once `card` is installed.
+- When `card` or its `research` command is missing and the user asks
+  for research, make no card and start the research. Say so in the
+  findings message.
 - When you cannot start another agent, check the draft yourself
   against both reviewer briefs in "Review the draft before the user
   sees it". Write below the card "Reviewed: none; no agent could
   start." in place of the usual line.
 
 ## Final checks
+
+For a research card, only the last line applies.
 
 - You ran `card grep`, and `card list --project PROJECT --tabs`,
   before writing the card, unless `card` is not installed.
@@ -438,6 +488,9 @@ Reply like `Q1A`.
   under "Not part of the card", and its questions take the
   `status-updates` form.
 - The user approved the exact text shown before `card new` ran.
+- A research card was made with `card research` from the user's
+  request word for word, the research started in the same turn, and
+  the user saw no question about the card or the research.
 
 ## References
 

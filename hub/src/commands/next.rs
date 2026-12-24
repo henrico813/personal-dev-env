@@ -16,16 +16,18 @@ use serde_json::json;
 
 use super::Outcome;
 use super::at;
-use super::handoff::{self, ReviewStart};
 use crate::external::cards::BoardCounts;
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events::{self, Event, EventKind, Memory};
-use crate::shared::facts::{self, CollectedFacts, HubLine};
-use crate::shared::lifecycle::{self, Lifecycle, decide_lifecycle};
+use crate::shared::facts::{self, CollectedFacts};
+use crate::shared::hub_line::{HubLine, read_hub_line};
+use crate::shared::hub_names;
+use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::messages::{self, SendOutcome};
 use crate::shared::run_folder::{FinishedSession, MinuteMark, RecordedHub, ReportFile, RunFolder};
+use crate::shared::session_review::{self, ReviewStart};
 use crate::shared::tidy;
 use crate::shared::{HubError, Tools};
 
@@ -158,7 +160,7 @@ pub fn run_next(
             ));
         }
         let now = Zoned::now();
-        let hub = facts::read_hub_line(tools);
+        let hub = read_hub_line(tools);
         if let Some(news) = check_for_news(tools, run, &hub, options, &now)? {
             // A newer watcher that took over during the check finds this
             // news again, so this one records nothing.
@@ -213,7 +215,7 @@ fn check_for_news(
         mark = run.read_minute_mark()?;
     }
     let review = if options.start_reviews {
-        handoff::start_due_review(tools, run, &memory, &agents, &options.cwd, now)?
+        session_review::start_due_review(tools, run, &memory, &agents, &options.cwd, now)?
     } else {
         None
     };
@@ -458,7 +460,7 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
         .agents
         .iter()
         .find(|agent| {
-            lifecycle::is_unadopted_hub(
+            hub_names::is_unadopted_hub(
                 own,
                 &agent.name,
                 agent.session_id.as_deref(),

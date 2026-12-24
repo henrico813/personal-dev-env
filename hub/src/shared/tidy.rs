@@ -11,9 +11,8 @@ use jiff::Zoned;
 
 use super::events::{self, Event, EventKind, Memory};
 use super::facts::CollectedFacts;
-use super::lifecycle::{
-    KeptReason, Lifecycle, SessionFacts, Verdict, decide_lifecycle, is_hub_name,
-};
+use super::hub_names::is_hub_name;
+use super::lifecycle::{KeptReason, Lifecycle, SessionFacts, Verdict, decide_lifecycle};
 use super::parking::{self, ParkOutcome, TidyLock};
 use super::run_folder::RunFolder;
 use super::{HubError, Tools};
