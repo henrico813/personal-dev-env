@@ -1,10 +1,10 @@
 //! Runs `hub waiting`, which prints each question that waits on the
-//! user and puts their count on the front hub's sidebar row, with the
-//! word `away` while the user is away. The hub
-//! ends every message to the user with this output, so a question
-//! never hides higher up the chat. `hub waiting --set-count N` sets
-//! only that row, with the count and, while the user is away, the
-//! word `away`. regent's board timer runs it.
+//! user, then names each session that waits in its tab, and puts the
+//! question count on the front hub's sidebar row, with the word `away`
+//! while the user is away. The hub ends every message to the user with
+//! this output, so a question never hides higher up the chat.
+//! `hub waiting --set-count N` sets only that row, with the count and,
+//! while the user is away, the word `away`. regent's board timer runs it.
 
 use jiff::Zoned;
 
@@ -16,7 +16,7 @@ use crate::shared::question_numbers::{NumberFile, give_and_save_numbers};
 use crate::shared::questions::{
     OpenQuestion, format_held_note, read_open_items, split_question, strip_state_lines,
 };
-use crate::shared::{HubError, Tools};
+use crate::shared::{HubError, Tools, lifecycle};
 
 /// Prints `N questions wait on you.`, then each open question as a
 /// `**Q3. TITLE (KEY, asked 2026-11-25)**` line and its later lines, then
@@ -33,6 +33,9 @@ use crate::shared::{HubError, Tools};
 /// the unlisted picks, such as `2 picks went ahead without you.` While
 /// the user is away, a line after that says so, such as
 /// `You are away since 17:51. Say "back" when you are back.`
+///
+/// The lines `read_tab_wait_lines` gives come after all of these, and
+/// the numbers and the sidebar count cover questions only.
 ///
 /// A failed card read or number write prints one line and changes
 /// nothing. A failed sidebar write adds a last line, since the
@@ -71,6 +74,7 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
             format_away_time(since, now, TimeForm::Short)
         ));
     }
+    lines.extend(read_tab_wait_lines(tools));
     if let Err(error) = show_count_and_away_on_hub(tools, questions.len(), away_since.is_some()) {
         lines.push(format!("Sidebar count not set: {error}"));
     }
@@ -137,6 +141,36 @@ fn format_item_lines(question: &OpenQuestion) -> Vec<String> {
     };
     let mut lines = vec![note];
     lines.extend(strip_state_lines(&question.lines).iter().cloned());
+    lines
+}
+
+/// Returns the lines that name each session waiting in its tab, by
+/// name, such as an empty line, `1 session waits in its tab:` and
+/// `- build-fix: blocked`, or no line when none waits. It asks Herdr
+/// once and reads no card or report, since the hub runs this before
+/// every message. This hub's own pane is left out, as on the board. A
+/// failed read gives one line, so the questions still print.
+fn read_tab_wait_lines(tools: &Tools<'_>) -> Vec<String> {
+    let agents = match tools.herdr.list_agents() {
+        Ok(agents) => agents,
+        Err(error) => {
+            let error = HubError::from(error);
+            return vec![format!("Sessions could not be read: {error}")];
+        }
+    };
+    let mut waits: Vec<(&str, &str)> = agents
+        .iter()
+        .filter(|agent| Some(agent.pane_id.as_str()) != tools.own_pane)
+        .filter_map(|agent| Some((agent.name.as_str(), lifecycle::find_tab_wait(agent)?)))
+        .collect();
+    waits.sort_unstable();
+    let heading = match waits.len() {
+        0 => return Vec::new(),
+        1 => "1 session waits in its tab:".to_owned(),
+        count => format!("{count} sessions wait in their tabs:"),
+    };
+    let mut lines = vec![String::new(), heading];
+    lines.extend(waits.iter().map(|(name, why)| format!("- {name}: {why}")));
     lines
 }
 
