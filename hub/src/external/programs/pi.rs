@@ -297,7 +297,8 @@ impl Program for PiProgram {
 
     /// Builds a hub's start from the launcher's arguments, then `--model`
     /// and `--thinking` from the request's model, such as
-    /// `claude-bridge/claude-sonnet-5-5#medium`. A worker is refused.
+    /// `claude-bridge/claude-sonnet-5-5#medium`, then `--name` with the
+    /// request's title. A worker is refused.
     fn build_start(&self, request: &StartRequest) -> Result<ProgramStart, ProgramError> {
         if request.role == Role::Worker {
             return refuse("start");
@@ -311,6 +312,7 @@ impl Program for PiProgram {
         if let Some(level) = level {
             args.extend(["--thinking".to_owned(), level.to_owned()]);
         }
+        args.extend(["--name".to_owned(), request.title.clone()]);
         Ok(ProgramStart {
             kind: PROGRAM.herdr_kind,
             args,

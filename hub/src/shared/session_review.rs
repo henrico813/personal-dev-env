@@ -12,7 +12,9 @@ use jiff::civil::Date;
 use super::events::{self, Event, EventKind, Memory};
 use super::hub_names;
 use super::run_folder::{RunFolder, split_model_effort};
-use super::session_start::{SessionPlace, make_handoff_prompt, start_session};
+use super::session_start::{
+    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
+};
 use super::{HubError, Tools};
 use crate::external::herdr::Agent;
 use crate::external::programs::{Role, SessionRef, StartRequest, opencode};
@@ -105,6 +107,7 @@ fn start_review(
     let request = StartRequest {
         role: Role::Worker,
         model: format!("{base}#{REVIEW_EFFORT}"),
+        title: make_session_title(reviewer, &read_handoff_topic(review)),
     };
     let hub = tools.herdr.get_agent(own_pane)?;
     let place = SessionPlace::Tab {
