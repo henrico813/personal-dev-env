@@ -8,6 +8,7 @@ check:
 	@test -z "$$(gofmt -l .)" || { echo "unformatted files:"; gofmt -l .; exit 1; }
 	go mod tidy -diff
 	$(GOLANGCI_LINT) run ./...
+	cd ../ci/lintlists && go run . "$(CURDIR)"
 	go test ./...
 
 fix:
