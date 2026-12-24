@@ -26,6 +26,9 @@ export interface Question {
   asked_on: string | null;
 }
 
+/** One session that waits in its own tab, such as `docs-fix` with why `blocked`. */
+export interface WaitingSession { name: string; why: string }
+
 /** A stage's count and limit. `limit` is null when `card board` failed. */
 export interface StageCount { count: number; limit: number | null }
 
@@ -35,13 +38,19 @@ export interface BoardEvent { time: string; text: string }
 /** The whole reply of `hub board --json`. */
 export interface Board {
   read_at: string;
-  waiting_count: number;
   questions: Question[];
+  /** The sessions that are blocked or marked "needs you", by name. */
+  waiting_sessions: WaitingSession[];
   active: StageCount & { working: number };
   in_review: StageCount & { failing: number };
   events: BoardEvent[];
   /** Fault rows, then failed reads, such as `questions: card: no default vault`. */
   problems: string[];
+  /**
+   * When `hub away` started, such as `2026-12-14T17:51:00+00:00`, or
+   * null while the user is here. A `hub` older than the field leaves it out.
+   */
+  away_since?: string | null;
 }
 
 /** Names one question across reads by its card key and card number. */
@@ -109,7 +118,7 @@ const QUESTIONS_PROBLEM = "questions:";
 
 /** The fields `parseBoard` checks, with the kind each must be. */
 const REQUIRED_FIELDS = {
-  read_at: "string", waiting_count: "number", questions: "array", active: "object",
+  read_at: "string", questions: "array", waiting_sessions: "array", active: "object",
   in_review: "object", events: "array", problems: "array",
 } as const;
 
@@ -204,9 +213,22 @@ export function describeQuestionCount(state: BoardState): string {
 }
 
 /**
+ * Returns the `/qu` lines for the sessions that wait in their tabs,
+ * `tabs: 2` and then one line for each, such as `  docs-fix blocked`.
+ * It gives no line before the first read.
+ */
+export function describeWaitingSessions(state: BoardState): string[] {
+  if (state.last === null) return [];
+  const sessions = state.last.waiting_sessions;
+  return [`tabs: ${sessions.length}`, ...sessions.map((session) => `  ${session.name} ${session.why}`)];
+}
+
+/**
  * Returns the strip's six rows for `width` columns, which hold the
  * counts, the most urgent news, and the four newest events. It always gives six
- * rows, some of them empty, so the chat below does not jump. Below 80
+ * rows, some of them empty, so the chat below does not jump. While the
+ * user is away, the top row says since when, such as `away 10:22`, and
+ * only the three newest events show. Below 80
  * columns the counts use short words, such as `act 5/8`, and from 80
  * the board's, such as `active 5, max 8`.
  */
@@ -217,9 +239,13 @@ export function drawStrip(state: BoardState, width: number, paint: Paint, cut: C
     const failed = state.error === null ? "" : paint("problem", `board not read: ${state.error}`);
     return ["reading the board...", failed, ...noEvents].map((row) => cut(row, width));
   }
-  const counts = width >= WIDE_COLUMNS ? describeWide(board, paint) : describeNarrow(board, paint);
-  const events = noEvents.map((_row, at) => describeEvent(board.events[at], paint));
-  return [counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
+  const questions = listVisibleQuestions(state).length;
+  const counts = width >= WIDE_COLUMNS ? describeWide(board, questions, paint) : describeNarrow(board, questions, paint);
+  const since = board.away_since;
+  const away = typeof since === "string" ? [paint("held", describeAway(since, new Date(state.now())))] : [];
+  // The away row takes the oldest event's place, so the strip stays six rows.
+  const events = noEvents.slice(away.length).map((_row, at) => describeEvent(board.events[at], paint));
+  return [...away, counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
 }
 
 /** Returns the first line of a failed run's stderr without `hub: `. */
@@ -256,8 +282,9 @@ function failRead(state: BoardState, reason: string): ReadResult {
 }
 
 /**
- * Returns the reply, or a reason such as `no field waiting_count` when
- * `stdout` is not the reply of a `hub` new enough to have `--json`.
+ * Returns the reply, or a reason such as `no field waiting_sessions`
+ * when `stdout` is not the reply of a `hub` new enough to list the
+ * waiting sessions. A missing list read as empty would hide waits.
  */
 function parseBoard(stdout: string): Board | string {
   let reply: unknown;
@@ -277,6 +304,12 @@ function parseBoard(stdout: string): Board | string {
   if (!isStage(fields.in_review, "failing")) return "bad field in_review";
   if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad field events";
   if (!isStringArray(fields.problems)) return "bad field problems";
+  const away = fields.away_since;
+  const isAwayReadable = away === undefined || away === null || typeof away === "string";
+  if (!isAwayReadable) return "bad field away_since";
+  const sessions = fields.waiting_sessions;
+  const hasSessions = Array.isArray(sessions) && sessions.every(isWaitingSession);
+  if (!hasSessions) return "bad field waiting_sessions";
   // A question the screens cannot draw is left out, and a problem line
   // says so. The rest of the shape comes from `hub`, which hub's tests pin.
   const listed: unknown[] = Array.isArray(fields.questions) ? fields.questions : [];
@@ -305,6 +338,13 @@ function isChoice(value: unknown): value is Choice {
   if (typeof value !== "object" || value === null) return false;
   const choice: Record<string, unknown> = { ...value };
   return typeof choice.label === "string" && typeof choice.text === "string";
+}
+
+/** Returns true for a session such as `{"name": "docs-fix", "why": "blocked"}`. */
+function isWaitingSession(value: unknown): value is WaitingSession {
+  if (typeof value !== "object" || value === null) return false;
+  const session: Record<string, unknown> = { ...value };
+  return typeof session.name === "string" && typeof session.why === "string";
 }
 
 /** Returns true for a stage such as `{"count": 5, "limit": 8, "working": 2}`. */
@@ -345,21 +385,21 @@ function findQuestionsFailure(board: Board): string | null {
  * The row must fit a phone's 40 columns with two-digit counts and
  * limits, or its cut hides the review limit and the `!`.
  */
-function describeNarrow(board: Board, paint: Paint): string[] {
+function describeNarrow(board: Board, questions: number, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const fails = review.failing > 0 ? ` ${paint("problem", "!")}` : "";
   return [
-    describeWaiting(board, "narrow", paint),
+    ...describeWaits(board, questions, null, paint),
     `act ${formatCount(active, "/", paint)}`,
     `rev ${formatCount(review, "/", paint)}${fails}`,
   ];
 }
 
 /** Returns the strip's first row in the board's own words. */
-function describeWide(board: Board, paint: Paint): string[] {
+function describeWide(board: Board, questions: number, paint: Paint): string[] {
   const { active, in_review: review } = board;
   const parts = [
-    describeWaiting(board, "wide", paint),
+    ...describeWaits(board, questions, "nothing waits on you", paint),
     `active ${formatCount(active, ", max ", paint)}`,
     paint("works", `${active.working} working`),
     `in review ${formatCount(review, ", max ", paint)}`,
@@ -371,17 +411,23 @@ function describeWide(board: Board, paint: Paint): string[] {
 }
 
 /**
- * Returns the waiting part, such as `3 wait on you`, its count magenta.
- * Only the wide row has room for the `(/q)` hint and the board's words
- * `nothing waits on you`.
+ * Returns the two waiting counters, such as `/q 3` and `tab 2`, for the
+ * questions `/q` lists and the sessions that wait in their tabs. A
+ * caller may pass words to show in their place when both are 0. When
+ * the questions went unread it gives the reason alone, in red.
  */
-function describeWaiting(board: Board, row: "narrow" | "wide", paint: Paint): string {
+function describeWaits(board: Board, questions: number, whenNone: string | null, paint: Paint): string[] {
   const failure = findQuestionsFailure(board);
-  if (failure !== null) return paint("problem", `questions not read: ${failure}`);
-  const isWide = row === "wide";
-  if (board.waiting_count === 0) return isWide ? "nothing waits on you" : "nothing waits";
-  const waiting = `${paint("waits", String(board.waiting_count))} wait on you`;
-  return isWide ? `${waiting} (/q)` : waiting;
+  if (failure !== null) return [paint("problem", `questions not read: ${failure}`)];
+  const tabs = board.waiting_sessions.length;
+  const counters = [`/q ${formatWaitCount(questions, paint)}`, `tab ${formatWaitCount(tabs, paint)}`];
+  if (questions + tabs > 0) return counters;
+  return whenNone === null ? counters : [whenNone];
+}
+
+/** Returns a waiting count, magenta when above 0 and plain at 0. */
+function formatWaitCount(count: number, paint: Paint): string {
+  return count > 0 ? paint("waits", String(count)) : String(count);
 }
 
 /**
@@ -405,6 +451,20 @@ function describeNews(state: BoardState, board: Board, paint: Paint): string {
   const question = listVisibleQuestions(state)[0];
   if (question !== undefined) return `${paint("waits", question.key)} ${question.title}`;
   return paint("quiet", `read ${board.read_at}`);
+}
+
+/**
+ * Returns the away row in local time, such as `away 10:22`, with the
+ * date when away began on an earlier day, such as `away 2026-12-13 17:51`,
+ * as `hub status` gives it. Gives `away` alone when `since` does not parse.
+ */
+function describeAway(since: string, now: Date): string {
+  const at = new Date(since);
+  if (Number.isNaN(at.getTime())) return "away";
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const day = (time: Date): string => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
+  const clock = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return day(at) === day(now) ? `away ${clock}` : `away ${day(at)} ${clock}`;
 }
 
 /** Returns one event row, such as `15:05 DEMO-118 Faster search: report`, its time dim. */

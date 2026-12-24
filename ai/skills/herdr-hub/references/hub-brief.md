@@ -120,6 +120,14 @@ questions.
   answered. `hub brief`, `card show` and
   `card edit` show the card number instead, the number the card gave
   the question.
+- When a session waits in its tab, a `blocked` session or one marked
+  "needs you", the output goes on after the questions with an empty
+  line, a heading such as `2 sessions wait in their tabs:`, and one
+  `- NAME: WHY` line for each such session. These lines add to what
+  you tell the user each `flagged` session waits on, and do not
+  replace it. With no open question they follow
+  `No question waits on you.` When a `Sessions could not be read:`
+  line stands in their place, paste it as it is.
 - The echo line of `hub answer Q2` names the question it recorded,
   so show that line to the user.
 - SKILL.md's "Questions for the user" says when `hub answer` takes a
@@ -134,7 +142,7 @@ questions.
   or its question changed, run `hub waiting` and ask which question
   the reply answers, as the last item here says.
 - `hub waiting` also shows the count on your sidebar row, such as
-  `hub free, 2 for you`.
+  `hub free, 2 for you`. The count covers questions only.
 - Check your own text with the `status-updates` checker before you
   add the output, since its form is not the checker's.
 - Ask about a reply, such as which question it answers, in one plain
@@ -152,7 +160,9 @@ there repeats the screen, so:
 
 - Still run `hub waiting --run "<run folder>"` right before each
   message, even if you ran it a turn ago, since it sets the count on
-  your sidebar row. Do not paste its output.
+  your sidebar row. Do not paste its output, the session lines
+  included, since the strip's `tab N` counts those sessions and
+  regent's `/qu` list names each one.
 - Leave the questions out of your text. When a message to the user
   needs one, name it by its quoted title and card key, such as
   "'Tent size: two people or four?' on DEMO-77". Never use a `Q`

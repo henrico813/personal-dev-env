@@ -13,7 +13,9 @@ use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, op
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
-use crate::shared::session_start::{SessionPlace, make_handoff_prompt, start_session};
+use crate::shared::session_start::{
+    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
+};
 use crate::shared::{AgentName, HubError, Tools};
 use crate::watch::handoff_ask;
 
@@ -42,7 +44,9 @@ pub enum LaunchMode {
     Successor,
 }
 
-/// Starts the worker NAME and gives it its handoff. A `worker_added`
+/// Starts the worker NAME and gives it its handoff. Its session title
+/// is NAME and then its card's title, or without a card its handoff's
+/// heading, as `make_session_title` says. A `worker_added`
 /// line in the run's log makes the watch watch it, and a successor's
 /// line makes the watch stop watching its caller. A worker with a
 /// card also gets a `Handoff PATH` note and its session on the card.
@@ -89,15 +93,19 @@ pub fn run_launch(
     // A name such as `merge-553` has a key's shape, so only a card
     // that `card list` gives makes it a card session.
     let named_key = CardKey::find_in_name(name);
-    let card = match &named_key {
+    let listed_card = match &named_key {
         Some(key) => tools
             .cards
             .list_cards()?
             .into_iter()
-            .find(|card| card.key == *key)
-            .map(|card| (card.key, card.stage)),
+            .find(|card| card.key == *key),
         None => None,
     };
+    let topic = match &listed_card {
+        Some(card) if !card.title.is_empty() => card.title.clone(),
+        _ => read_handoff_topic(&handoff),
+    };
+    let card = listed_card.map(|card| (card.key, card.stage));
     let (place, model, caller) = match &request.mode {
         LaunchMode::Worker { model, workspace } => {
             let card_key = card.as_ref().map(|(key, _)| key);
@@ -123,6 +131,7 @@ pub fn run_launch(
     let start_request = StartRequest {
         role: Role::Worker,
         model: model.clone(),
+        title: make_session_title(name, &topic),
     };
     let started = start_session(
         tools,
