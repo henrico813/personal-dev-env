@@ -682,6 +682,89 @@ class TestNew:
         assert not list((projects / "DevEnv").glob("PDEV-*"))
 
 
+@pytest.mark.cmd_research
+class TestResearch:
+    """card research makes a research card with nothing to approve."""
+
+    def test_from_file_logs_active_research_card(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        tmp_path: Path,
+    ) -> None:
+        """A --from file makes a research card in active, kind research.
+
+        The research starts at once, so the card skips draft and todo,
+        whose release waits on criteria the user sets. A file written
+        for card new says kind build, and the card must still count as
+        research, which skips the active limit.
+        """
+        card_file = tmp_path / "card.md"
+        card_file.write_text(
+            "---\ntitle: Compare download tools\nkind: build\n---\n\n"
+            "## Context\n- The user asked which tool to use.\n",
+        )
+
+        result = run_card(
+            "research",
+            "DevEnv",
+            "--from",
+            str(card_file),
+            "--by",
+            "worker-1",
+        )
+
+        assert result.returncode == 0
+        path = projects / "DevEnv" / f"{NEW_KEY} Compare download tools.md"
+        text = path.read_text()
+        assert f"stage: active\nstage_date: {TODAY}\n" in text
+        assert "kind: research\n" in text
+        assert read_section(text, "Context") == (
+            "\n- The user asked which tool to use.\n"
+        )
+        assert read_section(text, "Log").strip() == (
+            f"- {TODAY} active: research card by worker-1"
+        )
+
+    @pytest.mark.parametrize(
+        ("title", "fixed"),
+        [
+            pytest.param(
+                "uploads: retry after the network drops for a minute or two",
+                "Uploads retry after the network drops for a minute",
+                id="long-label-lower-case",
+            ),
+            pytest.param(
+                "Compare GPT-4 and Llama-3 for coding",
+                "Compare GPT 4 and Llama 3 for coding",
+                id="version-read-as-key",
+            ),
+            pytest.param(
+                "[DEMO-123] fix login retry.",
+                "DEMO 123 fix login retry",
+                id="bracketed-key-and-period",
+            ),
+        ],
+    )
+    def test_research_fixes_title_card_new_refuses(
+        self,
+        run_card: RunCard,
+        title: str,
+        fixed: str,
+    ) -> None:
+        """A title that breaks the title rules is fixed, not refused.
+
+        A refusal stops the agent to ask the user about a title they
+        never read, which delays the research they asked for. The long
+        title is cut at a word, so no word is left half written, and a
+        word read as a key, often a version, keeps its parts.
+        """
+        result = run_card("research", "DevEnv", title, "--by", "worker-1")
+
+        assert result.returncode == 0
+        assert result.stdout == f"{NEW_KEY} {fixed}\n"
+
+
 @pytest.mark.cmd_move
 class TestMove:
     """Moves follow the stage table, and only the user makes some moves."""
@@ -958,14 +1041,14 @@ class TestMove:
     @pytest.mark.parametrize(
         ("source", "target", "limit"),
         [
-            pytest.param("todo", "active", 8, id="start"),
+            pytest.param("todo", "active", 16, id="start"),
             pytest.param(
                 "active",
                 "in-review",
-                6,
+                12,
                 id="in-review",
             ),
-            pytest.param("todo", "in-review", 6, id="chain"),
+            pytest.param("todo", "in-review", 12, id="chain"),
         ],
     )
     @pytest.mark.parametrize(
@@ -1011,10 +1094,39 @@ class TestMove:
         assert f"stage: {stage}\n" in path.read_text()
 
     @pytest.mark.parametrize(
+        ("target", "limit"),
+        [
+            pytest.param("active", 16, id="active"),
+            pytest.param("in-review", 12, id="in-review"),
+        ],
+    )
+    def test_staff_move_takes_last_free_place(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        target: str,
+        limit: int,
+    ) -> None:
+        """A staff move fills a stage up to its limit, not one short.
+
+        The limits say how many cards a stage may hold. A check that
+        refused the last place would hold the staff agent one card
+        below what the user allowed.
+        """
+        for number in range(2, 1 + limit):
+            write_card(projects, f"PDEV-{100 + number}", target)
+        path = write_card(projects, KEY, "todo", "- [ ] Done.")
+
+        result = run_card("move", KEY, target, "--by", "general-staff")
+
+        assert result.returncode == 0
+        assert f"stage: {target}\n" in path.read_text()
+
+    @pytest.mark.parametrize(
         ("target", "limit", "moved"),
         [
-            pytest.param("active", 8, True, id="active-skipped"),
-            pytest.param("in-review", 6, False, id="in-review-kept"),
+            pytest.param("active", 16, True, id="active-skipped"),
+            pytest.param("in-review", 12, False, id="in-review-kept"),
         ],
     )
     def test_research_card_skips_only_active_limit(
@@ -1058,7 +1170,7 @@ class TestMove:
         fill review, so the user's own plans and questions could not
         reach them. Counting blocked cards would bring that back.
         """
-        for number in range(2, 2 + 6):
+        for number in range(2, 2 + 12):
             write_card(projects, f"PDEV-{100 + number}", "blocked")
         path = write_card(projects, KEY, "active")
 
@@ -2366,26 +2478,6 @@ class TestBoard:
         )
 
     @pytest.mark.cmd_board
-    def test_board_prints_each_stage_limit(
-        self,
-        projects: Path,
-        run_card: RunCard,
-    ) -> None:
-        """The board counts active and in-review against their own limits.
-
-        The hub reads this line to tell the user a stage is over its
-        limit. A combined count would hide a long review queue.
-        """
-        write_card(projects, "PDEV-101", "active")
-        write_card(projects, "PDEV-102", "in-review")
-        write_card(projects, "PDEV-103", "in-review")
-
-        result = run_card("board")
-
-        assert result.returncode == 0
-        assert "active 1 of 8, in-review 2 of 6\n" in result.stdout
-
-    @pytest.mark.cmd_board
     def test_board_active_limit_excludes_research_cards(
         self,
         projects: Path,
@@ -2402,7 +2494,7 @@ class TestBoard:
         result = run_card("board")
 
         assert result.returncode == 0
-        assert "active 1 of 8, in-review 0 of 6\n" in result.stdout
+        assert "active 1 of 16, in-review 0 of 12\n" in result.stdout
 
     @pytest.mark.cmd_board
     def test_board_prints_blocked_lines_hub_reads(
@@ -2444,7 +2536,7 @@ class TestBoard:
             "draft 0  todo 0  active 0\n"
             "in-review 1  blocked 2\n"
             "done 0  dropped 0\n"
-            "active 0 of 8, in-review 1 of 6\n"
+            "active 0 of 16, in-review 1 of 12\n"
             "blocked 2, oldest 8 days\n"
             "\n"
             "IN-REVIEW, oldest first (1)\n"
@@ -2478,7 +2570,7 @@ class TestBoard:
 
         assert result.returncode == 0
         board = json.loads(result.stdout)
-        assert board["limits"] == {"active": 8, "in-review": 6}
+        assert board["limits"] == {"active": 16, "in-review": 12}
         assert board["counts"]["blocked"] == 1
         [blocked] = board["blocked"]
         assert (blocked["key"], blocked["days"], blocked["reason"]) == (

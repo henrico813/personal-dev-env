@@ -42,6 +42,8 @@
   answer, and offer two or three readings to pick from. A reply key,
   such as `1A`, can too; match it to a question as `status-updates`
   says.
+- A request for research is the exception to the two rules above:
+  never ask about it or its card, as `card-writing` says.
 - Ask the user questions as plain text in your reply, in the short
   form of the `status-updates` skill. Never use a tool that shows the
   user a question with clickable choices, such as `question`; the
@@ -101,6 +103,9 @@
 - When asked to write a kanban card, review a card's title or
   criteria, or turn dictation into a card, load and follow the
   `card-writing` skill.
+- When the user asks for research, load `card-writing` to make its
+  card before the research starts, beside any skill that does the
+  research, such as `research-codebase`.
 - When writing a status update, progress report, recap, handoff
   message or question to the user, load and follow the
   `status-updates` skill.
@@ -143,6 +148,8 @@ pattern over the whole file.
   `go-development` skill.
 - When planning changes to, changing, or reviewing Rust code, load and follow
   the `rust-development` skill.
+- When planning changes to, changing, or reviewing Nix code, load and
+  follow the `nix-development` skill.
 - When planning changes to, changing, or reviewing Python code, load and follow
   the `python-development` skill.
 - When planning changes to, changing, or reviewing JavaScript or

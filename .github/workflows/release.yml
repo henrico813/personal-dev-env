@@ -41,7 +41,7 @@ jobs:
         # because GitHub refuses the tags hub-v0.2.0 to hub-v0.16.0 for
         # this repository name.
         include:
-          - {tool: hub, dir: hub-rs, binary: target/release/hub, first: 0.17.0}
+          - {tool: hub, dir: hub, binary: target/release/hub, first: 0.17.0}
     runs-on: ubuntu-latest
     env:
       TOOL: ${{ matrix.tool }}

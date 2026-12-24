@@ -88,11 +88,11 @@ jobs:
       - name: check
         run: make check
 
-  hub-rs:
+  hub:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: hub-rs
+        working-directory: hub
     steps:
       - uses: actions/checkout@v4
       - name: check
@@ -131,7 +131,7 @@ jobs:
       - name: install Node packages
         run: npm ci
       - name: install test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes zsh ripgrep
+        run: ../ci/aptinstall zsh ripgrep
       # The secret masking test renders a chezmoi template; same version as manifest.go.
       - name: install pinned chezmoi
         run: |
@@ -200,7 +200,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: install checkers
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends i3-wm shellcheck
+        run: ci/aptinstall --no-install-recommends i3-wm shellcheck
       - name: check desktop files
         run: ./pde-installer/test/check-desktop-files.sh
 
@@ -238,7 +238,7 @@ jobs:
           # The cache is keyed on go.sum, which planner lacks: it has no dependencies.
           cache: false
       - name: install test dependencies
-        run: sudo apt-get update && sudo apt-get install --yes zsh tmux
+        run: ../ci/aptinstall zsh tmux
       - uses: astral-sh/setup-uv@v6
       - name: check planning prompts
         run: uv sync --locked && uv run pytest -m "not local_ai"
@@ -361,3 +361,47 @@ jobs:
       # Node 24 fails when given the folder alone, so pass the files.
       - name: test
         run: node --test '*.test.mjs'
+
+  # The one check that branch protection has to name. A job left out of
+  # `needs` does not block a merge, so add each new job to the list.
+  ci-ok:
+    if: always()
+    needs:
+      - planner
+      - prs
+      - pdev
+      - glimmer
+      - hub
+      - opencode-inline-nvim
+      - pde-installer
+      - pde-installer-smoke
+      - pde-installer-terminal
+      - pde-installer-desktop-files
+      - dockerfile-packages
+      - vibe
+      - ai-prompts
+      - skills
+      - skill-lessons
+      - skill-fix
+      - sweep
+      - dream
+      - kanban
+      - regent
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: fail unless each job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          if [ -z "$RESULTS" ]; then
+            echo "no job result to read; refusing to pass" >&2
+            exit 1
+          fi
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "a needed job ended as: $result" >&2; exit 1 ;;
+            esac
+          done
