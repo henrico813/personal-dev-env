@@ -47,16 +47,16 @@ jobs:
         run: make check
       - run: go test -race -count=3 ./...
 
-  check-argument-lines:
+  lintlists:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ci/check-argument-lines
+        working-directory: ci/lintlists
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: ci/check-argument-lines/go.mod
+          go-version-file: ci/lintlists/go.mod
           # The cache is keyed on go.sum, which this module lacks: it has no dependencies.
           cache: false
       - name: check
