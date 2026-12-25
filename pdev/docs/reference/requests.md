@@ -223,10 +223,13 @@ does not open changes the notification in step 3:
    `PDE_REQUEST_ID`. The plugin file tells Herdr the popup's size and to
    run `pde-pr-approve --herdr-popup` in it.
 3. It shows a Herdr notification with a sound, titled
-   `PR approval on HOST`, where `HOST` is this computer's hostname. When
-   the popup opened, the body is `Answer the popup in NAME`, where `NAME`
-   is the label of the workspace Herdr has focused, which is where it
-   draws the popup; `Approval is waiting` when Herdr does not say.
+   `PR approval on HOST`, where `HOST` is this computer's hostname.
+   Another tool's request is titled `TOOL approval on HOST`, where `TOOL`
+   is the tool name its card shows. A card with no tool name keeps the
+   title `PR approval on HOST`. When the popup opened, the body is
+   `Answer the popup in NAME`, where `NAME` is the label of the workspace
+   Herdr has focused, which is where it draws the popup; `Approval is
+   waiting` when Herdr does not say.
    Otherwise the body says why the popup did not open.
 
 If the request is answered before step 2, the marker is removed and no
@@ -309,8 +312,13 @@ every client that opens it, a phone included.
 moshi-hook ask --require-remote --source pde-gh-write --timeout 4h QUESTION
 ```
 
+Another tool's request sends `--source TOOL --label NAME` in place of
+`--source pde-gh-write`, where `TOOL` is its registry name and `NAME` is
+the tool name its card shows. It leaves out `--label` when its card has
+no tool name.
+
 `QUESTION` is `Approve` and the first context line, followed by the other
-context lines, built from the saved record. Only these lines go to Moshi;
+context lines, built from the saved request. Only these lines go to Moshi;
 the body and the rest of the command stay on this computer.
 `--require-remote` means only the phone can answer: `moshi-hook` never
 asks in the terminal instead.

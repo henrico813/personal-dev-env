@@ -61,8 +61,11 @@ func TestMergeRefusesMidStackPR(t *testing.T) {
 
 	code := requestWrite([]string{"pr", "merge", "503", "--squash"})
 
-	if code != exitRejected || len(approval.Queued()) != 0 {
-		t.Fatalf("merge returned %d with %d requests waiting, want %d and none", code, len(approval.Queued()), exitRejected)
+	waiting := len(approval.ListQueue(false))
+	wasRefused := code == exitRejected
+	hasWaiting := waiting != 0
+	if !wasRefused || hasWaiting {
+		t.Fatalf("merge returned %d with %d requests waiting, want %d and none", code, waiting, exitRejected)
 	}
 }
 

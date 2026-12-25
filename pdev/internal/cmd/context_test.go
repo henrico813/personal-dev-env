@@ -68,33 +68,66 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 // by repository, Herdr workspace, session, and PR title, so the Herdr
 // notification pde-gh starts for a new request must record the agent. Before this, the popup led with the request ID and the
 // phone said only "current repository", so the Herdr workspace and agent
-// title are what now tell the approver which of several agents asked.
-func TestRequestRecordsHerdrAgentContext(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	// The fake herdr lists one agent for session ses_1 and its workspace, and
-	// touches done when the notification is shown.
-	done := filepath.Join(t.TempDir(), "done")
-	approvaltest.FakeHerdr(t, `case "$1 $2" in
-"agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
-"notification show") touch '`+done+`' ;;
-esac`)
-	// HERDR_ENV turns the Herdr calls on.
-	t.Setenv("HERDR_ENV", "1")
-	saveRequest(t, approval.Record{
-		Shared: approval.Shared{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"},
-	})
-
-	notifyHerdr("ctx")
-
-	got, err := approval.Load("ctx")
+// title are what now tell the approver which of several agents asked. The
+// notification's title names the request's tool, so a tracker request is
+// not announced as a pull request.
+func TestNotifyHerdrSavesContextAndNotifies(t *testing.T) {
+	host, err := os.Hostname()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.PaneID != "w1:p2" || got.Workspace != "pdev-release" || got.SessionTitle != "OC | release" {
-		t.Fatalf("context = %#v", got)
+	envelope := buildDemoEnvelope("demo-notify")
+	envelope.SharedFields().SessionID = "ses_1"
+	for _, tc := range []struct {
+		name    string
+		request approval.Saved
+		title   string
+	}{
+		{
+			name:    "GitHub request",
+			request: &approval.Record{Shared: approval.Shared{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"}},
+			title:   "PR approval on " + host,
+		},
+		{
+			name:    "other tool's request",
+			request: envelope,
+			title:   "Demo tracker approval on " + host,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			// The fake herdr lists one agent for session ses_1 and its workspace,
+			// and writes the notification's title to done when it is shown.
+			done := filepath.Join(t.TempDir(), "done")
+			approvaltest.FakeHerdr(t, `case "$1 $2" in
+"agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
+"notification show") printf '%s' "$3" > '`+done+`.tmp' && mv '`+done+`.tmp' '`+done+`' ;;
+esac`)
+			// HERDR_ENV turns the Herdr calls on.
+			t.Setenv("HERDR_ENV", "1")
+			id := tc.request.SharedFields().ID
+			if err := tc.request.SaveChange(); err != nil {
+				t.Fatal(err)
+			}
+
+			notifyHerdr(id)
+
+			got, err := approval.LoadSavedRequest(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shared := got.SharedFields()
+			context := [3]string{shared.PaneID, shared.Workspace, shared.SessionTitle}
+			if want := [3]string{"w1:p2", "pdev-release", "OC | release"}; context != want {
+				t.Fatalf("context = %q, want %q", context, want)
+			}
+			waitForFile(t, done)
+			if title, _ := os.ReadFile(done); string(title) != tc.title {
+				t.Fatalf("notification title = %q, want %q", title, tc.title)
+			}
+		})
 	}
-	waitForFile(t, done)
 }
 
 // OpenCode runs every agent's tools under one shared server, so a

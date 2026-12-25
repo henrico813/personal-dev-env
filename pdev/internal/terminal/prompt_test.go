@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 )
 
@@ -25,7 +26,7 @@ func TestPromptNeedsDeliberateAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := make(chan string, 1)
-			go func() { choice, _ := AskYesNo(terminal); result <- choice }()
+			go func() { choice, _ := AskYesNo(terminal, &approval.Record{}); result <- choice }()
 
 			// Type the answer only after the question is printed; earlier
 			// input would be discarded too.
@@ -63,5 +64,36 @@ func waitForQuestion(t *testing.T, master *os.File) {
 	case <-asked:
 	case <-time.After(2 * time.Second):
 		t.Fatal("prompt never asked")
+	}
+}
+
+// A GitHub request is a pull request and another tool's is not, so the
+// terminal question calls only a GitHub request a pull request.
+func TestAskYesNoNamesRequestKind(t *testing.T) {
+	cases := []struct {
+		name    string
+		request approval.Saved
+		want    string
+	}{
+		{
+			name:    "GitHub request",
+			request: &approval.Envelope{SavedTool: approval.GitHubTool},
+			want:    "Approve this pull request?",
+		},
+		{
+			name:    "other tool's request",
+			request: &approval.Envelope{SavedTool: "demo"},
+			want:    "Approve this request?",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			master, terminal := approvaltest.OpenPTY(t)
+			request := tc.request
+
+			go func() { _, _ = AskYesNo(terminal, request) }()
+
+			approvaltest.ReadUntil(t, master, tc.want)
+		})
 	}
 }

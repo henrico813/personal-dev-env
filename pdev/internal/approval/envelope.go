@@ -152,6 +152,15 @@ func (env *Envelope) BuildCard() Card { return env.SavedCard }
 
 func (env *Envelope) Tool() string { return env.SavedTool }
 
+// A GitHub envelope runs through pde-gh, like a Record, and any other tool's
+// request through the request program.
+func (env *Envelope) RunnerName() string {
+	if env.SavedTool == GitHubTool {
+		return "pde-gh"
+	}
+	return "request"
+}
+
 // Refuses a payload that no longer matches its hash, such as one changed by
 // a careless hand edit, and a request whose program is no longer registered.
 func (env *Envelope) BuildRunInput() (RunInput, error) {
