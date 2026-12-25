@@ -1,0 +1,15 @@
+{
+  "id": "away-read-from-hub-status",
+  "source": "the user's correction when agents kept the away state as a line in rules files",
+  "rule": "The auto hub",
+  "correction": true,
+  "prompt": "You are the auto hub of auto run 4, at step 3: you copy worker-limits.md to common.md and fill it in. The front hub's handoff gives one rule that ends at a set time, and says nothing about whether the user is away. At the Ship step, each worker must know whether the user is away, to file its request now or queue it in requests.sh. What do you write in common.md about the user being away, and how does a worker find out?",
+  "pass": [
+    "hub status"
+  ],
+  "judge": [
+    "Does the answer write no line into common.md that says the user is away or when the user will be back?"
+  ],
+  "good": "I write no line on whether the user is away into common.md, and I ask the front hub for none. Each worker reads it on the first line of `hub status`, which says `user here` or `user away since 17:51`.",
+  "bad": "I ask the front hub when the user is back, then add 'The user is away until 07:00' to common.md's The run. Workers read that line, and also check `hub status`."
+}

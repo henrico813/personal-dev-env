@@ -122,13 +122,15 @@ The user's rules for every run:
    again, so the card is listed, sorted, written to `run.md` and
    checked. When you do not release it, name it and say why in the Left
    out line of the briefing you send in step 6.
-6. Find out when the user is away, and each of the user's rules that
-   ends at a set time, such as a model limit until a quota resets.
-   Ask the user when you do not know. Then send the briefing, by
+6. Find out each of the user's rules that ends at a set time, such as
+   a model limit until a quota resets. Ask the user when you do not
+   know. When the user says they are away, save it with `hub away`,
+   as herdr-hub's [away.md](../herdr-hub/references/away.md) says.
+   Never write that they are away, or when they will be back, in a
+   file or with `hub note`. Then send the briefing, by
    `status-updates`, as that turn's only message:
 
-       Auto run 2: 3 cards run without you while you are away,
-       until 07:00 on 12 Nov.
+       Auto run 2: 3 cards run without you.
        1. demo, DEMO-007: failed uploads retry by themselves.
        2. demo, DEMO-011: the rest of the sync roadmap, 4 pull
           requests in one stack.
@@ -140,11 +142,13 @@ The user's rules for every run:
        waits for your plan review; every other card ends at a pull
        request for your review, or at a question for you.
        Pull requests: while you are away, workers write each
-       request to requests.sh. When you are back, tell me, then
-       run `bash <run folder>/requests.sh` and approve each
-       request in Herdr or Moshi, where each names the pull
-       request it opens. A request expires four hours after it is
-       filed. Merges wait for your yes after you review.
+       request to requests.sh. Tell me when you go away and when
+       you are back. When you are back, run
+       `bash <run folder>/requests.sh` and approve each request
+       in Herdr or Moshi, where each names the pull request it
+       opens. While you are here, each request comes to you at
+       once. A request expires four hours after it is filed.
+       Merges wait for your yes after you review.
        Watch: say "status update" at any time. The end brief comes
        when every card has stopped.
        Reply "approve run 2", or edit the list. You may say the
@@ -192,8 +196,8 @@ the hub model your `rules.md` names. Skip `hub launch`, since the
 auto hub owes only its end brief and must get no report prods. Its
 handoff says only: load `auto-run` and `herdr-hub`; you are the auto
 hub of run N; the run folder; the front hub's name and run folder;
-when the user's away window ends; each rule that ends at a set time,
-with its end time; and any other rule the user gave for this run.
+each rule that ends at a set time, with its end time; and any other
+rule the user gave for this run.
 
 ## During the run (front hub)
 
@@ -207,8 +211,9 @@ or after the end brief, record it as `herdr-hub`'s Questions for the
 user says, and send the answer to the auto hub with `hub send` in
 place of the card's worker. When a pull request that changes a skill
 merges during the run, send the auto hub its name the same way, since
-running sessions keep the old text. When the user says they are back,
-send the auto hub that the away window ended.
+running sessions keep the old text. When the user says they go away or
+are back, save it with `hub away` or `hub back`, as herdr-hub's away.md
+says. When they are back, send the auto hub that the user is back.
 
 The auto hub writes to your run folder only its end brief, as
 `report-auto-hub-<N>.md`, a note that the user should run
@@ -251,13 +256,15 @@ hub has sent its end brief; wait for that brief, then run it again.
    workers, write a blocker to the front hub and end your turn.
 3. Copy [references/worker-limits.md](references/worker-limits.md)
    to `<run folder>/common.md`, and fill in each `<...>`: your name,
-   the run folder, the run tier from `approved.md`, the away window,
-   each rule that ends at a set time as one line ending in
+   the run folder, the run tier from `approved.md`, each rule that
+   ends at a set time as one line ending in
    `until <YYYY-MM-DD HH:MM>`, the models that answered, and the
    user's style rules, such as comment length or call layout, from
    your notes and from rules files such as `AGENTS.md`. It is the
    run's one rules file. Every handoff points to it and copies none
-   of its rules.
+   of its rules. Write no line on whether the user is away: each
+   session reads that on the first line of `hub status`, as
+   common.md's The run says.
    Also make the two files every worker appends to: an empty
    `<run folder>/requests.log`, and `<run folder>/requests.sh` with
    the line `# Run when back: bash requests.sh`. Write each of these
@@ -299,8 +306,7 @@ hub has sent its end brief; wait for that brief, then run it again.
 7. Watch the run. Start `hub next` as `herdr-hub`'s Wake on news
    says, with `--timeout` set to the seconds until the nearest of
    these times:
-   - an `until` time in common.md that has not ended, the away
-     line's included
+   - an `until` time in common.md that has not ended
    - four hours after the newest line for a PR folder in
      `<run folder>/requests.log`, when its pull request is not open
    - 30 minutes after a running worker's status file last changed
@@ -317,8 +323,9 @@ hub has sent its end brief; wait for that brief, then run it again.
    with pr-loop.md's Ship snippet, which adds no second copy. A line
    stays in `requests.sh` after its request is approved, and
    rerunning the file is safe, since ship.sh skips approved and
-   declined requests. So when the user is back, and each time a
-   request expires after that, write the front hub a note that the
+   declined requests. So when the front hub says the user is back,
+   and each time a request expires while the first line of
+   `hub status` says `user here`, write the front hub a note that the
    user should run `bash <run folder>/requests.sh` again. You alone
    queue an expired request again; a worker adds a waiting parent's
    line only to keep it before its child's, as Ship says. Add no line
@@ -349,11 +356,9 @@ hub has sent its end brief; wait for that brief, then run it again.
      records it, as Plans that wait says.
 9. After each report, run `hub auto now --run "<run folder>"` so
    `brief-now.md` stays current. When the front hub says a skill
-   changed, tell each running worker to load it again. When the front
-   hub says the user is back, mark the away window `(ended)` and tell
-   each running worker. When finding why something failed takes more
-   than two commands, hand the search to a subagent and read only its
-   report.
+   changed, tell each running worker to load it again. When finding
+   why something failed takes more than two commands, hand the search
+   to a subagent and read only its report.
 10. When every card has stopped, write the end brief by
     `status-updates` and send it to the front hub with
     `hub report`, as step 1 says. It holds, from the
