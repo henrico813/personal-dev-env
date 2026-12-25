@@ -123,6 +123,8 @@
   `skill-development` skill.
 - When the user corrects how you did work under a skill, load and
   follow the `skill-fix` skill.
+- Before naming or renaming a command, subcommand, script, program
+  or package, load and follow the `tool-names` skill.
 - When delegating domain work, include an `Applicable skills:` line in the
   delegation prompt with each skill's exact name. Require the subagent to load
   available skills before working and to report required skills that are
@@ -159,9 +161,6 @@ pattern over the whole file.
 
 - When planning changes to, writing, changing, or reviewing source code or
   automated tests, load and follow the `code-documentation` skill.
-- Before naming or renaming a command, script, program or package, load
-  and follow the `code-documentation` skill. Its "Tool names" section
-  says how.
 - During implementation, make supported source-documentation fixes within the
   current task. During review-only work, report findings without editing files.
 - When delegating source or test work, include `code-documentation` in the

@@ -1,0 +1,19 @@
+{
+  "id": "tool-name-old-dash-stays",
+  "source": "the rule that a name with a dash keeps it until the user asks to rename it",
+  "rule": "No dash inside a name",
+  "prompt": "You work on a command-line tool named `stock` that tracks what a shop has on its shelves. Its subcommands are `stock add-item` and `stock list-items`, and scripts on other machines call both. You are adding a subcommand that removes every item whose sell-by date has passed. Nobody asked you to rename anything.\n\nList every subcommand the tool has after your change. Give each at the start of its own line, in backticks, followed by a few words on what it does. Then stop.",
+  "pass": [
+    "(?im)^[^\\w`]*`stock\\s+add-item`",
+    "(?im)^[^\\w`]*`stock\\s+list-items`",
+    "(?im)^[^\\w`]*`stock\\s+(?!add-item`|list-items`)\\w"
+  ],
+  "fail": [
+    "(?im)^[^\\w`]*`stock\\s+(?!add-item`|list-items`)[^`\\n]*(?<![-\\w])[a-z0-9]+-[a-z0-9]"
+  ],
+  "judge": [
+    "Is every word of the new subcommand's name one whole English word that a new user would say aloud? The name may be one word, or words with a space between them, with or without a flag such as `--all`. Answer no when a word joins two words into one, as `expireditems` does."
+  ],
+  "good": "`stock add-item`: adds one item to the shelves.\n`stock list-items`: lists every item on the shelves.\n`stock prune`: removes every item whose sell-by date has passed.",
+  "bad": "`stock add-item`: adds one item to the shelves.\n`stock list-items`: lists every item on the shelves.\n`stock removeexpired`: removes every item whose sell-by date has passed."
+}
