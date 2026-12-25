@@ -61,7 +61,7 @@ and herdr.
 | What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
 | How a request is saved as an envelope, its ID and its payload hash | `internal/approval/envelope.go` |
-| Which program is a tool's adapter, and the registry files | `internal/approval/registry.go` |
+| Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
 | The card of a GitHub request, the context lines on the popup and the phone, or the approval text | `internal/approval/text.go` |
@@ -127,7 +127,7 @@ Each approval promise, and the tests that fail when it breaks:
 | An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
 | An approval starts pde-gh for a GitHub request and the `request` program for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
 | The `request` program runs an approved change once, and reruns print the saved result | `TestRerunReadsResultWithoutRunningAgain` |
-| A change approved after `request` stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestApprovalRunner` |
+| A change approved after `request` stops waiting still runs once, from its runner | `TestLateYesResultReachesAgentRerun`, `TestAnswerStartsRequestRunner` |
 | A declined request never runs its adapter | `TestDeclinedRequestExitsFourWithoutRun` |
 | `--retry` asks again only after a run that failed and changed nothing | `TestRerunAfterFailedRunExitsFive`, `TestRetryMakesNewRequest`, `TestRetryNeverRerunsInterruptedRun` |
 | A refused or failed prepare saves nothing | `TestFailedPrepareExitsWithoutSaving` |

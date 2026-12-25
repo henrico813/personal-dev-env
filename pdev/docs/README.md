@@ -25,6 +25,8 @@ Pick the page for what you need to do:
 - Look up the `request` command's exit codes, registry file, or
   adapter messages:
   [The request command and adapter messages](reference/request-command.md).
+- Register the program that changes a tool other than GitHub:
+  [Adapter registry files](reference/adapter-registry.md).
 - Find the code to change:
   [Where the code lives](reference/code-layout.md).
 - Understand why it works the way it does:

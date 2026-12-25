@@ -52,7 +52,10 @@ func TestCheckCardRefusesBadCards(t *testing.T) {
 
 			err := CheckCard(card)
 
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err == nil {
+				t.Fatalf("CheckCard() = nil, want an error with %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("CheckCard() = %v, want an error with %q", err, tc.want)
 			}
 		})
@@ -72,7 +75,9 @@ func TestCardKeepsUnknownFields(t *testing.T) {
 	card.Subject = "one line"
 	again, err := json.Marshal(card)
 
-	if err != nil || !strings.Contains(string(again), `"badge":{"color":"red"}`) || !strings.Contains(string(again), `"subject":"one line"`) {
+	keepsBadge := strings.Contains(string(again), `"badge":{"color":"red"}`)
+	hasSubject := strings.Contains(string(again), `"subject":"one line"`)
+	if !keepsBadge || !hasSubject {
 		t.Errorf("saved again as %s (%v), want the badge key and the new subject", again, err)
 	}
 }
