@@ -38,14 +38,14 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := LoadAny(id)
+	s, err := LoadSavedRequest(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
 	if s.Tool() != r.Tool() {
 		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, s.Tool(), r.Tool())
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	switch shared.State {
 	case StateApproved:
 		return runLocked(s, r)
@@ -85,7 +85,7 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 // The caller holds the request lock. The request is saved as running before
 // the run, so a crash during it leaves a request that is never run again.
 func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
-	in, err := s.RunInput()
+	in, err := s.BuildRunInput()
 	if err != nil {
 		return OutcomeRefused, RunResult{}, err
 	}
@@ -94,9 +94,9 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 			return OutcomeRefused, RunResult{}, err
 		}
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	shared.State = StateRunning
-	if err := s.Save(); err != nil {
+	if err := s.SaveChange(); err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
 	logRun(shared.ID, r.Tool())
@@ -105,11 +105,13 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 	shared.State = StateRan
 	// A failed run is saved as ran only when the Runner marks it Unchanged, so
 	// --retry may ask again.
-	if runErr != nil || (result.Exit != 0 && !result.Unchanged) {
+	runFailed := runErr != nil
+	exitedNonzero := result.Exit != 0
+	if runFailed || (exitedNonzero && !result.Unchanged) {
 		outcome, shared.State = OutcomeInterrupted, StateInterrupted
 	}
 	s.SetResult(result)
-	return outcome, result, errors.Join(runErr, s.Save())
+	return outcome, result, errors.Join(runErr, s.SaveChange())
 }
 
 // Appends "ID TOOL TIME" to approval-runs.log beside the request folder, so

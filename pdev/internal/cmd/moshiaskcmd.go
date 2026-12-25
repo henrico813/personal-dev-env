@@ -30,7 +30,7 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	answer, failure := approval.ChoiceNone, ""
-	s, err := approval.LoadAny(args[0])
+	s, err := approval.LoadSavedRequest(args[0])
 	// Outside Herdr no popup shows, and a rerun of an older request needs no
 	// wait, so both ask at once. An answer during the wait stops this program,
 	// and the reload checks again before anything is sent.
@@ -38,8 +38,8 @@ func moshiAsk(args []string) int {
 	inHerdr := os.Getenv("HERDR_ENV") == "1"
 	if loaded && inHerdr && isPending(s) {
 		// The cap keeps a clock set back after the request from delaying the phone.
-		waitBeforePhone(min(time.Until(s.Common().Created.Add(phoneDelay)), phoneDelay))
-		s, err = approval.LoadAny(args[0])
+		waitBeforePhone(min(time.Until(s.SharedFields().Created.Add(phoneDelay)), phoneDelay))
+		s, err = approval.LoadSavedRequest(args[0])
 		loaded = err == nil
 	}
 	// The question comes from the saved request, so it shows what the popup shows.
@@ -66,12 +66,12 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	defer lock.Close()
-	s, err = approval.LoadAny(args[0])
+	s, err = approval.LoadSavedRequest(args[0])
 	isMissing := err != nil
 	if isMissing || approval.Expired(s) {
 		return 0
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	hasAnswer := answer != approval.ChoiceNone
 	if hasAnswer && isPending(s) {
 		if err := recordAnswer(s, answer); err != nil {
@@ -102,8 +102,8 @@ func buildSourceArgs(s approval.Saved) []string {
 	hookArgs := []string{"ask", "--require-remote", "--source", "pde-gh-write"}
 	if s.Tool() != approval.GitHubTool {
 		hookArgs = []string{"ask", "--require-remote", "--source", s.Tool()}
-		if s.Card().Tool != "" {
-			hookArgs = append(hookArgs, "--label", s.Card().Tool)
+		if s.BuildCard().Tool != "" {
+			hookArgs = append(hookArgs, "--label", s.BuildCard().Tool)
 		}
 	}
 	return hookArgs
@@ -121,7 +121,7 @@ func moshiFailure(err error, output string) string {
 
 // Uses the popup's context lines, so the phone and the popup name a request the same way.
 func moshiQuestion(s approval.Saved) string {
-	lines := approval.ContextLines(s.Card(), *s.Common())
+	lines := approval.ContextLines(s.BuildCard(), *s.SharedFields())
 	lines[0] = "Approve " + lines[0] + "?"
 	return strings.Join(lines, "\n")
 }

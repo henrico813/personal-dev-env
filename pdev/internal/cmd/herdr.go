@@ -47,10 +47,10 @@ func notifyRequest(s approval.Saved) {
 	if os.Getenv("HERDR_ENV") != "1" {
 		return
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	_ = reportMarker(shared.PaneID, true)
 	// An answer can arrive, and clear the marker, before it was set.
-	current, err := approval.LoadAny(shared.ID)
+	current, err := approval.LoadSavedRequest(shared.ID)
 	isMissing := err != nil
 	if isMissing || !isPending(current) {
 		clearPaneMarker(s)
@@ -66,7 +66,16 @@ func notifyRequest(s approval.Saved) {
 		// which need not be the agent's.
 		body = "Answer the popup in " + workspace
 	}
-	_ = exec.Command(herdrPath(), "notification", "show", notificationTitle(s.Card()), "--body", body, "--sound", "request").Run()
+	_ = exec.Command(
+		herdrPath(),
+		"notification",
+		"show",
+		notificationTitle(s.BuildCard()),
+		"--body",
+		body,
+		"--sound",
+		"request",
+	).Run()
 }
 
 // Tests replace this to put a fake herdr beside the program.
@@ -153,17 +162,17 @@ func openPopup(id string, env map[string]string) error {
 // pane waits, and its token once none is pending. Callers save s's new state
 // first.
 func clearPaneMarker(s approval.Saved) {
-	pane := s.Common().PaneID
+	pane := s.SharedFields().PaneID
 	if pane == "" {
 		return
 	}
 	keepToken := false
-	for _, other := range approval.Queue(true) {
-		waiting := other.Common()
+	for _, other := range approval.ListQueue(true) {
+		waiting := other.SharedFields()
 		if waiting.PaneID != pane {
 			continue
 		}
-		isAnotherRequest := waiting.ID != s.Common().ID
+		isAnotherRequest := waiting.ID != s.SharedFields().ID
 		if isAnotherRequest && !waiting.Dismissed {
 			return
 		}
@@ -347,9 +356,9 @@ func sendHerdr(socket string, request herdrRequest) error {
 }
 
 func focusRequest(s approval.Saved) {
-	pane := findAgent(s.Common().SessionID).Pane
+	pane := findAgent(s.SharedFields().SessionID).Pane
 	if pane == "" {
-		pane = s.Common().PaneID
+		pane = s.SharedFields().PaneID
 	}
 	if pane != "" {
 		_ = exec.Command(herdrPath(), "agent", "focus", pane).Run()
@@ -365,12 +374,12 @@ func notifyHerdr(id string) int {
 	if err != nil {
 		return exitFailed
 	}
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		lockFile.Close()
 		return exitFailed
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	pending := isAnswerable(s)
 	hasNoPane := shared.PaneID == ""
 	// Saved under the lock, because a save outside it could overwrite an

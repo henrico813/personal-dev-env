@@ -45,11 +45,11 @@ func newRequest(t *testing.T, args []string) approval.Record {
 	if code := requestWrite(args); code != exitWaiting {
 		t.Fatalf("unanswered request returned %d, want %d", code, exitWaiting)
 	}
-	waiting := approval.Queue(false)
+	waiting := approval.ListQueue(false)
 	if len(waiting) != 1 {
 		t.Fatalf("%d requests waiting, want 1", len(waiting))
 	}
-	rec, err := approval.Load(waiting[0].Common().ID)
+	rec, err := approval.Load(waiting[0].SharedFields().ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestRetryAsksAgainOnlyAfterFailure(t *testing.T) {
 
 			code := requestWrite(append([]string{retryOption}, args...))
 
-			waiting := len(approval.Queue(false))
+			waiting := len(approval.ListQueue(false))
 			isWrongCode := code != tc.code
 			isWrongCount := waiting != tc.waiting
 			if isWrongCode || isWrongCount {
@@ -249,7 +249,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	if code != exitWaiting {
 		t.Errorf("rerun returned %d, want %d", code, exitWaiting)
 	}
-	if queued := approval.Queue(false); len(queued) != 1 {
+	if queued := approval.ListQueue(false); len(queued) != 1 {
 		t.Errorf("%d requests in the popup queue, want 1", len(queued))
 	}
 	want := fmt.Sprintf("pde-gh-write: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", rec.ID)
@@ -412,7 +412,7 @@ func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 
 	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
 
-	waiting := len(approval.Queue(false))
+	waiting := len(approval.ListQueue(false))
 	calls := countCalls(t, env.calls)
 	wasRefused := code == exitRejected
 	hasWaiting := waiting != 0

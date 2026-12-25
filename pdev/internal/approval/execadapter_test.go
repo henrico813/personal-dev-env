@@ -23,6 +23,14 @@ func writeProgram(t *testing.T, script string) execAdapter {
 	return execAdapter{entry: RegistryEntry{Tool: "demo", Program: program}}
 }
 
+// Reports whether err is an error whose text holds text.
+func isErrorWith(err error, text string) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), text)
+}
+
 // pdev must save nothing from a reply it cannot trust. A reply that is too
 // long or of another protocol must be an error, not a result or a refusal.
 func TestExecAdapterRejectsBadReplies(t *testing.T) {
@@ -46,17 +54,18 @@ func TestExecAdapterRejectsBadReplies(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			adapter := writeProgram(t, tc.script)
 
-			_, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{}`), t.TempDir())
+			_, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{}`), t.TempDir())
 
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("Prepare() = %v, want an error with %q", err, tc.want)
+			if !isErrorWith(err, tc.want) {
+				t.Errorf("PrepareRequest() = %v, want an error with %q", err, tc.want)
 			}
 		})
 	}
 }
 
-// Prepare is called under the request lock, so one that hangs must end at its
-// limit, even when a child that left its process group holds the reply pipe.
+// PrepareRequest is called under the request lock, so one that hangs must end
+// at its limit, even when a child that left its process group holds the reply
+// pipe.
 // Otherwise every later request with that ID waits forever.
 func TestExecAdapterTimesOut(t *testing.T) {
 	adapter := writeProgram(t, "setsid sleep 10 2>/dev/null & sleep 10")
@@ -64,10 +73,13 @@ func TestExecAdapterTimesOut(t *testing.T) {
 	t.Cleanup(func() { prepareTimeout = 15 * time.Second })
 
 	start := time.Now()
-	_, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{}`), t.TempDir())
+	_, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{}`), t.TempDir())
 
-	if err == nil || !strings.Contains(err.Error(), "no reply within") || time.Since(start) > 5*time.Second {
-		t.Errorf("Prepare() = %v after %v, want a timeout well before the program ends", err, time.Since(start))
+	elapsed := time.Since(start)
+	timedOut := isErrorWith(err, "no reply within")
+	endedEarly := elapsed <= 5*time.Second
+	if !timedOut || !endedEarly {
+		t.Errorf("PrepareRequest() = %v after %v, want a timeout well before the program ends", err, elapsed)
 	}
 }
 
@@ -79,12 +91,15 @@ func TestExecAdapterTimeoutStopsChildren(t *testing.T) {
 	prepareTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { prepareTimeout = 15 * time.Second })
 
-	_, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{}`), t.TempDir())
+	_, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{}`), t.TempDir())
 
 	data, readErr := os.ReadFile(adapter.entry.Program + ".pid")
 	pid, atoiErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err == nil || readErr != nil || atoiErr != nil {
-		t.Fatalf("Prepare() = %v, pid file %q (%v), want a timeout and the child's pid", err, data, readErr)
+	failed := err != nil
+	readPid := readErr == nil
+	parsedPid := atoiErr == nil
+	if !failed || !readPid || !parsedPid {
+		t.Fatalf("PrepareRequest() = %v, pid file %q (%v), want a timeout and the child's pid", err, data, readErr)
 	}
 	// A killed child stays a zombie until init reaps it, so allow a moment.
 	deadline := time.Now().Add(2 * time.Second)
@@ -113,11 +128,14 @@ func TestExecAdapterRunRefusesMissingExit(t *testing.T) {
 func TestExecAdapterPassesRefusal(t *testing.T) {
 	adapter := writeProgram(t, `echo '{"protocol": 1, "refused": "color must be red or blue"}'`)
 
-	_, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{"color": "green"}`), t.TempDir())
+	_, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{"color": "green"}`), t.TempDir())
 
 	var refusal *Refusal
-	if !errors.As(err, &refusal) || refusal.Reason != "color must be red or blue" {
-		t.Errorf("Prepare() = %v, want the adapter's refusal", err)
+	if !errors.As(err, &refusal) {
+		t.Fatalf("PrepareRequest() = %v, want the adapter's refusal", err)
+	}
+	if refusal.Reason != "color must be red or blue" {
+		t.Errorf("refusal says %q, want the adapter's reason", refusal.Reason)
 	}
 }
 
@@ -128,11 +146,11 @@ func TestExecAdapterStartsProgramWithoutShell(t *testing.T) {
 	adapter.entry.Args = []string{"approval-adapter", "a b; touch made-by-shell"}
 	dir := t.TempDir()
 
-	_, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{}`), dir)
+	_, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{}`), dir)
 
 	seen, readErr := os.ReadFile(adapter.entry.Program + ".seen")
 	want := "approval-adapter\na b; touch made-by-shell\nprepare\n"
-	if readErr != nil || string(seen) != want {
+	if string(seen) != want {
 		t.Errorf("program saw %q (%v, %v), want arguments %q", seen, err, readErr, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "made-by-shell")); err == nil {
@@ -152,7 +170,9 @@ func TestReplyBufferStopsGrowingPastLimit(t *testing.T) {
 
 	n, err := io.Copy(&stdout, io.LimitReader(zeros, 2*maxReply))
 
-	if err != nil || n != 2*maxReply {
+	copied := err == nil
+	tookAll := n == 2*maxReply
+	if !copied || !tookAll {
 		t.Fatalf("io.Copy() = %d, %v, want all %d bytes taken", n, err, 2*maxReply)
 	}
 	if got := stdout.buf.Len(); got != maxReply+1 {
