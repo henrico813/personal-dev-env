@@ -80,7 +80,7 @@ func moshiAsk(args []string) int {
 	}
 	rec.MoshiPID = 0
 	rec.MoshiError = failure
-	if err := approval.SaveKeepingAge(rec); err != nil {
+	if err := approval.SaveKeepingAge(&rec); err != nil {
 		return 1
 	}
 	return 0
@@ -98,7 +98,7 @@ func moshiFailure(err error, output string) string {
 
 // Uses the popup's context lines, so the phone and the popup name a request the same way.
 func moshiQuestion(rec approval.Record) string {
-	lines := approval.ContextLines(rec)
+	lines := approval.ContextLines(approval.BuildPRCard(rec), rec.Shared)
 	lines[0] = "Approve " + lines[0] + "?"
 	return strings.Join(lines, "\n")
 }

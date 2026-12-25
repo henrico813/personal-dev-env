@@ -43,53 +43,58 @@ func FindSibling(name string) (string, error) {
 	return filepath.Join(filepath.Dir(self), name), nil
 }
 
-// Starts program as the runner of rec and saves its PID. Callers hold the
-// request lock, and the returned record carries the PID for later saves.
-func StartRunner(rec Record, program string) Record {
-	pid, err := StartDetached(program, RunnerFlag, rec.ID)
+// Starts program as the runner of s and saves its PID into s. Callers hold
+// the request lock.
+func StartRunner(s Saved, program string) {
+	shared := s.SharedFields()
+	pid, err := StartDetached(program, RunnerFlag, shared.ID)
 	if err != nil {
-		return rec
+		return
 	}
-	rec.RunnerPID = pid
+	shared.RunnerPID = pid
 	// Like the phone question's PID, this is not a change of the request, so
 	// it must not restart expiry.
-	if err := SaveKeepingAge(rec); err != nil {
+	if err := SaveKeepingAge(s); err != nil {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
-		rec.RunnerPID = 0
+		shared.RunnerPID = 0
 	}
-	return rec
 }
 
-// Calls start when rec has no live runner, such as one killed or lost on
+// Calls start when s has no live runner, such as one killed or lost on
 // reboot, so a late approval still runs. Callers hold the request lock.
-func EnsureRunner(rec Record, start func(Record) Record) Record {
-	if rec.RunnerPID == 0 || !ProcessAlive(rec.RunnerPID) {
-		return start(rec)
+func EnsureRunner(s Saved, start func(Saved)) {
+	pid := s.SharedFields().RunnerPID
+	hasRunner := pid != 0
+	if hasRunner && ProcessAlive(pid) {
+		return
 	}
-	return rec
+	start(s)
 }
 
-// Starts program, the pde-pr-approve path, as the phone question of rec,
-// unless the saved one still runs, so reruns never send a second one. Callers
-// hold the request lock, and the returned record carries the saved PID.
-func StartMoshi(rec Record, program string) Record {
-	if program == "" || rec.MoshiPID != 0 && ProcessAlive(rec.MoshiPID) {
-		return rec
+// Starts program, the pde-pr-approve path, as the phone question of s unless the
+// saved one still runs, and saves its PID in s. Callers hold the request lock.
+func StartMoshi(s Saved, program string) {
+	shared := s.SharedFields()
+	if program == "" {
+		return
 	}
-	pid, err := StartDetached(program, "--moshi-ask", rec.ID)
+	hasQuestion := shared.MoshiPID != 0
+	if hasQuestion && ProcessAlive(shared.MoshiPID) {
+		return
+	}
+	pid, err := StartDetached(program, "--moshi-ask", shared.ID)
 	if err != nil {
-		return rec
+		return
 	}
-	rec.MoshiPID = pid
+	shared.MoshiPID = pid
 	// The new question replaces a failed one, so its reason no longer applies.
-	rec.MoshiError = ""
+	shared.MoshiError = ""
 	// Reruns check this PID before sending a question. If it cannot be saved,
 	// stop the question, or a rerun would send a second one.
-	if err := SaveKeepingAge(rec); err != nil {
+	if err := SaveKeepingAge(s); err != nil {
 		StopGroup(pid)
-		rec.MoshiPID = 0
+		shared.MoshiPID = 0
 	}
-	return rec
 }
 
 // Starts program, the pde-pr-approve path, to open the Herdr popup for a

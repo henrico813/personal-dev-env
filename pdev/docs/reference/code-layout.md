@@ -50,8 +50,10 @@ and herdr.
 |---|---|
 | Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/approval/request.go` |
 | What a record saves, when it expires, or the queue order | `internal/approval/record.go` |
+| What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
-| The context lines on the popup and the phone, or the approval text | `internal/approval/text.go` |
+| What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
+| The card of a GitHub request, the context lines on the popup and the phone, or the approval text | `internal/approval/text.go` |
 | Where the open popup's workspace is saved | `internal/approval/popup.go` |
 | How the popup looks | `internal/terminal/popup.go` |
 | What a key or tap does in the popup | `internal/terminal/input.go` |
@@ -75,8 +77,8 @@ and herdr.
 A request that is waiting when pdev is rebuilt must still be found by the
 new build. The request ID is a hash of the command, title, body, and
 directory (`approval.RequestID`), and the record is saved as JSON with the
-tags in `approval.Record`. Changing either makes the new build miss
-requests saved by the old one.
+tags in `approval.Shared` and `approval.Record`. Changing the ID or a tag
+makes the new build miss requests saved by the old one.
 
 ## Tests
 

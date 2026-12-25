@@ -40,23 +40,15 @@ const (
 	ChoiceGone = "gone"
 )
 
-// Record is a request saved as JSON in $XDG_STATE_HOME/pde/pr-write/ID.json.
-// Renaming a field or its JSON tag loses requests saved by an older build.
-type Record struct {
-	// The request as the agent made it.
-	ID           string    `json:"id"`
-	Args         []string  `json:"args"`
-	Title        string    `json:"title"`
-	Body         string    `json:"body"`
-	BodyFile     bool      `json:"body_file"`
-	ApprovalText string    `json:"approval_text"`
-	Directory    string    `json:"directory,omitempty"`
-	Created      time.Time `json:"created"`
-	// The real gh found when the request was created. The detached runner
-	// starts from a popup or phone environment whose PATH may lack it.
-	GH string `json:"gh,omitempty"`
+// The fields every request record saves. Record embeds it, and encoding/json
+// writes embedded fields as top-level keys, so a pr-write file keeps the same
+// keys.
+type Shared struct {
+	ID        string    `json:"id"`
+	Directory string    `json:"directory,omitempty"`
+	Created   time.Time `json:"created"`
 
-	// Its state and result.
+	// The request's state and result.
 	Updated   time.Time `json:"updated"`
 	State     string    `json:"state"`
 	Exit      int       `json:"exit_code"`
@@ -69,13 +61,31 @@ type Record struct {
 	// a new question starts.
 	MoshiError string `json:"moshi_error,omitempty"`
 
-	// Context shown to the approver.
-	Repo         string `json:"repo,omitempty"`
-	PRTitle      string `json:"pr_title,omitempty"` // Looked up when the request sets no title.
+	// Who asked, shown to the approver.
 	SessionID    string `json:"session_id,omitempty"`
 	SessionTitle string `json:"session_title,omitempty"`
 	Workspace    string `json:"workspace,omitempty"` // Herdr label, or the ID when unlabeled.
 	PaneID       string `json:"pane_id,omitempty"`   // For g and the sidebar marker.
+}
+
+// Record is a request saved as JSON in $XDG_STATE_HOME/pde/pr-write/ID.json.
+// Renaming a field or its JSON tag loses requests saved by an older build.
+type Record struct {
+	Shared
+
+	// The gh command as the agent made it.
+	Args         []string `json:"args"`
+	Title        string   `json:"title"`
+	Body         string   `json:"body"`
+	BodyFile     bool     `json:"body_file"`
+	ApprovalText string   `json:"approval_text"`
+	// The real gh found when the request was created. The detached runner
+	// starts from a popup or phone environment whose PATH may lack it.
+	GH string `json:"gh,omitempty"`
+
+	// Context shown to the approver.
+	Repo    string `json:"repo,omitempty"`
+	PRTitle string `json:"pr_title,omitempty"` // Looked up when the request sets no title.
 }
 
 // Returns the GitHub runner's input. The payload is the whole record, since it
@@ -126,13 +136,14 @@ func Save(rec Record) error {
 // Otherwise each rerun that replaced a failed phone question or runner would
 // restart expiry, and the request would never expire. The caller holds the
 // request lock.
-func SaveKeepingAge(rec Record) error {
-	stored, err := Load(rec.ID)
+func SaveKeepingAge(s Saved) error {
+	shared := s.SharedFields()
+	stored, err := Load(shared.ID)
 	if err != nil {
 		return err
 	}
-	rec.Updated = stored.Updated
-	return Write(rec)
+	shared.Updated = stored.Updated
+	return s.writeFile()
 }
 
 // Write saves rec with its Updated time as given; Save is for a change.
