@@ -52,7 +52,7 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	if s.Tool() != r.Tool() {
 		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, s.Tool(), r.Tool())
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	switch shared.State {
 	case StateApproved:
 		return runLocked(s, r)
@@ -116,7 +116,7 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 			return OutcomeRefused, RunResult{}, err
 		}
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	shared.State = StateRunning
 	if err := s.SaveChange(); err != nil {
 		return OutcomeFailed, RunResult{}, err

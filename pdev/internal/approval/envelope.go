@@ -109,7 +109,7 @@ func (env *Envelope) needsPreparingAgain(retry bool) bool {
 
 // Returns the adapter's error, or CheckCard's error when the adapter succeeds.
 func prepareCheckedCard(a Adapter, action string, request []byte, requestDir string) (Prepared, error) {
-	prepared, err := a.Prepare(context.Background(), action, request, requestDir)
+	prepared, err := a.PrepareRequest(context.Background(), action, request, requestDir)
 	if err == nil {
 		err = CheckCard(prepared.Card)
 	}
@@ -144,12 +144,12 @@ func LoadEnvelope(id string) (env *Envelope, found bool, err error) {
 // Saves a change and restarts the four-hour expiry, as Save does for a Record.
 func SaveEnvelope(env *Envelope) error {
 	env.Updated = time.Now()
-	return env.write()
+	return env.writeFile()
 }
 
-func (env *Envelope) Common() *Shared { return &env.Shared }
+func (env *Envelope) SharedFields() *Shared { return &env.Shared }
 
-func (env *Envelope) Card() Card { return env.SavedCard }
+func (env *Envelope) BuildCard() Card { return env.SavedCard }
 
 func (env *Envelope) Tool() string { return env.SavedTool }
 
@@ -182,7 +182,7 @@ func (env *Envelope) SetResult(res RunResult) {
 
 func (env *Envelope) SaveChange() error { return SaveEnvelope(env) }
 
-func (env *Envelope) write() error { return writeJSON(buildEnvelopePath(env.ID), env) }
+func (env *Envelope) writeFile() error { return writeJSON(buildEnvelopePath(env.ID), env) }
 
 func buildEnvelopePath(id string) string {
 	return filepath.Join(filepath.Dir(stateDir()), "approval", id+".json")

@@ -63,7 +63,16 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
 	for i, id := range []string{"first", "second"} {
-		rec := approval.Record{Shared: approval.Shared{ID: id, State: approval.StatePending, Created: now.Add(time.Duration(i) * time.Second), Workspace: "app", SessionTitle: "fix login"}, Args: []string{"pr", "merge", fmt.Sprint(i + 1)}}
+		rec := approval.Record{
+			Shared: approval.Shared{
+				ID:           id,
+				State:        approval.StatePending,
+				Created:      now.Add(time.Duration(i) * time.Second),
+				Workspace:    "app",
+				SessionTitle: "fix login",
+			},
+			Args: []string{"pr", "merge", fmt.Sprint(i + 1)},
+		}
 		if err := approval.Save(rec); err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +81,11 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	approvaltest.SetPopupSize(t, tty, 37, 14)
 	approvaltest.Replace(t, &popupIn, approvaltest.PopupTerminal(t, tty))
 	approvaltest.Replace(t, &popupOut, tty)
-	_, layout := terminal.PopupScreen(terminal.View{Card: approval.Card{Action: "merge", Target: "#1"}, Queue: "1 of 2"}, 37, 14)
+	_, layout := terminal.PopupScreen(
+		terminal.View{Card: approval.Card{Action: "merge", Target: "#1"}, Queue: "1 of 2"},
+		37,
+		14,
+	)
 	return master, layout
 }
 
@@ -114,7 +127,9 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The request was last changed an hour ago.
 	saved := time.Now().Add(-time.Hour).Round(0)
-	rec := approval.Record{Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Updated: saved}}
+	rec := approval.Record{
+		Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Updated: saved},
+	}
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}

@@ -28,7 +28,9 @@ func FindAdapter(tool string) (Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !filepath.IsAbs(entry.Program) || !IsExecutable(entry.Program) {
+	isAbsolute := filepath.IsAbs(entry.Program)
+	canRun := IsExecutable(entry.Program)
+	if !isAbsolute || !canRun {
 		return nil, fmt.Errorf("%s: program %q is not an executable absolute path", entry.File, entry.Program)
 	}
 	return execAdapter{entry: entry}, nil

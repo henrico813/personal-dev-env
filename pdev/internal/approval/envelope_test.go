@@ -16,7 +16,7 @@ type demoAdapter struct{}
 
 func (demoAdapter) Tool() string { return "demo" }
 
-func (demoAdapter) Prepare(context.Context, string, []byte, string) (Prepared, error) {
+func (demoAdapter) PrepareRequest(context.Context, string, []byte, string) (Prepared, error) {
 	card := Card{Tool: "Demo", Action: "add rules", Full: "+ a < b", Risk: RiskNormal, Phone: PhoneAsk}
 	return Prepared{Payload: json.RawMessage(`{"add": ["a < b"]}`), Card: card}, nil
 }
@@ -157,7 +157,7 @@ func TestRunApprovedChecksEnvelopeBeforeRun(t *testing.T) {
 			runner := writeProgram(t, `echo run >> "$0.runs"; echo '{"protocol": 1, "exit": 0, "output": "added"}'`)
 			env := createApproved(t, runner)
 			tc.change(t, env, &runner)
-			if err := env.write(); err != nil {
+			if err := env.writeFile(); err != nil {
 				t.Fatal(err)
 			}
 

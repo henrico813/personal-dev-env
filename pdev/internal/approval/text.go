@@ -60,7 +60,9 @@ func RequestText(req Request, edit string) string {
 // popup shows "!".
 func BuildPRCard(rec Record) Card {
 	card := Card{Action: "PR approval", Full: rec.ApprovalText, Risk: RiskNormal, Phone: PhoneAsk}
+	isEdit := false
 	if len(rec.Args) > 1 {
+		isEdit = rec.Args[1] == "edit"
 		card.Action = rec.Args[1] + " PR"
 		if target, _ := findTarget(rec.Args[1], rec.Args[2:]); target != "" {
 			card.Action, card.Target = rec.Args[1], "#"+target
@@ -79,7 +81,7 @@ func BuildPRCard(rec Record) Card {
 	// would fill the popup, so the preview holds only an edit's changes and
 	// the body.
 	var text []string
-	if len(rec.Args) > 1 && rec.Args[1] == "edit" {
+	if isEdit {
 		text = editChanges(rec.ApprovalText)
 	}
 	if rec.Body != "" {
