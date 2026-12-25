@@ -33,6 +33,7 @@ use std::time::Duration;
 use jiff::SignedDuration;
 
 use crate::external::cards::{CardCli, CardError, Cards};
+use crate::external::git::GitError;
 use crate::external::github::{GhCli, PullRequests};
 use crate::external::herdr::{Herdr, HerdrCli, HerdrError};
 use crate::external::programs::opencode::OpenCodeProgram;
@@ -79,6 +80,8 @@ pub enum HubError {
     Herdr(HerdrError),
     /// Exit 1.
     Card(CardError),
+    /// A git call that failed, with the reason. Exit 1.
+    Git(GitError),
     /// A session read that failed. Exit 1, or 3 when the program
     /// cannot answer yet.
     Program(ProgramError),
@@ -101,6 +104,7 @@ impl HubError {
             | HubError::Unsure { .. }
             | HubError::Herdr(_)
             | HubError::Card(_)
+            | HubError::Git(_)
             | HubError::Program(_)
             | HubError::File { .. } => 1,
             HubError::Usage(_) => 2,
@@ -122,6 +126,7 @@ impl fmt::Display for HubError {
             }
             HubError::Herdr(error) => write!(formatter, "{error}"),
             HubError::Card(error) => write!(formatter, "{error}"),
+            HubError::Git(error) => write!(formatter, "{error}"),
             HubError::Program(error) => write!(formatter, "{error}"),
             HubError::File { path, source } => write!(formatter, "{}: {source}", path.display()),
             HubError::PartlyDone { done, error } => write!(formatter, "{done}, but {error}"),
@@ -135,6 +140,7 @@ impl std::error::Error for HubError {
         match self {
             HubError::Herdr(error) => Some(error),
             HubError::Card(error) => Some(error),
+            HubError::Git(error) => Some(error),
             HubError::Program(error) => Some(error),
             HubError::File { source, .. } => Some(source),
             HubError::PartlyDone { error, .. } => Some(error.as_ref()),
@@ -155,6 +161,12 @@ impl From<HerdrError> for HubError {
 impl From<CardError> for HubError {
     fn from(error: CardError) -> HubError {
         HubError::Card(error)
+    }
+}
+
+impl From<GitError> for HubError {
+    fn from(error: GitError) -> HubError {
+        HubError::Git(error)
     }
 }
 

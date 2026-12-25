@@ -74,6 +74,18 @@ A worker is a session that a hub started. You need two things:
    hub report /tmp/report-demo-001-impl.md
    ```
 
+   To let `hub` record your result, start the file with a header:
+
+   ```markdown
+   ---
+   status: completed
+   summary: "Fixed the typo"
+   checks: [{ cmd: "make check", exit: 0 }]
+   ---
+   Done: fixed the typo.
+   PR: #12
+   ```
+
    For a short report, use standard input instead:
 
    ```sh
@@ -82,10 +94,19 @@ A worker is a session that a hub started. You need two things:
 
    - `report demo-001-impl written, 2 lines`: the hub has it. End
      your turn.
+   - A second line, `worktree not recorded: ...`: the report is saved,
+     but git could not be read, so no files were recorded. It needs
+     nothing from you.
    - `hub: empty report; nothing written` with exit 3: the text was
      empty. Write the report and run the command again.
    - `hub: run this command in your own Herdr pane` with exit 3: run
      it from your own session, where Herdr knows your name.
+   - `hub: report header: FIELD: ...` with exit 3: the header's FIELD
+     is wrong, such as `status` or `checks`, and nothing was saved.
+     Fix what the line names and run the command again. The `report`
+     section of the command reference lists the fields. To send a
+     plain report whose first line is `---`, such as a note with front
+     matter, add `--raw`.
 
    `hub report` and `hub wait` may print one more line,
    `hub watch restarted`, when the watch had stopped. It needs

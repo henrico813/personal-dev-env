@@ -19,7 +19,7 @@ use hub::commands::cli::{
 use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
-use hub::commands::reports::{CardChoice, ReadRequest};
+use hub::commands::reports::{CardChoice, ReadRequest, ReportRequest};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
@@ -264,13 +264,26 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             };
             reports::run_read(&tools, &run, &request, &now)
         }
-        Command::Report { run, file } => {
+        Command::Report { run, raw, file } => {
             let run = find_run(run)?;
-            let text = read_report_text(file.as_deref())?;
-            let mut outcome = reports::run_report(&tools, &run, &text)?;
-            outcome
-                .lines
-                .extend(restart_watch(&run, tools.state_folder));
+            let request = ReportRequest {
+                text: read_report_text(file.as_deref())?,
+                raw: *raw,
+                // A folder that is gone, such as a removed worktree,
+                // must not stop a report. It then records no worktree.
+                folder: read_current_folder().unwrap_or_default(),
+            };
+            let reported = reports::run_report(&tools, &run, &request, &now);
+            // The report file exists when only its event failed, and
+            // the hub learns of a report from the watch.
+            let is_written = matches!(reported, Ok(_) | Err(HubError::PartlyDone { .. }));
+            let watch_line = if is_written {
+                restart_watch(&run, tools.state_folder)
+            } else {
+                None
+            };
+            let mut outcome = reported?;
+            outcome.lines.extend(watch_line);
             Ok(outcome)
         }
         Command::Note { run, text } => reports::run_note(&find_run(run)?, text, &now),
