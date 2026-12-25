@@ -63,8 +63,9 @@ func TestExecAdapterRejectsBadReplies(t *testing.T) {
 	}
 }
 
-// PrepareRequest is called under the request lock, so one that hangs must end at its
-// limit, even when a child that left its process group holds the reply pipe.
+// PrepareRequest is called under the request lock, so one that hangs must end
+// at its limit, even when a child that left its process group holds the reply
+// pipe.
 // Otherwise every later request with that ID waits forever.
 func TestExecAdapterTimesOut(t *testing.T) {
 	adapter := writeProgram(t, "setsid sleep 10 2>/dev/null & sleep 10")

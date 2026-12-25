@@ -71,8 +71,8 @@ func TestFindAdapterRefusesRelativeProgram(t *testing.T) {
 }
 
 // The program the registry names for a tool must be the one that runs, and Run
-// must send it the payload PrepareRequest froze. Otherwise the user approves one
-// change and another runs, or a failed run is saved as a success.
+// must send it the payload PrepareRequest froze. Otherwise the user approves
+// one change and another runs, or a failed run is saved as a success.
 func TestFindAdapterProgramRunsPreparedPayload(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	other := writeProgram(t, "exit 1")

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// The adapter program protocol. callProgram refuses a reply over maxReply bytes, and
-// Run keeps at most maxRunOutput bytes of the tool's output.
+// The adapter program protocol. callProgram refuses a reply over maxReply
+// bytes, and Run keeps at most maxRunOutput bytes of the tool's output.
 const (
 	protocolVersion = 1
 	maxReply        = 1 << 20
