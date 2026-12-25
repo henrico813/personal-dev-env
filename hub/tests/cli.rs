@@ -559,6 +559,7 @@ fn run_hub_report(folder: &Path, run: &Path, args: &[&str], input: &str) -> Outp
     let mut child = Command::new(env!("CARGO_BIN_EXE_hub"))
         .arg("report")
         .args(args)
+        .current_dir(folder)
         .env_clear()
         .env("PATH", format!("{}:/usr/bin:/bin", folder.display()))
         .env("HOME", folder)

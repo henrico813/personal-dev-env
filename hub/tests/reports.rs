@@ -1,12 +1,20 @@
 mod common;
 
 use std::fs;
+use std::path::Path;
+use std::process::Command;
 
-use hub::commands::reports::{CardChoice, ReadRequest, run_note, run_read, run_report};
+use hub::commands::reports::{
+    CardChoice, ReadRequest, ReportRequest, run_note, run_read, run_report,
+};
 use hub::external::herdr::{Agent, AgentStatus};
 use hub::shared::HubError;
+use serde_json::json;
 
-use common::{TestTools, make_agent, make_opencode_session, make_time, read_events};
+use common::{
+    TestTools, make_agent, make_card_repo, make_opencode_session, make_time, make_time_1830,
+    read_events, run_git,
+};
 
 /// A `hub read` request for `name` with this note and card.
 fn make_read_request(name: &str, note: Option<&str>, card: CardChoice) -> ReadRequest {
@@ -15,6 +23,39 @@ fn make_read_request(name: &str, note: Option<&str>, card: CardChoice) -> ReadRe
         note: note.map(str::to_owned),
         card,
     }
+}
+
+/// A `hub report` request for this text, run in `folder`, with its
+/// header checked.
+fn make_report_request(text: &str, folder: &Path) -> ReportRequest {
+    ReportRequest {
+        text: text.to_owned(),
+        raw: false,
+        folder: folder.to_owned(),
+    }
+}
+
+/// Test tools whose own pane holds the worker `docs-fix`.
+fn make_worker_tools() -> TestTools {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Working));
+    test_tools.own_pane = Some("w1:docs-fix".to_owned());
+    test_tools
+}
+
+/// Returns the one line git prints for `args` in `folder`.
+fn read_git_line(folder: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
 /// The hub acts on what `hub read` prints. A report left unarchived
@@ -228,19 +269,16 @@ fn run_note_stamps_time_and_day_heading() {
 /// and a wrong line count hides a cut-off report.
 #[test]
 fn run_report_replaces_report_and_counts_lines() {
-    let mut test_tools = TestTools::new();
-    test_tools
-        .herdr
-        .agents
-        .push(make_agent("docs-fix", AgentStatus::Working));
-    test_tools.own_pane = Some("w1:docs-fix".to_owned());
+    let test_tools = make_worker_tools();
     let report = test_tools.run_path().join("report-docs-fix.md");
     fs::write(&report, "Old report.\n").unwrap();
+    let request = make_report_request("PR opened.\nChecks pass.\n", &test_tools.run_path());
 
     let outcome = run_report(
         &test_tools.tools(),
         &test_tools.run(),
-        "PR opened.\nChecks pass.\n",
+        &request,
+        &make_time_1830(),
     )
     .unwrap();
 
@@ -267,7 +305,15 @@ fn run_report_writes_under_own_agent_name() {
     test_tools.own_pane = Some("w1:other-worker".to_owned());
     test_tools.own_session = Some(make_opencode_session("ses_docs"));
 
-    run_report(&test_tools.tools(), &test_tools.run(), "PR opened.\n").unwrap();
+    let request = make_report_request("PR opened.\n", &test_tools.run_path());
+
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &request,
+        &make_time_1830(),
+    )
+    .unwrap();
 
     let run_path = test_tools.run_path();
     let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
@@ -283,8 +329,299 @@ fn run_report_empty_text_writes_nothing() {
     let report = test_tools.run_path().join("report-docs-fix.md");
     fs::write(&report, "PR opened.\n").unwrap();
 
-    let error = run_report(&test_tools.tools(), &test_tools.run(), " \n").unwrap_err();
+    let request = make_report_request(" \n", &test_tools.run_path());
+
+    let error = run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &request,
+        &make_time_1830(),
+    )
+    .unwrap_err();
 
     assert!(matches!(error, HubError::NotDone(_)), "{error:?}");
     assert_eq!(fs::read_to_string(&report).unwrap(), "PR opened.\n");
+}
+
+/// The event is the record of a worker's result that code can check.
+/// Each status word, the summary, the checks and a reviewer's verdict
+/// must reach it as the header gave them.
+#[test]
+fn run_report_records_header_fields() {
+    for status in ["checkpoint", "completed", "needs_input", "blocked"] {
+        let test_tools = make_worker_tools();
+        let text = format!(
+            "---\n\
+             status: {status}\n\
+             summary: \"Fixed the typo\"\n\
+             checks: [{{ cmd: \"cargo test\", exit: 0 }}]\n\
+             review: {{ verdict: changes_requested, commit: \"1a2b3c4\", p0: 1, p1: 2 }}\n\
+             ---\n\
+             PR opened.\n"
+        );
+
+        run_report(
+            &test_tools.tools(),
+            &test_tools.run(),
+            &make_report_request(&text, &test_tools.run_path()),
+            &make_time_1830(),
+        )
+        .unwrap();
+
+        let events = read_events(&test_tools.run_path());
+        assert_eq!(events.len(), 1, "{status}");
+        let event = &events[0];
+        assert_eq!(event["status"], status);
+        assert_eq!(event["summary"], "Fixed the typo", "{status}");
+        assert_eq!(
+            event["checks"],
+            json!([{ "cmd": "cargo test", "exit": 0 }]),
+            "{status}"
+        );
+        assert_eq!(
+            event["review"],
+            json!({ "verdict": "changes_requested", "commit": "1a2b3c4", "p0": 1, "p1": 2 }),
+            "{status}"
+        );
+    }
+}
+
+/// The hub trusts the event to say what a worker changed, so the files
+/// and tree hash must be git's. A header that sets them is ignored, and
+/// a file the worker has not committed yet still counts. A renamed
+/// file is listed under both names, so a reader finds each path.
+#[test]
+fn run_report_records_files_and_tree_hash() {
+    let test_tools = make_worker_tools();
+    let repo = test_tools.path().join("repo");
+    let main = make_card_repo(&repo);
+    // The branch point holds two files. The worktree deletes one and
+    // renames the other.
+    fs::write(main.join("deleted.txt"), "zero\n").unwrap();
+    fs::write(main.join("old-name.txt"), "four\n").unwrap();
+    run_git(&main, &["add", "deleted.txt", "old-name.txt"]);
+    run_git(&main, &["commit", "-m", "add files to delete and rename"]);
+    run_git(&main, &["push", "origin", "HEAD"]);
+    // The remote's `HEAD` names the default branch, whatever git calls
+    // a new branch on this machine.
+    run_git(&main, &["remote", "set-head", "origin", "--auto"]);
+    let worktree = repo.join("card-wt");
+    run_git(&worktree, &["merge", "--ff-only", "origin/HEAD"]);
+    // The default branch moves on after the branch point, as it does
+    // while a worker builds. Its new file is not the worker's change.
+    fs::write(main.join("later.txt"), "three\n").unwrap();
+    run_git(&main, &["add", "later.txt"]);
+    run_git(&main, &["commit", "-m", "move the default branch on"]);
+    run_git(&main, &["push", "origin", "HEAD"]);
+    // The local default branch falls back to the first commit, as in a
+    // main checkout nobody pulled. Only the remote's `HEAD` is current.
+    run_git(&main, &["reset", "--hard", "HEAD~2"]);
+    // The worker deletes one file, renames one, commits one and leaves
+    // one untracked.
+    run_git(&worktree, &["rm", "deleted.txt"]);
+    run_git(&worktree, &["mv", "old-name.txt", "new-name.txt"]);
+    fs::write(worktree.join("committed.txt"), "one\n").unwrap();
+    run_git(&worktree, &["add", "committed.txt"]);
+    run_git(&worktree, &["commit", "-m", "add, delete and rename files"]);
+    fs::write(worktree.join("untracked.txt"), "two\n").unwrap();
+    let text = "---\n\
+                status: checkpoint\n\
+                files: [{ path: made-up.txt, change: M }]\n\
+                tree_hash: made-up\n\
+                ---\n\
+                PR opened.\n";
+
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &make_report_request(text, &worktree),
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let events = read_events(&test_tools.run_path());
+    assert_eq!(events.len(), 1);
+    let event = &events[0];
+    assert_eq!(event["event"], "report_recorded");
+    assert_eq!(event["name"], "docs-fix");
+    assert_eq!(
+        event["files"],
+        json!([
+            { "path": "committed.txt", "change": "A" },
+            { "path": "deleted.txt", "change": "D" },
+            { "path": "new-name.txt", "change": "A" },
+            { "path": "old-name.txt", "change": "D" },
+            { "path": "untracked.txt", "change": "A" },
+        ])
+    );
+    assert_eq!(
+        event["tree_hash"],
+        read_git_line(&worktree, &["rev-parse", "HEAD^{tree}"])
+    );
+    assert_eq!(event["dirty"], true);
+}
+
+/// A report is a worker's only way to reach the hub, so a git failure
+/// must not refuse it. Its event then holds nothing about the worktree.
+#[test]
+fn run_report_saves_report_when_git_fails() {
+    let test_tools = make_worker_tools();
+    // git cannot read a folder whose `.git` is a file with other text.
+    let folder = test_tools.path().join("broken");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join(".git"), "not a git file\n").unwrap();
+
+    let outcome = run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &make_report_request("PR opened.\n", &folder),
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let run_path = test_tools.run_path();
+    let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
+    assert_eq!(report, "PR opened.\n");
+    assert_eq!(outcome.lines.len(), 2, "{:?}", outcome.lines);
+    let has_git_line = outcome.lines[1].starts_with("worktree not recorded: ");
+    assert!(has_git_line, "{:?}", outcome.lines);
+    let events = read_events(&run_path);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["files"], json!([]));
+    assert!(events[0].get("tree_hash").is_none(), "{}", events[0]);
+}
+
+/// A worker whose header fails a check must learn it at once, with the
+/// field to fix. A refused report that still replaced the older one, or
+/// left an event, would tell the hub of work that was never reported.
+#[test]
+fn run_report_refuses_bad_header_naming_field() {
+    let failed_check = "---\nstatus: completed\nchecks: [{ cmd: \"cargo test\", exit: 1 }]\n---\n";
+    let note_without_file = "---\nstatus: checkpoint\nfollow_up_notes: [{ note: unused }]\n---\n";
+    let cases = [
+        ("no-status", "---\nsummary: PR opened\n---\n", "status"),
+        (
+            "two-line-summary",
+            "---\nstatus: checkpoint\nsummary: |\n  one\n  two\n---\n",
+            "summary",
+        ),
+        ("note-without-file", note_without_file, "follow_up_notes"),
+        (
+            "unknown-status",
+            "---\nstatus: done\n---\nPR opened.\n",
+            "status",
+        ),
+        ("completed-with-failed-check", failed_check, "checks"),
+        (
+            "completed-with-no-checks",
+            "---\nstatus: completed\n---\n",
+            "checks",
+        ),
+        ("no-closing-line", "---\nstatus: checkpoint\n", "---"),
+    ];
+    for (case, text, field) in cases {
+        let test_tools = make_worker_tools();
+        let report = test_tools.run_path().join("report-docs-fix.md");
+        fs::write(&report, "Old report.\n").unwrap();
+
+        let error = run_report(
+            &test_tools.tools(),
+            &test_tools.run(),
+            &make_report_request(text, &test_tools.run_path()),
+            &make_time_1830(),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.exit_code(), 3, "{case}");
+        let expected_start = format!("report header: {field}: ");
+        let message = error.to_string();
+        assert!(message.starts_with(&expected_start), "{case}: {error}");
+        assert_eq!(
+            fs::read_to_string(&report).unwrap(),
+            "Old report.\n",
+            "{case}"
+        );
+        assert!(read_events(&test_tools.run_path()).is_empty(), "{case}");
+    }
+}
+
+/// A session with no card may send a plain report that starts with a
+/// `---` line, and `raw` is its only way to do so. The text must be
+/// saved whole, with no status taken from it.
+#[test]
+fn run_report_raw_skips_header_checks() {
+    let test_tools = make_worker_tools();
+    let text = "---\nstatus: done\n---\nPR opened.\n";
+    let request = ReportRequest {
+        raw: true,
+        ..make_report_request(text, &test_tools.run_path())
+    };
+
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &request,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let run_path = test_tools.run_path();
+    let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
+    assert_eq!(report, text);
+    let events = read_events(&run_path);
+    assert_eq!(events.len(), 1);
+    assert!(events[0].get("status").is_none(), "{}", events[0]);
+}
+
+/// Sessions with no card still send plain reports. One must be saved
+/// whole and get no status, even when a `---` line comes later in it.
+#[test]
+fn run_report_saves_report_without_header() {
+    let test_tools = make_worker_tools();
+    let text = "PR opened.\n---\nstatus: done\n---\n";
+
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &make_report_request(text, &test_tools.run_path()),
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let run_path = test_tools.run_path();
+    let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
+    assert_eq!(report, text);
+    let events = read_events(&run_path);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["event"], "report_recorded");
+    assert_eq!(events[0]["name"], "docs-fix");
+    assert!(events[0].get("status").is_none(), "{}", events[0]);
+}
+
+/// A worker may send three follow-up notes. A fourth is refused, not
+/// cut, so the worker picks which three matter and no note is lost
+/// without its knowing.
+#[test]
+fn run_report_refuses_fourth_follow_up_note() {
+    let test_tools = make_worker_tools();
+    let run_path = test_tools.run_path();
+    let note = "{ note: \"The old flag is unused\", file: src/cli.rs }";
+    let make_text = |count: usize| {
+        let notes = vec![note; count].join(", ");
+        format!("---\nstatus: checkpoint\nfollow_up_notes: [{notes}]\n---\nHalf done.\n")
+    };
+    let three_notes = make_report_request(&make_text(3), &run_path);
+    let four_notes = make_report_request(&make_text(4), &run_path);
+    let now = make_time_1830();
+
+    run_report(&test_tools.tools(), &test_tools.run(), &three_notes, &now).unwrap();
+    let error = run_report(&test_tools.tools(), &test_tools.run(), &four_notes, &now).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "report header: follow_up_notes: 4 notes, at most 3"
+    );
+    let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
+    assert_eq!(report, make_text(3));
+    assert_eq!(read_events(&run_path).len(), 1);
 }

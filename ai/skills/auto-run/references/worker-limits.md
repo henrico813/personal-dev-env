@@ -164,6 +164,54 @@ skills of your current step again.
   recommendation. Finished work gives the checks run, with results,
   and the checks not run. Progress-only news, such as a passed
   rehearsal, goes only in your status file.
+- Start each report file with a result header, so `hub report` saves
+  your result as a record that code can check. The header is YAML
+  between two `---` lines, and the report's text follows it:
+
+  ```yaml
+  ---
+  status: completed
+  summary: "Fixed the login timeout"
+  checks: [{ cmd: "make check", exit: 0 }]
+  ---
+  ```
+
+  Only `status` is required. It is `needs_input` for a question,
+  `blocked` for a blocker and `completed` for finished work with a
+  check that exited 0. It is `checkpoint` for every other report,
+  such as the handoff report near 150K context. `summary` is one
+  line. `checks` holds the checks your report lists as run, each
+  with its command and exit code. Leave `checks` out when none ran.
+- Send `completed` only when at least one check exited 0, since
+  `hub report` refuses it otherwise. When none did, send `blocked`
+  if a check failed, else `checkpoint`, and give the reason in
+  `summary`. Either way, end your turn as after a blocker. Never add
+  a check only to get through, since the record would then say work
+  passed that did not.
+- When one check exited 0 and another failed, send `completed` only
+  if the report says why the failure does not matter, else `blocked`.
+- Keep `summary` and each `cmd` in double quotes, and write `\"` for
+  a quote and `\\` for a backslash inside them. YAML cuts an unquoted
+  value at ` #` and refuses one that holds `: `.
+- `hub report` refuses a bad header with
+  `report header: <field>: <problem>` and saves nothing. Fix what the
+  line names and send the report again. Never add `--raw` to get a
+  refused header through, since it reads no header and records no
+  status.
+- `hub report` also records the files that differ from the default
+  branch in the worktree it runs in, and records none outside a
+  worktree. So run it as
+  `cd <worktree> && hub report --run "<run folder>" <file>`, with
+  `<file>` as an absolute path. For a report on several pull
+  requests, use the worktree of the stack's last pull request, since
+  its branch holds its parents' changes too. With several stacks, use
+  the one the report names first. A report about no worktree, such as
+  a question before the first one exists, runs from any folder.
+- Once the report is saved, `hub report` prints
+  `report <your agent name> written, <n> lines`. A second line that
+  starts `worktree not recorded:` means git failed, so no files were
+  recorded. The failure is git's and not yours to fix. Do not send
+  the report again.
 - Wait outside your chat on a long job you start yourself, such as
   a build. A job a local model runs for you, as Subagents says, ends
   before the model replies, so it needs no wait. First

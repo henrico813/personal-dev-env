@@ -76,13 +76,64 @@ take it. The others exit 2 with `COMMAND works on this machine only`.
 
 ### report
 
-`hub report [--run DIR] [FILE]` writes `report-NAME.md` whole, from
+`hub report [--run DIR] [--raw] [FILE]` writes `report-NAME.md` whole, from
 FILE, or from standard input when FILE is `-` or left out. NAME is
 the agent name Herdr gives the session that runs it, found by
 `OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`, else by
 `HERDR_PANE_ID`.
 
+A report may start with a header, which is YAML between a first line
+of `---` and the next `---` line:
+
+```yaml
+---
+status: completed
+summary: "Fixed the typo"
+checks: [{ cmd: "make check", exit: 0 }]
+---
+```
+
+| Field | Holds |
+| --- | --- |
+| `status` | Required. `checkpoint`, `completed`, `needs_input` or `blocked` |
+| `summary` | One line |
+| `checks` | `cmd` and `exit` for each check the session ran. `completed` needs one with exit 0 |
+| `review` | From a reviewer: `verdict` (`approved`, `changes_requested` or `blocked`) and `commit`, the commit that was reviewed. Put `commit` in quotes, since YAML reads one made of digits as a number |
+| `review.p0`, `review.p1` | Two counts the reviewer gives, each 0 when left out. They are saved as given |
+| `follow_up_notes` | At most 3 notes, each with a `note` and a `file`. They are checked and not put in the event |
+
+Any other field must be YAML the parser accepts. It stays in the
+file and is otherwise ignored. A report whose first line is not `---`
+has no header and is saved as plain text.
+
+A report whose first line is `---` is always read as a header. With no
+closing `---` line it is refused as
+`report header: ---: no closing line`, and YAML that cannot be read is
+refused as `report header: yaml: PROBLEM`.
+
+`--raw` does not read the header. No header is refused, and the event
+has no status, summary, checks or review. Use it for a plain report
+whose first line is `---`, such as a note with front matter.
+
+Each saved report adds a `report_recorded` event to `events.jsonl`
+with the header's fields. When the command runs in a linked worktree,
+the event also holds what git gives, which no header can set:
+
+- `files`: each file that differs from the merge base with the
+  default branch, uncommitted and untracked files included.
+- `tree_hash`: the tree hash of `HEAD`.
+- `dirty`: true when uncommitted or untracked files exist.
+
+`tree_hash` is missing outside a linked worktree and when git failed.
+`files` is then empty and `dirty` is false, and neither says anything
+about the worktree.
+
 - Prints `report NAME written, N lines`.
+- Exits 3 with `report header: FIELD: PROBLEM` for a header that
+  fails its checks, such as an unknown `status` word, and writes
+  nothing. `--raw` sends the same text as a plain report.
+- Adds `worktree not recorded: REASON` when git fails. The report is
+  still saved, and its event has no tree hash.
 - Exits 3 with `empty report; nothing written` for empty text.
 - Exits 3 with `run this command in your own Herdr pane` outside
   Herdr, or with `HERDR_PANE_ID names NAME, which runs another

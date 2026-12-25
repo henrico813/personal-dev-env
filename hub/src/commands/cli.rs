@@ -248,10 +248,20 @@ pub enum Command {
     /// reads half of it. NAME is your agent name, which hub asks Herdr
     /// for. FILE or standard input gives the text, and hub next tells
     /// the hub. Empty text writes nothing.
+    ///
+    /// A report may start with a header, YAML between two --- lines,
+    /// that gives its status, summary, checks and review. A header that
+    /// fails its checks is refused with the field's name, and nothing
+    /// is written. In a linked worktree, hub also records the changed
+    /// files and the tree hash that git gives.
     #[command(after_help = "Example: hub report /tmp/report.md")]
     Report {
         #[command(flatten)]
         run: RunArg,
+        /// Do not read the header, so no header is refused and no status
+        /// is recorded
+        #[arg(long)]
+        raw: bool,
         /// The report file, or - for standard input
         // `None` reads standard input too.
         file: Option<PathBuf>,

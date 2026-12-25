@@ -15,6 +15,7 @@ use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
 use crate::external::cards::CardBoardCounts;
+use crate::external::git::ChangedFile;
 use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
@@ -179,6 +180,72 @@ pub(crate) enum EventKind {
     },
     /// `run_next` printed the line for the timed message `id`.
     TimedTold { id: String },
+    /// `run_report` saved NAME's report, with the fields of its header
+    /// when it has one. `files`, `tree_hash` and `dirty` come from git,
+    /// never from the header, and `tree_hash` is missing outside a
+    /// linked worktree and when git failed.
+    ReportRecorded {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<ReportStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        #[serde(default)]
+        checks: Vec<CheckRun>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<ReportReview>,
+        #[serde(default)]
+        files: Vec<ChangedFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree_hash: Option<String>,
+        /// Without a `tree_hash`, `files` is empty and `dirty` is
+        /// false, and neither says anything about the worktree.
+        #[serde(default)]
+        dirty: bool,
+    },
+}
+
+/// The result a session gives in its report's header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReportStatus {
+    /// Work goes on.
+    Checkpoint,
+    Completed,
+    /// The session waits for an answer.
+    NeedsInput,
+    Blocked,
+}
+
+/// One check a session ran, with the exit code it reports.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct CheckRun {
+    pub cmd: String,
+    pub exit: i32,
+}
+
+/// A reviewer's verdict in a report's header.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ReportReview {
+    pub verdict: Verdict,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The reviewer's count named `p0`, 0 when left out. It is saved
+    /// as given, and nothing here gives it a meaning.
+    #[serde(default)]
+    pub p0: u32,
+    /// The reviewer's count named `p1`, saved as `p0` is.
+    #[serde(default)]
+    pub p1: u32,
+}
+
+/// What a reviewer decided.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Verdict {
+    Approved,
+    ChangesRequested,
+    Blocked,
 }
 
 /// Which command delivered a message.
@@ -442,7 +509,8 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             | EventKind::Moved { .. }
             | EventKind::Parked { .. }
             | EventKind::Reopened { .. }
-            | EventKind::Closed { .. } => {}
+            | EventKind::Closed { .. }
+            | EventKind::ReportRecorded { .. } => {}
         }
     }
     memory
