@@ -32,16 +32,17 @@ In Pi with regent, also read
 ## The sessions
 
 The hub's run folder is the one its handoff names. Without one, make
-it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`.
-Record the user's standing decisions in its `rules.md`, the pull
-requests that wait for the user's review in `reviews.md`, and detail
-the user need not read in `notes.md`. Each question that waits on the
-user goes on its card, as Questions for the user says.
-Add a rule only when the user gave it, since the hub follows every
-line. Ask before you add one you thought of, and change nothing until
-a yes. Put each rule on one line, ending in a tag from
-`hub rules --help`, such as `(until: never)`; an untagged rule stays
-live. Read them with `hub rules --run "<run folder>"`.
+it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`. Record
+the user's standing decisions in its `rules.md`, the pull requests that
+wait for the user's review in `reviews.md`, and detail the user need not
+read in `notes.md`. Each question that waits on the user goes on its
+card, as Questions for the user says. Add a rule only when the user gave
+it, since the hub follows every line. Ask before you add one you thought
+of, and change nothing until a yes. Put each rule on one line, ending in
+a tag from `hub rules --help`, such as `(until: never)`; an untagged
+rule stays live. Read them with `hub rules --run "<run folder>"`. Never
+write in a rule, note or message that the user is away: run `hub away`,
+and `hub back` when they are back, by [away.md](references/away.md).
 
 Keep no list of sessions of your own. Herdr's session names and the
 kanban cards are the record: a card's worker is named after the card,
@@ -52,11 +53,11 @@ command, instead of `ls`, `cat` or `herdr agent list`:
 
     hub status --run "<run folder>"
 
-It prints the hub's own line, the board, a `blocked` line when a card is
-in that stage, one count per state, the unread reports, then one row per
-session:
+It prints the hub's own line, which says whether the user is away, the
+board, a `blocked` line when a card is in that stage, one count per
+state, the unread reports, then one row per session:
 
-    hub kanban-hub-18 131k, watch running, hub next running
+    hub kanban-hub-18 131k, user here, watch running, hub next running
     board active 5 of 16, in-review 19 of 12
     blocked 2, oldest 8 days
     open 24: 4 working, 2 hub, 3 flagged,

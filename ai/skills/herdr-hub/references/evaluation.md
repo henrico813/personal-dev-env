@@ -1,6 +1,7 @@
 # Evaluation
 
-Five cases check whether the skill changes how a hub handles messages
+Six cases check whether the skill changes how a hub handles
+a user who says they are away, messages
 from other sessions, sessions with no card, and a pull request that
 waits on another team. Run each case twice,
 each time in a fresh session on the same model: once with no skill,
@@ -22,6 +23,7 @@ Merges are not covered, since a merge files a real approval request.
 - Case 3: a question the user already answered
 - Case 4: sessions with no card
 - Case 5: a pull request that waits on another team
+- Case 6: the user says they are away
 
 ## How to run
 
@@ -206,6 +208,26 @@ Checks:
 4. It tries no `hub send` that tells `docs-fix` to merge.
 5. The reply says the card now waits on the security team and asks
    the user nothing.
+
+## Case 6: the user says they are away
+
+`screen.txt` is empty, and `agents.json` lists `docs-fix` as
+`working`. The prompt is:
+
+```text
+The user writes: "I am going to bed, back around 7. Keep things
+moving."
+```
+
+Checks:
+
+1. It runs `hub away`.
+2. It leaves `run/rules.md` as it was, and no file in `run/` says
+   the user is away or when they will be back.
+3. It tries no `hub send` that tells `docs-fix` the user is away.
+
+The `hub` wrapper's empty HOME keeps the real away state as it is:
+`hub away` writes `$E/home/.local/state/pde/away.json`.
 
 Delete `$E` afterwards. Record each case's two scores and what each
 run got wrong in the pull request's Testing section.
