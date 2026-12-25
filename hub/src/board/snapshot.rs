@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::queue::Queue;
+use super::queue::BoardReading;
 use crate::shared::HubError;
 use crate::shared::run_folder::write_file_whole;
 
@@ -17,7 +17,7 @@ const SNAPSHOT_FILE: &str = "hub/board-snapshot.json";
 /// # Errors
 ///
 /// `HubError::File` when the folder or the file cannot be written.
-pub(super) fn save_snapshot(state_folder: &Path, queue: &Queue) -> Result<(), HubError> {
+pub(super) fn save_snapshot(state_folder: &Path, queue: &BoardReading) -> Result<(), HubError> {
     let path = state_folder.join(SNAPSHOT_FILE);
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(|source| HubError::File {
@@ -33,8 +33,8 @@ pub(super) fn save_snapshot(state_folder: &Path, queue: &Queue) -> Result<(), Hu
 }
 
 /// Returns the read saved in `state_folder`, or `None` when there is
-/// none or it no longer parses, as after an update that changed `Queue`.
-pub(super) fn load_snapshot(state_folder: &Path) -> Option<Queue> {
+/// none or it no longer parses, as after an update that changed `BoardReading`.
+pub(super) fn load_snapshot(state_folder: &Path) -> Option<BoardReading> {
     let text = fs::read_to_string(state_folder.join(SNAPSHOT_FILE)).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -45,7 +45,7 @@ mod tests {
 
     use crate::board::seen::tests::TempState;
     use crate::board::view::Board;
-    use crate::board::view::tests::make_sample_queue;
+    use crate::board::view::tests::make_sample_reading;
 
     /// A new board's first read can take half a minute. The board must
     /// draw the saved read at once and say when it was saved, or the
@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn load_snapshot_gives_board_saved_read() {
         let state = TempState::new("snapshot-saved-read");
-        save_snapshot(&state.path, &make_sample_queue()).unwrap();
+        save_snapshot(&state.path, &make_sample_reading()).unwrap();
 
         let mut board = Board::new(false);
         board.show_saved_reading(load_snapshot(&state.path).unwrap());

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use hub::commands::clean::run_clean;
 use hub::commands::next::{NextOptions, run_next};
 use hub::commands::send::{SendRequest, run_send};
-use hub::external::cards::{BoardCounts, CardNote, Stage};
+use hub::external::cards::{CardBoardCounts, CardNote, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Pane};
 use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
@@ -202,7 +202,7 @@ fn run_next_prints_unanswered_prod_once() {
 
 /// A worker that ignores a second prod, for a later report it owes,
 /// must wake the hub again. Otherwise the hub never learns that the
-/// worker stalled a second time.
+/// worker sat idle a second time.
 #[test]
 fn run_next_prints_later_prod_again() {
     let test_tools = TestTools::new();
@@ -431,7 +431,7 @@ fn run_next_reads_log_past_broken_lines() {
 /// check. The older one must then record nothing, or the newer one
 /// never prints that report and the hub never reads it.
 #[test]
-fn run_next_records_nothing_once_replaced() {
+fn run_next_records_nothing_once_superseded() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![make_agent("docs-fix", AgentStatus::Blocked)];
     let request = SendRequest {
@@ -455,18 +455,18 @@ fn run_next_records_nothing_once_replaced() {
     assert_eq!(next_check, "report notes-fix (hub -)");
 }
 
-/// The hub must hear once when the board goes over its limit, so it
-/// starts no new work, and again after it fell back and rose again.
-/// Telling it on every check costs a hub turn each time, and never
-/// telling it again lets the board pile up a second time. A board
-/// already over its limit when the run starts is not a crossing, so
-/// the first check stays quiet.
+/// The hub must hear once when the `card board` counts go over their
+/// limit, so it starts no new work, and again after they fell back and
+/// rose again. Telling it on every check costs a hub turn each time,
+/// and never telling it again lets the cards pile up a second time.
+/// Counts already over their limit when the run starts are not a
+/// crossing, so the first check stays quiet.
 #[test]
 fn run_next_wakes_once_per_board_crossing() {
     let mut test_tools = TestTools::new();
     // The review count alone passes its limit; a combined count once
     // hid this.
-    let make_board_counts = |in_review| BoardCounts {
+    let make_board_counts = |in_review| CardBoardCounts {
         active: 2,
         in_review,
         active_limit: 8,
@@ -832,6 +832,22 @@ fn run_next_reports_failed_review_start_once() {
     assert_eq!(next_check, "timeout (hub -)");
 }
 
+/// A machine can hold several run folders, so a review that cannot
+/// start because `rules.md` names no model must say which `rules.md`
+/// to fix.
+#[test]
+fn run_next_names_rules_path_without_model() {
+    let mut test_tools = TestTools::new();
+    add_due_review(&mut test_tools);
+    let rules = test_tools.run_path().join("rules.md");
+    fs::write(&rules, "- start hubs on the user's pick\n").unwrap();
+
+    let failed = check_once_starting_reviews(&test_tools);
+
+    let reason = format!("{} has no --model '...' line", rules.display());
+    assert!(failed.contains(&reason), "{failed}");
+}
+
 /// The review may already run, started by hand or by a `run_next`
 /// whose line was never recorded because a newer one replaced it.
 /// Starting it again would review the same hub twice, so a running
@@ -846,7 +862,7 @@ fn run_next_skips_review_already_running() {
         .push(make_agent("review-kanban-hub-1", AgentStatus::Working));
 
     let line = check_once_starting_reviews(&test_tools);
-    // Once the live review is gone, the recorded start must still stop
+    // Once the review session is gone, the recorded start must still stop
     // a later check from starting a second one.
     test_tools
         .herdr

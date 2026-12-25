@@ -2,10 +2,10 @@
 //! prints one line. Read `run_next`, then `check_for_news`.
 //! `choose_news` is pure and holds the order of the news lines.
 //! `run_minute_pass` is the slow part, at most once a minute, which
-//! reads the board and finds finished sessions. It never closes or
-//! parks a session, which only `run_clean` and `run_park` do. The one
-//! session it starts is an old hub's session review, once that hub's
-//! tab has closed, and only with `--start-reviews`.
+//! reads the `card board` counts and finds finished sessions. It never
+//! closes or parks a session, which only `run_clean` and `run_park` do.
+//! The one session it starts is an old hub's session review, once that
+//! hub's tab has closed, and only with `--start-reviews`.
 
 use std::path::PathBuf;
 use std::thread;
@@ -16,16 +16,18 @@ use serde_json::json;
 
 use super::Outcome;
 use super::at;
-use super::handoff::{self, ReviewStart};
-use crate::external::cards::BoardCounts;
+use crate::external::cards::CardBoardCounts;
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events::{self, Event, EventKind, Memory};
-use crate::shared::facts::{self, CollectedFacts, HubLine};
-use crate::shared::lifecycle::{self, Lifecycle, decide_lifecycle};
+use crate::shared::facts::{self, CollectedFacts};
+use crate::shared::hub_line::{HubLine, read_hub_line};
+use crate::shared::hub_names;
+use crate::shared::lifecycle::{Lifecycle, decide_lifecycle};
 use crate::shared::messages::{self, SendOutcome};
 use crate::shared::run_folder::{FinishedSession, MinuteMark, RecordedHub, ReportFile, RunFolder};
+use crate::shared::session_review::{self, ReviewStart};
 use crate::shared::tidy;
 use crate::shared::{HubError, Tools};
 
@@ -92,7 +94,7 @@ enum News {
         session: SessionRef,
         tokens: u64,
     },
-    BoardOver(BoardCounts),
+    BoardOver(CardBoardCounts),
     /// Sessions that became `state` for the same `why`.
     Finished {
         state: String,
@@ -107,7 +109,8 @@ enum News {
         old: String,
         hub: String,
     },
-    Replaced,
+    /// A newer `run_next` process claimed the watcher, printed as `replaced`.
+    Superseded,
     Timeout,
 }
 
@@ -123,7 +126,7 @@ struct NewsFacts<'a> {
     memory: &'a Memory,
     hub: &'a HubLine,
     /// Read only when the minute pass ran in this check.
-    board: Option<&'a BoardCounts>,
+    board: Option<&'a CardBoardCounts>,
     /// From the last minute pass, kept until each is listed.
     finished: &'a [FinishedSession],
 }
@@ -150,20 +153,20 @@ pub fn run_next(
     let _lock = run.take_watcher_lock()?;
     let started = Instant::now();
     loop {
-        if run.is_replaced(options.process_id)? {
+        if run.is_superseded(options.process_id)? {
             return Ok(make_outcome(
-                &News::Replaced,
+                &News::Superseded,
                 &HubLine::default(),
                 options.json,
             ));
         }
         let now = Zoned::now();
-        let hub = facts::read_hub_line(tools);
+        let hub = read_hub_line(tools);
         if let Some(news) = check_for_news(tools, run, &hub, options, &now)? {
             // A newer watcher that took over during the check finds this
             // news again, so this one records nothing.
-            if run.is_replaced(options.process_id)? {
-                return Ok(make_outcome(&News::Replaced, &hub, options.json));
+            if run.is_superseded(options.process_id)? {
+                return Ok(make_outcome(&News::Superseded, &hub, options.json));
             }
             if let Some(kind) = record_news(&news) {
                 let event = Event {
@@ -213,7 +216,7 @@ fn check_for_news(
         mark = run.read_minute_mark()?;
     }
     let review = if options.start_reviews {
-        handoff::start_due_review(tools, run, &memory, &agents, &options.cwd, now)?
+        session_review::start_due_review(tools, run, &memory, &agents, &options.cwd, now)?
     } else {
         None
     };
@@ -268,26 +271,26 @@ fn is_minute_pass_due(
     state_changed || memory.read_count != last.read_count
 }
 
-/// Reads the board and finds the finished sessions. Records the
-/// board's state on the run's first pass, and `board_under` when the
-/// board fell back within its limit. Saves the minute mark with the
-/// finished sessions. Returns the board counts when `card board`
-/// answered and the run's memory already held the board's state.
+/// Reads the `card board` counts and finds the finished sessions.
+/// Records whether they are over their limit on the run's first pass,
+/// and `board_under` when they fell back within it. Saves the minute
+/// mark with the finished sessions. Returns the counts when
+/// `card board` answered and the run's memory already held their state.
 fn run_minute_pass(
     tools: &Tools<'_>,
     run: &RunFolder,
     agents: &[Agent],
     memory: &Memory,
     now: &Zoned,
-) -> Result<Option<BoardCounts>, HubError> {
-    // A `card` failure skips the board, as `run_status` shows it.
+) -> Result<Option<CardBoardCounts>, HubError> {
+    // A `card` failure skips the counts, as `run_status` shows it.
     let mut board = tools.cards.read_board().ok().map(|board| board.counts);
     if let Some(counts) = &board {
         let is_over = counts.is_over();
         if !memory.board_known || (memory.board_over && !is_over) {
             record_board_state(run, counts, is_over, now)?;
         }
-        // A board already over its limit when the run started is not a
+        // Counts already over their limit when the run started are not a
         // crossing, so the first pass prints no board line.
         if !memory.board_known {
             board = None;
@@ -308,10 +311,10 @@ fn run_minute_pass(
     Ok(board)
 }
 
-/// Records `board_over` or `board_under` with the board's counts.
+/// Records `board_over` or `board_under` with the `card board` counts.
 fn record_board_state(
     run: &RunFolder,
-    counts: &BoardCounts,
+    counts: &CardBoardCounts,
     is_over: bool,
     now: &Zoned,
 ) -> Result<(), HubError> {
@@ -382,8 +385,9 @@ fn forget_left_sessions(
 /// is new. A message that was not sent or is unsure comes first, since
 /// nothing prints it again. Then come an old hub's review start,
 /// reports, blocked states, unanswered prods, timed messages held, the
-/// hub's own handoff, the board crossing its limit, finished sessions
-/// not listed yet and older hubs left without a handoff.
+/// hub's own handoff, the `card board` counts crossing their limit,
+/// finished sessions not listed yet and older hubs left without a
+/// handoff.
 fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     match facts.outcome {
         Some(SendOutcome::NotSent { name, reason }) => {
@@ -458,7 +462,7 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
         .agents
         .iter()
         .find(|agent| {
-            lifecycle::is_unadopted_hub(
+            hub_names::is_unadopted_hub(
                 own,
                 &agent.name,
                 agent.session_id.as_deref(),
@@ -555,7 +559,7 @@ fn record_news(news: &News) -> Option<EventKind> {
             old: old.clone(),
             hub: hub.clone(),
         }),
-        News::NotSent { .. } | News::Unsure { .. } | News::Replaced | News::Timeout => None,
+        News::NotSent { .. } | News::Unsure { .. } | News::Superseded | News::Timeout => None,
     }
 }
 
@@ -621,7 +625,7 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
         News::UnadoptedHub { old, .. } => {
             format!("no hub handoff for {old} -> hub adopt {old} {hub}")
         }
-        News::Replaced => "replaced by a newer hub next".to_owned(),
+        News::Superseded => "replaced by a newer hub next".to_owned(),
         News::Timeout => format!("timeout {hub}"),
     }
 }
@@ -657,7 +661,7 @@ fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&s
             Some(format!("{reason}; start it from {}", review.display())),
         ),
         News::UnadoptedHub { old, .. } => ("unadopted_hub", Some(old.clone()), None),
-        News::Replaced => ("replaced", None, None),
+        News::Superseded => ("replaced", None, None),
         News::Timeout => ("timeout", None, None),
     };
     json!({
@@ -709,11 +713,11 @@ mod tests {
         }
     }
 
-    /// The minute pass reads the board on the network drive, runs git
-    /// in many worktrees and asks the database about every worker. Run
-    /// on every check, it slows each check down. Skipped after a state
-    /// change or a read, it leaves finished tabs open. With no mark, as
-    /// after the first start, it runs.
+    /// The minute pass reads the cards, runs git in many worktrees and
+    /// asks the database about every worker. Run on every check, it
+    /// slows each check down. Skipped after a state change or a read,
+    /// it leaves finished tabs open. With no mark, as after the first
+    /// start, it runs.
     #[test]
     fn is_minute_pass_due_follows_mark() {
         struct Case {
@@ -775,7 +779,7 @@ mod tests {
         }
     }
 
-    /// A message that was not sent already left the queue, so if a
+    /// A message that was not sent is no longer held, so if a
     /// report or a blocked state wins the line instead, nothing ever
     /// tells the hub and the message is silently lost.
     #[test]
@@ -842,7 +846,7 @@ mod tests {
             ),
             (
                 "board-over",
-                News::BoardOver(BoardCounts {
+                News::BoardOver(CardBoardCounts {
                     active: 10,
                     in_review: 18,
                     active_limit: 8,

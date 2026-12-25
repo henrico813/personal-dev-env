@@ -1,6 +1,6 @@
-//! Sorts a `Queue` into the board's groups, such as one for cards
-//! needing the user's review, and writes each row's words and its
-//! details page. Nothing here draws. Read `build_groups` and
+//! Sorts a `BoardReading` into the board's groups, such as one for cards
+//! needing the user's review, and writes each item's words and its
+//! details page without drawing them. Read `build_groups` and
 //! `describe_item` first.
 
 use std::cmp::Reverse;
@@ -10,9 +10,10 @@ use jiff::civil::Date;
 use ratatui::style::Color;
 
 use super::pull_requests::{CheckResult, PullRequestLine};
-use super::queue::{CardLine, Queue, SessionRow};
+use super::queue::{BoardReading, CardLine, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
-use crate::shared::lifecycle::{self, Lifecycle};
+use crate::shared::hub_names;
+use crate::shared::lifecycle::Lifecycle;
 
 /// The board's groups. `Panel::list_groups` gives each page's groups in
 /// screen order.
@@ -26,21 +27,21 @@ pub(super) enum Group {
     /// that waits on the user.
     Idle,
     InReview,
-    /// Open pull requests no IN REVIEW row shows.
+    /// Open pull requests no IN REVIEW item shows.
     OtherPrs,
     Blocked,
     Todo,
     Draft,
 }
 
-/// The word a row starts with, which says whether anyone works on it
-/// now. Each word takes at most `Status::WIDTH` columns.
+/// The word an item starts with, which says whether anyone works on
+/// it now. Each word takes at most `Status::WIDTH` columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Status {
     /// It waits on the user.
     You,
     /// A worker session of its card is working.
-    Run,
+    Working,
     /// Its card has a worker session, and none of them is working.
     Idle,
     /// Its card needs the user's review, and no worker runs on it.
@@ -105,7 +106,7 @@ impl Status {
     pub(super) fn word(self) -> &'static str {
         match self {
             Status::You => "you",
-            Status::Run => "run",
+            Status::Working => "run",
             Status::Idle => "idle",
             Status::Rev => "rev",
             Status::None => "none",
@@ -118,7 +119,7 @@ impl Status {
     pub(super) fn color(self) -> Color {
         match self {
             Status::You => Color::Magenta,
-            Status::Run => Color::Cyan,
+            Status::Working => Color::Cyan,
             Status::Rev => Color::Green,
             Status::None => Color::Yellow,
             Status::Problem => Color::Red,
@@ -127,37 +128,38 @@ impl Status {
     }
 }
 
-/// One line of the board's queue, the list of what waits on the user
-/// and what runs, such as ` run  DEMO-KB-001 Faster search  DevEnv`.
-/// A line is about a card, a question an agent asked the user, a
-/// waiting session or a problem.
+/// One line of a board group, such as
+/// ` run  DEMO-KB-001 Faster search  DevEnv`. An item is about a card, a
+/// pull request, a question an agent asked the user or a waiting
+/// session.
 #[derive(Debug)]
 pub(super) struct Item {
-    /// Stays the same across reads, so the choice can follow the row.
-    /// It is a card key, a question title, a session name or the
-    /// problem.
+    /// Stays the same across reads, so the choice can follow the item.
+    /// It is a card key, a session name, a pull request's repository
+    /// and number, or `passing-prs` for the folded item.
     pub id: String,
     /// The words in the middle of the line, such as
     /// `DEMO-KB-001 Faster search`.
     pub text: String,
-    /// A short word for the row's right end, such as `DevEnv` for the
-    /// project folder of a card, or `answer` on a WAITING ON YOU row.
+    /// A short word for the item's right end, such as `DevEnv` for the
+    /// project folder of a card, or `answer` on a WAITING ON YOU item.
     pub tag: String,
-    /// The dim line under the row, such as `today: Deploy tonight?`.
+    /// The dim line under the item, such as `today: Deploy tonight?`.
     pub detail: Option<String>,
     pub status: Status,
     pub target: Target,
 }
 
-/// The `Queue` entry an item comes from, by its place in that list.
+/// The `BoardReading` entry an item comes from, by its place in its
+/// list, such as `BoardReading::questions`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     Card(usize),
     Question(usize),
     Session(usize),
-    /// A pull request in `Queue::pull_requests`.
+    /// A pull request in `BoardReading::pull_requests`.
     PullRequest(usize),
-    /// The folded row of passing pull requests no card links, with how
+    /// The folded item of passing pull requests no card links, with how
     /// many it folds.
     PassingPrs(usize),
 }
@@ -178,7 +180,7 @@ impl Target {
 
 /// Returns every group with its items. The Blocked group shows only
 /// when it holds a card, since most boards have none.
-pub(super) fn build_groups(queue: &Queue) -> Vec<(Group, Vec<Item>)> {
+pub(super) fn build_groups(queue: &BoardReading) -> Vec<(Group, Vec<Item>)> {
     let list_cards_at = |stage: Stage| -> Vec<Item> {
         queue
             .cards
@@ -191,7 +193,7 @@ pub(super) fn build_groups(queue: &Queue) -> Vec<(Group, Vec<Item>)> {
     let (mut working, mut no_worker, mut idle) = (Vec::new(), Vec::new(), Vec::new());
     for item in list_cards_at(Stage::Active) {
         match item.status {
-            Status::Run => working.push(item),
+            Status::Working => working.push(item),
             Status::None => no_worker.push(item),
             // A worker that waits on the user is not at work. Its card
             // already shows under WAITING ON YOU.
@@ -216,20 +218,20 @@ pub(super) fn build_groups(queue: &Queue) -> Vec<(Group, Vec<Item>)> {
     groups
 }
 
-/// Returns the WAITING ON YOU rows, one per card, where the card's
-/// open questions and its waiting sessions share a row. A waiting
-/// session with no card key has a row of its own, named by its auto
+/// Returns the WAITING ON YOU items, one per card, where the card's
+/// open questions and its waiting sessions share an item. A waiting
+/// session with no card key has an item of its own, named by its auto
 /// run, such as `Hub of auto run 24`, when it is that run's hub, else
-/// by its session name. Rows whose newest
-/// question was asked today come first, then `see tab` rows, then the
-/// older questions, newest first.
+/// by its session name. Items whose newest question was asked today
+/// come first, then `see tab` items, then the older questions, newest
+/// first.
 ///
-/// It builds the rows from `queue.questions` and `queue.waiting`.
+/// It builds the items from `queue.questions` and `queue.waiting`.
 /// `read_open_questions` fills `queue.questions`, the same list
 /// `hub waiting` gets from `read_open_items`.
-pub(super) fn list_waiting_items(queue: &Queue) -> Vec<Item> {
-    // Each row's id, a card key or a session name, with the places of
-    // its questions and sessions in the queue.
+pub(super) fn list_waiting_items(queue: &BoardReading) -> Vec<Item> {
+    // Each item's id, a card key or a session name, with the places of
+    // its questions and sessions in `queue`.
     let mut rows: BTreeMap<String, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
     for (index, question) in queue.questions.iter().enumerate() {
         let id = question.key.as_str().to_owned();
@@ -259,12 +261,17 @@ pub(super) fn list_waiting_items(queue: &Queue) -> Vec<Item> {
     items
 }
 
-/// Returns one WAITING ON YOU row from the places in `queue` of a
+/// Returns one WAITING ON YOU item from the places in `queue` of a
 /// card's questions and waiting sessions, of which there is at least
-/// one. With two or more questions, the row shows the newest one with
+/// one. With two or more questions, the item shows the newest one with
 /// the oldest one's age and a count, such as
 /// `16 days old, +3 questions: Who updates the docs?`.
-fn build_waiting_item(queue: &Queue, id: String, questions: &[usize], sessions: &[usize]) -> Item {
+fn build_waiting_item(
+    queue: &BoardReading,
+    id: String,
+    questions: &[usize],
+    sessions: &[usize],
+) -> Item {
     let order_by_age = |index: &&usize| {
         let question = &queue.questions[**index];
         (question.asked_on, question.number)
@@ -278,7 +285,7 @@ fn build_waiting_item(queue: &Queue, id: String, questions: &[usize], sessions: 
         .map(|card| card.title.as_str())
         .or_else(|| newest.map(|index| queue.questions[index].title.as_str()))
         .unwrap_or_default();
-    let text = match lifecycle::parse_auto_hub_number(&id) {
+    let text = match hub_names::parse_auto_hub_number(&id) {
         Some(run) => format!("Hub of auto run {run}"),
         None => format!("{id} {title}").trim_end().to_owned(),
     };
@@ -309,11 +316,11 @@ fn build_waiting_item(queue: &Queue, id: String, questions: &[usize], sessions: 
     }
 }
 
-/// Returns the IN REVIEW rows, each card with its pull request's line
-/// under it, and the OTHER PULL REQUESTS rows, failing first. A pull
+/// Returns the IN REVIEW items, each card with its pull request's line
+/// under it, and the OTHER PULL REQUESTS items, failing first. A pull
 /// request belongs to a card only when the card's `prs:` link names it.
-/// Passing pull requests of no card fold into one last row.
-fn list_review_items(queue: &Queue, mut cards: Vec<Item>) -> (Vec<Item>, Vec<Item>) {
+/// Passing pull requests of no card fold into one last item.
+fn list_review_items(queue: &BoardReading, mut cards: Vec<Item>) -> (Vec<Item>, Vec<Item>) {
     let pull_requests = list_pull_requests(queue);
     let mut shown = BTreeSet::new();
     for item in &mut cards {
@@ -369,11 +376,11 @@ fn list_review_items(queue: &Queue, mut cards: Vec<Item>) -> (Vec<Item>, Vec<Ite
     (cards, rows)
 }
 
-/// Returns an OTHER PULL REQUESTS row, such as
+/// Returns an OTHER PULL REQUESTS item, such as
 /// `DevEnv #60 DEMO-KB-002 Faster board`, with its check word as the
 /// tag.
 /// Its status word takes the check's color, red for a failed check.
-fn build_pr_item(queue: &Queue, pull_requests: &[PullRequestLine], at: usize) -> Item {
+fn build_pr_item(queue: &BoardReading, pull_requests: &[PullRequestLine], at: usize) -> Item {
     let pull_request = &pull_requests[at];
     let card = find_pr_card(queue, pull_request);
     Item {
@@ -388,18 +395,18 @@ fn build_pr_item(queue: &Queue, pull_requests: &[PullRequestLine], at: usize) ->
         detail: None,
         status: match pull_request.check {
             CheckResult::Fails => Status::Problem,
-            CheckResult::Running => Status::Run,
+            CheckResult::Running => Status::Working,
             CheckResult::Pass | CheckResult::None => Status::Rev,
         },
         target: Target::PullRequest(at),
     }
 }
 
-/// Returns the project label of a pull request's row, such as
+/// Returns the project label of a pull request's item, such as
 /// `DevEnv`, from a card whose `prs:` link names the same repository.
 /// The `prs` list names no project, so without such a card in
-/// `Queue::notes` the label is the repository name, such as `app`.
-fn find_project_label<'a>(queue: &'a Queue, pull_request: &'a PullRequestLine) -> &'a str {
+/// `BoardReading::notes` the label is the repository name, such as `app`.
+fn find_project_label<'a>(queue: &'a BoardReading, pull_request: &'a PullRequestLine) -> &'a str {
     queue
         .notes
         .values()
@@ -418,18 +425,21 @@ fn find_project_label<'a>(queue: &'a Queue, pull_request: &'a PullRequestLine) -
 
 /// Returns the pull requests the read got, empty without the `prs`
 /// list.
-fn list_pull_requests(queue: &Queue) -> &[PullRequestLine] {
+fn list_pull_requests(queue: &BoardReading) -> &[PullRequestLine] {
     queue.pull_requests.as_deref().unwrap_or_default()
 }
 
-/// Tells whether `pull_request` folds into the `+ N pass, no card` row.
-fn is_folded(queue: &Queue, pull_request: &PullRequestLine) -> bool {
+/// Tells whether `pull_request` folds into the `+ N pass, no card` item.
+fn is_folded(queue: &BoardReading, pull_request: &PullRequestLine) -> bool {
     pull_request.check == CheckResult::Pass && find_pr_card(queue, pull_request).is_none()
 }
 
 /// Returns the card whose `prs:` link names `pull_request`. Only the
-/// cards in `Queue::notes` are known.
-fn find_pr_card<'a>(queue: &'a Queue, pull_request: &PullRequestLine) -> Option<&'a CardKey> {
+/// cards in `BoardReading::notes` are known.
+fn find_pr_card<'a>(
+    queue: &'a BoardReading,
+    pull_request: &PullRequestLine,
+) -> Option<&'a CardKey> {
     queue
         .notes
         .iter()
@@ -440,7 +450,11 @@ fn find_pr_card<'a>(queue: &'a Queue, pull_request: &PullRequestLine) -> Option<
 /// Returns the lines of an item's details page, not yet wrapped. A
 /// card's page needs `note` for its project, next step, links and
 /// criteria, and shows the rest without it.
-pub(super) fn describe_item(queue: &Queue, target: Target, note: Option<&CardNote>) -> Vec<String> {
+pub(super) fn describe_item(
+    queue: &BoardReading,
+    target: Target,
+    note: Option<&CardNote>,
+) -> Vec<String> {
     match target {
         Target::Card(index) => describe_card(&queue.cards[index], &queue.sessions, note),
         Target::Question(index) => {
@@ -556,7 +570,7 @@ fn describe_question_age(asked_on: Date, read_on: Date) -> String {
     }
 }
 
-/// Returns a question's age on its WAITING ON YOU row, such as `today`,
+/// Returns a question's age on its WAITING ON YOU item, such as `today`,
 /// `2 days old` or `undated`.
 fn format_question_age(asked_on: Option<Date>, read_on: Date) -> String {
     let Some(asked_on) = asked_on else {
@@ -577,7 +591,7 @@ fn count_days_between(asked_on: Date, read_on: Date) -> i32 {
         .max(0)
 }
 
-/// Returns a board line's words with the card key in front, such as
+/// Returns an item's words with the card key in front, such as
 /// `DEMO-KB-001 Faster search` from `Faster search`. A card key is the
 /// ID at the start of a card's name. Words with no card, or that
 /// already start with the card key, come back unchanged. Empty words
@@ -591,7 +605,7 @@ pub(super) fn put_card_key_first(key: Option<&CardKey>, words: &str) -> String {
     }
 }
 
-/// Returns the queue line of one card, such as
+/// Returns the item of one card, such as
 /// ` run  DEMO-KB-001 Faster search  DevEnv`, where `DevEnv` is the
 /// card's project folder. `sessions` give the states of its workers.
 fn build_card_item(index: usize, card: &CardLine, sessions: &[SessionRow]) -> Item {
@@ -617,7 +631,7 @@ fn decide_card_status(card: &CardLine, sessions: &[SessionRow]) -> Status {
     if rows.iter().any(|row| row.state == Lifecycle::WaitsOnUser) {
         Status::You
     } else if rows.iter().any(|row| row.working) {
-        Status::Run
+        Status::Working
     } else if card.stage == Stage::InReview {
         Status::Rev
     } else if rows.is_empty() {
@@ -651,7 +665,7 @@ mod tests {
     use jiff::civil::date;
 
     use crate::board::queue::{SessionLine, WorkerStatus};
-    use crate::board::view::tests::make_sample_queue;
+    use crate::board::view::tests::make_sample_reading;
     use crate::shared::questions::OpenQuestion;
 
     /// A card's open questions show under its title, with their Q
@@ -659,7 +673,7 @@ mod tests {
     /// without opening the card note.
     #[test]
     fn describe_card_lists_open_questions_under_title() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
         let card = &queue.cards[0];
         let note = CardNote {
             open_questions: vec![
@@ -696,7 +710,7 @@ mod tests {
     /// under the title, so the user knows which reply key answers it.
     #[test]
     fn describe_item_shows_question_label_under_title() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines = describe_item(&queue, Target::Question(0), None);
 
@@ -715,7 +729,7 @@ mod tests {
     /// as `rev`, it would look like it waits for the user's review.
     #[test]
     fn build_groups_marks_working_review_card_run() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         let docs_fix = queue.sessions.iter_mut().find(|row| row.name == "docs-fix");
         docs_fix.unwrap().working = true;
 
@@ -725,7 +739,7 @@ mod tests {
             .iter()
             .find(|(group, _)| *group == Group::InReview)
             .unwrap();
-        assert_eq!(in_review[0].status, Status::Run);
+        assert_eq!(in_review[0].status, Status::Working);
     }
 
     /// The user opens a card to see how far its work got. Its page must
@@ -733,7 +747,7 @@ mod tests {
     /// find the worker's pane to learn it.
     #[test]
     fn describe_card_shows_worker_status_line() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         let api_build = queue
             .sessions
             .iter_mut()
@@ -776,11 +790,11 @@ mod tests {
     }
 
     /// A card with a question and a waiting tab must take one WAITING
-    /// ON YOU row, or the user counts two things to do where there is
+    /// ON YOU item, or the user counts two things to do where there is
     /// one. A tab with no question comes before older questions.
     #[test]
     fn list_waiting_items_merges_question_and_tab() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.waiting.push(SessionLine {
             name: "demo-kb-001-build".to_owned(),
             why: "needs you".to_owned(),
@@ -812,12 +826,12 @@ mod tests {
         );
     }
 
-    /// An auto run's hub has no card, so its row must name the run it
+    /// An auto run's hub has no card, so its item must name the run it
     /// leads. A bare session name such as `auto-hub-24` makes the user
     /// work out which run waits on them.
     #[test]
     fn list_waiting_items_names_auto_run_hub() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.waiting = vec![SessionLine {
             name: "auto-hub-24".to_owned(),
             why: "needs you".to_owned(),
@@ -830,12 +844,12 @@ mod tests {
         assert_eq!(texts, ["Hub of auto run 24", "DEMO-KB-001 Faster search"]);
     }
 
-    /// A waiting session named after a card the board lacks, such as
-    /// `merge-553`, keeps its own name for its row. Folding it under a
-    /// card key would point the user at a card that does not exist.
+    /// A waiting session named after a card that `card list` lacks, such
+    /// as `merge-553`, keeps its own name for its item. Folding it under
+    /// a card key would point the user at a card that does not exist.
     #[test]
     fn list_waiting_items_off_board_keeps_name() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.waiting.push(SessionLine {
             name: "merge-553".to_owned(),
             why: "needs you".to_owned(),
@@ -858,12 +872,12 @@ mod tests {
         );
     }
 
-    /// A card with several questions keeps one row that says how many
+    /// A card with several questions keeps one item that says how many
     /// more wait, how old the oldest is and what the newest asks, so
     /// the user sees both the backlog and the next thing to answer.
     #[test]
     fn list_waiting_items_counts_extra_questions() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         queue.questions[0].asked_on = Some(date(2026, 11, 12));
         let make_question = |number, title: &str, day| OpenQuestion {
             key: "DEMO-KB-001".parse().unwrap(),
@@ -887,11 +901,11 @@ mod tests {
     }
 
     /// Page 5 lists the pull requests of no card failing first and
-    /// folds the passing ones into one row, so a failing one is never
+    /// folds the passing ones into one item, so a failing one is never
     /// lost below them on a phone.
     #[test]
     fn build_groups_folds_passing_prs_after_failing() {
-        let mut queue = make_sample_queue();
+        let mut queue = make_sample_reading();
         let make_pr = |number, title: &str, check| PullRequestLine {
             name_with_owner: "demo/app".to_owned(),
             number,

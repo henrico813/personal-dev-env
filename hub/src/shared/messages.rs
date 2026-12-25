@@ -88,8 +88,8 @@ pub(crate) enum Target {
     Live(Agent),
     /// A session the hub parked, which a message reopens.
     Parked(ParkedRecord),
-    /// The newest live session of the same card, after a handoff.
-    HandedOff(String),
+    /// The name's successor, the newest running session of its card.
+    Successor(String),
     Gone,
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn choose_delivery(target: &Target, older_waiting: usize) -> Delivery
     let agent = match target {
         Target::Live(agent) => agent,
         Target::Parked(record) => return Delivery::Reopen(record.clone()),
-        Target::HandedOff(successor) => return Delivery::MoveTo(successor.clone()),
+        Target::Successor(successor) => return Delivery::MoveTo(successor.clone()),
         Target::Gone => return Delivery::Gone,
     };
     let hold = match (&agent.kind, agent.status) {
@@ -187,7 +187,7 @@ pub(crate) fn choose_delivery(target: &Target, older_waiting: usize) -> Delivery
 
 /// Sends each held message whose session can take it, oldest first,
 /// reopens parked sessions that have one, and moves the messages of
-/// sessions that handed off. A reopen that fails marks its message not
+/// sessions with a successor. A reopen that fails marks its message not
 /// sent, so a session that cannot reopen never stops `run_next`. Each
 /// session gets at most one message per check. The first message may
 /// block the session, and Herdr's prompt returns as soon as it blocks.
@@ -378,10 +378,10 @@ pub(crate) fn submit_pasted_text(herdr: &dyn Herdr, name: &str) -> bool {
     herdr.press_enter(name).is_ok() && herdr.wait_until_started(name).is_ok()
 }
 
-/// Returns where a message to a name that is not live goes. That is
-/// the newest live session on the card in its name, which took over
-/// after a handoff, else nowhere. A card `card` cannot read counts as
-/// having no live session.
+/// Returns where a message to a name that is not running goes. That is
+/// its successor, the newest running session on the card in its name,
+/// else nowhere. A card `card` cannot read counts as having no running
+/// session.
 pub(crate) fn find_card_successor(cards: &dyn Cards, name: &str, agents: &[Agent]) -> Target {
     let Some(note) = CardKey::find_in_name(name).and_then(|key| cards.read_card(&key).ok()) else {
         return Target::Gone;
@@ -392,7 +392,7 @@ pub(crate) fn find_card_successor(cards: &dyn Cards, name: &str, agents: &[Agent
             .find(|agent| agent.name != name && agent.session_id.as_deref() == Some(session))
     });
     match successor {
-        Some(agent) => Target::HandedOff(agent.name.clone()),
+        Some(agent) => Target::Successor(agent.name.clone()),
         None => Target::Gone,
     }
 }
@@ -735,7 +735,7 @@ mod tests {
     /// work, and holding a working worker's message until after it hands
     /// off loses it, as happened before this rule.
     #[test]
-    fn choose_delivery_follows_state_kind_and_queue() {
+    fn choose_delivery_follows_state_kind_and_order() {
         struct Case {
             name: &'static str,
             target: Target,
@@ -817,8 +817,8 @@ mod tests {
                 expected: Delivery::Hold(HoldReason::OlderWaits(1)),
             },
             Case {
-                name: "handed-off",
-                target: Target::HandedOff("docs-fix-2".to_owned()),
+                name: "successor",
+                target: Target::Successor("docs-fix-2".to_owned()),
                 older_waiting: 0,
                 expected: Delivery::MoveTo("docs-fix-2".to_owned()),
             },

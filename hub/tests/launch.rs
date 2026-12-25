@@ -142,7 +142,7 @@ fn run_launch_opens_worker_by_sidebar_rule() {
 }
 
 /// A card ready to start moves into progress before its worker
-/// starts, so the board counts the work. A card already in progress
+/// starts, so `card board` counts the work. A card already in progress
 /// is not moved again, since the card program refuses that move and
 /// a second worker on the card would fail to start.
 #[test]

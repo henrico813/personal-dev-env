@@ -113,7 +113,7 @@ fn run_next_limits_timed_all_to_workers() {
         make_agent("demo-kb-007-impl", AgentStatus::Idle),
         make_agent("docs-fix", AgentStatus::Idle),
         make_agent("notes-chat", AgentStatus::Idle),
-        // A name with a card shape whose key the board lacks, so this
+        // A name with a card shape whose key `card list` lacks, so this
         // is the user's own session, not a worker.
         make_agent("merge-553-fix", AgentStatus::Idle),
     ];
@@ -150,7 +150,7 @@ fn run_next_limits_timed_all_to_workers() {
     );
 }
 
-/// A timed message to every live worker waits for a check where
+/// A timed message to every running worker waits for a check where
 /// `card list` works. On a failing list the hub cannot tell workers
 /// from the user's own sessions, so the message must stay stored.
 /// Sent early it would reach the wrong sessions, and dropped it would
