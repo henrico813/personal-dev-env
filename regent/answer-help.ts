@@ -75,6 +75,12 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
+    title: "Board strip, away row:",
+    rows: [
+      { term: paint("held", "away 10:22"), text: "on top after hub away, with the date when it began on an earlier day; the rows below move down one and the oldest event hides until hub back" },
+    ],
+  },
+  {
     title: "Board strip, row 1:",
     rows: [
       { term: `/q ${paint("waits", "3")}`, text: "questions that wait on you, the ones /q lists" },

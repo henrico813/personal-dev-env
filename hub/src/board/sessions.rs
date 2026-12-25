@@ -10,7 +10,7 @@ use ratatui::text::Line as TextLine;
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
 use super::draw;
-use super::elements::{Action, Element, HiddenBy, Kind};
+use super::elements::{Action, Element, HiddenBy, Kind, build_text_element};
 use super::queue::SessionRow;
 use crate::shared::context::HANDOFF_TOKENS;
 use crate::shared::lifecycle::Lifecycle;
@@ -74,7 +74,8 @@ impl SessionGroup {
 /// One line of the sessions panel.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct PanelLine {
-    /// The row's place in the queue's sessions, or `None` on a heading.
+    /// The row's place in the board reading's sessions, or `None` on a
+    /// heading.
     pub session: Option<usize>,
     /// True on the extra line that holds a row's why, when the why did
     /// not fit beside the row.
@@ -198,7 +199,8 @@ fn push_group_lines(
     }
 }
 
-/// Returns the indexes of the sessions in `group`, in queue order.
+/// Returns the indexes of the sessions in `group`, in the board
+/// reading's order.
 fn list_group_members(sessions: &[SessionRow], group: SessionGroup) -> Vec<usize> {
     (0..sessions.len())
         .filter(|&index| SessionGroup::from_state(sessions[index].state) == group)
@@ -293,8 +295,8 @@ pub(super) fn build_session_elements(
                 None => format!("sessions:{number}"),
             };
             let element = match draw::find_row_or_scroll(number, list.offset(), rows) {
-                Ok(row) => draw::build_text_element(&id, &line.text, Rect { y: row, ..rows }),
-                Err(step) => draw::build_text_element(&id, &line.text, rows)
+                Ok(row) => build_text_element(&id, &line.text, Rect { y: row, ..rows }),
+                Err(step) => build_text_element(&id, &line.text, rows)
                     .hide(HiddenBy::Scroll, step.to_owned()),
             };
             match line.session {
@@ -322,7 +324,7 @@ pub(super) fn build_session_elements(
         elements.extend(build_folded_elements(sessions));
     }
     let bar_element =
-        draw::build_text_element("bar", &format_bar_text(chosen, usize::from(bar.width)), bar);
+        build_text_element("bar", &format_bar_text(chosen, usize::from(bar.width)), bar);
     elements.push(match chosen {
         Some(_) => Element {
             kind: Kind::Bar,
@@ -347,11 +349,8 @@ fn build_folded_elements(sessions: &[SessionRow]) -> Vec<Element> {
         .map(|index| {
             let session = &sessions[index];
             let text = format!("{} {}", describe_session(session), describe_why(session));
-            let element = draw::build_text_element(
-                &format!("session:{}", session.name),
-                &text,
-                Rect::default(),
-            );
+            let element =
+                build_text_element(&format!("session:{}", session.name), &text, Rect::default());
             Element {
                 kind: Kind::Item,
                 tap: Some("choose"),
@@ -427,7 +426,7 @@ pub(super) fn fit(text: &str, width: usize) -> String {
 mod tests {
     use super::*;
 
-    use crate::board::view::tests::make_sample_queue;
+    use crate::board::view::tests::make_sample_reading;
 
     /// The sessions panel must sort each session into the group the
     /// clean pass sees, with its context and why, at 40 columns. A
@@ -436,7 +435,7 @@ mod tests {
     /// why it stays.
     #[test]
     fn session_lines_group_sessions_with_reasons() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines: Vec<String> = format_session_lines(&queue.sessions, 40, true)
             .into_iter()
@@ -468,7 +467,7 @@ mod tests {
     /// ones that wait on the hub would tell the user idle workers run.
     #[test]
     fn session_lines_count_working_when_room() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let wide = format_session_lines(&queue.sessions, 60, false);
         let phone = format_session_lines(&queue.sessions, 40, false);
@@ -482,7 +481,7 @@ mod tests {
     /// there hides sessions the user would close with c.
     #[test]
     fn session_lines_end_in_fold_row() {
-        let queue = make_sample_queue();
+        let queue = make_sample_reading();
 
         let lines: Vec<String> = format_session_lines(&queue.sessions, 40, false)
             .into_iter()

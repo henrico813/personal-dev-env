@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 /// key's code has 2 to 5 characters and its number 1 to 5 digits. An
 /// old key's code may have any length and hold digits, such as
 /// `DEMO2-KB-001`. Words such as `ISO-8601` have this shape too, so a
-/// key found in a name or in text counts only when the board holds it.
+/// key found in a name or in text counts only when `card list` gives it.
 pub(crate) const KEY_PATTERN: &str = "[A-Z][A-Z0-9]*-KB-[0-9]{3,}|[A-Z][A-Z0-9]{1,4}-[0-9]{1,5}";
 /// A whole card key.
 static CARD_KEY: LazyLock<Regex> =
@@ -62,21 +62,22 @@ pub trait Cards {
     fn read_cards(&self, keys: &[CardKey]) -> Vec<Result<CardNote, CardError>> {
         keys.iter().map(|key| self.read_card(key)).collect()
     }
-    /// Returns the board's counts, their limits, and the cards waiting
+    /// Returns the `card board` counts, their limits, and the cards waiting
     /// on people outside the team.
-    fn read_board(&self) -> Result<Board, CardError>;
+    fn read_board(&self) -> Result<CardBoard, CardError>;
     /// Adds one line to the card's Log.
     fn add_note(&self, key: &CardKey, text: &str) -> Result<(), CardError>;
-    /// Adds a live agent's session ID to the card's sessions list.
+    /// Adds a running agent's session ID to the card's sessions list.
     /// `card` reads the ID from Herdr, so the agent must still run.
     fn link_session(&self, key: &CardKey, agent_name: &str) -> Result<(), CardError>;
     /// Moves a card ready to start into progress. `card` refuses a
     /// start past the work limit, with its reason.
     fn move_to_active(&self, key: &CardKey) -> Result<(), CardError>;
-    /// Adds `text` as a new item at the end of a section; in Open Questions
-    /// `card` puts a Q number and today's date in front. Each later line of
-    /// `text` must start with two spaces, or `card` reads it as an item of its own.
-    fn add_item(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError>;
+    /// Adds `text` as a new entry at the end of a section; in Open
+    /// Questions `card` puts a Q number and today's date in front. Each
+    /// later line of `text` must start with two spaces, or `card` reads
+    /// it as an entry of its own.
+    fn add_entry(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError>;
     /// Removes the Open Questions item numbered `Q<number>`. `card`
     /// logs the removal by `hub`, so no Herdr pane is needed.
     fn remove_question(&self, key: &CardKey, number: u32) -> Result<(), CardError>;
@@ -180,11 +181,11 @@ impl Cards for CardCli {
         notes
     }
 
-    fn read_board(&self) -> Result<Board, CardError> {
+    fn read_board(&self) -> Result<CardBoard, CardError> {
         let printed = self.run_card(&["board"])?;
         let counts = parse_board_counts(&printed)
             .ok_or_else(|| CardError::Failed("card board printed no counts".to_owned()))?;
-        Ok(Board {
+        Ok(CardBoard {
             counts,
             blocked: parse_blocked_cards(&printed),
         })
@@ -205,7 +206,7 @@ impl Cards for CardCli {
             .map(drop)
     }
 
-    fn add_item(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
+    fn add_entry(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
         self.run_card(&["add", "--", key.as_str(), section, text])
             .map(drop)
     }
@@ -267,7 +268,7 @@ impl CardKey {
     }
 
     /// Returns the start of a session name that has a key's shape, such
-    /// as `MERGE-553` for `merge-553`, without asking the board. Only a
+    /// as `MERGE-553` for `merge-553`, without asking `card list`. Only a
     /// caller that checks the key itself uses it, such as by reading the
     /// card or comparing it with a run's keys.
     pub(crate) fn find_in_name(name: &str) -> Option<CardKey> {
@@ -346,7 +347,7 @@ impl TryFrom<String> for CardKey {
     }
 }
 
-/// A card's stage, in board order.
+/// A card's stage, in kanban board order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stage {
     Draft,
@@ -461,14 +462,14 @@ pub struct LoggedSession {
 /// What `card board` gives. `board_over` and `board_under` events
 /// keep these fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BoardCounts {
+pub struct CardBoardCounts {
     pub active: u32,
     pub in_review: u32,
     pub active_limit: u32,
     pub in_review_limit: u32,
 }
 
-impl BoardCounts {
+impl CardBoardCounts {
     /// Returns true when a limited stage holds more cards than its
     /// limit.
     pub fn is_over(&self) -> bool {
@@ -478,7 +479,7 @@ impl BoardCounts {
 
 /// Writes the counts as `card board` prints them, such as
 /// `active 10 of 8, in-review 18 of 6`.
-impl fmt::Display for BoardCounts {
+impl fmt::Display for CardBoardCounts {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
@@ -495,13 +496,13 @@ impl fmt::Display for BoardCounts {
 
 /// What `card board` gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Board {
-    pub counts: BoardCounts,
+pub struct CardBoard {
+    pub counts: CardBoardCounts,
     /// The cards waiting on people outside the team, oldest first.
     pub blocked: Vec<BlockedCard>,
 }
 
-impl Board {
+impl CardBoard {
     /// Returns a line such as `blocked 2, oldest 8 days`, or `None`
     /// when the list is empty.
     pub fn format_blocked_line(&self) -> Option<String> {
@@ -683,7 +684,7 @@ fn parse_logged_session(words: &str) -> Option<LoggedSession> {
 
 /// Reads `card board` text. Returns `None` when the text lacks its
 /// `active N of M, in-review N of M` line.
-fn parse_board_counts(text: &str) -> Option<BoardCounts> {
+fn parse_board_counts(text: &str) -> Option<CardBoardCounts> {
     text.lines().find_map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
         let [
@@ -704,7 +705,7 @@ fn parse_board_counts(text: &str) -> Option<BoardCounts> {
         {
             return None;
         }
-        Some(BoardCounts {
+        Some(CardBoardCounts {
             active: active.parse().ok()?,
             in_review: in_review.parse().ok()?,
             active_limit: active_limit.trim_end_matches(',').parse().ok()?,
@@ -715,8 +716,8 @@ fn parse_board_counts(text: &str) -> Option<BoardCounts> {
 
 /// Reads the `card board` list for the stage that waits on people
 /// outside the team. Each card is a `- KEY N days` line, then its
-/// title and its reason, each indented two spaces. A board without
-/// the list gives none.
+/// title and its reason, each indented two spaces. `card board` text
+/// without the list gives none.
 fn parse_blocked_cards(text: &str) -> Vec<BlockedCard> {
     let mut lines = text
         .lines()
@@ -764,8 +765,8 @@ mod tests {
     /// The hub finds a worker's card from its name to show it, tidy it
     /// and send it timed messages. Missing a key of any length cuts the
     /// worker off from its card. Reading `abcd-123456` as `ABCD-12345`,
-    /// or `merge-553` as a card the board lacks, ties a session to the
-    /// wrong card.
+    /// or `merge-553` as a card that `card list` lacks, ties a session
+    /// to the wrong card.
     #[test]
     fn find_card_in_name_reads_every_form() {
         let board: BTreeSet<CardKey> = [
@@ -914,7 +915,7 @@ mod tests {
             (
                 "board",
                 board,
-                Some(BoardCounts {
+                Some(CardBoardCounts {
                     active: 9,
                     in_review: 24,
                     active_limit: 8,

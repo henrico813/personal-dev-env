@@ -9,16 +9,16 @@ use serde_json::{Value, json};
 
 use super::{Outcome, format_columns};
 use crate::external::requests::SavedRequest;
-use crate::shared::facts::is_request_from;
+use crate::shared::request_match::is_request_from;
 use crate::shared::{HubError, Tools, format_span};
 
-/// How far back a finished request of a live session still shows.
+/// How far back a finished request of a running session still shows.
 const SHOWN_AGE: SignedDuration = SignedDuration::from_secs(24 * 60 * 60);
 
-/// Prints one row per request, newest change first. It shows each live
-/// session's requests changed in the last day, and every open request
-/// whatever its session. SESSION is `-` for a request no live session
-/// filed. AGE counts from the last change.
+/// Prints one row per request, newest change first. It shows each
+/// running session's requests changed in the last day, and every open
+/// request whatever its session. SESSION is `-` for a request no running
+/// session filed. AGE counts from the last change.
 ///
 /// # Errors
 ///

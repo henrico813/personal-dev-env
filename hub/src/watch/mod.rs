@@ -1,10 +1,10 @@
 //! Runs `hub watch`, one program per machine that runs outside every
-//! chat and watches every live run on this machine, and `hub wait`,
-//! which a worker uses to wait on a long job. Read `run_watch`, then
-//! `check_once`. The watch does only what the hub never does. It prods
-//! a worker whose wait ended, and a worker of the run that stalled
-//! owing a report, once per owed report. It marks a blocked worker
-//! "needs you". A prod is a line
+//! chat and watches every run on this machine whose log names a hub,
+//! and `hub wait`, which a worker uses to wait on a long job. Read
+//! `run_watch`, then `check_once`. The watch does only what the hub
+//! never does. It prods a worker whose wait ended, and an idle worker
+//! that owes its run a report, once per owed report. It marks
+//! a blocked worker "needs you". A prod is a line
 //! the watch has Herdr type into a worker's pane. A report that waits 10 minutes with no
 //! `run_next` line goes back to the hub, as a line its next `run_next`
 //! call prints, and to the user's phone only when the hub is gone. It also
@@ -54,8 +54,8 @@ use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
 use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_name, list_run_folders};
 use crate::shared::{HubError, Tools};
-use crate::shared::{facts, lifecycle};
-use events::{STALL_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
+use crate::shared::{facts, hub_names};
+use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
 use jobs::{JobPaths, JobsMemory};
 use wait::WaitFile;
 
@@ -65,7 +65,7 @@ pub(crate) use phone::send_phone_notification;
 /// How long a worker that owes a report sits idle before its prod, and
 /// again after it before the hub hears of it. An ordinary pause between
 /// tool calls is far shorter.
-const STALL_AFTER: SignedDuration = SignedDuration::from_mins(10);
+const IDLE_LIMIT: SignedDuration = SignedDuration::from_mins(10);
 
 /// How long a report waits with no `run_next` line before it counts as
 /// missed.
@@ -85,9 +85,9 @@ const JOBS_EVERY: Duration = Duration::from_secs(60);
 /// How often the phone hears again of a stall that lasts.
 const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
 
-/// The oldest approval whose run can still alert a stall. An overnight
-/// run approved late in the evening still counts the next morning, and
-/// old run folders stay quiet.
+/// The oldest approval whose auto run can still alert a stall. An
+/// overnight auto run approved late in the evening still counts the
+/// next morning, and old run folders stay quiet.
 pub(crate) const STALL_ALERT_MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
 
 /// The watch's folder in the state folder, which holds its lock and its
@@ -100,7 +100,7 @@ const LOG_FILE: &str = "watch.log";
 pub(crate) const PROD_PREFIX: &str = "hub watch: ";
 
 /// The prod for a worker that went idle without a report.
-const STALL_PROD: &str = "you have been idle 10 minutes without a report. \
+const IDLE_PROD: &str = "you have been idle 10 minutes without a report. \
     If a long job runs, register it with hub wait and end your turn. \
     If you are done or stuck, write your report with hub report. \
     Otherwise go on.";
@@ -180,12 +180,12 @@ impl IdleClock {
     }
 
     /// Tells whether the agent has sat in its present idle state for
-    /// `STALL_AFTER` by `now`.
-    fn has_stalled(&self, agent: &Agent, now: Timestamp) -> bool {
+    /// `IDLE_LIMIT` by `now`.
+    fn is_idle_past_limit(&self, agent: &Agent, now: Timestamp) -> bool {
         self.since
             .get(&agent.name)
             .is_some_and(|(state_seq, since)| {
-                *state_seq == agent.state_seq && now.duration_since(*since) >= STALL_AFTER
+                *state_seq == agent.state_seq && now.duration_since(*since) >= IDLE_LIMIT
             })
     }
 }
@@ -216,7 +216,7 @@ struct WatchedRun {
 /// What one check read from a run about its workers.
 struct RunWorkers {
     reported: ReportedNames,
-    /// Messages the hub queued in `sends/` until each worker can take
+    /// Messages the hub holds in `sends/` until each worker can take
     /// them.
     held: BTreeMap<String, MessageCounts>,
     /// The names whose wait in this run stays open.
@@ -321,9 +321,9 @@ pub fn run_watch(
 /// reports. In each run whose hub runs, it prods workers whose wait
 /// ended. Then it checks each worker in the run that claims it, the
 /// last run whose `hub launch` or `hub adopt` added it. It marks a
-/// claimed blocked worker "needs you" and prods a claimed stalled one,
-/// but only while the claiming run's hub runs. A wait open in any run
-/// keeps a worker from counting as stalled. Last, it
+/// claimed blocked worker "needs you" and prods a claimed idle one that
+/// owes a report, but only while the claiming run's hub runs. A wait
+/// open in any run keeps a worker from that prod. Last, it
 /// asks idle sessions past the handoff point to hand off, whether or
 /// not a run claims them, but only when every run log was read.
 /// Returns each failure, most of them led by their run folder, so one
@@ -394,7 +394,7 @@ pub fn check_once(
         .collect();
     for agent in agents
         .iter()
-        .filter(|agent| !lifecycle::is_hub_name(&agent.name) && !hubs.contains(agent.name.as_str()))
+        .filter(|agent| !hub_names::is_hub_name(&agent.name) && !hubs.contains(agent.name.as_str()))
     {
         // A worker belongs to the run that added it last. Each run keeps
         // its own prods, so two runs could each prod it once per report.
@@ -418,7 +418,9 @@ pub fn check_once(
                 failures.push(HubError::from(error).to_string());
             }
         }
-        if !clock.has_stalled(agent, now.timestamp()) || open_waits.contains(agent.name.as_str()) {
+        if !clock.is_idle_past_limit(agent, now.timestamp())
+            || open_waits.contains(agent.name.as_str())
+        {
             continue;
         }
         // A run whose hub is gone prods nobody, and no other run takes
@@ -426,7 +428,7 @@ pub fn check_once(
         if watched.hub.is_none() {
             continue;
         }
-        if let Err(error) = prod_if_stalled(tools, watched, workers, agent, &mut prodded, now) {
+        if let Err(error) = prod_idle_worker(tools, watched, workers, agent, &mut prodded, now) {
             failures.push(describe_run_failure(&watched.run, &error));
         }
     }
@@ -490,7 +492,7 @@ fn read_run_claims(watched: &WatchedRun) -> Result<RunWorkers, HubError> {
 /// gets no second prod, and the hub may hear of it instead, as
 /// `record_unanswered_prod` says. Nothing happens while the worker has
 /// an unread report, owes none, or was prodded in this Herdr state.
-fn prod_if_stalled(
+fn prod_idle_worker(
     tools: &Tools<'_>,
     watched: &WatchedRun,
     workers: &RunWorkers,
@@ -504,8 +506,8 @@ fn prod_if_stalled(
     let Some(owed_since) = find_owed_since(&watched.run, &watched.memory, &agent.name)? else {
         return Ok(());
     };
-    // A stall prod sent after the report became due asked for it.
-    let last_prod = watched.watch.stall_prods.get(&agent.name).copied();
+    // An idle prod sent after the report became due asked for it.
+    let last_prod = watched.watch.idle_prods.get(&agent.name).copied();
     if let Some(prodded_at) = last_prod.filter(|prodded_at| *prodded_at >= owed_since) {
         return record_unanswered_prod(watched, agent, owed_since, prodded_at, now);
     }
@@ -513,18 +515,18 @@ fn prod_if_stalled(
         return Ok(());
     }
     let held_count = count_held(&workers.held, &agent.name);
-    if prod_worker(tools, agent, held_count, STALL_PROD)? {
-        record_prod(&watched.run, agent, STALL_WHY, now)?;
+    if prod_worker(tools, agent, held_count, IDLE_PROD)? {
+        record_prod(&watched.run, agent, IDLE_PROD_WHY, now)?;
         prodded.insert((agent.name.clone(), agent.state_seq));
     }
     Ok(())
 }
 
 /// Records a `prod_unanswered` event, which the next `run_next` call
-/// prints, once the worker's prod at `prodded_at` is 10 minutes old.
-/// The caller has already checked that the worker sat idle
-/// `STALL_AFTER` and still owes the report due since `owed_since`.
-/// Each unanswered prod is recorded once, so the hub hears of it once.
+/// prints, once the worker's prod at `prodded_at` is 10 minutes old,
+/// and never twice for the report due since `owed_since`. The caller
+/// has already checked that the worker sat idle `IDLE_LIMIT` and
+/// still owes that report.
 fn record_unanswered_prod(
     watched: &WatchedRun,
     agent: &Agent,
@@ -532,7 +534,7 @@ fn record_unanswered_prod(
     prodded_at: Timestamp,
     now: &Zoned,
 ) -> Result<(), HubError> {
-    let has_waited = now.timestamp().duration_since(prodded_at) >= STALL_AFTER;
+    let has_waited = now.timestamp().duration_since(prodded_at) >= IDLE_LIMIT;
     let was_recorded = watched.memory.unanswered.get(&agent.name) == Some(&owed_since);
     if !has_waited || was_recorded {
         return Ok(());
@@ -841,8 +843,8 @@ fn alert_if_run_stalled(
 
 /// Returns each `herdr-hub.*` folder in `runs_folder` whose log names a
 /// hub, in folder order, split by whether Herdr lists that hub in
-/// `agents`. `run_board` gathers what waits on the user from the live
-/// runs, and its AWAY block reads the gone ones too.
+/// `agents`. `run_board` gathers what waits on the user from the runs
+/// of running hubs, and its AWAY block reads the gone ones too.
 ///
 /// # Errors
 ///

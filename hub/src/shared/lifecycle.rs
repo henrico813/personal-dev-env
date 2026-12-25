@@ -11,27 +11,18 @@
 //! `hub status` shows in its WHY column and `hub board` shows beside
 //! each session that is not kept.
 
-use std::collections::BTreeSet;
-
 use jiff::SignedDuration;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use super::context::HANDOFF_TOKENS;
+use super::hub_names::is_hub_name;
 use super::messages::MessageCounts;
 use super::parking::ParkedRecord;
 use crate::external::cards::{CardKey, Stage};
 use crate::external::git::Unsaved;
 use crate::external::herdr::{Agent, AgentKind, AgentStatus};
 
-/// The review session that `run_handoff` creates for the old hub gets
-/// a name starting with this, so `review-kanban-hub-16` is not a hub.
-const REVIEW_PREFIX: &str = "review-";
-/// The word before `-hub-` in an auto run's hub, as in `auto-hub-13`.
-const AUTO_HUB_WORD: &str = "auto";
-/// The word before `-hub-` in the name of each hub the user works the
-/// kanban board with.
-const KANBAN_HUB_WORD: &str = "kanban";
 /// How long a finished session keeps its tab, so the user can still
 /// read its last message there.
 const FINISH_WAIT: SignedDuration = SignedDuration::from_mins(10);
@@ -154,13 +145,13 @@ pub(crate) struct SessionFacts {
     pub reports: ReportFacts,
     pub messages: MessageCounts,
     pub unsaved: Unsaved,
-    /// True when a pending, approved or running approval request came
-    /// from this session's pane or session ID. Such a request
+    /// True when a pending, approved or running pde-gh-write request
+    /// came from this session's pane or session ID. Such a request
     /// asks the user to approve a pull request change. A request file
-    /// that does not parse sets it for every live session.
+    /// that does not parse sets it for every running session.
     pub approval_pending: bool,
     /// True when this session's pane or session ID filed a
-    /// approval request that is no longer open and changed in the
+    /// pde-gh-write request that is no longer open and changed in the
     /// last hour. A worker that just merged one pull request may still
     /// have more to do.
     pub filed_request_recently: bool,
@@ -187,7 +178,7 @@ pub(crate) struct CardFacts {
     pub stage: Stage,
     /// The card holds an Open Questions item that `hub waiting` lists.
     pub has_open_question: bool,
-    /// A later session on the same card is live, as after a handoff.
+    /// A later session on the same card runs, as after a handoff.
     pub newer_session_live: bool,
     /// The card comes from the session's newest report, not its name
     /// or session ID.
@@ -234,7 +225,7 @@ fn count_minutes_up(duration: SignedDuration) -> i64 {
 /// Returns the verdict of the first lifecycle rule that matches.
 fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
     let stage = facts.card.as_ref().map(|card| card.stage);
-    // Rule 1. Facts give a session with no live agent only for a
+    // Rule 1. Facts give a session with no running agent only for a
     // parked record. Its record goes once its card's work is over.
     let Some(agent) = &facts.agent else {
         return match stage {
@@ -344,85 +335,9 @@ pub(crate) fn find_tab_wait(agent: &Agent) -> Option<&'static str> {
     agent.marked.then_some("needs you")
 }
 
-/// Tells whether a name belongs to a hub, such as `kanban-hub-13`.
-pub(crate) fn is_hub_name(name: &str) -> bool {
-    !name.starts_with(REVIEW_PREFIX)
-        && name.rsplit_once("-hub-").is_some_and(|(_, number)| {
-            !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
-
-/// Tells whether `name`, run as live session `live_session`, is a hub
-/// older than `own` that no `handoff` event named, such as
-/// `kanban-hub-3` left open when the user started `kanban-hub-4` by
-/// hand. Only hubs of the same run count, which share the word before
-/// `-hub-`. A live session is named once a `handoff` event recorded
-/// its ID in `handed_off_sessions`, so one whose name an older hub
-/// once had still counts.
-pub(crate) fn is_unadopted_hub(
-    own: &str,
-    name: &str,
-    live_session: Option<&str>,
-    handed_off_sessions: &BTreeSet<String>,
-) -> bool {
-    let (Some((own_word, own_number)), Some((word, number))) =
-        (split_hub_name(own), split_hub_name(name))
-    else {
-        return false;
-    };
-    let handed_off = live_session.is_some_and(|session| handed_off_sessions.contains(session));
-    word == own_word && number < own_number && !handed_off
-}
-
-/// Tells whether `run_adopt`, run by `own`, may take over `name`, an
-/// unadopted hub, or an auto run's hub, such as `auto-hub-13`, that no
-/// `handoff` event named. An auto hub hands off to no one, so the front
-/// hub adopts it once its run is over, and Rule 6 can close it. The
-/// check is by the live session's ID, so a hub that reuses a name an
-/// adopted hub once had stays adoptable itself.
-pub(crate) fn can_adopt_hub(
-    own: &str,
-    name: &str,
-    live_session: &str,
-    handed_off_sessions: &BTreeSet<String>,
-) -> bool {
-    is_unadopted_hub(own, name, Some(live_session), handed_off_sessions)
-        || (is_auto_hub(name) && name != own && !handed_off_sessions.contains(live_session))
-}
-
-/// Tells whether `name` is an auto run's hub, such as `auto-hub-13`.
-pub(crate) fn is_auto_hub(name: &str) -> bool {
-    split_hub_name(name).is_some_and(|(word, _)| word == AUTO_HUB_WORD)
-}
-
-/// Returns 13 for `kanban-hub-13`, and `None` for any other kind of hub
-/// or name.
-pub(crate) fn parse_kanban_hub_number(name: &str) -> Option<u64> {
-    split_hub_name(name)
-        .filter(|(word, _)| *word == KANBAN_HUB_WORD)
-        .map(|(_, number)| number)
-}
-
-/// Returns 24 for `auto-hub-24`, an auto run's hub, which carries its
-/// run's number, and `None` for any other kind of hub or name.
-pub(crate) fn parse_auto_hub_number(name: &str) -> Option<u64> {
-    split_hub_name(name)
-        .filter(|(word, _)| *word == AUTO_HUB_WORD)
-        .map(|(_, number)| number)
-}
-
-/// Splits a hub name such as `kanban-hub-13` into `kanban` and 13.
-fn split_hub_name(name: &str) -> Option<(&str, u64)> {
-    if !is_hub_name(name) {
-        return None;
-    }
-    let (word, number) = name.rsplit_once("-hub-")?;
-    Some((word, number.parse().ok()?))
-}
-
 /// Returns the first check that keeps a finished session open. The
 /// checks look for unsaved work, then the user in its pane, then a
-/// waiting or recent approval request, then an open wait record. A
+/// waiting or recent pde-gh-write request, then an open wait record. A
 /// session that would be parked also needs a way to reopen it.
 fn find_kept_reason(facts: &SessionFacts, agent: &Agent, needs_reopen: bool) -> Option<Verdict> {
     match &facts.unsaved {
@@ -459,15 +374,15 @@ fn find_kept_reason(facts: &SessionFacts, agent: &Agent, needs_reopen: bool) -> 
     None
 }
 
-/// Returns `to-close` with WHY, unless the user is in the pane or an
-/// approval request waits or changed lately. git does not look,
+/// Returns `to-close` with WHY, unless the user is in the pane or a
+/// pde-gh-write request waits or changed lately. git does not look,
 /// since a newer hub or session owns the worktree.
 fn make_close_unless_user_waits(facts: &SessionFacts, agent: &Agent, why: &str) -> Verdict {
     find_focus_or_approval(facts, agent).unwrap_or_else(|| make_verdict(Lifecycle::ToClose, why))
 }
 
-/// Returns a kept verdict when the user is in the pane, or an approval
-/// request from it waits or changed in the last hour.
+/// Returns a kept verdict when the user is in the pane, or a
+/// pde-gh-write request from it waits or changed in the last hour.
 fn find_focus_or_approval(facts: &SessionFacts, agent: &Agent) -> Option<Verdict> {
     if agent.focused {
         return Some(make_kept(KeptReason::UserInPane));
@@ -1007,112 +922,6 @@ mod tests {
                 (state, why),
                 "{case_name}"
             );
-        }
-    }
-
-    /// Hubs are found by name alone, with hand-written matching in place
-    /// of a regex. A worker whose name only contains `-hub-`, if mistaken
-    /// for a hub, would be moved to the top by `gather`, shown by `go`
-    /// and kept open by `run_status` as another hub.
-    #[test]
-    fn is_hub_name_rejects_workers_and_reviews() {
-        let cases = [
-            ("hub", "kanban-hub-13", true),
-            ("no-number", "kanban-hub-", false),
-            ("text-after-number", "kanban-hub-13-notes", false),
-            ("worker", "demo-kb-001-impl", false),
-            ("old-hub-review", "review-kanban-hub-16", false),
-        ];
-
-        for (case_name, name, expected) in cases {
-            assert_eq!(is_hub_name(name), expected, "{case_name}");
-        }
-    }
-
-    /// `run_next` and `run_status` tell the hub to adopt each hub this
-    /// returns, and an adopted hub gets closed and reviewed. A wrong
-    /// match would close the hub that properly handed off, a newer hub,
-    /// another run's hub or a running review.
-    #[test]
-    fn is_unadopted_hub_matches_older_unnamed_hubs() {
-        let handed_off_sessions = BTreeSet::from(["ses_kanban-hub-2".to_owned()]);
-        let cases = [
-            (
-                "older-same-run",
-                "kanban-hub-3",
-                Some("ses_kanban-hub-3"),
-                true,
-            ),
-            (
-                "handed-off",
-                "kanban-hub-2",
-                Some("ses_kanban-hub-2"),
-                false,
-            ),
-            ("other-run", "auto-hub-3", Some("ses_auto-hub-3"), false),
-            ("newer", "kanban-hub-5", Some("ses_kanban-hub-5"), false),
-            ("review", "review-kanban-hub-3", None, false),
-        ];
-
-        for (case_name, name, live_session, expected) in cases {
-            let unadopted =
-                is_unadopted_hub("kanban-hub-4", name, live_session, &handed_off_sessions);
-
-            assert_eq!(unadopted, expected, "{case_name}");
-        }
-    }
-
-    /// The front hub adopts an auto hub once its run is over, since an
-    /// auto hub hands off to no one and would stay open for good. A
-    /// wrong match would adopt the running hub itself or adopt one
-    /// hub twice, which starts a second review of it. A live session
-    /// that only reuses the name of an adopted hub stays adoptable,
-    /// because the already-adopted one is told apart by session ID.
-    #[test]
-    fn can_adopt_hub_accepts_auto_hubs_once() {
-        let handed_off_sessions = BTreeSet::from(["ses_auto-hub-2".to_owned()]);
-        let cases = [
-            (
-                "auto-hub",
-                "kanban-hub-4",
-                "auto-hub-3",
-                "ses_auto-hub-3",
-                true,
-            ),
-            (
-                "auto-hub-adopted",
-                "kanban-hub-4",
-                "auto-hub-2",
-                "ses_auto-hub-2",
-                false,
-            ),
-            (
-                "own-auto-hub",
-                "auto-hub-3",
-                "auto-hub-3",
-                "ses_auto-hub-3",
-                false,
-            ),
-            (
-                "unadopted-hub",
-                "kanban-hub-4",
-                "kanban-hub-3",
-                "ses_kanban-hub-3",
-                true,
-            ),
-            (
-                "reused-name",
-                "kanban-hub-4",
-                "auto-hub-2",
-                "ses_new-hub-27",
-                true,
-            ),
-        ];
-
-        for (case_name, own, name, live_session, expected) in cases {
-            let adoptable = can_adopt_hub(own, name, live_session, &handed_off_sessions);
-
-            assert_eq!(adoptable, expected, "{case_name}");
         }
     }
 }

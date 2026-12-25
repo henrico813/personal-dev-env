@@ -7,11 +7,13 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::{Outcome, format_columns};
-use crate::external::cards::{Board, CardKey, Stage};
+use crate::external::cards::{CardBoard, CardKey, Stage};
 use crate::shared::away::{self, TimeForm, format_away_time};
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
 use crate::shared::events;
-use crate::shared::facts::{self, HubLine};
+use crate::shared::facts;
+use crate::shared::hub_line::{HubLine, read_hub_line};
+use crate::shared::hub_names;
 use crate::shared::lifecycle::{self, Lifecycle, SessionFacts, Verdict, describe_why};
 use crate::shared::messages::MessageCounts;
 use crate::shared::run_folder::RunFolder;
@@ -38,14 +40,14 @@ pub fn run_status(
 ) -> Result<Outcome, HubError> {
     let memory = events::load_memory(run)?;
     let collected = facts::collect_session_facts(tools, run, &memory, now.timestamp())?;
-    let hub = facts::read_hub_line(tools);
+    let hub = read_hub_line(tools);
     let unadopted = hub.name.as_deref().and_then(|own| {
         collected
             .sessions
             .iter()
             .find(|session| {
                 session.agent.as_ref().is_some_and(|agent| {
-                    lifecycle::is_unadopted_hub(
+                    hub_names::is_unadopted_hub(
                         own,
                         &session.name,
                         agent.session_id.as_deref(),
@@ -109,9 +111,9 @@ struct StatusView {
     /// A running `run_next` holds this run folder's `.watcher.lock`. It ends
     /// after each line, so the hub starts it again.
     hub_next_running: bool,
-    /// The board counts and the cards waiting on people outside the
+    /// The `card board` counts and the cards waiting on people outside the
     /// team, or why `Cards::read_board` failed.
-    board: Result<Board, String>,
+    board: Result<CardBoard, String>,
     counts: StateCounts,
     unread: Vec<String>,
     rows: Vec<StatusRow>,
@@ -211,7 +213,7 @@ fn format_status_text(view: &StatusView) -> Vec<String> {
         .board
         .as_ref()
         .ok()
-        .and_then(Board::format_blocked_line);
+        .and_then(CardBoard::format_blocked_line);
     let counts = &view.counts;
     let open = view.rows.len() - counts.parked;
     let unread = if view.unread.is_empty() {
@@ -353,7 +355,7 @@ fn describe_running(running: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::external::cards::{BlockedCard, BoardCounts};
+    use crate::external::cards::{BlockedCard, CardBoardCounts};
     use crate::external::git::Unsaved;
     use crate::external::programs::{SessionRef, opencode};
     use crate::shared::lifecycle::KeptReason;
@@ -428,8 +430,8 @@ mod tests {
             },
             watch_running: true,
             hub_next_running: false,
-            board: Ok(Board {
-                counts: BoardCounts {
+            board: Ok(CardBoard {
+                counts: CardBoardCounts {
                     active: 5,
                     in_review: 19,
                     active_limit: 8,

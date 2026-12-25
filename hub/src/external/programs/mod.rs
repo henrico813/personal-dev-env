@@ -456,7 +456,7 @@ pub struct SessionStep {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityWord {
     Working,
-    Finished,
+    Done,
     Stopped,
 }
 
@@ -465,7 +465,7 @@ impl ActivityWord {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             ActivityWord::Working => "working",
-            ActivityWord::Finished => "finished",
+            ActivityWord::Done => "finished",
             ActivityWord::Stopped => "stopped",
         }
     }

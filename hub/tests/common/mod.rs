@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use hub::commands::next::{NextOptions, run_next};
 use hub::external::cards::{
-    BlockedCard, Board, BoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
+    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
 };
 use hub::external::github::PullRequests;
 use hub::external::herdr::{
@@ -607,11 +607,11 @@ impl Herdr for &InMemoryHerdr {
     }
 }
 
-/// The `Cards` trait in memory, with the board, the stages, the cards
-/// ready to start and each card's note. It records each note it is
-/// asked to add, each session it links, each card it moves into
-/// progress, and each item it is asked to add or remove. A write does
-/// not change `card_notes`.
+/// The `Cards` trait in memory, with what `card board` gives, the
+/// stages, the cards ready to start and each card's note. It records
+/// each note it is asked to add, each session it links, each card it
+/// moves into progress, and each entry it is asked to add or remove.
+/// A write does not change `card_notes`.
 #[derive(Default)]
 pub struct InMemoryCards {
     /// Each card's stage, as `Cards::list_cards` gives it.
@@ -623,12 +623,12 @@ pub struct InMemoryCards {
     /// as `CardCli` does for a missing card. `list_cards` gives a
     /// card's sessions and open questions from here too.
     pub card_notes: BTreeMap<String, CardNote>,
-    /// What `Cards::read_card` gives for a card once any item was
+    /// What `Cards::read_card` gives for a card once any entry was
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
     pub notes_after_write: BTreeMap<String, CardNote>,
     /// `None` answers as `CardCli` does without a vault.
-    pub board: Option<BoardCounts>,
+    pub board: Option<CardBoardCounts>,
     /// The cards waiting on people outside the team that `read_board`
     /// gives with `board`.
     pub blocked: Vec<BlockedCard>,
@@ -652,11 +652,11 @@ pub struct InMemoryCards {
     /// When set, `move_to_active` fails with this message and records
     /// nothing, as `CardCli` does past the work limit.
     pub move_error: Option<String>,
-    /// Each item write, in call order, such as
+    /// Each entry write, in call order, such as
     /// `add DEMO-KB-007 Open Questions: TEXT`, `remove DEMO-KB-007 Q2`
     /// or `edit DEMO-KB-007 Q3: TITLE\n  Pick: A`.
     pub writes: RefCell<Vec<String>>,
-    /// When set, `add_item` fails with this message and records
+    /// When set, `add_entry` fails with this message and records
     /// nothing.
     pub add_error: Option<String>,
     /// When set, `remove_question` fails with this message and records
@@ -722,12 +722,12 @@ impl Cards for InMemoryCards {
             .ok_or_else(|| CardError::Failed(format!("card: no card {}", key.as_str())))
     }
 
-    fn read_board(&self) -> Result<Board, CardError> {
+    fn read_board(&self) -> Result<CardBoard, CardError> {
         let counts = self
             .board
             .clone()
             .ok_or_else(|| CardError::Failed("card: no default vault".to_owned()))?;
-        Ok(Board {
+        Ok(CardBoard {
             counts,
             blocked: self.blocked.clone(),
         })
@@ -764,7 +764,7 @@ impl Cards for InMemoryCards {
         Ok(())
     }
 
-    fn add_item(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
+    fn add_entry(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {
         if let Some(message) = &self.add_error {
             return Err(CardError::Failed(message.clone()));
         }
