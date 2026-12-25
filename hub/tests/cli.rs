@@ -23,6 +23,9 @@ use common::{TempFolder, read_script_calls};
 /// search would write into the user's usual hub's folder. The
 /// `board-json-card` case checks that `hub board --json` still exits 0
 /// when `card` fails, since the failure goes into its reply instead.
+/// The `flag-no-why` case runs `hub flag` as the user types it, with
+/// no `--why`. Herdr's empty reply there would fail any call, so the
+/// refusal comes before a mark is set.
 #[test]
 fn hub_exit_code_follows_failure_kind() {
     struct Case {
@@ -40,7 +43,7 @@ fn hub_exit_code_follows_failure_kind() {
             name: "herdr",
             herdr_stdout: r#"{"error":{"code":"server_unavailable","message":"herdr server is not running"}}"#,
             herdr_exit_code: 1,
-            args: &["flag", "docs-fix"],
+            args: &["flag", "docs-fix", "--why", "review the plan"],
             hub_run: false,
             exit_code: 1,
             says: "hub: herdr server is not running\n",
@@ -80,6 +83,33 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: false,
             exit_code: 2,
             says: "hub: Docs/Fix is not an agent name\n",
+        },
+        Case {
+            name: "flag-no-why",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["flag", "docs-fix"],
+            hub_run: false,
+            exit_code: 3,
+            says: "hub: flag needs --why\n",
+        },
+        Case {
+            name: "answer-wait-drop",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["answer", "--wait", "sq:9", "--drop", "not needed"],
+            hub_run: false,
+            exit_code: 3,
+            says: "hub: no session question sq:9 waits",
+        },
+        Case {
+            name: "ask-session-pick",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["ask", "--session", "docs-fix", "question.md", "--pick"],
+            hub_run: false,
+            exit_code: 2,
+            says: "--pick",
         },
         Case {
             name: "machine-on-go",
@@ -449,7 +479,7 @@ fn make_finished_run(path: &Path, age_secs: u64) {
         .unwrap();
 }
 
-/// A remote hub's `hub --machine laptop flag NAME` must mark the
+/// A remote hub's `hub --machine east flag NAME` must mark the
 /// session on that machine. Without `--machine` Herdr looks the name up
 /// on this machine, so a local session with the same name gets the mark
 /// instead.
@@ -464,7 +494,7 @@ fn hub_flag_sends_machine_to_herdr() {
     // The child gets only these variables, so the user's own Herdr is
     // never reached.
     let output = Command::new(env!("CARGO_BIN_EXE_hub"))
-        .args(["--machine", "laptop", "flag", "docs-fix"])
+        .args(["--machine", "east", "flag", "docs-fix", "--why", "x"])
         .env_clear()
         .env("PATH", format!("{}:/usr/bin:/bin", folder.path().display()))
         .env("HOME", folder.path())
@@ -476,7 +506,7 @@ fn hub_flag_sends_machine_to_herdr() {
     assert!(output.status.success(), "{stderr}");
     assert_eq!(
         read_script_calls(&script)[0],
-        ["--machine", "laptop", "agent", "get", "docs-fix"]
+        ["--machine", "east", "agent", "get", "docs-fix"]
     );
 }
 
@@ -495,7 +525,7 @@ fn hub_output_stops_quietly_when_reader_closes() {
     drop(reader);
 
     let output = Command::new(env!("CARGO_BIN_EXE_hub"))
-        .args(["flag", "docs-fix"])
+        .args(["flag", "docs-fix", "--why", "review the plan"])
         .env_clear()
         .env("PATH", format!("{}:/usr/bin:/bin", folder.path().display()))
         .env("HOME", folder.path())

@@ -23,6 +23,7 @@ pub(crate) mod tab_still_free;
 pub(crate) mod test_values;
 pub(crate) mod tidy;
 pub(crate) mod typed;
+pub(crate) mod waits;
 
 use std::fmt;
 use std::io;

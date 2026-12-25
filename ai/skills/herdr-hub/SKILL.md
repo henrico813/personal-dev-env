@@ -82,11 +82,11 @@ per Rules, instead of running `ls` directly. Before you tell the user a
 A session with WHY `open question` waits on its card's question, so do
 not unflag it or list it as a second wait. When it handed off its card,
 close its tab once the session that took over runs. Any other `flagged`
-session that asks nothing is stale: run `hub unflag <name>`; leave it
-out. Tell the user what each `flagged` session waits on, and keep that
-in every later message until the session no longer waits on the user, as
-`status-updates` says. When such a session has never reported to you,
-or a session shows STATE `hub` with WHY `never reported`, run
+session that asks nothing is stale: unflag it with a reason; leave it
+out. A flag wait's `tab` line says what its session waits on; say it
+yourself for each other `flagged` session, in every message while it
+waits, as `status-updates` says. When such a session has never reported
+to you, or a session shows STATE `hub` with WHY `never reported`, run
 `hub adopt --run "<run folder>" <name>` at once and send it the new
 rules that Rules gives for a worker the user hands you.
 
@@ -213,19 +213,16 @@ message later today, read [references/hub-at.md](references/hub-at.md).
 
 ## Waiting on the user
 
-When a session waits on the user for anything not on its card, flag
-it, so the sidebar shows "needs you" in place of its state:
-
-    hub flag <name>
-
-Such a wait is an approval or a question in a `blocked` session's
-pane, or a question no card can hold. Ask a report's question on its
-card with `hub ask` instead: `hub status` shows its sessions `flagged`
-until `hub answer` takes it off, with no `hub flag`. A blocked
-session's mark goes away by itself once it works again. Unflag any
-other flagged session when you send it the user's answer:
-
-    hub unflag <name>
+When a session waits on the user for something no card holds, such
+as an approval or a question in a `blocked` session's pane, run
+`hub flag <name> --why "<one line>"`, so `hub waiting` prints what
+it waits for in every hub on this PC. Never flag a question that a
+report asks or that you ask yourself, since a flag wait gets no
+number: ask it with `hub ask`, as Questions for the user says. Run
+`hub unflag <name> --why "<reason>"` once the session got the user's
+answer from you, or works again after an answer in its pane. Before
+either command, or one for a session question, read
+[references/session-waits.md](references/session-waits.md).
 
 When a session is `blocked`, read what it asks with
 `herdr agent read <name> --source recent-unwrapped --lines 40`. Tell
@@ -347,9 +344,12 @@ says.
 The work the question asks about never goes ahead without the user's
 answer, and no agent answers a question for the user. A question that
 blocks no card, such as a worker's session review, goes on its card
-with `hub ask`; when no card that `hub ask` accepts fits, ask it in
-your own message, as `status-updates` says. A note on a draft card's
-work is backlog: `card add` it to the draft's Context.
+with `hub ask`. When no card that `hub ask` accepts fits, save it
+with `hub ask --session <name> <question file>`, under the name of
+the session that asks it, so every later hub lists it, and answer
+it as session-waits.md says. That holds for a question of your
+own too, such as which question a reply answers. A note on a draft
+card's work is backlog: `card add` it to the draft's Context.
 
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's sessions,
@@ -380,7 +380,7 @@ requests and news with `hub brief --run "<run folder>"`. Run
 `hub waiting --run "<run folder>"` right before each message to the
 user, after any `hub ask` or `hub answer`, even if you ran it earlier.
 End your reply to the user with its output, word for word through its
-last `Reply like` line and the session lines `references/hub-brief.md`
+last `Reply like` line and the flag wait and session lines hub-brief.md
 names, not quoted, with no text after it, since a question higher up the
 chat goes unseen. Never restate a card's question in your own words.
 

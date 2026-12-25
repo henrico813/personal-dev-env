@@ -157,6 +157,14 @@ for people and skills that used the Python one.
 - `hub flag` on a working session marks it on idle and done, so
   "needs you" shows once it stops. The Python hub marked the working
   state, which showed "needs you" while the session still worked.
+- `hub flag` and `hub unflag` need `--why`. `hub flag` saves its
+  one line as a flag wait, in one file for every hub on this PC, and
+  `hub waiting` prints it until `hub unflag` ends the wait. The
+  Python hub set only the mark, so the next hub session could not
+  tell why a session waited.
+- `ask --session` and `answer --wait` are new. They save and answer
+  a session question, one that no card can hold.
+  [hub commands](../reference/commands.md) describes them.
 
 ## hub status
 

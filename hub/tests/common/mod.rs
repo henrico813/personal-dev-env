@@ -1165,6 +1165,25 @@ pub fn read_events(run_path: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// Returns the records of the session waits file in `state_folder`,
+/// oldest first, or none when no wait was ever saved.
+pub fn read_saved_waits(state_folder: &Path) -> Vec<Value> {
+    let Ok(text) = fs::read_to_string(state_folder.join("hub/session-waits.json")) else {
+        return Vec::new();
+    };
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file["waits"].as_array().unwrap().clone()
+}
+
+/// Returns each line of the wait log in `state_folder` as JSON.
+pub fn read_wait_log(state_folder: &Path) -> Vec<Value> {
+    let log = fs::read_to_string(state_folder.join("hub/session-waits-log.jsonl"));
+    log.unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 /// Runs one `hub next` check in the run folder `herdr-hub.<word>` of
 /// the runs folder, as the hub whose session is `session_id`.
 pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) -> RunFolder {

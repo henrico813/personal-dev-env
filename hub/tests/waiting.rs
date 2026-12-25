@@ -1,11 +1,60 @@
 mod common;
 
+use std::fs;
+use std::path::Path;
+
+use hub::commands::ask::run_ask_session;
+use hub::commands::flag::run_flag;
 use hub::commands::waiting::{run_set_count, run_waiting};
 use hub::external::cards::{CardNote, OpenItem, Stage};
-use hub::external::herdr::{Agent, AgentStatus};
+use hub::external::herdr::{Agent, AgentStatus, HerdrError};
+use hub::shared::AgentName;
 use jiff::civil::date;
 
-use common::{InMemoryCards, TestTools, make_agent, make_time_1830, run_hub_next};
+use common::{
+    InMemoryCards, InMemoryHerdr, TestTools, make_agent, make_time_1830, read_saved_waits,
+    run_hub_next,
+};
+
+/// A question file that passes the checks of `hub ask`, titled
+/// `Deploy tonight?`.
+const SESSION_QUESTION: &str = "## Deploy tonight?\n\
+                                \n\
+                                Deploy the new model tonight?\n\
+                                \n\
+                                - A. Deploy from the branch.\n\
+                                - B. Wait until you return.\n\
+                                \n\
+                                Recommended: A, since you test in the morning.\n\
+                                If no reply: B.\n";
+
+/// Adds the idle session `docs-fix` and saves `SESSION_QUESTION` as
+/// its session question, asked at 18:30 on 2026-12-14.
+fn ask_session_question(test_tools: &mut TestTools) {
+    let agent = make_agent("docs-fix", AgentStatus::Idle);
+    test_tools.herdr.agents.push(agent);
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, SESSION_QUESTION, None, &now).unwrap();
+}
+
+/// Adds the idle session `docs-fix` and flags it with the reason
+/// `needs the API key`, as a session whose run folder is `run`.
+fn flag_session(test_tools: &mut TestTools, run: Option<&Path>) {
+    let agent = make_agent("docs-fix", AgentStatus::Idle);
+    test_tools.herdr.agents.push(agent);
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_flag(
+        &test_tools.tools(),
+        Some(&name),
+        "needs the API key",
+        true,
+        run,
+        &now,
+    )
+    .unwrap();
+}
 
 /// Puts card `key` in `stage` with one Open Questions item, Q1, titled
 /// `title` with two choices, asked on `day` of November 2026 or
@@ -415,4 +464,202 @@ fn run_waiting_says_away_and_labels_row() {
             "{sample}"
         );
     }
+}
+
+/// A reply key such as `Q2A` must name one question. A session
+/// question numbered from Q1 beside the card questions would share a
+/// key with one of them, and the answer could land on either.
+#[test]
+fn run_waiting_numbers_both_question_kinds() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Pick a name", Some(21));
+    ask_session_question(&mut test_tools);
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "2 questions wait on you.",
+            "",
+            "**Q1. Pick a name (DEMO-KB-001, asked 2026-11-21)**",
+            "- A. Yes.",
+            "- B. No.",
+            "",
+            "**Q2. Deploy tonight? (docs-fix, asked 2026-12-14)**",
+            "Deploy the new model tonight?",
+            "- A. Deploy from the branch.",
+            "- B. Wait until you return.",
+            "Recommended: A, since you test in the morning.",
+            "If no reply: B.",
+            "",
+            "Reply like `Q1A`.",
+        ]
+    );
+}
+
+/// A session question past Q9 has no number to answer by. Its line
+/// under `Held:` gives the ID that `hub answer --wait` takes, so the
+/// user can still read and answer it.
+#[test]
+fn run_waiting_lists_held_session_question_text() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    for day in 1..=9 {
+        let key = format!("DEMO-KB-{day:03}");
+        add_question_card(cards, &key, Stage::Active, "Pick", Some(day));
+    }
+    ask_session_question(&mut test_tools);
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    let last_lines = &outcome.lines[outcome.lines.len() - 3..];
+    assert_eq!(outcome.lines[0], "10 questions wait on you.");
+    assert_eq!(
+        last_lines,
+        [
+            "Held: 1 question, shown once Q1 to Q9 are answered.",
+            "- sq:1 (docs-fix) Deploy tonight?",
+            "Reply like `Q1A`.",
+        ]
+    );
+}
+
+/// A closed tab must not take the reason the session waited for with
+/// it. Both kinds of wait stay saved and print, marked `session
+/// gone`, until the user ends them.
+#[test]
+fn run_waiting_keeps_gone_sessions_wait() {
+    let mut test_tools = TestTools::new();
+    flag_session(&mut test_tools, None);
+    ask_session_question(&mut test_tools);
+    test_tools.herdr.agents.clear();
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        find_title_lines(&outcome.lines),
+        ["**Q1. Deploy tonight? (docs-fix, session gone, asked 2026-12-14)**"]
+    );
+    assert_eq!(
+        outcome.lines.last().unwrap(),
+        "tab docs-fix: needs the API key (session gone)"
+    );
+    assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 2);
+}
+
+/// A parked session has no tab, but it can be reopened, so its wait
+/// still has a session to answer. Printing `session gone` for it
+/// would tell the user to end a wait that is not over.
+#[test]
+fn run_waiting_shows_parked_session_not_gone() {
+    let mut test_tools = TestTools::new();
+    flag_session(&mut test_tools, None);
+    test_tools.herdr.agents.clear();
+    let parked = test_tools.state_folder().join("hub/parked");
+    fs::create_dir_all(&parked).unwrap();
+    let record = r#"{"name":"docs-fix","session_id":"ses_001","card":"DEMO-KB-001","workspace_label":"DEMO-KB-001 docs","parked_at":"2026-12-14T18:00:00Z"}"#;
+    fs::write(parked.join("docs-fix.json"), record).unwrap();
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines.last().unwrap(),
+        "tab docs-fix: needs the API key (go docs-fix)"
+    );
+}
+
+/// A flagged session is marked in Herdr and has a saved flag wait. It
+/// must print once, with its reason, or the user reads one session
+/// twice and one of the two lines gives no cause.
+#[test]
+fn run_waiting_lists_flagged_session_once() {
+    let mut test_tools = TestTools::new();
+    flag_session(&mut test_tools, None);
+    // The Herdr double sets no mark, so the test sets the one a flag leaves.
+    test_tools.herdr.agents[0].marked = true;
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "No question waits on you.",
+            "tab docs-fix: needs the API key (go docs-fix)"
+        ]
+    );
+}
+
+/// A hub handoff starts a session that knows nothing of the flag, and
+/// Herdr may not answer. The reason must still print, from the file
+/// alone, or the user sees a mark and no cause. The wait is saved
+/// under one run folder and read under none, since the file is one
+/// for the PC and not one for each run.
+#[test]
+fn run_waiting_lists_flag_wait_without_herdr() {
+    let mut test_tools = TestTools::new();
+    flag_session(&mut test_tools, Some(Path::new("/runs/herdr-hub.one")));
+    // A new Herdr double knows no session, and its one read fails.
+    test_tools.herdr = InMemoryHerdr::default();
+    let no_server = HerdrError::Failed("herdr: no server at /run/herdr.sock".to_owned());
+    test_tools.herdr.fail_next("list_agents", no_server);
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(outcome.lines[0], "No question waits on you.");
+    assert_eq!(
+        outcome.lines[1],
+        "tab docs-fix: needs the API key (go docs-fix)"
+    );
+}
+
+/// A reply key from an older message names a number the user saw.
+/// Going on with no session question while the session waits file
+/// cannot be read would end the batch and number from Q1 again, so
+/// the key could land on another question.
+#[test]
+fn run_waiting_keeps_numbers_when_waits_unreadable() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Pick a name", Some(21));
+    ask_session_question(&mut test_tools);
+    let now = make_time_1830();
+    run_waiting(&test_tools.tools(), &now).unwrap();
+    // The card question is answered, and the file is damaged for one run.
+    test_tools.cards.card_notes.remove("DEMO-KB-001");
+    let file = test_tools.state_folder().join("hub/session-waits.json");
+    let saved = fs::read_to_string(&file).unwrap();
+    fs::write(&file, "{").unwrap();
+
+    let unreadable = run_waiting(&test_tools.tools(), &now).unwrap();
+    fs::write(&file, saved).unwrap();
+    let readable = run_waiting(&test_tools.tools(), &now).unwrap();
+
+    assert_eq!(unreadable.lines.len(), 1);
+    assert!(unreadable.lines[0].starts_with("Session waits could not be read: "));
+    assert_eq!(
+        find_title_lines(&readable.lines),
+        ["**Q2. Deploy tonight? (docs-fix, asked 2026-12-14)**"]
+    );
+}
+
+/// A number file saved before session questions had numbers names
+/// each item by card key and card number alone. It must still read,
+/// or `hub waiting` fails on every run until the user deletes it.
+#[test]
+fn run_waiting_keeps_numbers_from_older_file() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Pick a name", Some(21));
+    let older_file =
+        r#"{"numbers":[{"number":4,"key":"DEMO-KB-001","card_number":1,"title":"Pick a name"}]}"#;
+    fs::write(test_tools.state_folder().join("questions.json"), older_file).unwrap();
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        find_title_lines(&outcome.lines),
+        ["**Q4. Pick a name (DEMO-KB-001, asked 2026-11-21)**"]
+    );
 }
