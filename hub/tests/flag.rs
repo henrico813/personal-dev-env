@@ -425,6 +425,23 @@ fn run_unflag_ends_a_gone_sessions_wait() {
     assert_eq!(log[1]["reason"], "session closed");
 }
 
+/// A mistyped name is no session Herdr knows and has no saved wait.
+/// The unflag must fail with Herdr's error, or the caller reads
+/// `unflagged` and believes the wait it meant was ended.
+#[test]
+fn run_unflag_fails_for_an_unknown_session() {
+    let test_tools = make_tools_with_worker();
+    let name: AgentName = "docs-fxi".parse().unwrap();
+    let now = make_time_1830();
+
+    let result = run_unflag(&test_tools.tools(), &name, "answered", true, &now);
+
+    let is_herdrs_error = matches!(result, Err(HubError::Herdr(HerdrError::Refused { .. })));
+    assert!(is_herdrs_error, "the unflag returned {result:?}");
+    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+    assert!(read_wait_log(test_tools.state_folder()).is_empty());
+}
+
 /// A session can hold a flag and a question at once. Ending the flag
 /// must keep the question, which only an answer or a drop ends.
 #[test]

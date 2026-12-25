@@ -90,9 +90,9 @@ says.
 
 Show `reviews.md` as printed. Leave the questions out of your own
 text, since the `hub waiting` output that ends each message shows
-them. A hub whose screen shows the questions leaves them out too,
-except a session question, and names one only when its message
-needs to, as
+them. A hub whose screen shows the questions leaves the card
+questions out too, and names one only when its message needs to. It
+states each session question and flag wait, as
 [A screen that shows the questions](#a-screen-that-shows-the-questions)
 says.
 
@@ -131,9 +131,10 @@ questions.
   `(session gone)` once its session is gone. Paste these lines too.
   Such a line tells the user what its session waits on, so add no
   sentence of your own that repeats it. For a `blocked` session, add
-  only your recommendation, the rest of what SKILL.md's "Waiting on
-  the user" asks for. The lines come before the session lines below,
-  which leave out a session that has a flag wait.
+  only your recommendation, since its `tab` line already gives the
+  rest of what SKILL.md's "Waiting on the user" asks for. The lines
+  come before the session lines below, which leave out a session
+  that has a flag wait.
 - When a session waits in its tab, a `blocked` session or one marked
   "needs you", the output goes on after the questions with an empty
   line, a heading such as `2 sessions wait in their tabs:`, and one

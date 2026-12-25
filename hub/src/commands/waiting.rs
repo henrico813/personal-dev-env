@@ -200,8 +200,8 @@ fn list_session_question(
 
 /// Returns whether the session of a wait is gone, which means the
 /// Herdr reply in `agents` lists no session of that name and none is
-/// parked under it. With no reply, or a parked record that cannot be
-/// read, no session counts as gone.
+/// parked under it. With no reply, no session counts as gone, and
+/// neither does a session whose parked record cannot be opened.
 fn is_session_gone(tools: &Tools<'_>, agents: Option<&[Agent]>, session: &str) -> bool {
     let Some(agents) = agents else {
         return false;

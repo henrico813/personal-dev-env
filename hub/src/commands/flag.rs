@@ -88,10 +88,10 @@ pub fn run_flag(
 /// # Errors
 ///
 /// `HubError::NotDone`, changing nothing, when `why` is blank or has
-/// a line break. Herdr's error when no flag wait was ended and Herdr
-/// fails, as for a session with no wait and no pane.
-/// `HubError::PartlyDone` when the wait was ended and Herdr failed for
-/// any reason but a missing session.
+/// a line break. `HubError::File` as `close_session_wait`. Herdr's
+/// error when no flag wait was ended and Herdr fails, as for a session
+/// with no wait and no pane. `HubError::PartlyDone` when the wait was
+/// ended and Herdr failed for any reason but a missing session.
 pub fn run_unflag(
     tools: &Tools<'_>,
     name: &AgentName,

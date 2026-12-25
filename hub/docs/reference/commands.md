@@ -372,9 +372,10 @@ oldest first, with the reason `hub flag --why` saved, such as
 `tab docs-fix: review the plan (go docs-fix)`. A gone session's line
 ends `(session gone)` in place of `(go NAME)`. A session is gone when
 Herdr lists no session of that name and none is parked under it. When
-Herdr cannot list the sessions, or a parked record cannot be read,
-none counts as gone. A flag wait stays listed after its tab closes,
-until `hub unflag` ends it.
+Herdr cannot list the sessions, none counts as gone. A session whose
+parked record cannot be opened does not count as gone either; one
+whose record does not parse does. A flag wait stays listed after its
+tab closes, until `hub unflag` ends it.
 
 Session waits are read from
 `~/.local/state/pde/hub/session-waits.json`, one file for every hub

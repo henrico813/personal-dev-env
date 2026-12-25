@@ -570,6 +570,26 @@ fn run_waiting_shows_parked_session_not_gone() {
     );
 }
 
+/// A parked record that cannot be opened may still be a parked
+/// session's. Its wait must keep its `go` line, or `session gone`
+/// tells the user to end a wait that is not over.
+#[test]
+fn run_waiting_keeps_session_with_unopened_record() {
+    let mut test_tools = TestTools::new();
+    set_session_flag(&mut test_tools, None);
+    test_tools.herdr.agents.clear();
+    // A folder in the record's place makes the read of the record fail.
+    let record = test_tools.state_folder().join("hub/parked/docs-fix.json");
+    fs::create_dir_all(&record).unwrap();
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines.last().unwrap(),
+        "tab docs-fix: needs the API key (go docs-fix)"
+    );
+}
+
 /// A flagged session is marked in Herdr and has a saved flag wait. It
 /// must print once, with its reason, or the user reads one session
 /// twice and one of the two lines gives no cause.

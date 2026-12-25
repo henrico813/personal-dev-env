@@ -10,12 +10,13 @@ own, and read what its session asks before you end its flag wait.
 
 ## Flag a session
 
-- Flag a session when `hub waiting` prints no `tab <name>:` line for
-  it, or when what its `tab` line names changed. Look first, since a
-  session can save its own wait: `hub flag --why "<one line>"` with
-  no name flags the session that runs it. Never flag a session for a
-  question already saved under its name. When it also waits on
-  something else, such as an approval in its pane, flag it for that.
+- Flag a session that waits on the user when `hub waiting` prints no
+  `tab <name>:` line for it, or when what its `tab` line names changed.
+  Look first, since a session can save its own wait:
+  `hub flag --why "<one line>"` with no name flags the session that runs
+  it. Never flag a session for a question already saved under its name.
+  When it also waits on something else, such as an approval in its pane,
+  flag it for that.
 - `hub flag <name> --why "<one line>"` saves the line as a flag wait
   and prints `flagged <name>`. The sidebar then shows "needs you" in
   place of the session's state.
@@ -25,9 +26,8 @@ own, and read what its session asks before you end its flag wait.
 - With `--machine`, for a session on another machine, it sets the
   mark and saves no wait. Tell the user in your own words what that
   session waits on.
-- A session whose card has an open question needs no flag:
-  `hub status` shows it `flagged` until `hub answer` takes the
-  question off.
+- A session whose card has an open question needs no flag: `hub status`
+  shows it `flagged` until `hub answer` takes the question off.
 
 ## End a flag wait
 
@@ -49,13 +49,13 @@ until this command ends it, so run it in each of these cases:
 - A flagged session asks nothing, the stale flag SKILL.md names. Give
   the reason `asks nothing`.
 
-Do not run it yet for a flag wait whose line ends `(session gone)`,
-or for a flagged session that handed off, whose wait stays under the
-old name. Such a session asks nothing itself, but the user may still
-owe the answer its wait names, so this rule comes before the stale
-flag above. Never end such a wait with `asks nothing`. Once the user
-says the thing it waits on is settled, end it with the reason
-`settled`.
+Do not run it yet for a flag wait whose line ends `(session gone)`, or
+for a flagged session that handed off, whose wait stays under the old
+name. The user may still owe the answer such a wait names, so this rule
+comes before the stale flag above. Never end it with `asks nothing`.
+Once the user says the thing it waits on is settled, give the reason
+`settled`. When the user gave the answer in your chat, first send it
+with `hub send` to the session that took over, or to no one if none did.
 
 ## Save a session question
 
