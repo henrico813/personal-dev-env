@@ -1,10 +1,19 @@
 package approval
 
-// A request record that the popup, StartMoshi and StartRunner read and
-// change in place through SharedFields. *Record implements it.
+// A saved request that the popup, StartMoshi, StartRunner and RunApproved read
+// and change in place through SharedFields. *Record implements it for a
+// pr-write request, and *Envelope for any tool's envelope, but only
+// RunApproved reads an *Envelope.
 type Saved interface {
 	SharedFields() *Shared
 	BuildCard() Card
+	Tool() string // The registry name, such as "github".
+	// What the Runner gets. An error, such as a payload that fails its hash,
+	// leaves the request approved and runs nothing.
+	BuildRunInput() (RunInput, error)
+	SetResult(res RunResult) // Copies the run's result into the request.
+	// Saves a change and restarts the four-hour expiry.
+	SaveChange() error
 	// Saves the request, with each change made through SharedFields, and
 	// its Updated time as given.
 	writeFile() error
@@ -13,5 +22,12 @@ type Saved interface {
 func (rec *Record) SharedFields() *Shared { return &rec.Shared }
 
 func (rec *Record) BuildCard() Card { return BuildPRCard(*rec) }
+
+func (rec *Record) Tool() string { return GitHubTool }
+
+// Keeps only Exit and Output, since a pr-write record has no other result field.
+func (rec *Record) SetResult(res RunResult) { rec.Exit, rec.Output = res.Exit, res.Output }
+
+func (rec *Record) SaveChange() error { return Save(*rec) }
 
 func (rec *Record) writeFile() error { return Write(*rec) }

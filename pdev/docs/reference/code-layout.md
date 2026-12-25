@@ -52,6 +52,7 @@ and herdr.
 | What a record saves, when it expires, or the queue order | `internal/approval/record.go` |
 | What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
+| How a request is saved as an envelope, its ID and its payload hash | `internal/approval/envelope.go` |
 | Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
@@ -103,6 +104,9 @@ Each approval promise, and the tests that fail when it breaks:
 | A popup moves on once its request is answered elsewhere or expires, and saves nothing | `TestPopupMovesOnKeepingNextKey`, `TestPopupClosesUnsavedWhenRequestExpires` |
 | A request answered in the popup within 30 seconds never reaches the phone | `TestPhoneWaitsForPopupInHerdr` |
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
+| An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
+| A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksEnvelopeBeforeRun` |
+| A GitHub envelope runs through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's envelope that names the GitHub adapter never runs | `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
 | A dismissed request comes back when the agent asks again, and Esc or Up never closes the popup | `TestRerunShowsDismissedRequestAgain`, `TestPopupIgnoresEscKey` |
 | gh runs at most once per approval | `TestRerunReportsResultWithoutRunningAgain`, `TestConcurrentRunsCallGHOnce`, `TestRerunSurvivesFailedRepoLookup` |
 | An approval expires four hours after its last change | `TestExpiredApprovalNeedsNewAnswer` |

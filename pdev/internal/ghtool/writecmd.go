@@ -232,8 +232,8 @@ func reportOrRunOutput(id, gh string, output io.Writer) int {
 	case approval.OutcomeFailed:
 		return printError(err)
 	case approval.OutcomeRefused:
-		// The request stays approved, so rerunning the command runs it.
-		fmt.Fprintf(stderr, "pde-gh-write: cannot find gh to run approved %s; rerun this exact command\n", id)
+		// A missing gh keeps the request approved, so a rerun runs it once gh is found.
+		fmt.Fprintf(stderr, "pde-gh-write: cannot run approved %s (%v); rerun this exact command\n", id, err)
 		return exitFailed
 	case approval.OutcomeRan:
 		if err != nil {

@@ -15,8 +15,8 @@ type Runner interface {
 	// The tool's name in approval-runs.log, such as "github" or a registry
 	// file's "tracker".
 	Tool() string
-	// A nonzero Exit is a result that RunApproved saves. An error means the tool
-	// may have changed, so RunApproved never runs the request again.
+	// An error, or a nonzero Exit without Unchanged, means the tool may have
+	// changed, so RunApproved never runs the request again.
 	Run(ctx context.Context, in RunInput) (RunResult, error)
 }
 
@@ -45,7 +45,7 @@ func (r *Refusal) Error() string { return r.Reason }
 // GitHub with no gh. RunApproved then keeps the request approved for a later
 // call.
 type readyChecker interface {
-	CheckReady() error
+	CheckReady(in RunInput) error
 }
 
 // What a Runner gets for one approved request.
