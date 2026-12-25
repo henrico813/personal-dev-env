@@ -64,8 +64,8 @@ func answerAfterWaitStarts(t *testing.T, state string) {
 	approvaltest.Replace(t, &runnerStart, func(s approval.Saved) {
 		go func() {
 			time.Sleep(100 * time.Millisecond)
-			s.Common().State = state
-			_ = s.Save()
+			s.SharedFields().State = state
+			_ = s.SaveChange()
 		}()
 	})
 }
@@ -80,12 +80,12 @@ func leaveUnanswered(t *testing.T) {
 // Saves a yes to the one waiting request, as a late answer, and returns its ID.
 func approveWaitingRequest(t *testing.T) string {
 	t.Helper()
-	queue := approval.Queue(false)
-	queue[0].Common().State = approval.StateApproved
-	if err := queue[0].Save(); err != nil {
+	queue := approval.ListQueue(false)
+	queue[0].SharedFields().State = approval.StateApproved
+	if err := queue[0].SaveChange(); err != nil {
 		t.Fatal(err)
 	}
-	return queue[0].Common().ID
+	return queue[0].SharedFields().ID
 }
 
 // Runs the request program with args and returns its exit code and stdout.
@@ -172,16 +172,16 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	leaveUnanswered(t)
 	runRequestProgram(t, "demo", "comment", file)
 	// A live runner PID keeps the rerun from treating the request as new.
-	dismissed := approval.Queue(false)[0]
-	dismissed.Common().Dismissed = true
-	dismissed.Common().RunnerPID = os.Getpid()
+	dismissed := approval.ListQueue(false)[0]
+	dismissed.SharedFields().Dismissed = true
+	dismissed.SharedFields().RunnerPID = os.Getpid()
 	if err := approval.SaveKeepingAge(dismissed); err != nil {
 		t.Fatal(err)
 	}
 
 	code, _ := runRequestProgram(t, "demo", "comment", file)
 
-	queued := approval.Queue(false)
+	queued := approval.ListQueue(false)
 	stillWaiting := code == 3
 	queuedOnce := len(queued) == 1
 	if !stillWaiting || !queuedOnce {
@@ -300,7 +300,7 @@ func TestPhoneQuestionOnlyForAskCards(t *testing.T) {
 
 			runRequestProgram(t, "demo", "comment", file)
 
-			if asked := approval.Queue(false)[0].Common().MoshiPID != 0; asked != want {
+			if asked := approval.ListQueue(false)[0].SharedFields().MoshiPID != 0; asked != want {
 				t.Errorf("phone question started = %v, want %v", asked, want)
 			}
 		})

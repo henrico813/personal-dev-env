@@ -29,7 +29,9 @@ func TestFindAdapterRefusesClash(t *testing.T) {
 
 	_, err := FindAdapter("tracker")
 
-	if err == nil || !strings.Contains(err.Error(), "tracker.json") || !strings.Contains(err.Error(), "tracker-copy.json") {
+	namesFirst := isErrorWith(err, "tracker.json")
+	namesCopy := isErrorWith(err, "tracker-copy.json")
+	if !namesFirst || !namesCopy {
 		t.Errorf("FindAdapter() = %v, want an error naming both files", err)
 	}
 }
@@ -85,8 +87,8 @@ func TestFindAdapterRefusesRelativeProgram(t *testing.T) {
 }
 
 // The program the registry names for a tool must be the one that runs, and Run
-// must send it the payload Prepare froze. Otherwise the user approves one
-// change and another runs, or a failed run is saved as a success.
+// must send it the payload PrepareRequest froze. Otherwise the user approves
+// one change and another runs, or a failed run is saved as a success.
 func TestFindAdapterProgramRunsPreparedPayload(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	other := writeProgram(t, "exit 1")
@@ -103,7 +105,7 @@ esac`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{"add": "rule one"}`), dir)
+	prepared, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{"add": "rule one"}`), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,13 +117,16 @@ esac`)
 	})
 
 	if prepared.Card.Full != "+ rule one" {
-		t.Errorf("Prepare() card shows %q, want the program's card", prepared.Card.Full)
+		t.Errorf("PrepareRequest() card shows %q, want the program's card", prepared.Card.Full)
 	}
-	if err != nil || result.Exit != 3 || result.Key != "app-31" {
+	ran := err == nil
+	hasExit := result.Exit == 3
+	hasKey := result.Key == "app-31"
+	if !ran || !hasExit || !hasKey {
 		t.Errorf("Run() = %+v, %v, want the program's exit 3 and key", result, err)
 	}
 	sent, err := os.ReadFile(demo.entry.Program + ".run.in")
-	if err != nil || !strings.Contains(string(sent), `"payload":{"add":["rule one"]}`) {
+	if !strings.Contains(string(sent), `"payload":{"add":["rule one"]}`) {
 		t.Errorf("run got %q (%v), want the prepared payload", sent, err)
 	}
 }

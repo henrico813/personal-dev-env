@@ -15,8 +15,9 @@ func approve(args []string) int {
 		fmt.Fprintln(stderr, "usage: pde-pr-approve REQUEST_ID")
 		return exitRejected
 	}
-	s, err := approval.LoadAny(args[0])
-	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
+	s, err := approval.LoadSavedRequest(args[0])
+	isMissing := err != nil
+	if isMissing || !isAnswerable(s) {
 		fmt.Fprintf(stderr, "pde-pr-approve: no pending request %s\n", args[0])
 		return exitFailed
 	}
@@ -27,7 +28,7 @@ func approve(args []string) int {
 		return exitFailed
 	}
 	defer tty.Close()
-	if err := terminal.ShowPager(tty, s.Card().Full); err != nil {
+	if err := terminal.ShowPager(tty, s.BuildCard().Full); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: less failed: %v\n", err)
 		return exitFailed
 	}
@@ -40,5 +41,5 @@ func approve(args []string) int {
 		fmt.Fprintf(stderr, "pde-pr-approve: cannot read the answer: %v\n", err)
 		return exitFailed
 	}
-	return saveAnswer(s.Common().ID, choice)
+	return saveAnswer(s.SharedFields().ID, choice)
 }

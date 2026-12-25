@@ -111,11 +111,11 @@ func startWaitingPrograms(id, file string) error {
 		return err
 	}
 	defer lock.Close()
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		return err
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	if shared.State != approval.StatePending {
 		return nil
 	}
@@ -138,7 +138,7 @@ func startWaitingPrograms(id, file string) error {
 	}
 	// The user cannot answer a phone notice, so only phone policy ask gets a phone
 	// question. Notice and none wait for a screen that shows the whole card.
-	if s.Card().Phone == approval.PhoneAsk {
+	if s.BuildCard().Phone == approval.PhoneAsk {
 		approval.StartMoshi(s, findApproveProgram())
 	}
 	approval.EnsureRunner(s, runnerStart)
@@ -158,11 +158,11 @@ func waitThenReport(id string, r approval.Runner) int {
 
 // A request that cannot be read counts as unanswered, so the wait goes on.
 func isAnswered(id string) bool {
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		return false
 	}
-	return s.Common().State != approval.StatePending
+	return s.SharedFields().State != approval.StatePending
 }
 
 // Runs request id if it is approved, or reports its state, and returns the
@@ -210,11 +210,11 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 // Returns why the phone question of request id failed, or "" when it did not
 // fail or the request cannot be read.
 func readMoshiError(id string) string {
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		return ""
 	}
-	return s.Common().MoshiError
+	return s.SharedFields().MoshiError
 }
 
 // pde-pr-approve asks on the phone and talks to Herdr; tests replace this.
@@ -254,7 +254,7 @@ func runAfterAnswer(id string) int {
 	if !answered {
 		return 0
 	}
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		return exitFailed
 	}

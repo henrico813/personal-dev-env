@@ -59,16 +59,19 @@ func TestRecordAnswerStartsRunnerByKind(t *testing.T) {
 			approvaltest.FakeMoshiHook(t, "exit 0")
 			started := writeFakeRunners(t)
 			approvaltest.Replace(t, &runnerStart, startRunner)
-			id := tc.request.Common().ID
-			if err := tc.request.Save(); err != nil {
+			id := tc.request.SharedFields().ID
+			if err := tc.request.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 
 			tc.answer(id)
 
-			got, err := approval.LoadAny(id)
-			if err != nil || got.Common().State != approval.StateApproved {
-				t.Fatalf("request %s after the answer = %#v, %v, want approved", id, got, err)
+			got, err := approval.LoadSavedRequest(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state := got.SharedFields().State; state != approval.StateApproved {
+				t.Fatalf("request %s is %s after the answer, want approved", id, state)
 			}
 			waitForFile(t, started)
 			if line, _ := os.ReadFile(started); string(line) != tc.want+"\n" {

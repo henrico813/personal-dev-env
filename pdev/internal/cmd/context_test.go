@@ -20,10 +20,15 @@ import (
 func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	rec := approval.Record{
-		Shared: approval.Shared{ID: "ctx", State: approval.StatePending, Workspace: "pdev-release", SessionTitle: "OC | release"},
-		Args:   []string{"pr", "merge", "185"},
-		Repo:   "owner/repo",
-		Title:  "Ship it",
+		Shared: approval.Shared{
+			ID:           "ctx",
+			State:        approval.StatePending,
+			Workspace:    "pdev-release",
+			SessionTitle: "OC | release",
+		},
+		Args:  []string{"pr", "merge", "185"},
+		Repo:  "owner/repo",
+		Title: "Ship it",
 	}
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
@@ -32,7 +37,11 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	// "ask --require-remote --source pde-gh-write --timeout 4h", and declines.
 	asked := approvaltest.FakeMoshiHook(t, `printf '%s' "$7" > "$log"; exit 1`)
 
-	lines, _ := terminal.PopupScreen(terminal.View{Card: approval.BuildPRCard(rec), Who: rec.Shared, Queue: "1 of 2"}, 37, 14)
+	lines, _ := terminal.PopupScreen(
+		terminal.View{Card: approval.BuildPRCard(rec), Who: rec.Shared, Queue: "1 of 2"},
+		37,
+		14,
+	)
 	moshiAsk([]string{rec.ID})
 
 	sent, err := os.ReadFile(asked)
@@ -68,7 +77,7 @@ func TestNotifyHerdrSavesContextAndNotifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	envelope := buildDemoEnvelope("demo-notify")
-	envelope.Common().SessionID = "ses_1"
+	envelope.SharedFields().SessionID = "ses_1"
 	for _, tc := range []struct {
 		name    string
 		request approval.Saved
@@ -97,19 +106,21 @@ func TestNotifyHerdrSavesContextAndNotifies(t *testing.T) {
 esac`)
 			// HERDR_ENV turns the Herdr calls on.
 			t.Setenv("HERDR_ENV", "1")
-			id := tc.request.Common().ID
-			if err := tc.request.Save(); err != nil {
+			id := tc.request.SharedFields().ID
+			if err := tc.request.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 
 			notifyHerdr(id)
 
-			got, err := approval.LoadAny(id)
+			got, err := approval.LoadSavedRequest(id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if shared := got.Common(); shared.PaneID != "w1:p2" || shared.Workspace != "pdev-release" || shared.SessionTitle != "OC | release" {
-				t.Fatalf("context = %#v", shared)
+			shared := got.SharedFields()
+			context := [3]string{shared.PaneID, shared.Workspace, shared.SessionTitle}
+			if want := [3]string{"w1:p2", "pdev-release", "OC | release"}; context != want {
+				t.Fatalf("context = %q, want %q", context, want)
 			}
 			waitForFile(t, done)
 			if title, _ := os.ReadFile(done); string(title) != tc.title {
@@ -139,7 +150,15 @@ esac`)
 	t.Setenv("HERDR_ENV", "1")
 	// Inherited from the shared server, not set for this agent.
 	t.Setenv("HERDR_PANE_ID", "w1:p2")
-	saveRequest(t, approval.Record{Shared: approval.Shared{ID: "sub", State: approval.StatePending, SessionID: "ses_subagent"}, Repo: "owner/repo", Args: []string{"pr", "merge", "185"}})
+	saveRequest(t, approval.Record{
+		Shared: approval.Shared{
+			ID:        "sub",
+			State:     approval.StatePending,
+			SessionID: "ses_subagent",
+		},
+		Repo: "owner/repo",
+		Args: []string{"pr", "merge", "185"},
+	})
 
 	notifyHerdr("sub")
 
@@ -152,7 +171,11 @@ esac`)
 	if got.PaneID != "" || got.Workspace != "" || got.SessionTitle != "" {
 		t.Fatalf("context = %#v", got)
 	}
-	if lines := approval.ContextLines(approval.BuildPRCard(got), got.Shared); len(lines) < 3 || lines[2] != "ses_subagent" {
+	lines := approval.ContextLines(approval.BuildPRCard(got), got.Shared)
+	if len(lines) < 3 {
+		t.Fatalf("context lines = %q, want at least 3", lines)
+	}
+	if lines[2] != "ses_subagent" {
 		t.Fatalf("context lines = %q", lines)
 	}
 }
@@ -196,7 +219,9 @@ func TestMarkerClearedWhenAnswerArrivesFirst(t *testing.T) {
 "notification show") touch '`+done+`' ;;
 esac`)
 	t.Setenv("HERDR_ENV", "1")
-	saveRequest(t, approval.Record{Shared: approval.Shared{ID: "race", State: approval.StatePending, SessionID: "ses_1"}})
+	saveRequest(t, approval.Record{
+		Shared: approval.Shared{ID: "race", State: approval.StatePending, SessionID: "ses_1"},
+	})
 
 	// Start the notification, and approve the request while it waits on the
 	// gate.
