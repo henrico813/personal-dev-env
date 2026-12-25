@@ -19,9 +19,16 @@ import (
 // its 40x16 border, where buttons are two rows tall. A shorter popup gets
 // one-row buttons, where a one-row mistake would make a tap on a button miss.
 func TestPopupScreenFitsHerdrPane(t *testing.T) {
-	rec := approval.Record{Shared: approval.Shared{ID: "123456789"}, ApprovalText: strings.Repeat("request text that must be clipped ", 4)}
+	rec := approval.Record{
+		Shared:       approval.Shared{ID: "123456789"},
+		ApprovalText: strings.Repeat("request text that must be clipped ", 4),
+	}
 	for _, size := range []struct{ cols, rows int }{{37, 14}, {40, 16}, {37, 10}} {
-		lines, layout := PopupScreen(View{Card: approval.BuildPRCard(rec), Queue: "1 of 1"}, size.cols, size.rows)
+		lines, layout := PopupScreen(
+			View{Card: approval.BuildPRCard(rec), Queue: "1 of 1"},
+			size.cols,
+			size.rows,
+		)
 
 		if len(lines) != size.rows {
 			t.Fatalf("%dx%d rendered %d rows", size.cols, size.rows, len(lines))
@@ -54,8 +61,12 @@ func TestPopupScreenFitsHerdrPane(t *testing.T) {
 // two-row buttons, the six rows below the first line hold the three context
 // lines and three lines of the body.
 func TestPopupShowsPostedTextBesideContext(t *testing.T) {
-	context := approval.Record{Shared: approval.Shared{Workspace: "app", SessionTitle: "review login fix"}, Repo: "octo/app", PRTitle: "Fix login timeout",
-		ApprovalText: "id: long\ntime: long\ncommand: long\nbody: long"}
+	context := approval.Record{
+		Shared:       approval.Shared{Workspace: "app", SessionTitle: "review login fix"},
+		Repo:         "octo/app",
+		PRTitle:      "Fix login timeout",
+		ApprovalText: "id: long\ntime: long\ncommand: long\nbody: long",
+	}
 	comment := context
 	comment.Args = []string{"pr", "comment", "12"}
 	comment.Body = "first body line\nsecond body line\nthird body line"
@@ -74,7 +85,11 @@ func TestPopupShowsPostedTextBesideContext(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			lines, _ := PopupScreen(View{Card: approval.BuildPRCard(tc.rec), Who: tc.rec.Shared, Queue: "1 of 1"}, 37, 14)
+			lines, _ := PopupScreen(
+				View{Card: approval.BuildPRCard(tc.rec), Who: tc.rec.Shared, Queue: "1 of 1"},
+				37,
+				14,
+			)
 
 			rendered := strings.Join(lines, "\n")
 			for _, want := range tc.want {
@@ -95,10 +110,15 @@ func TestPopupDrawsTrackerCard(t *testing.T) {
 		Action:  "create issue",
 		Where:   "demo tracker",
 		Subject: "Save button does nothing",
-		Preview: approval.Preview{Fields: [][2]string{{"Type", "Bug"}, {"Steps", "1. Click Save"}}},
-		Full:    "full issue text",
-		Risk:    approval.RiskHigh,
-		Phone:   approval.PhoneAsk,
+		Preview: approval.Preview{
+			Fields: [][2]string{
+				{"Type", "Bug"},
+				{"Steps", "1. Click Save"},
+			},
+		},
+		Full:  "full issue text",
+		Risk:  approval.RiskHigh,
+		Phone: approval.PhoneAsk,
 	}
 	who := approval.Shared{Workspace: "app", SessionTitle: "fix login"}
 
@@ -164,7 +184,14 @@ func TestPopupDiscardsEarlyInput(t *testing.T) {
 	// Start the popup in the background; it blocks until it gets an answer.
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, &approval.Record{ApprovalText: "command"}, "1 of 1", 0, nil)
+		choice, _ := AskPopup(
+			approvaltest.PopupTerminal(t, terminal),
+			terminal,
+			&approval.Record{ApprovalText: "command"},
+			"1 of 1",
+			0,
+			nil,
+		)
 		result <- choice
 	}()
 	// Wait for the draw, so the answer below arrives after the early input is
@@ -190,7 +217,14 @@ func TestPopupDismissesWithoutAnswer(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, &approval.Record{ApprovalText: "command"}, "1 of 1", 0, nil)
+		choice, _ := AskPopup(
+			approvaltest.PopupTerminal(t, terminal),
+			terminal,
+			&approval.Record{ApprovalText: "command"},
+			"1 of 1",
+			0,
+			nil,
+		)
 		result <- choice
 	}()
 	// Wait for the draw; a key sent earlier would be discarded as early input.
@@ -221,7 +255,14 @@ func TestPopupIgnoresEscKey(t *testing.T) {
 			approvaltest.SetPopupSize(t, terminal, 37, 14)
 			result := make(chan string, 1)
 			go func() {
-				choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, &approval.Record{ApprovalText: "command"}, "1 of 1", 0, nil)
+				choice, _ := AskPopup(
+					approvaltest.PopupTerminal(t, terminal),
+					terminal,
+					&approval.Record{ApprovalText: "command"},
+					"1 of 1",
+					0,
+					nil,
+				)
 				result <- choice
 			}()
 			// Wait for the draw; a key sent earlier would be discarded as early input.
@@ -249,7 +290,14 @@ func TestPopupRejectsLoneY(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, &approval.Record{ApprovalText: "command"}, "1 of 1", 0, nil)
+		choice, _ := AskPopup(
+			approvaltest.PopupTerminal(t, terminal),
+			terminal,
+			&approval.Record{ApprovalText: "command"},
+			"1 of 1",
+			0,
+			nil,
+		)
 		result <- choice
 	}()
 	// Wait for the draw; a key sent earlier would be discarded as early input.
@@ -283,7 +331,14 @@ func TestPopupTapApproves(t *testing.T) {
 	_, layout := PopupScreen(View{Card: approval.Card{Full: "command"}}, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, &approval.Record{ApprovalText: "command"}, "1 of 1", 0, nil)
+		choice, _ := AskPopup(
+			approvaltest.PopupTerminal(t, terminal),
+			terminal,
+			&approval.Record{ApprovalText: "command"},
+			"1 of 1",
+			0,
+			nil,
+		)
 		result <- choice
 	}()
 	// Wait for the draw before tapping, or the tap is discarded as early input.
@@ -311,7 +366,14 @@ func TestPopupRedrawsWhenResized(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(approvaltest.PopupTerminal(t, terminal), terminal, &approval.Record{Args: []string{"pr", "create"}}, "1 of 1", 0, nil)
+		choice, _ := AskPopup(
+			approvaltest.PopupTerminal(t, terminal),
+			terminal,
+			&approval.Record{Args: []string{"pr", "create"}},
+			"1 of 1",
+			0,
+			nil,
+		)
 		result <- choice
 	}()
 	approvaltest.ReadUntil(t, master, "Typed:")

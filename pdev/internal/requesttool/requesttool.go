@@ -32,7 +32,7 @@ const retryOption = "--retry"
 // --pde-runner ID, it runs as the detached runner of request ID.
 func RunCommand(args []string) int {
 	args = args[1:]
-	if len(args) == 2 && args[0] == approval.RunnerFlag {
+	if isRunnerCall(args) {
 		return runAfterAnswer(args[1])
 	}
 	retry := len(args) > 0 && args[0] == retryOption
@@ -44,6 +44,13 @@ func RunCommand(args []string) int {
 		return exitRefused
 	}
 	return requestChange(args[0], args[1], args[2], retry)
+}
+
+func isRunnerCall(args []string) bool {
+	if len(args) != 2 {
+		return false
+	}
+	return args[0] == approval.RunnerFlag
 }
 
 var (
@@ -104,11 +111,11 @@ func startWaitingPrograms(id, file string) error {
 		return err
 	}
 	defer lock.Close()
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		return err
 	}
-	shared := s.Common()
+	shared := s.SharedFields()
 	if shared.State != approval.StatePending {
 		return nil
 	}
@@ -131,7 +138,7 @@ func startWaitingPrograms(id, file string) error {
 	}
 	// The user cannot answer a phone notice, so only phone policy ask gets a phone
 	// question. Notice and none wait for a screen that shows the whole card.
-	if s.Card().Phone == approval.PhoneAsk {
+	if s.BuildCard().Phone == approval.PhoneAsk {
 		approval.StartMoshi(s, findApproveProgram())
 	}
 	approval.EnsureRunner(s, runnerStart)
@@ -141,12 +148,21 @@ func startWaitingPrograms(id, file string) error {
 func waitThenReport(id string, r approval.Runner) int {
 	deadline := time.Now().Add(answerTimeout)
 	for time.Now().Before(deadline) {
-		if s, err := approval.LoadAny(id); err == nil && s.Common().State != approval.StatePending {
+		if isAnswered(id) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	return reportOrRun(id, r, stdout)
+}
+
+// A request that cannot be read counts as unanswered, so the wait goes on.
+func isAnswered(id string) bool {
+	s, err := approval.LoadSavedRequest(id)
+	if err != nil {
+		return false
+	}
+	return s.SharedFields().State != approval.StatePending
 }
 
 // Runs request id if it is approved, or reports its state, and returns the
@@ -185,10 +201,20 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "request: still waiting for approval of %s; it runs once approved, so rerun this exact command from this folder later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
-	if s, err := approval.LoadAny(id); err == nil && s.Common().MoshiError != "" {
-		fmt.Fprintf(stderr, "request: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", s.Common().MoshiError)
+	if moshiError := readMoshiError(id); moshiError != "" {
+		fmt.Fprintf(stderr, "request: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", moshiError)
 	}
 	return exitWaiting
+}
+
+// Returns why the phone question of request id failed, or "" when it did not
+// fail or the request cannot be read.
+func readMoshiError(id string) string {
+	s, err := approval.LoadSavedRequest(id)
+	if err != nil {
+		return ""
+	}
+	return s.SharedFields().MoshiError
 }
 
 // pde-pr-approve asks on the phone and talks to Herdr; tests replace this.
@@ -228,7 +254,7 @@ func runAfterAnswer(id string) int {
 	if !answered {
 		return 0
 	}
-	s, err := approval.LoadAny(id)
+	s, err := approval.LoadSavedRequest(id)
 	if err != nil {
 		return exitFailed
 	}

@@ -30,28 +30,21 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	answer, failure := approval.ChoiceNone, ""
-	s, err := approval.LoadAny(args[0])
+	s, err := approval.LoadSavedRequest(args[0])
 	// Outside Herdr no popup shows, and a rerun of an older request needs no
 	// wait, so both ask at once. An answer during the wait stops this program,
 	// and the reload checks again before anything is sent.
-	if err == nil && s.Common().State == approval.StatePending && os.Getenv("HERDR_ENV") == "1" {
+	loaded := err == nil
+	inHerdr := os.Getenv("HERDR_ENV") == "1"
+	if loaded && inHerdr && isPending(s) {
 		// The cap keeps a clock set back after the request from delaying the phone.
-		waitBeforePhone(min(time.Until(s.Common().Created.Add(phoneDelay)), phoneDelay))
-		s, err = approval.LoadAny(args[0])
+		waitBeforePhone(min(time.Until(s.SharedFields().Created.Add(phoneDelay)), phoneDelay))
+		s, err = approval.LoadSavedRequest(args[0])
+		loaded = err == nil
 	}
 	// The question comes from the saved request, so it shows what the popup shows.
-	if err == nil && s.Common().State == approval.StatePending {
-		// moshi-hook allows only lowercase letters, digits, dots, dashes and
-		// underscores in a source, so another tool sends its registry name
-		// there and its card's tool name as the label.
-		hookArgs := []string{"ask", "--require-remote", "--source", "pde-gh-write"}
-		if s.Tool() != approval.GitHubTool {
-			hookArgs = []string{"ask", "--require-remote", "--source", s.Tool()}
-			if s.Card().Tool != "" {
-				hookArgs = append(hookArgs, "--label", s.Card().Tool)
-			}
-		}
-		ask := exec.Command("moshi-hook", append(hookArgs, "--timeout", "4h", moshiQuestion(s))...)
+	if loaded && isPending(s) {
+		ask := exec.Command("moshi-hook", append(buildSourceArgs(s), "--timeout", "4h", moshiQuestion(s))...)
 		// This program runs detached and nobody reads its output, so moshi-hook's
 		// reason for failing is kept for the record.
 		var hookErr bytes.Buffer
@@ -73,12 +66,14 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	defer lock.Close()
-	s, err = approval.LoadAny(args[0])
-	if err != nil || approval.Expired(s) {
+	s, err = approval.LoadSavedRequest(args[0])
+	isMissing := err != nil
+	if isMissing || approval.Expired(s) {
 		return 0
 	}
-	shared := s.Common()
-	if answer != approval.ChoiceNone && shared.State == approval.StatePending {
+	shared := s.SharedFields()
+	hasAnswer := answer != approval.ChoiceNone
+	if hasAnswer && isPending(s) {
 		if err := recordAnswer(s, answer); err != nil {
 			return 1
 		}
@@ -99,6 +94,21 @@ func moshiAsk(args []string) int {
 	return 0
 }
 
+// Starts the moshi-hook ask arguments with the source and label that name s.
+// moshi-hook allows only lowercase letters, digits, dots, dashes and
+// underscores in a source, so another tool sends its registry name there and
+// its card's tool name as the label.
+func buildSourceArgs(s approval.Saved) []string {
+	hookArgs := []string{"ask", "--require-remote", "--source", "pde-gh-write"}
+	if s.Tool() != approval.GitHubTool {
+		hookArgs = []string{"ask", "--require-remote", "--source", s.Tool()}
+		if s.BuildCard().Tool != "" {
+			hookArgs = append(hookArgs, "--label", s.BuildCard().Tool)
+		}
+	}
+	return hookArgs
+}
+
 // moshiFailure joins the exit status with the last line moshi-hook printed,
 // which names the cause, as in "moshi-hook: can't ask on your phone: ...".
 func moshiFailure(err error, output string) string {
@@ -111,7 +121,7 @@ func moshiFailure(err error, output string) string {
 
 // Uses the popup's context lines, so the phone and the popup name a request the same way.
 func moshiQuestion(s approval.Saved) string {
-	lines := approval.ContextLines(s.Card(), *s.Common())
+	lines := approval.ContextLines(s.BuildCard(), *s.SharedFields())
 	lines[0] = "Approve " + lines[0] + "?"
 	return strings.Join(lines, "\n")
 }

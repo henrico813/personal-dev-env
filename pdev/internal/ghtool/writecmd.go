@@ -131,10 +131,21 @@ func loadOrCreate(req approval.Request, gh string, retry bool) (string, error) {
 		return "", err
 	}
 	rec = approval.Record{
-		Shared: approval.Shared{ID: req.ID, State: approval.StatePending, Created: time.Now(),
-			Directory: req.Directory, SessionID: os.Getenv("OPENCODE_SESSION_ID")},
-		Args: req.Args, Title: req.Title, Body: req.Body, BodyFile: req.BodyFile,
-		ApprovalText: text, Repo: req.Repo, GH: gh, PRTitle: currentTitle(gh, req, fetchedTitle),
+		Shared: approval.Shared{
+			ID:        req.ID,
+			State:     approval.StatePending,
+			Created:   time.Now(),
+			Directory: req.Directory,
+			SessionID: os.Getenv("OPENCODE_SESSION_ID"),
+		},
+		Args:         req.Args,
+		Title:        req.Title,
+		Body:         req.Body,
+		BodyFile:     req.BodyFile,
+		ApprovalText: text,
+		Repo:         req.Repo,
+		GH:           gh,
+		PRTitle:      currentTitle(gh, req, fetchedTitle),
 	}
 	if err := approval.Save(rec); err != nil {
 		return "", err

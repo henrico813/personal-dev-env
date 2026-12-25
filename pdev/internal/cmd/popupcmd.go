@@ -28,8 +28,9 @@ func approvePopup(id string) int {
 		}
 		return 0
 	}
-	s, err := approval.LoadAny(id)
-	if err != nil || s.Common().State != approval.StatePending || approval.Expired(s) {
+	s, err := approval.LoadSavedRequest(id)
+	isMissing := err != nil
+	if isMissing || !isAnswerable(s) {
 		return 1
 	}
 	// Herdr refuses every other popup while this one is open and cannot say
@@ -45,7 +46,7 @@ func approvePopup(id string) int {
 		}
 	}
 	for {
-		id = s.Common().ID
+		id = s.SharedFields().ID
 		switch choice := popupAnswer(s, queuePosition(id), terminal.PopupSettle); choice {
 		case approval.ChoiceYes, approval.ChoiceNo:
 			if code := saveAnswer(id, choice); code != 0 {
@@ -62,7 +63,7 @@ func approvePopup(id string) int {
 			// Closing the popup is not an answer.
 			return 0
 		}
-		next := approval.Queue(false)
+		next := approval.ListQueue(false)
 		if len(next) == 0 {
 			return 0
 		}
@@ -73,9 +74,9 @@ func approvePopup(id string) int {
 // Counts only requests the popup will visit; a dismissed request opened from
 // the inbox counts as first.
 func queuePosition(id string) string {
-	queue := approval.Queue(false)
+	queue := approval.ListQueue(false)
 	for i, s := range queue {
-		if s.Common().ID == id {
+		if s.SharedFields().ID == id {
 			return fmt.Sprintf("%d of %d", i+1, len(queue))
 		}
 	}
@@ -91,11 +92,12 @@ func dismissRequest(id string) {
 		return
 	}
 	defer lockFile.Close()
-	s, err := approval.LoadAny(id)
-	if err != nil || s.Common().State != approval.StatePending {
+	s, err := approval.LoadSavedRequest(id)
+	isMissing := err != nil
+	if isMissing || !isPending(s) {
 		return
 	}
-	s.Common().Dismissed = true
+	s.SharedFields().Dismissed = true
 	if approval.SaveKeepingAge(s) == nil {
 		clearPaneMarker(s)
 	}
@@ -108,8 +110,11 @@ var popupIn, popupOut = os.Stdin, os.Stdout
 // waiting for one on the phone or in a terminal.
 func popupAnswer(s approval.Saved, queue string, settle time.Duration) string {
 	stillWaiting := func() bool {
-		current, err := approval.LoadAny(s.Common().ID)
-		return err == nil && current.Common().State == approval.StatePending && !approval.Expired(current)
+		current, err := approval.LoadSavedRequest(s.SharedFields().ID)
+		if err != nil {
+			return false
+		}
+		return isAnswerable(current)
 	}
 	choice, err := terminal.AskPopup(popupIn, popupOut, s, queue, settle, stillWaiting)
 	if err != nil {
@@ -124,11 +129,11 @@ func popupAnswer(s approval.Saved, queue string, settle time.Duration) string {
 // When the popup does not open, stderr and a notification say why and the
 // inbox exits 1, after moving to the open popup if it saved its workspace.
 func openInbox() int {
-	pending := approval.Queue(true)
+	pending := approval.ListQueue(true)
 	var err error
 	switch {
 	case len(pending) > 0:
-		err = openApproval(pending[0].Common().ID)
+		err = openApproval(pending[0].SharedFields().ID)
 	case len(savedMachines()) > 0:
 		err = openPopup("inbox", map[string]string{checkMachinesEnv: "1"})
 	default:
