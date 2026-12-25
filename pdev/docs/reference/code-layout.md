@@ -53,7 +53,7 @@ and herdr.
 | What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
 | How a request is saved as an envelope, its ID and its payload hash | `internal/approval/envelope.go` |
-| Which program is a tool's adapter, and the registry files | `internal/approval/registry.go` |
+| Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
 | The card of a GitHub request, the context lines on the popup and the phone, or the approval text | `internal/approval/text.go` |

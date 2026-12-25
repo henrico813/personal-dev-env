@@ -63,7 +63,16 @@ func notifyRequest(rec approval.Record) {
 		// which need not be the agent's.
 		body = "Answer the popup in " + workspace
 	}
-	_ = exec.Command(herdrPath(), "notification", "show", notificationTitle(approval.BuildPRCard(rec)), "--body", body, "--sound", "request").Run()
+	_ = exec.Command(
+		herdrPath(),
+		"notification",
+		"show",
+		notificationTitle(approval.BuildPRCard(rec)),
+		"--body",
+		body,
+		"--sound",
+		"request",
+	).Run()
 }
 
 // Tests replace this to put a fake herdr beside the program.
@@ -368,9 +377,11 @@ func notifyHerdr(id string) int {
 	// answer. A rerun finds the context already saved.
 	if pending && rec.PaneID == "" {
 		rec.PaneID, rec.Workspace, rec.SessionTitle = agentContext(rec.SessionID)
-		if rec.PaneID != "" && approval.SaveKeepingAge(&rec) != nil {
-			lockFile.Close()
-			return exitFailed
+		if rec.PaneID != "" {
+			if err := approval.SaveKeepingAge(&rec); err != nil {
+				lockFile.Close()
+				return exitFailed
+			}
 		}
 	}
 	// Herdr can be slow, so the lock is not held while it is asked.

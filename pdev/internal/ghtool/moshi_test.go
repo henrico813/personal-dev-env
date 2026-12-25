@@ -68,7 +68,15 @@ func TestMoshiRerunRestartsDeadAsk(t *testing.T) {
 	// request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
 	// It failed, so the record holds its reason.
-	rec := approval.Record{Shared: approval.Shared{ID: "dead", MoshiPID: deadPID(t), MoshiError: "exit status 4", State: approval.StatePending, Updated: saved}}
+	rec := approval.Record{
+		Shared: approval.Shared{
+			ID:         "dead",
+			MoshiPID:   deadPID(t),
+			MoshiError: "exit status 4",
+			State:      approval.StatePending,
+			Updated:    saved,
+		},
+	}
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +122,13 @@ func deadPID(t *testing.T) int {
 // the user to answer on a phone that was never asked.
 func TestReportOrRunNamesFailedPhone(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{Shared: approval.Shared{ID: "unpaired", State: approval.StatePending, MoshiError: "exit status 4: moshi-hook: not paired"}}
+	rec := approval.Record{
+		Shared: approval.Shared{
+			ID:         "unpaired",
+			State:      approval.StatePending,
+			MoshiError: "exit status 4: moshi-hook: not paired",
+		},
+	}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}

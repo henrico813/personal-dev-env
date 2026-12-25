@@ -36,7 +36,9 @@ case "$*" in
 	echo "{\"result\":{\"panes\":[{\"pane_id\":\"w1:p1\",\"workspace_id\":\"w1\",\"tokens\":{${set_tokens%,}}},{\"pane_id\":\"w1:p2\",\"workspace_id\":\"w1\"}]}}" ;;
 "--machine id-office workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"notes"}]}}' ;;
 esac`)
-	rec := approval.Record{Shared: approval.Shared{ID: "merge", State: approval.StatePending, PaneID: "w1:p1"}}
+	rec := approval.Record{
+		Shared: approval.Shared{ID: "merge", State: approval.StatePending, PaneID: "w1:p1"},
+	}
 	if err := approval.Save(rec); err != nil {
 		t.Fatal(err)
 	}

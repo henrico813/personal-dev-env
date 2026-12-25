@@ -9,8 +9,8 @@ import (
 // Saves a request whose creation time is the given age in the past.
 func saveAged(t *testing.T, s Saved, age time.Duration) {
 	t.Helper()
-	s.Common().Created = time.Now().Add(-age)
-	if err := s.Save(); err != nil {
+	s.SharedFields().Created = time.Now().Add(-age)
+	if err := s.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -24,7 +24,7 @@ func buildDemoEnvelope(id string) *Envelope {
 func listQueueIDs(includeDismissed bool) []string {
 	var ids []string
 	for _, s := range ListQueue(includeDismissed) {
-		ids = append(ids, s.Common().ID)
+		ids = append(ids, s.SharedFields().ID)
 	}
 	return ids
 }

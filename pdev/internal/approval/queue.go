@@ -27,7 +27,7 @@ func ListQueue(includeDismissed bool) []Saved {
 		if err != nil {
 			continue
 		}
-		shared := s.Common()
+		shared := s.SharedFields()
 		isPending := shared.State == StatePending
 		isUnexpired := time.Since(shared.Updated) <= Expiry
 		isListed := includeDismissed || !shared.Dismissed
@@ -36,7 +36,7 @@ func ListQueue(includeDismissed bool) []Saved {
 		}
 	}
 	// Updated moves forward when a request changes, so it cannot order the queue.
-	slices.SortFunc(queue, func(a, b Saved) int { return a.Common().Created.Compare(b.Common().Created) })
+	slices.SortFunc(queue, func(a, b Saved) int { return a.SharedFields().Created.Compare(b.SharedFields().Created) })
 	return queue
 }
 

@@ -211,7 +211,14 @@ const requestCheckInterval = time.Second
 // for q, "focus" for g, or "gone" once stillWaiting reports false. A nil
 // stillWaiting turns that check off, and taps and Enter do nothing until
 // settle has passed.
-func AskPopup(in *os.File, out io.Writer, s approval.Saved, queue string, settle time.Duration, stillWaiting func() bool) (string, error) {
+func AskPopup(
+	in *os.File,
+	out io.Writer,
+	s approval.Saved,
+	queue string,
+	settle time.Duration,
+	stillWaiting func() bool,
+) (string, error) {
 	// Throws away input typed before the draw, for each queued request too.
 	// Herdr moves the keyboard here, so keys meant for another terminal could
 	// otherwise answer.
@@ -220,8 +227,8 @@ func AskPopup(in *os.File, out io.Writer, s approval.Saved, queue string, settle
 		return "", err
 	}
 	defer leave()
-	card := s.Card()
-	v := &View{Card: card, Who: *s.Common(), Queue: queue}
+	card := s.BuildCard()
+	v := &View{Card: card, Who: *s.SharedFields(), Queue: queue}
 	if settle > 0 {
 		v.notice = SettleNotice
 	}
