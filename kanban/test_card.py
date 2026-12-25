@@ -1,5 +1,6 @@
 """Tests for the card command, run against a made-up Projects folder."""
 
+import hashlib
 import json
 import os
 import re
@@ -403,6 +404,16 @@ def add_log_lines(path: Path, *entries: str) -> None:
     lines = "".join(f"\n- {TODAY} {entry}" for entry in entries)
     text = path.read_text()
     path.write_text(text.replace("\n\n## Appendix", f"{lines}\n\n## Appendix"))
+
+
+def add_depends_on(path: Path, *keys: str) -> None:
+    """Add a depends_on field to a card, where card set writes it.
+
+    For example, ``add_depends_on(path, "PDEV-102")`` puts the field
+    after sessions and before topics.
+    """
+    field = f"depends_on:{format_list_field(keys)}\ntopics:"
+    path.write_text(path.read_text().replace("topics:", field, 1))
 
 
 @pytest.mark.cmd_new
@@ -1695,6 +1706,10 @@ CARD_REPLY_FIELDS = [
     "prs",
     "sessions",
     "open_questions",
+    "has_criteria",
+    "first_criterion",
+    "depends_on",
+    "criteria_sha256",
 ]
 
 
@@ -2354,6 +2369,7 @@ class TestList:
 
         result = run_card("list", "--json")
 
+        no_criteria = b"## Context\n\n## Acceptance Criteria\n\n"
         assert result.returncode == 0
         assert json.loads(result.stdout) == [
             {
@@ -2367,8 +2383,79 @@ class TestList:
                 "prs": [],
                 "sessions": ["opencode ses_abc"],
                 "open_questions": [],
+                "has_criteria": False,
+                "first_criterion": "",
+                "depends_on": [],
+                "criteria_sha256": hashlib.sha256(no_criteria).hexdigest(),
             },
         ]
+
+    @pytest.mark.cmd_list
+    def test_list_json_gives_readiness_facts(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card list --json gives a card's criteria facts and dependencies.
+
+        The hub decides from this one call whether a todo card can start.
+        A wrong fact starts a card that has no criteria, or one that waits
+        for another card. A hash of more than Context and Acceptance
+        Criteria would change with every Log line.
+        """
+        path = projects / "DevEnv" / f"{KEY} Fix some bugs.md"
+        path.write_text(FULL_CARD)
+        add_depends_on(path, "PDEV-102")
+
+        listed = json.loads(run_card("list", "--json").stdout)
+
+        hashed = (
+            b"## Context\n- Uploads fail on a slow link.\n"
+            b"## Acceptance Criteria\n- [ ] Uploads retry.\n"
+        )
+        criteria_hash = hashlib.sha256(hashed).hexdigest()
+        assert listed[0]["has_criteria"] is True
+        assert listed[0]["first_criterion"] == "Uploads retry."
+        assert listed[0]["depends_on"] == ["PDEV-102"]
+        assert listed[0]["criteria_sha256"] == criteria_hash
+
+    @pytest.mark.cmd_list
+    def test_list_json_ignores_checkbox_outside_criteria(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card list --json counts only Acceptance Criteria checkboxes.
+
+        A checkbox under Notes is a note, not a criterion. Counting it
+        would start a card that has no criteria.
+        """
+        path = write_card(projects, KEY, "todo")
+        with_box = "## Notes\n---\n\n- [ ] Water the plants.\n"
+        path.write_text(path.read_text().replace("## Notes\n---\n", with_box))
+
+        listed = json.loads(run_card("list", "--json").stdout)
+
+        assert listed[0]["has_criteria"] is False
+        assert listed[0]["first_criterion"] == ""
+
+    @pytest.mark.cmd_list
+    def test_list_json_counts_ticked_criterion(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card list --json counts a ticked checkbox as a criterion.
+
+        A criterion that is met is still a criterion. Skipping it would
+        report a card whose boxes are all ticked as having no criteria.
+        """
+        write_card(projects, KEY, "todo", criteria="- [x] Ship the fix.")
+
+        listed = json.loads(run_card("list", "--json").stdout)
+
+        assert listed[0]["has_criteria"] is True
+        assert listed[0]["first_criterion"] == "Ship the fix."
 
     @pytest.mark.cmd_list
     @pytest.mark.parametrize(
@@ -3302,6 +3389,131 @@ class TestSet:
         assert result.returncode == 0
         assert result.stdout == f"{KEY} kind research\n"
         assert "\nkind: research\n" in path.read_text()
+
+
+class TestDependsOn:
+    """A card names the cards that must finish first, in depends_on."""
+
+    @pytest.mark.cmd_check
+    def test_check_reports_unknown_depends_on_key(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card check names a depends_on key that no card has.
+
+        A card waits until the cards it depends on are done. A mistyped
+        key never is, so the card would wait for ever with nothing to
+        say why.
+        """
+        path = write_card(projects, KEY, "todo")
+        add_depends_on(path, "PDEV-999")
+
+        result = run_card("check")
+
+        assert result.returncode == 1
+        assert result.stdout == (
+            "PDEV-101 depends on unknown card PDEV-999\n"
+            "1 problems in 1 cards\n"
+        )
+
+    @pytest.mark.cmd_check
+    def test_check_reports_depends_on_loop(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card check names each card on a loop, and the cards it passes.
+
+        Cards on a loop each wait for the next, so none of them ever
+        starts. The line names the other cards so the user knows which
+        field to change.
+        """
+        loop = {
+            "PDEV-101": "PDEV-102",
+            "PDEV-102": "PDEV-103",
+            "PDEV-103": "PDEV-101",
+        }
+        for key, depends_on in loop.items():
+            add_depends_on(write_card(projects, key, "todo"), depends_on)
+
+        result = run_card("check")
+
+        assert result.returncode == 1
+        assert result.stdout == (
+            "PDEV-101 depends on itself through PDEV-102, PDEV-103\n"
+            "PDEV-102 depends on itself through PDEV-103, PDEV-101\n"
+            "PDEV-103 depends on itself through PDEV-101, PDEV-102\n"
+            "3 problems in 3 cards\n"
+        )
+
+    @pytest.mark.cmd_set
+    def test_set_depends_on_writes_the_field(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card set --depends-on adds the field after sessions, and no more.
+
+        The hub holds a card back by these keys, so a lost key starts it
+        too early. A change to another line garbles the user's card.
+        """
+        path = write_card(projects, KEY, "todo")
+        before = path.read_text()
+
+        result = run_card("set", KEY, "--depends-on", "PDEV-102,PDEV-103")
+
+        assert result.returncode == 0
+        assert result.stdout == f"{KEY} depends_on PDEV-102, PDEV-103\n"
+        assert path.read_text() == before.replace(
+            "sessions: []\n",
+            'sessions: []\ndepends_on:\n  - "PDEV-102"\n  - "PDEV-103"\n',
+        )
+
+    @pytest.mark.cmd_set
+    def test_set_depends_on_empty_removes_field(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card set --depends-on with an empty value removes the field.
+
+        This is how a card stops waiting. A line left behind would keep
+        it waiting, or break the note's properties.
+        """
+        path = write_card(projects, KEY, "todo")
+        before = path.read_text()
+        add_depends_on(path, "PDEV-102")
+
+        result = run_card("set", KEY, "--depends-on", "")
+
+        assert result.returncode == 0
+        assert result.stdout == f"{KEY} depends_on none\n"
+        assert path.read_text() == before
+
+    @pytest.mark.cmd_new
+    def test_new_writes_no_depends_on_field(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card new leaves depends_on out of a new card.
+
+        Only card set --depends-on writes the field. An empty line on
+        every new card would show an empty property in Obsidian on
+        cards that wait for nothing.
+        """
+        result = run_card(
+            "new",
+            "DevEnv",
+            "Retry failed uploads",
+            "--by",
+            "user",
+        )
+
+        path = projects / "DevEnv" / f"{NEW_KEY} Retry failed uploads.md"
+        assert result.returncode == 0
+        assert "depends_on" not in path.read_text()
 
 
 @pytest.mark.cmd_delete

@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-var checkboxPattern = regexp.MustCompile(`(?m)^[` + spaceClass + `]*- \[[ xX]\] [^` + spaceClass + `]`)
+// Matches a criteria checkbox that has words, ticked or not. Its group
+// holds the words, from the first character that is not a space to the
+// line's end.
+var checkboxPattern = regexp.MustCompile(`(?m)^[` + spaceClass + `]*- \[[ xX]\] ([^` + spaceClass + `].*)$`)
 
 // Returns the stages a move from the card's stage passes through, target
 // last. Each step is checked alone for who may move, written criteria,

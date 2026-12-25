@@ -34,7 +34,8 @@ func newCheckCommand(e *env) *cobra.Command {
 
 // Prints each card whose layout or fields card cannot use, then the count,
 // and exits 1 when it found a problem. It also lists card keys held twice,
-// notes named like cards with no type field, and sessions on two cards.
+// notes named like cards with no type field, sessions on two cards, and
+// depends_on keys that name no card or lead back to their own card.
 func runCheck(e *env, out io.Writer, asJSON bool) error {
 	projects, err := openProjects(e)
 	if err != nil {
@@ -74,6 +75,9 @@ func runCheck(e *env, out io.Writer, asJSON bool) error {
 				problems = append(problems, c.CardKey+" session also on "+holder+": "+entry)
 			}
 		}
+	}
+	for _, problem := range card.CheckDependsOn(cards) {
+		problems = append(problems, problem.CardKey+" "+problem.Detail)
 	}
 	if asJSON {
 		err = printJSON(out, checkReply{Cards: len(cards), Problems: problems})
