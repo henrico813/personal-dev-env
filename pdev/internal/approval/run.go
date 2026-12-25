@@ -33,19 +33,12 @@ const (
 // Runs an approved request with r, or reports what an earlier call left. The
 // request lock is held throughout, so of several callers only the first runs it.
 func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
-	path := buildEnvelopePath(id)
-	_, statErr := os.Stat(path)
-	// A GitHub request with no envelope is a pr-write record.
-	isRecord := r.Tool() == GitHubTool && errors.Is(statErr, os.ErrNotExist)
-	if isRecord {
-		path = recordPath(id)
-	}
-	lockFile, err := lockPath(path)
+	lockFile, err := Lock(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := loadSaved(id, isRecord)
+	s, err := LoadSavedRequest(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
@@ -64,21 +57,6 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeInterrupted, RunResult{}, nil
 	}
 	return OutcomeWaiting, RunResult{}, nil
-}
-
-func loadSaved(id string, isRecord bool) (Saved, error) {
-	if isRecord {
-		rec, err := Load(id)
-		return &rec, err
-	}
-	env, found, err := LoadEnvelope(id)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("request %s: %w", id, os.ErrNotExist)
-	}
-	return env, nil
 }
 
 // Waits for an answer to request id, checking every poll, and reports whether
@@ -140,7 +118,7 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 // a count can find a request that ran twice. A failed write is ignored,
 // since the log must never stop an approved run.
 func logRun(id, tool string) {
-	path := filepath.Join(filepath.Dir(stateDir()), "approval-runs.log")
+	path := filepath.Join(filepath.Dir(buildEnvelopeDir()), "approval-runs.log")
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return

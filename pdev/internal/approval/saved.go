@@ -1,9 +1,9 @@
 package approval
 
 // A saved request that the popup, StartMoshi, StartRunner and RunApproved read
-// and change in place through SharedFields. *Record implements it for a
-// pr-write request, and *Envelope for any tool's envelope, but only
-// RunApproved reads an *Envelope.
+// and change in place through SharedFields, as an *Envelope or as the *Record
+// that Load returns. StartMoshi and StartRunner work only for a GitHub request,
+// since SaveKeepingAge reads the stored time with Load.
 type Saved interface {
 	SharedFields() *Shared
 	BuildCard() Card
@@ -25,7 +25,7 @@ func (rec *Record) BuildCard() Card { return BuildPRCard(*rec) }
 
 func (rec *Record) Tool() string { return GitHubTool }
 
-// Keeps only Exit and Output, since a pr-write record has no other result field.
+// Keeps only Exit and Output, since a Record has no other result field.
 func (rec *Record) SetResult(res RunResult) { rec.Exit, rec.Output = res.Exit, res.Output }
 
 func (rec *Record) SaveChange() error { return Save(*rec) }

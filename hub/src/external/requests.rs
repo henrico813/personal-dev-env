@@ -1,5 +1,7 @@
-//! Reads the pde-gh-write request files, read-only. Only pde-gh-write
-//! writes them, and only the user approves a request.
+//! Reads the approval request files, read-only. The programs in this
+//! repository's `pdev/` folder, such as pde-gh-write, save every tool's
+//! requests in one folder and run the approved ones. Only the user
+//! approves a request.
 
 use std::fs;
 use std::io;
@@ -8,28 +10,28 @@ use std::path::{Path, PathBuf};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
-/// The folder of request files, `pde/pr-write/` in the state folder
+/// The folder of request files, `pde/approval/` in the state folder
 /// `XDG_STATE_HOME` names, else in `~/.local/state`.
 pub struct RequestFolder {
     folder: PathBuf,
 }
 
-/// The states of a request pde-gh-write has not finished. An
-/// `approved` request waits for `gh` to start.
+/// The states of a request pdev's runner has not finished. An
+/// `approved` request waits for its run to start.
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
 /// How long a request keeps its session after its last change, in any
 /// state. A worker often files its next request soon after one runs.
 const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 
-/// pde-gh-write's `approval.Expiry`. Its runner gives up on a pending
-/// or approved request this long after the last change, so `gh` never
-/// runs for it.
+/// pdev's `approval.Expiry`. Its runner gives up on a pending or
+/// approved request this long after the last change, so the request
+/// never runs.
 const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
-/// One request, a pull request change that waits on the user or on
-/// `gh`, or that ran lately. Each field is `None` when the request
-/// came from outside Herdr or OpenCode.
+/// The pane and session that filed one request of any tool. The
+/// request waits on the user or on its run, or ran lately. Each field
+/// is `None` when the request came from outside Herdr or OpenCode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrRequest {
     pub pane_id: Option<String>,
@@ -47,22 +49,23 @@ pub struct OpenRequests {
     pub bad_files: usize,
 }
 
-/// One request file as pde-gh-write saved it.
+/// One request file in `pde/approval/`, of any tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedRequest {
     pub id: String,
     /// The saved `state`, or `expired` for a pending or approved
     /// request past `REQUEST_EXPIRY`.
     pub state: String,
-    /// pde-gh-write may still act on it. Its state is pending, approved or running,
-    /// and changed within `REQUEST_EXPIRY`. A run that died stays
-    /// `running` in its file, and pde-gh-write never retries it.
+    /// pdev's runner may still act on it. Its state is pending, approved
+    /// or running, and changed within `REQUEST_EXPIRY`. A run that died
+    /// stays `running` in its file, and nothing retries it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
     /// The repository and `gh pr` action, such as
-    /// `personal-dev-env #15 merge`.
+    /// `personal-dev-env #15 merge`, or `- -` for another tool's
+    /// request.
     pub pull_request: String,
     pub source: PrRequest,
 }
@@ -74,8 +77,8 @@ impl SavedRequest {
         format!("A{}", self.id.chars().take(6).collect::<String>())
     }
 
-    /// Returns how long a pending request has before pde-gh-write lets
-    /// it expire, or `None` when it is not pending or has no time.
+    /// Returns how long a pending request has before it expires, or
+    /// `None` when it is not pending or has no time.
     pub fn find_time_left(&self, now: Timestamp) -> Option<SignedDuration> {
         let changed = self.changed.filter(|_| self.state == "pending")?;
         Some(REQUEST_EXPIRY - now.duration_since(changed))
@@ -165,7 +168,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         state: if is_expired { "expired" } else { saved_state }.to_owned(),
         is_open: OPEN_STATES.contains(&saved_state) && !is_old,
         changed,
-        pull_request: describe_pull_request(raw),
+        pull_request: describe_pull_request(&raw["payload"]),
         source: PrRequest {
             pane_id: read_text("pane_id"),
             session_id: read_text("session_id"),
@@ -173,9 +176,9 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     })
 }
 
-/// Returns the request's last change. pde-gh-write sets `updated` on
-/// each save, so a request the user approved long after it was filed
-/// counts from when it ran.
+/// Returns the request's last change. Each save that changes a
+/// request sets `updated`, so a request the user approved long after
+/// it was filed counts from when it ran.
 fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
     let saved = raw["updated"]
         .as_str()
@@ -188,8 +191,8 @@ fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
 }
 
 /// Returns the repository's short name, the pull request number when
-/// the action takes one, and the action, from `repo` and `args` such as
-/// `["pr", "merge", "15", ...]`.
+/// the action takes one, and the action, from a GitHub request's
+/// payload `repo` and `args` such as `["pr", "merge", "15", ...]`.
 fn describe_pull_request(raw: &Value) -> String {
     let repo = raw["repo"]
         .as_str()

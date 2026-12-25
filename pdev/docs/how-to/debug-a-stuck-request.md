@@ -10,18 +10,18 @@ and dismissed requests in the
 ## 1. Find the Record
 
 The line `pde-gh-write` printed when it started waiting contains the
-request ID. Without it, list the newest records:
+request ID. Without it, list the newest requests of every tool:
 
 ```bash
-ls -t "${XDG_STATE_HOME:-$HOME/.local/state}"/pde/pr-write/*.json | head
+ls -t "${XDG_STATE_HOME:-$HOME/.local/state}"/pde/approval/*.json | head
 ```
 
 Show the fields that matter, with `ID` replaced:
 
 ```bash
 jq '{state, created, updated, dismissed, runner_pid, moshi_pid, moshi_error,
-  gh, exit_code, pane_id}' \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/pde/pr-write/ID.json"
+  gh: .payload.gh, exit_code, pane_id}' \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval/ID.json"
 ```
 
 `null` means the field is not saved. For `runner_pid` or `moshi_pid`, no

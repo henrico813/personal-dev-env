@@ -892,7 +892,7 @@ impl Program for InMemoryProgram {
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
-/// folder `state`, with its request folder `pr-write` and parked folder
+/// folder `state`, with its request folder `approval` and parked folder
 /// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
 /// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
 /// `prs` tool's list `prs/list.json`. The request and parked folders,
@@ -937,7 +937,7 @@ impl TestTools {
                 folder.path().join("pi"),
                 folder.path().join("pi-sessions"),
             ),
-            requests: RequestFolder::new(state_folder.join("pr-write")),
+            requests: RequestFolder::new(state_folder.join("approval")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
             folder,

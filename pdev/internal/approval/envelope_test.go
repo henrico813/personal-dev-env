@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -220,21 +221,24 @@ func TestRunApprovedInterruptsUntrustedRuns(t *testing.T) {
 	}
 }
 
-// A GitHub request saved as an envelope must run with a Runner for GitHub and
-// save its result, with no pr-write record to load.
+// A GitHub request file must run with a GitHub Runner and save its result. The
+// hub and pde-sweep read this file themselves, so its folder and key names
+// must stay as they are.
 func TestRunApprovedRunsGitHubEnvelope(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	payload, _ := json.Marshal(Record{Args: []string{"pr", "create"}})
-	env := &Envelope{
-		Shared:        Shared{ID: "req1", State: StateApproved},
-		Version:       EnvelopeVersion,
-		SavedTool:     GitHubTool,
-		Action:        "create",
-		Adapter:       GitHubAdapter,
-		Payload:       payload,
-		PayloadSHA256: hashSHA256(payload),
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	// Literal JSON, not a request saved with Write. A rename of the folder, or of
+	// a key this run reads, then fails here even when Write and LoadEnvelope
+	// change together.
+	request := `{"id":"req1","state":"approved","version":1,"tool":"github","action":"create",` +
+		`"adapter":"builtin:github","payload":{"args":["pr","create"]},` +
+		// The SHA-256 of the payload's bytes as written above.
+		`"payload_sha256":"2023ea57282c03be2fffe49fba3893598907c70f00536a7977470821d351e4b4"}`
+	dir := filepath.Join(state, "pde", "approval")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if err := SaveEnvelope(env); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "req1.json"), []byte(request), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	runner := &countingRunner{}

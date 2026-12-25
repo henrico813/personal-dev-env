@@ -342,15 +342,15 @@ the sidebar marker before it exits.
 
 ## Files
 
-Requests are saved in the state directory,
-`${XDG_STATE_HOME:-~/.local/state}/pde/pr-write/`. It is created with mode
+Requests of every tool are saved in one folder,
+`${XDG_STATE_HOME:-~/.local/state}/pde/approval/`. It is created with mode
 0700 and the files with 0600.
 
 | File | Purpose |
 |---|---|
-| `ID.json` | The request record |
-| `ID.json.lock` | Lock file; only the program holding it may change the record or run `gh` |
-| `.record-*` | Temporary file while a record is saved |
+| `ID.json` | The request, one JSON object in the format every tool uses, called an envelope. A GitHub request has `tool` `github`, `adapter` `builtin:github` and its GitHub fields in `payload` |
+| `ID.json.lock` | Lock file; only the program holding it may change the request or run it |
+| `.record-*` | Temporary file while a request is saved |
 | `open-popup` | JSON with `pid`, `workspace_id`, and for another tool's popup `name`, of the open PDE popup; removed when it closes. See [Another Tool's Popup](#another-tools-popup) |
 
 Each run of `gh` for an approved request adds one line to
@@ -360,7 +360,13 @@ the tool name `github` and the time in UTC, such as
 adds no line. A request ID on two lines ran again, as after `--retry` or
 expiry. No program trims the log.
 
-Record fields, with those omitted when empty marked as optional:
+The table below lists a GitHub request's fields. Those omitted when
+empty are marked optional. `args`, `title`, `body`, `body_file`,
+`approval_text`, `gh`, `repo` and `pr_title` are under `payload`. The
+rest are top-level keys, and the payload holds a copy of them. A run
+updates only the top-level keys, so `payload.state` can still read
+`approved` after the run. Read `state` and the other copied keys at the
+top level, never in `payload`.
 
 | Field | Meaning |
 |---|---|
@@ -384,6 +390,20 @@ Record fields, with those omitted when empty marked as optional:
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |
+
+Every tool's request also has these top-level keys, which the payload
+does not copy:
+
+| Field | Meaning |
+|---|---|
+| `version` | The file format's version, `1`. A request with a higher version came from a newer pdev and is never answered or run |
+| `tool` | The tool the request changes, `github` for a GitHub request |
+| `adapter` | The program that runs the request. For a GitHub request it is `builtin:github`. For another tool it is the program registered for that tool when the request was saved, and a run refuses the request once another program is registered |
+| `action` | What the request does, in the tool's own words. For a GitHub request it is the `gh pr` subcommand, such as `merge` |
+| `payload` | The tool's own fields; for a GitHub request, those named above |
+| `payload_sha256` | SHA-256 of `payload` as saved. A run refuses a payload that no longer matches it |
+| `card` | The lines the popup and the phone show for the request |
+| `key`, `url`, `verified`, `unchanged` (optional) | What a run reported. A GitHub run sets only `unchanged` |
 
 ### Another Tool's Popup
 

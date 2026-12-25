@@ -1,4 +1,4 @@
-//! Runs `hub requests`, which reads each pde-gh-write request file
+//! Runs `hub requests`, which reads each approval request file
 //! fresh, so the hub can tell an approval that waits from one that
 //! already ran or expired. `run_status` still says `approval waits`
 //! for approved and running requests too. This command can go once

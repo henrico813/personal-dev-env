@@ -168,6 +168,38 @@ class TestIsRequestLost:
         assert pde_sweep.is_request_lost(record, NOW) is lost
 
 
+class TestDescribeRequest:
+    """A lost request's line, and its blanks for an unreadable payload."""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            pytest.param(["x"], id="payload-not-object"),
+            pytest.param({"args": [1, 2]}, id="args-not-strings"),
+        ],
+    )
+    def test_unreadable_payload_leaves_fields_blank(
+        self, payload: object
+    ) -> None:
+        """A payload the sweep cannot read gives no repository or command.
+
+        Another tool's payload may be any JSON value, and so may its
+        ``args``. Reading either as a GitHub request's would stop the
+        whole sweep, and every other kind of lost work would go
+        unlisted.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "payload": payload,
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+
+
 class TestClassifyWorktree:
     """Only worktrees with unsaved work get their own line."""
 
@@ -360,18 +392,20 @@ class TestRun:
         (feature / "app.py").write_text("print('bye')\n")
 
         state = home / ".local/state"
-        requests = state / "pde/pr-write"
+        requests = state / "pde/approval"
         requests.mkdir(parents=True)
         five_hours_ago = datetime.now(timezone.utc) - timedelta(hours=5)
         (requests / "ab5246d8ffff.json").write_text(
             json.dumps(
                 {
                     "id": "ab5246d8ffff",
-                    "args": ["pr", "create"],
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    "repo": "o/r",
-                    "pr_title": "Add the thing",
+                    "payload": {
+                        "args": ["pr", "create"],
+                        "repo": "o/r",
+                        "pr_title": "Add the thing",
+                    },
                 }
             )
         )
@@ -401,9 +435,9 @@ class TestRun:
 
         report = run_sweep(home, bin_folder)
 
-        assert read_items(report, "lost-requests")[0].startswith(
-            "- ab5246d8 pending"
-        )
+        lost = read_items(report, "lost-requests")[0]
+        assert lost.startswith("- ab5246d8 pending")
+        assert lost.endswith(" o/r pr create | Add the thing")
         assert read_items(report, "stuck-cards") == ["- ABCD-001 active"]
         assert read_items(report, "review-cards-pr-done") == [
             "- ABCD-002 https://github.com/o/r/pull/7 MERGED",

@@ -55,9 +55,8 @@ func RequestText(req Request, edit string) string {
 		edit, req.ID, time.Now().Unix(), req.Command, req.Title, req.Body)
 }
 
-// Builds the card of a pr-write record each time it is drawn, so saved records
-// need no card field. Every action has normal risk, merge too, so no GitHub
-// popup shows "!".
+// Builds the card of a GitHub request, which Write also saves in its envelope.
+// Every action has normal risk, merge too, so no GitHub popup shows "!".
 func BuildPRCard(rec Record) Card {
 	card := Card{Action: "PR approval", Full: rec.ApprovalText, Risk: RiskNormal, Phone: PhoneAsk}
 	isEdit := false

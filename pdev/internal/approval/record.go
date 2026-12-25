@@ -2,6 +2,7 @@ package approval
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,9 +43,8 @@ const (
 	ChoiceGone = "gone"
 )
 
-// The fields every saved request holds. Record and Envelope embed it, and
-// encoding/json writes embedded fields as top-level keys, so a pr-write file
-// keeps its keys.
+// The fields every saved request holds. Record and Envelope embed it, so
+// encoding/json writes its fields as top-level keys of every saved request.
 type Shared struct {
 	ID        string    `json:"id"`
 	Directory string    `json:"directory,omitempty"`
@@ -70,8 +70,8 @@ type Shared struct {
 	PaneID       string `json:"pane_id,omitempty"`   // For g and the sidebar marker.
 }
 
-// Record is a request saved as JSON in $XDG_STATE_HOME/pde/pr-write/ID.json.
-// Renaming a field or its JSON tag loses requests saved by an older build.
+// A GitHub request, saved by Write as the payload of a GitHub envelope.
+// Changing a JSON tag drops that field from requests an older build saved.
 type Record struct {
 	Shared
 
@@ -104,26 +104,20 @@ func (rec Record) BuildRunInput() (RunInput, error) {
 	return in, nil
 }
 
-func stateDir() string {
-	root := os.Getenv("XDG_STATE_HOME")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(root, "pde", "pr-write")
-}
-
-func recordPath(id string) string {
-	return filepath.Join(stateDir(), id+".json")
-}
-
+// Reads a GitHub request from its envelope, and gives an error for another
+// tool's request. The record's Shared fields come from the envelope, since
+// RunApproved saves the result there.
 func Load(id string) (Record, error) {
 	var rec Record
-	data, err := os.ReadFile(recordPath(id))
+	env, err := loadExistingEnvelope(id)
 	if err != nil {
 		return rec, err
 	}
-	err = json.Unmarshal(data, &rec)
+	if env.SavedTool != GitHubTool {
+		return rec, fmt.Errorf("request %s is for %s, not %s", id, env.SavedTool, GitHubTool)
+	}
+	err = json.Unmarshal(env.Payload, &rec)
+	rec.Shared = env.Shared
 	return rec, err
 }
 
@@ -149,7 +143,28 @@ func SaveKeepingAge(s Saved) error {
 }
 
 // Write saves rec with its Updated time as given; Save is for a change.
-func Write(rec Record) error { return writeJSON(recordPath(rec.ID), rec) }
+func Write(rec Record) error {
+	env, err := buildGitHubEnvelope(rec)
+	if err != nil {
+		return err
+	}
+	return env.writeFile()
+}
+
+// Builds the envelope that Write saves, with the whole record as its payload.
+// Its Action is the gh subcommand, since githubRunner.CheckReady refuses an
+// envelope whose Action differs.
+func buildGitHubEnvelope(rec Record) (*Envelope, error) {
+	in, err := rec.BuildRunInput()
+	if err != nil {
+		return nil, err
+	}
+	return &Envelope{
+		Shared: rec.Shared, Version: EnvelopeVersion, SavedTool: GitHubTool, Action: in.Action,
+		Adapter: GitHubAdapter, Payload: in.Payload, PayloadSHA256: hashSHA256(in.Payload),
+		SavedCard: BuildPRCard(rec),
+	}, nil
+}
 
 // Replacing the completed temporary file keeps readers from seeing a partial record.
 func writeJSON(path string, v any) error {
@@ -176,8 +191,9 @@ func writeJSON(path string, v any) error {
 	return os.Rename(file.Name(), path)
 }
 
-// Lock waits for the request's lock and holds it until the file is closed.
-func Lock(id string) (*os.File, error) { return lockPath(recordPath(id)) }
+// Waits for the lock of one request, of any tool, and holds it until the file
+// is closed.
+func Lock(id string) (*os.File, error) { return lockPath(buildEnvelopePath(id)) }
 
 // Waits for the lock beside the request saved at path.
 func lockPath(path string) (*os.File, error) {
@@ -199,7 +215,7 @@ func Expired(rec Record) bool {
 	return time.Since(rec.Updated) > Expiry
 }
 
-// Queued returns the pending requests the popup visits, oldest first.
+// Returns the pending GitHub requests the popup visits, oldest first.
 func Queued() []Record { return pendingRecords(false) }
 
 // Inbox also includes dismissed requests, which the inbox still lists.
@@ -208,7 +224,7 @@ func Inbox() []Record { return pendingRecords(true) }
 // Oldest first; Updated moves forward when a record changes, so it cannot
 // order the queue.
 func pendingRecords(includeDismissed bool) []Record {
-	entries, err := os.ReadDir(stateDir())
+	entries, err := os.ReadDir(buildEnvelopeDir())
 	if err != nil {
 		return nil
 	}

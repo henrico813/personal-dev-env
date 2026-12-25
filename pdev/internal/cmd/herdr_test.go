@@ -205,7 +205,7 @@ func openInboxWhileHerdrRefuses(t *testing.T, popup string) (code int, calls str
 		t.Fatal(err)
 	}
 	// Other tools write this JSON, so a renamed key or moved file must fail.
-	popupFile := filepath.Join(state, "pde", "pr-write", "open-popup")
+	popupFile := filepath.Join(state, "pde", "approval", "open-popup")
 	if err := os.WriteFile(popupFile, []byte(popup), 0o600); err != nil {
 		t.Fatal(err)
 	}

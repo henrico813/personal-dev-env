@@ -18,9 +18,8 @@ const EnvelopeVersion = 1
 // The Adapter of every GitHub envelope, since GitHub has no registry file.
 const GitHubAdapter = "builtin:github"
 
-// A request of any tool, saved in $XDG_STATE_HOME/pde/approval/ID.json; a
-// GitHub envelope's payload is a pr-write Record. Changing a JSON tag drops
-// that field from requests an older build saved.
+// A request of any tool, saved in $XDG_STATE_HOME/pde/approval/ID.json.
+// Changing a JSON tag drops that field from requests an older build saved.
 type Envelope struct {
 	Shared
 	Version   int    `json:"version"`
@@ -38,8 +37,8 @@ type Envelope struct {
 	Unchanged     bool            `json:"unchanged,omitempty"`
 }
 
-// An envelope saved by a newer pdev. It holds what the inbox lists, and the
-// request is never answered or run.
+// An envelope saved by a newer pdev. ListQueue leaves it out, and the request is
+// never answered or run.
 type NewerVersion struct {
 	ID, State string
 	Created   time.Time
@@ -62,7 +61,7 @@ func BuildEnvelopeID(tool, action string, request []byte, requestDir string) str
 // pending one, under the request lock. With retry set, an envelope whose run
 // failed with Unchanged is prepared again.
 func LoadOrCreateEnvelope(a Adapter, action, requestDir, id string, request []byte, retry bool) (*Envelope, error) {
-	lock, err := lockPath(buildEnvelopePath(id))
+	lock, err := Lock(id)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +184,17 @@ func (env *Envelope) SaveChange() error { return SaveEnvelope(env) }
 func (env *Envelope) writeFile() error { return writeJSON(buildEnvelopePath(env.ID), env) }
 
 func buildEnvelopePath(id string) string {
-	return filepath.Join(filepath.Dir(stateDir()), "approval", id+".json")
+	return filepath.Join(buildEnvelopeDir(), id+".json")
+}
+
+// Returns $XDG_STATE_HOME/pde/approval, the one folder of every tool's requests.
+func buildEnvelopeDir() string {
+	root := os.Getenv("XDG_STATE_HOME")
+	if root == "" {
+		home, _ := os.UserHomeDir()
+		root = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(root, "pde", "approval")
 }
 
 func hashSHA256(data []byte) string {

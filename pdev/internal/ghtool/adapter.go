@@ -25,7 +25,7 @@ func (g githubRunner) CheckReady(in approval.RunInput) error {
 	}
 	var rec approval.Record
 	if err := json.Unmarshal(in.Payload, &rec); err != nil {
-		return fmt.Errorf("saved request is not a pr-write record: %w", err)
+		return fmt.Errorf("saved request is not a GitHub record: %w", err)
 	}
 	want, err := rec.BuildRunInput()
 	if err != nil {
