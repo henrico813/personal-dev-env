@@ -13,6 +13,7 @@ use crate::external::cards::CardKey;
 use crate::shared::HubError;
 use crate::shared::questions::OpenQuestion;
 use crate::shared::run_folder::{take_file_lock, write_file_whole};
+use crate::shared::waits::SessionWait;
 
 /// The highest Q or P number, so each reply key has one digit.
 const MAX_NUMBER: u8 = 9;
@@ -35,25 +36,57 @@ impl NumberFile {
     }
 }
 
+/// What a number names. The file keeps a card item as `key` and
+/// `card_number` and a session question as `wait_id`, with no field
+/// that says which, so an entry saved before session questions had
+/// numbers still reads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum NumberedItem {
+    /// A question or a pick on a card.
+    CardItem {
+        key: CardKey,
+        /// The card number, the one `card` gave the item, which `hub answer` records on.
+        card_number: u32,
+    },
+    /// A question no card holds.
+    SessionQuestion {
+        /// The ID of its session wait, such as `sq:7`.
+        wait_id: String,
+    },
+}
+
 /// One number of the open batch, given to one item.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct NumberEntry {
     /// 1 to 9.
     pub number: u8,
-    pub key: CardKey,
-    /// The card number, the one `card` gave the item, which `hub answer` records on.
-    pub card_number: u32,
+    #[serde(flatten)]
+    pub item: NumberedItem,
     /// The title the user saw. An item whose title changed counts as
     /// another item, so a reply never lands on unseen text.
     pub title: String,
 }
 
 impl NumberEntry {
-    /// Returns whether this number was given to `question`.
-    fn is_given_to(&self, question: &OpenQuestion) -> bool {
-        self.key == question.key
-            && self.card_number == question.number
-            && self.title == question.title
+    /// Returns whether this number was given to `item` under `title`.
+    fn is_given_to(&self, item: &NumberedItem, title: &str) -> bool {
+        self.item == *item && self.title == title
+    }
+}
+
+/// Returns what a number entry keeps for the card item `question`.
+fn name_card_item(question: &OpenQuestion) -> NumberedItem {
+    NumberedItem::CardItem {
+        key: question.key.clone(),
+        card_number: question.number,
+    }
+}
+
+/// Returns what a number entry keeps for the session question `wait`.
+fn name_session_question(wait: &SessionWait) -> NumberedItem {
+    NumberedItem::SessionQuestion {
+        wait_id: wait.id.clone(),
     }
 }
 
@@ -65,18 +98,23 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
-    /// Ends the batch when none of its items is in `open`. Then gives the
-    /// next number to each item in `open` that has none, in list order, up
-    /// to 9. The rest get a number once the batch ends. A number freed by
-    /// an answer is not given again until the batch ends, so a reply to an
+    /// Ends the batch when none of its items is in `open`. Each entry of
+    /// `open` pairs an open item with its title. Then gives the next
+    /// number to each item in `open` that has none, in list order, up to
+    /// 9. The rest get a number once the batch ends. A number freed by an
+    /// answer is not given again until the batch ends, so a reply to an
     /// older message still names one item.
-    fn give_numbers(&mut self, open: &[OpenQuestion]) {
-        let is_settled = |entry: &NumberEntry| !open.iter().any(|q| entry.is_given_to(q));
+    fn give_numbers(&mut self, open: &[(NumberedItem, &str)]) {
+        let is_settled = |entry: &NumberEntry| {
+            !open
+                .iter()
+                .any(|(item, title)| entry.is_given_to(item, title))
+        };
         if self.numbers.iter().all(is_settled) {
             self.numbers.clear();
         }
-        for question in open {
-            if self.find_question(question).is_some() {
+        for (item, title) in open {
+            if self.find_item(item, title).is_some() {
                 continue;
             }
             let highest = self.numbers.iter().map(|entry| entry.number).max();
@@ -86,9 +124,8 @@ impl Batch {
             }
             self.numbers.push(NumberEntry {
                 number: next,
-                key: question.key.clone(),
-                card_number: question.number,
-                title: question.title.clone(),
+                item: item.clone(),
+                title: (*title).to_owned(),
             });
         }
     }
@@ -100,11 +137,21 @@ impl Batch {
             .find(|entry| u32::from(entry.number) == number)
     }
 
-    /// Returns the entry given to `question`, if any.
+    /// Returns the entry given to the card item `question`, if any.
     pub(crate) fn find_question(&self, question: &OpenQuestion) -> Option<&NumberEntry> {
+        self.find_item(&name_card_item(question), &question.title)
+    }
+
+    /// Returns the entry given to the session question `wait`, if any.
+    pub(crate) fn find_session_question(&self, wait: &SessionWait) -> Option<&NumberEntry> {
+        self.find_item(&name_session_question(wait), &wait.text)
+    }
+
+    /// Returns the entry given to `item` under `title`, if any.
+    fn find_item(&self, item: &NumberedItem, title: &str) -> Option<&NumberEntry> {
         self.numbers
             .iter()
-            .find(|entry| entry.is_given_to(question))
+            .find(|entry| entry.is_given_to(item, title))
     }
 }
 
@@ -128,7 +175,8 @@ pub(crate) fn read_batch(state_folder: &Path, file: NumberFile) -> Result<Batch,
     }
 }
 
-/// Gives numbers to `open`, as `Batch::give_numbers` says, and saves
+/// Gives numbers to the card items in `open`, then to
+/// `session_questions`, as `Batch::give_numbers` says, and saves
 /// the batch in `file`. It holds the file's lock, such as
 /// `picks.json.lock`, from the read to the rename, so two hubs never
 /// give one number to two items.
@@ -140,12 +188,20 @@ pub(crate) fn give_and_save_numbers(
     state_folder: &Path,
     file: NumberFile,
     open: &[OpenQuestion],
+    session_questions: &[SessionWait],
 ) -> Result<Batch, HubError> {
     let path = state_folder.join(file.to_file_name());
     // The lock lasts until `_lock` drops at the end of this function.
     let _lock = take_file_lock(&state_folder.join(format!("{}.lock", file.to_file_name())))?;
     let mut batch = read_batch(state_folder, file)?;
-    batch.give_numbers(open);
+    let card_items = open
+        .iter()
+        .map(|question| (name_card_item(question), question.title.as_str()));
+    let session_items = session_questions
+        .iter()
+        .map(|wait| (name_session_question(wait), wait.text.as_str()));
+    let items: Vec<(NumberedItem, &str)> = card_items.chain(session_items).collect();
+    batch.give_numbers(&items);
     let text = serde_json::to_string_pretty(&batch).map_err(|error| HubError::File {
         path: path.clone(),
         source: error.into(),

@@ -13,8 +13,8 @@ use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
-    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesAction,
-    RunArg, WatchStep,
+    self, AnswerTarget, AskTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction,
+    RulesAction, RunArg, WatchStep,
 };
 use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
@@ -290,16 +290,40 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             now.date(),
             matches!(action, Some(RulesAction::Prune)),
         ),
-        Command::Ask { key, file, pick } => {
+        Command::Ask {
+            values,
+            session,
+            pick,
+        } => {
+            let (target, file) = cli::read_ask_values(values, session.as_ref())?;
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
-                path: file.clone(),
+                path: file.to_path_buf(),
                 source,
             })?;
-            ask::run_ask(&tools, key, &text, *pick)
+            match target {
+                AskTarget::Card(key) => ask::run_ask(&tools, &key, &text, *pick),
+                AskTarget::Session(name) => ask::run_ask_session(
+                    &tools,
+                    name,
+                    &text,
+                    hub_run.as_deref().map(Path::new),
+                    &now,
+                ),
+            }
         }
-        Command::Answer { values } => match cli::read_answer_values(values)? {
+        Command::Answer {
+            values,
+            wait: Some(id),
+            drop: reason,
+        } => {
+            let answer = cli::read_wait_answer(values, reason.as_deref())?;
+            ask::run_answer_wait(&tools, id, answer, &now)
+        }
+        Command::Answer {
+            values, wait: None, ..
+        } => match cli::read_answer_values(values)? {
             (AnswerTarget::Question(number), answer) => {
-                ask::run_answer_number(&tools, number, answer)
+                ask::run_answer_number(&tools, number, answer, &now)
             }
             (AnswerTarget::Pick(number), answer) => ask::run_answer_pick(&tools, number, answer),
             (AnswerTarget::CardItem(key, number), answer) => {
@@ -394,8 +418,23 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             }
             AutoStep::Now { run } => auto::run_auto_now(&tools, &find_auto_run(run)?, &now),
         },
-        Command::Flag { name } => flag::run_flag(&tools, name, cli.machine.is_none()),
-        Command::Unflag { name } => flag::run_unflag(&tools, name, cli.machine.is_none()),
+        // A missing `--why` goes on as an empty reason, which the
+        // command refuses in its own words and with exit code 3.
+        Command::Flag { name, why } => flag::run_flag(
+            &tools,
+            name.as_ref(),
+            why.as_deref().unwrap_or_default(),
+            cli.machine.is_none(),
+            hub_run.as_deref().map(Path::new),
+            &now,
+        ),
+        Command::Unflag { name, why } => flag::run_unflag(
+            &tools,
+            name,
+            why.as_deref().unwrap_or_default(),
+            cli.machine.is_none(),
+            &now,
+        ),
         Command::Typed { since } => typed::run_typed(&tools, *since, now.time_zone()),
         Command::Week { send: to_phone } => {
             let notifier = to_phone.then_some(Path::new("moshi-hook"));

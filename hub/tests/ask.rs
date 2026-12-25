@@ -1,13 +1,19 @@
 mod common;
 
-use hub::commands::ask::{run_answer, run_answer_number, run_answer_pick, run_ask};
+use std::fs;
+
+use hub::commands::ask::{
+    WaitAnswer, run_answer, run_answer_number, run_answer_pick, run_answer_wait, run_ask,
+    run_ask_session,
+};
+use hub::commands::flag::run_flag;
 use hub::commands::picks::run_picks;
 use hub::commands::waiting::run_waiting;
 use hub::external::cards::{CardKey, CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
-use hub::shared::HubError;
+use hub::shared::{AgentName, HubError};
 
-use common::{TestTools, make_agent, make_time_1830};
+use common::{TestTools, make_agent, make_time_1830, read_saved_waits, read_wait_log};
 
 /// A whole question file, as the hub writes one.
 const QUESTION: &str = "## Deploy tonight?\n\
@@ -612,7 +618,7 @@ fn make_tools_after_waiting() -> TestTools {
 fn run_answer_number_records_and_echoes() {
     let test_tools = make_tools_after_waiting();
 
-    let outcome = run_answer_number(&test_tools.tools(), 2, "A").unwrap();
+    let outcome = run_answer_number(&test_tools.tools(), 2, "A", &make_time_1830()).unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -647,7 +653,7 @@ fn run_answer_number_ignores_pick_numbers() {
     run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
     run_picks(&test_tools.tools()).unwrap();
 
-    let outcome = run_answer_number(&test_tools.tools(), 1, "A").unwrap();
+    let outcome = run_answer_number(&test_tools.tools(), 1, "A", &make_time_1830()).unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -669,7 +675,7 @@ fn run_answer_number_compares_answer_to_pick() {
     let held_pick = ["Held: data-shape", "Pick: A"].map(str::to_owned);
     note.open_questions[1].lines.splice(0..0, held_pick);
 
-    let outcome = run_answer_number(&test_tools.tools(), 2, "B").unwrap();
+    let outcome = run_answer_number(&test_tools.tools(), 2, "B", &make_time_1830()).unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -700,7 +706,7 @@ fn run_answer_number_echoes_each_separator_form() {
     let echoes: Vec<String> = [1, 2, 3]
         .into_iter()
         .map(|number| {
-            run_answer_number(&test_tools.tools(), number, "B")
+            run_answer_number(&test_tools.tools(), number, "B", &make_time_1830())
                 .unwrap()
                 .lines
                 .join("\n")
@@ -726,7 +732,7 @@ fn run_answer_number_refuses_changed_question() {
     let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
     note.open_questions[1].text = "Deploy next week?".to_owned();
 
-    let result = run_answer_number(&test_tools.tools(), 2, "A");
+    let result = run_answer_number(&test_tools.tools(), 2, "A", &make_time_1830());
 
     assert!(matches!(result, Err(HubError::NotDone(_))));
     assert!(test_tools.cards.writes.borrow().is_empty());
@@ -738,7 +744,7 @@ fn run_answer_number_refuses_changed_question() {
 fn run_answer_number_refuses_unknown_number() {
     let test_tools = make_tools_after_waiting();
 
-    let result = run_answer_number(&test_tools.tools(), 7, "A");
+    let result = run_answer_number(&test_tools.tools(), 7, "A", &make_time_1830());
 
     assert!(matches!(result, Err(HubError::NotDone(_))));
     assert!(test_tools.cards.writes.borrow().is_empty());
@@ -797,4 +803,234 @@ fn run_answer_pick_records_and_echoes() {
             "{name}"
         );
     }
+}
+
+/// Doubles with one idle session, `docs-fix`, and no card.
+fn make_tools_with_session() -> TestTools {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Idle));
+    test_tools
+}
+
+/// A question no card can hold was only said in chat, so a hub
+/// handoff lost it. The record must keep the whole file, and the
+/// printed ID is the one `hub answer --wait` takes.
+#[test]
+fn run_ask_session_saves_and_prints_id() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+
+    let outcome = run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["docs-fix asks 'Deploy tonight?' (wait sq:1)"]
+    );
+    let waits = read_saved_waits(test_tools.state_folder());
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0]["id"], "sq:1");
+    assert_eq!(waits[0]["kind"], "question");
+    assert_eq!(waits[0]["question"], QUESTION);
+}
+
+/// A saved question with no choices gives the user nothing to pick
+/// in `hub waiting`. `hub ask --session` must name what is missing
+/// and save no wait, as `hub ask` does for a card.
+#[test]
+fn run_ask_session_refuses_incomplete_question() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    let text = "## Deploy?\nDeploy now?\n";
+
+    let error = run_ask_session(&test_tools.tools(), &name, text, None, &now).unwrap_err();
+
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
+    assert_eq!(
+        message,
+        "question lacks choices or a recommendation: fewer than 2 choices, \
+         no Recommended: line, no If no reply: line"
+    );
+    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+}
+
+/// A rerun after a timeout or a handoff asks the same question again.
+/// A second copy would stay listed after the user answers the first,
+/// so the user would be asked twice.
+#[test]
+fn run_ask_session_refuses_same_open_question() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    let error = run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap_err();
+
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
+    assert_eq!(message, "docs-fix already asks 'Deploy tonight?' as sq:1");
+    assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 1);
+}
+
+/// The answer is a decision the user made. The wait log must hold it
+/// once the record is gone, or the decision goes with the wait.
+#[test]
+fn run_answer_wait_logs_then_ends_wait() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    let answer = WaitAnswer::Answer("A".to_owned());
+    let outcome = run_answer_wait(&test_tools.tools(), "sq:1", answer, &now).unwrap();
+
+    assert_eq!(outcome.lines, ["sq:1 (docs-fix) Deploy tonight? -> A"]);
+    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+    let log = read_wait_log(test_tools.state_folder());
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[1]["event"], "answered");
+    assert_eq!(log[1]["answer"], "A");
+}
+
+/// The wait log is the only place that keeps an answer. When the log
+/// cannot be written the wait must stay saved, or the question goes
+/// away with no record of what the user decided.
+#[test]
+fn run_answer_wait_keeps_unlogged_wait() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+    // A folder in the log's place makes the next log line fail.
+    let log = test_tools
+        .state_folder()
+        .join("hub/session-waits-log.jsonl");
+    fs::remove_file(&log).unwrap();
+    fs::create_dir(&log).unwrap();
+
+    let answer = WaitAnswer::Answer("A".to_owned());
+    let result = run_answer_wait(&test_tools.tools(), "sq:1", answer, &now);
+
+    assert!(matches!(result, Err(HubError::File { .. })));
+    assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 1);
+}
+
+/// A session can close before the user answers its question. The
+/// answer must still be recorded and the wait ended, or the question
+/// stays in `hub waiting` with no way to end it.
+#[test]
+fn run_answer_wait_ends_gone_sessions_question() {
+    let mut test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+    // The session's tab closes, so Herdr no longer has the agent.
+    test_tools.herdr.agents.clear();
+
+    let answer = WaitAnswer::Answer("A".to_owned());
+    run_answer_wait(&test_tools.tools(), "sq:1", answer, &now).unwrap();
+
+    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+    let log = read_wait_log(test_tools.state_folder());
+    assert_eq!(log[1]["event"], "answered");
+}
+
+/// `hub answer --wait` takes any wait ID the user types. A flag's ID
+/// must end nothing, or the flag is logged as answered and its "needs
+/// you" mark stays with no wait behind it.
+#[test]
+fn run_answer_wait_refuses_a_flag_id() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_flag(
+        &test_tools.tools(),
+        Some(&name),
+        "review the plan",
+        true,
+        None,
+        &now,
+    )
+    .unwrap();
+
+    let answer = WaitAnswer::Answer("A".to_owned());
+    let result = run_answer_wait(&test_tools.tools(), "flag:docs-fix", answer, &now);
+
+    assert!(matches!(result, Err(HubError::NotDone(_))));
+    assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 1);
+}
+
+/// A dropped question was never answered. The wait log must say so
+/// with the reason, or a later reader takes the reason for the user's
+/// answer.
+#[test]
+fn run_answer_wait_logs_drop_as_dropped() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    let reason = WaitAnswer::Drop("no longer needed".to_owned());
+    let outcome = run_answer_wait(&test_tools.tools(), "sq:1", reason, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["sq:1 (docs-fix) Deploy tonight? dropped: no longer needed"]
+    );
+    let log = read_wait_log(test_tools.state_folder());
+    assert_eq!(log[1]["event"], "dropped");
+    assert_eq!(log[1]["reason"], "no longer needed");
+}
+
+/// The user answers by the key `hub waiting` shows, such as `Q1A`.
+/// For a session question the reply must reach the wait log and end
+/// the wait, or the question shows again with its answer lost.
+#[test]
+fn run_answer_number_answers_a_session_question() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+    run_waiting(&test_tools.tools(), &now).unwrap();
+
+    let outcome = run_answer_number(&test_tools.tools(), 1, "A", &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["Q1 (docs-fix) Deploy tonight? -> A: Deploy from the branch."]
+    );
+    let log = read_wait_log(test_tools.state_folder());
+    let last = log.last().unwrap();
+    assert_eq!(last["event"], "answered");
+    assert_eq!(last["answer"], "A");
+    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+}
+
+/// Session question IDs start again at `sq:1` once the session waits
+/// file is removed, which is the way out of a damaged one. A number
+/// from an older message must not answer the new question that got
+/// the same ID, since the user never saw it.
+#[test]
+fn run_answer_number_refuses_changed_session_question() {
+    let test_tools = make_tools_with_session();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+    run_waiting(&test_tools.tools(), &now).unwrap();
+    // The next question gets `sq:1` again once the file is removed.
+    fs::remove_file(test_tools.state_folder().join("hub/session-waits.json")).unwrap();
+    let other_question = QUESTION.replace("Deploy tonight?", "Delete the old logs?");
+    run_ask_session(&test_tools.tools(), &name, &other_question, None, &now).unwrap();
+
+    let result = run_answer_number(&test_tools.tools(), 1, "A", &now);
+
+    assert!(matches!(result, Err(HubError::NotDone(_))));
+    assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 1);
 }

@@ -90,8 +90,9 @@ says.
 
 Show `reviews.md` as printed. Leave the questions out of your own
 text, since the `hub waiting` output that ends each message shows
-them. A hub whose screen shows the questions leaves them out too,
-and names one only when its message needs to, as
+them. A hub whose screen shows the questions leaves the card
+questions out too, and names one only when its message needs to. It
+states each session question and flag wait, as
 [A screen that shows the questions](#a-screen-that-shows-the-questions)
 says.
 
@@ -120,12 +121,26 @@ questions.
   answered. `hub brief`, `card show` and
   `card edit` show the card number instead, the number the card gave
   the question.
+- A session question, one saved with `hub ask --session`, prints
+  among them with its session's name where a card question has its
+  card key, as in `**Q4. Deploy tonight? (docs-fix, asked DATE)**`.
+  [session-waits.md](session-waits.md) says how to answer one.
+- A flag wait prints after the questions as one line with the text
+  `hub flag --why` saved, such as
+  `tab docs-fix: review the plan (go docs-fix)`, or ending
+  `(session gone)` once its session is gone. Paste these lines too.
+  Such a line tells the user what its session waits on, so add no
+  sentence of your own that repeats it. For a `blocked` session, add
+  only your recommendation, since its `tab` line already gives the
+  rest of what SKILL.md's "Waiting on the user" asks for. The lines
+  come before the session lines below, which leave out a session
+  that has a flag wait.
 - When a session waits in its tab, a `blocked` session or one marked
   "needs you", the output goes on after the questions with an empty
   line, a heading such as `2 sessions wait in their tabs:`, and one
   `- NAME: WHY` line for each such session. These lines add to what
-  you tell the user each `flagged` session waits on, and do not
-  replace it. With no open question they follow
+  you tell the user a `flagged` session with no flag wait waits on,
+  and do not replace it. With no open question they follow
   `No question waits on you.` When a `Sessions could not be read:`
   line stands in their place, paste it as it is.
 - The echo line of `hub answer Q2` names the question it recorded,
@@ -145,9 +160,10 @@ questions.
   `hub free, 2 for you`. The count covers questions only.
 - Check your own text with the `status-updates` checker before you
   add the output, since its form is not the checker's.
-- Ask about a reply, such as which question it answers, in one plain
-  sentence with no number, so its number never clashes with one that
-  `hub waiting` gives.
+- Save a question about a reply, such as which question it answers,
+  with `hub ask --session` under your own name, as SKILL.md's
+  "Questions for the user" says. `hub waiting` then prints it with
+  a number, like every other question.
 
 ## A screen that shows the questions
 
@@ -168,6 +184,16 @@ there repeats the screen, so:
   "'Tent size: two people or four?' on DEMO-77". Never use a `Q`
   number, the card's own or the one `hub waiting` gave, since the
   user sees neither.
+- The screen lists no session question yet, one saved with
+  `hub ask --session`. Until it does, state each one that
+  `hub waiting` printed in your message, by its quoted title and
+  its session's name with its choices, such as "'Deploy tonight?'
+  from docs-fix: A tonight, B tomorrow". Record the reply with
+  `hub answer --wait <id>`, as [session-waits.md](session-waits.md)
+  says, which also says where the ID comes from.
+  Also state each flag wait that `hub waiting` printed, by its
+  session's name and its saved text, such as "docs-fix waits on:
+  review the plan".
 - The user may answer in your chat, such as `B` after you named one
   question. Record it with `hub answer` by card key and card number,
   such as `hub answer DEMO-77 Q4 "B"`, as SKILL.md's "Questions for
@@ -235,8 +261,10 @@ question, two or more `- ` choices, `Recommended:` and
 `If no reply:`. It also refuses a card in the draft, done or dropped
 stage, since the hub lists questions only on todo, active, in-review
 and blocked cards. A draft is the user's backlog, so after that
-refusal `card add` the question to the draft's Context, as SKILL.md
-says for a note on a draft card's work. It refuses a question whose
+refusal a note on the draft's work goes to the draft's Context with
+`card add`. A question the user must answer is saved with
+`hub ask --session`. SKILL.md's "Questions for the user" says both.
+It refuses a question whose
 title an open question on the card already has. A card can hold
 several open questions, each with its own card number. While a card
 has one, `hub status` shows the card's sessions as `flagged`.

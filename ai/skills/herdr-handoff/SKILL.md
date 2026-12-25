@@ -134,10 +134,17 @@ the handoff file through Tell the user:
 4. Copy each question waiting on the user into every handoff, word
    for word as it was first asked, with where the user may answer
    it. The user knows a question by those words, and new words read
-   as a new question. Do not copy a question asked on a card with
-   `hub ask`, since the new session reads it from the card. Before
-   you copy a question, check it as the items below say, so the
-   handoff carries no question the user already settled:
+   as a new question. Do not copy a wait saved with `hub flag --why`,
+   or a question saved with `hub ask`, since the new session reads a
+   card's question from the card, and `hub waiting` lists the others
+   in its hub. A hub copies no question at all, as
+   `references/hand-off-hub.md` of the `herdr-hub` skill says, since
+   `hub waiting` still lists each saved one in the new hub. A session
+   that works for a hub does not copy the words of a question its hub
+   holds: its handoff names that question by its title, and says the
+   hub holds it and sends the answer. Before you copy a question,
+   check it as the items below say, so the handoff carries no
+   question the user already settled:
    - Check each place the user may have answered it: your chat, each
      session pane where the question says the user may answer, and
      the card's Decisions. When you are a hub or work for one, also

@@ -33,7 +33,8 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
             )));
         }
     };
-    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Picks, &picks) {
+    // A pick is always a card's item, so no session question gets a P number.
+    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Picks, &picks, &[]) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
