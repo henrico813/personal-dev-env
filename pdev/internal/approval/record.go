@@ -90,7 +90,7 @@ type Record struct {
 
 // Returns the GitHub runner's input. The payload is the whole record, since it
 // holds the approved gh arguments and text.
-func (rec Record) RunInput() (RunInput, error) {
+func (rec Record) BuildRunInput() (RunInput, error) {
 	payload, err := json.Marshal(rec)
 	if err != nil {
 		return RunInput{}, err
@@ -131,13 +131,13 @@ func Save(rec Record) error {
 // restart expiry, and the request would never expire. The caller holds the
 // request lock.
 func SaveKeepingAge(s Saved) error {
-	shared := s.Common()
-	stored, err := LoadAny(shared.ID)
+	shared := s.SharedFields()
+	stored, err := LoadSavedRequest(shared.ID)
 	if err != nil {
 		return err
 	}
-	shared.Updated = stored.Common().Updated
-	return s.write()
+	shared.Updated = stored.SharedFields().Updated
+	return s.writeFile()
 }
 
 // Write saves rec with its Updated time as given; Save is for a change.
@@ -146,14 +146,14 @@ func Write(rec Record) error {
 	if err != nil {
 		return err
 	}
-	return env.write()
+	return env.writeFile()
 }
 
 // Builds the envelope that Write saves, with the whole record as its payload.
 // Its Action is the gh subcommand, since githubRunner.CheckReady refuses an
 // envelope whose Action differs.
 func buildGitHubEnvelope(rec Record) (*Envelope, error) {
-	in, err := rec.RunInput()
+	in, err := rec.BuildRunInput()
 	if err != nil {
 		return nil, err
 	}
@@ -210,5 +210,5 @@ func lockPath(path string) (*os.File, error) {
 }
 
 func Expired(s Saved) bool {
-	return time.Since(s.Common().Updated) > Expiry
+	return time.Since(s.SharedFields().Updated) > Expiry
 }

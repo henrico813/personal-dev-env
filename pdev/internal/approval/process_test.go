@@ -11,7 +11,7 @@ import (
 // kept, so a rerun starts no second runner.
 func TestEnsureRunnerRestartsOnlyAbsentRunners(t *testing.T) {
 	var started []int
-	start := func(s Saved) { started = append(started, s.Common().RunnerPID) }
+	start := func(s Saved) { started = append(started, s.SharedFields().RunnerPID) }
 
 	EnsureRunner(&Record{Shared: Shared{ID: "none", RunnerPID: 0}}, start)
 	EnsureRunner(&Record{Shared: Shared{ID: "live", RunnerPID: os.Getpid()}}, start)

@@ -41,7 +41,10 @@ func saveApproved(t *testing.T, id string) string {
 	t.Helper()
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	if err := Save(Record{Shared: Shared{ID: id, State: StateApproved}, Args: []string{"pr", "ready", "12"}}); err != nil {
+	if err := Save(Record{
+		Shared: Shared{ID: id, State: StateApproved},
+		Args:   []string{"pr", "ready", "12"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return filepath.Join(state, "pde")
@@ -64,7 +67,9 @@ func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "req1 github ") {
+	loggedOnce := len(lines) == 1
+	loggedGitHubRun := strings.HasPrefix(lines[0], "req1 github ")
+	if !loggedOnce || !loggedGitHubRun {
 		t.Errorf("run log %q, want one line for req1 and github", log)
 	}
 }
@@ -107,7 +112,10 @@ func TestRunApprovedWaitsForRecordLock(t *testing.T) {
 	}
 	// Releasing the lock lets the waiting call run the request once.
 	lock.Close()
-	if outcome := <-done; outcome != OutcomeRan || len(runner.ran) != 1 {
+	outcome := <-done
+	outcomeRan := outcome == OutcomeRan
+	ranOnce := len(runner.ran) == 1
+	if !outcomeRan || !ranOnce {
 		t.Errorf("outcome %v after %d runs, want ran after 1", outcome, len(runner.ran))
 	}
 }

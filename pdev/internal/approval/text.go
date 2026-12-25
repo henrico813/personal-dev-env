@@ -55,12 +55,13 @@ func RequestText(req Request, edit string) string {
 		edit, req.ID, time.Now().Unix(), req.Command, req.Title, req.Body)
 }
 
-// Builds the card of a GitHub request. A Record builds it each time it is
-// drawn, and Write saves a copy in the request's envelope.
+// Builds the card of a GitHub request, which Write also saves in its envelope.
+// Every action has normal risk, merge too, so no GitHub popup shows "!".
 func BuildPRCard(rec Record) Card {
-	// Every action has normal risk, merge too, so no GitHub popup shows "!".
 	card := Card{Action: "PR approval", Full: rec.ApprovalText, Risk: RiskNormal, Phone: PhoneAsk}
+	isEdit := false
 	if len(rec.Args) > 1 {
+		isEdit = rec.Args[1] == "edit"
 		card.Action = rec.Args[1] + " PR"
 		if target, _ := findTarget(rec.Args[1], rec.Args[2:]); target != "" {
 			card.Action, card.Target = rec.Args[1], "#"+target
@@ -79,7 +80,7 @@ func BuildPRCard(rec Record) Card {
 	// would fill the popup, so the preview holds only an edit's changes and
 	// the body.
 	var text []string
-	if len(rec.Args) > 1 && rec.Args[1] == "edit" {
+	if isEdit {
 		text = editChanges(rec.ApprovalText)
 	}
 	if rec.Body != "" {
