@@ -40,7 +40,7 @@ fn ask_session_question(test_tools: &mut TestTools) {
 
 /// Adds the idle session `docs-fix` and flags it with the reason
 /// `needs the API key`, as a session whose run folder is `run`.
-fn flag_session(test_tools: &mut TestTools, run: Option<&Path>) {
+fn set_session_flag(test_tools: &mut TestTools, run: Option<&Path>) {
     let agent = make_agent("docs-fix", AgentStatus::Idle);
     test_tools.herdr.agents.push(agent);
     let name: AgentName = "docs-fix".parse().unwrap();
@@ -532,7 +532,7 @@ fn run_waiting_lists_held_session_question_text() {
 #[test]
 fn run_waiting_keeps_gone_sessions_wait() {
     let mut test_tools = TestTools::new();
-    flag_session(&mut test_tools, None);
+    set_session_flag(&mut test_tools, None);
     ask_session_question(&mut test_tools);
     test_tools.herdr.agents.clear();
 
@@ -555,7 +555,7 @@ fn run_waiting_keeps_gone_sessions_wait() {
 #[test]
 fn run_waiting_shows_parked_session_not_gone() {
     let mut test_tools = TestTools::new();
-    flag_session(&mut test_tools, None);
+    set_session_flag(&mut test_tools, None);
     test_tools.herdr.agents.clear();
     let parked = test_tools.state_folder().join("hub/parked");
     fs::create_dir_all(&parked).unwrap();
@@ -576,7 +576,7 @@ fn run_waiting_shows_parked_session_not_gone() {
 #[test]
 fn run_waiting_lists_flagged_session_once() {
     let mut test_tools = TestTools::new();
-    flag_session(&mut test_tools, None);
+    set_session_flag(&mut test_tools, None);
     // The Herdr double sets no mark, so the test sets the one a flag leaves.
     test_tools.herdr.agents[0].marked = true;
 
@@ -599,7 +599,7 @@ fn run_waiting_lists_flagged_session_once() {
 #[test]
 fn run_waiting_lists_flag_wait_without_herdr() {
     let mut test_tools = TestTools::new();
-    flag_session(&mut test_tools, Some(Path::new("/runs/herdr-hub.one")));
+    set_session_flag(&mut test_tools, Some(Path::new("/runs/herdr-hub.one")));
     // A new Herdr double knows no session, and its one read fails.
     test_tools.herdr = InMemoryHerdr::default();
     let no_server = HerdrError::Failed("herdr: no server at /run/herdr.sock".to_owned());

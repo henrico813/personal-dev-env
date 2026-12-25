@@ -8,7 +8,7 @@ use jiff::Zoned;
 use super::{Outcome, sidebar};
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::shared::waits::{
-    SessionWait, SessionWaitKind, WaitEnd, end_session_wait, save_session_wait,
+    SessionWait, SessionWaitKind, WaitEnd, close_session_wait, save_session_wait,
 };
 use crate::shared::{AgentName, HubError, Tools, facts};
 
@@ -104,7 +104,7 @@ pub fn run_unflag(
     let ended = if on_this_machine {
         let end = WaitEnd::Unflagged(why.to_owned());
         let by = find_own_name(tools);
-        end_session_wait(tools.state_folder, &id, end, &by, now.timestamp())?
+        close_session_wait(tools.state_folder, &id, end, &by, now.timestamp())?
     } else {
         None
     };

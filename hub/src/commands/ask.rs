@@ -18,7 +18,8 @@ use crate::shared::questions::{
     read_item_state, split_question,
 };
 use crate::shared::waits::{
-    SessionWait, SessionWaitKind, WaitEnd, end_session_wait, read_session_waits, save_session_wait,
+    SessionWait, SessionWaitKind, WaitEnd, close_session_wait, read_session_waits,
+    save_session_wait,
 };
 use crate::shared::{AgentName, HubError, Tools, away};
 
@@ -185,14 +186,14 @@ pub enum WaitAnswer {
 ///
 /// # Errors
 ///
-/// As `end_session_question`.
+/// As `close_session_question`.
 pub fn run_answer_wait(
     tools: &Tools<'_>,
     id: &str,
     answer: WaitAnswer,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    let wait = end_session_question(tools, id, &answer, now)?;
+    let wait = close_session_question(tools, id, &answer, now)?;
     let reply = match &answer {
         WaitAnswer::Answer(answer) => format!("-> {}", answer.trim()),
         WaitAnswer::Drop(reason) => format!("dropped: {}", reason.trim()),
@@ -211,8 +212,8 @@ pub fn run_answer_wait(
 /// `HubError::NotDone`, changing nothing, when the answer or the drop
 /// reason is blank or has a line break, `id` is not a session
 /// question's, or no wait has it. `HubError::File` as
-/// `end_session_wait`.
-fn end_session_question(
+/// `close_session_wait`.
+fn close_session_question(
     tools: &Tools<'_>,
     id: &str,
     answer: &WaitAnswer,
@@ -240,7 +241,7 @@ fn end_session_question(
         WaitAnswer::Drop(_) => WaitEnd::Dropped(reply.to_owned()),
     };
     let by = find_own_name(tools);
-    end_session_wait(tools.state_folder, id, end, &by, now.timestamp())?.ok_or_else(|| {
+    close_session_wait(tools.state_folder, id, end, &by, now.timestamp())?.ok_or_else(|| {
         HubError::NotDone(format!(
             "no session question {id} waits; run hub waiting for the open ones"
         ))
@@ -355,7 +356,7 @@ pub fn run_answer(
 /// `HubError::NotDone`, changing nothing, when no question holds
 /// Q`number`, or its card or the session waits file no longer has it
 /// open under the title the user saw. Otherwise as `run_answer`, or
-/// as `end_session_question` for a session question.
+/// as `close_session_question` for a session question.
 pub fn run_answer_number(
     tools: &Tools<'_>,
     number: u32,
@@ -374,7 +375,7 @@ pub fn run_answer_number(
             let id = format!("Q{number}");
             let wait = find_numbered_session_question(tools, &id, wait_id, &entry.title)?;
             let reply = WaitAnswer::Answer(answer.to_owned());
-            end_session_question(tools, wait_id, &reply, now)?;
+            close_session_question(tools, wait_id, &reply, now)?;
             return Ok(Outcome::from_line(format!(
                 "Q{number} ({}) {} -> {}",
                 wait.session,

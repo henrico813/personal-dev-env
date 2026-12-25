@@ -1,7 +1,7 @@
 //! Keeps the session waits of this PC in `hub/session-waits.json`, in
 //! the state folder, with a log beside it. A session wait is a flag
 //! with its reason, or a question that no card holds. Read
-//! `save_session_wait` and `end_session_wait` first.
+//! `save_session_wait` and `close_session_wait` first.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -190,7 +190,7 @@ pub(crate) fn save_session_wait(state: &Path, mut wait: SessionWait) -> Result<S
 /// # Errors
 ///
 /// `HubError::File` when a file cannot be read, parsed or written.
-pub(crate) fn end_session_wait(
+pub(crate) fn close_session_wait(
     state: &Path,
     id: &str,
     ended: WaitEnd,
