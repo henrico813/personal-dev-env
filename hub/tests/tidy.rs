@@ -1510,6 +1510,7 @@ fn run_clean_keeps_worker_with_recent_request() {
     let requests = test_tools.state_folder().join("approval");
     fs::create_dir_all(&requests).unwrap();
     let request = json!({
+        "version": 1,
         "state": "ran",
         "pane_id": "w1:demo-kb-001-impl",
         "created": (Timestamp::now() - SignedDuration::from_mins(10)).to_string(),

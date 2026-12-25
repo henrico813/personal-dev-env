@@ -144,11 +144,7 @@ fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<Strin
             let left = request
                 .find_time_left(now)
                 .map_or_else(String::new, |left| format!(" {} left", format_span(left)));
-            format!(
-                "approval {}{left} {}",
-                request.reference(),
-                request.pull_request
-            )
+            format!("approval {}{left} {}", request.reference(), request.summary)
         })
         .collect();
     if saved.bad_files > 0 {

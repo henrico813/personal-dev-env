@@ -34,8 +34,10 @@ fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
 fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDuration, source: Value) {
     let now: Timestamp = NOW.parse().unwrap();
     let mut request = json!({
+        "version": 1,
         "id": id,
         "state": state,
+        "tool": "github",
         "payload": {"repo": "demo/app", "args": ["pr", "merge", "20"]},
         "updated": (now - changed_age).to_string(),
     });
@@ -89,7 +91,7 @@ fn run_requests_shows_state_and_filing_session() {
     assert_eq!(
         outcome.lines,
         [
-            "REF      SESSION           STATE     AGE    PULL REQUEST",
+            "REF      SESSION           STATE     AGE    SUMMARY",
             "Aaa0005  -                 approved  2m     app #20 merge",
             "Aaa0004  demo-kb-008-impl  pending   5m     app #20 merge",
             "Aaa0001  demo-kb-007-impl  ran       40m    app #20 merge",
@@ -139,8 +141,65 @@ fn run_requests_hides_old_or_orphaned_requests() {
     assert_eq!(
         outcome.lines,
         [
-            "REF      SESSION           STATE  AGE  PULL REQUEST",
+            "REF      SESSION           STATE  AGE  SUMMARY",
             "Aaa0001  demo-kb-007-impl  ran    40m  app #20 merge",
         ]
     );
+}
+
+/// pdev saves every tool's requests in one folder, a GitHub request
+/// beside another tool's. The list must name the other tool's request
+/// by the `card` object in its file, or the user never learns what
+/// waits.
+#[test]
+fn run_requests_names_other_tool_by_card() {
+    let (test_tools, requests) = make_tools_with_live_agents();
+    write_request(
+        &requests,
+        "aa0004",
+        "pending",
+        SignedDuration::from_mins(5),
+        json!({"session_id": "ses_008"}),
+    );
+    let approval = json!({
+        "version": 1,
+        "id": "bb0001",
+        "state": "pending",
+        "tool": "tracker",
+        "updated": "2026-11-16T09:58:00Z",
+        "pane_id": "w1:demo-kb-007-impl",
+        "card": {"tool": "Tracker", "action": "close issue", "target": "#12", "where": "PROJ project"},
+    });
+    fs::write(requests.join("bb0001.json"), approval.to_string()).unwrap();
+
+    let outcome = run_requests(&test_tools.tools(), false, NOW.parse().unwrap()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "REF      SESSION           STATE    AGE  SUMMARY",
+            "Abb0001  demo-kb-007-impl  pending  2m   Tracker: close issue #12, PROJ project",
+            "Aaa0004  demo-kb-008-impl  pending  5m   app #20 merge",
+        ]
+    );
+}
+
+/// Agents read what a request changes from the `summary` key of
+/// `--json`. Under another key name they would find nothing to tell
+/// the user.
+#[test]
+fn run_requests_json_gives_summary_key() {
+    let (test_tools, requests) = make_tools_with_live_agents();
+    write_request(
+        &requests,
+        "aa0004",
+        "pending",
+        SignedDuration::from_mins(5),
+        json!({"session_id": "ses_008"}),
+    );
+
+    let outcome = run_requests(&test_tools.tools(), true, NOW.parse().unwrap()).unwrap();
+
+    let listed: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    assert_eq!(listed["requests"][0]["summary"], "app #20 merge");
 }

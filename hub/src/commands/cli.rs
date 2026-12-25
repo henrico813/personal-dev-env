@@ -636,9 +636,9 @@ a merge, a done card, or never
     ///
     /// Reads the approval request files and prints each live
     /// session's requests from the last day, and every open request,
-    /// with its state, one of pending, approved, running, declined, ran or
-    /// expired. Only pending waits on the user. Run it before you tell
-    /// the user an approval waits.
+    /// with its state, one of pending, approved, running, declined, ran,
+    /// interrupted, expired or needs a newer hub. Only pending waits on
+    /// the user. Run it before you tell the user an approval waits.
     #[command(after_help = "Example: hub requests --json")]
     Requests {
         /// Print the same facts as JSON

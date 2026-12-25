@@ -19,7 +19,7 @@ use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::{ProgramError, ProgramName, SessionRef};
-use crate::external::requests::PrRequest;
+use crate::external::requests::RequestSource;
 use crate::watch::wait;
 
 /// The facts of every session, and what the status view needs beside
@@ -545,14 +545,14 @@ fn has_newer_live_session(
 
 /// Tells whether one of the requests came from the agent's pane or
 /// session.
-pub(crate) fn match_open_request(agent: &Agent, requests: &[PrRequest]) -> bool {
+pub(crate) fn match_open_request(agent: &Agent, requests: &[RequestSource]) -> bool {
     requests
         .iter()
         .any(|request| is_request_from(agent, request))
 }
 
 /// Tells whether the request came from the agent's pane or session.
-pub(crate) fn is_request_from(agent: &Agent, request: &PrRequest) -> bool {
+pub(crate) fn is_request_from(agent: &Agent, request: &RequestSource) -> bool {
     request.pane_id.as_deref() == Some(agent.pane_id.as_str())
         || (request.session_id.is_some() && request.session_id == agent.session_id)
 }
@@ -586,11 +586,11 @@ mod tests {
     fn match_open_request_needs_pane_or_session() {
         struct Case {
             name: &'static str,
-            request: PrRequest,
+            request: RequestSource,
             agent_session: Option<&'static str>,
             matched: bool,
         }
-        let make_request = |pane_id: Option<&str>, session_id: Option<&str>| PrRequest {
+        let make_request = |pane_id: Option<&str>, session_id: Option<&str>| RequestSource {
             pane_id: pane_id.map(str::to_owned),
             session_id: session_id.map(str::to_owned),
         };

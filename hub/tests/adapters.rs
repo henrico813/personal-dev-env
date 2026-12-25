@@ -938,6 +938,7 @@ mod requests {
     use std::fs;
 
     use hub::external::requests::RequestFolder;
+    use jiff::Timestamp;
     use serde_json::json;
 
     use super::common::TempFolder;
@@ -952,23 +953,23 @@ mod requests {
         let write = |name: &str, text: String| fs::write(folder.path().join(name), text).unwrap();
         write(
             "a.json",
-            json!({"state": "pending", "pane_id": "w1:p7"}).to_string(),
+            json!({"version": 1, "state": "pending", "pane_id": "w1:p7"}).to_string(),
         );
         write(
             "b.json",
-            json!({"state": "running", "session_id": "ses_b"}).to_string(),
+            json!({"version": 1, "state": "running", "session_id": "ses_b"}).to_string(),
         );
         write(
             "c.json",
-            json!({"state": "ran", "pane_id": "w1:p8"}).to_string(),
+            json!({"version": 1, "state": "ran", "pane_id": "w1:p8"}).to_string(),
         );
         write(
             "f.json",
-            json!({"state": "approved", "pane_id": "w1:p6"}).to_string(),
+            json!({"version": 1, "state": "approved", "pane_id": "w1:p6"}).to_string(),
         );
         write(
             "d.json",
-            json!({"state": "declined", "pane_id": "w1:p9"}).to_string(),
+            json!({"version": 1, "state": "declined", "pane_id": "w1:p9"}).to_string(),
         );
         write("e.json", "{cut off".to_owned());
         write("notes.txt", "not a request".to_owned());
@@ -992,6 +993,34 @@ mod requests {
             ]
         );
         assert_eq!(open.bad_files, 1);
+    }
+
+    /// A hub cannot trust the state of a request file whose version it
+    /// does not know, such as version 2 or no version. It must list the
+    /// file as `needs a newer hub` and never count it as open. Otherwise
+    /// the hub could report an approval as waiting from a state it
+    /// misreads.
+    #[test]
+    fn list_saved_requests_distrusts_unknown_version() {
+        let folder = TempFolder::new();
+        let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
+        let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});
+        fs::write(folder.path().join("version-2.json"), newer.to_string()).unwrap();
+        fs::write(
+            folder.path().join("no-version.json"),
+            unversioned.to_string(),
+        )
+        .unwrap();
+
+        let saved = RequestFolder::new(folder.path().to_owned())
+            .list_saved_requests(Timestamp::now())
+            .unwrap();
+
+        assert_eq!(saved.requests.len(), 2);
+        for request in &saved.requests {
+            assert_eq!(request.state, "needs a newer hub", "{}", request.id);
+            assert!(!request.is_open, "{}", request.id);
+        }
     }
 }
 

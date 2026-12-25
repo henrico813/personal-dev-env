@@ -169,7 +169,7 @@ class TestIsRequestLost:
 
 
 class TestDescribeRequest:
-    """A lost request's line, and its blanks for an unreadable payload."""
+    """A lost request's line names where it acts and its command."""
 
     @pytest.mark.parametrize(
         "payload",
@@ -183,10 +183,10 @@ class TestDescribeRequest:
     ) -> None:
         """A payload the sweep cannot read gives no repository or command.
 
-        Another tool's payload may be any JSON value, and so may its
-        ``args``. Reading either as a GitHub request's would stop the
-        whole sweep, and every other kind of lost work would go
-        unlisted.
+        A request file edited by hand may hold any JSON value as its
+        payload, and so may the payload's ``args``. Reading either as
+        a GitHub request's would stop the whole sweep, and every other
+        kind of lost work would go unlisted.
         """
         record = {
             "id": "cd1234ef99",
@@ -198,6 +198,35 @@ class TestDescribeRequest:
         line = pde_sweep.describe_request(record)
 
         assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+
+    def test_other_tool_request_uses_approval_card(self) -> None:
+        """Another tool's request is named by its ``card`` object.
+
+        Only a GitHub request has a gh command in its payload. Without
+        that object, which holds what the approval popup shows, a lost
+        request of another tool would show ``-`` for its place and
+        subject, and the user could not tell what it asked for.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "tool": "tracker",
+            "card": {
+                "tool": "Tracker",
+                "action": "close issue",
+                "target": "#12",
+                "where": "PROJ project",
+                "subject": "Save fails",
+            },
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == (
+            "cd1234ef pending 2026-12-20T10:00 PROJ project Tracker"
+            " close issue #12 | Save fails"
+        )
 
 
 class TestClassifyWorktree:
@@ -401,6 +430,15 @@ class TestRun:
                     "id": "ab5246d8ffff",
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
+                    # pdev saves a card object for a GitHub request too,
+                    # but the sweep's line for it must come from the
+                    # payload.
+                    "tool": "github",
+                    "card": {
+                        "action": "create PR",
+                        "where": "o/r",
+                        "subject": "Add the thing",
+                    },
                     "payload": {
                         "args": ["pr", "create"],
                         "repo": "o/r",
