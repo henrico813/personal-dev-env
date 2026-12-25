@@ -25,6 +25,10 @@ var toolFamilies = map[string]toolFamily{
 		allowed:  []string{"pdev/internal/approval"},
 		importer: "pdev/cmd/pde-gh",
 	},
+	"pdev/internal/requesttool": {
+		allowed:  []string{"pdev/internal/approval"},
+		importer: "pdev/cmd/request",
+	},
 	"pdev/internal/branchcheck": {
 		allowed:  []string{"pdev/internal/toolcli"},
 		importer: "pdev/cmd/dev-helpers",
@@ -48,6 +52,16 @@ func TestToolFamiliesImportOnlySharedPackages(t *testing.T) {
 			if importer != family.importer && importer != pkg && slices.Contains(list, pkg) {
 				t.Errorf("%s imports %s; only %s may", importer, pkg, family.importer)
 			}
+		}
+	}
+}
+
+// The gh and request families share approval, so a pdev import in
+// approval would join them through it.
+func TestApprovalImportsNoPdevPackage(t *testing.T) {
+	for _, imported := range listModuleImports(t)["pdev/internal/approval"] {
+		if strings.HasPrefix(imported, "pdev/") {
+			t.Errorf("pdev/internal/approval imports %s; it may import no pdev package", imported)
 		}
 	}
 }
