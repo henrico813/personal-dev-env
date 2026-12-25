@@ -56,7 +56,14 @@ The folder holds these files, among others:
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
-- `rules-archive.md`: rules that `hub rules prune` moved out.
+- `rules-archive.md`: ended rules, moved out by `hub rules prune` or
+  by `hub approval`.
+- `rules-approved.json`: the SHA-256 hash of each rule line the user
+  approved. The `hub approval` command, which `hub --help`
+  does not list, writes it when `request`, pdev's approval
+  program, runs that command.
+  `pdev/docs/reference/request-command.md` describes the JSON that
+  `request` and the command exchange.
 
 ## --machine
 
@@ -305,8 +312,11 @@ the tag is unknown, stays live, and a line
 `unchecked, REASON: RULE` follows the count.
 
 `prune` appends the ended rules to `rules-archive.md`, rewrites
-`rules.md` without them, and prints
+`rules.md` without them, drops their hashes from
+`rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
+When rules have ended and `rules-approved.json` does not parse, `prune`
+exits 1 and moves no rule.
 
 ### brief
 

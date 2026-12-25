@@ -9,6 +9,7 @@ use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
 use super::handoff::Harness;
+use super::rules::AdapterStep;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
 use crate::external::programs::ProgramName;
@@ -351,6 +352,11 @@ a merge, a done card, or never
         /// prune, to move ended rules to rules-archive.md
         action: Option<RulesAction>,
     },
+    // `request`, pdev's approval program, runs this command once to
+    // check a proposed change to `rules.md`, and again to write it after the
+    // user approves. A person never types it, so help hides it.
+    #[command(hide = true)]
+    Approval { step: AdapterStep },
     /// Put a question on a card
     ///
     /// Adds the question in FILE to the card's Open Questions, where
@@ -921,6 +927,7 @@ impl Command {
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
             Command::Rules { .. } => "rules",
+            Command::Approval { .. } => "approval",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
@@ -1075,6 +1082,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Brief { .. }
         | Command::Waiting { .. }
         | Command::Rules { .. }
+        | Command::Approval { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }
@@ -1107,7 +1115,7 @@ mod tests {
 
     use super::*;
 
-    /// Each command and `hub auto` step needs a paragraph for its
+    /// Each visible command and `hub auto` step needs a paragraph for its
     /// `--help` and an example of itself. Without them the user guesses
     /// from a one-line summary. An example copied from another command
     /// would show the wrong usage.
@@ -1119,6 +1127,7 @@ mod tests {
         let picks = hub.find_subcommand("picks").unwrap();
         let commands = hub
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(|command| (format!("hub {}", command.get_name()), command))
             .chain(
                 auto.get_subcommands()
@@ -1186,12 +1195,14 @@ mod tests {
 
     /// `hub --help` prints a command list written by hand, which once
     /// kept `board` as "check the mouse in a pane" long after it became
-    /// the phone board. Each line must match its command's first help
-    /// line, and carry `*` exactly when the command takes `--run`.
+    /// the phone board. Each visible command's line must match the first
+    /// line of that command's help, and carry `*` exactly when the command
+    /// takes `--run`.
     #[test]
     fn hub_help_list_matches_each_command() {
         let expected: Vec<(String, String)> = Cli::command()
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(|command| {
                 let takes_run = command.get_arguments().any(|arg| arg.get_id() == "run");
                 let mark = if takes_run { "*" } else { "" };
