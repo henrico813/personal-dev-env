@@ -47,7 +47,8 @@ const (
 	ChoiceGone = "gone"
 )
 
-// The record file format. LoadRecord refuses any other version.
+// The record file format. LoadRecord refuses any other version, and the hub's
+// RECORD_VERSION in hub/src/external/requests.rs must change with it.
 const RecordVersion = 1
 
 // One request of any tool, saved as $XDG_STATE_HOME/pde/approval/ID.json.

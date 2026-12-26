@@ -24,8 +24,13 @@ const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 /// state this hub trusts.
 const RECORD_VERSION: u64 = 1;
 
-/// The state shown for a file whose version is not `RECORD_VERSION`.
+/// The state shown for a file whose version is a whole number larger
+/// than `RECORD_VERSION`, which only a newer pdev writes.
 const NEEDS_NEWER_HUB: &str = "needs a newer hub";
+
+/// The state shown for a file with no version, or one no pdev reads,
+/// such as zero or a string.
+const UNKNOWN_VERSION: &str = "unknown version";
 
 /// How long a request keeps its session after its last change, in any
 /// state. A worker often files its next request soon after one runs.
@@ -45,13 +50,17 @@ pub struct RequestSource {
     pub session_id: Option<String>,
 }
 
-/// The open requests, the others changed in the last hour, and how
-/// many files did not parse.
+/// The open requests, the ones a newer pdev may still act on, the
+/// others changed in the last hour, and how many files did not parse.
 #[derive(Debug, Default)]
 pub struct OpenRequests {
     pub requests: Vec<RequestSource>,
-    /// Requests that changed in the last hour but are not open, such as
-    /// ones that ran, were declined or need a newer hub.
+    /// Requests whose `may_be_open` is true. The hub cannot tell
+    /// whether one waits.
+    pub newer: Vec<RequestSource>,
+    /// Requests that changed in the last hour and are in neither list
+    /// above, such as ones that ran, were declined or have an unknown
+    /// version.
     pub recent: Vec<RequestSource>,
     pub bad_files: usize,
 }
@@ -60,15 +69,20 @@ pub struct OpenRequests {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedRequest {
     pub id: String,
-    /// The saved `state`, `expired` for a pending or approved request
-    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file with no
-    /// version or one that is not `RECORD_VERSION`.
+    /// The saved `state`, or `expired` for a pending or approved
+    /// request past `REQUEST_EXPIRY`. A file of a larger version than
+    /// `RECORD_VERSION` gives `needs a newer hub` at any age, and a
+    /// file of no version or any other gives `unknown version`.
     pub state: String,
     /// pdev's runner may still act on it. Its file has version
     /// `RECORD_VERSION`, and its state is pending, approved or running,
     /// and changed within `REQUEST_EXPIRY`. A run that died stays
     /// `running` in its file, and nothing retries it.
     pub is_open: bool,
+    /// A newer pdev may still answer or run it, and this hub cannot
+    /// tell. Its file has a version larger than `RECORD_VERSION` and
+    /// changed within `REQUEST_EXPIRY`, whatever its state.
+    pub may_be_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
@@ -110,9 +124,9 @@ impl RequestFolder {
         &self.folder
     }
 
-    /// Returns requests still pending, approved or running, and the
-    /// others changed in the last hour by the system clock. A missing
-    /// folder is no requests.
+    /// Returns requests still pending, approved or running, those a
+    /// newer pdev may still act on, and the others changed in the last
+    /// hour by the system clock. A missing folder is no requests.
     pub fn list_open_requests(&self) -> io::Result<OpenRequests> {
         let now = Timestamp::now();
         let saved = self.list_saved_requests(now)?;
@@ -123,6 +137,8 @@ impl RequestFolder {
         for request in saved.requests {
             if request.is_open {
                 open.requests.push(request.source);
+            } else if request.may_be_open {
+                open.newer.push(request.source);
             } else if is_changed_recently(request.changed, now) {
                 open.recent.push(request.source);
             }
@@ -159,22 +175,49 @@ impl RequestFolder {
     }
 }
 
+/// How a request file's `version` compares with `RECORD_VERSION`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VersionKind {
+    Known,
+    /// A whole number larger than `RECORD_VERSION`.
+    Newer,
+    /// Missing, lower, or not a whole number, which no pdev reads.
+    Unknown,
+}
+
+/// Returns how the file's `version` compares with `RECORD_VERSION`.
+fn read_version_kind(raw: &Value) -> VersionKind {
+    match raw["version"].as_u64() {
+        Some(RECORD_VERSION) => VersionKind::Known,
+        Some(version) if version > RECORD_VERSION => VersionKind::Newer,
+        _ => VersionKind::Unknown,
+    }
+}
+
 /// Returns one request file's request, or `None` when it has no
-/// `state`.
+/// `state`. A file of a larger version needs none, since a newer pdev
+/// may save the state in another form.
 fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedRequest> {
-    let saved_state = raw["state"].as_str()?;
+    let version = read_version_kind(raw);
+    let saved_state = match (raw["state"].as_str(), version) {
+        (Some(saved_state), _) => saved_state,
+        (None, VersionKind::Newer) => "",
+        (None, _) => return None,
+    };
     let read_text = |field: &str| raw[field].as_str().map(str::to_owned);
     let changed = read_changed_time(raw, path);
     let is_old = changed.is_some_and(|changed| now.duration_since(changed) > REQUEST_EXPIRY);
     let is_expired = is_old && matches!(saved_state, "pending" | "approved");
     // A newer pdev may give a state another meaning, so the hub shows
     // no saved state of a version it does not know.
-    let has_known_version = raw["version"].as_u64() == Some(RECORD_VERSION);
-    let state = match (has_known_version, is_expired) {
-        (false, _) => NEEDS_NEWER_HUB,
-        (true, true) => "expired",
-        (true, false) => saved_state,
+    let state = match version {
+        VersionKind::Newer => NEEDS_NEWER_HUB,
+        VersionKind::Unknown => UNKNOWN_VERSION,
+        VersionKind::Known if is_expired => "expired",
+        VersionKind::Known => saved_state,
     };
+    let has_known_version = version == VersionKind::Known;
+    let has_newer_version = version == VersionKind::Newer;
     let has_open_state = OPEN_STATES.contains(&saved_state);
     let id = read_text("id").unwrap_or_else(|| {
         let stem = path.file_stem().unwrap_or_default();
@@ -184,6 +227,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         id,
         state: state.to_owned(),
         is_open: has_known_version && has_open_state && !is_old,
+        may_be_open: has_newer_version && !is_old,
         changed,
         summary: describe_approval_card(&raw["card"]),
         source: RequestSource {

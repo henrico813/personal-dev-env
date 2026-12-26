@@ -123,7 +123,8 @@ fn check_typed_replies(
 /// Returns one line per pending request, such as
 /// `approval A0016cd 1h12m left merge #15, demo/app`, and a
 /// line for request files that did not parse, since one may hold an
-/// approval that waits.
+/// approval that waits. A line counts the files a newer pdev may
+/// still act on, which only a newer hub can read.
 fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<String>, HubError> {
     let saved = tools
         .requests
@@ -149,6 +150,16 @@ fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<Strin
         .collect();
     if saved.bad_files > 0 {
         lines.push(format!("requests: {} files did not parse", saved.bad_files));
+    }
+    let newer_files = saved
+        .requests
+        .iter()
+        .filter(|request| request.may_be_open)
+        .count();
+    match newer_files {
+        0 => {}
+        1 => lines.push("requests: 1 file needs a newer hub".to_owned()),
+        count => lines.push(format!("requests: {count} files need a newer hub")),
     }
     Ok(lines)
 }

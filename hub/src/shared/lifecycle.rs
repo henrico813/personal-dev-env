@@ -78,6 +78,7 @@ pub(crate) enum KeptReason {
     GitFailed,
     UserInPane,
     ApprovalWaits,
+    NewerRequest,
     RecentRequest,
     CannotReopen,
     AnotherHub,
@@ -99,6 +100,7 @@ impl KeptReason {
             KeptReason::GitFailed => "git failed",
             KeptReason::UserInPane => "user in pane",
             KeptReason::ApprovalWaits => "approval waits",
+            KeptReason::NewerRequest => "request needs a newer hub",
             KeptReason::RecentRequest => "request in the last hour",
             KeptReason::CannotReopen => "cannot reopen",
             KeptReason::AnotherHub => "another hub",
@@ -151,8 +153,12 @@ pub(crate) struct SessionFacts {
     /// request. A request file
     /// that does not parse sets it for every running session.
     pub approval_pending: bool,
+    /// True when this session's pane or session ID filed a request
+    /// file of a version newer than this hub reads, changed in the
+    /// last four hours. A newer pdev may still answer or run it.
+    pub request_needs_newer_hub: bool,
     /// True when this session's pane or session ID filed an
-    /// approval request that is no longer open and changed in the
+    /// approval request that is not open and changed in the
     /// last hour. A worker that just merged one pull request may still
     /// have more to do.
     pub filed_request_recently: bool,
@@ -382,14 +388,18 @@ fn make_close_unless_user_waits(facts: &SessionFacts, agent: &Agent, why: &str) 
     find_focus_or_approval(facts, agent).unwrap_or_else(|| make_verdict(Lifecycle::ToClose, why))
 }
 
-/// Returns a kept verdict when the user is in the pane, or a
-/// approval request from it waits or changed in the last hour.
+/// Returns a kept verdict when the user is in the pane, or an
+/// approval request from it waits, may wait or changed in the last
+/// hour.
 fn find_focus_or_approval(facts: &SessionFacts, agent: &Agent) -> Option<Verdict> {
     if agent.focused {
         return Some(make_kept(KeptReason::UserInPane));
     }
     if facts.approval_pending {
         return Some(make_kept(KeptReason::ApprovalWaits));
+    }
+    if facts.request_needs_newer_hub {
+        return Some(make_kept(KeptReason::NewerRequest));
     }
     if facts.filed_request_recently {
         return Some(make_kept(KeptReason::RecentRequest));
@@ -712,6 +722,23 @@ mod tests {
                 expected: Lifecycle::Kept(KeptReason::WaitsOnJob),
             },
             Row {
+                id: "review-approval-and-newer-request",
+                facts: SessionFacts {
+                    approval_pending: true,
+                    request_needs_newer_hub: true,
+                    ..make_facts(worker)
+                },
+                expected: Lifecycle::Kept(KeptReason::ApprovalWaits),
+            },
+            Row {
+                id: "done-newer-request",
+                facts: SessionFacts {
+                    request_needs_newer_hub: true,
+                    ..make_facts_with_stage(Stage::Done)
+                },
+                expected: Lifecycle::Kept(KeptReason::NewerRequest),
+            },
+            Row {
                 id: "done-recent-request",
                 facts: SessionFacts {
                     filed_request_recently: true,
@@ -830,6 +857,7 @@ mod tests {
             KeptReason::GitFailed,
             KeptReason::UserInPane,
             KeptReason::ApprovalWaits,
+            KeptReason::NewerRequest,
             KeptReason::RecentRequest,
             KeptReason::CannotReopen,
             KeptReason::AnotherHub,
@@ -861,6 +889,7 @@ mod tests {
                     | KeptReason::GitFailed
                     | KeptReason::UserInPane
                     | KeptReason::ApprovalWaits
+                    | KeptReason::NewerRequest
                     | KeptReason::RecentRequest
                     | KeptReason::CannotReopen
                     | KeptReason::AnotherHub
