@@ -18,7 +18,7 @@ import (
 // ignored; this test checks that the queue applies the pause and the reset
 // to every request, not only the first.
 func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
-	master, layout := queueTwoMerges(t)
+	master, layout := queueTwoRequests(t)
 	press := fmt.Sprintf("\x1b[<0;10;%dM", layout.ApproveTop)
 	// Run the queue in the background; approvePopup returns once no
 	// undismissed request is left.
@@ -63,10 +63,10 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	}
 }
 
-// queueTwoMerges saves two pending merges, oldest first, and points the popup
-// at a new pseudo-terminal. It returns the terminal's master side and the
+// Saves two pending requests, oldest first, and points the popup at a new
+// pseudo-terminal. It returns the terminal's master side and the
 // first request's button layout.
-func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
+func queueTwoRequests(t *testing.T) (*os.File, terminal.Layout) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
@@ -102,7 +102,7 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 // workspace while it is open, and only then, or the inbox cannot lead the
 // user to it.
 func TestPopupShowsAskerAndSavesWorkspace(t *testing.T) {
-	master, _ := queueTwoMerges(t)
+	master, _ := queueTwoRequests(t)
 	// Herdr passes the workspace only in the plugin context, as in this
 	// trimmed copy from a real popup.
 	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"workspace_id":"w1G","workspace_label":"home-docs-stash","tab_id":"w1G:t1","focused_pane_id":"w1G:p1","invocation_source":"api","correlation_id":"plugin-pane"}`)
@@ -158,7 +158,7 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 // The popup must move to the next waiting request, and its first key must
 // reach that request.
 func TestPopupMovesOnKeepingNextKey(t *testing.T) {
-	master, _ := queueTwoMerges(t)
+	master, _ := queueTwoRequests(t)
 	done := make(chan int, 1)
 	go func() { done <- approvePopup("first") }()
 	approvaltest.ReadUntil(t, master, "1 of 2")
@@ -183,7 +183,7 @@ func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 // With no other request waiting, the popup must close once its request
 // expires. Moving on must not dismiss or answer that request.
 func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
-	master, _ := queueTwoMerges(t)
+	master, _ := queueTwoRequests(t)
 	answerElsewhere(t, "second", approval.StateDeclined)
 	done := make(chan int, 1)
 	go func() { done <- approvePopup("first") }()

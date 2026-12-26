@@ -297,6 +297,26 @@ esac`)
 	}
 }
 
+// With nothing waiting here and no other machine saved, Ctrl+b a must still
+// show a notification, or the key seems to do nothing. Its title names no
+// tool, since the inbox serves the requests of every tool.
+func TestInboxNotifiesWhenNothingWaits(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// The fake herdr lists no saved machine and logs every call.
+	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
+
+	code := openInbox()
+
+	calls, _ := os.ReadFile(log)
+	want := "notification show Approval --body No approvals waiting\n"
+	if code != 0 {
+		t.Errorf("exit = %d, want 0", code)
+	}
+	if !strings.Contains(string(calls), want) {
+		t.Errorf("herdr calls = %q, want %q", calls, want)
+	}
+}
+
 // Herdr runs Ctrl+b a with its server's PATH. On a computer whose Herdr
 // started without ~/.local/bin on PATH, the inbox could not find herdr and
 // showed nothing, so a dismissed request could not be reopened. The inbox

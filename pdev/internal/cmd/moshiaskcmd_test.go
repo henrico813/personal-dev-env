@@ -199,7 +199,7 @@ func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 
 // A decision is final. A yes saved after a decline, such as from
 // pde-pr-approve left open while the popup declined, must not approve the
-// request and let gh post.
+// request and let its change run.
 func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	if err := buildTrackerRecord("declined", approval.StateDeclined).SaveChange(); err != nil {
@@ -260,7 +260,7 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 // moshi-hook refuses a source with spaces or capitals, so a card's tool name
 // sent as the source would never reach the phone. The registry name is the
 // source, and only a card that shows a tool name adds a label.
-func TestMoshiAskNamesToolAsSource(t *testing.T) {
+func TestMoshiAskSendsSourceAndLabel(t *testing.T) {
 	labeled := buildTrackerRecord("labeled", approval.StatePending)
 	labeled.Tool = "demo"
 	labeled.Card.Tool = "Demo tracker"

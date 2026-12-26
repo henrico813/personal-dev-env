@@ -13,7 +13,8 @@ safeguards are in
 
 1. Read the first lines: what is asked and of what, where it is, the
    Herdr workspace and agent, and its subject, such as a pull request's
-   number, repository and title. The text that will be posted follows.
+   number, repository and title. The start of the change follows, such
+   as the text a comment will post.
 2. To read the whole request, type `v`. It opens in `less`; press `q` to
    come back.
 3. To see what the agent is doing first, type `g`. The popup closes and
@@ -51,8 +52,8 @@ seconds, so requests may still wait there. Check from here with
 ## On the Phone
 
 Answer the question in the Moshi app. The phone shows only the first
-lines, not the text that will be posted, so use the popup or a terminal
-when the text matters.
+lines, not the change itself, so use the popup or a terminal when its
+text matters.
 
 For an agent in Herdr, the question reaches the phone 30 seconds after
 the request, and only if you have not answered by then. A rerun in
@@ -78,9 +79,12 @@ you did not expect it, decline it.
 
 ## When the Agent Reports Exit 3
 
+This section is about `pde-gh-write`, which files GitHub's requests.
+Another tool's command has its own exit codes and messages.
+
 Exit 3 means no one answered within 90 seconds. The request still waits:
-answer it as above, and `gh` runs within a second of your approval. When
-the agent runs the same command again, it prints
+answer it as above, and the runner starts the change within a second of
+your approval. When the agent runs the same command again, it prints
 `pde-gh-write: already ran ID, exit N`, where `N` is the exit code of
 `gh`, and what `gh` printed, such as the new PR's address. When `N` is
 not 0, the agent can ask again by putting `--retry` before `pr`, and

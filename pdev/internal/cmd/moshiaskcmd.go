@@ -87,9 +87,10 @@ func moshiAsk(args []string) int {
 	return 0
 }
 
-// Starts the moshi-hook ask arguments with the source and label that name
-// rec's tool. moshi-hook allows only lowercase letters, digits, dots, dashes
-// and underscores in a source, so that is the registry name, not the card's.
+// Builds the first arguments of moshi-hook ask, with the source and label
+// that name rec's tool. moshi-hook allows only lowercase letters, digits,
+// dots, dashes and underscores in a source, so that is the registry name, not
+// the card's.
 func buildSourceArgs(rec *approval.Record) []string {
 	hookArgs := []string{"ask", "--require-remote", "--source", rec.Tool}
 	if rec.Card.Tool != "" {

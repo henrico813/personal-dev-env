@@ -14,6 +14,8 @@
 | `pde-pr-approve --pde-runner ID` | Not for people: started by the same program, or by `pde-pr-approve` when an approval finds the runner dead, to run the request with its tool's registered adapter once it is approved |
 | `pde-gh approval-adapter prepare` and `run` | Not for people: started by pdev as the [adapter program](#adapter-program-messages) of `github` |
 
+### What pde-gh-write Accepts
+
 `OPERATION` is one of `create`, `edit`, `comment`, `review`, `merge`, `ready`,
 `close`, or `reopen`. Other operations and `--web` or `-w` are refused.
 Also refused, because the program could show text other than what `gh`
@@ -58,12 +60,12 @@ given, moves nothing and skips `card`.
 
 | State | Set by | Meaning |
 |---|---|---|
-| `pending` | `pde-gh-write` | Waiting for an answer |
-| `approved` | An answer | Approved in a terminal, popup, or phone; `gh` has not started |
+| `pending` | The program that files the request, such as `pde-gh-write` | Waiting for an answer |
+| `approved` | An answer | Approved in a terminal, popup, or phone; the run has not started |
 | `declined` | An answer | Declined in a terminal, popup, or phone |
-| `running` | Writer or runner | `gh` started; if found later, that run died |
-| `ran` | Writer or runner | `gh` exited; `exit_code` and `output` hold the result |
-| `interrupted` | Writer or runner | The run ended without pdev knowing whether the tool changed, such as an adapter program that timed out; it never runs again |
+| `running` | Filing program or runner | The run started; if found later, that run died |
+| `ran` | Filing program or runner | The run succeeded, or failed and changed nothing; `exit_code` and `output` hold the result |
+| `interrupted` | Filing program or runner | The run ended without pdev knowing whether the tool changed, such as an adapter program that timed out; it never runs again |
 
 ## pde-gh-write Exit Codes
 
@@ -201,15 +203,25 @@ one as a question. A line whose value is unknown is left out.
 
 | Line | Holds | Source |
 |---|---|---|
-| 1 | What is asked and of which PR: `comment #12`, `merge #185`, or `create PR`; `merge PR` when the number is unclear | The command |
-| 2 | The repository, or `dir: ` and the folder name when `gh` finds none | `--repo`, otherwise `gh repo view` |
+| 1 | What is asked and of what, such as `comment #12`. A card with a `tool` label starts with it, as in `Tracker: comment #12` | The card's `tool`, `action` and `target` |
+| 2 | Where, such as a repository or a project | The card's `where` |
 | 3 | The Herdr workspace and agent title, such as `app / review login fix`; the OpenCode session ID when Herdr does not know the agent | `herdr agent list`, found by `OPENCODE_SESSION_ID`, then `herdr workspace list` |
+| 4 | The subject, such as a title | The card's `subject` |
+
+The tool's adapter program fills the card once, when the request is
+made, and the Herdr lookups run once then too. Without
+`OPENCODE_SESSION_ID`, line 3 is left out and Herdr is not asked.
+
+GitHub's adapter fills its card like this:
+
+| Line | Holds | Source |
+|---|---|---|
+| 1 | `comment #12`, `merge #185`, or `create PR`; `merge PR` when the number is unclear | The command |
+| 2 | The repository, or `dir: ` and the folder name when `gh` finds none | `--repo`, otherwise `gh repo view` |
 | 4 | The new title when the request sets one, otherwise the PR's current title | The command, otherwise `gh pr view` |
 
-The lookups run once, when the request is made. Without
-`OPENCODE_SESSION_ID`, line 3 is left out and Herdr is not asked. For
-`pr edit`, the approval text also shows the PR's current title and body
-next to the requested ones.
+For `pr edit`, its approval text also shows the PR's current title and
+body next to the requested ones.
 
 ### Opening the Popup
 
@@ -318,9 +330,25 @@ moshi-hook ask --require-remote --source TOOL --timeout 4h QUESTION
 request's card shows a tool name, `--label NAME` follows `--source TOOL`,
 so the phone shows that name.
 
+`moshi-hook` refuses some names, and pdev does not check them first. A
+tool whose names break these rules gets no phone question; the popup
+and the terminal still work. A refused name is no decline: `moshi-hook
+ask` exits 2 on such a usage error, and pdev reads only exit 0 as yes
+and exit 1 as no. The request keeps waiting, and the refusal is saved
+in `moshi_error`. The rules:
+
+- `TOOL` must be 1 to 32 lowercase letters, digits, `.`, `_` or `-`,
+  and start with a letter or digit.
+- `TOOL` and `NAME` must not be the name of an agent `moshi-hook` has
+  built in, and `TOOL` must not be a name it keeps for its own
+  commands.
+- `NAME` must not be longer than the label limit of `moshi-hook`,
+  which its refusal prints.
+
 `QUESTION` is `Approve` and the first context line, followed by the other
-context lines, built from the saved record. Only these lines go to Moshi;
-the body and the rest of the command stay on this computer.
+context lines, built from the saved record. pdev sends Moshi only
+`TOOL`, `NAME` and these lines. The card's preview, its full text and
+the payload stay on this computer.
 `--require-remote` means only the phone can answer: `moshi-hook` never
 asks in the terminal instead.
 
@@ -393,8 +421,8 @@ Each run of an approved request adds one line to
 `${XDG_STATE_HOME:-~/.local/state}/pde/approval-runs.log`: the request ID,
 the tool name and the time in UTC, such as
 `3f9c... github 2026-12-20T18:04:11Z`. A rerun that prints a saved result
-adds no line. A request ID on two lines ran again, as after `--retry` or
-expiry. No program trims the log.
+adds no line. A request ID on two lines ran again, as after expiry or a
+retry, such as `pde-gh-write --retry`. No program trims the log.
 
 The fields of a record, with those omitted when empty marked as
 optional. Every tool's record has them:
@@ -403,7 +431,7 @@ optional. Every tool's record has them:
 |---|---|
 | `version` | The file format's version, `1`. A file with a higher version came from a newer pdev, and one with none from an older pdev; neither is answered or run |
 | `id` | Request ID |
-| `tool` | The tool the request changes, `github` for a pull request write |
+| `tool` | The tool the request changes, such as `github` for a pull request write |
 | `action` | The request's subcommand, such as `merge` |
 | `adapter` | The registry's program for the tool when the request was made, such as the path of `pde-gh` for `github`. The request never runs once the registry names another |
 | `payload` | The change the user approves, as the tool's adapter prepared it |
@@ -417,7 +445,7 @@ optional. Every tool's record has them:
 | `output` (optional) | Up to 64 KiB of the run's output |
 | `key`, `url` (optional) | What the run made or touched, when the adapter reports it |
 | `verified` (optional) | The adapter read the change back and it matches |
-| `unchanged` (optional) | A failed run changed nothing, so `--retry` may ask again. GitHub's adapter sets it for every run |
+| `unchanged` (optional) | A failed run changed nothing, so the request may be asked again, as `pde-gh-write --retry` does. GitHub's adapter sets it for every run |
 | `moshi_pid`, `runner_pid` (optional) | Process IDs of the running phone question and runner |
 | `dismissed` (optional) | Dismissed from the popup |
 | `moshi_error` (optional) | Why the last phone question ended without an answer; cleared when a new one starts |
@@ -492,8 +520,9 @@ The parsed command of `pde-gh-write` holds:
   the value of `--comment` or `-c`.
 
 The adapter is not asked for the ID. Looked-up values, such as the
-repository name and the PR title, are never part of it. `--retry` is
-left out too, so a rerun without it finds the same request.
+repository name and the PR title, are never part of it. `--retry`, an
+option of `pde-gh-write`, is left out too, so a rerun without it finds
+the same request.
 
 ## PR Number
 
@@ -511,12 +540,14 @@ the number, the write still works, but:
 
 | Limit | Value |
 |---|---|
-| Wait for an answer | 90 seconds |
+| Wait of `pde-gh-write` for an answer | 90 seconds |
 | Wait before asking the phone, when `HERDR_ENV` is `1` | Until the request is 30 seconds old |
 | Record expiry | 4 hours after the last change; saving `moshi_pid`, `moshi_error`, `runner_pid`, or `dismissed` alone is not a change |
-| Each `gh` and Herdr lookup while creating a request | 3 seconds |
+| Each Herdr lookup while creating a request | 3 seconds |
+| Each `gh repo view` and `gh pr view` lookup by GitHub's adapter while creating a request | 3 seconds |
+| Each stack lookup by GitHub's adapter | 10 seconds |
 | Each other-machine check by the inbox popup | 20 seconds |
 | Runner check interval | 1 second |
 | Popup check that its request still waits | 1 second |
-| Saved `gh` output | 64 KiB |
+| Saved output of a run | 64 KiB |
 | Settle pause after each popup request appears | 600 milliseconds |

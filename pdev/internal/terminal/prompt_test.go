@@ -73,7 +73,11 @@ func waitForQuestion(t *testing.T, master *os.File) {
 func TestAskYesNoNamesNoTool(t *testing.T) {
 	master, terminal := approvaltest.OpenPTY(t)
 
-	go func() { _, _ = AskYesNo(terminal) }()
+	answered := make(chan string, 1)
+	go func() { choice, _ := AskYesNo(terminal); answered <- choice }()
 
 	approvaltest.ReadUntil(t, master, "Approve this request?")
+	// Answer, so the prompt returns before the test ends.
+	approvaltest.WriteTerminal(t, master, "no\n")
+	approvaltest.Receive(t, answered)
 }

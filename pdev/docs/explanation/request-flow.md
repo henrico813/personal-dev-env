@@ -1,5 +1,9 @@
 # How a Request Runs gh Once
 
+This page follows a request of one tool, GitHub, from the agent's
+command to the run. The lock, the runner, the phone question and expiry
+work the same for every registered tool.
+
 Coding agents post to your pull requests: they open them, comment, change
 titles, and merge. A duplicate or unwanted post is visible to everyone and
 has to be cleaned up by hand. Agents also rerun a command to find out what
@@ -86,18 +90,21 @@ Details the program looks up on GitHub, such as the repository name and the
 PR title shown to you, are not part of the ID. If a lookup fails on a rerun,
 the rerun still finds the same request.
 
-## Why gh Runs Only Once
+## Why a Request Runs Only Once
 
 Only one program at a time can work on a request; the others wait their
 turn. This is called holding the request's lock. Saving a request,
-recording your answer, and running `gh` all happen while holding it, so if
-an agent runs an approved command twice at once, the second run waits and
-then finds that `gh` already ran. The runner follows the same rule, so `gh`
-runs once whether the runner or a rerun gets there first.
+recording your answer, and running the request all happen while holding
+it. If an agent runs an approved command twice at once, the second run
+waits and then finds that the request already ran. The runner follows
+the same rule. So the tool's adapter program runs the request once,
+whether the runner or a rerun gets there first. For GitHub, that
+program runs `gh`.
 
-Before starting `gh`, the program marks the record as running. A record
-found still marked running means that run died partway. It is reported as
-interrupted and never run again, because `gh` may already have posted.
+Before starting the adapter program, pdev marks the record as running. A
+record found still marked running means that run died partway. It is
+reported as interrupted and never run again, because the tool may
+already have changed.
 
 ## Why the Agent's Command Waits Only 90 Seconds
 
@@ -116,8 +123,9 @@ checks the record until the request is answered or expires. When the
 request is approved, it looks the record's tool up in the registry and
 starts that program the same way the waiting command would, holding the
 lock, in the directory where the request was made. For `github` that
-program is `pde-gh`, which runs `gh`. The runner saves what `gh` printed
-in the record, so the agent's next rerun can print it.
+program is `pde-gh`, which runs `gh`. The runner saves what the program
+reports as the run's output in the record, so the agent's next rerun can
+print it.
 
 ### Which gh the Runner Uses
 
@@ -147,11 +155,11 @@ not stop, and does not wait for it. That program is
 same as the request's lifetime.
 
 When you answer on the phone, it saves your answer if the request is still
-waiting. It never runs `gh`; the runner, the agent's waiting command, or
-its next rerun does that. An answer in the popup or a terminal, or the
-request expiring, ends the phone question. A question `moshi-hook` has
-already sent stays on your phone, though; the next section explains why
-and how the program avoids sending one.
+waiting. It never runs the request; the runner, the agent's waiting
+command, or its next rerun does that. An answer in the popup or a
+terminal, or the request expiring, ends the phone question. A question
+`moshi-hook` has already sent stays on your phone, though; the next
+section explains why and how the program avoids sending one.
 
 ### Why the Phone Waits 30 Seconds
 

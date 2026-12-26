@@ -90,11 +90,10 @@ esac`)
 	waitForFile(t, done)
 }
 
-// OpenCode runs every agent's tools under one shared server, so a
-// subagent's shell inherits the server's HERDR_PANE_ID: the pane the server
-// started in, which belongs to another agent. Using that pane once labeled a
-// merge request with another workspace's agent, and the owner declined it as
-// suspicious. A subagent Herdr does not list must show its session ID instead.
+// OpenCode runs every agent's tools under one shared server, so a subagent's
+// shell inherits HERDR_PANE_ID, the pane of the agent that started the server.
+// Using that pane once labeled a request with another workspace's agent, so a
+// subagent Herdr does not list must show its session ID instead.
 func TestSubagentRequestNeverNamesServerPane(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr lists only the main agent that started the server, in
