@@ -463,18 +463,30 @@ approval popups.
 ## Request ID
 
 The ID is the SHA-256 of the JSON array
-`[command, title, body, directory]`:
+`[tool, action, request, directory]`, the same for every tool:
 
-- `command` is `gh` followed by each original argument quoted, as shown to the
-  approver.
-- `title` is the value of `--title`, `-t`, or `--subject`.
-- `body` is the value of `--body` or `-b`, or the contents of the
-  `--body-file` or `-F` file. For `pr close` and `pr reopen`, it is the
-  value of `--comment` or `-c`.
-- `directory` is the working directory of `pde-gh-write`.
+- `tool` is the tool's name in the [registry](adapter-registry.md),
+  `github` for `pde-gh-write`.
+- `action` is the request's action. For `pde-gh-write` it is the
+  `OPERATION`, such as `merge`.
+- `request` is the bytes the filing program hands the adapter's
+  `prepare`, which JSON encodes as base64. `pde-gh-write` sends its
+  parsed command as JSON, the `Request` in `internal/ghtool/request.go`.
+- `directory` is the folder the request was made in. For `pde-gh-write`
+  it is the working directory.
 
-Looked-up values, such as the repository name and the PR title, are never
-part of the ID.
+The parsed command of `pde-gh-write` holds:
+
+- The arguments, and `gh` followed by each original argument quoted, as
+  shown to the approver.
+- The title, which is the value of `--title`, `-t`, or `--subject`.
+- The body, which is the value of `--body` or `-b`, or the contents of
+  the `--body-file` or `-F` file. For `pr close` and `pr reopen`, it is
+  the value of `--comment` or `-c`.
+
+The adapter is not asked for the ID. Looked-up values, such as the
+repository name and the PR title, are never part of it. `--retry` is
+left out too, so a rerun without it finds the same request.
 
 ## PR Number
 

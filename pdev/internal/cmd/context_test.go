@@ -60,11 +60,10 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	}
 }
 
-// With several sessions asking at once, the approver tells requests apart
-// by repository, Herdr workspace, session, and PR title, so the Herdr
-// notification pde-gh starts for a new request must record the agent. Before this, the popup led with the request ID and the
-// phone said only "current repository", so the Herdr workspace and agent
-// title are what now tell the approver which of several agents asked.
+// With several sessions asking at once, the approver tells requests apart by
+// Herdr workspace and session, beside what each tool's card shows, such as a
+// repository and PR title. The Herdr notification started for a new request
+// must record the agent, or the approver cannot tell which agent asked.
 func TestRequestRecordsHerdrAgentContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr lists one agent for session ses_1 and its workspace, and
@@ -140,7 +139,7 @@ esac`)
 	}
 }
 
-// Saves rec as the request pde-gh would leave waiting.
+// Saves rec as a request left waiting by the program that filed it.
 func saveRequest(t *testing.T, rec *approval.Record) {
 	t.Helper()
 	if err := rec.SaveChange(); err != nil {

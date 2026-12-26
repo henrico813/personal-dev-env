@@ -27,7 +27,7 @@ func TestMainPicksModeByName(t *testing.T) {
 			stderr: prWriteMessage + "\n"},
 		{
 			name:   "adapter program",
-			args:   []string{"/home/me/.local/bin/pde-gh", "approval-adapter"},
+			args:   []string{"/usr/local/bin/pde-gh", "approval-adapter"},
 			code:   exitRejected,
 			stderr: "pde-gh: usage: pde-gh approval-adapter prepare|run\n",
 		},

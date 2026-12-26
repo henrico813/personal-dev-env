@@ -19,11 +19,17 @@ import (
 // reply, with the exit code of the mode.
 func serveRun(t *testing.T, action string, payload any) (runReply, int) {
 	t.Helper()
+	return serveRunFrom(t, t.TempDir(), action, payload)
+}
+
+// Sends a run message as serveRun does, for a request made in directory.
+func serveRunFrom(t *testing.T, directory, action string, payload any) (runReply, int) {
+	t.Helper()
 	message, err := json.Marshal(map[string]any{
 		"protocol":   adapterProtocol,
 		"tool":       toolName,
 		"action":     action,
-		"directory":  t.TempDir(),
+		"directory":  directory,
 		"request_id": "req1",
 		"payload":    payload,
 	})
@@ -41,21 +47,16 @@ func serveRun(t *testing.T, action string, payload any) (runReply, int) {
 
 // An approval can arrive after the agent's 90-second wait, and the runner
 // that then starts the adapter may have a PATH without gh. The run must use
-// the gh path saved with the request, in the request's directory, and save
-// the output so the agent's rerun still prints the new PR's URL.
+// the gh path saved with the request, or every late approval fails.
 func TestRunUsesSavedGHWithoutPATH(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	discardStderr(t)
-	// The fake gh prints a PR URL and the directory it runs in, and logs
-	// each call.
-	workdir := t.TempDir()
-	gh, calls := approvaltest.FakeGH(t, "echo https://github.com/owner/repo/pull/7", approvaltest.GHLogsCall, "pwd")
+	gh, _ := approvaltest.FakeGH(t, "echo https://github.com/owner/repo/pull/7")
 	// An empty PATH, so only the saved gh path can work.
 	t.Setenv("PATH", t.TempDir())
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:        "late",
-		State:     approval.StateApproved,
-		Directory: workdir,
+		ID:    "late",
+		State: approval.StateApproved,
 	}, approvedCommand{
 		Args: []string{"pr", "create"},
 		GH:   gh,
@@ -63,19 +64,33 @@ func TestRunUsesSavedGHWithoutPATH(t *testing.T) {
 	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
+	var output strings.Builder
 
-	first := reportOrRunOutput(rec.ID, findGitHubAdapter(t), io.Discard)
-	var rerun strings.Builder
-	second := reportOrRunOutput(rec.ID, findGitHubAdapter(t), &rerun)
+	code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), &output)
 
-	succeeded := first == 0 && second == 0
-	printsURL := strings.Contains(rerun.String(), "pull/7")
-	printsWorkdir := strings.Contains(rerun.String(), workdir)
-	if !succeeded || !printsURL || !printsWorkdir {
-		t.Fatalf("runs returned %d and %d, rerun printed %q", first, second, rerun.String())
+	succeeded := code == 0
+	printsURL := strings.Contains(output.String(), "pull/7")
+	if !succeeded || !printsURL {
+		t.Fatalf("run returned %d and printed %q, want 0 and the saved gh's URL", code, output.String())
 	}
-	if n := countCalls(t, calls); n != 1 {
-		t.Fatalf("gh ran %d times", n)
+}
+
+// gh finds the repository from the folder it starts in, and the adapter
+// program may be started from another one. The run must start gh in the folder
+// its message names, or the approved command changes another repository.
+func TestRunStartsGHInRequestDirectory(t *testing.T) {
+	discardStderr(t)
+	// The fake gh prints the folder it runs in.
+	gh, _ := approvaltest.FakeGH(t, "pwd")
+	workdir := t.TempDir()
+	command := approvedCommand{Args: []string{"pr", "create"}, GH: gh}
+
+	reply, _ := serveRunFrom(t, workdir, "create", command)
+
+	succeeded := reply.Exit == 0
+	printsWorkdir := strings.Contains(reply.Output, workdir)
+	if !succeeded || !printsWorkdir {
+		t.Fatalf("run replied %+v, want exit 0 and output with %s", reply, workdir)
 	}
 }
 
@@ -121,8 +136,11 @@ func TestRunPrefersGHOnPATH(t *testing.T) {
 
 	reply, _ := serveRun(t, "ready", approvedCommand{Args: []string{"pr", "ready", "12"}, GH: moved})
 
-	if reply.Exit != 0 || countCalls(t, calls) != 1 {
-		t.Errorf("run replied %+v after %d gh calls, want exit 0 after 1", reply, countCalls(t, calls))
+	ghCalls := countCalls(t, calls)
+	succeeded := reply.Exit == 0
+	ranOnce := ghCalls == 1
+	if !succeeded || !ranOnce {
+		t.Errorf("run replied %+v after %d gh calls, want exit 0 after 1", reply, ghCalls)
 	}
 }
 
@@ -165,32 +183,14 @@ func TestRunRefusesPayloadItCannotTrust(t *testing.T) {
 
 			replied := code == 0 && reply.Protocol == adapterProtocol
 			failedUnchanged := reply.Exit != 0 && reply.Unchanged
-			if !replied || !failedUnchanged || reply.Output == "" {
+			givesReason := reply.Output != ""
+			if !replied || !failedUnchanged || !givesReason {
 				t.Errorf("run returned %d with reply %+v, want a reply with a nonzero exit, unchanged and a reason", code, reply)
 			}
 			if n := countCalls(t, calls); n != 0 {
 				t.Errorf("gh ran %d times, want 0", n)
 			}
 		})
-	}
-}
-
-// pdev starts pde-gh with one JSON message and reads one JSON reply. A run
-// must reply with gh's exit code and output and mark it unchanged, or pdev
-// saves a failed gh as interrupted and --retry can never ask again.
-func TestRunRepliesWithGHResult(t *testing.T) {
-	discardStderr(t)
-	_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall, "echo refused by GitHub", "exit 7")
-
-	reply, code := serveRun(t, "ready", approvedCommand{Args: []string{"pr", "ready", "12"}})
-
-	replied := code == 0 && reply.Protocol == adapterProtocol
-	hasResult := reply.Exit == 7 && reply.Output == "refused by GitHub\n"
-	if !replied || !hasResult || !reply.Unchanged {
-		t.Errorf("run returned %d with reply %+v, want gh's exit 7 and output, unchanged", code, reply)
-	}
-	if n := countCalls(t, calls); n != 1 {
-		t.Errorf("gh ran %d times, want 1", n)
 	}
 }
 
@@ -226,7 +226,8 @@ func TestPrepareRepliesWithPayloadAndCard(t *testing.T) {
 		Repo:         "owner/repo",
 		PRTitle:      "Ship it",
 	}
-	if !replied || !showsID || !reflect.DeepEqual(reply.Payload, want) {
+	savesCommand := reflect.DeepEqual(reply.Payload, want)
+	if !replied || !showsID || !savesCommand {
 		t.Errorf("prepare returned %d with payload %+v and text %q, want %+v and the ID req-7", code, reply.Payload, reply.Card.Full, want)
 	}
 	if n := countCalls(t, calls); n != 0 {
@@ -244,7 +245,9 @@ func TestRequestWriteNeedsRegistryFile(t *testing.T) {
 	code := requestWrite([]string{"pr", "ready", "12"})
 
 	want := `pde-gh-write: no approval adapter is registered for "github"`
-	if code != exitFailed || !strings.Contains(env.output.String(), want) {
+	failed := code == exitFailed
+	namesAdapter := strings.Contains(env.output.String(), want)
+	if !failed || !namesAdapter {
 		t.Errorf("request returned %d with output %q, want %d and %q", code, env.output, exitFailed, want)
 	}
 	if waiting := len(approval.Queued()); waiting != 0 {

@@ -19,9 +19,9 @@ imports `ghtool`; `TestToolFamiliesImportOnlySharedPackages` in
 and `--json` output every `dev-helpers` tool shares, and only
 `cmd/dev-helpers` imports `branchcheck`.
 `pde-gh` starts `pde-pr-approve` from its own folder, and `pde-pr-approve`
-starts `pde-gh` as the adapter program the registry names, never by import. The popup, the terminal prompt, and the phone all
-return the same answers, `approval.ChoiceYes` and the others, and `cmd`
-saves them.
+starts `pde-gh` as the adapter program the registry names, never by import.
+The popup, the terminal prompt, and the phone all return the same answers,
+`approval.ChoiceYes` and the others, and `cmd` saves them.
 
 ## How the Programs Start
 
@@ -40,10 +40,10 @@ and `cmd.Main` from the first argument:
 | `pde-pr-approve --moshi-ask ID`, the phone question | `internal/cmd/moshiaskcmd.go` |
 
 `ghtool.go` and `cmd.go` hold each `Main` and its exit codes, and
-`ghtool.go` what `pde-gh` starts of `pde-pr-approve`. `answer.go` saves an answer from the terminal,
-the popup, or the phone. `approval/process.go` starts and stops the
-detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
-and herdr.
+`ghtool.go` what `pde-gh` starts of `pde-pr-approve`. `answer.go` saves an
+answer from the terminal, the popup, or the phone. `approval/process.go`
+starts and stops the detached programs. `ghtool/gh.go` and `cmd/herdr.go`
+hold the calls to gh and herdr.
 
 ## Where a Change Usually Goes
 

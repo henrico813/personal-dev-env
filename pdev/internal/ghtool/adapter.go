@@ -184,7 +184,7 @@ func readRunnableCommand(message adapterMessage) (approvedCommand, string, error
 		return approvedCommand{}, "", fmt.Errorf("saved request is not a gh pr command: %w", err)
 	}
 	approved.Directory = message.Directory
-	if len(approved.Args) < 2 || approved.Args[0] != "pr" {
+	if !isPRCommand(approved.Args) {
 		return approvedCommand{}, "", errors.New("saved request holds no gh pr command")
 	}
 	// run picks a merge by the action, so the two must name the same command.
@@ -196,6 +196,12 @@ func readRunnableCommand(message adapterMessage) (approvedCommand, string, error
 		return approvedCommand{}, "", errors.New("cannot find gh")
 	}
 	return approved, gh, nil
+}
+
+// Reports whether args start with pr and a subcommand, as every command
+// pde-gh-write files does.
+func isPRCommand(args []string) bool {
+	return len(args) >= 2 && args[0] == "pr"
 }
 
 // Returns the gh on PATH, or the one saved with the request. The detached

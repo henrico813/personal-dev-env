@@ -10,9 +10,10 @@ import (
 	"pdev/internal/approvaltest"
 )
 
-// Herdr runs pde-pr-approve for the popup and the inbox, and pde-gh starts
-// it for the phone question. If the first argument picked the wrong mode,
-// the popup would not open or the phone would never be asked.
+// Herdr runs pde-pr-approve for the popup and the inbox, and the program that
+// files a request starts it for the phone question. If the first argument
+// picked the wrong mode, the popup would not open or the phone would never be
+// asked.
 func TestMainPicksEntryMode(t *testing.T) {
 	cases := []struct {
 		name   string

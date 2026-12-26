@@ -28,9 +28,9 @@ const (
 // through pde-pr-approve, and the no-op runnerStart from starting a runner. A
 // test that needs either sets up a fake itself.
 func TestMain(m *testing.M) {
+	startedAsAdapter := picksAdapterMode(os.Args)
 	// The registry file below names this binary, so pdev starts it as the
 	// adapter program of "github".
-	startedAsAdapter := len(os.Args) > 1 && os.Args[1] == adapterMode
 	if startedAsAdapter {
 		applyTestValues()
 		os.Exit(Main(os.Args))

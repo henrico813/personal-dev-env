@@ -57,18 +57,19 @@ A running runner prints a line ending in `--pde-runner ID`, and a running
 phone question one ending in `--moshi-ask ID`. No output means that program
 is gone. For an agent in Herdr, a running phone question sends nothing to
 the phone until the request is 30 seconds old.
-If the record stays `approved`, the registry no longer names the program
-in the record's `adapter` field for its tool, so nothing may run it.
-`pde-gh-write` then prints `cannot run approved ID`. Run
-`pde-installer install` to write the file again, then rerun the command.
 
-If `pde-gh-write` prints `no approval adapter is registered for "github"`,
-no file in `~/.config/pde/approval-adapters.d/` names the tool `github`,
-so it filed nothing. `pde-installer install` writes `github.json` there on
-a full install. An error that names a file in that folder means the file
-is not JSON; fix or remove it, since one broken file stops every tool's
-requests. [Adapter registry files](../reference/adapter-registry.md) has
-the rules.
+If the record stays `approved`, the runner could not run it. Rerun the
+command; what `pde-gh-write` prints tells the cause:
+
+| `pde-gh-write` prints | Cause | What to do |
+|---|---|---|
+| `no approval adapter is registered for "github"` | No file in `~/.config/pde/approval-adapters.d/` names the tool `github`. A new request is not filed either | Run `pde-installer install`, which writes `github.json` there in the full profile, the only one that installs `pde-gh`. Then rerun the command |
+| An error that names a file in that folder | The file is not JSON or cannot be read, its `program` is not an executable absolute path, or two files name `github` | Fix or remove the file, since one broken file stops every tool's requests. Then rerun the command |
+| `cannot run approved ID`, then `is not the adapter of github` | The registry names `github`, but with another program than the one in the record's `adapter` field | Run `pde-installer install` to write the file again, then rerun the command |
+| `cannot run approved ID`, then `its payload does not match payload_sha256` | The saved `payload` changed after the request was made | Nothing runs it. Once the record expires, the same command asks again |
+
+[Adapter registry files](../reference/adapter-registry.md) has the
+registry's rules.
 
 A record that is `ran` with a nonzero `exit_code` and `cannot find gh` in
 `output` was approved when no `gh` could be found. Rerun the command with

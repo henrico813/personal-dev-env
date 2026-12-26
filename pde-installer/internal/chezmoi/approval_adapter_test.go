@@ -41,11 +41,9 @@ func renderGitHubAdapterFile(t *testing.T, home string, tiers ...any) string {
 
 // pde-gh-write files no request until a registry file names the installed
 // pde-gh as the adapter of "github", so a wrong path or name here stops
-// every pull request approval. Only full installs build pde-gh, so elsewhere
-// the file must render empty, which makes chezmoi remove it.
+// every pull request approval.
 func TestAdapterFileNamesInstalledProgram(t *testing.T) {
-	full := renderGitHubAdapterFile(t, "/home/me", "terminal", "workstation", "development")
-	client := renderGitHubAdapterFile(t, "/home/me", "terminal", "workstation")
+	full := renderGitHubAdapterFile(t, "/dest", "terminal", "workstation", "development")
 
 	var entry map[string]any
 	if err := json.Unmarshal([]byte(full), &entry); err != nil {
@@ -53,12 +51,19 @@ func TestAdapterFileNamesInstalledProgram(t *testing.T) {
 	}
 	want := map[string]any{
 		"tool":    "github",
-		"program": "/home/me/.local/bin/pde-gh",
+		"program": "/dest/.local/bin/pde-gh",
 		"args":    []any{"approval-adapter"},
 	}
 	if !reflect.DeepEqual(entry, want) {
 		t.Errorf("full install registers %v, want %v", entry, want)
 	}
+}
+
+// Only the development tier installs pde-gh. Without it the file must render
+// empty, which makes chezmoi remove it, or the registry names a missing program.
+func TestAdapterFileEmptyWithoutDevelopmentTier(t *testing.T) {
+	client := renderGitHubAdapterFile(t, "/dest", "terminal", "workstation")
+
 	if strings.TrimSpace(client) != "" {
 		t.Errorf("an install without pde-gh renders %q, want an empty file", client)
 	}

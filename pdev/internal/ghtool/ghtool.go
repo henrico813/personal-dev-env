@@ -33,12 +33,16 @@ func Main(args []string) int {
 	case "gh", "pde-gh-guard":
 		return guardGH(args[1:])
 	}
-	// The mode pdev starts for a request of the tool this program is
-	// registered for.
-	if len(args) > 1 && args[1] == adapterMode {
+	if picksAdapterMode(args) {
 		return serveAdapter(args[2:], os.Stdin, os.Stdout)
 	}
 	return requestWrite(args[1:])
+}
+
+// Reports whether the first argument picks the adapter mode, which pdev
+// starts for a request of the tool this program is registered for.
+func picksAdapterMode(args []string) bool {
+	return len(args) > 1 && args[1] == adapterMode
 }
 
 var (

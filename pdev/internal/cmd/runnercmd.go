@@ -29,9 +29,9 @@ func startOwnRunner(rec *approval.Record) {
 // registered adapter, so an approval that comes after the agent stopped
 // waiting still runs.
 func runOnceAnswered(id string) int {
-	// An empty path starts nothing, so only the sidebar marker of an expired
-	// request is left.
 	self, _ := os.Executable()
+	// An empty self starts nothing, so only the sidebar marker of an expired
+	// request is left.
 	if _, _, err := approval.RunOnceAnswered(id, runnerPoll, self); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed
