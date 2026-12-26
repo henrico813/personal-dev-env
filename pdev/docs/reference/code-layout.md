@@ -83,9 +83,9 @@ as the tool filed it, and the directory (`approval.BuildRecordID`). For
 GitHub the filed request is the parsed command, `ghtool.Request` as JSON.
 The record is saved as JSON with the tags in `approval.Record`, and a
 GitHub payload with the tags in `approvedCommand` in
-`internal/ghtool/adapter.go`. Changing what goes into the ID, a tag, or
-`approval.RecordVersion` makes the new build miss requests saved by the
-old one.
+`internal/ghtool/adapter.go`. Changing what goes into the ID or a tag
+makes the new build miss requests saved by the old one, and changing
+`approval.RecordVersion` makes it refuse them.
 
 ## Tests
 

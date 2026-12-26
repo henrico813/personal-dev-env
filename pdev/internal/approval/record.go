@@ -234,7 +234,7 @@ func (rec *Record) BuildRunInput() (RunInput, error) {
 	if hashSHA256(rec.Payload) != rec.PayloadSHA256 {
 		return RunInput{}, fmt.Errorf("request %s: its payload does not match payload_sha256", rec.ID)
 	}
-	if !IsStillRegistered(rec.Tool, rec.Adapter) {
+	if !isStillRegistered(rec.Tool, rec.Adapter) {
 		return RunInput{}, fmt.Errorf("request %s: %s is not the adapter of %s", rec.ID, rec.Adapter, rec.Tool)
 	}
 	return RunInput{ID: rec.ID, Action: rec.Action, Directory: rec.Directory, Payload: rec.Payload}, nil

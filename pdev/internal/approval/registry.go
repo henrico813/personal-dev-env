@@ -25,12 +25,12 @@ var builtInAdapters = map[string]string{"github": "pde-gh"}
 // tool, a tool no file or more than one file names, and a program that is not
 // an executable absolute path.
 func FindAdapter(tool string) (Adapter, error) {
+	if program, isBuiltIn := builtInAdapters[tool]; isBuiltIn {
+		return nil, fmt.Errorf("the %q adapter is built into %s, so no program is started for it", tool, program)
+	}
 	entry, err := findEntry(tool)
 	if err != nil {
 		return nil, err
-	}
-	if program, isBuiltIn := builtInAdapters[tool]; isBuiltIn {
-		return nil, fmt.Errorf("the %q adapter is built into %s, so no program is started for it", tool, program)
 	}
 	isAbsolute := filepath.IsAbs(entry.Program)
 	canRun := IsExecutable(entry.Program)
@@ -42,7 +42,7 @@ func FindAdapter(tool string) (Adapter, error) {
 
 // Reports whether the registry still names program as the adapter of tool,
 // as it did when a request was made.
-func IsStillRegistered(tool, program string) bool {
+func isStillRegistered(tool, program string) bool {
 	entry, err := findEntry(tool)
 	return err == nil && entry.Program == program
 }

@@ -10,9 +10,8 @@ import (
 	"time"
 )
 
-// The hub, pde-sweep and glimmer read request files by these keys, and a
-// record saved by an older build must still load. Renaming a field must keep
-// its key.
+// Other programs, such as the hub and pde-sweep, read request files by these
+// keys, and so does the next build of pdev. Renaming a field must keep its key.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{
 		Version:       RecordVersion,
