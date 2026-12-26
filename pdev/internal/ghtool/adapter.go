@@ -18,8 +18,8 @@ const toolName = "github"
 type githubAdapter struct{ gh string }
 
 // One gh pr command as the user approved it, saved as the payload of its
-// approval record. Changing a JSON tag drops that field from requests an
-// older build saved.
+// approval record. The hub and pde-sweep read args, repo, title and pr_title
+// from the payload, so those JSON keys must stay.
 type approvedCommand struct {
 	// The gh command as the agent made it.
 	Args         []string `json:"args"`

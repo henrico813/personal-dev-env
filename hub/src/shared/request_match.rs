@@ -1,4 +1,4 @@
-//! Tells whether a pde-gh-write request came from a session, by its
+//! Tells whether an approval request came from a session, by its
 //! Herdr pane or its session ID.
 
 use crate::external::herdr::Agent;
