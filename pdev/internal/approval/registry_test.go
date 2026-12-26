@@ -1,0 +1,116 @@
+package approval
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Writes one registry file named name under the test's XDG_CONFIG_HOME.
+func writeRegistryFile(t *testing.T, name, entry string) {
+	t.Helper()
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "pde", "approval-adapters.d")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(entry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two installs that both register a tool must not leave the choice of program
+// to file order. The user needs both file names to remove one.
+func TestFindAdapterRefusesClash(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	writeRegistryFile(t, "tracker.json", `{"tool": "tracker", "program": "/bin/true"}`)
+	writeRegistryFile(t, "tracker-copy.json", `{"tool": "tracker", "program": "/bin/false"}`)
+
+	_, err := FindAdapter("tracker")
+
+	namesFirst := isErrorWith(err, "tracker.json")
+	namesCopy := isErrorWith(err, "tracker-copy.json")
+	if !namesFirst || !namesCopy {
+		t.Errorf("FindAdapter() = %v, want an error naming both files", err)
+	}
+}
+
+// A registry file named for "github" must not replace the built-in GitHub
+// runner, or a program the registry names would run GitHub writes.
+func TestFindAdapterRefusesGitHubTool(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	writeRegistryFile(t, "github.json", `{"tool": "github", "program": "/bin/true"}`)
+
+	_, err := FindAdapter("github")
+
+	if err == nil {
+		t.Error("FindAdapter() accepted a registry file for the built-in github tool")
+	}
+}
+
+// A relative program would start from the agent's request folder, so the
+// agent could pick which program runs. FindAdapter must refuse it.
+func TestFindAdapterRefusesRelativeProgram(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(wd, "/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRegistryFile(t, "demo.json", `{"tool": "demo", "program": "`+relative+`"}`)
+
+	_, err = FindAdapter("demo")
+
+	if err == nil {
+		t.Errorf("FindAdapter() accepted the relative program %q", relative)
+	}
+}
+
+// The program the registry names for a tool must be the one that runs, and Run
+// must send it the payload PrepareRequest froze. Otherwise the user approves
+// one change and another runs, or a failed run is saved as a success.
+func TestFindAdapterProgramRunsPreparedPayload(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	other := writeProgram(t, "exit 1")
+	demo := writeProgram(t, `cat > "$0.$1.in"
+case $1 in
+prepare) echo '{"protocol": 1, "payload": {"add": ["rule one"]}, "card": {"full": "+ rule one", "risk": "normal", "phone": "ask"}}' ;;
+run) echo '{"protocol": 1, "exit": 3, "output": "half added", "key": "app-31"}' ;;
+esac`)
+	writeRegistryFile(t, "other.json", `{"tool": "other", "program": "`+other.entry.Program+`"}`)
+	writeRegistryFile(t, "demo.json", `{"tool": "demo", "program": "`+demo.entry.Program+`"}`)
+	dir := t.TempDir()
+
+	adapter, err := FindAdapter("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{"add": "rule one"}`), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := adapter.Run(context.Background(), RunInput{
+		ID:        "req1",
+		Action:    "add-rules",
+		Directory: dir,
+		Payload:   prepared.Payload,
+	})
+
+	if prepared.Card.Full != "+ rule one" {
+		t.Errorf("PrepareRequest() card shows %q, want the program's card", prepared.Card.Full)
+	}
+	ran := err == nil
+	hasExit := result.Exit == 3
+	hasKey := result.Key == "app-31"
+	if !ran || !hasExit || !hasKey {
+		t.Errorf("Run() = %+v, %v, want the program's exit 3 and key", result, err)
+	}
+	sent, err := os.ReadFile(demo.entry.Program + ".run.in")
+	if !strings.Contains(string(sent), `"payload":{"add":["rule one"]}`) {
+		t.Errorf("run got %q (%v), want the prepared payload", sent, err)
+	}
+}

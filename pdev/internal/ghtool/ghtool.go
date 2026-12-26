@@ -68,8 +68,8 @@ func findApproveProgram() string {
 
 // Starts pde-pr-approve --moshi-ask ID unless the saved phone question still
 // runs. Callers hold the request lock.
-func startMoshi(rec approval.Record) approval.Record {
-	return approval.StartMoshi(rec, findApproveProgram())
+func startMoshi(s approval.Saved) {
+	approval.StartMoshi(s, findApproveProgram())
 }
 
 // Starts pde-pr-approve --herdr-notify ID detached.
