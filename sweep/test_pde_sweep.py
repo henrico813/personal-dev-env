@@ -197,12 +197,29 @@ class TestDescribeRequest:
             "cd1234ef pending 2026-12-20T10:00 o/r merge #15 | Add the thing"
         )
 
-    def test_describe_request_shows_tool_label(self) -> None:
+    @pytest.mark.parametrize(
+        ("action", "target", "shown"),
+        [
+            pytest.param(
+                "close issue",
+                "#12",
+                "PROJ project Tracker close issue #12 | Save fails",
+                id="label-and-action",
+            ),
+            pytest.param(
+                "", "", "PROJ project Tracker | Save fails", id="label-only"
+            ),
+        ],
+    )
+    def test_describe_request_shows_tool_label(
+        self, action: str, target: str, shown: str
+    ) -> None:
         """A card that names its tool shows the label before the action.
 
         A tool may label its cards, such as ``Tracker``. Without the
         label, two tools' requests on the same place and number would
-        read alike.
+        read alike. A card with a label and no action must show the
+        label with single spaces around it.
         """
         record = {
             "id": "cd1234ef99",
@@ -210,8 +227,8 @@ class TestDescribeRequest:
             "updated": "2026-12-20T10:00:00Z",
             "card": {
                 "tool": "Tracker",
-                "action": "close issue",
-                "target": "#12",
+                "action": action,
+                "target": target,
                 "where": "PROJ project",
                 "subject": "Save fails",
             },
@@ -219,10 +236,7 @@ class TestDescribeRequest:
 
         line = pde_sweep.describe_request(record)
 
-        assert line == (
-            "cd1234ef pending 2026-12-20T10:00 PROJ project Tracker"
-            " close issue #12 | Save fails"
-        )
+        assert line == f"cd1234ef pending 2026-12-20T10:00 {shown}"
 
     @pytest.mark.parametrize(
         "record_card",
@@ -244,18 +258,20 @@ class TestDescribeRequest:
         An older file has no card, and a file edited by hand may hold
         any JSON value there. Reading it as an object of text would
         stop the whole sweep, and every other kind of lost work would
-        go unlisted.
+        go unlisted. The line must not borrow the record's
+        ``session_title``, which names a session and not the request.
         """
         record = {
             "id": "cd1234ef99",
             "state": "pending",
             "updated": "2026-12-20T10:00:00Z",
+            "session_title": "demo-fix",
             **record_card,
         }
 
         line = pde_sweep.describe_request(record)
 
-        assert line == "cd1234ef pending 2026-12-20T10:00 -  | -"
+        assert line == "cd1234ef pending 2026-12-20T10:00 - | -"
 
 
 class TestClassifyWorktree:

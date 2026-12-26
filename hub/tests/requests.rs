@@ -155,8 +155,10 @@ fn run_requests_hides_old_or_orphaned_requests() {
 /// pdev saves every tool's requests in one folder, each with a `card`
 /// object that holds what the approval popup shows. A summary that
 /// dropped the tool label, the target or the place would leave the
-/// user unable to tell two waiting requests apart. A file with an
-/// empty card or none must still show, as `-`, since it may wait too.
+/// user unable to tell two waiting requests apart. A card with only
+/// a label or only a place must show what it has, with no stray
+/// punctuation. A file with an empty card or none must still show, as
+/// `-`, since it may wait too.
 #[test]
 fn run_requests_summarizes_each_card_shape() {
     let (test_tools, requests) = make_tools_with_live_agents();
@@ -176,10 +178,15 @@ fn run_requests_summarizes_each_card_shape() {
     let labelled = json!({"tool": "Tracker", "action": "close issue", "target": "#12", "where": "PROJ project"});
     let without_target =
         json!({"tool": "", "action": "create PR", "target": "", "where": "demo/app"});
+    let label_only =
+        json!({"tool": "Tracker", "action": "", "target": "", "where": "PROJ project"});
+    let place_only = json!({"where": "demo/app"});
     write_card("bb0001", 1, Some(labelled));
     write_card("bb0002", 2, Some(without_target));
-    write_card("bb0003", 3, Some(json!({})));
-    write_card("bb0004", 4, None);
+    write_card("bb0003", 3, Some(label_only));
+    write_card("bb0004", 4, Some(place_only));
+    write_card("bb0005", 5, Some(json!({})));
+    write_card("bb0006", 6, None);
 
     let outcome = run_requests(&test_tools.tools(), false, NOW.parse().unwrap()).unwrap();
 
@@ -189,8 +196,10 @@ fn run_requests_summarizes_each_card_shape() {
             "REF      SESSION           STATE    AGE  SUMMARY",
             "Abb0001  demo-kb-007-impl  pending  1m   Tracker: close issue #12, PROJ project",
             "Abb0002  demo-kb-007-impl  pending  2m   create PR, demo/app",
-            "Abb0003  demo-kb-007-impl  pending  3m   -",
-            "Abb0004  demo-kb-007-impl  pending  4m   -",
+            "Abb0003  demo-kb-007-impl  pending  3m   Tracker, PROJ project",
+            "Abb0004  demo-kb-007-impl  pending  4m   demo/app",
+            "Abb0005  demo-kb-007-impl  pending  5m   -",
+            "Abb0006  demo-kb-007-impl  pending  6m   -",
         ]
     );
 }

@@ -539,17 +539,20 @@ def describe_approval_card(card: dict[str, Any]) -> str:
 
     Returns:
         Text such as ``PROJ project Tracker close issue #12 | Save
-        fails``. A tool, action or target that is not text is left out.
-        A place or subject that is missing or not text shows as ``-``.
+        fails``. A tool, action or target that is missing or not text
+        is left out, so a card with only a label and a place gives
+        ``PROJ project Tracker | -``. A place or subject that is
+        missing or not text shows as ``-``, so an empty card gives
+        ``- | -``.
     """
     text = {
         key: value for key, value in card.items() if isinstance(value, str)
     }
-    parts = [text.get("tool"), text.get("action"), text.get("target")]
-    command = " ".join(part for part in parts if part)
     where = text.get("where") or "-"
+    parts = [where, text.get("tool"), text.get("action"), text.get("target")]
+    what = " ".join(part for part in parts if part)
     subject = text.get("subject") or "-"
-    return f"{where} {command} | {subject}"
+    return f"{what} | {subject}"
 
 
 def list_live_runs(state: Path, now: datetime) -> list[Path]:

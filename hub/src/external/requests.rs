@@ -33,7 +33,7 @@ const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 /// request waits on the user or on its run, or ran lately. Each field
 /// is `None` when the request came from outside Herdr or OpenCode.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PrRequest {
+pub struct RequestSource {
     pub pane_id: Option<String>,
     pub session_id: Option<String>,
 }
@@ -42,10 +42,10 @@ pub struct PrRequest {
 /// many files did not parse.
 #[derive(Debug, Default)]
 pub struct OpenRequests {
-    pub requests: Vec<PrRequest>,
+    pub requests: Vec<RequestSource>,
     /// Requests that ran, failed, were declined or expired, changed in
     /// the last hour.
-    pub recent: Vec<PrRequest>,
+    pub recent: Vec<RequestSource>,
     pub bad_files: usize,
 }
 
@@ -66,7 +66,7 @@ pub struct SavedRequest {
     /// What the request changes, from the `card` object in its file,
     /// such as `merge #15, demo/app`. A request with no card shows `-`.
     pub summary: String,
-    pub source: PrRequest,
+    pub source: RequestSource,
 }
 
 impl SavedRequest {
@@ -168,7 +168,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         is_open: OPEN_STATES.contains(&saved_state) && !is_old,
         changed,
         summary: describe_approval_card(&raw["card"]),
-        source: PrRequest {
+        source: RequestSource {
             pane_id: read_text("pane_id"),
             session_id: read_text("session_id"),
         },
@@ -192,13 +192,16 @@ fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
 /// Returns a summary of a request file's `card` object, such as
 /// `Tracker: create issue, PROJ project`. The card holds what the
 /// approval popup shows, for every tool. A card with no tool label
-/// starts at the action, and a missing or empty card gives `-`.
+/// starts at the action, and a card with a label and no action gives
+/// the label alone, as in `Tracker, PROJ project`. A missing or empty
+/// card gives `-`.
 fn describe_approval_card(card: &Value) -> String {
     let read_text = |field: &str| card[field].as_str().unwrap_or_default();
     let action = format!("{} {}", read_text("action"), read_text("target"));
-    let what = match read_text("tool") {
-        "" => action.trim().to_owned(),
-        tool => format!("{tool}: {}", action.trim()),
+    let what = match (read_text("tool"), action.trim()) {
+        ("", action) => action.to_owned(),
+        (tool, "") => tool.to_owned(),
+        (tool, action) => format!("{tool}: {action}"),
     };
     let summary = match read_text("where") {
         "" => what,

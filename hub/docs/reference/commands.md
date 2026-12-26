@@ -719,7 +719,8 @@ STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when it can no longer
 run. SUMMARY comes from the `card` object every tool saves in its
 request file: the tool's label when the card has one, the action and
-its target, then the place. It is `-` for a file with no card or an
+its target, then the place. A card with a label and no action shows
+`Tracker, PROJ project`. It is `-` for a file with no card or an
 empty one. `--json` gives it under the `summary` key. Only `pending`
 waits on the user. A `running` request
 that old is a run that died; it shows only as a live session's
