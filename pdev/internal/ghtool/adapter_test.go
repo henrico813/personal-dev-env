@@ -264,7 +264,7 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 	// for an answer and a phone question waiting on the phone.
 	fake := approvaltest.WriteScript(t, t.TempDir(), "pde-pr-approve", "sleep 30")
 	approvaltest.Replace(t, &runnerStart, startApproveRunner)
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	// The saved runner PID belongs to a process that has already exited, and
 	// the request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
@@ -321,7 +321,7 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 	// starts the runner.
 	fake := approvaltest.WriteScript(t, t.TempDir(), "pde-pr-approve", "sleep 30")
 	approvaltest.Replace(t, &runnerStart, startApproveRunner)
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	discardStderr(t)
 
 	rec := buildGitHubRecord(t, approval.Record{

@@ -94,7 +94,7 @@ after a failed gh run. For gh's own options, run gh pr <command> --help.
 // Starts the Herdr popup, the phone question and the runner of a pending
 // request, and tells the agent when the request is new or was dismissed.
 func startWaitingPrograms(id string) error {
-	start, err := approval.StartWaitingPrograms(id, findApproveProgram(), runnerStart)
+	start, err := approval.StartWaitingPrograms(id, approveProgram(), runnerStart)
 	switch start {
 	case approval.WaitingNew:
 		fmt.Fprintf(stderr, "pde-gh-write: waiting for approval in the Herdr popup or on the phone, or run pde-pr-approve %s in a terminal; it runs once approved, so rerun this exact command to read the result\n", id)
@@ -138,23 +138,8 @@ func scanPublicText(req Request) error {
 }
 
 func waitForAnswer(id string, adapter approval.Runner) int {
-	deadline := time.Now().Add(answerTimeout)
-	for time.Now().Before(deadline) {
-		if isAnswered(id) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	approval.WaitBrieflyForAnswer(id, answerTimeout)
 	return reportOrRun(id, adapter)
-}
-
-// A request that cannot be read counts as unanswered, so the wait goes on.
-func isAnswered(id string) bool {
-	rec, err := approval.LoadRecord(id)
-	if err != nil {
-		return false
-	}
-	return rec.State != approval.StatePending
 }
 
 func reportOrRun(id string, adapter approval.Runner) int {
@@ -199,18 +184,8 @@ func reportOrRunOutput(id string, adapter approval.Runner, output io.Writer) int
 	}
 	fmt.Fprintf(stderr, "pde-gh-write: still waiting for approval of %s; it runs once approved, so rerun this exact command later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
-	if moshiError := readMoshiError(id); moshiError != "" {
+	if moshiError := approval.ReadMoshiError(id); moshiError != "" {
 		fmt.Fprintf(stderr, "pde-gh-write: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", moshiError)
 	}
 	return exitWaiting
-}
-
-// Returns why the phone question of request id failed, or "" when it did not
-// fail or the request cannot be read.
-func readMoshiError(id string) string {
-	rec, err := approval.LoadRecord(id)
-	if err != nil {
-		return ""
-	}
-	return rec.MoshiError
 }

@@ -44,9 +44,24 @@ func FindSibling(name string) (string, error) {
 	return filepath.Join(filepath.Dir(self), name), nil
 }
 
+// Returns the path of the pde-pr-approve installed beside this program, or ""
+// when it cannot be found, which starts nothing. It shows the Herdr popup,
+// asks on the phone and runs a request approved late, for every tool.
+func FindApproveProgram() string {
+	path, err := FindSibling("pde-pr-approve")
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
 // Starts program, the pde-pr-approve path, as the runner of rec and saves its
-// PID into rec. Callers hold the request lock.
+// PID into rec, or starts nothing when program is empty. Callers hold the
+// request lock.
 func StartRunner(rec *Record, program string) {
+	if program == "" {
+		return
+	}
 	pid, err := StartDetached(program, RunnerFlag, rec.ID)
 	if err != nil {
 		return

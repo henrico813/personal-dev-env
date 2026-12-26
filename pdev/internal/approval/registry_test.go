@@ -50,19 +50,36 @@ func TestFindAdapterRefusesUnregisteredTool(t *testing.T) {
 	}
 }
 
-// moshi-hook refuses a source with a capital letter, so such a tool name
-// would fail only at the phone. The user needs the file name to fix it.
-func TestFindAdapterRefusesCapitalToolName(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "tracker.json", `{"tool": "Tracker", "program": "/bin/true"}`)
+// moshi-hook refuses such a name as the source of a phone question, so the
+// tool would fail only at the phone. The user needs the file name to fix it.
+func TestFindAdapterRefusesBadToolNames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tool string
+	}{
+		{
+			name: "capital letter",
+			tool: "Tracker",
+		},
+		{
+			name: "33 characters",
+			tool: strings.Repeat("a", 33),
+		},
+		{
+			name: "starts with a dash",
+			tool: "-tracker",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			writeRegistryFile(t, "tracker.json", `{"tool": "`+tc.tool+`", "program": "/bin/true"}`)
 
-	_, err := FindAdapter("Tracker")
+			_, err := FindAdapter(tc.tool)
 
-	if err == nil {
-		t.Fatal("FindAdapter() = nil, want an error naming tracker.json")
-	}
-	if !strings.Contains(err.Error(), "tracker.json") {
-		t.Errorf("FindAdapter() = %v, want an error naming tracker.json", err)
+			if !isErrorWith(err, "tracker.json: tool") {
+				t.Errorf("FindAdapter() = %v, want an error naming tracker.json and its tool", err)
+			}
+		})
 	}
 }
 

@@ -43,8 +43,8 @@ in `.json`; only `tool` names the tool.
 
 pdev sends `tool` to `moshi-hook` as the source of the phone question.
 It sends the `tool` label of the request's card, when the card has one,
-as the label the phone shows. `moshi-hook` refuses some names, and pdev
-does not check them first:
+as the label the phone shows. `moshi-hook` refuses some names. pdev
+checks only the first rule below, when it reads the registry files:
 
 - The source must be 1 to 32 lowercase letters, digits, `.`, `_` or
   `-`, and start with a letter or digit.
@@ -54,8 +54,10 @@ does not check them first:
 - The label must not be longer than the label limit of `moshi-hook`,
   which its refusal prints.
 
-A tool whose names break these rules gets no phone question. The popup
-and the terminal still work. A refused name is no decline: `moshi-hook
+A file whose `tool` breaks the first rule fails every lookup, as
+[Rules](#rules) says, so no request is filed. A tool whose names break
+another rule gets no phone question. The popup and the terminal still
+work. A refused name is no decline: `moshi-hook
 ask` exits 2 on such a usage error, and pdev reads only exit 0 as yes
 and exit 1 as no. The request keeps waiting, and the refusal is saved
 in the record's `moshi_error` field.
@@ -76,6 +78,9 @@ when:
   another tool. pdev cannot tell which tool a broken file names, so
   one broken file stops every tool's requests, pull request writes
   included.
+- The `tool` of any file in the folder is not 1 to 32 lowercase
+  letters, digits, `.`, `_` or `-`, starting with a letter or digit,
+  even in a file for another tool. The error names the file.
 
 ## Who Writes the Files
 

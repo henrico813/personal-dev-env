@@ -433,7 +433,7 @@ func installFakeApproveProgram(t *testing.T) string {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	fake := approvaltest.WriteScript(t, dir, "pde-pr-approve", `echo "$*" >> '`+log+`'`)
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	return log
 }
 

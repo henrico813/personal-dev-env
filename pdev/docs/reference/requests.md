@@ -330,9 +330,12 @@ moshi-hook ask --require-remote --source TOOL --timeout 4h QUESTION
 request's card shows a tool name, `--label NAME` follows `--source TOOL`,
 so the phone shows that name.
 
-`moshi-hook` refuses some names, and pdev does not check them first. A
-tool whose names break these rules gets no phone question; the popup
-and the terminal still work. A refused name is no decline: `moshi-hook
+`moshi-hook` refuses some names. pdev checks only the first rule below,
+when it reads the registry files, and a file whose tool name breaks it
+fails every lookup; see
+[Adapter registry files](adapter-registry.md#rules). A tool whose names
+break another rule gets no phone question; the popup and the terminal
+still work. A refused name is no decline: `moshi-hook
 ask` exits 2 on such a usage error, and pdev reads only exit 0 as yes
 and exit 1 as no. The request keeps waiting, and the refusal is saved
 in `moshi_error`. The rules:
