@@ -46,7 +46,7 @@ fn make_item(number: u32, title: &str, lines: &[&str]) -> OpenItem {
     }
 }
 
-/// `card` keeps an item whole only while each later line starts with
+/// `card` keeps an entry whole only while each later line starts with
 /// two spaces, so a split question loses its choices from `hub waiting`.
 /// A card may hold several open questions, so an open one must not stop
 /// a new one.
@@ -563,7 +563,7 @@ fn run_answer_refuses_number_with_no_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// A line break in the answer lets `card` read the rest as an item or
+/// A line break in the answer lets `card` read the rest as an entry or
 /// Log line of its own, such as an open question nobody asked, and an
 /// empty answer records no decision. Both are refused before any write.
 #[test]

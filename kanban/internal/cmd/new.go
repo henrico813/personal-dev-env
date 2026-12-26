@@ -97,9 +97,33 @@ func runNew(e *env, out io.Writer, project, title string, hasTitle bool, options
 		return err
 	}
 	logText := card.FormatMoveLogText(stage, verb+" "+author, options.user, options.why)
+	return createAndPrint(
+		e,
+		out,
+		projects,
+		project,
+		newCard,
+		stage,
+		logText,
+		options.session,
+	)
+}
+
+// Records the --session agent when given, writes the card under new.lock
+// and prints its file name without .md. card new and card research end
+// here.
+func createAndPrint(
+	e *env,
+	out io.Writer,
+	projects card.Projects,
+	project string,
+	newCard card.NewCard,
+	stage, logText string,
+	sessionOption sessionFlag,
+) error {
 	var session *card.AgentSession
-	if options.session.given {
-		found, err := findAgentSession(e, options.session.agent)
+	if sessionOption.given {
+		found, err := findAgentSession(e, sessionOption.agent)
 		if err != nil {
 			return err
 		}
