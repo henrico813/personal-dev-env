@@ -319,8 +319,8 @@ fn run_auto_approve_given_reads_both_shapes() {
 }
 
 /// The user's own words can hold a card-shaped word that is no card,
-/// such as `ISO-8601`. Only keys the board holds may stand for a card
-/// of the run, or a date standard would block the approval.
+/// such as `ISO-8601`. Only keys that `card list` gives may stand for
+/// a card of the run, or a date standard would block the approval.
 #[test]
 fn run_auto_approve_given_ignores_off_board() {
     let test_tools = make_todo_cards(&["DEMO-KB-001"]);

@@ -14,10 +14,10 @@ use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
 use super::events::{self, Event, EventKind};
-use super::facts::match_open_request;
 use super::lifecycle::{Lifecycle, SessionFacts, Verdict, decide_lifecycle};
+use super::request_match::match_open_request;
 use super::run_folder::{self, RunFolder};
-use super::{HubError, Tools, messages, tidy};
+use super::{HubError, Tools, messages, tab_still_free};
 use crate::external::cards::CardKey;
 use crate::external::herdr::{Agent, AgentStart, NewPlace, Pane, Workspace};
 use crate::external::programs::opencode;
@@ -170,7 +170,7 @@ impl ParkedFolder {
 /// A state other than `to-park` at step 1 or 4 returns
 /// `ParkOutcome::Stays`, and a changed tab `ParkOutcome::TabInUse`,
 /// and neither closes anything. A record left by step 4, or by a card
-/// failure, belongs to a live session, and the next tidy pass deletes
+/// failure, belongs to a running session, and the next tidy pass deletes
 /// it.
 ///
 /// # Errors
@@ -216,7 +216,7 @@ pub(crate) fn park_session(
     if recheck.state != Lifecycle::ToPark {
         return Ok(ParkOutcome::Stays(recheck));
     }
-    if !tidy::is_tab_still_free(tools, &agent.tab_id, planned)? {
+    if !tab_still_free::is_tab_still_free(tools, &agent.tab_id, planned)? {
         return Ok(ParkOutcome::TabInUse);
     }
     tools.herdr.close_tab(&agent.tab_id)?;
@@ -250,7 +250,7 @@ pub(crate) fn park_session(
 /// session ID, so a failed start keeps the way back.
 ///
 /// The caller holds the tidy lock, and the record is read again under
-/// it. A record that is gone, or a session that is live again, means
+/// it. A record that is gone, or a session that runs again, means
 /// another process already reopened it. This then returns with nothing
 /// done, and the message stays held.
 ///

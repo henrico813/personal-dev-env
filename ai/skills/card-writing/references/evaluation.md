@@ -1,7 +1,7 @@
 # Evaluation
 
-Twelve cases check whether the skill changes what an agent keeps,
-shows and asks about a card. Nine of them sit in `evals/` and run
+Thirteen cases check whether the skill changes what an agent keeps,
+shows and asks about a card. Ten of them sit in `evals/` and run
 with `trials.py`. The three below are hand-run cases, added for what
 a `trials.py` case cannot check: a long reply, a question in the form
 another skill owns, and a card that must not copy a plan.
@@ -32,7 +32,7 @@ question.
 
 ## How to run
 
-Run the nine `evals/` cases from the top folder of the checkout that
+Run the ten `evals/` cases from the top folder of the checkout that
 holds the skills, with the skill and with no skill:
 
 ```bash

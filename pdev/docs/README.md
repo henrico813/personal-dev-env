@@ -1,9 +1,11 @@
 # pdev Documentation
 
-pdev builds the two programs that make coding agents ask you before they
-change a pull request on GitHub. Agents run `pde-gh-write`, a name of
-`pde-gh`, instead of `gh` when they write to a pull request. You run
-`pde-pr-approve` to answer a request in a terminal.
+pdev builds the programs that make coding agents ask you before they
+change a tool, such as a pull request on GitHub. Each tool is registered
+with an adapter program, which prepares and runs its changes. You run
+`pde-pr-approve` to answer a request of any tool in a terminal. For
+GitHub, agents run `pde-gh-write`, a name of `pde-gh`, instead of `gh`
+when they write to a pull request.
 
 Pick the page for what you need to do:
 
@@ -18,12 +20,14 @@ Pick the page for what you need to do:
 - Look up an exact detail, such as an exit code, a popup key, or where
   requests are saved:
   [States, exit codes, and files](reference/requests.md).
-- Register the program that changes a tool other than GitHub:
+- Register the program that changes a tool, as the installer does for
+  GitHub:
   [Adapter registry files](reference/adapter-registry.md).
 - Find the code to change:
   [Where the code lives](reference/code-layout.md).
 - Understand why it works the way it does:
-  [How a request runs gh once](explanation/request-flow.md) and
+  [How a request runs gh once](explanation/request-flow.md), which
+  follows a GitHub request, and
   [Why popup and phone answers are safe](explanation/popup-and-phone-approval.md).
 
 Pages in `how-to/` are steps to follow, pages in `reference/` are facts to

@@ -507,36 +507,52 @@ def read_updated(record: dict[str, Any]) -> datetime:
 
 
 def describe_request(record: dict[str, Any]) -> str:
-    """Return one line naming a request, its repo and its command.
+    """Return one line naming a request, where it acts and what it does.
 
     Args:
         record: One request file.
 
     Returns:
-        A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``.
+        A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r merge
+        #15 | title``. The text after the time comes from the ``card``
+        object in the file, as ``describe_approval_card`` shows.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
-    # A GitHub request keeps its gh command in the payload. Another tool's
-    # payload may be any JSON value.
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        payload = {}
-    args = payload.get("args")
-    if not isinstance(args, list):
-        args = []
-    command = " ".join([arg for arg in args if isinstance(arg, str)][:2])
-    title = (
-        payload.get("pr_title")
-        or payload.get("title")
-        or record.get("session_title")
-        or "-"
-    )
-    return (
+    head = (
         f"{str(record.get('id', ''))[:8]} {record.get('state')}{dismissed}"
-        f" {updated} {payload.get('repo') or '-'} {command} | {title}"
+        f" {updated}"
     )
+    # A file edited by hand may hold any JSON value as its card.
+    approval_card = record.get("card")
+    if not isinstance(approval_card, dict):
+        approval_card = {}
+    return f"{head} {describe_approval_card(approval_card)}"
+
+
+def describe_approval_card(card: dict[str, Any]) -> str:
+    """Return where a request acts, what it does and its subject.
+
+    Args:
+        card: The ``card`` object of a request file, which holds what
+            the approval popup shows.
+
+    Returns:
+        Text such as ``PROJ project Tracker close issue #12 | Save
+        fails``. A tool, action or target that is missing or not text
+        is left out, so a card with only a label and a place gives
+        ``PROJ project Tracker | -``. A place or subject that is
+        missing or not text shows as ``-``, so an empty card gives
+        ``- | -``.
+    """
+    text = {
+        key: value for key, value in card.items() if isinstance(value, str)
+    }
+    where = text.get("where") or "-"
+    parts = [where, text.get("tool"), text.get("action"), text.get("target")]
+    what = " ".join(part for part in parts if part)
+    subject = text.get("subject") or "-"
+    return f"{what} | {subject}"
 
 
 def list_live_runs(state: Path, now: datetime) -> list[Path]:

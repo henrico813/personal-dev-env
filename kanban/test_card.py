@@ -682,6 +682,89 @@ class TestNew:
         assert not list((projects / "DevEnv").glob("PDEV-*"))
 
 
+@pytest.mark.cmd_research
+class TestResearch:
+    """card research makes a research card with nothing to approve."""
+
+    def test_from_file_logs_active_research_card(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        tmp_path: Path,
+    ) -> None:
+        """A --from file makes a research card in active, kind research.
+
+        The research starts at once, so the card skips draft and todo,
+        whose release waits on criteria the user sets. A file written
+        for card new says kind build, and the card must still count as
+        research, which skips the active limit.
+        """
+        card_file = tmp_path / "card.md"
+        card_file.write_text(
+            "---\ntitle: Compare download tools\nkind: build\n---\n\n"
+            "## Context\n- The user asked which tool to use.\n",
+        )
+
+        result = run_card(
+            "research",
+            "DevEnv",
+            "--from",
+            str(card_file),
+            "--by",
+            "worker-1",
+        )
+
+        assert result.returncode == 0
+        path = projects / "DevEnv" / f"{NEW_KEY} Compare download tools.md"
+        text = path.read_text()
+        assert f"stage: active\nstage_date: {TODAY}\n" in text
+        assert "kind: research\n" in text
+        assert read_section(text, "Context") == (
+            "\n- The user asked which tool to use.\n"
+        )
+        assert read_section(text, "Log").strip() == (
+            f"- {TODAY} active: research card by worker-1"
+        )
+
+    @pytest.mark.parametrize(
+        ("title", "fixed"),
+        [
+            pytest.param(
+                "uploads: retry after the network drops for a minute or two",
+                "Uploads retry after the network drops for a minute",
+                id="long-label-lower-case",
+            ),
+            pytest.param(
+                "Compare GPT-4 and Llama-3 for coding",
+                "Compare GPT 4 and Llama 3 for coding",
+                id="version-read-as-key",
+            ),
+            pytest.param(
+                "[DEMO-123] fix login retry.",
+                "DEMO 123 fix login retry",
+                id="bracketed-key-and-period",
+            ),
+        ],
+    )
+    def test_research_fixes_title_card_new_refuses(
+        self,
+        run_card: RunCard,
+        title: str,
+        fixed: str,
+    ) -> None:
+        """A title that breaks the title rules is fixed, not refused.
+
+        A refusal stops the agent to ask the user about a title they
+        never read, which delays the research they asked for. The long
+        title is cut at a word, so no word is left half written, and a
+        word read as a key, often a version, keeps its parts.
+        """
+        result = run_card("research", "DevEnv", title, "--by", "worker-1")
+
+        assert result.returncode == 0
+        assert result.stdout == f"{NEW_KEY} {fixed}\n"
+
+
 @pytest.mark.cmd_move
 class TestMove:
     """Moves follow the stage table, and only the user makes some moves."""

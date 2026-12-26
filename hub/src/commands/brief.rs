@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use super::Outcome;
-use crate::external::cards::{Board, format_days};
+use crate::external::cards::{CardBoard, format_days};
 use crate::external::programs::opencode;
 use crate::shared::questions::{OpenQuestion, find_typed_since_asked, read_open_questions};
 use crate::shared::run_folder::RunFolder;
@@ -32,7 +32,7 @@ pub fn run_brief(tools: &Tools<'_>, run: &RunFolder, now: Timestamp) -> Result<O
         Ok(board) => format!("board {}; {question_count}", board.counts),
         Err(error) => format!("board: {error}"),
     }];
-    board_lines.extend(board.as_ref().ok().and_then(Board::format_blocked_line));
+    board_lines.extend(board.as_ref().ok().and_then(CardBoard::format_blocked_line));
     let blocked = board.map(|board| board.blocked).unwrap_or_default();
     let mut sections = vec![board_lines.join("\n")];
     let approvals = list_pending_approvals(tools, now)?;
@@ -121,7 +121,7 @@ fn check_typed_replies(
 }
 
 /// Returns one line per pending request, such as
-/// `approval A0016cd 1h12m left personal-dev-env #515 create`, and a
+/// `approval A0016cd 1h12m left merge #15, demo/app`, and a
 /// line for request files that did not parse, since one may hold an
 /// approval that waits.
 fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<String>, HubError> {
@@ -144,11 +144,7 @@ fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<Strin
             let left = request
                 .find_time_left(now)
                 .map_or_else(String::new, |left| format!(" {} left", format_span(left)));
-            format!(
-                "approval {}{left} {}",
-                request.reference(),
-                request.pull_request
-            )
+            format!("approval {}{left} {}", request.reference(), request.summary)
         })
         .collect();
     if saved.bad_files > 0 {

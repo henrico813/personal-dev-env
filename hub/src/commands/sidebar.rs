@@ -25,7 +25,7 @@ use crate::external::herdr::{
     Agent, AgentStatus, Herdr, HerdrError, NewPlace, PaneDestination, Workspace,
 };
 use crate::shared::away;
-use crate::shared::lifecycle::{is_auto_hub, is_hub_name, parse_kanban_hub_number};
+use crate::shared::hub_names::{is_auto_hub, is_hub_name, parse_kanban_hub_number};
 use crate::shared::run_folder::{RecordedHub, RunFolder};
 use crate::shared::run_folder_search::RUN_PREFIX;
 use crate::shared::{AgentName, HubError, Tools};
@@ -388,11 +388,11 @@ pub(crate) fn find_away_pane(tools: &Tools<'_>) -> Result<Option<String>, HubErr
 }
 
 /// Returns this machine's front hubs, one per run that is not an auto
-/// run, oldest run first. A run's front hub is the live hub recorded
+/// run, oldest run first. A run's front hub is the running hub recorded
 /// last by `hub next` or `hub watch start` in its folder, so a hub that
 /// handed off drops out once its successor records. Herdr may show it
 /// with no name or a hub name, but a worker that loops on `hub next`
-/// has a worker name. With none, it is the live `kanban-hub-N` with the
+/// has a worker name. With none, it is the running `kanban-hub-N` with the
 /// highest N, since a hub of an older build records nothing.
 pub(crate) fn list_front_hubs<'a>(
     runs_folder: &Path,
@@ -405,7 +405,7 @@ pub(crate) fn list_front_hubs<'a>(
     Ok(recorded)
 }
 
-/// Returns the live hub that `RunFolder::record_hub` recorded in each
+/// Returns the running hub that `RunFolder::record_hub` recorded in each
 /// `herdr-hub.*` folder of `runs_folder`, leaving out auto runs and
 /// repeats. Sorting by when each folder was made keeps the order still
 /// while the hubs take turns running `hub next`.
@@ -494,7 +494,7 @@ fn find_recorded_agent<'a>(recorded: &RecordedHub, agents: &'a [Agent]) -> Optio
     }
 }
 
-/// Returns the live `kanban-hub-N` with the highest N.
+/// Returns the running `kanban-hub-N` with the highest N.
 fn find_newest_kanban_hub(agents: &[Agent]) -> Option<&Agent> {
     agents
         .iter()

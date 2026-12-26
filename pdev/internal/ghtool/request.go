@@ -1,8 +1,6 @@
-package approval
+package ghtool
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -11,20 +9,25 @@ import (
 	"strings"
 )
 
+// One gh pr command as Parse read it, which pde-gh-write files as JSON. The
+// request ID is a hash of that JSON, so each saved field is a local input that
+// a rerun repeats, never a network lookup that may fail once.
 type Request struct {
 	Operation string
 	Title     string
 	Body      string
-	Repo      string // From --repo until loadOrCreate looks it up for display.
+	Repo      string // From --repo until prepareRequest looks it up for display.
 	Target    string // PR number or branch, used to fetch current values for pr edit.
 	Base      string // From --base. pr create needs it to name a branch with an open PR.
-	Command   string // Quoted command shown to the approver and hashed into the ID.
-	ID        string
+	Command   string // Quoted command shown to the approver.
 	Args      []string
 	HasTitle  bool
 	HasBody   bool
 	BodyFile  bool // Body is sent to gh on standard input.
-	Directory string
+	// prepareRequest fills both in, since the record holds the folder and the
+	// ID is made from the filed JSON.
+	ID        string `json:"-"`
+	Directory string `json:"-"`
 	// An unrecognized flag came before the target and may have taken it as
 	// its value, so Target is empty and current values cannot be shown.
 	TargetUnknown bool
@@ -129,7 +132,6 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 	}
 	req.Target, req.TargetUnknown = findTarget(req.Operation, args[2:])
 	req.Command = commandText(args)
-	req.ID = RequestID(req)
 	return req, nil
 }
 
@@ -226,12 +228,4 @@ func commandText(args []string) string {
 		quoted[index] = strconv.Quote(arg)
 	}
 	return "gh " + strings.Join(quoted, " ")
-}
-
-// Only local inputs that stay the same on a rerun; a network lookup that
-// failed once would otherwise turn the rerun into a new request.
-func RequestID(req Request) string {
-	fields, _ := json.Marshal([]string{req.Command, req.Title, req.Body, req.Directory})
-	hash := sha256.Sum256(fields)
-	return fmt.Sprintf("%x", hash)
 }

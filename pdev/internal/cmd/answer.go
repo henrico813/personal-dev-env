@@ -15,14 +15,13 @@ func saveAnswer(id, choice string) int {
 	defer lockFile.Close()
 	// Checked again under the lock, because another approver may have answered
 	// or the request may have expired while the pager was open.
-	s, err := approval.LoadSavedRequest(id)
-	isMissing := err != nil
-	if isMissing || !isAnswerable(s) {
+	rec, err := approval.LoadRecord(id)
+	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
 		fmt.Fprintf(stderr, "pde-pr-approve: request %s was already handled or expired\n", id)
 		return 0
 	}
-	ask := s.SharedFields().MoshiPID
-	if err := recordAnswer(s, choice); err != nil {
+	ask := rec.MoshiPID
+	if _, err := recordAnswer(rec, choice); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed
 	}
@@ -30,36 +29,22 @@ func saveAnswer(id, choice string) int {
 	return 0
 }
 
-// Saves choice on a pending request the caller has locked and loaded, then
-// starts the runner on approval and clears the pane marker. saveAnswer ends
-// the phone question afterward; moshiAsk must not, because that question is
-// the caller.
-func recordAnswer(s approval.Saved, choice string) error {
-	shared := s.SharedFields()
-	shared.MoshiPID = 0
-	shared.State = approval.StateDeclined
+// recordAnswer saves choice on a pending record that the caller has locked and
+// loaded. It clears the phone question's PID, starts the runner on approval,
+// and clears the pane marker. saveAnswer then ends the phone question;
+// moshiAsk must not, because that question is the caller.
+func recordAnswer(rec *approval.Record, choice string) (*approval.Record, error) {
+	rec.MoshiPID = 0
+	rec.State = approval.StateDeclined
 	if choice == approval.ChoiceYes {
-		shared.State = approval.StateApproved
+		rec.State = approval.StateApproved
 	}
-	if err := s.SaveChange(); err != nil {
-		return err
+	if err := rec.SaveChange(); err != nil {
+		return rec, err
 	}
-	if shared.State == approval.StateApproved {
-		approval.EnsureRunner(s, runnerStart)
+	if rec.State == approval.StateApproved {
+		approval.EnsureRunner(rec, runnerStart)
 	}
-	clearPaneMarker(s)
-	return nil
-}
-
-// Reports whether s still waits for an answer, expired or not.
-func isPending(s approval.Saved) bool {
-	return s.SharedFields().State == approval.StatePending
-}
-
-// Reports whether s can still be answered, since an expired request cannot.
-func isAnswerable(s approval.Saved) bool {
-	if approval.Expired(s) {
-		return false
-	}
-	return isPending(s)
+	clearRecordMarker(rec)
+	return rec, nil
 }
