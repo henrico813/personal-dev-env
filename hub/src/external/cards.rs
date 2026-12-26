@@ -407,6 +407,13 @@ pub struct ListedCard {
     pub sessions: Vec<String>,
     /// The Open Questions items, in note order.
     pub open_questions: Vec<OpenItem>,
+    /// True when Acceptance Criteria holds at least one criterion.
+    pub has_criteria: bool,
+    /// The first criterion's text, or empty without one.
+    pub first_criterion: String,
+    /// The `depends_on` keys as the card gives them, such as `DEMO-1`.
+    /// A key may name no card, so each stays text until it is looked up.
+    pub depends_on: Vec<String>,
 }
 
 /// One Open Questions item, as `card` numbers and dates it.
@@ -573,6 +580,9 @@ struct CardJson {
     /// Entries such as `opencode ses_0a1b2c3d4e5f`, with the ID last.
     sessions: Vec<String>,
     open_questions: Vec<OpenItem>,
+    has_criteria: bool,
+    first_criterion: String,
+    depends_on: Vec<String>,
     sections: BTreeMap<String, String>,
 }
 
@@ -590,6 +600,9 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
                 title: card.title,
                 sessions: read_session_ids(&card.sessions),
                 open_questions: card.open_questions,
+                has_criteria: card.has_criteria,
+                first_criterion: card.first_criterion,
+                depends_on: card.depends_on,
             })
         })
         .collect())
@@ -964,10 +977,9 @@ mod tests {
         );
     }
 
-    /// The board tells the user what to do next on each card needing
-    /// the user's review, from these links and Log lines. A link read
-    /// from the wrong list, or an older `next:` line winning, sends the
-    /// user to the wrong plan or PR.
+    /// The details page lists the pull request links, and a card in
+    /// review with no open pull request shows the newest `next:` line.
+    /// An older `next:` line winning sends the user to work already done.
     #[test]
     fn parse_card_note_reads_plans_prs_next() {
         let card_show = r#"{
@@ -1009,19 +1021,21 @@ mod tests {
         );
     }
 
-    /// Every session's lifecycle starts from its card's stage, and the
-    /// hub lists each Open Questions item from this one call. A stage
-    /// read wrong gives sessions the wrong state, and an item's number
-    /// or date read wrong sends the user's answer to another question.
-    /// A card in a stage this hub does not know must not fail the list.
+    /// Session lifecycles, the question list and each todo card's
+    /// readiness all come from this one call. A fact read wrong marks a
+    /// waiting card ready or sends an answer to another question. A card
+    /// in a stage this hub does not know must not fail the list.
     #[test]
-    fn parse_card_list_reads_stages_and_questions() {
+    fn parse_card_list_reads_each_card_field() {
         let card_list = r#"[
             {
                 "key": "DEMO-KB-004",
                 "stage": "active",
                 "project": "Demo",
                 "title": "Fix the docs",
+                "has_criteria": true,
+                "first_criterion": "The docs build",
+                "depends_on": ["DEMO-KB-002"],
                 "sessions": ["opencode ses_1"],
                 "open_questions": [
                     {"number": 3, "asked": "2026-11-25", "text": "Deploy tonight?", "lines": ["- A. Yes"]},
@@ -1055,6 +1069,9 @@ mod tests {
                         lines: Vec::new(),
                     },
                 ],
+                has_criteria: true,
+                first_criterion: "The docs build".to_owned(),
+                depends_on: vec!["DEMO-KB-002".to_owned()],
             }]
         );
     }

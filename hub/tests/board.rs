@@ -12,7 +12,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use common::{TestTools, make_agent};
+use common::{ListedFacts, TestTools, make_agent};
 
 /// The phone's screen size.
 const PHONE: ScreenSize = ScreenSize {
@@ -613,12 +613,14 @@ fn print_board_counts_failing_prs_in_review() {
 /// Runs `board::print_board_json` on one run and returns its one line,
 /// parsed.
 fn print_json(test_tools: &TestTools) -> Value {
-    let outcome = board::print_board_json(
-        &test_tools.tools(),
-        &Hubs::Given(test_tools.run_path()),
-        &TimeZone::UTC,
-    )
-    .unwrap();
+    print_json_from(test_tools, &Hubs::Given(test_tools.run_path()), false)
+}
+
+/// Runs `board::print_board_json` for `hubs` and returns its one line,
+/// parsed. `every_todo` stands for the `--todo` flag.
+fn print_json_from(test_tools: &TestTools, hubs: &Hubs, every_todo: bool) -> Value {
+    let outcome =
+        board::print_board_json(&test_tools.tools(), hubs, &TimeZone::UTC, every_todo).unwrap();
     assert_eq!(outcome.lines.len(), 1, "{:?}", outcome.lines);
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
@@ -1104,4 +1106,539 @@ fn board_json_carries_away_since() {
     let board = print_json(&test_tools);
 
     assert_eq!(board["away_since"], "2026-12-14T17:51:00+00:00");
+}
+
+/// A board whose cards give five different steps: a question, a
+/// failing check, a pending approval, a ready todo card and one that
+/// waits on it. It also holds one blocked card and two drafts.
+fn make_tools_with_sample_board() -> TestTools {
+    let mut test_tools = TestTools::new();
+    // Active, with a question and an idle worker that filed no request.
+    add_card_with_questions(
+        &mut test_tools,
+        "DEMO-KB-001",
+        vec![make_question(1, Some("2026-11-24"), &[])],
+    );
+    let stages = [
+        ("DEMO-KB-002", Stage::InReview),
+        ("DEMO-KB-003", Stage::Todo),
+        ("DEMO-KB-004", Stage::Todo),
+        ("DEMO-KB-005", Stage::Draft),
+        ("DEMO-KB-006", Stage::Blocked),
+        ("DEMO-KB-007", Stage::Active),
+        ("DEMO-KB-008", Stage::Draft),
+    ];
+    for (key, stage) in stages {
+        test_tools.cards.stages.insert(key.to_owned(), stage);
+    }
+    // In review, linked to the failing pull request demo/app #2.
+    let in_review = CardNote {
+        title: "Retry failed uploads".to_owned(),
+        prs: vec!["https://github.com/demo/app/pull/2".to_owned()],
+        ..CardNote::default()
+    };
+    let notes = &mut test_tools.cards.card_notes;
+    notes.insert("DEMO-KB-002".to_owned(), in_review);
+    notes.insert("DEMO-KB-007".to_owned(), CardNote::default());
+    // DEMO-KB-003 is ready to start, and DEMO-KB-004 waits on it.
+    let ready = ListedFacts {
+        first_criterion: "The list shows ready cards".to_owned(),
+        depends_on: Vec::new(),
+    };
+    let waiting = ListedFacts {
+        depends_on: vec!["DEMO-KB-003".to_owned()],
+        ..ready.clone()
+    };
+    let listed_facts = &mut test_tools.cards.listed_facts;
+    listed_facts.insert("DEMO-KB-003".to_owned(), ready);
+    listed_facts.insert("DEMO-KB-004".to_owned(), waiting);
+    // DEMO-KB-007 is active, and its worker's merge request is pending.
+    let worker = make_agent("demo-kb-007-impl", AgentStatus::Idle);
+    let request = json!({
+        "id": "aa0001",
+        "state": "pending",
+        "repo": "demo/app",
+        "args": ["pr", "merge", "20"],
+        "updated": Timestamp::now().to_string(),
+        "pane_id": worker.pane_id,
+    });
+    let other_worker = make_agent("demo-kb-001-impl", AgentStatus::Idle);
+    test_tools.herdr.agents.extend([worker, other_worker]);
+    let requests = test_tools.state_folder().join("pr-write");
+    fs::create_dir(&requests).unwrap();
+    fs::write(requests.join("aa0001.json"), request.to_string()).unwrap();
+    save_pull_requests(&test_tools, &[(2, "FAILURE")]);
+    test_tools
+}
+
+/// Saves the open pull requests of demo/app that the board reads, each
+/// as its number and the conclusion of its one check, such as
+/// `(2, "FAILURE")`.
+fn save_pull_requests(test_tools: &TestTools, pull_requests: &[(u64, &str)]) {
+    let rows: Vec<Value> = pull_requests
+        .iter()
+        .map(|(number, conclusion)| {
+            json!({
+                "number": number,
+                "title": "Demo change",
+                "repository": {"nameWithOwner": "demo/app"},
+                "statusCheckRollup": [
+                    {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": conclusion}
+                ],
+            })
+        })
+        .collect();
+    fs::create_dir_all(test_tools.pr_list.parent().unwrap()).unwrap();
+    fs::write(
+        &test_tools.pr_list,
+        json!({"pullRequests": rows}).to_string(),
+    )
+    .unwrap();
+}
+
+/// Returns the key, readiness, step, detail and owner mark of each
+/// card in `reply`, in the reply's order.
+fn list_card_steps(reply: &Value) -> Value {
+    let cards = reply["cards"].as_array().unwrap();
+    let steps: Vec<Value> = cards
+        .iter()
+        .map(|card| {
+            json!([
+                card["key"],
+                card["readiness"],
+                card["next"],
+                card["next_detail"],
+                card["needs_owner"]
+            ])
+        })
+        .collect();
+    json!(steps)
+}
+
+/// A regent installed before this reply listed cards reads only the
+/// fields the reply had then. A field that went missing or changed
+/// its value would blank the phone's strip, so each must match the
+/// reply saved from the hub before the change.
+#[test]
+fn board_json_keeps_every_field_it_had() {
+    let test_tools = make_tools_with_sample_board();
+    let saved: Value =
+        serde_json::from_str(include_str!("samples/board-reply-before.json")).unwrap();
+
+    let reply = print_json(&test_tools);
+
+    for (field, value) in saved.as_object().unwrap() {
+        assert_eq!(reply.get(field), Some(value), "{field}");
+    }
+}
+
+/// The phone and the hub session act on each card's `next` word, so a
+/// wrong word sends the user to a card that needs nothing, or hides
+/// an approval that waits. The reply must give each sample card the
+/// step its own facts lead to, with the user's steps marked.
+#[test]
+fn board_json_gives_each_card_its_step() {
+    let test_tools = make_tools_with_sample_board();
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        list_card_steps(&reply),
+        json!([
+            ["DEMO-KB-001", "in_progress", "answer_question", "Q1", true],
+            ["DEMO-KB-002", "in_review", "fix_ci", "PR #2 fails", false],
+            [
+                "DEMO-KB-007",
+                "in_progress",
+                "approve_request",
+                "app #20 merge",
+                true
+            ],
+            ["DEMO-KB-003", "ready", "pick_up", null, false],
+            [
+                "DEMO-KB-004",
+                "waiting_on",
+                "wait_card",
+                "waits on DEMO-KB-003",
+                false
+            ],
+        ])
+    );
+    assert_eq!(reply["cards"][4]["waiting_on"], "DEMO-KB-003");
+}
+
+/// The phone's strip prints these counts beside the board's headings.
+/// A count taken from the wrong stage tells the user that no card is
+/// blocked when one is.
+#[test]
+fn board_json_counts_todo_blocked_draft_cards() {
+    let test_tools = make_tools_with_sample_board();
+
+    let reply = print_json(&test_tools);
+
+    let counts = json!({
+        "todo": reply["todo"],
+        "blocked_count": reply["blocked_count"],
+        "draft_count": reply["draft_count"],
+    });
+    assert_eq!(
+        counts,
+        json!({
+            "todo": {"count": 2, "ready": 1, "queued": 0, "items": ["DEMO-KB-003", "DEMO-KB-004"]},
+            "blocked_count": 1,
+            "draft_count": 2,
+        })
+    );
+}
+
+/// The phone lists each request that waits for the user's yes, with
+/// the session to open and the time it has left. A row with the wrong
+/// session sends the user to a tab that asked for nothing.
+#[test]
+fn board_json_lists_pending_approvals() {
+    let test_tools = make_tools_with_sample_board();
+
+    let reply = print_json(&test_tools);
+
+    let approvals = reply["pending_approvals"].as_array().unwrap();
+    assert_eq!(approvals.len(), 1, "{reply}");
+    let approval = &approvals[0];
+    assert_eq!(
+        json!([approval["ref"], approval["summary"], approval["session"]]),
+        json!(["Aaa0001", "app #20 merge", "demo-kb-007-impl"])
+    );
+    assert!(approval["time_left"].is_string(), "{approval}");
+}
+
+/// A board can hold hundreds of todo cards, and one `card show` for
+/// each would take the read past the board's refresh time. The reply
+/// must take a todo card's readiness and first criterion from the
+/// card list alone, while it still reads the note of a card in review.
+#[test]
+fn board_json_reads_no_todo_card_note() {
+    let test_tools = make_tools_with_sample_board();
+
+    let reply = print_json(&test_tools);
+
+    let reads = test_tools.cards.reads.borrow();
+    let todo_keys = ["DEMO-KB-003", "DEMO-KB-004"];
+    let has_read_todo = reads.iter().any(|key| todo_keys.contains(&key.as_str()));
+    let has_read_in_review = reads.iter().any(|key| key == "DEMO-KB-002");
+    assert!(!has_read_todo, "{reads:?}");
+    assert!(has_read_in_review, "{reads:?}");
+    assert_eq!(reply["problems"], json!([]));
+    assert_eq!(
+        reply["cards"][3]["work_summary"],
+        "The list shows ready cards"
+    );
+}
+
+/// `card list` is the slowest part of a read on a large board, and
+/// the board refreshes every ten seconds. A second call would take
+/// the reply past that, so one read must list the cards once, with a
+/// hub running and with none.
+#[test]
+fn board_json_lists_cards_once() {
+    let test_tools = make_tools_with_sample_board();
+    let no_hub = Hubs::Live(test_tools.path().to_owned());
+
+    print_json(&test_tools);
+    let calls_with_hub = test_tools.cards.list_calls.replace(0);
+    print_json_from(&test_tools, &no_hub, false);
+    let calls_with_no_hub = test_tools.cards.list_calls.get();
+
+    assert_eq!([calls_with_hub, calls_with_no_hub], [1, 1]);
+}
+
+/// With no hub running, the phone still shows the board. A card in
+/// review must still read its failing check from its note and a todo
+/// card its readiness, or the strip is wrong until a hub starts.
+#[test]
+fn board_json_gives_steps_with_no_hub() {
+    let test_tools = make_tools_with_sample_board();
+    let no_hub = Hubs::Live(test_tools.path().to_owned());
+
+    let reply = print_json_from(&test_tools, &no_hub, false);
+
+    let steps = list_card_steps(&reply);
+    assert_eq!(
+        json!([steps[1], steps[3]]),
+        json!([
+            ["DEMO-KB-002", "in_review", "fix_ci", "PR #2 fails", false],
+            ["DEMO-KB-003", "ready", "pick_up", null, false],
+        ])
+    );
+}
+
+/// A request file that does not parse can be an approval that waits.
+/// With no hub running the reply must still say so in `problems`, and
+/// say it once, or the request goes missing without a word.
+#[test]
+fn board_json_hubless_reports_bad_request_file() {
+    let test_tools = TestTools::new();
+    let requests = test_tools.state_folder().join("pr-write");
+    fs::create_dir(&requests).unwrap();
+    fs::write(requests.join("aa0001.json"), "{ cut short").unwrap();
+    let no_hub = Hubs::Live(test_tools.path().to_owned());
+
+    let reply = print_json_from(&test_tools, &no_hub, false);
+
+    let problems = reply["problems"].as_array().unwrap();
+    let about_requests: Vec<&str> = problems
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|line| line.starts_with("requests:"))
+        .collect();
+    assert_eq!(
+        about_requests,
+        ["requests: 1 files did not parse"],
+        "{reply}"
+    );
+}
+
+/// A worker that stops to ask in its own tab moves nothing until the
+/// user opens that tab. The reply must hand its card to the user with
+/// the session's name, or the phone shows the card as at work.
+#[test]
+fn board_json_gives_blocked_worker_to_owner() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(&mut test_tools, "DEMO-KB-001", Vec::new());
+    let blocked = make_agent("demo-kb-001-impl", AgentStatus::Blocked);
+    test_tools.herdr.agents.push(blocked);
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        list_card_steps(&reply),
+        json!([[
+            "DEMO-KB-001",
+            "in_progress",
+            "check_stalled",
+            "demo-kb-001-impl blocked",
+            true
+        ]])
+    );
+}
+
+/// A worker can still be at work on a card in review, as when it
+/// fixes what a review found. The reply must say the card waits on
+/// its worker, or the user is sent to review a pull request that is
+/// about to change.
+#[test]
+fn board_json_in_review_waits_on_worker() {
+    let mut test_tools = TestTools::new();
+    let key = "DEMO-KB-001";
+    test_tools
+        .cards
+        .stages
+        .insert(key.to_owned(), Stage::InReview);
+    let note = CardNote {
+        prs: vec!["https://github.com/demo/app/pull/2".to_owned()],
+        ..CardNote::default()
+    };
+    test_tools.cards.card_notes.insert(key.to_owned(), note);
+    save_pull_requests(&test_tools, &[(2, "SUCCESS")]);
+    let worker = make_agent("demo-kb-001-impl", AgentStatus::Working);
+    test_tools.herdr.agents.push(worker);
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        list_card_steps(&reply),
+        json!([["DEMO-KB-001", "in_review", "wait_worker", null, false]])
+    );
+}
+
+/// `card show` can fail for one card, as on a network drive that
+/// drops a read. The reply must hand that card to the user, keep the
+/// step of every other card and say once in `problems` that `card`
+/// failed, or one bad note blanks the board.
+#[test]
+fn board_json_gives_unreadable_card_to_owner() {
+    let mut test_tools = TestTools::new();
+    add_card_with_questions(&mut test_tools, "DEMO-KB-001", Vec::new());
+    // No note in the fake, so its `card show` fails.
+    let unreadable = "DEMO-KB-002".to_owned();
+    test_tools.cards.stages.insert(unreadable, Stage::Active);
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        list_card_steps(&reply),
+        json!([
+            ["DEMO-KB-001", "in_progress", "start_worker", null, false],
+            [
+                "DEMO-KB-002",
+                "in_progress",
+                "check_stalled",
+                "card unreadable",
+                true
+            ],
+        ])
+    );
+    let problems = reply["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1, "{reply}");
+    assert!(problems[0].as_str().unwrap().starts_with("cards: "));
+}
+
+/// A card can link two open pull requests, as when a fix follows the
+/// first. The reply must send the worker to a failing one, whichever
+/// link is newer, and name the newest when both pass, or a red check
+/// hides behind a green one.
+#[test]
+fn board_json_reads_failing_linked_pr_first() {
+    let mut test_tools = TestTools::new();
+    let key = "DEMO-KB-001";
+    test_tools
+        .cards
+        .stages
+        .insert(key.to_owned(), Stage::InReview);
+    let note = CardNote {
+        prs: vec![
+            "https://github.com/demo/app/pull/10".to_owned(),
+            "https://github.com/demo/app/pull/11".to_owned(),
+        ],
+        ..CardNote::default()
+    };
+    test_tools.cards.card_notes.insert(key.to_owned(), note);
+
+    save_pull_requests(&test_tools, &[(10, "FAILURE"), (11, "SUCCESS")]);
+    let older_fails = print_json(&test_tools);
+    save_pull_requests(&test_tools, &[(10, "SUCCESS"), (11, "SUCCESS")]);
+    let both_pass = print_json(&test_tools);
+
+    let read_step =
+        |reply: &Value| json!([reply["cards"][0]["next"], reply["cards"][0]["next_detail"]]);
+    assert_eq!(read_step(&older_fails), json!(["fix_ci", "PR #10 fails"]));
+    assert_eq!(read_step(&both_pass), json!(["review_pr", "PR #11"]));
+}
+
+/// A dropped card never gets done, so a card that depends on one
+/// would wait for good and no one would hear of it. The reply must
+/// hand that card to the user, and must offer a card whose dependency
+/// is done, or the pickup queue never starts it.
+#[test]
+fn board_json_reads_done_and_dropped_dependencies() {
+    let mut test_tools = TestTools::new();
+    let stages = &mut test_tools.cards.stages;
+    stages.insert("DEMO-KB-001".to_owned(), Stage::Dropped);
+    stages.insert("DEMO-KB-002".to_owned(), Stage::Todo);
+    stages.insert("DEMO-KB-003".to_owned(), Stage::Done);
+    stages.insert("DEMO-KB-004".to_owned(), Stage::Todo);
+    let depends_on_dropped = ListedFacts {
+        first_criterion: "The list shows ready cards".to_owned(),
+        depends_on: vec!["DEMO-KB-001".to_owned()],
+    };
+    let depends_on_done = ListedFacts {
+        depends_on: vec!["DEMO-KB-003".to_owned()],
+        ..depends_on_dropped.clone()
+    };
+    let listed_facts = &mut test_tools.cards.listed_facts;
+    listed_facts.insert("DEMO-KB-002".to_owned(), depends_on_dropped);
+    listed_facts.insert("DEMO-KB-004".to_owned(), depends_on_done);
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        list_card_steps(&reply),
+        json!([
+            ["DEMO-KB-004", "ready", "pick_up", null, false],
+            [
+                "DEMO-KB-002",
+                "waiting_on",
+                "check_stalled",
+                "depends on dropped card DEMO-KB-001",
+                true
+            ],
+        ])
+    );
+    assert_eq!(reply["cards"][1]["waiting_on"], "DEMO-KB-001");
+    assert_eq!(reply["todo"]["ready"], 1);
+}
+
+/// Returns doubles with todo cards DEMO-KB-001 to DEMO-KB-025, none
+/// of them ready to start.
+fn make_tools_with_many_todo_cards() -> TestTools {
+    let mut test_tools = TestTools::new();
+    for number in 1..=25 {
+        let key = format!("DEMO-KB-{number:03}");
+        test_tools.cards.stages.insert(key, Stage::Todo);
+    }
+    test_tools
+}
+
+/// The phone's strip needs only the first todo cards, while a caller
+/// that wants the whole list asks for it. The reply must stop at 20
+/// cards and still count every one, and list all of them when asked.
+#[test]
+fn board_json_lists_every_todo_with_flag() {
+    let test_tools = make_tools_with_many_todo_cards();
+    let hubs = Hubs::Given(test_tools.run_path());
+
+    let first = print_json_from(&test_tools, &hubs, false);
+    let every = print_json_from(&test_tools, &hubs, true);
+
+    let count_listed = |reply: &Value| {
+        let items = reply["todo"]["items"].as_array().unwrap().len();
+        let cards = reply["cards"].as_array().unwrap().len();
+        json!([reply["todo"]["count"], items, cards])
+    };
+    assert_eq!(count_listed(&first), json!([25, 20, 20]));
+    assert_eq!(count_listed(&every), json!([25, 25, 25]));
+}
+
+/// The reply lists only 20 of a board's todo cards, and the phone
+/// offers those to start. A ready card must come before every card
+/// that cannot start yet, or the one card to pick up falls past the
+/// cut.
+#[test]
+fn board_json_lists_ready_todo_cards_first() {
+    let mut test_tools = make_tools_with_many_todo_cards();
+    let ready = ListedFacts {
+        first_criterion: "The list shows ready cards".to_owned(),
+        depends_on: Vec::new(),
+    };
+    let listed_facts = &mut test_tools.cards.listed_facts;
+    listed_facts.insert("DEMO-KB-025".to_owned(), ready);
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(reply["todo"]["items"][0], "DEMO-KB-025");
+    assert_eq!(reply["todo"]["items"][1], "DEMO-KB-001");
+}
+
+/// A card of a stalled auto run has no worker to wait for, so nothing
+/// moves until the user looks. The reply must hand that card to the
+/// user with the run's reason, or the phone shows it as at work.
+#[test]
+fn board_json_gives_stalled_run_to_owner() {
+    let mut test_tools = TestTools::new();
+    let run = test_tools.path().join("herdr-hub.auto");
+    fs::create_dir(&run).unwrap();
+    let started = r#"{"at":"2026-11-12T08:00:00Z","event":"watch_started","hub":"auto-hub-3"}"#;
+    fs::write(run.join("events.jsonl"), format!("{started}\n")).unwrap();
+    let approved = Timestamp::now()
+        .checked_sub(SignedDuration::from_mins(60))
+        .unwrap()
+        .to_zoned(TimeZone::UTC);
+    let approved_text = format!(
+        "# Auto run 3 approved\n\nApproved: {}\n\n# Auto run 3\n\n## Run\n\
+         - DEMO-KB-001 demo: retry\n",
+        approved.strftime("%Y-%m-%d %H:%M")
+    );
+    fs::write(run.join("approved.md"), approved_text).unwrap();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("auto-hub-3", AgentStatus::Idle));
+    add_card_with_questions(&mut test_tools, "DEMO-KB-001", Vec::new());
+    let hubs = Hubs::Live(test_tools.path().to_owned());
+
+    let reply = print_json_from(&test_tools, &hubs, false);
+
+    let card = &reply["cards"][0];
+    assert_eq!(
+        json!([card["next"], card["next_detail"], card["needs_owner"]]),
+        json!(["check_stalled", "auto run stalled, not started", true])
+    );
 }

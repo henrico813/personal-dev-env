@@ -1325,6 +1325,7 @@ pub(super) mod tests {
     use ratatui::style::Color;
 
     use crate::board::away::AwayEvent;
+    use crate::board::card_state::{CardState, NextStep, Readiness};
     use crate::board::machine::{Gauges, Usage};
     use crate::board::pull_requests::{CheckResult, PullRequestLine};
     use crate::board::queue::{CardLine, SessionLine, SessionRow};
@@ -1355,6 +1356,14 @@ pub(super) mod tests {
             project: "Demo".to_owned(),
             title: title.to_owned(),
             workers: workers.iter().map(|name| (*name).to_owned()).collect(),
+            state: None,
+        };
+        let reviewed_state = CardState {
+            readiness: Readiness::InReview,
+            next: NextStep::ReviewPr,
+            next_detail: Some("PR #301".to_owned()),
+            needs_owner: true,
+            work_summary: None,
         };
         let reviewed_note = CardNote {
             title: "Retry a failed upload twice, then show the error".to_owned(),
@@ -1394,12 +1403,15 @@ pub(super) mod tests {
                     &[],
                 ),
                 make_card("DEMO-KB-005", Stage::Active, "Rotate the backup keys", &[]),
-                make_card(
-                    "DEMO-KB-010",
-                    Stage::InReview,
-                    "Retry a failed upload twice, then show the error",
-                    &["docs-fix"],
-                ),
+                CardLine {
+                    state: Some(reviewed_state),
+                    ..make_card(
+                        "DEMO-KB-010",
+                        Stage::InReview,
+                        "Retry a failed upload twice, then show the error",
+                        &["docs-fix"],
+                    )
+                },
                 make_card("DEMO-KB-020", Stage::Todo, "Sort ready cards", &[]),
                 make_card("OPS-KB-001", Stage::Draft, "Watch the disks", &[]),
             ],
@@ -1506,6 +1518,7 @@ pub(super) mod tests {
             problems: Vec::new(),
             pull_requests: None,
             board: None,
+            approvals: Vec::new(),
         }
     }
 
@@ -2070,6 +2083,7 @@ pub(super) mod tests {
             project: "Demo".to_owned(),
             title: format!("Ready card {number}"),
             workers: Vec::new(),
+            state: None,
         }));
         queue
     }
@@ -2120,7 +2134,7 @@ pub(super) mod tests {
             "",
             "DEMO-KB-010  in-review  Demo",
             "by docs-fix",
-            "next: merge after the checks pass",
+            "next: review_pr (PR #301)",
             "https://github.com/demo/app/pull/301",
             "",
             "- [ ] A failed upload retries.",
@@ -2128,10 +2142,10 @@ pub(super) mod tests {
         assert_eq!(details[..10], expected);
     }
 
-    /// The read gets the note only of cards a session, a parked
-    /// record or a report names, to stay fast. Any other card's page
-    /// must ask for its note and then show it, or cards not yet
-    /// started never show their criteria.
+    /// A fresh read holds no note for a todo, blocked or draft card that
+    /// no session, parked record or report names, and a saved read holds
+    /// none. Such a card's page must ask for its note and then show it,
+    /// or cards not yet started never show their criteria.
     #[test]
     fn handle_input_unread_card_loads_its_note() {
         let (mut board, lines) = open_sample_page('3');

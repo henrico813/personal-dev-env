@@ -112,6 +112,19 @@ pub(crate) fn collect_session_facts(
     memory: &Memory,
     now: Timestamp,
 ) -> Result<CollectedFacts, HubError> {
+    collect_session_facts_with_cards(tools, run, memory, now, tools.cards.list_cards())
+}
+
+/// Gathers what `collect_session_facts` does from `listed`, the result
+/// of a `card list` call the caller already made, so one read lists
+/// the cards once.
+pub(crate) fn collect_session_facts_with_cards(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    memory: &Memory,
+    now: Timestamp,
+    listed: Result<Vec<ListedCard>, CardError>,
+) -> Result<CollectedFacts, HubError> {
     let mut problems = Vec::new();
     let agents: Vec<Agent> = tools
         .herdr
@@ -125,7 +138,7 @@ pub(crate) fn collect_session_facts(
         .list_parked_records()?
         .into_iter()
         .partition(|record| live_names.contains(record.name.as_str()));
-    let (cards, stages_failed) = match tools.cards.list_cards() {
+    let (cards, stages_failed) = match listed {
         Ok(cards) => (cards, false),
         Err(error) => {
             add_card_problem(&mut problems, &error);
@@ -504,7 +517,7 @@ fn add_card_problem(problems: &mut Vec<String>, error: &CardError) {
 }
 
 /// Adds a problem line unless one from the same source is there.
-fn add_problem_once(problems: &mut Vec<String>, line: String) {
+pub(crate) fn add_problem_once(problems: &mut Vec<String>, line: String) {
     let source = line.split(':').next().unwrap_or_default();
     if !problems
         .iter()

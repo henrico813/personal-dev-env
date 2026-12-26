@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use ratatui::style::Color;
 
+use super::card_state::CardState;
 use super::pull_requests::{CheckResult, PullRequestLine};
 use super::queue::{BoardReading, CardLine, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
@@ -528,10 +529,10 @@ pub(super) fn describe_card(
     for name in &card.workers {
         lines.extend(describe_worker_status(sessions, name));
     }
+    lines.extend(card.state.as_ref().map(format_next_step));
     let Some(note) = note else {
         return lines;
     };
-    lines.extend(find_next_step(note).map(|step| format!("next: {step}")));
     lines.extend(note.prs.iter().cloned());
     if !note.criteria.is_empty() {
         lines.push(String::new());
@@ -641,21 +642,15 @@ fn decide_card_status(card: &CardLine, sessions: &[SessionRow]) -> Status {
     }
 }
 
-/// Returns the card's newest `next:` Log line, else a step from its
-/// newest PR link or first plan. A link alone cannot tell a merged PR
-/// from an open one, so the hub's `next:` line wins.
-fn find_next_step(note: &CardNote) -> Option<String> {
-    if let Some(step) = &note.next_step {
-        return Some(step.clone());
+/// Returns the details page's `next:` line from the state the read
+/// worked out, such as `next: review_pr (PR #498)`, or `next: pick_up`
+/// for a step with no detail.
+fn format_next_step(state: &CardState) -> String {
+    let word = state.next.as_word();
+    match &state.next_detail {
+        Some(detail) => format!("next: {word} ({detail})"),
+        None => format!("next: {word}"),
     }
-    if let Some(link) = note.prs.last() {
-        let number = link.rsplit('/').next().unwrap_or(link);
-        return Some(format!("review PR #{number}"));
-    }
-    note.plans.first().map(|plan| {
-        let plan_key = plan.split_whitespace().next().unwrap_or(plan);
-        format!("read plan {plan_key}")
-    })
 }
 
 #[cfg(test)]
@@ -664,6 +659,7 @@ mod tests {
 
     use jiff::civil::date;
 
+    use crate::board::card_state::{NextStep, Readiness};
     use crate::board::queue::{SessionLine, WorkerStatus};
     use crate::board::view::tests::make_sample_reading;
     use crate::shared::questions::OpenQuestion;
@@ -761,6 +757,39 @@ mod tests {
 
         let expected = "api-build 12m ago: search tests pass".to_owned();
         assert!(lines.contains(&expected), "{lines:?}");
+    }
+
+    /// A todo card's note is read only once its page opens, and its
+    /// step has no detail. The page must print the step word alone
+    /// before the note arrives, or a ready card shows no next step.
+    #[test]
+    fn describe_card_prints_step_without_note() {
+        let ready = CardState {
+            readiness: Readiness::Ready,
+            next: NextStep::PickUp,
+            next_detail: None,
+            needs_owner: false,
+            work_summary: None,
+        };
+        let card = CardLine {
+            key: "DEMO-KB-020".parse().unwrap(),
+            stage: Stage::Todo,
+            project: "Demo".to_owned(),
+            title: "Sort ready cards".to_owned(),
+            workers: Vec::new(),
+            state: Some(ready),
+        };
+
+        let lines = describe_card(&card, &[], None);
+
+        let expected = [
+            "Sort ready cards",
+            "",
+            "DEMO-KB-020  todo  Demo",
+            "no worker",
+            "next: pick_up",
+        ];
+        assert_eq!(lines, expected);
     }
 
     /// An agent's question often starts with its card key already, such

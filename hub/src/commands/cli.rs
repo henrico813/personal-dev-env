@@ -712,6 +712,15 @@ a merge, a done card, or never
         /// One read as JSON
         #[arg(long)]
         json: bool,
+        /// With --json, list every todo card
+        // clap drops `requires` when a flag that excludes --json is
+        // given, so each such flag is named here.
+        #[arg(
+            long,
+            requires = "json",
+            conflicts_with_all = ["print", "dump", "control", "listen", "send"]
+        )]
+        todo: bool,
         /// Also take steps from --send
         #[arg(long, conflicts_with = "output")]
         listen: bool,

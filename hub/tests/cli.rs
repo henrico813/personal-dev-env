@@ -23,6 +23,9 @@ use common::{TempFolder, read_script_calls};
 /// search would write into the user's usual hub's folder. The
 /// `board-json-card` case checks that `hub board --json` still exits 0
 /// when `card` fails, since the failure goes into its reply instead.
+/// The `board-todo-dump` case checks that `--todo` fails beside a flag
+/// that excludes `--json`, since clap would otherwise drop `--todo`
+/// without a word.
 #[test]
 fn hub_exit_code_follows_failure_kind() {
     struct Case {
@@ -152,6 +155,15 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: false,
             exit_code: 0,
             says: "",
+        },
+        Case {
+            name: "board-todo-dump",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["board", "--dump", "--todo"],
+            hub_run: false,
+            exit_code: 2,
+            says: "--todo",
         },
         Case {
             name: "auto-other-reply",

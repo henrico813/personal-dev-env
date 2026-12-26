@@ -616,6 +616,9 @@ impl Herdr for &InMemoryHerdr {
 pub struct InMemoryCards {
     /// Each card's stage, as `Cards::list_cards` gives it.
     pub stages: BTreeMap<String, Stage>,
+    /// The readiness facts `Cards::list_cards` gives, by card key. A
+    /// card not here has no criteria and depends on no card.
+    pub listed_facts: BTreeMap<String, ListedFacts>,
     /// The keys of cards ready to start, in the order
     /// `Cards::list_todo` gives.
     pub todo: Vec<String>,
@@ -623,6 +626,10 @@ pub struct InMemoryCards {
     /// as `CardCli` does for a missing card. `list_cards` gives a
     /// card's sessions and open questions from here too.
     pub card_notes: BTreeMap<String, CardNote>,
+    /// The key of each `read_card` call.
+    pub reads: RefCell<Vec<String>>,
+    /// How many times `list_cards` ran.
+    pub list_calls: Cell<usize>,
     /// What `Cards::read_card` gives for a card once any entry was
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
@@ -664,6 +671,15 @@ pub struct InMemoryCards {
     pub remove_error: Option<String>,
 }
 
+/// One card's readiness facts in `card list --json`, such as a first
+/// criterion of `The list shows ready cards` and no dependency.
+#[derive(Clone, Default)]
+pub struct ListedFacts {
+    /// Empty for a card with no criteria.
+    pub first_criterion: String,
+    pub depends_on: Vec<String>,
+}
+
 impl InMemoryCards {
     /// Returns the failure `read_error` sets, if any.
     fn check_read_error(&self) -> Result<(), CardError> {
@@ -689,12 +705,14 @@ impl PullRequests for InMemoryPullRequests {
 
 impl Cards for InMemoryCards {
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError> {
+        self.list_calls.set(self.list_calls.get() + 1);
         self.check_read_error()?;
         Ok(self
             .stages
             .iter()
             .map(|(key, stage)| {
                 let note = self.card_notes.get(key).cloned().unwrap_or_default();
+                let facts = self.listed_facts.get(key).cloned().unwrap_or_default();
                 ListedCard {
                     key: key.parse().unwrap(),
                     stage: *stage,
@@ -702,6 +720,9 @@ impl Cards for InMemoryCards {
                     title: note.title,
                     sessions: note.sessions,
                     open_questions: note.open_questions,
+                    has_criteria: !facts.first_criterion.is_empty(),
+                    first_criterion: facts.first_criterion,
+                    depends_on: facts.depends_on,
                 }
             })
             .collect())
@@ -712,6 +733,7 @@ impl Cards for InMemoryCards {
     }
 
     fn read_card(&self, key: &CardKey) -> Result<CardNote, CardError> {
+        self.reads.borrow_mut().push(key.as_str().to_owned());
         self.check_read_error()?;
         let after_write = self.notes_after_write.get(key.as_str());
         let has_written = !self.writes.borrow().is_empty();
