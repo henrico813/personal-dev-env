@@ -1,5 +1,5 @@
 //! Reads what the board shows, through the same steps as `run_status`,
-//! into plain values the screen draws. Read `read_queue` first.
+//! into plain values the screen draws. Read `read_board_reading` first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -16,7 +16,7 @@ use super::machine::{self, Gauges};
 use super::pull_requests::{PullRequestLine, read_pull_requests};
 use super::seen;
 use crate::commands::auto;
-use crate::external::cards::{BoardCounts, CardKey, CardNote, ListedCard, Stage};
+use crate::external::cards::{CardBoardCounts, CardKey, CardNote, ListedCard, Stage};
 use crate::external::herdr::Agent;
 use crate::shared::lifecycle::{self, Lifecycle, describe_why};
 use crate::shared::questions::{OpenQuestion, read_open_questions};
@@ -45,7 +45,7 @@ const WATCH_STOPPED: &str = "hub watcher stopped";
 
 /// Everything the board shows, read at one moment.
 #[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct Queue {
+pub(crate) struct BoardReading {
     /// The time of the read, such as `10:42`.
     pub read_at: String,
     /// The day of the read, which question ages count up to.
@@ -67,17 +67,17 @@ pub(crate) struct Queue {
     /// its card's open question is left out, since `questions` holds
     /// that question.
     pub waiting: Vec<SessionLine>,
-    /// Every session, live or parked, by name, for the sessions panel.
+    /// Every session, running or parked, by name, for the sessions panel.
     pub sessions: Vec<SessionRow>,
     pub gauges: Gauges,
-    /// The reports and `notes.md` lines of the live runs, and of gone
-    /// hubs' runs once a board saved a time, newest first.
+    /// The reports and `notes.md` lines of running hubs' runs, and of
+    /// gone hubs' runs once a board saved a time, newest first.
     pub events: Vec<AwayEvent>,
     /// True when no hub ran at the read, so WAITING ON YOU says `NO_HUB`.
     pub no_hub: bool,
-    /// The live runs, empty with no hub running. The board shows the
-    /// first one's facts, and y in the clean dialog cleans in it. The
-    /// others add when each session finished.
+    /// The running hubs' runs, empty with no hub running. The board
+    /// shows the first one's facts and y in the clean dialog cleans in
+    /// it, and the others add when each session finished.
     pub runs: Vec<PathBuf>,
     /// What `Cards::read_cards` gave for each open card a session, a
     /// parked record or a report names.
@@ -92,7 +92,7 @@ pub(crate) struct Queue {
     pub pull_requests: Option<Vec<PullRequestLine>>,
     /// The active and in-review counts and limits `card board` gave, or
     /// `None` when it failed.
-    pub board: Option<BoardCounts>,
+    pub board: Option<CardBoardCounts>,
 }
 
 /// One card and the sessions that work on it.
@@ -103,7 +103,7 @@ pub(crate) struct CardLine {
     /// The folder the card is in, such as `DevEnv`.
     pub project: String,
     pub title: String,
-    /// The names of live sessions whose card this is.
+    /// The names of running sessions whose card this is.
     pub workers: Vec<String>,
 }
 
@@ -168,9 +168,9 @@ pub(crate) struct WorkerStatus {
 }
 
 /// Reads the cards, sessions and questions once. Times print in
-/// `time_zone`. With no hub running, the queue holds the cards, their
-/// open questions and, once a board saved a time, the SINCE YOU LEFT
-/// events of hubs that are gone.
+/// `time_zone`. With no hub running, the board reading holds the cards,
+/// their open questions and, once a board saved a time, the SINCE YOU
+/// LEFT events of hubs that are gone.
 ///
 /// # Errors
 ///
@@ -178,11 +178,11 @@ pub(crate) struct WorkerStatus {
 /// `HubError::File` when the runs folder or a run folder file cannot be
 /// read. A failed `Cards` or OpenCode read becomes a problem line
 /// instead.
-pub(crate) fn read_queue(
+pub(crate) fn read_board_reading(
     tools: &Tools<'_>,
     hubs: &Hubs,
     time_zone: &TimeZone,
-) -> Result<Queue, HubError> {
+) -> Result<BoardReading, HubError> {
     let started = Instant::now();
     let now = Timestamp::now().to_zoned(time_zone.clone());
     let mut problems = Vec::new();
@@ -249,7 +249,7 @@ pub(crate) fn read_queue(
                 title: card.title,
                 workers: Vec::new(),
             });
-        return Ok(Queue {
+        return Ok(BoardReading {
             read_at: format_read_time(time_zone),
             read_on: now.date(),
             took: started.elapsed(),
@@ -270,8 +270,8 @@ pub(crate) fn read_queue(
     };
     // Sessions come from Herdr for the whole machine, so one run's facts
     // cover every hub's workers. A worker reports only to its own hub,
-    // so a report in any live run counts as reported, and a read in any
-    // live run counts as its finish.
+    // so a report in any running hub's run counts as reported, and a
+    // read in any running hub's run counts as its finish.
     let mut memory = events::load_memory(first_run)?;
     for run in &runs[1..] {
         memory.add_finish_times(events::load_memory(run)?);
@@ -358,7 +358,7 @@ pub(crate) fn read_queue(
             title: card.title,
         })
         .collect();
-    Ok(Queue {
+    Ok(BoardReading {
         read_at: format_read_time(time_zone),
         read_on: now.date(),
         took: started.elapsed(),

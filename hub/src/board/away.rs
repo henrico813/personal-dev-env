@@ -163,7 +163,7 @@ mod tests {
         );
     }
 
-    /// A SINCE YOU LEFT row links to a card only when the board holds
+    /// A SINCE YOU LEFT row links to a card only when `card list` gives
     /// the key an event's words hold. A word with a card shape that is
     /// no card, such as `iso-8601`, must give no card, or the row
     /// would open a note that does not exist.

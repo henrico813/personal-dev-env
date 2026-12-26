@@ -234,17 +234,21 @@ The user answers in that session's pane; never answer it yourself.
 
 The `status-updates` skill says to look up an approval's state now
 before you list it as waiting. Look up any tool's request with
-`hub requests`, even to repeat a line from a handoff or your notes. Only
-state `pending` waits on the user. In state `needs a newer hub`, the
-request file has a version this `hub` does not know, or none, so its
-real state is unknown. Read what the row's SESSION waits on with
-`herdr agent read`, as above. Run `hub flag` on that session so
-`hub clean` keeps it, and tell the user what waits. A `hub` update fixes
-only a newer version. A `hub status` WHY of `request in the last hour`
-means a request finished or needs a newer hub. Its `approval waits` also
-covers approved and running requests and an unreadable request file, so
-it alone does not mean the user owes an answer. This check goes once the
-hub's question queue lists live approvals itself.
+`hub requests`, even to repeat a line from a handoff or your notes.
+Only state `pending` waits on the user. In state
+`needs a newer hub`, a newer pdev wrote the request file, so its real
+state is unknown. Read what the row's SESSION waits on with
+`herdr agent read`, as above. Tell the user what waits, and that a
+`hub` update shows the state. `hub clean` keeps that session for four
+hours after the file's last change. It and `hub status` give the
+reason `request needs a newer hub`. In state `unknown version`, the file has
+no version or one no pdev reads, so no approval waits in it. A
+`hub status` WHY of `request in the last hour` means a request
+finished or has an unknown version. Its `approval waits` also
+covers approved and running requests
+and an unreadable request file, so it alone does not mean the user
+owes an answer. This check goes once the hub's question queue lists
+live approvals itself.
 
 ## Cards
 
@@ -257,6 +261,9 @@ vault. A hub never reports to a hub on another machine.
   keeps each of them. For a `card` command or flag this skill does not
   show, run `card --help` or `card <command> --help` for its arguments
   or flags. Do not guess; a wrong flag fails or writes the wrong card.
+- Start a session for a research request at once. That session makes
+  its card with `card research`, as `card-writing` says. A research
+  card is never released, so it needs no criteria from the user.
 - You may release a draft to `todo` once it has a `- [ ]` line under
   Acceptance Criteria and its title passes `card`'s title rules; a
   refused `card move` prints why. Never add criteria yourself to release
@@ -306,7 +313,7 @@ vault. A hub never reports to a hub on another machine.
 When sessions run with no card, such as on a machine where the hub
 starts among earlier sessions, follow
 [references/adopt-sessions.md](references/adopt-sessions.md) before
-you make any card.
+you make any card other than a research card.
 
 ## Sidebar names
 

@@ -36,14 +36,9 @@ func TestMoshiAnswersPendingRequest(t *testing.T) {
 			// moshiAsk runs in this test process, so the PID saved for the
 			// question is the test's own; the record was last changed an hour ago.
 			saved := time.Now().Add(-time.Hour).Round(0)
-			rec := approval.Record{
-				Shared: approval.Shared{
-					ID:       tc.name,
-					State:    tc.state,
-					Updated:  saved,
-					MoshiPID: os.Getpid(),
-				},
-			}
+			rec := buildTrackerRecord(tc.name, tc.state)
+			rec.Updated = saved
+			rec.MoshiPID = os.Getpid()
 			if err := approval.Write(rec); err != nil {
 				t.Fatal(err)
 			}
@@ -53,7 +48,7 @@ func TestMoshiAnswersPendingRequest(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("moshiAsk returned %d", code)
 			}
-			got, err := approval.Load(rec.ID)
+			got, err := approval.LoadRecord(rec.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,15 +76,15 @@ func TestAnsweredRequestStopsPhoneAsk(t *testing.T) {
 	ready, stopped := filepath.Join(dir, "ready"), filepath.Join(dir, "stopped")
 	approvaltest.FakeMoshiHook(t, `trap 'touch "`+stopped+`"; exit 0' TERM; touch "`+ready+`"; sleep 30 & wait`)
 	ask := approvaltest.WriteScript(t, dir, "ask", `moshi-hook ask "$@"`)
-	// Start a detached ask for a saved request, as pde-gh does.
+	// Start a detached ask for a saved request, as the program that files one
+	// does.
 	pid, err := approval.StartDetached(ask)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := approval.Record{
-		Shared: approval.Shared{ID: "popup", State: approval.StatePending, MoshiPID: pid},
-	}
-	if err := approval.Save(rec); err != nil {
+	rec := buildTrackerRecord("popup", approval.StatePending)
+	rec.MoshiPID = pid
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = syscall.Kill(-rec.MoshiPID, syscall.SIGKILL) })
@@ -124,14 +119,9 @@ func TestPhoneWaitsForPopupInHerdr(t *testing.T) {
 			t.Setenv("HERDR_ENV", tc.herdrEnv)
 			// The fake moshi-hook logs each call and approves.
 			log := approvaltest.FakeMoshiHook(t, `echo ask >> "$log"`)
-			rec := approval.Record{
-				Shared: approval.Shared{
-					ID:      "new",
-					State:   approval.StatePending,
-					Created: time.Now(),
-				},
-			}
-			if err := approval.Save(rec); err != nil {
+			rec := buildTrackerRecord("new", approval.StatePending)
+			rec.Created = time.Now()
+			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 			// Stands in for the 30 seconds and records how long it would be; in
@@ -166,9 +156,9 @@ func TestPhoneAnswerClearsMarker(t *testing.T) {
 	// The fake moshi-hook approves at once; the fake herdr logs each call.
 	approvaltest.FakeMoshiHook(t, "exit 0")
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	if err := approval.Save(approval.Record{
-		Shared: approval.Shared{ID: "phone", State: approval.StatePending, PaneID: "w1:p2"},
-	}); err != nil {
+	rec := buildTrackerRecord("phone", approval.StatePending)
+	rec.PaneID = "w1:p2"
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -182,27 +172,23 @@ func TestPhoneAnswerClearsMarker(t *testing.T) {
 
 // The phone question runs detached, so when moshi-hook could not reach Moshi
 // the agent kept telling the user to answer on the phone. The reason must be
-// saved, so the waiting pde-gh-write can say it.
+// saved, so the program waiting for the answer, such as pde-gh-write, can say
+// it.
 func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// moshi-hook exits 4 when it cannot reach Moshi.
 	approvaltest.FakeMoshiHook(t, `echo 'moshi-hook: not paired; run moshi-hook pair' >&2; exit 4`)
 	// moshiAsk runs in this test process, so the saved question PID is the
 	// test's own.
-	rec := approval.Record{
-		Shared: approval.Shared{
-			ID:       "unpaired",
-			State:    approval.StatePending,
-			MoshiPID: os.Getpid(),
-		},
-	}
-	if err := approval.Save(rec); err != nil {
+	rec := buildTrackerRecord("unpaired", approval.StatePending)
+	rec.MoshiPID = os.Getpid()
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 
 	moshiAsk([]string{rec.ID})
 
-	got, err := approval.Load(rec.ID)
+	got, err := approval.LoadRecord(rec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,20 +199,22 @@ func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 
 // A decision is final. A yes saved after a decline, such as from
 // pde-pr-approve left open while the popup declined, must not approve the
-// request and let gh post.
+// request and let its change run.
 func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := approval.Save(approval.Record{
-		Shared: approval.Shared{ID: "declined", State: approval.StateDeclined},
-	}); err != nil {
+	if err := buildTrackerRecord("declined", approval.StateDeclined).SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	discardStderr(t)
 
 	saveAnswer("declined", approval.ChoiceYes)
 
-	if got, err := approval.Load("declined"); err != nil || got.State != approval.StateDeclined {
-		t.Fatalf("state %q, %v; want still declined", got.State, err)
+	got, err := approval.LoadRecord("declined")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != approval.StateDeclined {
+		t.Fatalf("state %q; want still declined", got.State)
 	}
 }
 
@@ -251,16 +239,12 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 			approvaltest.Replace(
 				t,
 				&runnerStart,
-				func(s approval.Saved) { started = append(started, s.SharedFields().ID) },
+				func(rec *approval.Record) { started = append(started, rec.ID) },
 			)
 			// The saved runner PID belongs to a process that has already exited.
-			if err := approval.Save(approval.Record{
-				Shared: approval.Shared{
-					ID:        "late",
-					State:     approval.StatePending,
-					RunnerPID: deadPID(t),
-				},
-			}); err != nil {
+			rec := buildTrackerRecord("late", approval.StatePending)
+			rec.RunnerPID = deadPID(t)
+			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 
@@ -273,23 +257,41 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 	}
 }
 
-// Another tool's phone question must show its own card, with its registry
-// name as the source and its card's tool as the label. moshi-hook refuses a
-// source with spaces, so a card name such as "Demo tracker" would never reach
-// the phone.
-func TestMoshiAskNamesOtherToolsRequest(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := approval.SaveEnvelope(buildDemoEnvelope("demo-phone")); err != nil {
-		t.Fatal(err)
-	}
-	log := approvaltest.FakeMoshiHook(t, `echo "$*" >> "$log"; exit 1`)
+// moshi-hook refuses a source with spaces or capitals, so a card's tool name
+// sent as the source would never reach the phone. The registry name is the
+// source, and only a card that shows a tool name adds a label.
+func TestMoshiAskSendsSourceAndLabel(t *testing.T) {
+	labeled := buildTrackerRecord("labeled", approval.StatePending)
+	labeled.Tool = "demo"
+	labeled.Card.Tool = "Demo tracker"
+	for _, tc := range []struct {
+		name    string
+		request *approval.Record
+		want    string
+	}{
+		{
+			name:    "card with no tool name",
+			request: buildTrackerRecord("plain", approval.StatePending),
+			want:    "ask --require-remote --source tracker --timeout 4h Approve comment?\n",
+		},
+		{
+			name:    "card with a tool name",
+			request: labeled,
+			want:    "ask --require-remote --source demo --label Demo tracker --timeout 4h Approve Demo tracker: comment?\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			saveRequest(t, tc.request)
+			// The fake moshi-hook logs its arguments and declines.
+			log := approvaltest.FakeMoshiHook(t, `echo "$*" >> "$log"; exit 1`)
 
-	moshiAsk([]string{"demo-phone"})
+			moshiAsk([]string{tc.request.ID})
 
-	calls, _ := os.ReadFile(log)
-	for _, want := range []string{"--source demo --label Demo tracker --timeout", "Approve Demo tracker: comment #12?"} {
-		if !strings.Contains(string(calls), want) {
-			t.Errorf("moshi-hook calls %q, want %q", calls, want)
-		}
+			calls, _ := os.ReadFile(log)
+			if string(calls) != tc.want {
+				t.Errorf("moshi-hook ran as %q, want %q", calls, tc.want)
+			}
+		})
 	}
 }

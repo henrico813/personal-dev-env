@@ -3,11 +3,11 @@ mod common;
 use std::fs;
 
 use hub::commands::brief::run_brief;
-use hub::external::cards::{BlockedCard, BoardCounts, CardNote, OpenItem, Stage};
+use hub::external::cards::{BlockedCard, CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use common::{OpenCodeRow, TestTools, make_agent, write_opencode_db};
 
@@ -20,7 +20,7 @@ use common::{OpenCodeRow, TestTools, make_agent, write_opencode_db};
 #[test]
 fn run_brief_prints_board_reviews_then_questions() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 5,
         in_review: 19,
         active_limit: 8,
@@ -92,7 +92,7 @@ fn run_brief_prints_board_reviews_then_questions() {
 #[test]
 fn run_brief_says_when_nothing_waits() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -118,7 +118,7 @@ fn run_brief_says_when_nothing_waits() {
 #[test]
 fn run_brief_shows_blocked_cards_without_action() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -165,7 +165,7 @@ fn run_brief_shows_blocked_cards_without_action() {
 #[test]
 fn run_brief_reports_failed_question_read() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -192,7 +192,7 @@ fn run_brief_reports_failed_question_read() {
 #[test]
 fn run_brief_lists_only_live_pending_approvals() {
     let mut test_tools = TestTools::new();
-    test_tools.cards.board = Some(BoardCounts {
+    test_tools.cards.board = Some(CardBoardCounts {
         active: 3,
         in_review: 0,
         active_limit: 8,
@@ -201,13 +201,12 @@ fn run_brief_lists_only_live_pending_approvals() {
     let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let now: Timestamp = "2026-11-16T10:00:00Z".parse().unwrap();
-    let write_request = |id: &str, state: &str, changed_age: SignedDuration, args: &[&str]| {
-        // The file has no `tool`, which the hub reads as a GitHub request.
+    let write_request = |id: &str, state: &str, changed_age: SignedDuration, card: Value| {
         let request = json!({
             "version": 1,
             "id": id,
             "state": state,
-            "payload": {"repo": "demo/app", "args": args},
+            "card": card,
             "updated": (now - changed_age).to_string(),
         });
         fs::write(requests.join(format!("{id}.json")), request.to_string()).unwrap();
@@ -216,19 +215,19 @@ fn run_brief_lists_only_live_pending_approvals() {
         "0016cdaa",
         "pending",
         SignedDuration::from_mins(168),
-        &["pr", "merge", "515"],
+        json!({"action": "merge", "target": "#515", "where": "demo/app"}),
     );
     write_request(
         "0096efbb",
         "pending",
         SignedDuration::from_hours(5),
-        &["pr", "create"],
+        json!({"action": "create PR", "target": "", "where": "demo/app"}),
     );
     write_request(
         "00c8be58",
         "ran",
         SignedDuration::from_mins(10),
-        &["pr", "merge", "20"],
+        json!({"action": "merge", "target": "#20", "where": "demo/app"}),
     );
 
     let outcome = run_brief(&test_tools.tools(), &test_tools.run(), now).unwrap();
@@ -238,8 +237,43 @@ fn run_brief_lists_only_live_pending_approvals() {
         [
             "board active 3 of 8, in-review 0 of 6; 0 questions",
             "",
-            "approval A0016cd 1h12m left app #515 merge",
+            "approval A0016cd 1h12m left merge #515, demo/app",
         ]
+    );
+}
+
+/// A newer pdev's request may wait on the user, and this hub cannot
+/// read it. Without the count line the brief says nothing waits, and
+/// the user never learns to update the hub.
+#[test]
+fn run_brief_counts_requests_needing_newer_hub() {
+    let test_tools = TestTools::new();
+    let requests = test_tools.state_folder().join("approval");
+    fs::create_dir(&requests).unwrap();
+    let now: Timestamp = "2026-11-16T10:00:00Z".parse().unwrap();
+    let write_newer_request = |id: &str, changed_age: SignedDuration| {
+        let request = json!({
+            "version": 2,
+            "id": id,
+            "state": "pending",
+            "updated": (now - changed_age).to_string(),
+        });
+        fs::write(requests.join(format!("{id}.json")), request.to_string()).unwrap();
+    };
+    write_newer_request("0016cdaa", SignedDuration::from_mins(90));
+    write_newer_request("0096efbb", SignedDuration::from_hours(5));
+
+    let one = run_brief(&test_tools.tools(), &test_tools.run(), now).unwrap();
+    write_newer_request("00c8be58", SignedDuration::from_mins(10));
+    let two = run_brief(&test_tools.tools(), &test_tools.run(), now).unwrap();
+
+    assert_eq!(
+        one.lines.last().unwrap(),
+        "requests: 1 file needs a newer hub"
+    );
+    assert_eq!(
+        two.lines.last().unwrap(),
+        "requests: 2 files need a newer hub"
     );
 }
 
