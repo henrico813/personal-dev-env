@@ -96,10 +96,10 @@ func herdrPath() string {
 
 // A Herdr client attached to several computers shows each one's
 // notifications without saying which computer sent it, and the popup is
-// drawn only when that computer is selected. A card with no tool name is
-// titled "Approval on HOST".
+// drawn only when that computer is selected. A card with no tool label
+// gets the title "PR approval on HOST".
 func notificationTitle(c approval.Card) string {
-	title := "Approval"
+	title := "PR approval"
 	if c.Tool != "" {
 		title = c.Tool + " approval"
 	}
@@ -368,10 +368,9 @@ func focusRequest(rec *approval.Record) {
 	}
 }
 
-// Runs as pde-pr-approve --herdr-notify ID, which pde-gh or the request
-// program starts for a new, rerun dismissed or expired request. It saves
-// which agent asked a pending request and opens the popup, or clears the pane
-// marker of any other.
+// Runs as pde-pr-approve --herdr-notify ID, started for a new, rerun
+// dismissed or expired request. It saves which agent asked a pending
+// request and opens the popup, or clears the pane marker of any other.
 func notifyHerdr(id string) int {
 	lockFile, err := approval.Lock(id)
 	if err != nil {

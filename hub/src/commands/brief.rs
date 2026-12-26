@@ -121,7 +121,7 @@ fn check_typed_replies(
 }
 
 /// Returns one line per pending request, such as
-/// `approval A0016cd 1h12m left personal-dev-env #515 create`, and a
+/// `approval A0016cd 1h12m left merge #15, demo/app`, and a
 /// line for request files that did not parse, since one may hold an
 /// approval that waits.
 fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<String>, HubError> {
@@ -144,11 +144,7 @@ fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<Strin
             let left = request
                 .find_time_left(now)
                 .map_or_else(String::new, |left| format!(" {} left", format_span(left)));
-            format!(
-                "approval {}{left} {}",
-                request.reference(),
-                request.pull_request
-            )
+            format!("approval {}{left} {}", request.reference(), request.summary)
         })
         .collect();
     if saved.bad_files > 0 {

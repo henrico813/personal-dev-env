@@ -31,15 +31,20 @@ export function drawQueue(lines: string[], width: number, cut: Cut): string[] {
   return lines.map((line) => cut(line, columns));
 }
 
-/** Returns the pending requests of `hub requests --json`, such as `  A1c57b6 demo #358 merge`. */
+/** Returns the pending requests of `hub requests --json`, such as `  A1c57b6 merge #358, owner/demo`. */
 async function readApprovals(exec: Exec): Promise<string[]> {
   const reply = parseReply(await exec("hub", ["requests", "--json"], { timeout: READ_TIMEOUT_MS }));
   const requests: unknown = reply.ok && isRecord(reply.value) ? reply.value.requests : undefined;
   if (!Array.isArray(requests)) return [`approvals not read: ${reply.ok ? "no requests list" : reply.reason}`];
-  const pending = requests.flatMap((request) =>
-    isRecord(request) && request.state === "pending" ? [`  ${String(request.ref)} ${String(request.pull_request)}`] : [],
-  );
+  const pending = requests.flatMap(describePendingRequest);
   return [`approvals: ${pending.length}`, ...pending];
+}
+
+/** Returns the line of a request that waits on the user, or no line for any other entry. */
+function describePendingRequest(request: unknown): string[] {
+  if (!isRecord(request)) return [];
+  if (request.state !== "pending") return [];
+  return [`  ${String(request.ref)} ${String(request.summary)}`];
 }
 
 /** Returns each in-review card with its next step, such as `  DEMO-12 review PR #498`. */

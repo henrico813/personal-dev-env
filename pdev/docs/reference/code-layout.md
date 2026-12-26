@@ -18,10 +18,10 @@ imports `ghtool`; `TestToolFamiliesImportOnlySharedPackages` in
 `branchcheck` imports only `toolcli`, which holds the exit codes, error lines
 and `--json` output every `dev-helpers` tool shares, and only
 `cmd/dev-helpers` imports `branchcheck`.
-`pde-gh` and `pde-pr-approve` reach each other by starting one another from their own
-folder, never by import. The popup, the terminal prompt, and the phone all
-return the same answers, `approval.ChoiceYes` and the others, and `cmd`
-saves them.
+`pde-gh` starts `pde-pr-approve` from its own folder, and `pde-pr-approve`
+starts `pde-gh` as the adapter program the registry names, never by import.
+The popup, the terminal prompt, and the phone all return the same answers,
+`approval.ChoiceYes` and the others, and `cmd` saves them.
 
 ## How the Programs Start
 
@@ -32,17 +32,18 @@ and `cmd.Main` from the first argument:
 |---|---|
 | `gh ...` and `pde-gh-guard ...` | `internal/ghtool/guard.go` |
 | `pde-gh-write pr ...` | `internal/ghtool/writecmd.go` |
-| `pde-gh --pde-runner ID`, the runner that runs a late approval | `internal/ghtool/runnercmd.go` |
+| `pde-gh approval-adapter prepare` and `run`, the adapter program of `github` | `internal/ghtool/adapter.go` |
+| `pde-pr-approve --pde-runner ID`, the runner that runs a late approval of any tool | `internal/cmd/runnercmd.go` |
 | `pde-pr-approve ID` | `internal/cmd/approvecmd.go` |
 | `pde-pr-approve --herdr-popup` and `--herdr-inbox` | `internal/cmd/popupcmd.go` |
 | `pde-pr-approve --herdr-notify ID`, the popup and marker for a request | `internal/cmd/herdr.go` |
 | `pde-pr-approve --moshi-ask ID`, the phone question | `internal/cmd/moshiaskcmd.go` |
 
-`ghtool.go` and `cmd.go` hold each `Main` and its exit codes, and what each
-program starts of the other. `answer.go` saves an answer from the terminal,
-the popup, or the phone. `approval/process.go` starts and stops the
-detached programs. `ghtool/gh.go` and `cmd/herdr.go` hold the calls to gh
-and herdr.
+`ghtool.go` and `cmd.go` hold each `Main` and its exit codes, and
+`ghtool.go` what `pde-gh` starts of `pde-pr-approve`. `answer.go` saves an
+answer from the terminal, the popup, or the phone. `approval/process.go`
+starts and stops the detached programs. `ghtool/gh.go` and `cmd/herdr.go`
+hold the calls to gh and herdr.
 
 ## Where a Change Usually Goes
 
@@ -51,8 +52,9 @@ and herdr.
 | Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/ghtool/request.go` |
 | What an approval record saves for every tool, its ID and payload hash, when it expires, or the queue order | `internal/approval/record.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
-| Which program is a tool's adapter, the built-in row for GitHub, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
-| What GitHub's adapter looks up before the user is asked, and what it saves as the payload | `internal/ghtool/adapter.go` |
+| Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
+| The registry file the installer writes for `github` | `chezmoi/dot_config/pde/approval-adapters.d/github.json.tmpl` |
+| What `pde-gh` looks up as an adapter program before the user is asked, what it saves as the payload, and when it refuses to run one | `internal/ghtool/adapter.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
 | The context lines on the popup and the phone | `internal/approval/text.go` |
@@ -92,7 +94,10 @@ makes the new build miss requests saved by the old one, and changing
 Tests sit in the package of the code they check. Tests in `cmd` and
 `ghtool` replace package variables, such as `answerTimeout`, and set
 environment variables such as `PATH` and `XDG_STATE_HOME`, so they do not
-run in parallel.
+run in parallel. The `ghtool` tests register their own test binary as the
+adapter program of `github`, and `TestMain` runs `Main` when the binary
+starts that way. A value such as `mergePoll` reaches that second process
+through an environment variable that only test code reads.
 
 ### What the Tests Protect
 
@@ -110,7 +115,9 @@ Each approval promise, and the tests that fail when it breaks:
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
 | An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
 | A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksRecordBeforeRun` |
-| A GitHub request never runs with an Action other than its gh subcommand, and no registry file replaces or stops GitHub's built-in adapter | `TestCheckReadyRefusesMismatchedAction`, `TestBuiltInToolIgnoresRegistryFiles` |
+| A GitHub request never runs with an action other than its gh subcommand, and a run without gh is saved as a failure that changed nothing | `TestRunRefusesPayloadItCannotTrust`, `TestRunWithoutGHSavesUnchangedFailure` |
+| No tool, `github` included, has an adapter without a registry file | `TestFindAdapterRefusesUnregisteredTool`, `TestRequestWriteNeedsRegistryFile`, `TestAdapterFileNamesInstalledProgram` in `pde-installer` |
+| `pde-gh` answers the adapter program's two messages, and the approval text shows the request ID pdev sent | `TestPrepareRepliesWithPayloadAndCard`, `TestRunRepliesWithGHResult`, `TestExecAdapterSendsPrepareRecordID` |
 | A request file of another version is never answered or run | `TestLoadRecordRefusesOtherVersions` |
 | Only a card that asks on the phone starts a phone question | `TestStartWaitingProgramsHonorsCardPhone` |
 | A dismissed request comes back when the agent asks again, and Esc or Up never closes the popup | `TestRerunShowsDismissedRequestAgain`, `TestPopupIgnoresEscKey` |
@@ -118,8 +125,7 @@ Each approval promise, and the tests that fail when it breaks:
 | An approval expires four hours after its last change | `TestExpiredApprovalNeedsNewAnswer` |
 | Only a failed run can be asked again, and the rerun says how | `TestRetryAsksAgainOnlyAfterFailure`, `TestFailedRunRerunNamesRetryOption` |
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
-| An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
-| An approval starts the runner of the request's tool, `pde-gh` for a pull request write and the `request` program for a registry file's tool, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByTool` |
+| An approval given after the agent stops waiting still runs, for any tool and without gh on `PATH` | `TestRunnerRunsRegisteredProgramOnceApproved`, `TestRunUsesSavedGHWithoutPATH`, `TestApprovalRestartsDeadRunner` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |

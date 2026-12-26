@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,13 +12,24 @@ import (
 )
 
 // Unsetting HERDR_ENV keeps go test from opening popups in your Herdr, and
-// the no-op runnerStart keeps approvals from starting a runner. A test that
+// the no-op runnerStart keeps approvals from starting the test binary. A test that
 // needs either sets up a fake, as TestHerdrPopupUsesSocketRequest does.
 func TestMain(m *testing.M) {
-	runnerStart = func(*approval.Record) {}
 	os.Unsetenv("HERDR_ENV")
 	os.Unsetenv("OPENCODE_SESSION_ID")
+	// startOwnRunner starts this binary again as the runner, which then runs
+	// as pde-pr-approve does.
+	if picksRunnerMode(os.Args) {
+		os.Exit(Main(os.Args))
+	}
+	runnerStart = func(*approval.Record) {}
 	os.Exit(runOutsideCheckout(m))
+}
+
+// Reports whether args are those of a runner, as approval.StartRunner passes
+// them.
+func picksRunnerMode(args []string) bool {
+	return len(args) == 3 && args[1] == approval.RunnerFlag
 }
 
 // Tests run from a temp dir, outside this checkout, so its own ci/scan never
@@ -49,38 +59,6 @@ func buildGitHubRecord(id, state string) *approval.Record {
 			Phone:  approval.PhoneAsk,
 		},
 	}
-}
-
-// A pending request of the demo tool, as a tool a registry file names saves it.
-func buildDemoRecord(id string) *approval.Record {
-	return &approval.Record{
-		Version: approval.RecordVersion,
-		ID:      id,
-		Tool:    "demo",
-		State:   approval.StatePending,
-		Card: approval.Card{
-			Tool:   "Demo tracker",
-			Action: "comment",
-			Target: "#12",
-			Risk:   approval.RiskNormal,
-			Phone:  approval.PhoneAsk,
-		},
-	}
-}
-
-// Writes the registry file that names the demo tool's adapter, in a config
-// folder of this test alone.
-func registerDemoTool(t *testing.T) {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "pde", "approval-adapters.d")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	entry := `{"tool": "demo", "program": "/srv/project/bin/demo-adapter"}`
-	if err := os.WriteFile(filepath.Join(dir, "demo.json"), []byte(entry), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(filepath.Dir(dir)))
 }
 
 // discardStderr hides this program's messages for one test.

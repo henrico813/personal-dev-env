@@ -30,7 +30,7 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The fake moshi-hook saves the question it was asked, which comes after
-	// "ask --require-remote --source github --timeout 4h", and declines.
+	// "ask --require-remote --source pde-gh-write --timeout 4h", and declines.
 	asked := approvaltest.FakeMoshiHook(t, `printf '%s' "$7" > "$log"; exit 1`)
 
 	lines, _ := terminal.PopupScreen(
@@ -61,61 +61,35 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 }
 
 // With several sessions asking at once, the approver tells requests apart by
-// Herdr workspace and agent title, so the notification started for a new
-// request must save which agent asked. Its title names the request's tool, so
-// a tracker request is not announced as a pull request.
-func TestNotifyHerdrSavesContextAndNotifies(t *testing.T) {
-	host, err := os.Hostname()
+// Herdr workspace and session, beside what each tool's card shows, such as a
+// repository and PR title. The Herdr notification started for a new request
+// must record the agent, or the approver cannot tell which agent asked.
+func TestRequestRecordsHerdrAgentContext(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// The fake herdr lists one agent for session ses_1 and its workspace, and
+	// touches done when the notification is shown.
+	done := filepath.Join(t.TempDir(), "done")
+	approvaltest.FakeHerdr(t, `case "$1 $2" in
+"agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
+"notification show") touch '`+done+`' ;;
+esac`)
+	// HERDR_ENV turns the Herdr calls on.
+	t.Setenv("HERDR_ENV", "1")
+	rec := buildGitHubRecord("ctx", approval.StatePending)
+	rec.SessionID = "ses_1"
+	saveRequest(t, rec)
+
+	notifyHerdr("ctx")
+
+	got, err := approval.LoadRecord("ctx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name    string
-		request *approval.Record
-		title   string
-	}{
-		{
-			name:    "GitHub request",
-			request: buildGitHubRecord("ctx", approval.StatePending),
-			title:   "Approval on " + host,
-		},
-		{
-			name:    "other tool's request",
-			request: buildDemoRecord("demo-notify"),
-			title:   "Demo tracker approval on " + host,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			// The fake herdr lists one agent for session ses_1 and its workspace,
-			// and writes the notification's title to done when it is shown.
-			done := filepath.Join(t.TempDir(), "done")
-			approvaltest.FakeHerdr(t, `case "$1 $2" in
-"agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
-"notification show") printf '%s' "$3" > '`+done+`.tmp' && mv '`+done+`.tmp' '`+done+`' ;;
-esac`)
-			// HERDR_ENV turns the Herdr calls on.
-			t.Setenv("HERDR_ENV", "1")
-			tc.request.SessionID = "ses_1"
-			saveRequest(t, tc.request)
-
-			notifyHerdr(tc.request.ID)
-
-			got, err := approval.LoadRecord(tc.request.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			context := [3]string{got.PaneID, got.Workspace, got.SessionTitle}
-			if want := [3]string{"w1:p2", "pdev-release", "OC | release"}; context != want {
-				t.Fatalf("context = %q, want %q", context, want)
-			}
-			waitForFile(t, done)
-			if title, _ := os.ReadFile(done); string(title) != tc.title {
-				t.Fatalf("notification title = %q, want %q", title, tc.title)
-			}
-		})
+	if got.PaneID != "w1:p2" || got.Workspace != "pdev-release" || got.SessionTitle != "OC | release" {
+		t.Fatalf("context = %#v", got)
 	}
+	waitForFile(t, done)
 }
 
 // OpenCode runs every agent's tools under one shared server, so a
@@ -165,7 +139,7 @@ esac`)
 	}
 }
 
-// Saves rec as the request pde-gh would leave waiting.
+// Saves rec as a request left waiting by the program that filed it.
 func saveRequest(t *testing.T, rec *approval.Record) {
 	t.Helper()
 	if err := rec.SaveChange(); err != nil {

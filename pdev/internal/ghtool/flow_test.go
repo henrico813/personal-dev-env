@@ -147,12 +147,13 @@ func TestPostsApprovedTextAfterFileChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The runner runs an approval that came after the agent stopped waiting.
-	code := runnerMain(id)
+	// A rerun would read the rewritten file and file a new request, so the
+	// approved one is run by its ID, as the runner does.
+	code := reportOrRunOutput(id, findGitHubAdapter(t), io.Discard)
 
 	posted, err := os.ReadFile(env.calls + ".body")
 	if code != 0 || err != nil || string(posted) != "approved text" {
-		t.Fatalf("runner returned %d and gh read %q (%v), want the approved text", code, posted, err)
+		t.Fatalf("run returned %d and gh read %q (%v), want the approved text", code, posted, err)
 	}
 }
 

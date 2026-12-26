@@ -20,11 +20,11 @@ const phoneDelay = 30 * time.Second
 
 var waitBeforePhone = time.Sleep
 
-// Runs as pde-pr-approve --moshi-ask ID, which pde-gh or the request
-// program starts, and waits up to four hours for the phone answer, after
-// phoneDelay for a request from Herdr. It saves the answer only while the
-// request is pending and never runs it, which the runner, the waiting program
-// or a rerun does.
+// Runs as pde-pr-approve --moshi-ask ID, started with a request, and waits up
+// to four hours for the phone answer, after phoneDelay for a request from
+// Herdr. It saves the answer only while the request is pending and never
+// runs the request, which the runner, the waiting agent command or a rerun
+// does.
 func moshiAsk(args []string) int {
 	if len(args) != 1 {
 		return 1
@@ -41,7 +41,7 @@ func moshiAsk(args []string) int {
 	}
 	// The question comes from the saved record, so it shows what the popup shows.
 	if err == nil && rec.State == approval.StatePending {
-		ask := exec.Command("moshi-hook", append(buildSourceArgs(rec), "--timeout", "4h", moshiQuestion(rec))...)
+		ask := exec.Command("moshi-hook", "ask", "--require-remote", "--source", "pde-gh-write", "--timeout", "4h", moshiQuestion(rec))
 		// This program runs detached and nobody reads its output, so moshi-hook's
 		// reason for failing is kept for the record.
 		var hookErr bytes.Buffer
@@ -75,8 +75,7 @@ func moshiAsk(args []string) int {
 	}
 	// The system reuses PIDs, so a stale one could look like a running question
 	// and be signaled by approval.StopGroup. The PID is removed whenever this
-	// ends while the request is live, with the failure for the waiting program
-	// to report.
+	// ends while the request is live, with the failure for the agent command to report.
 	if rec.MoshiPID != os.Getpid() {
 		return 0
 	}
@@ -86,17 +85,6 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	return 0
-}
-
-// Starts the moshi-hook ask arguments with the source and label that name
-// rec's tool. moshi-hook allows only lowercase letters, digits, dots, dashes
-// and underscores in a source, so that is the registry name, not the card's.
-func buildSourceArgs(rec *approval.Record) []string {
-	hookArgs := []string{"ask", "--require-remote", "--source", rec.Tool}
-	if rec.Card.Tool != "" {
-		hookArgs = append(hookArgs, "--label", rec.Card.Tool)
-	}
-	return hookArgs
 }
 
 // moshiFailure joins the exit status with the last line moshi-hook printed,

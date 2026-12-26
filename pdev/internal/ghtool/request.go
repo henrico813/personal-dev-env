@@ -16,7 +16,7 @@ type Request struct {
 	Operation string
 	Title     string
 	Body      string
-	Repo      string // From --repo until PrepareRequest looks it up for display.
+	Repo      string // From --repo until prepareRequest looks it up for display.
 	Target    string // PR number or branch, used to fetch current values for pr edit.
 	Base      string // From --base. pr create needs it to name a branch with an open PR.
 	Command   string // Quoted command shown to the approver.
@@ -24,7 +24,7 @@ type Request struct {
 	HasTitle  bool
 	HasBody   bool
 	BodyFile  bool // Body is sent to gh on standard input.
-	// PrepareRequest fills both in, since the record holds the folder and the
+	// prepareRequest fills both in, since the record holds the folder and the
 	// ID is made from the filed JSON.
 	ID        string `json:"-"`
 	Directory string `json:"-"`

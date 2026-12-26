@@ -151,7 +151,7 @@ pub(crate) struct SessionFacts {
     /// request. A request file
     /// that does not parse sets it for every running session.
     pub approval_pending: bool,
-    /// True when this session's pane or session ID filed a
+    /// True when this session's pane or session ID filed an
     /// approval request that is no longer open and changed in the
     /// last hour. A worker that just merged one pull request may still
     /// have more to do.

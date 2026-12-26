@@ -18,7 +18,8 @@ Pick the page for what you need to do:
 - Look up an exact detail, such as an exit code, a popup key, or where
   requests are saved:
   [States, exit codes, and files](reference/requests.md).
-- Register the program that changes a tool other than GitHub:
+- Register the program that changes a tool, as the installer does for
+  GitHub:
   [Adapter registry files](reference/adapter-registry.md).
 - Find the code to change:
   [Where the code lives](reference/code-layout.md).

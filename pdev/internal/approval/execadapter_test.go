@@ -139,6 +139,23 @@ func TestExecAdapterPassesRefusal(t *testing.T) {
 	}
 }
 
+// A program shows the request ID in the text the user approves, so the user
+// can match the screen to the agent's message. The prepare message must hold
+// the ID the record is then saved under.
+func TestExecAdapterSendsPrepareRecordID(t *testing.T) {
+	adapter := writeProgram(t, `cat > "$0.in"; echo '{"protocol": 1, "refused": "seen"}'`)
+	dir := t.TempDir()
+	request := []byte(`{"add": "rule one"}`)
+
+	_, _ = adapter.PrepareRequest(context.Background(), "add-rules", request, dir)
+
+	sent, err := os.ReadFile(adapter.entry.Program + ".in")
+	want := `"request_id":"` + BuildRecordID("demo", "add-rules", request, dir) + `"`
+	if !strings.Contains(string(sent), want) {
+		t.Errorf("prepare got %q (%v), want it to hold %s", sent, err, want)
+	}
+}
+
 // The program must get the registry's arguments as they are written. A shell
 // would split an argument with a space or run text after a semicolon.
 func TestExecAdapterStartsProgramWithoutShell(t *testing.T) {
