@@ -200,6 +200,7 @@ func newRootCommand(e *env) *cobra.Command {
 	root.PersistentFlags().StringVar(&e.vault, "vault", "", "vault name for nobs vault path")
 	root.AddCommand(
 		newNewCommand(e),
+		newResearchCommand(e),
 		newListCommand(e),
 		newBoardCommand(e),
 		newShowCommand(e),

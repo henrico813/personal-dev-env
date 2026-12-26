@@ -19,22 +19,18 @@ var runnerProgram = os.Executable
 // Once a second is prompt enough for a person and cheap over a four-hour wait.
 var runnerPoll = time.Second
 
-// Callers hold the request lock, because the runner PID is saved into s.
-func startDetachedRunner(s approval.Saved) {
+// Callers hold the request lock, because the runner PID is saved into rec.
+func startDetachedRunner(rec *approval.Record) {
 	path, err := runnerProgram()
 	if err != nil {
 		return
 	}
-	approval.StartRunner(s, path)
+	approval.StartRunner(rec, path)
 }
 
 // Waits for an answer, then goes through the same locked path as the
 // foreground writer, so gh runs at most once whichever process gets there first.
 func runnerMain(id string) int {
-	rec, err := approval.Load(id)
-	if err != nil {
-		return exitFailed
-	}
 	answered, err := approval.WaitForAnswer(id, runnerPoll, findApproveProgram())
 	if err != nil {
 		return exitFailed
@@ -42,5 +38,5 @@ func runnerMain(id string) int {
 	if !answered {
 		return 0
 	}
-	return reportOrRunOutput(id, rec.GH, io.Discard)
+	return reportOrRunOutput(id, githubAdapter{}, io.Discard)
 }

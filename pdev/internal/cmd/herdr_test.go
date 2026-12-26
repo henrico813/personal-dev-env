@@ -35,8 +35,8 @@ func TestHerdrPopupUsesSocketRequest(t *testing.T) {
 	// notifyRequest opens the popup only for a request still waiting, so save
 	// one.
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{Shared: approval.Shared{ID: "request-id", State: approval.StatePending}}
-	if err := approval.Save(rec); err != nil {
+	rec := buildGitHubRecord("request-id", approval.StatePending)
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// Accept one request and reply, as Herdr does, so sendHerdr returns.
@@ -81,14 +81,9 @@ func TestNotificationNamesComputerAndPopupWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{
-		Shared: approval.Shared{
-			ID:        "request-id",
-			State:     approval.StatePending,
-			Workspace: "agent-app",
-		},
-	}
-	if err := approval.Save(rec); err != nil {
+	rec := buildGitHubRecord("request-id", approval.StatePending)
+	rec.Workspace = "agent-app"
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// Herdr's socket opens the popup.
@@ -199,13 +194,11 @@ func openInboxWhileHerdrRefuses(t *testing.T, popup string) (code int, calls str
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	discardStderr(t)
-	if err := approval.Save(approval.Record{
-		Shared: approval.Shared{ID: "waiting", State: approval.StatePending},
-	}); err != nil {
+	if err := buildGitHubRecord("waiting", approval.StatePending).SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// Other tools write this JSON, so a renamed key or moved file must fail.
-	popupFile := filepath.Join(state, "pde", "approval", "open-popup")
+	popupFile := filepath.Join(state, "pde", "pr-write", "open-popup")
 	if err := os.WriteFile(popupFile, []byte(popup), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -258,9 +251,7 @@ func TestInboxPopupChecksOtherMachines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			if tt.waiting {
-				if err := approval.Save(approval.Record{
-					Shared: approval.Shared{ID: "waiting", State: approval.StatePending},
-				}); err != nil {
+				if err := buildGitHubRecord("waiting", approval.StatePending).SaveChange(); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -312,9 +303,9 @@ esac`)
 // must use the herdr installed beside it.
 func TestInboxFindsHerdrBesideItself(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := approval.Save(approval.Record{
-		Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Dismissed: true},
-	}); err != nil {
+	rec := buildGitHubRecord("dismissed", approval.StatePending)
+	rec.Dismissed = true
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// A Unix socket stands in for Herdr's and accepts the popup.
@@ -362,9 +353,9 @@ func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 	// The fake herdr logs each call, so the test can see marker changes.
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
 	for _, id := range []string{"first", "second"} {
-		if err := approval.Save(approval.Record{
-			Shared: approval.Shared{ID: id, State: approval.StatePending, PaneID: "w1:p2"},
-		}); err != nil {
+		rec := buildGitHubRecord(id, approval.StatePending)
+		rec.PaneID = "w1:p2"
+		if err := rec.SaveChange(); err != nil {
 			t.Fatal(err)
 		}
 	}

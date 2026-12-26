@@ -20,7 +20,7 @@ use crate::external::cards::{CardKey, Cards};
 use crate::external::herdr::Agent;
 use crate::shared::HubError;
 use crate::shared::events::{self, Event, EventKind};
-use crate::shared::lifecycle::is_hub_name;
+use crate::shared::hub_names::is_hub_name;
 use crate::shared::messages;
 use crate::shared::run_folder::RunFolder;
 
@@ -41,7 +41,7 @@ pub struct AtRequest {
 pub enum Recipients {
     /// These agent names.
     Names(Vec<String>),
-    /// Every live worker, found when the time comes.
+    /// Every running worker, found when the time comes.
     AllWorkers,
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn hold_due_messages(
                     continue;
                 };
                 let board = listed.into_iter().map(|card| card.key).collect();
-                list_live_workers(run, agents, &board)?
+                list_running_workers(run, agents, &board)?
             }
         };
         for name in &names {
@@ -137,10 +137,10 @@ pub(crate) fn hold_due_messages(
     Ok(())
 }
 
-/// Returns the names of the live workers. A worker's name holds the key
-/// of a card on the board, or it has reported in this run, and it is
-/// never a hub. Other sessions are the user's own.
-fn list_live_workers(
+/// Returns the names of the running workers. A worker's name holds the
+/// key of a card that `card list` gave, or it has reported in this run,
+/// and it is never a hub. Other sessions are the user's own.
+fn list_running_workers(
     run: &RunFolder,
     agents: &[Agent],
     board: &BTreeSet<CardKey>,

@@ -5,10 +5,11 @@ import { ANSWER_HELP } from "./answer-help.ts";
 import { formatHelp } from "./help.ts";
 import { STATUS_HELP } from "./status-line.ts";
 import { TOOL_HELP } from "./tool-help.ts";
+import { TREE_HELP } from "./tree-rows.ts";
 import { USAGE_HELP } from "./usage.ts";
 
 /** Every help section regent passes to `registerHelp`. */
-const SECTIONS = [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP];
+const SECTIONS = [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP, ...TREE_HELP];
 
 /** The command names regent's files register, such as `q`, without `/help` itself. */
 function listRegisteredCommands() {

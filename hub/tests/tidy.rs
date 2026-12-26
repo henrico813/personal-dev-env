@@ -204,10 +204,11 @@ fn run_clean_listed_keeps_unlisted_sessions_open() {
     }
 }
 
-/// The board's y cleans in the first live hub's run, but a worker
-/// reports only to its own hub. A read in another live run must count
-/// as the worker's finish too, or y closes the tab of a worker its hub
-/// read 5 minutes ago, before the user saw its last message.
+/// The board's y cleans in the first running hub's run, but a worker
+/// reports only to its own hub. A read in another running hub's run
+/// must count as the worker's finish too, or y closes the tab of a
+/// worker its hub read 5 minutes ago, before the user saw its last
+/// message.
 #[test]
 fn run_clean_listed_counts_other_runs_reads() {
     let mut test_tools = TestTools::new();
@@ -1093,7 +1094,7 @@ fn run_clean_closes_hub_despite_tab_failure() {
 
 /// Only the workspaces of sessions the auto run started may retire. The
 /// user's quiet shell beside a worker the run did not start must stay,
-/// or every clean would close the shells in each live session's
+/// or every clean would close the shells in each running session's
 /// workspace.
 #[test]
 fn run_clean_keeps_unstarted_workers_workspace() {
@@ -1374,8 +1375,8 @@ fn run_clean_names_session_kept_by_shell() {
 }
 
 /// A park that fails after saving its record leaves that record beside
-/// the live session. The next pass must delete the old record before it
-/// parks again, or it deletes the new one and the parked session can
+/// the running session. The next pass must delete the old record before
+/// it parks again, or it deletes the new one and the parked session can
 /// never reopen.
 #[test]
 fn run_clean_parks_session_beside_stale_record() {
@@ -1407,9 +1408,9 @@ fn run_clean_parks_session_beside_stale_record() {
     assert_eq!(record["session_id"], "ses_demo-kb-007-impl");
 }
 
-/// A record left by a failed close belongs to a session that is live
-/// again. Left in place, it reopens a second agent on the same session
-/// once that tab closes by hand.
+/// A record left by a failed close belongs to a session that is
+/// running again. Left in place, it reopens a second agent on the same
+/// session once that tab closes by hand.
 #[test]
 fn run_clean_forgets_live_session_record() {
     let mut test_tools = TestTools::new();
@@ -1646,7 +1647,7 @@ fn run_park_keeps_tab_with_other_pane() {
 /// network drive. The park must check again after the link and keep
 /// the tab, or the message waits for a closed session. The record
 /// stays for the next pass, which deletes it while the session is
-/// live. The card's Log must not say the session parked.
+/// running. The card's Log must not say the session parked.
 #[test]
 fn run_park_keeps_tab_messaged_during_link() {
     let mut test_tools = TestTools::new();

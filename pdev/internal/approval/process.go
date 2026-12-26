@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-// Starts pde-gh as the runner of one request, as in pde-gh --pde-runner ID.
+// Starts a program as the runner of one request, as in pde-gh --pde-runner ID.
 const RunnerFlag = "--pde-runner"
 
 // Reports whether a process with this PID exists.
@@ -43,58 +43,113 @@ func FindSibling(name string) (string, error) {
 	return filepath.Join(filepath.Dir(self), name), nil
 }
 
-// Starts program as the runner of s and saves its PID into s. Callers hold
-// the request lock.
-func StartRunner(s Saved, program string) {
-	shared := s.SharedFields()
-	pid, err := StartDetached(program, RunnerFlag, shared.ID)
+// Starts program as the runner of rec and saves its PID into rec. Callers
+// hold the request lock.
+func StartRunner(rec *Record, program string) {
+	pid, err := StartDetached(program, RunnerFlag, rec.ID)
 	if err != nil {
 		return
 	}
-	shared.RunnerPID = pid
+	rec.RunnerPID = pid
 	// Like the phone question's PID, this is not a change of the request, so
 	// it must not restart expiry.
-	if err := SaveKeepingAge(s); err != nil {
+	if err := SaveKeepingAge(rec); err != nil {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
-		shared.RunnerPID = 0
+		rec.RunnerPID = 0
 	}
 }
 
-// Calls start when s has no live runner, such as one killed or lost on
+// Calls start when rec has no live runner, such as one killed or lost on
 // reboot, so a late approval still runs. Callers hold the request lock.
-func EnsureRunner(s Saved, start func(Saved)) {
-	pid := s.SharedFields().RunnerPID
-	hasRunner := pid != 0
-	if hasRunner && ProcessAlive(pid) {
+func EnsureRunner(rec *Record, start func(*Record)) {
+	hasRunner := rec.RunnerPID != 0
+	if hasRunner && ProcessAlive(rec.RunnerPID) {
 		return
 	}
-	start(s)
+	start(rec)
 }
 
-// Starts program, the pde-pr-approve path, as the phone question of s unless the
-// saved one still runs, and saves its PID in s. Callers hold the request lock.
-func StartMoshi(s Saved, program string) {
-	shared := s.SharedFields()
+// Starts program, the pde-pr-approve path, as the phone question of rec unless
+// the saved one still runs, and saves its PID in rec. Callers hold the request
+// lock.
+func StartMoshi(rec *Record, program string) {
 	if program == "" {
 		return
 	}
-	hasQuestion := shared.MoshiPID != 0
-	if hasQuestion && ProcessAlive(shared.MoshiPID) {
+	hasQuestion := rec.MoshiPID != 0
+	if hasQuestion && ProcessAlive(rec.MoshiPID) {
 		return
 	}
-	pid, err := StartDetached(program, "--moshi-ask", shared.ID)
+	pid, err := StartDetached(program, "--moshi-ask", rec.ID)
 	if err != nil {
 		return
 	}
-	shared.MoshiPID = pid
+	rec.MoshiPID = pid
 	// The new question replaces a failed one, so its reason no longer applies.
-	shared.MoshiError = ""
+	rec.MoshiError = ""
 	// Reruns check this PID before sending a question. If it cannot be saved,
 	// stop the question, or a rerun would send a second one.
-	if err := SaveKeepingAge(s); err != nil {
+	if err := SaveKeepingAge(rec); err != nil {
 		StopGroup(pid)
-		shared.MoshiPID = 0
+		rec.MoshiPID = 0
 	}
+}
+
+// What StartWaitingPrograms found, so each tool can word its own message to
+// the agent.
+type WaitingStart int
+
+const (
+	// The request already waited, or was answered before the lock was taken.
+	WaitingAlready WaitingStart = iota
+	// No runner had started, so this is the first call or the runner failed
+	// to start.
+	WaitingNew
+	// The user had dismissed the request in the Herdr popup, and a rerun is
+	// all the agent can do, so it is back in the popup queue.
+	WaitingRequeued
+)
+
+// Starts what pending request id waits on, under the request lock. That is
+// the Herdr popup, the phone question and the runner that startRunner starts.
+func StartWaitingPrograms(id, approveProgram string, startRunner func(*Record)) (WaitingStart, error) {
+	lock, err := Lock(id)
+	if err != nil {
+		return WaitingAlready, err
+	}
+	defer lock.Close()
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return WaitingAlready, err
+	}
+	if rec.State != StatePending {
+		return WaitingAlready, nil
+	}
+	start := WaitingAlready
+	switch {
+	case rec.Dismissed:
+		start = WaitingRequeued
+		rec.Dismissed = false
+		// Like dismissing, this keeps the request's age.
+		if err := SaveKeepingAge(rec); err != nil {
+			return WaitingAlready, err
+		}
+		StartHerdrNotify(id, approveProgram)
+	case rec.RunnerPID == 0:
+		start = WaitingNew
+		// pde-pr-approve finds the agent's Herdr pane and opens the popup.
+		if os.Getenv("HERDR_ENV") == "1" {
+			StartHerdrNotify(id, approveProgram)
+		}
+	}
+	// The user cannot answer a phone notice, so only PhoneAsk gets a phone
+	// question. StartMoshi does nothing while an earlier question still runs.
+	if rec.Card.Phone == PhoneAsk {
+		StartMoshi(rec, approveProgram)
+	}
+	// StartRunner saves rec, so it needs the question's PID that StartMoshi saved.
+	EnsureRunner(rec, startRunner)
+	return start, nil
 }
 
 // Starts program, the pde-pr-approve path, to open the Herdr popup for a

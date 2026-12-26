@@ -692,7 +692,7 @@ mod card_cli {
         );
     }
 
-    /// A message to a worker that handed off goes to the newest live
+    /// A message to a worker with a successor goes to the newest running
     /// session in its card's `sessions` list. A list misread sends it to
     /// an older session or to none.
     #[test]

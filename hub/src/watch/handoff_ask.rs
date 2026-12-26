@@ -13,7 +13,7 @@ use crate::commands::sidebar;
 use crate::external::herdr::Agent;
 use crate::external::programs::Role;
 use crate::shared::context::{HANDOFF_TOKENS, format_tokens};
-use crate::shared::lifecycle;
+use crate::shared::hub_names;
 use crate::shared::messages::MessageCounts;
 use crate::shared::run_folder;
 use crate::shared::{HubError, Tools};
@@ -101,7 +101,7 @@ fn find_due_asks<'a>(
 ) -> Vec<(&'a Agent, &'a str, u64)> {
     let mut due = Vec::new();
     for agent in agents {
-        let is_hub = lifecycle::is_hub_name(&agent.name) || hubs.contains(agent.name.as_str());
+        let is_hub = hub_names::is_hub_name(&agent.name) || hubs.contains(agent.name.as_str());
         let Some(session) = agent.session_id.as_deref() else {
             continue;
         };

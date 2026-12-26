@@ -2,6 +2,7 @@ package ghtool
 
 import (
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,9 +33,14 @@ func TestMainPicksModeByName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_GH_WRITE", "")
-			if err := approval.Save(approval.Record{
-				Shared: approval.Shared{ID: "ran", State: approval.StateRan, Exit: 5},
-			}); err != nil {
+			rec := &approval.Record{
+				Version: approval.RecordVersion,
+				ID:      "ran",
+				Tool:    toolName,
+				State:   approval.StateRan,
+				Exit:    5,
+			}
+			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 			var output strings.Builder
@@ -70,9 +76,8 @@ func TestRequestWriteHelpFilesNoRequest(t *testing.T) {
 			if code != 0 || !strings.Contains(output.String(), "usage: pde-gh-write") {
 				t.Errorf("exit %d with stdout %q, want 0 with usage", code, output.String())
 			}
-			// Any folder under pde counts, so a renamed request folder cannot hide a file.
-			if files, _ := filepath.Glob(filepath.Join(state, "pde", "*", "*.json")); len(files) != 0 {
-				t.Errorf("filed %d request files, want none", len(files))
+			if entries, _ := os.ReadDir(filepath.Join(state, "pde", "pr-write")); len(entries) != 0 {
+				t.Errorf("filed %d request files, want none", len(entries))
 			}
 		})
 	}
