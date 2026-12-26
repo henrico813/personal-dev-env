@@ -253,6 +253,9 @@ vault. A hub never reports to a hub on another machine.
   keeps each of them. For a `card` command or flag this skill does not
   show, run `card --help` or `card <command> --help` for its arguments
   or flags. Do not guess; a wrong flag fails or writes the wrong card.
+- Start a session for a research request at once. That session makes
+  its card with `card research`, as `card-writing` says. A research
+  card is never released, so it needs no criteria from the user.
 - You may release a draft to `todo` once it has a `- [ ]` line under
   Acceptance Criteria and its title passes `card`'s title rules; a
   refused `card move` prints why. Never add criteria yourself to release
@@ -302,7 +305,7 @@ vault. A hub never reports to a hub on another machine.
 When sessions run with no card, such as on a machine where the hub
 starts among earlier sessions, follow
 [references/adopt-sessions.md](references/adopt-sessions.md) before
-you make any card.
+you make any card other than a research card.
 
 ## Sidebar names
 

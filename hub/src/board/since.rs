@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::away::{self, AwayEvent};
 use super::queue::CardLine;
 use crate::external::cards::CardKey;
-use crate::shared::lifecycle;
+use crate::shared::hub_names;
 
 /// One SINCE YOU LEFT row, the events of one card, newest first.
 pub(super) struct CardEvents<'a> {
@@ -88,7 +88,7 @@ fn find_event_run(event: &AwayEvent) -> Option<u64> {
     event
         .text
         .split_whitespace()
-        .find_map(lifecycle::parse_auto_hub_number)
+        .find_map(hub_names::parse_auto_hub_number)
 }
 
 /// Returns an event's word, `report`, `new worker` or `finished`, from

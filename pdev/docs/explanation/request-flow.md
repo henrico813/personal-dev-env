@@ -226,7 +226,7 @@ program refuses those, so `gh` never reads a body file you did not see.
 To name the PR, the program picks its number out of the command, and an
 option it does not know might take that number as its value, so it shows
 `merge PR` instead of guessing; the comments on `targetFlags` in
-`internal/approval/request.go` explain the lists it uses.
+`internal/ghtool/request.go` explain the lists it uses.
 
 Exact states, exit codes, files, and limits are in the
 [reference](../reference/requests.md).

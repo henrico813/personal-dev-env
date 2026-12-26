@@ -48,16 +48,15 @@ and herdr.
 
 | To change | Look in |
 |---|---|
-| Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/approval/request.go` |
-| What a record saves, or when it expires | `internal/approval/record.go` |
-| Which requests the popup and inbox list, and in what order | `internal/approval/queue.go` |
-| What the popup, the phone question and the runner need from a saved request | `internal/approval/saved.go` |
+| Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/ghtool/request.go` |
+| What an approval record saves for every tool, its ID and payload hash, when it expires, or the queue order | `internal/approval/record.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
-| How a request is saved as an envelope, its ID and its payload hash | `internal/approval/envelope.go` |
-| Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
+| Which program is a tool's adapter, the built-in row for GitHub, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
+| What GitHub's adapter looks up before the user is asked, and what it saves as the payload | `internal/ghtool/adapter.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
-| The card of a GitHub request, the context lines on the popup and the phone, or the approval text | `internal/approval/text.go` |
+| The context lines on the popup and the phone | `internal/approval/text.go` |
+| The card of a GitHub request, or its approval text | `internal/ghtool/text.go` |
 | Where the open popup's workspace is saved | `internal/approval/popup.go` |
 | How the popup looks | `internal/terminal/popup.go` |
 | What a key or tap does in the popup | `internal/terminal/input.go` |
@@ -74,17 +73,19 @@ and herdr.
 | The exit codes, error lines or `--json` object every `dev-helpers` tool shares | `internal/toolcli/toolcli.go` |
 | How a merge or a new PR keeps a stack in order, and the merge of a PR in a GitHub stack | `internal/ghtool/stack.go` |
 | The wait, rerun results, and exit codes | `internal/ghtool/writecmd.go` and `internal/ghtool/ghtool.go` |
-| An option that a new `gh` adds to a `gh pr` command | `targetFlags` in `internal/approval/request.go`, with whether it takes a value; title, body, body file, and repository options are in `valueFlags` |
+| An option that a new `gh` adds to a `gh pr` command | `targetFlags` in `internal/ghtool/request.go`, with whether it takes a value; title, body, body file, and repository options are in `valueFlags` |
 
 ## Changes That Lose Waiting Requests
 
 A request that is waiting when pdev is rebuilt must still be found by the
-new build. A GitHub request's ID is a hash of the command, title, body,
-and directory (`approval.RequestID`). Each request is saved in
-`pde/approval/` as JSON with the tags in `approval.Shared` and
-`approval.Envelope`. A GitHub request's `payload` uses the tags in
-`approval.Record`. Changing the ID, a tag or the folder makes the new
-build miss requests saved by the old one.
+new build. The request ID is a hash of the tool, the action, the request
+as the tool filed it, and the directory (`approval.BuildRecordID`). For
+GitHub the filed request is the parsed command, `ghtool.Request` as JSON.
+The record is saved as JSON with the tags in `approval.Record`, and a
+GitHub payload with the tags in `approvedCommand` in
+`internal/ghtool/adapter.go`. Changing what goes into the ID, a tag, or
+`approval.RecordVersion` makes the new build miss requests saved by the
+old one.
 
 ## Tests
 
@@ -108,15 +109,16 @@ Each approval promise, and the tests that fail when it breaks:
 | A request answered in the popup within 30 seconds never reaches the phone | `TestPhoneWaitsForPopupInHerdr` |
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
 | An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
-| A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksEnvelopeBeforeRun` |
-| A GitHub request file in `pde/approval/` runs through the GitHub runner, and never with an Action other than its gh subcommand. Another tool's request that names the GitHub adapter never runs | `TestRunApprovedRunsGitHubEnvelope`, `TestCheckReadyRefusesMismatchedAction`, `TestRunApprovedChecksEnvelopeBeforeRun` |
+| A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksRecordBeforeRun` |
+| A GitHub request never runs with an Action other than its gh subcommand, and no registry file replaces or stops GitHub's built-in adapter | `TestCheckReadyRefusesMismatchedAction`, `TestBuiltInToolIgnoresRegistryFiles` |
+| A request file of another version is never answered or run | `TestLoadRecordRefusesOtherVersions` |
+| Only a card that asks on the phone starts a phone question | `TestStartWaitingProgramsHonorsCardPhone` |
 | A dismissed request comes back when the agent asks again, and Esc or Up never closes the popup | `TestRerunShowsDismissedRequestAgain`, `TestPopupIgnoresEscKey` |
 | gh runs at most once per approval | `TestRerunReportsResultWithoutRunningAgain`, `TestConcurrentRunsCallGHOnce`, `TestRerunSurvivesFailedRepoLookup` |
 | An approval expires four hours after its last change | `TestExpiredApprovalNeedsNewAnswer` |
 | Only a failed run can be asked again, and the rerun says how | `TestRetryAsksAgainOnlyAfterFailure`, `TestFailedRunRerunNamesRetryOption` |
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
 | An approval given after the agent stops waiting still runs | `TestRunnerSavesApprovedOutputForRerun`, `TestApprovalRestartsDeadRunner` |
-| An approval starts pde-gh for a GitHub request and the `request` program for any other, with `--pde-runner` and the request's ID | `TestRecordAnswerStartsRunnerByKind` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |

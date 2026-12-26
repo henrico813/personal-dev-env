@@ -61,11 +61,8 @@ func TestMergeRefusesMidStackPR(t *testing.T) {
 
 	code := requestWrite([]string{"pr", "merge", "503", "--squash"})
 
-	waiting := len(approval.ListQueue(false))
-	wasRefused := code == exitRejected
-	hasWaiting := waiting != 0
-	if !wasRefused || hasWaiting {
-		t.Fatalf("merge returned %d with %d requests waiting, want %d and none", code, waiting, exitRejected)
+	if code != exitRejected || len(approval.Queued()) != 0 {
+		t.Fatalf("merge returned %d with %d requests waiting, want %d and none", code, len(approval.Queued()), exitRejected)
 	}
 }
 
@@ -148,7 +145,7 @@ func TestMergeStackedFailureReportedWithoutMoves(t *testing.T) {
 
 			code := requestWrite(args)
 
-			rec, err := approval.Load(id)
+			rec, err := approval.LoadRecord(id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -275,10 +272,13 @@ func TestMergePlainReportsMergeUnlessAuto(t *testing.T) {
 
 			requestWrite(tc.args)
 
-			rec, err := approval.Load(id)
+			rec, err := approval.LoadRecord(id)
+			if err != nil {
+				t.Fatal(err)
+			}
 			merged := strings.Contains(rec.Output, "pde-gh-write: merged #502")
-			if err != nil || merged != tc.merged {
-				t.Errorf("output %q (%v), want merged line %v", rec.Output, err, tc.merged)
+			if merged != tc.merged {
+				t.Errorf("output %q, want merged line %v", rec.Output, tc.merged)
 			}
 		})
 	}
@@ -366,7 +366,7 @@ func TestMergeOnlyWarnsWhenCardFails(t *testing.T) {
 			code := requestWrite(args)
 			took := time.Since(start)
 
-			rec, err := approval.Load(id)
+			rec, err := approval.LoadRecord(id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -409,7 +409,7 @@ func TestMergeFindsCardBesideProgram(t *testing.T) {
 	}
 }
 
-// Run picks a merge by a GitHub envelope's Action, not by its payload. A
+// Run picks a merge by a GitHub record's Action, not by its payload. A
 // mismatch must be refused, or a merge could skip its stack checks or run in
 // place of the approved command.
 func TestCheckReadyRefusesMismatchedAction(t *testing.T) {
@@ -432,9 +432,9 @@ func TestCheckReadyRefusesMismatchedAction(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			payload, _ := json.Marshal(approval.Record{Args: tc.args})
+			payload, _ := json.Marshal(approvedCommand{Args: tc.args})
 
-			err := githubRunner{gh: gh}.CheckReady(approval.RunInput{Action: tc.action, Payload: payload})
+			err := githubAdapter{gh: gh}.CheckReady(approval.RunInput{Action: tc.action, Payload: payload})
 
 			if err == nil {
 				t.Errorf("CheckReady accepted action %s for gh %v, want a refusal", tc.action, tc.args)

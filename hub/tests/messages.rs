@@ -325,8 +325,8 @@ fn run_next_sends_held_message_once_free() {
     );
 }
 
-/// Messages to one session queue and go out in the order they were
-/// sent, even in the same second. A newer answer arriving first
+/// Messages held for one session go out in the order they were sent,
+/// even in the same second. A newer answer arriving first
 /// confuses the worker.
 #[test]
 fn run_next_sends_held_messages_oldest_first() {

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 )
 
@@ -25,7 +24,7 @@ func TestEditReviewShowsCurrentAndRequested(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := approval.Request{Operation: "edit", Target: "12", Title: tc.title, HasTitle: true}
+			req := Request{Operation: "edit", Target: "12", Title: tc.title, HasTitle: true}
 
 			text, _, err := approvalText(gh, req)
 
@@ -67,7 +66,7 @@ func TestEditReviewStopsHungFetch(t *testing.T) {
 	// The fake gh never answers; the shortened timeout keeps the test fast.
 	gh, _ := approvaltest.FakeGH(t, "exec sleep 10")
 	approvaltest.Replace(t, &fetchTimeout, 100*time.Millisecond)
-	req := approval.Request{Operation: "edit", Target: "12", Title: "new", HasTitle: true}
+	req := Request{Operation: "edit", Target: "12", Title: "new", HasTitle: true}
 
 	text, _, err := approvalText(gh, req)
 

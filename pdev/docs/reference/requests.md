@@ -22,7 +22,7 @@ posts:
   `-bTEXT`, `-b=TEXT`, or `-db`. Give each option on its own, with a
   space before its value.
 - An argument starting with `-` right after an option that
-  `internal/approval/request.go` does not list for that operation, since
+  `internal/ghtool/request.go` does not list for that operation, since
   `gh` may take it as that option's value.
 - `--` and everything after it.
 
@@ -223,13 +223,10 @@ does not open changes the notification in step 3:
    `PDE_REQUEST_ID`. The plugin file tells Herdr the popup's size and to
    run `pde-pr-approve --herdr-popup` in it.
 3. It shows a Herdr notification with a sound, titled
-   `PR approval on HOST`, where `HOST` is this computer's hostname.
-   Another tool's request is titled `TOOL approval on HOST`, where `TOOL`
-   is the tool name its card shows. A card with no tool name keeps the
-   title `PR approval on HOST`. When the popup opened, the body is
-   `Answer the popup in NAME`, where `NAME` is the label of the workspace
-   Herdr has focused, which is where it draws the popup; `Approval is
-   waiting` when Herdr does not say.
+   `PR approval on HOST`, where `HOST` is this computer's hostname. When
+   the popup opened, the body is `Answer the popup in NAME`, where `NAME`
+   is the label of the workspace Herdr has focused, which is where it
+   draws the popup; `Approval is waiting` when Herdr does not say.
    Otherwise the body says why the popup did not open.
 
 If the request is answered before step 2, the marker is removed and no
@@ -312,13 +309,8 @@ every client that opens it, a phone included.
 moshi-hook ask --require-remote --source pde-gh-write --timeout 4h QUESTION
 ```
 
-Another tool's request sends `--source TOOL --label NAME` in place of
-`--source pde-gh-write`, where `TOOL` is its registry name and `NAME` is
-the tool name its card shows. It leaves out `--label` when its card has
-no tool name.
-
 `QUESTION` is `Approve` and the first context line, followed by the other
-context lines, built from the saved request. Only these lines go to Moshi;
+context lines, built from the saved record. Only these lines go to Moshi;
 the body and the rest of the command stay on this computer.
 `--require-remote` means only the phone can answer: `moshi-hook` never
 asks in the terminal instead.
@@ -350,15 +342,15 @@ the sidebar marker before it exits.
 
 ## Files
 
-Requests of every tool are saved in one folder,
+Every request is saved as an approval record in the state directory,
 `${XDG_STATE_HOME:-~/.local/state}/pde/approval/`. It is created with mode
 0700 and the files with 0600.
 
 | File | Purpose |
 |---|---|
-| `ID.json` | The request, one JSON object in the format every tool uses, called an envelope. A GitHub request has `tool` `github`, `adapter` `builtin:github` and its GitHub fields in `payload` |
-| `ID.json.lock` | Lock file; only the program holding it may change the request or run it |
-| `.record-*` | Temporary file while a request is saved |
+| `ID.json` | The approval record, one JSON object in the format every tool uses |
+| `ID.json.lock` | Lock file; only the program holding it may change the record or run the request |
+| `.record-*` | Temporary file while a record is saved |
 | `open-popup` | JSON with `pid`, `workspace_id`, and for another tool's popup `name`, of the open PDE popup; removed when it closes. See [Another Tool's Popup](#another-tools-popup) |
 
 Each run of `gh` for an approved request adds one line to
@@ -368,50 +360,46 @@ the tool name `github` and the time in UTC, such as
 adds no line. A request ID on two lines ran again, as after `--retry` or
 expiry. No program trims the log.
 
-The table below lists a GitHub request's fields. Those omitted when
-empty are marked optional. `args`, `title`, `body`, `body_file`,
-`approval_text`, `gh`, `repo` and `pr_title` are under `payload`. The
-rest are top-level keys, and the payload holds a copy of them. A run
-updates only the top-level keys, so `payload.state` can still read
-`approved` after the run. Read `state` and the other copied keys at the
-top level, never in `payload`.
+The fields of a record, with those omitted when empty marked as
+optional. Every tool's record has them:
 
 | Field | Meaning |
 |---|---|
+| `version` | The file format's version, `1`. A file with a higher version came from a newer pdev, and one with none from an older pdev; neither is answered or run |
 | `id` | Request ID |
-| `args` | Arguments given to `gh`, with a body file changed to `--body-file -` |
-| `title`, `body` | Requested title and body; `body` holds body-file contents |
-| `body_file` | `body` is sent to `gh` on standard input |
-| `approval_text` | What `less` shows the approver |
-| `directory` (optional) | Where the request was made; `gh` runs there |
-| `gh` (optional) | The real `gh` found at creation; the runner uses it |
+| `tool` | The tool the request changes, `github` for a pull request write |
+| `action` | The request's subcommand, such as `merge` |
+| `adapter` | The registry's program for the tool when the request was made, `pde-gh` for `github`. The request never runs once the registry names another |
+| `payload` | The change the user approves, as the tool's adapter prepared it |
+| `payload_sha256` | SHA-256 of `payload`. A request whose payload no longer matches it never runs |
+| `card` | What the popup, the phone question and the notification draw. `card.full` is what `less` shows the approver |
+| `directory` (optional) | Where the request was made; the run starts there |
 | `created` | Creation time; orders the queue |
 | `updated` | Last save; expiry counts from it |
 | `state` | See [states](#states) |
-| `exit_code` | The exit code pde-gh-write returns for the run |
-| `output` (optional) | Up to 64 KiB of `gh`'s standard output and error |
+| `exit_code` | The exit code of the run |
+| `output` (optional) | Up to 64 KiB of the run's output |
+| `key`, `url` (optional) | What the run made or touched, when the adapter reports it |
+| `verified` (optional) | The adapter read the change back and it matches |
+| `unchanged` (optional) | A failed run changed nothing, so `--retry` may ask again. GitHub's adapter sets it for every run |
 | `moshi_pid`, `runner_pid` (optional) | Process IDs of the running phone question and runner |
 | `dismissed` (optional) | Dismissed from the popup |
 | `moshi_error` (optional) | Why the last phone question ended without an answer; cleared when a new one starts |
-| `repo` (optional) | `--repo` value, or the repository `gh` found |
-| `pr_title` (optional) | Current PR title, when the request sets none |
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |
 
-Every tool's request also has these top-level keys, which the payload
-does not copy:
+The `payload` of a `github` record holds the approved `gh pr` command:
 
 | Field | Meaning |
 |---|---|
-| `version` | The file format's version, `1`. A request with a higher version came from a newer pdev and is never answered or run |
-| `tool` | The tool the request changes, `github` for a GitHub request |
-| `adapter` | The program that runs the request. For a GitHub request it is `builtin:github`. For another tool it is the program registered for that tool when the request was saved, and a run refuses the request once another program is registered |
-| `action` | What the request does, in the tool's own words. For a GitHub request it is the `gh pr` subcommand, such as `merge` |
-| `payload` | The tool's own fields; for a GitHub request, those named above |
-| `payload_sha256` | SHA-256 of `payload` as saved. A run refuses a payload that no longer matches it |
-| `card` | The lines the popup and the phone show for the request |
-| `key`, `url`, `verified`, `unchanged` (optional) | What a run reported. A GitHub run sets only `unchanged` |
+| `args` | Arguments given to `gh`, with a body file changed to `--body-file -` |
+| `title`, `body` | Requested title and body; `body` holds body-file contents |
+| `body_file` | `body` is sent to `gh` on standard input |
+| `approval_text` | The text the approver reads, also saved as `card.full` |
+| `gh` (optional) | The real `gh` found at creation; the runner uses it |
+| `repo` (optional) | `--repo` value, or the repository `gh` found |
+| `pr_title` (optional) | Current PR title, when the request sets none |
 
 ### Another Tool's Popup
 

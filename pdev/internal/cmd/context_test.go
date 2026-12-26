@@ -19,17 +19,13 @@ import (
 // start with the same context lines, at the top of the popup.
 func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{
-		Shared: approval.Shared{
-			ID:           "ctx",
-			State:        approval.StatePending,
-			Workspace:    "pdev-release",
-			SessionTitle: "OC | release",
-		},
-		Args:  []string{"pr", "merge", "185"},
-		Repo:  "owner/repo",
-		Title: "Ship it",
-	}
+	rec := buildGitHubRecord("ctx", approval.StatePending)
+	rec.Workspace = "pdev-release"
+	rec.SessionTitle = "OC | release"
+	rec.Card.Action = "merge"
+	rec.Card.Target = "#185"
+	rec.Card.Where = "owner/repo"
+	rec.Card.Subject = "Ship it"
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +34,7 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	asked := approvaltest.FakeMoshiHook(t, `printf '%s' "$7" > "$log"; exit 1`)
 
 	lines, _ := terminal.PopupScreen(
-		terminal.View{Card: approval.BuildPRCard(rec), Who: rec.Shared, Queue: "1 of 2"},
+		terminal.View{Request: rec, Queue: "1 of 2"},
 		37,
 		14,
 	)
@@ -68,66 +64,33 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 // by repository, Herdr workspace, session, and PR title, so the Herdr
 // notification pde-gh starts for a new request must record the agent. Before this, the popup led with the request ID and the
 // phone said only "current repository", so the Herdr workspace and agent
-// title are what now tell the approver which of several agents asked. The
-// notification's title names the request's tool, so a tracker request is
-// not announced as a pull request.
-func TestNotifyHerdrSavesContextAndNotifies(t *testing.T) {
-	host, err := os.Hostname()
+// title are what now tell the approver which of several agents asked.
+func TestRequestRecordsHerdrAgentContext(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// The fake herdr lists one agent for session ses_1 and its workspace, and
+	// touches done when the notification is shown.
+	done := filepath.Join(t.TempDir(), "done")
+	approvaltest.FakeHerdr(t, `case "$1 $2" in
+"agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
+"notification show") touch '`+done+`' ;;
+esac`)
+	// HERDR_ENV turns the Herdr calls on.
+	t.Setenv("HERDR_ENV", "1")
+	rec := buildGitHubRecord("ctx", approval.StatePending)
+	rec.SessionID = "ses_1"
+	saveRequest(t, rec)
+
+	notifyHerdr("ctx")
+
+	got, err := approval.LoadRecord("ctx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope := buildDemoEnvelope("demo-notify")
-	envelope.SharedFields().SessionID = "ses_1"
-	for _, tc := range []struct {
-		name    string
-		request approval.Saved
-		title   string
-	}{
-		{
-			name:    "GitHub request",
-			request: &approval.Record{Shared: approval.Shared{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"}},
-			title:   "PR approval on " + host,
-		},
-		{
-			name:    "other tool's request",
-			request: envelope,
-			title:   "Demo tracker approval on " + host,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			// The fake herdr lists one agent for session ses_1 and its workspace,
-			// and writes the notification's title to done when it is shown.
-			done := filepath.Join(t.TempDir(), "done")
-			approvaltest.FakeHerdr(t, `case "$1 $2" in
-"agent list") echo '{"result":{"agents":[{"agent_session":{"value":"ses_1"},"pane_id":"w1:p2","workspace_id":"w1","terminal_title":"OC | release"}]}}' ;;
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"pdev-release"}]}}' ;;
-"notification show") printf '%s' "$3" > '`+done+`.tmp' && mv '`+done+`.tmp' '`+done+`' ;;
-esac`)
-			// HERDR_ENV turns the Herdr calls on.
-			t.Setenv("HERDR_ENV", "1")
-			id := tc.request.SharedFields().ID
-			if err := tc.request.SaveChange(); err != nil {
-				t.Fatal(err)
-			}
-
-			notifyHerdr(id)
-
-			got, err := approval.LoadSavedRequest(id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			shared := got.SharedFields()
-			context := [3]string{shared.PaneID, shared.Workspace, shared.SessionTitle}
-			if want := [3]string{"w1:p2", "pdev-release", "OC | release"}; context != want {
-				t.Fatalf("context = %q, want %q", context, want)
-			}
-			waitForFile(t, done)
-			if title, _ := os.ReadFile(done); string(title) != tc.title {
-				t.Fatalf("notification title = %q, want %q", title, tc.title)
-			}
-		})
+	if got.PaneID != "w1:p2" || got.Workspace != "pdev-release" || got.SessionTitle != "OC | release" {
+		t.Fatalf("context = %#v", got)
 	}
+	waitForFile(t, done)
 }
 
 // OpenCode runs every agent's tools under one shared server, so a
@@ -150,19 +113,16 @@ esac`)
 	t.Setenv("HERDR_ENV", "1")
 	// Inherited from the shared server, not set for this agent.
 	t.Setenv("HERDR_PANE_ID", "w1:p2")
-	saveRequest(t, approval.Record{
-		Shared: approval.Shared{
-			ID:        "sub",
-			State:     approval.StatePending,
-			SessionID: "ses_subagent",
-		},
-		Repo: "owner/repo",
-		Args: []string{"pr", "merge", "185"},
-	})
+	rec := buildGitHubRecord("sub", approval.StatePending)
+	rec.SessionID = "ses_subagent"
+	rec.Card.Action = "merge"
+	rec.Card.Target = "#185"
+	rec.Card.Where = "owner/repo"
+	saveRequest(t, rec)
 
 	notifyHerdr("sub")
 
-	got, err := approval.Load("sub")
+	got, err := approval.LoadRecord("sub")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +131,7 @@ esac`)
 	if got.PaneID != "" || got.Workspace != "" || got.SessionTitle != "" {
 		t.Fatalf("context = %#v", got)
 	}
-	lines := approval.ContextLines(approval.BuildPRCard(got), got.Shared)
+	lines := approval.ContextLines(got)
 	if len(lines) < 3 {
 		t.Fatalf("context lines = %q, want at least 3", lines)
 	}
@@ -181,9 +141,9 @@ esac`)
 }
 
 // Saves rec as the request pde-gh would leave waiting.
-func saveRequest(t *testing.T, rec approval.Record) {
+func saveRequest(t *testing.T, rec *approval.Record) {
 	t.Helper()
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -219,9 +179,9 @@ func TestMarkerClearedWhenAnswerArrivesFirst(t *testing.T) {
 "notification show") touch '`+done+`' ;;
 esac`)
 	t.Setenv("HERDR_ENV", "1")
-	saveRequest(t, approval.Record{
-		Shared: approval.Shared{ID: "race", State: approval.StatePending, SessionID: "ses_1"},
-	})
+	rec := buildGitHubRecord("race", approval.StatePending)
+	rec.SessionID = "ses_1"
+	saveRequest(t, rec)
 
 	// Start the notification, and approve the request while it waits on the
 	// gate.

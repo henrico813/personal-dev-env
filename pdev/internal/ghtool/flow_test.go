@@ -38,22 +38,18 @@ func setupFlow(t *testing.T, tail string) flowEnv {
 
 // newRequest runs pde-gh-write with args, as an agent does, and returns the
 // request it leaves waiting. It fails unless that is the only one waiting.
-func newRequest(t *testing.T, args []string) approval.Record {
+func newRequest(t *testing.T, args []string) *approval.Record {
 	t.Helper()
 	// Nobody answers, so the wait is 0 for the rest of the test.
 	approvaltest.Replace(t, &answerTimeout, 0)
 	if code := requestWrite(args); code != exitWaiting {
 		t.Fatalf("unanswered request returned %d, want %d", code, exitWaiting)
 	}
-	waiting := approval.ListQueue(false)
+	waiting := approval.Queued()
 	if len(waiting) != 1 {
 		t.Fatalf("%d requests waiting, want 1", len(waiting))
 	}
-	rec, err := approval.Load(waiting[0].SharedFields().ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rec
+	return waiting[0]
 }
 
 // requestAndAnswer makes a request, moves it to state, and returns its ID.
@@ -61,7 +57,7 @@ func requestAndAnswer(t *testing.T, args []string, state string) string {
 	t.Helper()
 	rec := newRequest(t, args)
 	rec.State = state
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	return rec.ID
@@ -202,11 +198,8 @@ func TestRetryAsksAgainOnlyAfterFailure(t *testing.T) {
 
 			code := requestWrite(append([]string{retryOption}, args...))
 
-			waiting := len(approval.ListQueue(false))
-			isWrongCode := code != tc.code
-			isWrongCount := waiting != tc.waiting
-			if isWrongCode || isWrongCount {
-				t.Errorf("retry returned %d with %d waiting, want %d and %d", code, waiting, tc.code, tc.waiting)
+			if code != tc.code || len(approval.Queued()) != tc.waiting {
+				t.Errorf("retry returned %d with %d waiting, want %d and %d", code, len(approval.Queued()), tc.code, tc.waiting)
 			}
 			if calls := countCalls(t, env.calls); calls != 1 {
 				t.Errorf("gh ran %d times, want 1", calls)
@@ -238,7 +231,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	args := []string{"pr", "ready", "12"}
 	rec := newRequest(t, args)
 	rec.Dismissed = true
-	if err := approval.SaveKeepingAge(&rec); err != nil {
+	if err := approval.SaveKeepingAge(rec); err != nil {
 		t.Fatal(err)
 	}
 	// The fake pde-pr-approve logs how it was started.
@@ -249,7 +242,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	if code != exitWaiting {
 		t.Errorf("rerun returned %d, want %d", code, exitWaiting)
 	}
-	if queued := approval.ListQueue(false); len(queued) != 1 {
+	if queued := approval.Queued(); len(queued) != 1 {
 		t.Errorf("%d requests in the popup queue, want 1", len(queued))
 	}
 	want := fmt.Sprintf("pde-gh-write: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", rec.ID)
@@ -412,13 +405,8 @@ func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 
 	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
 
-	waiting := len(approval.ListQueue(false))
-	calls := countCalls(t, env.calls)
-	wasRefused := code == exitRejected
-	hasWaiting := waiting != 0
-	ranGH := calls != 0
-	if !wasRefused || hasWaiting || ranGH {
-		t.Fatalf("returned %d with %d waiting after %d gh calls, want refusal and none", code, waiting, calls)
+	if code != exitRejected || len(approval.Queued()) != 0 || countCalls(t, env.calls) != 0 {
+		t.Fatalf("returned %d with %d waiting after %d gh calls, want refusal and none", code, len(approval.Queued()), countCalls(t, env.calls))
 	}
 	if out := env.output.String(); !strings.Contains(out, "private-term text:3") || strings.Contains(out, "hint") {
 		t.Errorf("output = %q, want the scan's place and not the text", out)

@@ -14,19 +14,23 @@ type RegistryEntry struct {
 	Program string `json:"program"` // Absolute, since a relative path would start from the agent's request folder.
 	// Arguments before "prepare" or "run", such as ["approval-adapter"].
 	Args []string `json:"args"`
-	File string   `json:"-"` // The file it came from, for error lines.
+	File string   `json:"-"` // The file it came from, for error lines; empty for a built-in tool.
 }
 
-// Returns the exec adapter the registry names for tool. It refuses "github",
-// a tool no file or more than one file names, and a program that is not an
-// executable absolute path.
+// Tools whose adapter is compiled into a pdev program, by that program's name.
+// GitHub is the only one, so pull request approvals need no registry file.
+var builtInAdapters = map[string]string{"github": "pde-gh"}
+
+// Returns the exec adapter the registry names for tool. It refuses a built-in
+// tool, a tool no file or more than one file names, and a program that is not
+// an executable absolute path.
 func FindAdapter(tool string) (Adapter, error) {
-	if tool == GitHubTool {
-		return nil, fmt.Errorf("%q is the built-in GitHub tool and has no registry file", tool)
-	}
 	entry, err := findEntry(tool)
 	if err != nil {
 		return nil, err
+	}
+	if program, isBuiltIn := builtInAdapters[tool]; isBuiltIn {
+		return nil, fmt.Errorf("the %q adapter is built into %s, so no program is started for it", tool, program)
 	}
 	isAbsolute := filepath.IsAbs(entry.Program)
 	canRun := IsExecutable(entry.Program)
@@ -36,7 +40,19 @@ func FindAdapter(tool string) (Adapter, error) {
 	return execAdapter{entry: entry}, nil
 }
 
+// Reports whether the registry still names program as the adapter of tool,
+// as it did when a request was made.
+func IsStillRegistered(tool, program string) bool {
+	entry, err := findEntry(tool)
+	return err == nil && entry.Program == program
+}
+
+// Returns the one entry for tool, a row of builtInAdapters or a registry
+// file. A built-in tool reads no file, so no file can replace or break it.
 func findEntry(tool string) (RegistryEntry, error) {
+	if program, isBuiltIn := builtInAdapters[tool]; isBuiltIn {
+		return RegistryEntry{Tool: tool, Program: program}, nil
+	}
 	entries, err := loadRegistry()
 	if err != nil {
 		return RegistryEntry{}, err

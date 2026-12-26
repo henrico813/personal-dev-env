@@ -24,38 +24,38 @@ type currentPR struct {
 
 // Also returns the PR's current title when pr edit fetched it, so creation
 // needs no second lookup.
-func approvalText(gh string, req approval.Request) (string, string, error) {
+func approvalText(gh string, req Request) (string, string, error) {
 	if req.Operation != "edit" {
-		return approval.RequestText(req, ""), "", nil
+		return RequestText(req, ""), "", nil
 	}
 	if req.TargetUnknown {
-		return approval.RequestText(req, approval.EditHeader+"Cannot show current values: the PR number or branch is unclear.\n"), "", nil
+		return RequestText(req, EditHeader+"Cannot show current values: the PR number or branch is unclear.\n"), "", nil
 	}
 	// With no target gh edits the current branch's PR, which is not looked up
 	// here, so no diff is shown.
 	if req.Target == "" {
-		return approval.RequestText(req, ""), "", nil
+		return RequestText(req, ""), "", nil
 	}
 	current, err := fetchCurrent(gh, req)
 	if err != nil {
 		// A fetch failure is shown to the approver instead of blocking the write.
-		return approval.RequestText(req, approval.EditHeader+"Fetch failed: "+err.Error()+"\n"), "", nil
+		return RequestText(req, EditHeader+"Fetch failed: "+err.Error()+"\n"), "", nil
 	}
-	titleDiff, err := approval.FieldDiff("title", req.HasTitle, current.Title, req.Title)
+	titleDiff, err := FieldDiff("title", req.HasTitle, current.Title, req.Title)
 	if err != nil {
 		return "", "", err
 	}
-	bodyDiff, err := approval.FieldDiff("body", req.HasBody, current.Body, req.Body)
+	bodyDiff, err := FieldDiff("body", req.HasBody, current.Body, req.Body)
 	if err != nil {
 		return "", "", err
 	}
-	return approval.RequestText(req, approval.EditHeader+"Title:\n"+titleDiff+"Body:\n"+bodyDiff), current.Title, nil
+	return RequestText(req, EditHeader+"Title:\n"+titleDiff+"Body:\n"+bodyDiff), current.Title, nil
 }
 
 // The caller holds the request lock, so a hung gh must not block other runs.
 var fetchTimeout = 3 * time.Second
 
-func fetchCurrent(gh string, req approval.Request) (currentPR, error) {
+func fetchCurrent(gh string, req Request) (currentPR, error) {
 	args := []string{"pr", "view", req.Target, "--json", "title,body"}
 	if req.Repo != "" {
 		args = append(args, "--repo", req.Repo)
@@ -86,7 +86,7 @@ func fetchCurrent(gh string, req approval.Request) (currentPR, error) {
 // Lets the approver see which PR a comment, merge, or review is for. Empty
 // when the request names its own title or the lookup fails. pr edit reuses
 // the title its review already fetched.
-func currentTitle(gh string, req approval.Request, fetched string) string {
+func currentTitle(gh string, req Request, fetched string) string {
 	if req.HasTitle || req.Target == "" {
 		return ""
 	}
@@ -194,12 +194,12 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 // Runs the approved command as the agent gave it and returns gh's exit
 // code, or 1 when gh could not start.
-func runApproved(rec approval.Record, gh string, output io.Writer) int {
-	cmd := exec.Command(gh, rec.Args...)
-	cmd.Dir = rec.Directory
+func runApproved(approved approvedCommand, gh string, output io.Writer) int {
+	cmd := exec.Command(gh, approved.Args...)
+	cmd.Dir = approved.Directory
 	cmd.Stdout, cmd.Stderr = output, output
-	if rec.BodyFile {
-		cmd.Stdin = strings.NewReader(rec.Body)
+	if approved.BodyFile {
+		cmd.Stdin = strings.NewReader(approved.Body)
 	}
 	// Lets this one approved command through the gh guard.
 	cmd.Env = append(os.Environ(), "PDE_GH_WRITE=1")

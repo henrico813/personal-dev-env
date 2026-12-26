@@ -38,19 +38,18 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := LoadSavedRequest(id)
+	rec, err := LoadRecord(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	if s.Tool() != r.Tool() {
-		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, s.Tool(), r.Tool())
+	if rec.Tool != r.Tool() {
+		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, rec.Tool, r.Tool())
 	}
-	shared := s.SharedFields()
-	switch shared.State {
+	switch rec.State {
 	case StateApproved:
-		return runLocked(s, r)
+		return runLocked(rec, r)
 	case StateRan:
-		return OutcomeRanEarlier, RunResult{Exit: shared.Exit, Output: shared.Output}, nil
+		return OutcomeRanEarlier, RunResult{Exit: rec.Exit, Output: rec.Output}, nil
 	case StateDeclined:
 		return OutcomeDeclined, RunResult{}, nil
 	case StateRunning, StateInterrupted:
@@ -64,11 +63,11 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 // pde-pr-approve path, clear the sidebar marker.
 func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) {
 	for {
-		rec, err := Load(id)
+		rec, err := LoadRecord(id)
 		if err != nil {
 			return false, err
 		}
-		if Expired(&rec) {
+		if Expired(rec) {
 			StopGroup(rec.MoshiPID)
 			if rec.PaneID != "" {
 				StartHerdrNotify(rec.ID, program)
@@ -84,8 +83,8 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 
 // The caller holds the request lock. The request is saved as running before
 // the run, so a crash during it leaves a request that is never run again.
-func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
-	in, err := s.BuildRunInput()
+func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {
+	in, err := rec.BuildRunInput()
 	if err != nil {
 		return OutcomeRefused, RunResult{}, err
 	}
@@ -94,31 +93,30 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 			return OutcomeRefused, RunResult{}, err
 		}
 	}
-	shared := s.SharedFields()
-	shared.State = StateRunning
-	if err := s.SaveChange(); err != nil {
+	rec.State = StateRunning
+	if err := rec.SaveChange(); err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	logRun(shared.ID, r.Tool())
+	logRun(rec.ID, r.Tool())
 	result, runErr := r.Run(context.Background(), in)
 	outcome := OutcomeRan
-	shared.State = StateRan
+	rec.State = StateRan
 	// A failed run is saved as ran only when the Runner marks it Unchanged, so
 	// --retry may ask again.
 	runFailed := runErr != nil
 	exitedNonzero := result.Exit != 0
 	if runFailed || (exitedNonzero && !result.Unchanged) {
-		outcome, shared.State = OutcomeInterrupted, StateInterrupted
+		outcome, rec.State = OutcomeInterrupted, StateInterrupted
 	}
-	s.SetResult(result)
-	return outcome, result, errors.Join(runErr, s.SaveChange())
+	rec.setResult(result)
+	return outcome, result, errors.Join(runErr, rec.SaveChange())
 }
 
 // Appends "ID TOOL TIME" to approval-runs.log beside the request folder, so
 // a count can find a request that ran twice. A failed write is ignored,
 // since the log must never stop an approved run.
 func logRun(id, tool string) {
-	path := filepath.Join(filepath.Dir(buildEnvelopeDir()), "approval-runs.log")
+	path := filepath.Join(filepath.Dir(stateDir()), "approval-runs.log")
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return

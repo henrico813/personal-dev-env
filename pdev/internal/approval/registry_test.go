@@ -36,16 +36,21 @@ func TestFindAdapterRefusesClash(t *testing.T) {
 	}
 }
 
-// A registry file named for "github" must not replace the built-in GitHub
-// runner, or a program the registry names would run GitHub writes.
-func TestFindAdapterRefusesGitHubTool(t *testing.T) {
+// Pull request approvals are the most used gate. A registry file that names
+// "github", or one that is not JSON, must neither replace the adapter built
+// into pde-gh nor stop its requests.
+func TestBuiltInToolIgnoresRegistryFiles(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	writeRegistryFile(t, "github.json", `{"tool": "github", "program": "/bin/true"}`)
+	writeRegistryFile(t, "broken.json", `{"tool": `)
 
 	_, err := FindAdapter("github")
 
-	if err == nil {
-		t.Error("FindAdapter() accepted a registry file for the built-in github tool")
+	keepsBuiltIn := IsStillRegistered("github", "pde-gh")
+	acceptsFile := IsStillRegistered("github", "/bin/true")
+	refusesProgram := isErrorWith(err, "built into pde-gh")
+	if !keepsBuiltIn || acceptsFile || !refusesProgram {
+		t.Errorf("built-in kept %v, file's program accepted %v, FindAdapter() = %v, want true, false and an error naming pde-gh", keepsBuiltIn, acceptsFile, err)
 	}
 }
 
