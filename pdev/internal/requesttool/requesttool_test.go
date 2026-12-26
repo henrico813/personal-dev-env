@@ -285,36 +285,125 @@ func TestRetryOptionNeverRerunsInterruptedRun(t *testing.T) {
 	}
 }
 
-// The agent fixes a refusal and the adapter's author fixes a bad reply, so they
-// get different exit codes. Neither saves a request for the popup or phone.
+// A failed prepare the test table shares, with the exit code request gives.
+type failedPrepare struct {
+	name   string
+	script string
+	want   int
+}
+
+// A refusal, which the agent fixes, and a bad reply, which the adapter's
+// author fixes.
+var failedPrepares = []failedPrepare{
+	{
+		name:   "refused",
+		script: `echo '{"protocol": 1, "refused": "comment must not be empty"}'`,
+		want:   2,
+	},
+	{
+		name:   "reply not JSON",
+		script: "echo done",
+		want:   1,
+	},
+}
+
+// The user must never be asked to approve a request whose prepare failed, so
+// none may be saved for the popup or the phone.
 func TestRequestFailedPrepareSavesNothing(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		script string
-		want   int
-	}{
-		{
-			name:   "refused",
-			script: `echo '{"protocol": 1, "refused": "comment must not be empty"}'`,
-			want:   2,
-		},
-		{
-			name:   "reply not JSON",
-			script: "echo done",
-			want:   1,
-		},
-	} {
+	for _, tc := range failedPrepares {
+		t.Run(tc.name, func(t *testing.T) {
+			_, file := setUpDemoRequest(t, tc.script)
+
+			runRequestProgram(t, "demo", "comment", file)
+
+			saved, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_STATE_HOME"), "pde", "approval", "*.json"))
+			if len(saved) != 0 {
+				t.Errorf("request saved %v, want nothing saved", saved)
+			}
+		})
+	}
+}
+
+// The agent fixes a refusal and the adapter's author fixes a bad reply, so the
+// two must exit with different codes, or the agent edits a request that was fine.
+func TestRequestTellsRefusalFromBadReply(t *testing.T) {
+	for _, tc := range failedPrepares {
 		t.Run(tc.name, func(t *testing.T) {
 			_, file := setUpDemoRequest(t, tc.script)
 
 			code, _ := runRequestProgram(t, "demo", "comment", file)
 
-			saved, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_STATE_HOME"), "pde", "approval", "*.json"))
-			exitedAsWanted := code == tc.want
-			savedNothing := len(saved) == 0
-			if !exitedAsWanted || !savedNothing {
-				t.Errorf("request = %d and saved %v, want %d and nothing saved", code, saved, tc.want)
+			if code != tc.want {
+				t.Errorf("request = %d, want %d", code, tc.want)
 			}
 		})
+	}
+}
+
+// The runner and the tool's adapter read the action from the record, such as
+// to pick a merge. The ACTION argument must be the one saved, or the user
+// approves one action and the adapter is told another.
+func TestRequestSavesActionArgument(t *testing.T) {
+	_, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneNone, addsComment))
+	skipAnswerWait(t)
+
+	runRequestProgram(t, "demo", "comment", file)
+
+	queued := approval.Queued()
+	if len(queued) != 1 {
+		t.Fatalf("%d requests waiting, want 1", len(queued))
+	}
+	if queued[0].Action != "comment" {
+		t.Errorf("saved action = %q, want %q", queued[0].Action, "comment")
+	}
+}
+
+// A tool may act on the folder it runs in, such as a checkout. The same
+// command from another folder must be a new request, or a yes for one folder
+// would change the other.
+func TestRequestFromOtherFolderAsksAgain(t *testing.T) {
+	_, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneNone, addsComment))
+	skipAnswerWait(t)
+	changeFolder(t, t.TempDir())
+	runRequestProgram(t, "demo", "comment", file)
+	if !answerWaitingRequest(approval.StateApproved) {
+		t.Fatal("no request was waiting in the first folder")
+	}
+	changeFolder(t, t.TempDir())
+
+	code, _ := runRequestProgram(t, "demo", "comment", file)
+
+	if code != 3 {
+		t.Errorf("request from another folder = %d, want 3, still waiting for its own answer", code)
+	}
+}
+
+// Makes dir the working folder for the rest of the test.
+func changeFolder(t *testing.T, dir string) {
+	t.Helper()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+}
+
+// The user registers each program that may change a tool. A request for a
+// tool with no registry file must file nothing and start no other tool's
+// program, or one tool's adapter would get another tool's request.
+func TestRequestForUnregisteredToolFilesNothing(t *testing.T) {
+	log, file := setUpDemoRequest(t, buildDemoAdapter(approval.PhoneNone, addsComment))
+
+	code, _ := runRequestProgram(t, "tracker", "comment", file)
+
+	saved, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_STATE_HOME"), "pde", "approval", "*.json"))
+	failed := code == 1
+	savedNothing := len(saved) == 0
+	startedNothing := readLog(log) == ""
+	if !failed || !savedNothing || !startedNothing {
+		t.Errorf("request = %d, saved %v with adapter log %q, want 1, nothing saved and no start", code, saved, readLog(log))
 	}
 }

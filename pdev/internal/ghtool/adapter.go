@@ -41,6 +41,16 @@ type approvedCommand struct {
 	Directory string `json:"-"`
 }
 
+// What pde-gh-write files for one gh pr command, and so the input of a
+// prepare message. Any program may file it, so prepareRequest works out
+// everything it shows and saves from these two fields.
+type filedCommand struct {
+	// The gh command, with each body file given as "-".
+	Args []string `json:"args"`
+	// The text gh reads on standard input for the body file "-".
+	Body string `json:"body"`
+}
+
 // What pdev sends on standard input. A prepare message holds Input, and a run
 // message holds Payload.
 type adapterMessage struct {
@@ -101,20 +111,33 @@ func serveAdapter(args []string, in io.Reader, out io.Writer) int {
 	return 0
 }
 
-// Looks up what the approver needs to see, and refuses a merge or a create
-// that would break a stack. It never changes GitHub.
+// Looks up what the approver needs to see, and refuses a command
+// pde-gh-write would refuse, text the checkout's ci/scan refuses, and a merge
+// or a create that would break a stack. It never changes GitHub.
 func prepareRequest(message adapterMessage) (prepareReply, error) {
 	gh := findRealGH()
 	if gh == "" {
 		return prepareReply{}, errors.New("cannot find the real gh executable")
 	}
-	var req Request
-	if err := json.Unmarshal(message.Input, &req); err != nil {
+	var filed filedCommand
+	if err := json.Unmarshal(message.Input, &filed); err != nil {
 		return prepareReply{}, err
+	}
+	req, err := parseFiledCommand(filed)
+	if err != nil {
+		return prepareReply{Protocol: adapterProtocol, Refused: err.Error()}, nil
+	}
+	// run picks a merge by the action, so the record must hold the command's own.
+	if message.Action != req.Operation {
+		reason := fmt.Sprintf("the action %q is not the gh pr subcommand %q", message.Action, req.Operation)
+		return prepareReply{Protocol: adapterProtocol, Refused: reason}, nil
 	}
 	req.Directory = message.Directory
 	// The approval text shows the ID the record will get.
 	req.ID = message.RequestID
+	if err := scanPublicText(req); err != nil {
+		return replyToFailedCheck(err)
+	}
 	if req.Repo == "" {
 		// A lookup can fail, so it is left out of the filed request and a
 		// rerun still finds the same record.
@@ -144,6 +167,18 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 	}
 	card := buildPRCard(approved)
 	return prepareReply{Protocol: adapterProtocol, Payload: payload, Card: &card}, nil
+}
+
+// Reads a filed command with the rules of Parse, so the title, the body and
+// the command line shown are the ones gh gets. It reads no file, since the
+// program that filed the command read each body file in its own folder.
+func parseFiledCommand(filed filedCommand) (Request, error) {
+	return parseWithBody(filed.Args, func(path string) ([]byte, error) {
+		if path != "-" {
+			return nil, fmt.Errorf(`a filed command must give its body file as "-" and the text as body, not the path %s`, path)
+		}
+		return []byte(filed.Body), nil
+	})
 }
 
 // Turns a *approval.Refusal into the reply that tells the agent what to fix,

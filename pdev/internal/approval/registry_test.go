@@ -83,6 +83,24 @@ func TestFindAdapterRefusesBadToolNames(t *testing.T) {
 	}
 }
 
+// The pattern allows a name of up to 32 characters, the longest moshi-hook
+// accepts. FindAdapter must accept one of exactly that length, or a tool
+// with a long name could never be registered.
+func TestFindAdapterAccepts32CharacterTool(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	tool := strings.Repeat("a", 32)
+	writeRegistryFile(t, "tracker.json", `{"tool": "`+tool+`", "program": "/bin/true"}`)
+
+	adapter, err := FindAdapter(tool)
+
+	if err != nil {
+		t.Fatalf("FindAdapter() = %v, want the adapter of a 32-character tool", err)
+	}
+	if adapter.Tool() != tool {
+		t.Errorf("FindAdapter() found the tool %q, want %q", adapter.Tool(), tool)
+	}
+}
+
 // A relative program would start from the agent's request folder, so the
 // agent could pick which program runs. FindAdapter must refuse it.
 func TestFindAdapterRefusesRelativeProgram(t *testing.T) {

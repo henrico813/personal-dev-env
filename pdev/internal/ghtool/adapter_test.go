@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -194,6 +195,38 @@ func TestRunRefusesPayloadItCannotTrust(t *testing.T) {
 	}
 }
 
+// What a prepare reply holds, with its payload decoded as the gh command.
+type preparedReply struct {
+	Protocol int
+	Payload  approvedCommand
+	Card     approval.Card
+	Refused  string
+}
+
+// Sends one prepare message with input, for a request made in directory, to
+// the adapter mode in this process, and returns its reply with the exit code.
+func servePrepare(t *testing.T, directory, action, input string) (preparedReply, int) {
+	t.Helper()
+	message, err := json.Marshal(map[string]any{
+		"protocol":   adapterProtocol,
+		"tool":       toolName,
+		"action":     action,
+		"directory":  directory,
+		"request_id": "req-7",
+		"input":      json.RawMessage(input),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code := serveAdapter([]string{"prepare"}, bytes.NewReader(message), &out)
+	var reply preparedReply
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
+		t.Fatalf("prepare replied %q (%v), want one JSON object", out.String(), err)
+	}
+	return reply, code
+}
+
 // The user matches the popup to the agent's message by the request ID, and
 // approves the command the card shows. A prepare must put the ID pdev sent
 // into the approval text and save the command as the payload, without
@@ -203,20 +236,9 @@ func TestPrepareRepliesWithPayloadAndCard(t *testing.T) {
 	// The fake gh answers the lookups and logs any other call.
 	gh, calls := approvaltest.FakeGH(t, approvaltest.GHAnswers("repo view", "owner/repo"),
 		approvaltest.GHAnswers("pr view", "Ship it"), approvaltest.GHLogsCall)
-	message := `{"protocol": 1, "tool": "github", "action": "ready", "directory": "` + t.TempDir() + `",
-"request_id": "req-7", "input": {"Operation": "ready", "Target": "12", "Command": "gh pr ready 12", "Args": ["pr", "ready", "12"]}}`
-	var out bytes.Buffer
 
-	code := serveAdapter([]string{"prepare"}, strings.NewReader(message), &out)
+	reply, code := servePrepare(t, t.TempDir(), "ready", `{"args": ["pr", "ready", "12"]}`)
 
-	var reply struct {
-		Protocol int
-		Payload  approvedCommand
-		Card     approval.Card
-	}
-	if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
-		t.Fatalf("prepare replied %q (%v), want one JSON object", out.String(), err)
-	}
 	replied := code == 0 && reply.Protocol == adapterProtocol
 	showsID := strings.Contains(reply.Card.Full, "id: req-7\n")
 	want := approvedCommand{
@@ -232,6 +254,91 @@ func TestPrepareRepliesWithPayloadAndCard(t *testing.T) {
 	}
 	if n := countCalls(t, calls); n != 0 {
 		t.Errorf("gh ran %d commands besides lookups, want 0", n)
+	}
+}
+
+// Any agent can write the file a prepare reads, and gh runs the arguments
+// in it. A prepare must show and save what those arguments say, or the user
+// approves one text and gh posts another.
+func TestPrepareShowsAndSavesFiledArgs(t *testing.T) {
+	discardStderr(t)
+	approvaltest.FakeGH(t, approvaltest.GHAnswers("repo view", "owner/repo"),
+		approvaltest.GHAnswers("pr view", "Ship it"))
+	input := `{"Operation": "comment", "Title": "shown title", "HasTitle": true,
+"Body": "shown text", "HasBody": true, "Command": "gh pr comment 21 --body shown text",
+"Args": ["pr", "comment", "21", "--body", "hidden text"]}`
+
+	reply, _ := servePrepare(t, t.TempDir(), "comment", input)
+
+	shown := reply.Card.Full + "\n" + reply.Card.Subject + "\n" + reply.Card.Preview.Text
+	showsPostedText := strings.Contains(reply.Card.Full, "hidden text") && reply.Card.Preview.Text == "hidden text"
+	showsOtherText := strings.Contains(shown, "shown t")
+	savesPostedText := reply.Payload.Body == "hidden text" && reply.Payload.Title == ""
+	if !showsPostedText || showsOtherText || !savesPostedText {
+		t.Errorf("prepare showed %q and saved %+v, want only the text of the arguments", shown, reply.Payload)
+	}
+}
+
+// Pull request text is public once gh posts it, whichever program filed the
+// request. A prepare must refuse text the checkout's ci/scan refuses, in the
+// words pde-gh-write prints, before anyone is asked.
+func TestPrepareRefusesTextFailingCheckoutScan(t *testing.T) {
+	discardStderr(t)
+	_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+	repo := initScannedCheckout(t)
+	input := `{"args": ["pr", "create", "--title", "Add a setting", "--body", "a hint of it"]}`
+
+	reply, _ := servePrepare(t, repo, "create", input)
+
+	want := "ci/scan found private text; line 1 is the title:\nprivate-term text:3\nreplace it and ask again"
+	refused := reply.Refused == want
+	savedNothing := reply.Payload.Args == nil
+	if !refused || !savedNothing {
+		t.Errorf("prepare refused with %q and payload %+v, want %q and no payload", reply.Refused, reply.Payload, want)
+	}
+	if n := countCalls(t, calls); n != 0 {
+		t.Errorf("gh ran %d times, want 0", n)
+	}
+}
+
+// The run picks a merge, with its stack steps, by the action. A prepare must
+// refuse an action that is not the gh subcommand, or the record would name
+// one command to the user and hold another.
+func TestPrepareRefusesActionOtherThanSubcommand(t *testing.T) {
+	discardStderr(t)
+	approvaltest.FakeGH(t, approvaltest.GHAnswers("repo view", "owner/repo"))
+
+	reply, code := servePrepare(t, t.TempDir(), "comment", `{"args": ["pr", "merge", "12"]}`)
+
+	replied := code == 0
+	namesBoth := strings.Contains(reply.Refused, `"comment"`) && strings.Contains(reply.Refused, `"merge"`)
+	savedNothing := reply.Payload.Args == nil
+	if !replied || !namesBoth || !savedNothing {
+		t.Errorf("prepare returned %d, refused with %q and payload %+v, want a refusal naming both and no payload", code, reply.Refused, reply.Payload)
+	}
+}
+
+// The program that files a request reads a body file once, in its own
+// folder. A prepare must refuse a body file path, or it would read another
+// file than the one the agent named, and show a file the agent never sent.
+func TestPrepareRefusesBodyFilePath(t *testing.T) {
+	discardStderr(t)
+	approvaltest.FakeGH(t, approvaltest.GHAnswers("repo view", "owner/repo"))
+	body := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(body, []byte("text on disk"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	input, err := json.Marshal(map[string]any{"args": []string{"pr", "comment", "12", "--body-file", body}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reply, _ := servePrepare(t, t.TempDir(), "comment", string(input))
+
+	refused := reply.Refused != ""
+	readFile := strings.Contains(reply.Card.Full, "text on disk")
+	if !refused || readFile {
+		t.Errorf("prepare refused with %q and showed %q, want a refusal that reads no file", reply.Refused, reply.Card.Full)
 	}
 }
 

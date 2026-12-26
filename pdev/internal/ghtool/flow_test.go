@@ -390,18 +390,7 @@ func TestRerunSurvivesFailedRepoLookup(t *testing.T) {
 // must be refused before anyone is asked, with only the scan's place shown.
 func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 	env := setupFlow(t, "")
-	repo := t.TempDir()
-	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v %s", err, out)
-	}
-	// This stand-in for ci/scan refuses any text with "hint" in it.
-	scan := "if grep -q hint; then echo 'private-term text:3'; exit 1; fi\n"
-	if err := os.MkdirAll(filepath.Join(repo, "ci"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "ci", "scan"), []byte(scan), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	repo := initScannedCheckout(t)
 	chdir(t, repo)
 
 	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
@@ -412,6 +401,24 @@ func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 	if out := env.output.String(); !strings.Contains(out, "private-term text:3") || strings.Contains(out, "hint") {
 		t.Errorf("output = %q, want the scan's place and not the text", out)
 	}
+}
+
+// Makes a git checkout whose ci/scan refuses any text with "hint" in it, and
+// returns its folder.
+func initScannedCheckout(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	scan := "if grep -q hint; then echo 'private-term text:3'; exit 1; fi\n"
+	if err := os.MkdirAll(filepath.Join(repo, "ci"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "ci", "scan"), []byte(scan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo
 }
 
 func chdir(t *testing.T, dir string) {

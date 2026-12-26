@@ -19,7 +19,8 @@ runs once.
 Each adapter decides what it shows. For a pull request write filed with
 `pde-gh-write`, you see the full command, and the title and body it
 gives on the command line or in a body file. A body file is read before
-you answer. Text `gh` finds by itself is not shown, such as
+you answer, and the command shows it as `--body-file -`. Text `gh`
+finds by itself is not shown, such as
 commit messages from `--fill`, `--fill-first`, or `--fill-verbose`,
 input saved by `--recover`, a `--template` file, files uploaded with
 `--attach`, and what `$GH_EDITOR` or `$EDITOR` writes for

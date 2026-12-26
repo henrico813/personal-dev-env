@@ -62,8 +62,9 @@ func findEntry(tool string) (RegistryEntry, error) {
 	return RegistryEntry{}, fmt.Errorf("approval adapter %q is named in both %s and %s", tool, found[0].File, found[1].File)
 }
 
-// Reads every registry file. A file that is not JSON, or has a bad tool name,
-// fails every tool, since it may be the one that names the tool asked for.
+// Reads every registry file, and fails every tool for a file that is not
+// JSON, since it may name the tool asked for. A bad tool name in any file
+// fails every tool too.
 func loadRegistry() ([]RegistryEntry, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {

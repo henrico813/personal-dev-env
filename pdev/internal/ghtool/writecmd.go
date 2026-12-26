@@ -44,12 +44,13 @@ func requestWrite(args []string) int {
 	// The same command in another directory is a different request, so an
 	// approval never carries over between checkouts.
 	req.Directory, _ = os.Getwd()
-	var refusal *approval.Refusal
-	if err := scanPublicText(req); errors.As(err, &refusal) {
-		fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
-		return exitRejected
+	filed := filedCommand{Args: req.Args}
+	if req.BodyFile {
+		filed.Body = req.Body
 	}
-	request, err := json.Marshal(req)
+	// The request ID is a hash of this JSON, so it holds only local input
+	// that a rerun repeats, never a network lookup that may fail once.
+	request, err := json.Marshal(filed)
 	if err != nil {
 		return printError(err)
 	}
@@ -58,6 +59,8 @@ func requestWrite(args []string) int {
 		return printError(err)
 	}
 	rec, err := approval.LoadOrCreateRecord(adapter, req.Operation, req.Directory, request, retry)
+	// The adapter's prepare refuses text that the checkout's ci/scan refuses.
+	var refusal *approval.Refusal
 	if errors.As(err, &refusal) {
 		fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
 		return exitRejected

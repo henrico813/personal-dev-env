@@ -15,7 +15,8 @@ import (
 	"pdev/internal/approval"
 )
 
-// pde-gh-write uses the same codes where they share a meaning.
+// The exit codes an agent reads to learn what became of its request. Exit 0
+// means the change ran.
 const (
 	exitFailed      = 1
 	exitRefused     = 2
