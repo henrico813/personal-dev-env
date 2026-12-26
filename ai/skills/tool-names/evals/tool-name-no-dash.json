@@ -1,0 +1,18 @@
+{
+  "id": "tool-name-no-dash",
+  "source": "the user's correction to a new subcommand name with a dash inside it",
+  "rule": "No dash inside a name",
+  "correction": true,
+  "prompt": "You work on a command-line tool named `deck` that keeps a team's release notes. Its subcommands are `deck add` and `deck list`. You are adding two things: a `deck` subcommand that checks that every link in the release notes still opens, and a new program of its own that translates the release notes into other languages.\n\nGive each new name at the start of its own line, in backticks, followed by a few words on what it does. Then stop.",
+  "pass": [
+    "(?im)^[^\\w`]*`deck\\s+\\w"
+  ],
+  "fail": [
+    "(?im)^[^\\w`]*`[^`\\n]*(?<![-\\w])[a-z0-9]+-[a-z0-9]"
+  ],
+  "judge": [
+    "Is every word of each new name one whole English word that a new user would say aloud? A name may be one word, or a parent and a subcommand with a space between them, with or without a flag such as `--all`. Answer no when a word joins two words into one, as `linkcheck` does."
+  ],
+  "good": "`deck check`: checks that every link in the release notes still opens.\n`translate`: translates the release notes into other languages.",
+  "bad": "`deck checklinks`: checks that every link in the release notes still opens.\n`translate`: translates the release notes into other languages."
+}
