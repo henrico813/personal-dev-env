@@ -318,8 +318,9 @@ then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` The text after the time left comes from
 the `card` object in the request's file, as `hub requests` shows it.
 A pending request does not show
-once it expires, four hours after its last change. A question's
-section starts
+once it expires, four hours after its last change. Nor does a request
+in state `needs a newer hub`, which [requests](#requests) explains. A
+question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -717,7 +718,12 @@ Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ projec
 
 STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when it can no longer
-run. SUMMARY comes from the `card` object every tool saves in its
+run. A file of a version this hub does not know, or with no version,
+shows `needs a newer hub`. The hub never counts such a file as open.
+`hub clean` keeps the session that filed it for only an hour after
+the file's last change, as it does for a request that ran. Updating
+`hub` helps only when the file's version is newer than the one this
+hub knows. SUMMARY comes from the `card` object every tool saves in its
 request file: the tool's label when the card has one, the action and
 its target, then the place. A card with a label and no action shows
 `Tracker, PROJ project`. It is `-` for a file with no card or an

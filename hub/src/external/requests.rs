@@ -20,6 +20,13 @@ pub struct RequestFolder {
 /// `approved` request waits for its run to start.
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
+/// pdev's `approval.RecordVersion`, the one request file version whose
+/// state this hub trusts.
+const RECORD_VERSION: u64 = 1;
+
+/// The state shown for a file whose version is not `RECORD_VERSION`.
+const NEEDS_NEWER_HUB: &str = "needs a newer hub";
+
 /// How long a request keeps its session after its last change, in any
 /// state. A worker often files its next request soon after one runs.
 const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
@@ -43,8 +50,8 @@ pub struct RequestSource {
 #[derive(Debug, Default)]
 pub struct OpenRequests {
     pub requests: Vec<RequestSource>,
-    /// Requests that ran, failed, were declined or expired, changed in
-    /// the last hour.
+    /// Requests that changed in the last hour but are not open, such as
+    /// ones that ran, were declined or need a newer hub.
     pub recent: Vec<RequestSource>,
     pub bad_files: usize,
 }
@@ -53,12 +60,14 @@ pub struct OpenRequests {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedRequest {
     pub id: String,
-    /// The saved `state`, or `expired` for a pending or approved
-    /// request past `REQUEST_EXPIRY`.
+    /// The saved `state`, `expired` for a pending or approved request
+    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file with no
+    /// version or one that is not `RECORD_VERSION`.
     pub state: String,
-    /// pdev's runner may still act on it. Its state is pending, approved
-    /// or running, and changed within `REQUEST_EXPIRY`. A run that died
-    /// stays `running` in its file, and nothing retries it.
+    /// pdev's runner may still act on it. Its file has version
+    /// `RECORD_VERSION`, and its state is pending, approved or running,
+    /// and changed within `REQUEST_EXPIRY`. A run that died stays
+    /// `running` in its file, and nothing retries it.
     pub is_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
@@ -158,14 +167,23 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     let changed = read_changed_time(raw, path);
     let is_old = changed.is_some_and(|changed| now.duration_since(changed) > REQUEST_EXPIRY);
     let is_expired = is_old && matches!(saved_state, "pending" | "approved");
+    // A newer pdev may give a state another meaning, so the hub shows
+    // no saved state of a version it does not know.
+    let has_known_version = raw["version"].as_u64() == Some(RECORD_VERSION);
+    let state = match (has_known_version, is_expired) {
+        (false, _) => NEEDS_NEWER_HUB,
+        (true, true) => "expired",
+        (true, false) => saved_state,
+    };
+    let has_open_state = OPEN_STATES.contains(&saved_state);
     let id = read_text("id").unwrap_or_else(|| {
         let stem = path.file_stem().unwrap_or_default();
         stem.to_string_lossy().into_owned()
     });
     Some(SavedRequest {
         id,
-        state: if is_expired { "expired" } else { saved_state }.to_owned(),
-        is_open: OPEN_STATES.contains(&saved_state) && !is_old,
+        state: state.to_owned(),
+        is_open: has_known_version && has_open_state && !is_old,
         changed,
         summary: describe_approval_card(&raw["card"]),
         source: RequestSource {

@@ -203,6 +203,7 @@ fn run_brief_lists_only_live_pending_approvals() {
     let now: Timestamp = "2026-11-16T10:00:00Z".parse().unwrap();
     let write_request = |id: &str, state: &str, changed_age: SignedDuration, card: Value| {
         let request = json!({
+            "version": 1,
             "id": id,
             "state": state,
             "card": card,

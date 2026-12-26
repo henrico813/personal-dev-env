@@ -22,6 +22,7 @@ line follows. Then it prints one line per approval request of any
 tool that waits on the user, read fresh from the request files, with
 its reference, time before it expires, and what it changes,
 such as `approval A0016cd 1h12m left merge #515, demo/app`.
+It leaves out a request in state `needs a newer hub`.
 `hub requests` lists the same reference. Then come
 `reviews.md` and every open question of each todo, active,
 in-review or blocked card, each starting
