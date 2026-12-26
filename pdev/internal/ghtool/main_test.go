@@ -33,9 +33,14 @@ func TestMainPicksModeByName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_GH_WRITE", "")
-			if err := approval.Save(approval.Record{
-				Shared: approval.Shared{ID: "ran", State: approval.StateRan, Exit: 5},
-			}); err != nil {
+			rec := &approval.Record{
+				Version: approval.RecordVersion,
+				ID:      "ran",
+				Tool:    toolName,
+				State:   approval.StateRan,
+				Exit:    5,
+			}
+			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 			var output strings.Builder

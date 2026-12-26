@@ -34,10 +34,10 @@ func TestMainPicksEntryMode(t *testing.T) {
 			// The phone question and the inbox find the waiting request.
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_REQUEST_ID", "")
-			for _, rec := range []approval.Record{
-				{Shared: approval.Shared{ID: "waiting", State: approval.StatePending}},
+			for _, rec := range []*approval.Record{
+				buildGitHubRecord("waiting", approval.StatePending),
 			} {
-				if err := approval.Save(rec); err != nil {
+				if err := rec.SaveChange(); err != nil {
 					t.Fatal(err)
 				}
 			}

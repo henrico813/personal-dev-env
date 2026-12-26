@@ -1,4 +1,4 @@
-package approval
+package ghtool
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"pdev/internal/approval"
 )
 
 // The approver must see the text gh will post. A body file is read once and
@@ -84,22 +86,31 @@ func TestParseRejectsUnsafeRequests(t *testing.T) {
 // An answer covers one exact request. Rewriting a body file and rerunning the
 // same command line must need a new answer, not reuse the old approval.
 func TestRequestIDChangesWithPostedText(t *testing.T) {
+	env := setupFlow(t, "")
 	bodyPath := filepath.Join(t.TempDir(), "body.md")
 	args := []string{"pr", "comment", "12", "--body-file", bodyPath}
-	var ids []string
-	for _, body := range []string{"approved text", "rewritten text"} {
-		if err := os.WriteFile(bodyPath, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		req, err := Parse(args, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, req.ID)
+	if err := os.WriteFile(bodyPath, []byte("approved text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	approved := requestAndAnswer(t, args, approval.StateApproved)
+	if err := os.WriteFile(bodyPath, []byte("rewritten text"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	if ids[0] == ids[1] {
-		t.Errorf("both body file contents got request ID %s", ids[0])
+	code := requestWrite(args)
+
+	calls := countCalls(t, env.calls)
+	isWaiting := code == exitWaiting
+	ranGH := calls != 0
+	if !isWaiting || ranGH {
+		t.Fatalf("rerun returned %d after %d gh calls, want %d and none", code, calls, exitWaiting)
+	}
+	waiting := approval.Queued()
+	if len(waiting) != 1 {
+		t.Fatalf("%d requests waiting, want 1", len(waiting))
+	}
+	if waiting[0].ID == approved {
+		t.Errorf("both body file contents got request ID %s", approved)
 	}
 }
 

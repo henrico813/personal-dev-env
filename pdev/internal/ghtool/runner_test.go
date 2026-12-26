@@ -27,12 +27,15 @@ func TestRunnerSavesApprovedOutputForRerun(t *testing.T) {
 	// Check the record every 10 milliseconds instead of every second, so the
 	// test is quick.
 	approvaltest.Replace(t, &runnerPoll, 10*time.Millisecond)
-	rec := approval.Record{
-		Shared: approval.Shared{ID: "runner", State: approval.StatePending, Directory: workdir},
-		Args:   []string{"pr", "create"},
-		GH:     gh,
-	}
-	if err := approval.Save(rec); err != nil {
+	rec := buildGitHubRecord(t, approval.Record{
+		ID:        "runner",
+		State:     approval.StatePending,
+		Directory: workdir,
+	}, approvedCommand{
+		Args: []string{"pr", "create"},
+		GH:   gh,
+	})
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -41,7 +44,7 @@ func TestRunnerSavesApprovedOutputForRerun(t *testing.T) {
 	go func() { result <- runnerMain(rec.ID) }()
 
 	rec.State = approval.StateApproved
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -50,8 +53,11 @@ func TestRunnerSavesApprovedOutputForRerun(t *testing.T) {
 	}
 	// The rerun gets an unusable gh path, so its output can only be the saved one.
 	var rerun strings.Builder
-	if code := reportOrRunOutput(rec.ID, "unused-gh", &rerun); code != 0 || !strings.Contains(rerun.String(), "pull/7") ||
-		!strings.Contains(rerun.String(), workdir) {
+	code := reportOrRunOutput(rec.ID, githubAdapter{gh: "unused-gh"}, &rerun)
+	succeeded := code == 0
+	printsURL := strings.Contains(rerun.String(), "pull/7")
+	printsWorkdir := strings.Contains(rerun.String(), workdir)
+	if !succeeded || !printsURL || !printsWorkdir {
 		t.Fatalf("rerun returned %d with %q", code, rerun.String())
 	}
 	if n := countCalls(t, calls); n != 1 {
@@ -65,20 +71,27 @@ func TestRunnerSavesApprovedOutputForRerun(t *testing.T) {
 func TestRunnerWithMissingGHKeepsApproval(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	discardStderr(t)
-	rec := approval.Record{
-		Shared: approval.Shared{ID: "moved", State: approval.StateApproved},
-		Args:   []string{"pr", "create"},
-		GH:     filepath.Join(t.TempDir(), "gh"),
-	}
-	if err := approval.Save(rec); err != nil {
+	rec := buildGitHubRecord(t, approval.Record{
+		ID:    "moved",
+		State: approval.StateApproved,
+	}, approvedCommand{
+		Args: []string{"pr", "create"},
+		GH:   filepath.Join(t.TempDir(), "gh"),
+	})
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 
 	code := runnerMain(rec.ID)
 
-	got, err := approval.Load(rec.ID)
-	if code == 0 || err != nil || got.State != approval.StateApproved {
-		t.Fatalf("runner returned %d, state %q, %v; want a failure and still approved", code, got.State, err)
+	got, err := approval.LoadRecord(rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := code != 0
+	stillApproved := got.State == approval.StateApproved
+	if !failed || !stillApproved {
+		t.Fatalf("runner returned %d, state %q; want a failure and still approved", code, got.State)
 	}
 }
 
@@ -94,32 +107,34 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 	// The saved runner PID belongs to a process that has already exited, and
 	// the request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
-	rec := approval.Record{
-		Shared: approval.Shared{
-			ID:        "dead",
-			RunnerPID: deadPID(t),
-			State:     approval.StatePending,
-			Updated:   saved,
-		},
-	}
+	rec := buildGitHubRecord(t, approval.Record{
+		ID:        "dead",
+		RunnerPID: deadPID(t),
+		State:     approval.StatePending,
+		Updated:   saved,
+	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
 
-	state, err := loadOrCreate(approval.Request{ID: rec.ID, Args: []string{"pr", "comment", "12"}}, "", false)
+	err := startWaitingPrograms(rec.ID)
 
-	if err != nil || state != approval.StatePending {
-		t.Fatalf("rerun state %q, err %v", state, err)
+	if err != nil {
+		t.Fatalf("rerun err %v", err)
 	}
-	got, err := approval.Load(rec.ID)
+	got, err := approval.LoadRecord(rec.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got.State != approval.StatePending {
+		t.Fatalf("rerun state %q", got.State)
 	}
 	// Kill the new runner's group at the end; it would otherwise sleep for 30 seconds.
 	if got.RunnerPID != 0 {
 		t.Cleanup(func() { _ = syscall.Kill(-got.RunnerPID, syscall.SIGKILL) })
 	}
-	if got.RunnerPID == rec.RunnerPID || !approval.ProcessAlive(got.RunnerPID) {
+	replacedRunner := got.RunnerPID != rec.RunnerPID
+	if !replacedRunner || !approval.ProcessAlive(got.RunnerPID) {
 		t.Fatalf("record %#v", got)
 	}
 	if !got.Updated.Equal(saved) {
@@ -145,12 +160,20 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 	approvaltest.Replace(t, &approveProgram, func() (string, error) { return ask, nil })
 	discardStderr(t)
 
-	_, err := loadOrCreate(approval.Request{ID: "new", Args: []string{"pr", "comment", "12"}}, "", false)
+	rec := buildGitHubRecord(t, approval.Record{
+		ID:    "new",
+		State: approval.StatePending,
+	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
+	if err := rec.SaveChange(); err != nil {
+		t.Fatal(err)
+	}
+
+	err := startWaitingPrograms(rec.ID)
 
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := approval.Load("new")
+	got, err := approval.LoadRecord("new")
 	if err != nil {
 		t.Fatal(err)
 	}

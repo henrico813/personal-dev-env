@@ -33,31 +33,23 @@ const (
 // Runs an approved request with r, or reports what an earlier call left. The
 // request lock is held throughout, so of several callers only the first runs it.
 func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
-	path := buildEnvelopePath(id)
-	_, statErr := os.Stat(path)
-	// A GitHub request with no envelope is a pr-write record.
-	isRecord := r.Tool() == GitHubTool && errors.Is(statErr, os.ErrNotExist)
-	if isRecord {
-		path = recordPath(id)
-	}
-	lockFile, err := lockPath(path)
+	lockFile, err := Lock(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := loadSaved(id, isRecord)
+	rec, err := LoadRecord(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	if s.Tool() != r.Tool() {
-		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, s.Tool(), r.Tool())
+	if rec.Tool != r.Tool() {
+		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, rec.Tool, r.Tool())
 	}
-	shared := s.SharedFields()
-	switch shared.State {
+	switch rec.State {
 	case StateApproved:
-		return runLocked(s, r)
+		return runLocked(rec, r)
 	case StateRan:
-		return OutcomeRanEarlier, RunResult{Exit: shared.Exit, Output: shared.Output}, nil
+		return OutcomeRanEarlier, RunResult{Exit: rec.Exit, Output: rec.Output}, nil
 	case StateDeclined:
 		return OutcomeDeclined, RunResult{}, nil
 	case StateRunning, StateInterrupted:
@@ -66,27 +58,12 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	return OutcomeWaiting, RunResult{}, nil
 }
 
-func loadSaved(id string, isRecord bool) (Saved, error) {
-	if isRecord {
-		rec, err := Load(id)
-		return &rec, err
-	}
-	env, found, err := LoadEnvelope(id)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("request %s: %w", id, os.ErrNotExist)
-	}
-	return env, nil
-}
-
 // Waits for an answer to request id, checking every poll, and reports whether
 // one came. On expiry it stops the phone question and has program, the
 // pde-pr-approve path, clear the sidebar marker.
 func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) {
 	for {
-		rec, err := Load(id)
+		rec, err := LoadRecord(id)
 		if err != nil {
 			return false, err
 		}
@@ -106,8 +83,8 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 
 // The caller holds the request lock. The request is saved as running before
 // the run, so a crash during it leaves a request that is never run again.
-func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
-	in, err := s.BuildRunInput()
+func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {
+	in, err := rec.BuildRunInput()
 	if err != nil {
 		return OutcomeRefused, RunResult{}, err
 	}
@@ -116,24 +93,23 @@ func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
 			return OutcomeRefused, RunResult{}, err
 		}
 	}
-	shared := s.SharedFields()
-	shared.State = StateRunning
-	if err := s.SaveChange(); err != nil {
+	rec.State = StateRunning
+	if err := rec.SaveChange(); err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	logRun(shared.ID, r.Tool())
+	logRun(rec.ID, r.Tool())
 	result, runErr := r.Run(context.Background(), in)
 	outcome := OutcomeRan
-	shared.State = StateRan
+	rec.State = StateRan
 	// A failed run is saved as ran only when the Runner marks it Unchanged, so
 	// --retry may ask again.
 	runFailed := runErr != nil
 	exitedNonzero := result.Exit != 0
 	if runFailed || (exitedNonzero && !result.Unchanged) {
-		outcome, shared.State = OutcomeInterrupted, StateInterrupted
+		outcome, rec.State = OutcomeInterrupted, StateInterrupted
 	}
-	s.SetResult(result)
-	return outcome, result, errors.Join(runErr, s.SaveChange())
+	rec.setResult(result)
+	return outcome, result, errors.Join(runErr, rec.SaveChange())
 }
 
 // Appends "ID TOOL TIME" to approval-runs.log beside the request folder, so

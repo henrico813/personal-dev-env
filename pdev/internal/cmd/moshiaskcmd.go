@@ -29,14 +29,14 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	answer, failure := approval.ChoiceNone, ""
-	rec, err := approval.Load(args[0])
+	rec, err := approval.LoadRecord(args[0])
 	// Outside Herdr no popup shows, and a rerun of an older request needs no
 	// wait, so both ask at once. An answer during the wait stops this program,
 	// and the reload checks again before anything is sent.
 	if err == nil && rec.State == approval.StatePending && os.Getenv("HERDR_ENV") == "1" {
 		// The cap keeps a clock set back after the request from delaying the phone.
 		waitBeforePhone(min(time.Until(rec.Created.Add(phoneDelay)), phoneDelay))
-		rec, err = approval.Load(args[0])
+		rec, err = approval.LoadRecord(args[0])
 	}
 	// The question comes from the saved record, so it shows what the popup shows.
 	if err == nil && rec.State == approval.StatePending {
@@ -62,7 +62,7 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	defer lock.Close()
-	rec, err = approval.Load(args[0])
+	rec, err = approval.LoadRecord(args[0])
 	if err != nil || approval.Expired(rec) {
 		return 0
 	}
@@ -80,7 +80,7 @@ func moshiAsk(args []string) int {
 	}
 	rec.MoshiPID = 0
 	rec.MoshiError = failure
-	if err := approval.SaveKeepingAge(&rec); err != nil {
+	if err := approval.SaveKeepingAge(rec); err != nil {
 		return 1
 	}
 	return 0
@@ -97,8 +97,8 @@ func moshiFailure(err error, output string) string {
 }
 
 // Uses the popup's context lines, so the phone and the popup name a request the same way.
-func moshiQuestion(rec approval.Record) string {
-	lines := approval.ContextLines(approval.BuildPRCard(rec), rec.Shared)
+func moshiQuestion(rec *approval.Record) string {
+	lines := approval.ContextLines(rec)
 	lines[0] = "Approve " + lines[0] + "?"
 	return strings.Join(lines, "\n")
 }
