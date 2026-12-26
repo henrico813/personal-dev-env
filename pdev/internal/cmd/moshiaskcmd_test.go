@@ -250,3 +250,45 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 		})
 	}
 }
+
+// moshi-hook refuses a source with spaces or capitals, so a card name such as
+// "Demo tracker" sent as the source would never reach the phone. The registry
+// name is the source and the card's tool name the label, and the question
+// shows the request's own card.
+func TestMoshiAskNamesToolAsSource(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request *approval.Record
+		want    []string
+	}{
+		{
+			name:    "GitHub request",
+			request: buildGitHubRecord("app-phone", approval.StatePending),
+			want:    []string{"ask --require-remote --source github --timeout 4h Approve PR approval?"},
+		},
+		{
+			name:    "other tool's request",
+			request: buildDemoRecord("demo-phone"),
+			want: []string{
+				"--source demo --label Demo tracker --timeout 4h",
+				"Approve Demo tracker: comment #12?",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			saveRequest(t, tc.request)
+			// The fake moshi-hook logs its arguments and declines.
+			log := approvaltest.FakeMoshiHook(t, `echo "$*" >> "$log"; exit 1`)
+
+			moshiAsk([]string{tc.request.ID})
+
+			calls, _ := os.ReadFile(log)
+			for _, want := range tc.want {
+				if !strings.Contains(string(calls), want) {
+					t.Errorf("moshi-hook calls %q, want %q", calls, want)
+				}
+			}
+		})
+	}
+}

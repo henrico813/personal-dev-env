@@ -160,7 +160,7 @@ func TestInboxMovesToOpenPopup(t *testing.T) {
 			if !strings.Contains(calls, "workspace focus w1G") {
 				t.Errorf("did not move to w1G: %q", calls)
 			}
-			if !strings.Contains(calls, "notification show PR approval --body "+tt.wantBody) {
+			if !strings.Contains(calls, "notification show Approval --body "+tt.wantBody) {
 				t.Errorf("notification does not say %q: %q", tt.wantBody, calls)
 			}
 		})
@@ -181,7 +181,7 @@ func TestKilledPopupFileIsIgnored(t *testing.T) {
 	if strings.Contains(calls, "workspace focus w1G") {
 		t.Errorf("moved to the killed popup's workspace: %q", calls)
 	}
-	if !strings.Contains(calls, "notification show PR approval --body "+wantBody) {
+	if !strings.Contains(calls, "notification show Approval --body "+wantBody) {
 		t.Errorf("notification does not say %q: %q", wantBody, calls)
 	}
 }
@@ -346,14 +346,16 @@ func TestInboxFindsHerdrBesideItself(t *testing.T) {
 	}
 }
 
-// One agent pane can ask twice; answering one request must not hide that
-// the other is still waiting.
+// One agent pane can ask twice, through two tools; answering one request
+// must not hide that the other is still waiting.
 func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr logs each call, so the test can see marker changes.
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	for _, id := range []string{"first", "second"} {
-		rec := buildGitHubRecord(id, approval.StatePending)
+	for _, rec := range []*approval.Record{
+		buildGitHubRecord("first", approval.StatePending),
+		buildDemoRecord("second"),
+	} {
 		rec.PaneID = "w1:p2"
 		if err := rec.SaveChange(); err != nil {
 			t.Fatal(err)

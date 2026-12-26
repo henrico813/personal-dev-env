@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-// Starts a program as the runner of one request, as in pde-gh --pde-runner ID.
+// Starts a program as the runner of one request, as in pde-gh --pde-runner
+// ID. PickRunnerProgram names the program for each tool.
 const RunnerFlag = "--pde-runner"
 
 // Reports whether a process with this PID exists.

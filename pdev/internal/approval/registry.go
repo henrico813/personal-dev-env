@@ -40,6 +40,20 @@ func FindAdapter(tool string) (Adapter, error) {
 	return execAdapter{entry: entry}, nil
 }
 
+// Returns the name of the pdev program that runs tool's approved requests,
+// started as NAME --pde-runner ID. It is the program a built-in adapter is
+// compiled into, or the request program for a tool a registry file names.
+func PickRunnerProgram(tool string) (string, error) {
+	entry, err := findEntry(tool)
+	if err != nil {
+		return "", err
+	}
+	if _, isBuiltIn := builtInAdapters[tool]; isBuiltIn {
+		return entry.Program, nil
+	}
+	return "request", nil
+}
+
 // Reports whether the registry still names program as the adapter of tool,
 // as it did when a request was made.
 func IsStillRegistered(tool, program string) bool {

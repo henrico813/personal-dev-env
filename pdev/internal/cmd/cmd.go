@@ -17,7 +17,8 @@ const (
 func Main(args []string) int {
 	if len(args) == 3 {
 		switch args[1] {
-		// pde-gh starts these two detached, beside itself.
+		// pde-gh and the request program start these two detached, beside
+		// themselves.
 		case "--moshi-ask":
 			return moshiAsk(args[2:])
 		case "--herdr-notify":
@@ -37,12 +38,19 @@ func Main(args []string) int {
 
 var stderr io.Writer = os.Stderr
 
-// pde-gh runs approved requests. Tests replace runnerStart so they never
-// start it.
-var runnerStart = startGHRunner
+// Starts the program that runs an approved request of rec's tool. TestMain
+// replaces runnerStart, so most tests never start one.
+var runnerStart = startRunner
 
-func startGHRunner(rec *approval.Record) {
-	path, err := approval.FindSibling("pde-gh")
+// A test replaces findSibling to start a fake runner for each tool.
+var findSibling = approval.FindSibling
+
+func startRunner(rec *approval.Record) {
+	name, err := approval.PickRunnerProgram(rec.Tool)
+	if err != nil {
+		return
+	}
+	path, err := findSibling(name)
 	if err != nil {
 		return
 	}

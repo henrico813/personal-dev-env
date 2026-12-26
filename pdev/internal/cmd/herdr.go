@@ -359,9 +359,10 @@ func focusRequest(rec *approval.Record) {
 	}
 }
 
-// Runs as pde-pr-approve --herdr-notify ID, which pde-gh starts for a new,
-// rerun dismissed or expired request. It saves which agent asked a pending
-// request and opens the popup, or clears the pane marker of any other.
+// Runs as pde-pr-approve --herdr-notify ID, which pde-gh or the request
+// program starts for a new, rerun dismissed or expired request. It saves
+// which agent asked a pending request and opens the popup, or clears the pane
+// marker of any other.
 func notifyHerdr(id string) int {
 	lockFile, err := approval.Lock(id)
 	if err != nil {

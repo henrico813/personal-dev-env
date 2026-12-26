@@ -46,6 +46,7 @@ func TestPromptNeedsDeliberateAnswer(t *testing.T) {
 	}
 }
 
+// Blocks until the prompt has printed its question mark.
 func waitForQuestion(t *testing.T, master *os.File) {
 	t.Helper()
 	asked := make(chan struct{})
@@ -64,4 +65,15 @@ func waitForQuestion(t *testing.T, master *os.File) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("prompt never asked")
 	}
+}
+
+// The terminal answers a request of any tool, so its question must not call
+// the request a pull request. A tracker comment asked as "this pull request"
+// reads as a different request from the one shown above the question.
+func TestAskYesNoNamesNoTool(t *testing.T) {
+	master, terminal := approvaltest.OpenPTY(t)
+
+	go func() { _, _ = AskYesNo(terminal) }()
+
+	approvaltest.ReadUntil(t, master, "Approve this request?")
 }
