@@ -26,7 +26,8 @@ const (
 	// A run started and never saved its result, or ended without pdev
 	// knowing whether the tool changed. The request never runs again.
 	OutcomeInterrupted
-	// The request or the Runner cannot run now, and the request stays approved.
+	// The payload or the registry no longer matches the request, so nothing
+	// ran and the request stays approved.
 	OutcomeRefused
 )
 
@@ -58,6 +59,34 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	return OutcomeWaiting, RunResult{}, nil
 }
 
+// Waits for an answer to request id, then runs it with its tool's registered
+// adapter, as the detached runner of every tool does. A request that expires
+// unanswered gives OutcomeWaiting.
+func RunOnceAnswered(id string, poll time.Duration, approveProgram string) (Outcome, RunResult, error) {
+	answered, err := WaitForAnswer(id, poll, approveProgram)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	if !answered {
+		return OutcomeWaiting, RunResult{}, nil
+	}
+	return RunWithRegisteredAdapter(id)
+}
+
+// Runs request id as RunApproved does, with the adapter the registry names for
+// the tool saved in its record.
+func RunWithRegisteredAdapter(id string) (Outcome, RunResult, error) {
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	adapter, err := FindAdapter(rec.Tool)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	return RunApproved(id, adapter)
+}
+
 // Waits for an answer to request id, checking every poll, and reports whether
 // one came. On expiry it stops the phone question and has program, the
 // pde-pr-approve path, clear the sidebar marker.
@@ -87,11 +116,6 @@ func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {
 	in, err := rec.BuildRunInput()
 	if err != nil {
 		return OutcomeRefused, RunResult{}, err
-	}
-	if checker, ok := r.(readyChecker); ok {
-		if err := checker.CheckReady(in); err != nil {
-			return OutcomeRefused, RunResult{}, err
-		}
 	}
 	rec.State = StateRunning
 	if err := rec.SaveChange(); err != nil {

@@ -113,9 +113,9 @@ func TestPopupShowsPostedTextBesideContext(t *testing.T) {
 	}
 }
 
-// A tool other than GitHub fills its own card. Its popup puts the tool before
-// the action and "!" before the queue for high risk, then where, who asked, the
-// subject and the preview fields.
+// Each tool fills its own card, as the tracker here does. Its popup puts the
+// tool before the action and "!" before the queue for high risk, then where,
+// who asked, the subject and the preview fields.
 func TestPopupDrawsTrackerCard(t *testing.T) {
 	card := approval.Card{
 		Tool:    "Tracker",

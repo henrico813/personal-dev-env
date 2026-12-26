@@ -153,7 +153,7 @@ func TestReportOrRunNamesFailedPhone(t *testing.T) {
 	var messages strings.Builder
 	approvaltest.Replace[io.Writer](t, &stderr, &messages)
 
-	reportOrRun(rec.ID, githubAdapter{})
+	reportOrRun(rec.ID, findGitHubAdapter(t))
 
 	for _, want := range []string{"phone question failed", "not paired", "moshi-hook status"} {
 		if !strings.Contains(messages.String(), want) {

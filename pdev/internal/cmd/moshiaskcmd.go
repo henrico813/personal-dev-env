@@ -20,10 +20,11 @@ const phoneDelay = 30 * time.Second
 
 var waitBeforePhone = time.Sleep
 
-// Runs as pde-pr-approve --moshi-ask ID, which pde-gh starts, and waits up
+// Runs as pde-pr-approve --moshi-ask ID, started with a request, and waits up
 // to four hours for the phone answer, after phoneDelay for a request from
 // Herdr. It saves the answer only while the request is pending and never
-// runs gh, which the runner, the waiting pde-gh-write or a rerun does.
+// runs the request, which the runner, the waiting agent command or a rerun
+// does.
 func moshiAsk(args []string) int {
 	if len(args) != 1 {
 		return 1
@@ -74,7 +75,7 @@ func moshiAsk(args []string) int {
 	}
 	// The system reuses PIDs, so a stale one could look like a running question
 	// and be signaled by approval.StopGroup. The PID is removed whenever this
-	// ends while the request is live, with the failure for pde-gh-write to report.
+	// ends while the request is live, with the failure for the agent command to report.
 	if rec.MoshiPID != os.Getpid() {
 		return 0
 	}

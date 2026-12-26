@@ -38,8 +38,7 @@ func requestWrite(args []string) int {
 		fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
 		return exitRejected
 	}
-	gh := findRealGH()
-	if gh == "" {
+	if findRealGH() == "" {
 		return printError(errors.New("cannot find the real gh executable"))
 	}
 	// The same command in another directory is a different request, so an
@@ -54,7 +53,10 @@ func requestWrite(args []string) int {
 	if err != nil {
 		return printError(err)
 	}
-	adapter := githubAdapter{gh: gh}
+	adapter, err := approval.FindAdapter(toolName)
+	if err != nil {
+		return printError(err)
+	}
 	rec, err := approval.LoadOrCreateRecord(adapter, req.Operation, req.Directory, request, retry)
 	if errors.As(err, &refusal) {
 		fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
@@ -135,7 +137,7 @@ func scanPublicText(req Request) error {
 	}
 }
 
-func waitForAnswer(id string, adapter githubAdapter) int {
+func waitForAnswer(id string, adapter approval.Runner) int {
 	deadline := time.Now().Add(answerTimeout)
 	for time.Now().Before(deadline) {
 		if isAnswered(id) {
@@ -155,19 +157,20 @@ func isAnswered(id string) bool {
 	return rec.State != approval.StatePending
 }
 
-func reportOrRun(id string, adapter githubAdapter) int {
+func reportOrRun(id string, adapter approval.Runner) int {
 	return reportOrRunOutput(id, adapter, os.Stdout)
 }
 
 // Runs an approved request through approval.RunApproved, prints the result to
 // output and returns gh's exit code.
-func reportOrRunOutput(id string, adapter githubAdapter, output io.Writer) int {
+func reportOrRunOutput(id string, adapter approval.Runner, output io.Writer) int {
 	outcome, result, err := approval.RunApproved(id, adapter)
 	switch outcome {
 	case approval.OutcomeFailed:
 		return printError(err)
 	case approval.OutcomeRefused:
-		// A missing gh keeps the request approved, so a rerun runs it once gh is found.
+		// The request stays approved, so a rerun runs it once the registry
+		// names its adapter again.
 		fmt.Fprintf(stderr, "pde-gh-write: cannot run approved %s (%v); rerun this exact command\n", id, err)
 		return exitFailed
 	case approval.OutcomeRan:

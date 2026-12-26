@@ -76,7 +76,8 @@ func TestAnsweredRequestStopsPhoneAsk(t *testing.T) {
 	ready, stopped := filepath.Join(dir, "ready"), filepath.Join(dir, "stopped")
 	approvaltest.FakeMoshiHook(t, `trap 'touch "`+stopped+`"; exit 0' TERM; touch "`+ready+`"; sleep 30 & wait`)
 	ask := approvaltest.WriteScript(t, dir, "ask", `moshi-hook ask "$@"`)
-	// Start a detached ask for a saved request, as pde-gh does.
+	// Start a detached ask for a saved request, as the program that files one
+	// does.
 	pid, err := approval.StartDetached(ask)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +172,8 @@ func TestPhoneAnswerClearsMarker(t *testing.T) {
 
 // The phone question runs detached, so when moshi-hook could not reach Moshi
 // the agent kept telling the user to answer on the phone. The reason must be
-// saved, so the waiting pde-gh-write can say it.
+// saved, so the program waiting for the answer, such as pde-gh-write, can say
+// it.
 func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// moshi-hook exits 4 when it cannot reach Moshi.

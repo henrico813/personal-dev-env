@@ -36,21 +36,17 @@ func TestFindAdapterRefusesClash(t *testing.T) {
 	}
 }
 
-// Pull request approvals are the most used gate. A registry file that names
-// "github", or one that is not JSON, must neither replace the adapter built
-// into pde-gh nor stop its requests.
-func TestBuiltInToolIgnoresRegistryFiles(t *testing.T) {
+// No tool has an adapter without a registry file, so the user picks every
+// program that can change a tool. A tool no file names must be refused by
+// name, so the user knows which file to install.
+func TestFindAdapterRefusesUnregisteredTool(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "github.json", `{"tool": "github", "program": "/bin/true"}`)
-	writeRegistryFile(t, "broken.json", `{"tool": `)
+	writeRegistryFile(t, "tracker.json", `{"tool": "tracker", "program": "/bin/true"}`)
 
 	_, err := FindAdapter("github")
 
-	keepsBuiltIn := isStillRegistered("github", "pde-gh")
-	acceptsFile := isStillRegistered("github", "/bin/true")
-	refusesProgram := isErrorWith(err, "built into pde-gh")
-	if !keepsBuiltIn || acceptsFile || !refusesProgram {
-		t.Errorf("built-in kept %v, file's program accepted %v, FindAdapter() = %v, want true, false and an error naming pde-gh", keepsBuiltIn, acceptsFile, err)
+	if !isErrorWith(err, `no approval adapter is registered for "github"`) {
+		t.Errorf("FindAdapter() = %v, want an error that names the unregistered tool", err)
 	}
 }
 
