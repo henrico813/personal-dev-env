@@ -77,7 +77,7 @@ func TestNotifyHerdrSavesContextAndNotifies(t *testing.T) {
 		{
 			name:    "GitHub request",
 			request: buildGitHubRecord("ctx", approval.StatePending),
-			title:   "PR approval on " + host,
+			title:   "Approval on " + host,
 		},
 		{
 			name:    "other tool's request",

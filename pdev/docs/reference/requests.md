@@ -226,7 +226,7 @@ does not open changes the notification in step 3:
 3. It shows a Herdr notification with a sound, titled
    `TOOL approval on HOST`, where `TOOL` is the tool name the request's
    card shows and `HOST` is this computer's hostname. A card with no tool
-   name, such as a pull request write's, is titled `PR approval on HOST`.
+   name, such as a pull request write's, is titled `Approval on HOST`.
    When the popup opened, the body is `Answer the popup in NAME`, where
    `NAME` is the label of the workspace Herdr has focused, which is where
    it draws the popup; `Approval is waiting` when Herdr does not say.

@@ -116,7 +116,7 @@ esac`)
 	notifyRequest(rec)
 
 	calls, _ := os.ReadFile(log)
-	want := "notification show PR approval on " + host + " --body Answer the popup in review"
+	want := "notification show Approval on " + host + " --body Answer the popup in review"
 	if !strings.Contains(string(calls), want) {
 		t.Fatalf("notification is not %q: %q", want, calls)
 	}

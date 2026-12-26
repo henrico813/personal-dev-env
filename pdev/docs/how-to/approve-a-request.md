@@ -24,7 +24,7 @@ To set a request aside without answering, press `q`. It keeps
 waiting but no longer opens on its own. To bring it back, press `prefix+a`
 (Ctrl+b, then a) in Herdr, or have the agent rerun the command.
 
-A notification titled `PR approval on HOST` names the computer that
+A notification titled `Approval on HOST` names the computer that
 asked and, when the popup opened, its workspace. If `HOST` is another
 computer, select that computer in Herdr, then go to that workspace.
 
