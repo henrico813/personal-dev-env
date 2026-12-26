@@ -1,9 +1,11 @@
-package approval
+package ghtool
 
 import (
 	"slices"
 	"strings"
 	"testing"
+
+	"pdev/internal/approval"
 )
 
 // For pr edit the popup shows changed lines as "-old" and "+new". In a live
@@ -24,13 +26,13 @@ func TestEditChangesStopsBeforeBody(t *testing.T) {
 // popup shows "!".
 func TestBuildPRCardKeepsScreens(t *testing.T) {
 	cases := []struct {
-		name string
-		rec  Record
-		want []string
+		name     string
+		approved approvedCommand
+		want     []string
 	}{
 		{
 			name: "create",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "create", "--draft"},
 				Title:        "Fix login",
 				Body:         "Adds a retry.",
@@ -47,7 +49,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "edit",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "edit", "12", "--title", "New title"},
 				Title:        "New title",
 				ApprovalText: EditHeader + "Title:\n-Old title\n+New title\n\nbody:\n- bullet\n",
@@ -64,7 +66,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "comment",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "comment", "12"},
 				Body:         "Looks good.\nShip it.",
 				Repo:         "octo/app",
@@ -82,7 +84,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "review",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "review", "12", "--approve"},
 				Repo:         "octo/app",
 				PRTitle:      "Fix login",
@@ -97,8 +99,8 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "merge",
-			rec: Record{
-				Shared:       Shared{Directory: "/srv/project"},
+			approved: approvedCommand{
+				Directory:    "/srv/project",
 				Args:         []string{"pr", "merge", "--squash", "12"},
 				PRTitle:      "Fix login",
 				ApprovalText: "gh pr merge 12",
@@ -112,7 +114,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "ready",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "ready", "12"},
 				Repo:         "octo/app",
 				ApprovalText: "gh pr ready 12",
@@ -125,7 +127,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "close",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "close", "12"},
 				Repo:         "octo/app",
 				PRTitle:      "Fix login",
@@ -140,7 +142,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		},
 		{
 			name: "reopen",
-			rec: Record{
+			approved: approvedCommand{
 				Args:         []string{"pr", "reopen", "12"},
 				Repo:         "octo/app",
 				PRTitle:      "Fix login",
@@ -156,18 +158,21 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.rec.Workspace, tc.rec.SessionTitle = "app", "fix login"
+			card := buildPRCard(tc.approved)
 
-			card := BuildPRCard(tc.rec)
-
-			if got := Summary(card, tc.rec.Shared); !slices.Equal(got, tc.want) {
+			rec := &approval.Record{
+				Card:         card,
+				Workspace:    "app",
+				SessionTitle: "fix login",
+			}
+			if got := approval.Summary(rec); !slices.Equal(got, tc.want) {
 				t.Errorf("summary = %q, want %q", got, tc.want)
 			}
-			if card.Full != tc.rec.ApprovalText {
-				t.Errorf("full = %q, want %q", card.Full, tc.rec.ApprovalText)
+			if card.Full != tc.approved.ApprovalText {
+				t.Errorf("full = %q, want %q", card.Full, tc.approved.ApprovalText)
 			}
-			if card.Risk != RiskNormal {
-				t.Errorf("risk = %q, want %q", card.Risk, RiskNormal)
+			if card.Risk != approval.RiskNormal {
+				t.Errorf("risk = %q, want %q", card.Risk, approval.RiskNormal)
 			}
 		})
 	}

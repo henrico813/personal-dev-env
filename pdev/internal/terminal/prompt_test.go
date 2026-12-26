@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 )
 
@@ -26,7 +25,7 @@ func TestPromptNeedsDeliberateAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := make(chan string, 1)
-			go func() { choice, _ := AskYesNo(terminal, &approval.Record{}); result <- choice }()
+			go func() { choice, _ := AskYesNo(terminal); result <- choice }()
 
 			// Type the answer only after the question is printed; earlier
 			// input would be discarded too.
@@ -47,6 +46,7 @@ func TestPromptNeedsDeliberateAnswer(t *testing.T) {
 	}
 }
 
+// Blocks until the prompt has printed its question mark.
 func waitForQuestion(t *testing.T, master *os.File) {
 	t.Helper()
 	asked := make(chan struct{})
@@ -67,33 +67,17 @@ func waitForQuestion(t *testing.T, master *os.File) {
 	}
 }
 
-// A GitHub request is a pull request and another tool's is not, so the
-// terminal question calls only a GitHub request a pull request.
-func TestAskYesNoNamesRequestKind(t *testing.T) {
-	cases := []struct {
-		name    string
-		request approval.Saved
-		want    string
-	}{
-		{
-			name:    "GitHub request",
-			request: &approval.Envelope{SavedTool: approval.GitHubTool},
-			want:    "Approve this pull request?",
-		},
-		{
-			name:    "other tool's request",
-			request: &approval.Envelope{SavedTool: "demo"},
-			want:    "Approve this request?",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			master, terminal := approvaltest.OpenPTY(t)
-			request := tc.request
+// The terminal answers a request of any tool, so its question must name no
+// tool's kind of request. A question that names one kind reads as a different
+// request from the one shown above it.
+func TestAskYesNoNamesNoTool(t *testing.T) {
+	master, terminal := approvaltest.OpenPTY(t)
 
-			go func() { _, _ = AskYesNo(terminal, request) }()
+	answered := make(chan string, 1)
+	go func() { choice, _ := AskYesNo(terminal); answered <- choice }()
 
-			approvaltest.ReadUntil(t, master, tc.want)
-		})
-	}
+	approvaltest.ReadUntil(t, master, "Approve this request?")
+	// Answer, so the prompt returns before the test ends.
+	approvaltest.WriteTerminal(t, master, "no\n")
+	approvaltest.Receive(t, answered)
 }

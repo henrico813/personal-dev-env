@@ -9,16 +9,16 @@ use serde_json::{Value, json};
 
 use super::{Outcome, format_columns};
 use crate::external::requests::SavedRequest;
-use crate::shared::facts::is_request_from;
+use crate::shared::request_match::is_request_from;
 use crate::shared::{HubError, Tools, format_span};
 
-/// How far back a finished request of a live session still shows.
+/// How far back a finished request of a running session still shows.
 const SHOWN_AGE: SignedDuration = SignedDuration::from_secs(24 * 60 * 60);
 
-/// Prints one row per request, newest change first. It shows each live
-/// session's requests changed in the last day, and every open request
-/// whatever its session. SESSION is `-` for a request no live session
-/// filed. AGE counts from the last change.
+/// Prints one row per request, newest change first. It shows each
+/// running session's requests changed in the last day, and every open
+/// request whatever its session. SESSION is `-` for a request no running
+/// session filed. AGE counts from the last change.
 ///
 /// # Errors
 ///
@@ -67,14 +67,14 @@ fn format_requests_text(
     let mut lines = if rows.is_empty() {
         vec!["No requests from live sessions in the last day.".to_owned()]
     } else {
-        let mut table = vec![["REF", "SESSION", "STATE", "AGE", "PULL REQUEST"].map(str::to_owned)];
+        let mut table = vec![["REF", "SESSION", "STATE", "AGE", "SUMMARY"].map(str::to_owned)];
         table.extend(rows.iter().map(|(session, request)| {
             [
                 request.reference(),
                 session.unwrap_or("-").to_owned(),
                 request.state.clone(),
                 format_age(request, now),
-                request.pull_request.clone(),
+                request.summary.clone(),
             ]
         }));
         format_columns(&table)
@@ -99,7 +99,7 @@ fn format_requests_json(
                 "state": request.state,
                 "age": format_age(request, now),
                 "changed": request.changed.map(|changed| changed.to_string()),
-                "pull_request": request.pull_request,
+                "summary": request.summary,
             })
         })
         .collect();

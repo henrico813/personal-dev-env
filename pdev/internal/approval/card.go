@@ -14,8 +14,8 @@ const (
 	RiskHigh   = "high"
 )
 
-// Phone is the tool's choice for the phone question. StartMoshi does not read
-// it and always asks.
+// Phone is the tool's choice for the phone question. StartWaitingPrograms
+// asks on the phone only for PhoneAsk.
 const (
 	PhoneAsk    = "ask"
 	PhoneNotice = "notice"
@@ -28,11 +28,11 @@ const (
 	maxPreviewFields = 8
 )
 
-// What a screen draws for a request, filled in by a tool's code. Each screen
-// adds who asked from Shared, and the popup adds the queue position from
-// terminal.View.Queue.
+// What a screen draws for a request, filled in by the tool's adapter. Each
+// screen adds who asked from the Record, and the popup adds the queue position
+// from terminal.View.Queue.
 type Card struct {
-	Tool    string  `json:"tool"`    // Short label such as "Tracker"; empty for GitHub.
+	Tool    string  `json:"tool"`    // Short label such as "Tracker"; an adapter may leave it empty.
 	Action  string  `json:"action"`  // Such as "comment" or "create issue".
 	Target  string  `json:"target"`  // Such as "#12"; empty for a create.
 	Where   string  `json:"where"`   // Repository, project or file.
