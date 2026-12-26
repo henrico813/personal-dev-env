@@ -169,30 +169,88 @@ class TestIsRequestLost:
 
 
 class TestDescribeRequest:
-    """A lost request's line, and its blanks for an unreadable payload."""
+    """A lost request's line, read from the ``card`` object in its file."""
 
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            pytest.param(["x"], id="payload-not-object"),
-            pytest.param({"args": [1, 2]}, id="args-not-strings"),
-        ],
-    )
-    def test_unreadable_payload_leaves_fields_blank(
-        self, payload: object
-    ) -> None:
-        """A payload the sweep cannot read gives no repository or command.
+    def test_describe_request_names_place_and_action(self) -> None:
+        """A request shows its place, action, target and subject.
 
-        Another tool's payload may be any JSON value, and so may its
-        ``args``. Reading either as a GitHub request's would stop the
-        whole sweep, and every other kind of lost work would go
-        unlisted.
+        The ``card`` object holds what the approval popup shows, for
+        every tool. A line without one of these parts would not tell
+        the user which lost request to file again.
         """
         record = {
             "id": "cd1234ef99",
             "state": "pending",
             "updated": "2026-12-20T10:00:00Z",
-            "payload": payload,
+            "card": {
+                "tool": "",
+                "action": "merge",
+                "target": "#15",
+                "where": "o/r",
+                "subject": "Add the thing",
+            },
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == (
+            "cd1234ef pending 2026-12-20T10:00 o/r merge #15 | Add the thing"
+        )
+
+    def test_describe_request_shows_tool_label(self) -> None:
+        """A card that names its tool shows the label before the action.
+
+        A tool may label its cards, such as ``Tracker``. Without the
+        label, two tools' requests on the same place and number would
+        read alike.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "card": {
+                "tool": "Tracker",
+                "action": "close issue",
+                "target": "#12",
+                "where": "PROJ project",
+                "subject": "Save fails",
+            },
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == (
+            "cd1234ef pending 2026-12-20T10:00 PROJ project Tracker"
+            " close issue #12 | Save fails"
+        )
+
+    @pytest.mark.parametrize(
+        "record_card",
+        [
+            pytest.param({}, id="no-card"),
+            pytest.param({"card": {}}, id="empty-card"),
+            pytest.param({"card": ["x"]}, id="card-not-object"),
+            pytest.param(
+                {"card": {"action": 1, "where": ["x"]}},
+                id="fields-not-text",
+            ),
+        ],
+    )
+    def test_describe_request_blanks_unreadable_card(
+        self, record_card: dict[str, object]
+    ) -> None:
+        """A card the sweep cannot read gives a blank place and subject.
+
+        An older file has no card, and a file edited by hand may hold
+        any JSON value there. Reading it as an object of text would
+        stop the whole sweep, and every other kind of lost work would
+        go unlisted.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            **record_card,
         }
 
         line = pde_sweep.describe_request(record)
@@ -401,10 +459,12 @@ class TestRun:
                     "id": "ab5246d8ffff",
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    "payload": {
-                        "args": ["pr", "create"],
-                        "repo": "o/r",
-                        "pr_title": "Add the thing",
+                    "card": {
+                        "tool": "",
+                        "action": "create PR",
+                        "target": "",
+                        "where": "o/r",
+                        "subject": "Add the thing",
                     },
                 }
             )
@@ -437,7 +497,7 @@ class TestRun:
 
         lost = read_items(report, "lost-requests")[0]
         assert lost.startswith("- ab5246d8 pending")
-        assert lost.endswith(" o/r pr create | Add the thing")
+        assert lost.endswith(" o/r create PR | Add the thing")
         assert read_items(report, "stuck-cards") == ["- ABCD-001 active"]
         assert read_items(report, "review-cards-pr-done") == [
             "- ABCD-002 https://github.com/o/r/pull/7 MERGED",

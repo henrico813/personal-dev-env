@@ -67,14 +67,14 @@ fn format_requests_text(
     let mut lines = if rows.is_empty() {
         vec!["No requests from live sessions in the last day.".to_owned()]
     } else {
-        let mut table = vec![["REF", "SESSION", "STATE", "AGE", "PULL REQUEST"].map(str::to_owned)];
+        let mut table = vec![["REF", "SESSION", "STATE", "AGE", "SUMMARY"].map(str::to_owned)];
         table.extend(rows.iter().map(|(session, request)| {
             [
                 request.reference(),
                 session.unwrap_or("-").to_owned(),
                 request.state.clone(),
                 format_age(request, now),
-                request.pull_request.clone(),
+                request.summary.clone(),
             ]
         }));
         format_columns(&table)
@@ -99,7 +99,7 @@ fn format_requests_json(
                 "state": request.state,
                 "age": format_age(request, now),
                 "changed": request.changed.map(|changed| changed.to_string()),
-                "pull_request": request.pull_request,
+                "summary": request.summary,
             })
         })
         .collect();
