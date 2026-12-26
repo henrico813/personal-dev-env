@@ -55,48 +55,75 @@ func RequestText(req Request, edit string) string {
 		edit, req.ID, time.Now().Unix(), req.Command, req.Title, req.Body)
 }
 
-// The popup has room for a few lines, so it shows where the request came from,
-// the changes of a pr edit, and the body. The full approval text starts with
-// ID, time, and command lines that would fill the popup; v shows it.
-func Summary(rec Record) []string {
-	summary := ContextLines(rec)
-	if len(rec.Args) > 1 && rec.Args[1] == "edit" {
-		summary = append(summary, editChanges(rec.ApprovalText)...)
+// Builds the card of a pr-write record each time it is drawn, so saved records
+// need no card field. Every action has normal risk, merge too, so no GitHub
+// popup shows "!".
+func BuildPRCard(rec Record) Card {
+	card := Card{Action: "PR approval", Full: rec.ApprovalText, Risk: RiskNormal, Phone: PhoneAsk}
+	isEdit := false
+	if len(rec.Args) > 1 {
+		isEdit = rec.Args[1] == "edit"
+		card.Action = rec.Args[1] + " PR"
+		if target, _ := findTarget(rec.Args[1], rec.Args[2:]); target != "" {
+			card.Action, card.Target = rec.Args[1], "#"+target
+		}
+	}
+	if rec.Repo != "" {
+		card.Where = rec.Repo
+	} else if rec.Directory != "" {
+		card.Where = "dir: " + filepath.Base(rec.Directory)
+	}
+	card.Subject = rec.Title
+	if card.Subject == "" {
+		card.Subject = rec.PRTitle
+	}
+	// The full approval text starts with ID, time, and command lines that
+	// would fill the popup, so the preview holds only an edit's changes and
+	// the body.
+	var text []string
+	if isEdit {
+		text = editChanges(rec.ApprovalText)
 	}
 	if rec.Body != "" {
-		summary = append(summary, strings.Split(rec.Body, "\n")...)
+		text = append(text, strings.Split(rec.Body, "\n")...)
+	}
+	card.Preview.Text = strings.Join(text, "\n")
+	return card
+}
+
+// Lines the popup shows, the context lines and then the preview fields and
+// text.
+func Summary(c Card, s Shared) []string {
+	summary := ContextLines(c, s)
+	for _, field := range c.Preview.Fields {
+		summary = append(summary, field[0]+": "+field[1])
+	}
+	if c.Preview.Text != "" {
+		summary = append(summary, strings.Split(c.Preview.Text, "\n")...)
 	}
 	return summary
 }
 
-// Lines that say what is asked and where, in the order a reader needs them:
-// operation and PR, repository, Herdr workspace and session, PR title. The
+// Lines that say what is asked, where, and by whom, with the subject last. The
 // popup and the phone question both start with these, so they cannot drift.
-func ContextLines(rec Record) []string {
-	what := "PR approval"
-	if len(rec.Args) > 1 {
-		what = rec.Args[1] + " PR"
-		if target, _ := findTarget(rec.Args[1], rec.Args[2:]); target != "" {
-			what = rec.Args[1] + " #" + target
-		}
+func ContextLines(c Card, s Shared) []string {
+	what := strings.TrimSpace(c.Action + " " + c.Target)
+	if c.Tool != "" {
+		what = c.Tool + ": " + what
 	}
 	lines := []string{what}
-	if rec.Repo != "" {
-		lines = append(lines, rec.Repo)
-	} else if rec.Directory != "" {
-		lines = append(lines, "dir: "+filepath.Base(rec.Directory))
+	if c.Where != "" {
+		lines = append(lines, c.Where)
 	}
-	session := strings.Trim(rec.Workspace+" / "+rec.SessionTitle, " /")
+	session := strings.Trim(s.Workspace+" / "+s.SessionTitle, " /")
 	if session == "" {
-		session = rec.SessionID
+		session = s.SessionID
 	}
 	if session != "" {
 		lines = append(lines, session)
 	}
-	if rec.Title != "" {
-		lines = append(lines, rec.Title)
-	} else if rec.PRTitle != "" {
-		lines = append(lines, rec.PRTitle)
+	if c.Subject != "" {
+		lines = append(lines, c.Subject)
 	}
 	return lines
 }

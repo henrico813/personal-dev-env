@@ -19,13 +19,13 @@ var runnerProgram = os.Executable
 // Once a second is prompt enough for a person and cheap over a four-hour wait.
 var runnerPoll = time.Second
 
-// Callers hold the request lock, because the runner PID is saved into rec.
-func startDetachedRunner(rec approval.Record) approval.Record {
+// Callers hold the request lock, because the runner PID is saved into s.
+func startDetachedRunner(s approval.Saved) {
 	path, err := runnerProgram()
 	if err != nil {
-		return rec
+		return
 	}
-	return approval.StartRunner(rec, path)
+	approval.StartRunner(s, path)
 }
 
 // Waits for an answer, then goes through the same locked path as the

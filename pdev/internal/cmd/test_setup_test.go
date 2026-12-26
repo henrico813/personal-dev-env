@@ -15,7 +15,7 @@ import (
 // the no-op runnerStart keeps approvals from starting pde-gh. A test that
 // needs either sets up a fake, as TestHerdrPopupUsesSocketRequest does.
 func TestMain(m *testing.M) {
-	runnerStart = func(rec approval.Record) approval.Record { return rec }
+	runnerStart = func(approval.Saved) {}
 	os.Unsetenv("HERDR_ENV")
 	os.Unsetenv("OPENCODE_SESSION_ID")
 	os.Exit(runOutsideCheckout(m))

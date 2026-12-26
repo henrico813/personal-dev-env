@@ -95,7 +95,7 @@ func dismissRequest(id string) {
 		return
 	}
 	rec.Dismissed = true
-	if approval.SaveKeepingAge(rec) == nil {
+	if approval.SaveKeepingAge(&rec) == nil {
 		clearRecordMarker(rec)
 	}
 }
@@ -110,7 +110,7 @@ func popupAnswer(rec approval.Record, queue string, settle time.Duration) string
 		current, err := approval.Load(rec.ID)
 		return err == nil && current.State == approval.StatePending && !approval.Expired(current)
 	}
-	choice, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle, stillWaiting)
+	choice, err := terminal.AskPopup(popupIn, popupOut, &rec, queue, settle, stillWaiting)
 	if err != nil {
 		return ""
 	}
