@@ -17,13 +17,10 @@ type RegistryEntry struct {
 	File string   `json:"-"` // The file it came from, for error lines.
 }
 
-// Returns the exec adapter the registry names for tool. It refuses "github",
-// a tool no file or more than one file names, and a program that is not an
-// executable absolute path.
+// Returns the exec adapter the registry names for tool. It refuses a tool no
+// file or more than one file names, and a program that is not an executable
+// absolute path.
 func FindAdapter(tool string) (Adapter, error) {
-	if tool == GitHubTool {
-		return nil, fmt.Errorf("%q is the built-in GitHub tool and has no registry file", tool)
-	}
 	entry, err := findEntry(tool)
 	if err != nil {
 		return nil, err
@@ -36,6 +33,14 @@ func FindAdapter(tool string) (Adapter, error) {
 	return execAdapter{entry: entry}, nil
 }
 
+// Reports whether the registry still names program as the adapter of tool,
+// as it did when a request was made.
+func isStillRegistered(tool, program string) bool {
+	entry, err := findEntry(tool)
+	return err == nil && entry.Program == program
+}
+
+// Returns the entry of the one registry file that names tool.
 func findEntry(tool string) (RegistryEntry, error) {
 	entries, err := loadRegistry()
 	if err != nil {

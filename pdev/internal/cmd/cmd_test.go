@@ -10,9 +10,10 @@ import (
 	"pdev/internal/approvaltest"
 )
 
-// Herdr runs pde-pr-approve for the popup and the inbox, and pde-gh starts
-// it for the phone question. If the first argument picked the wrong mode,
-// the popup would not open or the phone would never be asked.
+// Herdr runs pde-pr-approve for the popup and the inbox, and the program that
+// files a request starts it for the phone question. If the first argument
+// picked the wrong mode, the popup would not open or the phone would never be
+// asked.
 func TestMainPicksEntryMode(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -34,10 +35,10 @@ func TestMainPicksEntryMode(t *testing.T) {
 			// The phone question and the inbox find the waiting request.
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_REQUEST_ID", "")
-			for _, rec := range []approval.Record{
-				{Shared: approval.Shared{ID: "waiting", State: approval.StatePending}},
+			for _, rec := range []*approval.Record{
+				buildGitHubRecord("waiting", approval.StatePending),
 			} {
-				if err := approval.Save(rec); err != nil {
+				if err := rec.SaveChange(); err != nil {
 					t.Fatal(err)
 				}
 			}

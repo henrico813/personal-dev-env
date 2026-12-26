@@ -48,7 +48,9 @@ func (a execAdapter) PrepareRequest(ctx context.Context, action string, request 
 		"tool":      a.entry.Tool,
 		"action":    action,
 		"directory": requestDir,
-		"input":     json.RawMessage(request),
+		// The ID the record will get, so the program can show it to the user.
+		"request_id": BuildRecordID(a.entry.Tool, action, request, requestDir),
+		"input":      json.RawMessage(request),
 	}
 	var reply struct {
 		Payload json.RawMessage `json:"payload"`
@@ -65,7 +67,8 @@ func (a execAdapter) PrepareRequest(ctx context.Context, action string, request 
 }
 
 // Runs the program with "run" after its registry arguments. A timeout or a
-// bad reply is an error, so RunApproved never runs the request again.
+// bad reply is an error, so RunApproved saves the request as interrupted and
+// never runs it again.
 func (a execAdapter) Run(ctx context.Context, in RunInput) (RunResult, error) {
 	message := map[string]any{
 		"protocol":   protocolVersion,

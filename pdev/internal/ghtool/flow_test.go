@@ -38,7 +38,7 @@ func setupFlow(t *testing.T, tail string) flowEnv {
 
 // newRequest runs pde-gh-write with args, as an agent does, and returns the
 // request it leaves waiting. It fails unless that is the only one waiting.
-func newRequest(t *testing.T, args []string) approval.Record {
+func newRequest(t *testing.T, args []string) *approval.Record {
 	t.Helper()
 	// Nobody answers, so the wait is 0 for the rest of the test.
 	approvaltest.Replace(t, &answerTimeout, 0)
@@ -57,7 +57,7 @@ func requestAndAnswer(t *testing.T, args []string, state string) string {
 	t.Helper()
 	rec := newRequest(t, args)
 	rec.State = state
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	return rec.ID
@@ -147,12 +147,13 @@ func TestPostsApprovedTextAfterFileChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The runner runs an approval that came after the agent stopped waiting.
-	code := runnerMain(id)
+	// A rerun would read the rewritten file and file a new request, so the
+	// approved one is run by its ID, as the runner does.
+	code := reportOrRunOutput(id, findGitHubAdapter(t), io.Discard)
 
 	posted, err := os.ReadFile(env.calls + ".body")
 	if code != 0 || err != nil || string(posted) != "approved text" {
-		t.Fatalf("runner returned %d and gh read %q (%v), want the approved text", code, posted, err)
+		t.Fatalf("run returned %d and gh read %q (%v), want the approved text", code, posted, err)
 	}
 }
 
@@ -231,7 +232,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	args := []string{"pr", "ready", "12"}
 	rec := newRequest(t, args)
 	rec.Dismissed = true
-	if err := approval.SaveKeepingAge(&rec); err != nil {
+	if err := approval.SaveKeepingAge(rec); err != nil {
 		t.Fatal(err)
 	}
 	// The fake pde-pr-approve logs how it was started.

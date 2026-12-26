@@ -12,13 +12,24 @@ import (
 )
 
 // Unsetting HERDR_ENV keeps go test from opening popups in your Herdr, and
-// the no-op runnerStart keeps approvals from starting pde-gh. A test that
+// the no-op runnerStart keeps approvals from starting the test binary. A test that
 // needs either sets up a fake, as TestHerdrPopupUsesSocketRequest does.
 func TestMain(m *testing.M) {
-	runnerStart = func(approval.Saved) {}
 	os.Unsetenv("HERDR_ENV")
 	os.Unsetenv("OPENCODE_SESSION_ID")
+	// startOwnRunner starts this binary again as the runner, which then runs
+	// as pde-pr-approve does.
+	if picksRunnerMode(os.Args) {
+		os.Exit(Main(os.Args))
+	}
+	runnerStart = func(*approval.Record) {}
 	os.Exit(runOutsideCheckout(m))
+}
+
+// Reports whether args are those of a runner, as approval.StartRunner passes
+// them.
+func picksRunnerMode(args []string) bool {
+	return len(args) == 3 && args[1] == approval.RunnerFlag
 }
 
 // Tests run from a temp dir, outside this checkout, so its own ci/scan never
@@ -33,6 +44,21 @@ func runOutsideCheckout(m *testing.M) int {
 		panic(err)
 	}
 	return m.Run()
+}
+
+// A GitHub request saved with no command, so its card names no pull request.
+func buildGitHubRecord(id, state string) *approval.Record {
+	return &approval.Record{
+		Version: approval.RecordVersion,
+		ID:      id,
+		Tool:    "github",
+		State:   state,
+		Card: approval.Card{
+			Action: "PR approval",
+			Risk:   approval.RiskNormal,
+			Phone:  approval.PhoneAsk,
+		},
+	}
 }
 
 // discardStderr hides this program's messages for one test.

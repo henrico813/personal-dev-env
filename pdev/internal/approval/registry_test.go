@@ -36,16 +36,17 @@ func TestFindAdapterRefusesClash(t *testing.T) {
 	}
 }
 
-// A registry file named for "github" must not replace the built-in GitHub
-// runner, or a program the registry names would run GitHub writes.
-func TestFindAdapterRefusesGitHubTool(t *testing.T) {
+// No tool has an adapter without a registry file, so the user picks every
+// program that can change a tool. A tool no file names must be refused by
+// name, so the user knows which file to install.
+func TestFindAdapterRefusesUnregisteredTool(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "github.json", `{"tool": "github", "program": "/bin/true"}`)
+	writeRegistryFile(t, "tracker.json", `{"tool": "tracker", "program": "/bin/true"}`)
 
 	_, err := FindAdapter("github")
 
-	if err == nil {
-		t.Error("FindAdapter() accepted a registry file for the built-in github tool")
+	if !isErrorWith(err, `no approval adapter is registered for "github"`) {
+		t.Errorf("FindAdapter() = %v, want an error that names the unregistered tool", err)
 	}
 }
 

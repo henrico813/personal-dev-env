@@ -36,8 +36,12 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	// clears it, so the taps below land after the pause.
 	approvaltest.ReadUntil(t, master, terminal.SettleNotice)
 	approvaltest.ShownBeforeAnswer(t, master, "Typed:", done)
-	if second, err := approval.Load("second"); err != nil || second.State != approval.StatePending {
-		t.Fatalf("second request = %#v, %v; want pending", second, err)
+	second, err := approval.LoadRecord("second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.State != approval.StatePending {
+		t.Fatalf("second request = %#v; want pending", second)
 	}
 	// The first request's confirmed selection must not carry over, so one tap
 	// only selects.
@@ -50,8 +54,12 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a tap after the settle time was ignored")
 	}
-	if second, err := approval.Load("second"); err != nil || second.State != approval.StateApproved {
-		t.Fatalf("second request = %#v, %v; want approved", second, err)
+	second, err = approval.LoadRecord("second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.State != approval.StateApproved {
+		t.Fatalf("second request = %#v; want approved", second)
 	}
 }
 
@@ -63,17 +71,13 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
 	for i, id := range []string{"first", "second"} {
-		rec := approval.Record{
-			Shared: approval.Shared{
-				ID:           id,
-				State:        approval.StatePending,
-				Created:      now.Add(time.Duration(i) * time.Second),
-				Workspace:    "app",
-				SessionTitle: "fix login",
-			},
-			Args: []string{"pr", "merge", fmt.Sprint(i + 1)},
-		}
-		if err := approval.Save(rec); err != nil {
+		rec := buildGitHubRecord(id, approval.StatePending)
+		rec.Created = now.Add(time.Duration(i) * time.Second)
+		rec.Workspace = "app"
+		rec.SessionTitle = "fix login"
+		rec.Card.Action = "merge"
+		rec.Card.Target = "#" + fmt.Sprint(i+1)
+		if err := rec.SaveChange(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,7 +86,10 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	approvaltest.Replace(t, &popupIn, approvaltest.PopupTerminal(t, tty))
 	approvaltest.Replace(t, &popupOut, tty)
 	_, layout := terminal.PopupScreen(
-		terminal.View{Card: approval.Card{Action: "merge", Target: "#1"}, Queue: "1 of 2"},
+		terminal.View{
+			Request: &approval.Record{Card: approval.Card{Action: "merge", Target: "#1"}},
+			Queue:   "1 of 2",
+		},
 		37,
 		14,
 	)
@@ -127,9 +134,8 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The request was last changed an hour ago.
 	saved := time.Now().Add(-time.Hour).Round(0)
-	rec := approval.Record{
-		Shared: approval.Shared{ID: "dismissed", State: approval.StatePending, Updated: saved},
-	}
+	rec := buildGitHubRecord("dismissed", approval.StatePending)
+	rec.Updated = saved
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +174,7 @@ func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 	approvaltest.WriteTerminal(t, master, "q")
 	code := approvaltest.Receive(t, done)
 
-	second, err := approval.Load("second")
+	second, err := approval.LoadRecord("second")
 	if code != 0 || err != nil || !second.Dismissed {
 		t.Fatalf("exit %d, second = %#v, %v; want exit 0 and second dismissed", code, second, err)
 	}
@@ -184,7 +190,7 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 	approvaltest.ReadUntil(t, master, "Typed:")
 
 	// The first request was last changed five hours ago, past its expiry.
-	first, err := approval.Load("first")
+	first, err := approval.LoadRecord("first")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +205,7 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 		t.Fatal("the popup stayed open on an expired request")
 	}
 
-	first, err = approval.Load("first")
+	first, err = approval.LoadRecord("first")
 	if code != 0 || err != nil || first.State != approval.StatePending || first.Dismissed {
 		t.Fatalf("exit %d, first = %#v, %v; want exit 0 and first pending, not dismissed", code, first, err)
 	}
@@ -208,12 +214,12 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 // Saves state on request id, as an answer on the phone or in a terminal does.
 func answerElsewhere(t *testing.T, id, state string) {
 	t.Helper()
-	rec, err := approval.Load(id)
+	rec, err := approval.LoadRecord(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec.State = state
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 }
