@@ -18,7 +18,7 @@ out, these names need no verb:
 - a getter, in any language: a method with no arguments whose body
   only returns a field, such as `report.title()`
 - a shell function a person types as a command, which is a tool and
-  follows "Tool names" in SKILL.md
+  follows the `tool-names` skill
 
 A method that builds, computes or looks up its result is no getter
 and needs a verb, even when it takes no arguments. A name with no
