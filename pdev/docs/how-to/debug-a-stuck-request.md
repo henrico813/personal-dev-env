@@ -38,6 +38,7 @@ such process was saved, so there is nothing to check in step 3. For
 | `declined` | Declined | Ask again with a change, or after four hours |
 | `running` | A run stopped partway, and `gh` may already have posted | Check GitHub before asking again |
 | `ran` | Done | Rerun the command to print what `gh` printed |
+| `interrupted` | A run ended without a result pdev can trust, and the tool may have changed | Check the tool before asking again; a rerun asks again once the request expires |
 
 A record whose `updated` time is more than four hours old has expired. The
 next identical command replaces it with a new waiting request.

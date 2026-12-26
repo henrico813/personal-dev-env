@@ -36,8 +36,12 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	// clears it, so the taps below land after the pause.
 	approvaltest.ReadUntil(t, master, terminal.SettleNotice)
 	approvaltest.ShownBeforeAnswer(t, master, "Typed:", done)
-	if second, err := approval.LoadRecord("second"); err != nil || second.State != approval.StatePending {
-		t.Fatalf("second request = %#v, %v; want pending", second, err)
+	second, err := approval.LoadRecord("second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.State != approval.StatePending {
+		t.Fatalf("second request = %#v; want pending", second)
 	}
 	// The first request's confirmed selection must not carry over, so one tap
 	// only selects.
@@ -50,8 +54,12 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a tap after the settle time was ignored")
 	}
-	if second, err := approval.LoadRecord("second"); err != nil || second.State != approval.StateApproved {
-		t.Fatalf("second request = %#v, %v; want approved", second, err)
+	second, err = approval.LoadRecord("second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.State != approval.StateApproved {
+		t.Fatalf("second request = %#v; want approved", second)
 	}
 }
 

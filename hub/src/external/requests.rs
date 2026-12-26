@@ -63,9 +63,9 @@ pub struct SavedRequest {
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
-    /// The repository and `gh pr` action, such as
-    /// `personal-dev-env #15 merge`, or `- -` for another tool's
-    /// request.
+    /// The repository and `gh pr` action that a pull request write
+    /// keeps in its payload, such as `personal-dev-env #15 merge`. A
+    /// request whose payload holds neither shows `- -`.
     pub pull_request: String,
     pub source: PrRequest,
 }

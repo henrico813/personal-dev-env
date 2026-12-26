@@ -62,6 +62,7 @@ given, moves nothing and skips `card`.
 | `declined` | An answer | Declined in a terminal, popup, or phone |
 | `running` | Writer or runner | `gh` started; if found later, that run died |
 | `ran` | Writer or runner | `gh` exited; `exit_code` and `output` hold the result |
+| `interrupted` | Writer or runner | The run ended without pdev knowing whether the tool changed, such as an adapter program that timed out; it never runs again |
 
 ## pde-gh-write Exit Codes
 
