@@ -12,11 +12,11 @@ import (
 	"text/template"
 )
 
-// Renders the registry file of the "github" approval adapter for an install
-// into home with the given tiers.
-func renderGitHubAdapterFile(t *testing.T, home string, tiers ...any) string {
+// Renders the registry file of one tool's approval adapter, such as
+// "github.json.tmpl", for an install into home with the given tiers.
+func renderAdapterFile(t *testing.T, file, home string, tiers ...any) string {
 	t.Helper()
-	name := filepath.Join("dot_config", "pde", "approval-adapters.d", "github.json.tmpl")
+	name := filepath.Join("dot_config", "pde", "approval-adapters.d", file)
 	data, err := os.ReadFile(filepath.Join(findRepoRoot(t), "chezmoi", name))
 	if err != nil {
 		t.Fatal(err)
@@ -39,32 +39,76 @@ func renderGitHubAdapterFile(t *testing.T, home string, tiers ...any) string {
 	return output.String()
 }
 
-// pde-gh-write files no request until a registry file names the installed
-// pde-gh as the adapter of "github", so a wrong path or name here stops
-// every pull request approval.
-func TestAdapterFileNamesInstalledProgram(t *testing.T) {
-	full := renderGitHubAdapterFile(t, "/dest", "terminal", "workstation", "development")
+// The registry files the installer writes, each with the program its tool
+// needs installed.
+var adapterFiles = []struct {
+	file    string
+	tool    string
+	program string
+	args    []any
+}{
+	{
+		file:    "github.json.tmpl",
+		tool:    "github",
+		program: "pde-gh",
+		args:    []any{"approval-adapter"},
+	},
+	{
+		file:    "hub-rules.json.tmpl",
+		tool:    "hub-rules",
+		program: "hub",
+		args:    []any{"approval"},
+	},
+}
 
-	var entry map[string]any
-	if err := json.Unmarshal([]byte(full), &entry); err != nil {
-		t.Fatalf("full install renders %q (%v), want one JSON object", full, err)
-	}
-	want := map[string]any{
-		"tool":    "github",
-		"program": "/dest/.local/bin/pde-gh",
-		"args":    []any{"approval-adapter"},
-	}
-	if !reflect.DeepEqual(entry, want) {
-		t.Errorf("full install registers %v, want %v", entry, want)
+// No request is filed for a tool until a registry file names its installed
+// adapter program. A wrong path or name here stops every approval of that
+// tool, such as each pull request write or each change to a hub's rules.
+func TestAdapterFileNamesInstalledProgram(t *testing.T) {
+	for _, adapter := range adapterFiles {
+		t.Run(adapter.tool, func(t *testing.T) {
+			full := renderAdapterFile(
+				t,
+				adapter.file,
+				"/dest",
+				"terminal",
+				"workstation",
+				"development",
+			)
+
+			var entry map[string]any
+			if err := json.Unmarshal([]byte(full), &entry); err != nil {
+				t.Fatalf("full install renders %q (%v), want one JSON object", full, err)
+			}
+			want := map[string]any{
+				"tool":    adapter.tool,
+				"program": "/dest/.local/bin/" + adapter.program,
+				"args":    adapter.args,
+			}
+			if !reflect.DeepEqual(entry, want) {
+				t.Errorf("full install registers %v, want %v", entry, want)
+			}
+		})
 	}
 }
 
-// Only the development tier installs pde-gh. Without it the file must render
-// empty, which makes chezmoi remove it, or the registry names a missing program.
+// Only the development tier installs the adapter programs. Without it each
+// file must render empty, which makes chezmoi remove it, or the registry
+// names a missing program.
 func TestAdapterFileEmptyWithoutDevelopmentTier(t *testing.T) {
-	client := renderGitHubAdapterFile(t, "/dest", "terminal", "workstation")
+	for _, adapter := range adapterFiles {
+		t.Run(adapter.tool, func(t *testing.T) {
+			client := renderAdapterFile(
+				t,
+				adapter.file,
+				"/dest",
+				"terminal",
+				"workstation",
+			)
 
-	if strings.TrimSpace(client) != "" {
-		t.Errorf("an install without pde-gh renders %q, want an empty file", client)
+			if strings.TrimSpace(client) != "" {
+				t.Errorf("an install without %s renders %q, want an empty file", adapter.program, client)
+			}
+		})
 	}
 }

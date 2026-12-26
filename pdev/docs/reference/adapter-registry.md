@@ -9,7 +9,10 @@ tool. It is the `*.json` files in
 Each file registers one tool, and no tool has an adapter without a
 file. `pde-installer install full` writes `github.json`, which names
 `~/.local/bin/pde-gh` as the adapter of `github`, the tool
-`pde-gh-write` files pull request writes under.
+`pde-gh-write` files pull request writes under. It also writes
+`hub-rules.json`, which names `~/.local/bin/hub` as the adapter of
+`hub-rules`, the tool an agent files a change to a hub's `rules.md`
+under.
 
 Each file has the same form. This complete file, saved as
 `tracker.json`, registers the tool `tracker`:
@@ -86,6 +89,7 @@ when:
 
 pdev never writes these files, and a request never names its program.
 The installer of a tool's adapter writes the tool's file, as
-`pde-installer` does for `github`, or you write it by hand.
+`pde-installer` does for `github` and `hub-rules`, or you write it by
+hand.
 
 The code is in `internal/approval/registry.go`.

@@ -251,7 +251,8 @@ fn prepare_puts_only_one_line_on_phone() {
 
 /// The card's diff is the only place the user reads a change of two or more
 /// lines before the yes. A removed line without `-`, or an added line
-/// without `+`, would show a different change.
+/// without `+`, would show a different change. The payload, which is all
+/// that run writes, must hold the same lines as the diff.
 #[test]
 fn prepare_card_shows_change_as_diff() {
     let test_tools = TestTools::new();
@@ -261,9 +262,111 @@ fn prepare_card_shows_change_as_diff() {
     let change = json!({"remove": [WEEK_RULE], "add": [DAY_RULE]});
     let reply = call_adapter(&folder, Prepare, "change-rules", change);
 
-    let diff = json!(format!("-{WEEK_RULE}\n+{DAY_RULE}"));
-    assert_eq!(reply["card"]["full"], diff);
-    assert_eq!(reply["card"]["preview"]["text"], diff);
+    let diff = format!("-{WEEK_RULE}\n+{DAY_RULE}");
+    assert_eq!(reply["card"]["preview"]["text"], json!(diff));
+    let full = format!("rules.md in {}\n{diff}", folder.display());
+    assert_eq!(reply["card"]["full"], json!(full));
+    assert_eq!(
+        reply["payload"],
+        json!({"add": [DAY_RULE], "remove": [WEEK_RULE], "adopt": []})
+    );
+}
+
+/// An agent files a change for the folder it runs `request` in, which can
+/// be another hub's run folder. The card is all the user reads, so without
+/// the folder on it a yes could change the rules of a hub the user did not
+/// mean.
+#[test]
+fn prepare_card_names_the_run_folder() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+
+    let reply = call_adapter(&folder, Prepare, "add-rules", json!({"add": [DAY_RULE]}));
+
+    let folder_name = folder.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        reply["card"]["where"],
+        json!(format!("{folder_name}/rules.md"))
+    );
+    let full = format!("rules.md in {}\n+{DAY_RULE}", folder.display());
+    assert_eq!(reply["card"]["full"], json!(full));
+}
+
+/// Sends a prepare call whose `input` is `file_text` byte for byte, as
+/// `request` sends an agent's file. `call_adapter` cannot send a key
+/// twice, since its body is a parsed value.
+fn send_file_to_prepare(folder: &Path, action: &str, file_text: &str) -> Value {
+    let call = format!(
+        r#"{{"protocol": 1, "tool": "hub-rules", "action": "{action}", "directory": {}, "request_id": "req-1", "input": {file_text}}}"#,
+        json!(folder)
+    );
+    let outcome = run_approval_adapter(Prepare, &call, date(2026, 12, 1)).unwrap();
+    serde_json::from_str(&outcome.lines[0]).unwrap()
+}
+
+/// An agent writes the request file, so it can hold more than the lines to
+/// write, such as a diff of other lines, a path to another file or one key
+/// twice. Prepare must refuse each such file. If it dropped the extra part
+/// and went on, the agent would believe the user approved something the
+/// card never showed.
+#[test]
+fn prepare_refuses_files_with_unshown_parts() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    let cases = [
+        (
+            "a diff beside the lines",
+            "add-rules",
+            r#"{"add": ["- keep logs"], "diff": "+- delete logs"}"#,
+            "unknown field `diff`, expected one of `add`, `remove`, `adopt`",
+        ),
+        (
+            "a path to another file",
+            "add-rules",
+            r#"{"add": ["- keep logs"], "path": "other/rules.md"}"#,
+            "unknown field `path`, expected one of `add`, `remove`, `adopt`",
+        ),
+        (
+            "one key twice",
+            "add-rules",
+            r#"{"add": ["- keep logs"], "add": ["- delete logs"]}"#,
+            "duplicate field `add`",
+        ),
+        (
+            "text where a list belongs",
+            "add-rules",
+            r#"{"add": "- keep logs"}"#,
+            r#"invalid type: string "- keep logs", expected a sequence"#,
+        ),
+        (
+            "a list in place of the object",
+            "add-rules",
+            r#"[["- keep logs"]]"#,
+            "the request file does not hold one JSON object",
+        ),
+        (
+            "one line twice",
+            "add-rules",
+            r#"{"add": ["- keep logs", "- keep logs"]}"#,
+            "'- keep logs' is listed twice",
+        ),
+        (
+            "an action hub does not know",
+            "delete-rules",
+            r#"{"remove": ["- keep logs"]}"#,
+            "unknown action delete-rules",
+        ),
+    ];
+
+    for (case_name, action, file_text, refusal) in cases {
+        let reply = send_file_to_prepare(&folder, action, file_text);
+
+        assert_eq!(
+            reply,
+            json!({"protocol": 1, "refused": refusal}),
+            "{case_name}"
+        );
+    }
 }
 
 /// Run writes the payload that prepare returned, after the user's yes. A
@@ -320,6 +423,47 @@ fn adapter_run_fails_on_changed_rules_file() {
         assert_eq!(rules, format!("{DAY_RULE}\n"), "{action}");
         assert!(!folder.join("rules-approved.json").exists(), "{action}");
         assert!(!folder.join("rules-archive.md").exists(), "{action}");
+    }
+}
+
+/// Run gets its payload from the saved request, not from prepare itself.
+/// A payload that prepare would refuse must fail before any write. Otherwise
+/// run could record a hash for a line it never wrote, or write a line that
+/// is no rule, and no card could have shown the user that change.
+#[test]
+fn adapter_run_refuses_payloads_prepare_refuses() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
+    let payloads = [
+        (
+            "adopt-rules",
+            json!({"add": [WEEK_RULE]}),
+            "adopt-rules takes adopt lines only",
+        ),
+        (
+            "add-rules",
+            json!({"add": ["keep app logs"]}),
+            "'keep app logs' does not start with '- ', so it is not a rule",
+        ),
+        (
+            "add-rules",
+            json!({"add": [WEEK_RULE, WEEK_RULE]}),
+            "'- keep app logs for a week' is listed twice",
+        ),
+    ];
+
+    for (action, payload, reason) in payloads {
+        let reply = call_adapter(&folder, Run, action, payload);
+
+        assert_eq!(
+            reply,
+            json!({"protocol": 1, "exit": 1, "output": reason, "unchanged": true}),
+            "{reason}"
+        );
+        let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
+        assert_eq!(rules, format!("{DAY_RULE}\n"), "{reason}");
+        assert!(!folder.join("rules-approved.json").exists(), "{reason}");
     }
 }
 

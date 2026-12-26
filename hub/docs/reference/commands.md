@@ -59,11 +59,7 @@ The folder holds these files, among others:
 - `rules-archive.md`: ended rules, moved out by `hub rules prune` or
   by `hub approval`.
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
-  approved. The `hub approval` command, which `hub --help`
-  does not list, writes it when `request`, pdev's approval
-  program, runs that command.
-  `pdev/docs/reference/request-command.md` describes the JSON that
-  `request` and the command exchange.
+  approved, written by [`hub approval`](#approval).
 
 ## --machine
 
@@ -317,6 +313,70 @@ the tag is unknown, stays live, and a line
 `moved N ended rules to rules-archive.md; M live rules left`.
 When rules have ended and `rules-approved.json` does not parse, `prune`
 exits 1 and moves no rule.
+
+### approval
+
+`hub approval prepare|run` is the approval adapter of the tool
+`hub-rules`. `hub --help` does not list it, since no person types it.
+pdev starts it when an agent asks to change `rules.md`:
+
+```sh
+request hub-rules ACTION FILE
+```
+
+`request` asks the user and runs the change once after a yes. The
+change goes to the `rules.md` of the folder the agent ran `request`
+in, so the agent runs it in the run folder. FILE holds one JSON
+object with lists of whole lines, such as
+`{"add": ["- keep app logs for a day"]}`. Its lists must fit ACTION:
+
+| ACTION | FILE holds | The change |
+| --- | --- | --- |
+| `add-rules` | `add` | Appends each line to `rules.md`. |
+| `change-rules` | `remove` and `add` | Takes each `remove` line out of `rules.md` and appends each `add` line. |
+| `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
+| `adopt-rules` | `adopt` | Records the hash of each line, which is already in `rules.md`, and writes no line. |
+
+`prepare` only reads files. It builds the card the user reads and the
+payload that `run` writes from the same lines of FILE, and refuses a
+FILE it cannot show whole. `request` then exits 2 with the reason and
+saves nothing. `prepare` refuses:
+
+- An ACTION not in the table, or lists that do not fit it.
+- A FILE that is not one JSON object, or that holds a key other than
+  the three, one key twice, or a value that is not a list of text.
+- A line with a line break, an `add` line that does not start with
+  `- `, or one line listed twice.
+- A `remove` or `adopt` line that is not in `rules.md`, or an `add`
+  line that is already there.
+
+The card has the label `Hub`, the action in words, such as
+`add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
+folder's name. Its text starts with `rules.md in DIR`, the run folder's
+whole path, and then shows the change as a diff: `-` before a removed
+line, `+` before an added line and two spaces before an adopted line.
+A one-line change has its line as the card's subject and is asked on
+the phone. A longer change has a count as its subject and is answered
+in the Herdr popup or a terminal.
+
+`run` writes only the payload. It records the hash of each added or
+adopted line in `rules-approved.json`, with the request's ID and the
+day, drops the hash of each removed line, and replies with
+`approved; added N, removed N and adopted N lines in rules.md`. It
+writes nothing, and replies with a nonzero `exit` and `unchanged`,
+when:
+
+- `rules.md` no longer holds a `remove` or `adopt` line, or already
+  holds an `add` line. The reason is
+  `rules.md changed since the request; ask again`.
+- The payload is one `prepare` refuses.
+- `rules-approved.json` does not parse.
+
+Both steps exit 0 with one JSON reply on standard output. They exit 2
+with no reply when the call on standard input is not the JSON pdev
+sends or its `protocol` is not 1.
+`pdev/docs/reference/request-command.md` lists the fields of each call
+and reply.
 
 ### brief
 
