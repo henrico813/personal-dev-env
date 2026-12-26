@@ -32,7 +32,7 @@ const (
 // screen adds who asked from the Record, and the popup adds the queue position
 // from terminal.View.Queue.
 type Card struct {
-	Tool    string  `json:"tool"`    // Short label such as "Tracker"; GitHub's cards leave it empty.
+	Tool    string  `json:"tool"`    // Short label such as "Tracker"; an adapter may leave it empty.
 	Action  string  `json:"action"`  // Such as "comment" or "create issue".
 	Target  string  `json:"target"`  // Such as "#12"; empty for a create.
 	Where   string  `json:"where"`   // Repository, project or file.

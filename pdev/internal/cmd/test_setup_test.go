@@ -12,7 +12,7 @@ import (
 )
 
 // Unsetting HERDR_ENV keeps go test from opening popups in your Herdr, and
-// the no-op runnerStart keeps approvals from starting pde-gh. A test that
+// the no-op runnerStart keeps approvals from starting the test binary. A test that
 // needs either sets up a fake, as TestHerdrPopupUsesSocketRequest does.
 func TestMain(m *testing.M) {
 	runnerStart = func(*approval.Record) {}

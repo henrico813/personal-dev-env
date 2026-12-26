@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-// Starts a program as the runner of one request, as in pde-gh --pde-runner ID.
+// Starts pde-pr-approve as the runner of one request, as in
+// pde-pr-approve --pde-runner ID.
 const RunnerFlag = "--pde-runner"
 
 // Reports whether a process with this PID exists.
@@ -34,7 +35,7 @@ func StartDetached(program string, args ...string) (int, error) {
 }
 
 // Returns the path of name in this program's folder, where the installer
-// puts pde-gh beside pde-pr-approve, whatever PATH either was given.
+// puts every pdev program, whatever PATH this one was given.
 func FindSibling(name string) (string, error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -43,8 +44,8 @@ func FindSibling(name string) (string, error) {
 	return filepath.Join(filepath.Dir(self), name), nil
 }
 
-// Starts program as the runner of rec and saves its PID into rec. Callers
-// hold the request lock.
+// Starts program, the pde-pr-approve path, as the runner of rec and saves its
+// PID into rec. Callers hold the request lock.
 func StartRunner(rec *Record, program string) {
 	pid, err := StartDetached(program, RunnerFlag, rec.ID)
 	if err != nil {

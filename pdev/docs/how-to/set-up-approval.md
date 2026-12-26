@@ -11,7 +11,10 @@ so their requests reach you in Herdr and on your phone. Keep your normal
    ```
 
    [How it gets installed](../explanation/request-flow.md#how-it-gets-installed)
-   says what this puts in place.
+   says what this puts in place. One piece is
+   `~/.config/pde/approval-adapters.d/github.json`, which names `pde-gh`
+   as the program that changes GitHub; `pde-gh-write` files no request
+   without it.
 
 2. Restart every OpenCode server and client. A server started before the
    install keeps its old `PATH`, so its agents can get past the guard; see

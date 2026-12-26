@@ -34,7 +34,7 @@ such process was saved, so there is nothing to check in step 3. For
 |---|---|---|
 | `pending`, `dismissed: true` | You dismissed it, so it no longer opens on its own | Press Ctrl+b and then `a` in Herdr, run `pde-pr-approve ID`, or have the agent rerun the command |
 | `pending` | Nobody has answered | Check the runner and the phone question in step 3 |
-| `approved` | Answered, but `gh` has not run | Check the runner and the `gh` path in step 3 |
+| `approved` | Answered, but `gh` has not run | Check the runner and the registry file in step 3 |
 | `declined` | Declined | Ask again with a change, or after four hours |
 | `running` | A run stopped partway, and `gh` may already have posted | Check GitHub before asking again |
 | `ran` | Done | Rerun the command to print what `gh` printed |
@@ -57,8 +57,22 @@ A running runner prints a line ending in `--pde-runner ID`, and a running
 phone question one ending in `--moshi-ask ID`. No output means that program
 is gone. For an agent in Herdr, a running phone question sends nothing to
 the phone until the request is 30 seconds old.
-If the record is `approved` and the file named by `gh` is missing,
-the runner could not run it and left it approved for the next rerun.
+If the record stays `approved`, the registry no longer names the program
+in the record's `adapter` field for its tool, so nothing may run it.
+`pde-gh-write` then prints `cannot run approved ID`. Run
+`pde-installer install` to write the file again, then rerun the command.
+
+If `pde-gh-write` prints `no approval adapter is registered for "github"`,
+no file in `~/.config/pde/approval-adapters.d/` names the tool `github`,
+so it filed nothing. `pde-installer install` writes `github.json` there on
+a full install. An error that names a file in that folder means the file
+is not JSON; fix or remove it, since one broken file stops every tool's
+requests. [Adapter registry files](../reference/adapter-registry.md) has
+the rules.
+
+A record that is `ran` with a nonzero `exit_code` and `cannot find gh` in
+`output` was approved when no `gh` could be found. Rerun the command with
+`--retry` before `pr` to ask again.
 
 If `moshi_error` is set, the last phone question ended without an
 answer, and the waiting command printed `the phone question failed`.

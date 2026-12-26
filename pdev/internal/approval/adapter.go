@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 )
 
-// Makes one approved change to a tool, such as GitHub. RunApproved calls it at
+// Makes one approved change to a tool, such as a tracker. RunApproved calls it at
 // most once per request, under the request lock.
 type Runner interface {
-	// The tool's name in approval-runs.log, such as "github" or a registry
-	// file's "tracker".
+	// The tool's name in its registry file and in approval-runs.log, such as
+	// "github" or "tracker".
 	Tool() string
 	// An error, or a nonzero Exit without Unchanged, means the tool may have
 	// changed, so RunApproved never runs the request again.
@@ -17,7 +17,7 @@ type Runner interface {
 }
 
 // A Runner that also turns an agent's request into what the user approves.
-// execAdapter starts a registered program, and pde-gh has GitHub's built in.
+// FindAdapter returns the only one, which starts the tool's registered program.
 type Adapter interface {
 	Runner
 	// Must not change the tool. It returns *Refusal for a request the agent
@@ -36,13 +36,6 @@ type Prepared struct {
 type Refusal struct{ Reason string }
 
 func (r *Refusal) Error() string { return r.Reason }
-
-// A Runner that can tell before a run starts that it cannot run, such as
-// GitHub's with no gh. RunApproved then keeps the request approved for a
-// later call.
-type readyChecker interface {
-	CheckReady(in RunInput) error
-}
 
 // What a Runner gets for one approved request.
 type RunInput struct {

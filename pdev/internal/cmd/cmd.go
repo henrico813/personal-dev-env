@@ -17,11 +17,13 @@ const (
 func Main(args []string) int {
 	if len(args) == 3 {
 		switch args[1] {
-		// pde-gh starts these two detached, beside itself.
+		// The program that files a request starts these three detached.
 		case "--moshi-ask":
 			return moshiAsk(args[2:])
 		case "--herdr-notify":
 			return notifyHerdr(args[2])
+		case approval.RunnerFlag:
+			return runOnceAnswered(args[2])
 		}
 	}
 	// Herdr runs this in the popup and passes the request ID in
@@ -36,15 +38,3 @@ func Main(args []string) int {
 }
 
 var stderr io.Writer = os.Stderr
-
-// pde-gh runs approved requests. Tests replace runnerStart so they never
-// start it.
-var runnerStart = startGHRunner
-
-func startGHRunner(rec *approval.Record) {
-	path, err := approval.FindSibling("pde-gh")
-	if err != nil {
-		return
-	}
-	approval.StartRunner(rec, path)
-}

@@ -10,15 +10,31 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 )
 
+// Environment variables that carry a test's shortened value to the adapter
+// program, which is this test binary started again. Only test code reads them.
+const (
+	mergePollEnv   = "PDEV_TEST_MERGE_POLL"
+	cardTimeoutEnv = "PDEV_TEST_CARD_TIMEOUT"
+	cardProgramEnv = "PDEV_TEST_CARD_PROGRAM"
+)
+
 // The failing approveProgram keeps go test from reaching your Herdr or phone
-// through pde-pr-approve, and the no-op runnerStart from starting the test
-// binary as a runner. A test that needs either sets up a fake itself.
+// through pde-pr-approve, and the no-op runnerStart from starting a runner. A
+// test that needs either sets up a fake itself.
 func TestMain(m *testing.M) {
+	// The registry file below names this binary, so pdev starts it as the
+	// adapter program of "github".
+	startedAsAdapter := len(os.Args) > 1 && os.Args[1] == adapterMode
+	if startedAsAdapter {
+		applyTestValues()
+		os.Exit(Main(os.Args))
+	}
 	runnerStart = func(*approval.Record) {}
 	approveProgram = func() (string, error) { return "", errors.New("tests set approveProgram") }
 	os.Unsetenv("HERDR_ENV")
@@ -37,13 +53,15 @@ func runOutsideCheckout(m *testing.M) int {
 	if err := os.Chdir(dir); err != nil {
 		panic(err)
 	}
-	hideRealCard(dir)
+	hideRealPrograms(dir)
+	registerTestBinary(dir)
 	return m.Run()
 }
 
-// Puts a card command that does nothing first on PATH, so merge tests never
-// change real cards. A test that checks card puts its own fake before it.
-func hideRealCard(dir string) {
+// Puts a card that does nothing and a gh that fails first on PATH, so no test
+// changes real cards or reaches GitHub. A test that checks either puts its own
+// fake before them.
+func hideRealPrograms(dir string) {
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0o700); err != nil {
 		panic(err)
@@ -51,9 +69,73 @@ func hideRealCard(dir string) {
 	if err := os.WriteFile(filepath.Join(bin, "card"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		panic(err)
 	}
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		panic(err)
+	}
 	if err := os.Setenv("PATH", bin+":"+os.Getenv("PATH")); err != nil {
 		panic(err)
 	}
+}
+
+// Writes the registry file an install writes for "github" into a config
+// folder under dir, with this test binary as the program.
+func registerTestBinary(dir string) {
+	config := filepath.Join(dir, "config")
+	entry, err := json.Marshal(map[string]any{
+		"tool":    toolName,
+		"program": findTestBinary(),
+		"args":    []string{adapterMode},
+	})
+	if err != nil {
+		panic(err)
+	}
+	registry := filepath.Join(config, "pde", "approval-adapters.d")
+	if err := os.MkdirAll(registry, 0o700); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(registry, "github.json"), entry, 0o600); err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("XDG_CONFIG_HOME", config); err != nil {
+		panic(err)
+	}
+}
+
+// Returns this test binary's path, which the registry names as the adapter
+// program.
+func findTestBinary() string {
+	self, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+	return self
+}
+
+// Sets the values a test passed in the environment, in the adapter program.
+func applyTestValues() {
+	for name, variable := range map[string]*time.Duration{
+		mergePollEnv:   &mergePoll,
+		cardTimeoutEnv: &cardTimeout,
+	} {
+		value, err := time.ParseDuration(os.Getenv(name))
+		if err == nil {
+			*variable = value
+		}
+	}
+	if card := os.Getenv(cardProgramEnv); card != "" {
+		cardProgram = func() (string, error) { return card, nil }
+	}
+}
+
+// Returns the adapter the test registry names for "github", which starts this
+// test binary.
+func findGitHubAdapter(t *testing.T) approval.Adapter {
+	t.Helper()
+	adapter, err := approval.FindAdapter(toolName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return adapter
 }
 
 // discardStderr hides this program's messages for one test.
@@ -74,7 +156,7 @@ func buildGitHubRecord(t *testing.T, rec approval.Record, approved approvedComma
 	approved.Directory = rec.Directory
 	rec.Version = approval.RecordVersion
 	rec.Tool = toolName
-	rec.Adapter = "pde-gh"
+	rec.Adapter = findTestBinary()
 	rec.Action = approved.Args[1]
 	rec.Payload = payload
 	rec.PayloadSHA256 = hex.EncodeToString(sum[:])

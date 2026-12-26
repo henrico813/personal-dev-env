@@ -184,9 +184,9 @@ func TestRunApprovedChecksRecordBeforeRun(t *testing.T) {
 			want: OutcomeRefused,
 		},
 		{
-			name: "record names a built-in adapter",
+			name: "record saved before its tool had a registry file",
 			change: func(_ *testing.T, rec *Record, _ *execAdapter) {
-				rec.Adapter = builtInAdapters["github"]
+				rec.Adapter = "demo-adapter"
 			},
 			want: OutcomeRefused,
 		},
