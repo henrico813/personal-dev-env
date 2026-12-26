@@ -127,6 +127,7 @@ Each approval promise, and the tests that fail when it breaks:
 | Restarting the runner or phone question keeps the request's age | `TestRunnerRestartKeepsRequestAge`, `TestMoshiRerunRestartsDeadAsk` |
 | An approval given after the agent stops waiting still runs, for any tool and without gh on `PATH` | `TestRunnerRunsRegisteredProgramOnceApproved`, `TestRunUsesSavedGHWithoutPATH`, `TestApprovalRestartsDeadRunner` |
 | Only the real gh runs, never one in the checkout | `TestRealGHIgnoresEmptyPATHEntry` |
+| The phone question, the terminal question and the notification title name a request by its tool, never as one kind of request | `TestMoshiAskNamesToolAsSource`, `TestAskYesNoNamesNoTool`, `TestNotificationTitleNamesToolAndComputer` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |
 | One approval merges one PR of a stack, never the PRs below it | `TestMergeRefusesMidStackPR` |

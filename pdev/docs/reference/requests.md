@@ -213,8 +213,9 @@ next to the requested ones.
 
 ### Opening the Popup
 
-When `HERDR_ENV` is `1`, `pde-gh-write` starts
-`pde-pr-approve --herdr-notify ID` for a new request, which saves the
+When `HERDR_ENV` is `1`, the program that files a request, such as
+`pde-gh-write`, starts `pde-pr-approve --herdr-notify ID` for a new
+request, which saves the
 agent's pane, workspace and title, then does these steps. Their errors do not stop the request; a popup that
 does not open changes the notification in step 3:
 
@@ -313,9 +314,9 @@ every client that opens it, a phone included.
 moshi-hook ask --require-remote --source TOOL --timeout 4h QUESTION
 ```
 
-`TOOL` is the request's registry name, `github` for a pull request
-write. When the request's card shows a tool name, `--label NAME` follows
-`--source TOOL`, so the phone shows that name.
+`TOOL` is the request's registry name, such as `github`. When the
+request's card shows a tool name, `--label NAME` follows `--source TOOL`,
+so the phone shows that name.
 
 `QUESTION` is `Approve` and the first context line, followed by the other
 context lines, built from the saved record. Only these lines go to Moshi;

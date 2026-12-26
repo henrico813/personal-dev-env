@@ -1,7 +1,8 @@
 # Approve or Decline a Request
 
-Use this when an agent waits for your approval to write to a pull request.
-Its command prints a line that starts with
+Use this when an agent waits for your approval to change a tool, such as
+to write to a pull request. Its command prints a line that says it waits
+for approval, such as one that starts with
 `pde-gh-write: waiting for approval`; the long ID in that line names the
 request. Every popup key is in the
 [reference](../reference/requests.md#herdr-popup), and the reasons for the
@@ -10,9 +11,9 @@ safeguards are in
 
 ## In the Herdr Popup
 
-1. Read the first lines: what is asked and of which PR, the repository,
-   the Herdr workspace and agent, and the PR's title. The text that will
-   be posted follows.
+1. Read the first lines: what is asked and of what, where it is, the
+   Herdr workspace and agent, and its subject, such as a pull request's
+   number, repository and title. The text that will be posted follows.
 2. To read the whole request, type `v`. It opens in `less`; press `q` to
    come back.
 3. To see what the agent is doing first, type `g`. The popup closes and
@@ -25,7 +26,8 @@ waiting but no longer opens on its own. To bring it back, press `prefix+a`
 (Ctrl+b, then a) in Herdr, or have the agent rerun the command.
 
 A notification titled `Approval on HOST` names the computer that
-asked and, when the popup opened, its workspace. If `HOST` is another
+asked and, when the popup opened, its workspace. When the request shows a
+tool name, the title starts with that name. If `HOST` is another
 computer, select that computer in Herdr, then go to that workspace.
 
 Herdr shows one popup at a time. If a notification says
@@ -66,7 +68,7 @@ shows "timed out"; answering it changes nothing.
 2. In a terminal you type into yourself, not through an agent, run
    `pde-pr-approve ID`.
 3. Read the request in `less`, then press `q`.
-4. Type `yes` or `no` and press Enter.
+4. At `Approve this request?`, type `yes` or `no` and press Enter.
 
 ## Decline a Request You Do Not Recognize
 

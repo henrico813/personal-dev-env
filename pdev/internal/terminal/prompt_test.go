@@ -67,9 +67,9 @@ func waitForQuestion(t *testing.T, master *os.File) {
 	}
 }
 
-// The terminal answers a request of any tool, so its question must not call
-// the request a pull request. A tracker comment asked as "this pull request"
-// reads as a different request from the one shown above the question.
+// The terminal answers a request of any tool, so its question must name no
+// tool's kind of request. A question that names one kind reads as a different
+// request from the one shown above it.
 func TestAskYesNoNamesNoTool(t *testing.T) {
 	master, terminal := approvaltest.OpenPTY(t)
 

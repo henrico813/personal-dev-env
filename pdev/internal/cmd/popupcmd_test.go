@@ -71,7 +71,7 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
 	for i, id := range []string{"first", "second"} {
-		rec := buildGitHubRecord(id, approval.StatePending)
+		rec := buildTrackerRecord(id, approval.StatePending)
 		rec.Created = now.Add(time.Duration(i) * time.Second)
 		rec.Workspace = "app"
 		rec.SessionTitle = "fix login"
@@ -134,7 +134,7 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The request was last changed an hour ago.
 	saved := time.Now().Add(-time.Hour).Round(0)
-	rec := buildGitHubRecord("dismissed", approval.StatePending)
+	rec := buildTrackerRecord("dismissed", approval.StatePending)
 	rec.Updated = saved
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)

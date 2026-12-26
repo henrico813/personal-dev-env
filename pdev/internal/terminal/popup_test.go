@@ -22,7 +22,7 @@ func TestPopupScreenFitsHerdrPane(t *testing.T) {
 	rec := &approval.Record{
 		ID: "123456789",
 		Card: approval.Card{
-			Action: "PR approval",
+			Action: "add comment",
 			Full:   strings.Repeat("request text that must be clipped ", 4),
 			Risk:   approval.RiskNormal,
 			Phone:  approval.PhoneAsk,
@@ -58,13 +58,9 @@ func TestPopupScreenFitsHerdrPane(t *testing.T) {
 	}
 }
 
-// The approver decides on the text that will be posted. In live testing the
-// 37x14 popup first showed the ID, time, and command lines of the full
-// approval text instead of the title and body. Later the context lines
-// (repository, Herdr session, PR title) filled its three request rows, so a
-// comment's body and an edit's changed lines were not shown at all. With
-// two-row buttons, the six rows below the first line hold the three context
-// lines and three lines of the body.
+// The approver decides on the text that will be posted, so the popup must
+// show it beside the context lines. With two-row buttons, the six rows below
+// the first line hold the three context lines and three lines of the body.
 func TestPopupShowsPostedTextBesideContext(t *testing.T) {
 	context := approval.Record{
 		Workspace:    "app",
@@ -85,7 +81,7 @@ func TestPopupShowsPostedTextBesideContext(t *testing.T) {
 	edit.Card.Action = "edit"
 	edit.Card.Subject = "New title"
 	edit.Card.Preview.Text = "-Old title\n+New title"
-	edit.Card.Full = "Changes from the current pull request\nTitle:\n-Old title\n+New title\n"
+	edit.Card.Full = "Changes from the current values\nTitle:\n-Old title\n+New title\n"
 	cases := []struct {
 		name string
 		rec  approval.Record
@@ -153,7 +149,7 @@ func TestPopupDrawsTrackerCard(t *testing.T) {
 // Cutting a long title by bytes split such a character and drew invalid text,
 // so lines are cut by character.
 func TestPopupClipsWithoutSplittingCharacters(t *testing.T) {
-	card := approval.Card{Action: "create PR", Subject: strings.Repeat("é", 60)}
+	card := approval.Card{Action: "add rules", Subject: strings.Repeat("é", 60)}
 
 	lines, _ := PopupScreen(View{Request: &approval.Record{Card: card}, Queue: "1 of 1"}, 37, 14)
 
@@ -211,7 +207,7 @@ func TestPopupDiscardsEarlyInput(t *testing.T) {
 		choice, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
-			buildCommandRecord("PR approval"),
+			buildCommandRecord("add comment"),
 			"1 of 1",
 			0,
 			nil,
@@ -244,7 +240,7 @@ func TestPopupDismissesWithoutAnswer(t *testing.T) {
 		choice, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
-			buildCommandRecord("PR approval"),
+			buildCommandRecord("add comment"),
 			"1 of 1",
 			0,
 			nil,
@@ -282,7 +278,7 @@ func TestPopupIgnoresEscKey(t *testing.T) {
 				choice, _ := AskPopup(
 					approvaltest.PopupTerminal(t, terminal),
 					terminal,
-					buildCommandRecord("PR approval"),
+					buildCommandRecord("add comment"),
 					"1 of 1",
 					0,
 					nil,
@@ -317,7 +313,7 @@ func TestPopupRejectsLoneY(t *testing.T) {
 		choice, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
-			buildCommandRecord("PR approval"),
+			buildCommandRecord("add comment"),
 			"1 of 1",
 			0,
 			nil,
@@ -352,13 +348,13 @@ func TestPopupTapApproves(t *testing.T) {
 	master, terminal := approvaltest.OpenPTY(t)
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	// Find the APPROVE rows the popup will draw at this size.
-	_, layout := PopupScreen(View{Request: buildCommandRecord("PR approval")}, 37, 14)
+	_, layout := PopupScreen(View{Request: buildCommandRecord("add comment")}, 37, 14)
 	result := make(chan string, 1)
 	go func() {
 		choice, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
-			buildCommandRecord("PR approval"),
+			buildCommandRecord("add comment"),
 			"1 of 1",
 			0,
 			nil,
@@ -393,7 +389,7 @@ func TestPopupRedrawsWhenResized(t *testing.T) {
 		choice, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
-			buildCommandRecord("create PR"),
+			buildCommandRecord("add rules"),
 			"1 of 1",
 			0,
 			nil,

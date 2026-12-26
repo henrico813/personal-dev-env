@@ -1,9 +1,9 @@
 # Why Popup and Phone Answers Are Safe
 
-When an agent asks to post to a pull request, two quick ways to answer
-appear on their own: a small approval window, the popup, in Herdr, the
-terminal program the agents run in; and a yes-or-no question on your phone
-through the Moshi app. Both are easy to answer by accident: a phone tap
+When an agent asks to change a tool, such as to post to a pull request,
+two quick ways to answer appear on their own: a small approval window,
+the popup, in Herdr, the terminal program the agents run in; and a
+yes-or-no question on your phone through the Moshi app. Both are easy to answer by accident: a phone tap
 can land on the wrong spot, and keys typed for an agent can land in the
 popup. This page explains what keeps an answer from counting unless you
 meant it. The keys, sizes, and limits themselves are in the
@@ -95,7 +95,7 @@ size of 37 columns by 14 rows, the popup looks like this:
 comment #12                    1 of 2  <- what is asked; queue position
 octo/app                               <- repository
 app / review login fix                 <- Herdr workspace / agent's title
-Fix login timeout                      <- the PR's title
+Fix login timeout                      <- the subject    
 Looks good. One question:              <- the comment, as much as fits
 should the timeout be 30s?
 The old value was 10s.

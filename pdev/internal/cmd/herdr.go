@@ -96,10 +96,10 @@ func herdrPath() string {
 
 // A Herdr client attached to several computers shows each one's
 // notifications without saying which computer sent it, and the popup is
-// drawn only when that computer is selected. A card with no tool label
-// gets the title "PR approval on HOST".
+// drawn only when that computer is selected. A card with no tool name
+// gets the title "Approval on HOST".
 func notificationTitle(c approval.Card) string {
-	title := "PR approval"
+	title := "Approval"
 	if c.Tool != "" {
 		title = c.Tool + " approval"
 	}

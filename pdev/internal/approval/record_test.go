@@ -100,7 +100,7 @@ func TestLoadRecordRefusesOtherVersions(t *testing.T) {
 	}{
 		{
 			name: "no version",
-			file: `{"id": "req1", "state": "approved", "args": ["pr", "merge", "12"]}`,
+			file: `{"id": "req1", "state": "approved", "args": ["comment", "12"]}`,
 		},
 		{
 			name:      "newer version",
