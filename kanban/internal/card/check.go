@@ -92,6 +92,44 @@ func CheckTitle(rules NameRules, title string) []TitleFinding {
 	return findings
 }
 
+// Returns title changed to pass CheckTitle, for card research, which must
+// not stop to ask about a title. "fix GPT-4 [notes]." becomes "Fix GPT 4
+// notes", and a long title is cut at a word.
+func FixTitle(rules NameRules, title string) string {
+	words := strings.Fields(badNameChars.ReplaceAllString(title, ""))
+	keys := findTitleKeys(rules, strings.Join(words, " "))
+	for index, word := range words {
+		// A word read as a key is often a version, such as GPT-4, so it
+		// keeps its parts.
+		if slices.Contains(keys, strings.Trim(word, titleKeyTrim)) {
+			words[index] = strings.ReplaceAll(word, "-", " ")
+		}
+	}
+	fixed := strings.TrimRight(cutAtWord(strings.Join(words, " "), TitleLimit), " .,;-")
+	if fixed == "" {
+		return ""
+	}
+	first, size := utf8.DecodeRuneInString(fixed)
+	return string(unicode.ToUpper(first)) + fixed[size:]
+}
+
+// Cuts text to at most limit characters, at the last space that fits.
+// Looking one character past the limit keeps a word that ends right at it.
+func cutAtWord(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	cut := string(runes[:limit+1])
+	if space := strings.LastIndex(cut, " "); space > 0 {
+		return cut[:space]
+	}
+	return string(runes[:limit])
+}
+
+// The punctuation around a title word that findTitleKeys ignores.
+const titleKeyTrim = ".,:;!?()\"'"
+
 // Lists the title's words that read as a card key or a plan key, in any
 // case, such as DEMO-001.
 func findTitleKeys(rules NameRules, title string) []string {
@@ -99,7 +137,7 @@ func findTitleKeys(rules NameRules, title string) []string {
 	planFile, _ := rules.FindNameRule("plan_file")
 	keys := []string{}
 	for _, word := range strings.Fields(title) {
-		word = strings.Trim(word, ".,:;!?()\"'")
+		word = strings.Trim(word, titleKeyTrim)
 		// plan_file reads a whole file name, so the word gets its suffix.
 		if matchesWholeIgnoringCase(cardKey, word) || matchesWholeIgnoringCase(planFile, word+".md") {
 			keys = append(keys, word)

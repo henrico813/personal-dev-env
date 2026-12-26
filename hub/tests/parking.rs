@@ -279,7 +279,7 @@ fn run_send_skips_workspace_of_longer_key() {
     assert_eq!(created[0].label, "DEMO-KB-007 impl");
 }
 
-/// A message held for a live worker that is parked before it goes out
+/// A message held for a running worker that is parked before it goes out
 /// must reopen the worker, then reach it once it starts. Without this,
 /// a send that races a park leaves the message held forever.
 #[test]

@@ -18,13 +18,13 @@ use crate::commands::auto;
 use crate::external::cards::{CardKey, ListedCard, Stage};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::shared::events::{self, Memory};
-use crate::shared::lifecycle;
+use crate::shared::hub_names;
 use crate::shared::questions::OpenQuestion;
 use crate::shared::run_folder::{APPROVED_FILE, RunFolder};
 use crate::shared::{HubError, Tools};
 
-/// How long a run goes with no news from its cards before it counts as
-/// quiet.
+/// How long an auto run goes with no news from its cards before it
+/// counts as quiet.
 const QUIET_AFTER: SignedDuration = SignedDuration::from_mins(15);
 
 /// The width of the user's phone terminal.
@@ -35,12 +35,12 @@ pub(crate) struct CardFacts {
     pub key: CardKey,
     /// Its worker wrote `status-<key>-auto.md`.
     pub has_status: bool,
-    /// The Herdr state of each live agent named after the card.
+    /// The Herdr state of each running agent named after the card.
     pub live: Vec<AgentStatus>,
 }
 
-/// A run in which no worker works, waits on a job or sent news for 15
-/// minutes.
+/// An auto run in which no worker works, waits on a job or sent news
+/// for 15 minutes.
 pub(crate) struct QuietRun {
     /// The newest news from the run's cards, or the approval.
     pub since: Timestamp,
@@ -50,7 +50,7 @@ pub(crate) struct QuietRun {
     pub end_brief_sent: bool,
 }
 
-/// Where a quiet run stands once its cards are read.
+/// Where a quiet auto run stands once its cards are read.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
     /// The run ended, for the reason given, such as `every card
@@ -59,7 +59,7 @@ pub(crate) enum Verdict {
     Stalled(Stall),
 }
 
-/// A stalled run, with why each card that is not done waits.
+/// A stalled auto run, with why each card that is not done waits.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Stall {
     pub since: Timestamp,
@@ -145,7 +145,7 @@ pub(crate) fn read_approval_time(approved_text: &str, now: &Zoned) -> Option<Zon
 
 /// Returns the run as quiet when neither its auto hub `auto-hub-<N>`,
 /// N being NUMBER, nor any of its cards' workers works in Herdr, no
-/// live agent waits on a job with `hub wait`, and no news
+/// running agent waits on a job with `hub wait`, and no news
 /// came from the cards in the last 15 minutes. News is a status file
 /// change, a report or a message the hub delivered, and the approval
 /// counts as news. Returns `None` while the run makes progress.
@@ -164,7 +164,7 @@ pub(crate) fn find_quiet_run(
 ) -> Result<Option<QuietRun>, HubError> {
     let card_agents: Vec<(&CardKey, &Agent)> = agents
         .iter()
-        .filter(|agent| agent.machine.is_none() && !lifecycle::is_hub_name(&agent.name))
+        .filter(|agent| agent.machine.is_none() && !hub_names::is_hub_name(&agent.name))
         .filter_map(|agent| {
             let found = CardKey::find_in_name(&agent.name)?;
             keys.iter()

@@ -26,8 +26,8 @@ pub struct SendRequest {
 
 /// Sends the message now when the session can take it. Otherwise it
 /// holds the message behind any older one, reopens a parked session
-/// and holds the message until it starts, or sends it to the session
-/// that took over the card after a handoff. The message file is
+/// and holds the message until it starts, or sends it to the session's
+/// successor, the session that took over the card. The message file is
 /// written before Herdr is called, so a crash leaves it as `.sending`
 /// and the text stays on disk.
 ///

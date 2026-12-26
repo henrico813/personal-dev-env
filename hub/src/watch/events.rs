@@ -15,8 +15,10 @@ use crate::shared::HubError;
 use crate::shared::events;
 use crate::shared::run_folder::RunFolder;
 
-/// The `why` of a stall prod, which `load_watch_memory` looks for.
-pub(crate) const STALL_WHY: &str = "stalled";
+/// The `why` of an idle prod. Older lines of the event log, which
+/// `load_watch_memory` reads, already hold `stalled`, so the value
+/// keeps that word.
+pub(crate) const IDLE_PROD_WHY: &str = "stalled";
 
 /// One line of the log that the watch reads or writes.
 #[derive(Serialize, Deserialize)]
@@ -37,7 +39,8 @@ pub(crate) enum WatchEvent {
     /// `run_watch_start` named `hub` as the run's hub.
     WatchStarted { hub: String },
     /// The watch prompted worker NAME while Herdr's state number was
-    /// `state_seq`, for `why`, such as a stall or an ended wait.
+    /// `state_seq`, for `why`, such as an ended wait or an idle worker
+    /// that owes a report.
     WorkerProdded {
         name: String,
         state_seq: u64,
@@ -47,7 +50,7 @@ pub(crate) enum WatchEvent {
     /// modified at `mtime_ns` waited 10 minutes while the run's hub was
     /// gone from Herdr.
     PhoneAlerted { name: String, mtime_ns: u64 },
-    /// The watch told the phone the run stalled, with no news since
+    /// The watch told the phone the auto run stalled, with no news since
     /// `since`.
     StallAlerted { since: Timestamp },
     /// The watch found the quiet run ended, its cards all done or its
@@ -67,8 +70,8 @@ pub(crate) struct WatchMemory {
     pub hub_since: Option<Timestamp>,
     /// The Herdr state number of each worker's last prod.
     pub prodded: BTreeMap<String, u64>,
-    /// When each worker's last stall prod went out.
-    pub stall_prods: BTreeMap<String, Timestamp>,
+    /// When each worker's last idle prod went out.
+    pub idle_prods: BTreeMap<String, Timestamp>,
     /// The `mtime_ns` of each name's last report that sent a phone
     /// notification.
     pub alerted: BTreeMap<String, u64>,
@@ -110,8 +113,8 @@ pub(crate) fn load_watch_memory(run: &RunFolder) -> Result<WatchMemory, HubError
                 state_seq,
                 why,
             } => {
-                if why == STALL_WHY {
-                    memory.stall_prods.insert(name.clone(), line.at);
+                if why == IDLE_PROD_WHY {
+                    memory.idle_prods.insert(name.clone(), line.at);
                 }
                 memory.prodded.insert(name, state_seq);
             }

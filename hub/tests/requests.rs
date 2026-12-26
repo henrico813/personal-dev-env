@@ -12,7 +12,7 @@ use common::{TestTools, make_agent};
 
 const NOW: &str = "2026-11-16T10:00:00Z";
 
-/// Test tools with two live agents, demo-kb-007-impl matched by pane
+/// Test tools with two running agents, demo-kb-007-impl matched by pane
 /// and demo-kb-008-impl by session ID `ses_008`, and an empty
 /// approval request folder.
 fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
@@ -29,16 +29,21 @@ fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
     (test_tools, requests)
 }
 
-/// A saved merge request for demo/app #20, last changed `changed_age`
-/// before `NOW`, filed from `source` (a `pane_id` or `session_id`).
+/// A saved request to merge number 20 in demo/app, with the `card`
+/// object pdev writes. It last changed `changed_age` before `NOW`, and
+/// `source` holds the `pane_id` or `session_id` that filed it.
 fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDuration, source: Value) {
     let now: Timestamp = NOW.parse().unwrap();
     let mut request = json!({
-        "version": 1,
         "id": id,
         "state": state,
-        "tool": "github",
-        "payload": {"repo": "demo/app", "args": ["pr", "merge", "20"]},
+        "card": {
+            "tool": "",
+            "action": "merge",
+            "target": "#20",
+            "where": "demo/app",
+            "subject": "Add the thing",
+        },
         "updated": (now - changed_age).to_string(),
     });
     request
@@ -51,7 +56,7 @@ fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDurati
 /// Hubs read a request gone from a quick check as stale when its file
 /// said `ran`, and repeated "approval waits" after the user approved.
 /// Each row must give the file's own state, with `expired` for a
-/// pending request past four hours, and name the live session that
+/// pending request past four hours, and name the running session that
 /// filed it, newest change first.
 #[test]
 fn run_requests_shows_state_and_filing_session() {
@@ -92,18 +97,18 @@ fn run_requests_shows_state_and_filing_session() {
         outcome.lines,
         [
             "REF      SESSION           STATE     AGE    SUMMARY",
-            "Aaa0005  -                 approved  2m     app #20 merge",
-            "Aaa0004  demo-kb-008-impl  pending   5m     app #20 merge",
-            "Aaa0001  demo-kb-007-impl  ran       40m    app #20 merge",
-            "Aaa0002  demo-kb-007-impl  expired   5h00m  app #20 merge",
+            "Aaa0005  -                 approved  2m     merge #20, demo/app",
+            "Aaa0004  demo-kb-008-impl  pending   5m     merge #20, demo/app",
+            "Aaa0001  demo-kb-007-impl  ran       40m    merge #20, demo/app",
+            "Aaa0002  demo-kb-007-impl  expired   5h00m  merge #20, demo/app",
         ]
     );
 }
 
-/// A live session's finished request from over a day ago, a closed
+/// A running session's finished request from over a day ago, a closed
 /// session's finished request, and a run that died weeks ago would
 /// bury the requests a hub must act on, so they do not show beside
-/// a live session's recent one.
+/// a running session's recent one.
 #[test]
 fn run_requests_hides_old_or_orphaned_requests() {
     let (test_tools, requests) = make_tools_with_live_agents();
@@ -142,35 +147,46 @@ fn run_requests_hides_old_or_orphaned_requests() {
         outcome.lines,
         [
             "REF      SESSION           STATE  AGE  SUMMARY",
-            "Aaa0001  demo-kb-007-impl  ran    40m  app #20 merge",
+            "Aaa0001  demo-kb-007-impl  ran    40m  merge #20, demo/app",
         ]
     );
 }
 
-/// pdev saves every tool's requests in one folder, a GitHub request
-/// beside another tool's. The list must name the other tool's request
-/// by the `card` object in its file, or the user never learns what
-/// waits.
+/// pdev saves every tool's requests in one folder, each with a `card`
+/// object that holds what the approval popup shows. A summary that
+/// dropped the tool label, the target or the place would leave the
+/// user unable to tell two waiting requests apart. A card with only
+/// a label or only a place must show what it has, with no stray
+/// punctuation. A file with an empty card or none must still show, as
+/// `-`, since it may wait too.
 #[test]
-fn run_requests_names_other_tool_by_card() {
+fn run_requests_summarizes_each_card_shape() {
     let (test_tools, requests) = make_tools_with_live_agents();
-    write_request(
-        &requests,
-        "aa0004",
-        "pending",
-        SignedDuration::from_mins(5),
-        json!({"session_id": "ses_008"}),
-    );
-    let approval = json!({
-        "version": 1,
-        "id": "bb0001",
-        "state": "pending",
-        "tool": "tracker",
-        "updated": "2026-11-16T09:58:00Z",
-        "pane_id": "w1:demo-kb-007-impl",
-        "card": {"tool": "Tracker", "action": "close issue", "target": "#12", "where": "PROJ project"},
-    });
-    fs::write(requests.join("bb0001.json"), approval.to_string()).unwrap();
+    let write_card = |id: &str, minutes: i64, card: Option<Value>| {
+        let now: Timestamp = NOW.parse().unwrap();
+        let mut request = json!({
+            "id": id,
+            "state": "pending",
+            "pane_id": "w1:demo-kb-007-impl",
+            "updated": (now - SignedDuration::from_mins(minutes)).to_string(),
+        });
+        if let Some(card) = card {
+            request["card"] = card;
+        }
+        fs::write(requests.join(format!("{id}.json")), request.to_string()).unwrap();
+    };
+    let labelled = json!({"tool": "Tracker", "action": "close issue", "target": "#12", "where": "PROJ project"});
+    let without_target =
+        json!({"tool": "", "action": "create PR", "target": "", "where": "demo/app"});
+    let label_only =
+        json!({"tool": "Tracker", "action": "", "target": "", "where": "PROJ project"});
+    let place_only = json!({"where": "demo/app"});
+    write_card("bb0001", 1, Some(labelled));
+    write_card("bb0002", 2, Some(without_target));
+    write_card("bb0003", 3, Some(label_only));
+    write_card("bb0004", 4, Some(place_only));
+    write_card("bb0005", 5, Some(json!({})));
+    write_card("bb0006", 6, None);
 
     let outcome = run_requests(&test_tools.tools(), false, NOW.parse().unwrap()).unwrap();
 
@@ -178,8 +194,12 @@ fn run_requests_names_other_tool_by_card() {
         outcome.lines,
         [
             "REF      SESSION           STATE    AGE  SUMMARY",
-            "Abb0001  demo-kb-007-impl  pending  2m   Tracker: close issue #12, PROJ project",
-            "Aaa0004  demo-kb-008-impl  pending  5m   app #20 merge",
+            "Abb0001  demo-kb-007-impl  pending  1m   Tracker: close issue #12, PROJ project",
+            "Abb0002  demo-kb-007-impl  pending  2m   create PR, demo/app",
+            "Abb0003  demo-kb-007-impl  pending  3m   Tracker, PROJ project",
+            "Abb0004  demo-kb-007-impl  pending  4m   demo/app",
+            "Abb0005  demo-kb-007-impl  pending  5m   -",
+            "Abb0006  demo-kb-007-impl  pending  6m   -",
         ]
     );
 }
@@ -201,5 +221,5 @@ fn run_requests_json_gives_summary_key() {
     let outcome = run_requests(&test_tools.tools(), true, NOW.parse().unwrap()).unwrap();
 
     let listed: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
-    assert_eq!(listed["requests"][0]["summary"], "app #20 merge");
+    assert_eq!(listed["requests"][0]["summary"], "merge #20, demo/app");
 }

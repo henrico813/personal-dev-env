@@ -36,32 +36,68 @@ func TestFindAdapterRefusesClash(t *testing.T) {
 	}
 }
 
-// A registry file named for "github" must not replace the built-in GitHub
-// runner, or a program the registry names would run GitHub writes.
-func TestFindAdapterRefusesGitHubTool(t *testing.T) {
+// No tool has an adapter without a registry file, so the user picks every
+// program that can change a tool. A tool no file names must be refused by
+// name, so the user knows which file to install.
+func TestFindAdapterRefusesUnregisteredTool(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "github.json", `{"tool": "github", "program": "/bin/true"}`)
+	writeRegistryFile(t, "tracker.json", `{"tool": "tracker", "program": "/bin/true"}`)
 
 	_, err := FindAdapter("github")
 
-	if err == nil {
-		t.Error("FindAdapter() accepted a registry file for the built-in github tool")
+	if !isErrorWith(err, `no approval adapter is registered for "github"`) {
+		t.Errorf("FindAdapter() = %v, want an error that names the unregistered tool", err)
 	}
 }
 
-// moshi-hook refuses a source with a capital letter, so such a tool name
-// would fail only at the phone. The user needs the file name to fix it.
-func TestFindAdapterRefusesCapitalToolName(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "tracker.json", `{"tool": "Tracker", "program": "/bin/true"}`)
+// moshi-hook refuses such a name as the source of a phone question, so the
+// tool would fail only at the phone. The user needs the file name to fix it.
+func TestFindAdapterRefusesBadToolNames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tool string
+	}{
+		{
+			name: "capital letter",
+			tool: "Tracker",
+		},
+		{
+			name: "33 characters",
+			tool: strings.Repeat("a", 33),
+		},
+		{
+			name: "starts with a dash",
+			tool: "-tracker",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			writeRegistryFile(t, "tracker.json", `{"tool": "`+tc.tool+`", "program": "/bin/true"}`)
 
-	_, err := FindAdapter("Tracker")
+			_, err := FindAdapter(tc.tool)
 
-	if err == nil {
-		t.Fatal("FindAdapter() = nil, want an error naming tracker.json")
+			if !isErrorWith(err, "tracker.json: tool") {
+				t.Errorf("FindAdapter() = %v, want an error naming tracker.json and its tool", err)
+			}
+		})
 	}
-	if !strings.Contains(err.Error(), "tracker.json") {
-		t.Errorf("FindAdapter() = %v, want an error naming tracker.json", err)
+}
+
+// The pattern allows a name of up to 32 characters, the longest moshi-hook
+// accepts. FindAdapter must accept one of exactly that length, or a tool
+// with a long name could never be registered.
+func TestFindAdapterAccepts32CharacterTool(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	tool := strings.Repeat("a", 32)
+	writeRegistryFile(t, "tracker.json", `{"tool": "`+tool+`", "program": "/bin/true"}`)
+
+	adapter, err := FindAdapter(tool)
+
+	if err != nil {
+		t.Fatalf("FindAdapter() = %v, want the adapter of a 32-character tool", err)
+	}
+	if adapter.Tool() != tool {
+		t.Errorf("FindAdapter() found the tool %q, want %q", adapter.Tool(), tool)
 	}
 }
 

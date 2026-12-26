@@ -34,6 +34,7 @@ named vault. The shape of the key and the file name comes from the
 | `card new PROJECT TITLE [--kind K] [--user] [--why TEXT]` | Makes a card in `draft` and prints its name. Refuses a title that breaks a [title rule](#title-rules). |
 | `card new PROJECT --from FILE [--user] [--why TEXT]` | Makes a card in `draft` with the title, kind and section text from FILE, laid out as `card new --help` shows. FILE may fill the Appendix with `### Agent Notes on SECTION` parts, but not Notes, the user's own text. Refuses any other heading, a repeated heading, and text before the first heading, so no line is lost. |
 | `card new PROJECT TITLE --adopt STAGE --user [--why TEXT] [--session [AGENT]]` | Makes a card straight in `active`, `in-review` or `blocked`, for work already under way. `blocked` needs `--why`. `--session` also records the agent's session, as `card link --session` does, but skips its check for a session on another card. |
+| `card research PROJECT (TITLE \| --from FILE) [--why TEXT] [--session [AGENT]]` | Makes a `research` card straight in `active`, for research the user asked for, and prints its name. Fixes a title that breaks a [title rule](#title-rules) instead of refusing it. FILE takes the `card new --from` layout, and its kind is always research. `--session` records the agent's session, as with `--adopt`. |
 | `card list [--stage S] [--project P] [--kind K] [--tabs \| --json]` | Prints one line per card: card key, stage, kind and title, in stage order. A long line is cut to 60 characters. With `--tabs`, each line holds the card key, stage, kind, project folder and whole title, split by tabs, for scripts such as `dream`. With `--json`, see [JSON output](#json-output). |
 | `card board [--json]` | Prints the count per stage, active and in-review each against its limit, and the in-review cards by `stage_date`, oldest first. When a card is blocked, it also prints their count and the oldest wait, and lists them, longest wait first, with days waited and the reason. See [Board](#board). |
 | `card show KEY [--section S] [--json]` | Prints the whole card, or one section with its items numbered from 1. S is any `##` heading of the card in any case, such as `"open questions"`. A section from [Sections](#sections) that the card lacks prints its heading alone. |
@@ -118,6 +119,7 @@ agent's kind and session id from `herdr agent get AGENT`, such as
 | any but `done` -> `dropped` | user | |
 | `dropped` -> `draft` | user | |
 | new card -> `active` or `in-review` | user, by adoption | |
+| new `research` card -> `active` | staff, with `card research` | |
 | new card -> `blocked` | user, by adoption | `--why` naming who it waits on |
 
 "user" moves need `--user`. "staff" moves are the staff agent's,
@@ -176,6 +178,10 @@ card: title refused:
   T2 label: "Board:"
 Write it as a commit title of at most 50 characters, such as "Retry failed uploads".
 ```
+
+`card research` fixes such a title instead: it drops refused
+characters, splits a key such as `GPT-4` into `GPT 4`, starts the
+title with a capital, and cuts it at a word to 50 characters.
 
 When a title passes, `card new` and `card set` print only the card's
 name. `card check` lists every broken rule of each card not in `done`
@@ -380,6 +386,7 @@ Appendix.
 | --- | --- |
 | `card new` | `draft: by NAME [for the user][. WHY]` |
 | `card new --adopt` | `STAGE: adopted by NAME for the user[. WHY]` |
+| `card research` | `active: research card by NAME[. WHY]` |
 | `card move` | `STAGE: by NAME [for the user][. WHY]` |
 | `card note` | `note (NAME): TEXT` |
 | `card merged` | `STAGE: by card merged for the user[. URL merged]` |
