@@ -2,10 +2,12 @@
 
 An adapter prepares and makes the changes to one tool, such as an issue
 tracker. The registry tells pdev which program is the adapter of each
-tool. GitHub's adapter is the one exception: it is built into `pde-gh`,
-so the registry holds it as a built-in row and no file. It is the `*.json` files in
+tool. It is the `*.json` files in
 `~/.config/pde/approval-adapters.d/`, or in
 `$XDG_CONFIG_HOME/pde/approval-adapters.d/` when that variable is set.
+
+GitHub's adapter is the one exception. It is built into `pde-gh`, so
+the registry holds it as a built-in row and reads no file for it.
 
 Each file registers one tool. This complete file, saved as
 `tracker.json`, registers the tool `tracker`:

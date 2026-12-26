@@ -207,8 +207,12 @@ func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 
 	saveAnswer("declined", approval.ChoiceYes)
 
-	if got, err := approval.LoadRecord("declined"); err != nil || got.State != approval.StateDeclined {
-		t.Fatalf("state %q, %v; want still declined", got.State, err)
+	got, err := approval.LoadRecord("declined")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != approval.StateDeclined {
+		t.Fatalf("state %q; want still declined", got.State)
 	}
 }
 

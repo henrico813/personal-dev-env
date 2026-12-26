@@ -196,8 +196,18 @@ func reportOrRunOutput(id string, adapter githubAdapter, output io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "pde-gh-write: still waiting for approval of %s; it runs once approved, so rerun this exact command later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
-	if rec, err := approval.LoadRecord(id); err == nil && rec.MoshiError != "" {
-		fmt.Fprintf(stderr, "pde-gh-write: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", rec.MoshiError)
+	if moshiError := readMoshiError(id); moshiError != "" {
+		fmt.Fprintf(stderr, "pde-gh-write: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", moshiError)
 	}
 	return exitWaiting
+}
+
+// Returns why the phone question of request id failed, or "" when it did not
+// fail or the request cannot be read.
+func readMoshiError(id string) string {
+	rec, err := approval.LoadRecord(id)
+	if err != nil {
+		return ""
+	}
+	return rec.MoshiError
 }

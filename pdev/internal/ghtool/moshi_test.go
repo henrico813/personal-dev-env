@@ -112,7 +112,8 @@ func TestMoshiRerunRestartsDeadAsk(t *testing.T) {
 		t.Cleanup(func() { _ = syscall.Kill(-got.MoshiPID, syscall.SIGKILL) })
 	}
 	replacedQuestion := got.MoshiPID != rec.MoshiPID
-	if !replacedQuestion || !approval.ProcessAlive(got.MoshiPID) {
+	questionRuns := approval.ProcessAlive(got.MoshiPID)
+	if !replacedQuestion || !questionRuns {
 		t.Fatalf("record %#v", got)
 	}
 	if !got.Updated.Equal(saved) {

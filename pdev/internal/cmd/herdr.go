@@ -49,7 +49,7 @@ func notifyRequest(rec *approval.Record) {
 	}
 	_ = reportMarker(rec.PaneID, true)
 	// An answer can arrive, and clear the marker, before it was set.
-	if current, err := approval.LoadRecord(rec.ID); err != nil || current.State != approval.StatePending {
+	if !isStillPending(rec.ID) {
 		clearRecordMarker(rec)
 		return
 	}
@@ -153,6 +153,15 @@ func openPopup(id string, env map[string]string) error {
 		"focus":      true,
 		"env":        env,
 	}})
+}
+
+// Reports whether request id can be loaded and still waits for an answer.
+func isStillPending(id string) bool {
+	current, err := approval.LoadRecord(id)
+	if err != nil {
+		return false
+	}
+	return current.State == approval.StatePending
 }
 
 // Requests share one marker per pane. The sidebar title stays while another

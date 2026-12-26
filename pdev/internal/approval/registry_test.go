@@ -46,8 +46,8 @@ func TestBuiltInToolIgnoresRegistryFiles(t *testing.T) {
 
 	_, err := FindAdapter("github")
 
-	keepsBuiltIn := IsStillRegistered("github", "pde-gh")
-	acceptsFile := IsStillRegistered("github", "/bin/true")
+	keepsBuiltIn := isStillRegistered("github", "pde-gh")
+	acceptsFile := isStillRegistered("github", "/bin/true")
 	refusesProgram := isErrorWith(err, "built into pde-gh")
 	if !keepsBuiltIn || acceptsFile || !refusesProgram {
 		t.Errorf("built-in kept %v, file's program accepted %v, FindAdapter() = %v, want true, false and an error naming pde-gh", keepsBuiltIn, acceptsFile, err)

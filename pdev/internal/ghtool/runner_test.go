@@ -1,6 +1,7 @@
 package ghtool
 
 import (
+	"io"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -93,6 +94,16 @@ func TestRunnerWithMissingGHKeepsApproval(t *testing.T) {
 	if !failed || !stillApproved {
 		t.Fatalf("runner returned %d, state %q; want a failure and still approved", code, got.State)
 	}
+
+	// A rerun that finds gh on PATH uses it, not the saved path that moved.
+	gh, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+	rerunCode := reportOrRunOutput(rec.ID, githubAdapter{gh: gh}, io.Discard)
+
+	rerunSucceeded := rerunCode == 0
+	ranOnce := countCalls(t, calls) == 1
+	if !rerunSucceeded || !ranOnce {
+		t.Fatalf("rerun with gh on PATH returned %d after %d gh calls; want 0 and 1", rerunCode, countCalls(t, calls))
+	}
 }
 
 // A rerun of a pending request restarts a runner that died. Saving the new
@@ -134,7 +145,8 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 		t.Cleanup(func() { _ = syscall.Kill(-got.RunnerPID, syscall.SIGKILL) })
 	}
 	replacedRunner := got.RunnerPID != rec.RunnerPID
-	if !replacedRunner || !approval.ProcessAlive(got.RunnerPID) {
+	runnerRuns := approval.ProcessAlive(got.RunnerPID)
+	if !replacedRunner || !runnerRuns {
 		t.Fatalf("record %#v", got)
 	}
 	if !got.Updated.Equal(saved) {
