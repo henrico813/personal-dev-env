@@ -50,7 +50,7 @@ const (
 // The record file format. LoadRecord refuses any other version.
 const RecordVersion = 1
 
-// One request of any tool, saved as $XDG_STATE_HOME/pde/pr-write/ID.json.
+// One request of any tool, saved as $XDG_STATE_HOME/pde/approval/ID.json.
 // Changing a JSON tag drops that field from requests an older build saved.
 type Record struct {
 	Version   int       `json:"version"`
@@ -253,7 +253,7 @@ func stateDir() string {
 		home, _ := os.UserHomeDir()
 		root = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(root, "pde", "pr-write")
+	return filepath.Join(root, "pde", "approval")
 }
 
 func buildRecordPath(id string) string {

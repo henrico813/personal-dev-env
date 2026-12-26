@@ -343,7 +343,7 @@ the sidebar marker before it exits.
 ## Files
 
 Every request is saved as an approval record in the state directory,
-`${XDG_STATE_HOME:-~/.local/state}/pde/pr-write/`. It is created with mode
+`${XDG_STATE_HOME:-~/.local/state}/pde/approval/`. It is created with mode
 0700 and the files with 0600.
 
 | File | Purpose |
