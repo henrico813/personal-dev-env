@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
@@ -461,12 +462,14 @@ pub(crate) fn split_model_effort(value: &str) -> (&str, Option<&str>) {
 }
 
 /// Waits for the lock on the file at `path`, making the file when it
-/// is missing, and holds it.
+/// is missing, and holds it. It never follows a link at `path`, so it
+/// makes no lock file outside the folder.
 pub(crate) fn take_file_lock(path: &Path) -> Result<FileLock, HubError> {
     let locked = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(path)
         .and_then(|file| file.lock().map(|()| file));
     match locked {

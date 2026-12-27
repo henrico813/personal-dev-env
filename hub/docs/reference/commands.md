@@ -312,7 +312,9 @@ the tag is unknown, stays live, and a line
 `rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
 When rules have ended and `rules-approved.json` does not parse, `prune`
-exits 1 and moves no rule.
+exits 1 and moves no rule. `prune` opens `rules-archive.md` and
+`rules.md.lock` without following a link. When one it opens is a link,
+it exits 1 and moves no rule.
 
 ### approval
 
@@ -326,7 +328,7 @@ request hub-rules ACTION FILE
 
 `request` asks the user and runs the change once after a yes. The
 change goes to the `rules.md` of the folder the agent ran `request`
-in, so the agent runs it in the run folder. FILE holds one JSON
+in, so the agent runs it in the hub's run folder. FILE holds one JSON
 object with lists of whole lines, such as
 `{"add": ["- keep app logs for a day"]}`. Its lists must fit ACTION:
 
@@ -345,32 +347,65 @@ saves nothing. `prepare` refuses:
 - An ACTION not in the table, or lists that do not fit it.
 - A FILE that is not one JSON object, or that holds a key other than
   the three, one key twice, or a value that is not a list of text.
-- A line with a line break, an `add` line that does not start with
-  `- `, or one line listed twice.
+- A line in any list that does not start with `- `. An empty line and
+  a heading are no rules.
+- A line with a control character, such as a tab or a line break.
+  The same goes for U+2028, U+2029, U+FEFF and the marks that turn
+  the direction of text, U+061C, U+200E, U+200F, U+202A to U+202E and
+  U+2066 to U+2069. The reason names the character's code point.
+- A line that ends in white space.
+- One line listed twice.
 - A `remove` or `adopt` line that is not in `rules.md`, or an `add`
   line that is already there.
+- A `remove` line that `rules.md` holds more than once. The reason
+  gives the line and the count. The user removes the extra copies by
+  hand first.
+- A folder whose name does not start with `herdr-hub.`, since it is
+  no hub's run folder.
+- A folder whose path holds one of the characters above.
+- A run folder where `rules.md`, `rules-archive.md`,
+  `rules-approved.json` or `rules.md.lock` is a link.
+
+`prepare` resolves every link and `..` in the folder's path. The card
+and the payload hold the resolved path, so the card names the folder
+that `run` writes to.
 
 The card has the label `Hub`, the action in words, such as
 `add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
-folder's name. Its text starts with `rules.md in DIR`, the run folder's
-whole path, and then shows the change as a diff: `-` before a removed
-line, `+` before an added line and two spaces before an adopted line.
-A one-line change has its line as the card's subject and is asked on
-the phone. A longer change has a count as its subject and is answered
-in the Herdr popup or a terminal.
+folder's name. Its full text starts with `rules.md in DIR`, the run
+folder's whole path. Then it shows the change as a diff with each line
+whole: `-` before a removed line, `+` before an added line and two
+spaces before an adopted line.
 
-`run` writes only the payload. It records the hash of each added or
-adopted line in `rules-approved.json`, with the request's ID and the
-day, drops the hash of each removed line, and replies with
+The popup's preview shows the same diff in rows of at most 37
+characters. A row that goes on with the line of the row above starts
+with `.. `. The preview holds three rows. When the diff needs more,
+the third row reads `(N more rows; v shows all)`.
+
+One line of at most 37 characters is the card's subject and is asked
+on the phone. Any other change has a count as its subject, such as
+`2 new lines`, and is answered in the Herdr popup or a terminal.
+
+`run` repeats every check of `prepare` and then writes only the
+payload. It records the hash of each added or adopted line in
+`rules-approved.json`, with the request's ID and the day, and drops
+the hash of each removed line. It replies with
 `approved; added N, removed N and adopted N lines in rules.md`. It
 writes nothing, and replies with a nonzero `exit` and `unchanged`,
 when:
 
-- `rules.md` no longer holds a `remove` or `adopt` line, or already
-  holds an `add` line. The reason is
+- `prepare` would refuse the action, the form of a line, the folder
+  or one of the four files. The reason is the one `prepare` gives.
+- The folder's resolved path is not the one the payload holds. The
+  reason names both paths.
+- `rules.md` lacks a `remove` or `adopt` line, holds a `remove` line
+  more than once, or already holds an `add` line. The reason is
   `rules.md changed since the request; ask again`.
-- The payload is one `prepare` refuses.
+- The payload is not one that `prepare` returned, such as a list.
 - `rules-approved.json` does not parse.
+
+`run` opens `rules-archive.md` and `rules.md.lock` without following
+a link, so a link put there after the checks stops the run.
 
 Both steps exit 0 with one JSON reply on standard output. They exit 2
 with no reply when the call on standard input is not the JSON pdev
