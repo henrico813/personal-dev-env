@@ -39,8 +39,8 @@ Refused, because the approval could not name one pull request:
   the repository from the URL, even with `--repo`. Give the number and
   `--repo OWNER/REPO`.
 - An option that the program does not know, placed before the number,
-  for every operation but `pr create`. `targetFlags` in
-  `internal/ghtool/request.go` lists the known ones. Give the number
+  for every operation but `pr create`. `targetFlags` and `valueFlags`
+  in `internal/ghtool/request.go` list the known ones. Give the number
   right after the operation.
 - An argument that is not an option after `pr create`, such as
   `pr create 12`. `gh pr create` takes options only.
@@ -55,10 +55,11 @@ the title list the options again, and the first starts with `options:`.
 
 Refused, because the popup's first screen could not show every option:
 
-- A command whose options take more than 102 characters. With
-  `options: ` in front, they fill three rows of 37. A value longer than
-  a row goes on in the next row. Leave out options that repeat a
-  default, or use several commands.
+- A command whose options, with `options: ` in front, need more than
+  three rows of 37 characters. Options of up to 102 characters always
+  fit, and up to 104 fit when the rows break between words. A value
+  longer than a row goes on in the next row. Leave out options that
+  repeat a default, or use several commands.
 
 Refused before anyone is asked, when the checkout has a `ci/scan`
 script: a title or body that `ci/scan text` finds private text in, or

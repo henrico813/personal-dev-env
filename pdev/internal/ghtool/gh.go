@@ -186,8 +186,8 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 // Runs the approved command as it was saved and returns gh's exit code, or 1
 // when gh could not start. It names the saved repository to gh, the one the
-// card showed, so a remote or a GH_REPO changed after the approval cannot move
-// the write.
+// card showed, so a remote or a GH_REPO changed after the approval can move
+// the write only when the request saved none.
 func runApproved(approved approvedCommand, gh string, output io.Writer) int {
 	// The repository goes in GH_REPO, since --repo in the arguments would
 	// keep gh from deleting the local branch of a merge or a close.

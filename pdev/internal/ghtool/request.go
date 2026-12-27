@@ -245,7 +245,8 @@ func findTargetIndex(operation string, args []string) (at int, unknown bool) {
 	return -1, false
 }
 
-// Returns the PR number or branch that Parse found in a saved command.
+// Returns the PR number that Parse found in a saved command, or "" for a
+// create.
 func FindCommandTarget(args []string) (target string, unknown bool) {
 	return findTarget(args[1], args[2:])
 }
