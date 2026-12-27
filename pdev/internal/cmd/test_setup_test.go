@@ -46,11 +46,12 @@ func runOutsideCheckout(m *testing.M) int {
 	return m.Run()
 }
 
-// A request of tool "tracker" whose card shows no tool name.
-func buildTrackerRecord(id, state string) *approval.Record {
+// A request of tool "tracker" whose card shows no tool name. Its ID is
+// approvaltest.MakeRecordID(name).
+func buildTrackerRecord(name, state string) *approval.Record {
 	return &approval.Record{
 		Version: approval.RecordVersion,
-		ID:      id,
+		ID:      approvaltest.MakeRecordID(name),
 		Tool:    "tracker",
 		State:   state,
 		Card: approval.Card{

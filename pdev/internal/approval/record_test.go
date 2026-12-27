@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -114,11 +115,11 @@ func TestLoadRecordRefusesOtherVersions(t *testing.T) {
 			if err := os.MkdirAll(stateDir(), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(buildRecordPath("req1"), []byte(tc.file), 0o600); err != nil {
+			if err := os.WriteFile(buildRecordPath(makeTestID("req1")), []byte(tc.file), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
-			rec, err := LoadRecord("req1")
+			rec, err := LoadRecord(makeTestID("req1"))
 
 			var newer *NewerVersion
 			loaded := rec != nil
@@ -209,5 +210,112 @@ func TestRetryPreparesOnlyUnchangedFailures(t *testing.T) {
 				t.Errorf("state %q, want %q", got.State, tc.want)
 			}
 		})
+	}
+}
+
+// Returns a request ID of the form BuildRecordID makes, the hash of name.
+func makeTestID(name string) string {
+	return hashSHA256([]byte(name))
+}
+
+// Every command that takes a request ID builds a file path from it. Only the
+// form BuildRecordID makes may pass, or a typed ID could name a file outside
+// the state folder.
+func TestCheckRecordIDAcceptsOnlyHashes(t *testing.T) {
+	valid := makeTestID("approved")
+	cases := []struct {
+		name     string
+		id       string
+		accepted bool
+	}{
+		{
+			name:     "hash",
+			id:       valid,
+			accepted: true,
+		},
+		{
+			name: "path outside the state folder",
+			id:   "../../planted",
+		},
+		{
+			name: "empty",
+			id:   "",
+		},
+		{
+			name: "63 characters",
+			id:   valid[:63],
+		},
+		{
+			name: "upper-case letter",
+			id:   "A" + valid[1:],
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckRecordID(tc.id)
+
+			accepted := err == nil
+			if accepted != tc.accepted {
+				t.Errorf("CheckRecordID(%q) = %v, want accepted %t", tc.id, err, tc.accepted)
+			}
+		})
+	}
+}
+
+// A lock is a file named after the request. An ID with "../" must be refused
+// before the lock is made, or a command line could create files anywhere the
+// user can write.
+func TestLockRefusesIDOutsideStateFolder(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+
+	lock, err := Lock("../../planted")
+
+	if err == nil {
+		lock.Close()
+	}
+	_, statErr := os.Stat(filepath.Join(state, "planted.json.lock"))
+	madeNoFile := os.IsNotExist(statErr)
+	refused := err != nil
+	if !refused || !madeNoFile {
+		t.Errorf("Lock() error %v, lock file outside the state folder %v; want an error and no file", err, statErr)
+	}
+}
+
+// A record is saved to a file named after its ID. A record whose ID holds
+// "../" must not be saved, or a program that builds one from outside input
+// could write a file anywhere the user can.
+func TestWriteRefusesIDOutsideStateFolder(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+
+	err := Write(&Record{Version: RecordVersion, ID: "../../planted", State: StatePending})
+
+	_, statErr := os.Stat(filepath.Join(state, "planted.json"))
+	madeNoFile := os.IsNotExist(statErr)
+	refused := err != nil
+	if !refused || !madeNoFile {
+		t.Errorf("Write() error %v, file outside the state folder %v; want an error and no file", err, statErr)
+	}
+}
+
+// An agent can write a record file anywhere, such as in its worktree. An ID
+// with "../" must not load that file, or the terminal prompt would show its
+// text as a request to approve.
+func TestLoadRecordRefusesPathInID(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	// A record that loads when its file is read waits outside the state folder.
+	planted := `{"version": 1, "id": "planted", "state": "pending"}`
+	if err := os.WriteFile(filepath.Join(state, "planted.json"), []byte(planted), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, err := LoadRecord("../../planted")
+
+	loaded := rec != nil
+	refused := err != nil
+	if loaded || !refused {
+		t.Errorf("LoadRecord() = %v, %v, want no record and an error", rec, err)
 	}
 }

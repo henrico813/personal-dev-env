@@ -159,8 +159,18 @@ func buildGitHubRecord(t *testing.T, rec approval.Record, approved approvedComma
 	rec.Action = approved.Args[1]
 	rec.Payload = payload
 	rec.PayloadSHA256 = hex.EncodeToString(sum[:])
-	rec.Card = buildPRCard(approved)
+	rec.Card = buildCardOf(t, approved)
 	return &rec
+}
+
+// Builds the card of approved from its saved arguments, as a prepare does.
+func buildCardOf(t *testing.T, approved approvedCommand) approval.Card {
+	t.Helper()
+	req, err := parseFiledCommand(filedCommand{Args: approved.Args, Body: approved.Body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buildPRCard(approved, listOptionsAndEmptiedTexts(req))
 }
 
 // Reads the gh command that pde-gh-write saved in a record's payload.

@@ -24,7 +24,7 @@ func TestMainPicksEntryMode(t *testing.T) {
 	}{
 		{name: "approve", args: []string{"/home/me/.local/bin/pde-pr-approve"}, code: 2,
 			stderr: "usage: pde-pr-approve REQUEST_ID\n"},
-		{name: "phone question", args: []string{"pde-pr-approve", "--moshi-ask", "waiting"}, code: 0,
+		{name: "phone question", args: []string{"pde-pr-approve", "--moshi-ask", approvaltest.MakeRecordID("waiting")}, code: 0,
 			call: "ask --require-remote"},
 		{name: "popup without request ID", args: []string{"pde-pr-approve", "--herdr-popup"}, code: 1},
 		{name: "inbox", args: []string{"pde-pr-approve", "--herdr-inbox"}, code: 1, call: "status server",

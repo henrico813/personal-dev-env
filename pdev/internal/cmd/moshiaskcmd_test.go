@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -162,7 +163,7 @@ func TestPhoneAnswerClearsMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	moshiAsk([]string{"phone"})
+	moshiAsk([]string{approvaltest.MakeRecordID("phone")})
 
 	calls, _ := os.ReadFile(log)
 	if !strings.Contains(string(calls), "pane report-metadata --source pde.approval w1:p2 --clear-title") {
@@ -207,9 +208,9 @@ func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 	}
 	discardStderr(t)
 
-	saveAnswer("declined", approval.ChoiceYes)
+	saveAnswer(approvaltest.MakeRecordID("declined"), approval.ChoiceYes)
 
-	got, err := approval.LoadRecord("declined")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("declined"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,9 +249,10 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			tc.answer("late")
+			tc.answer(approvaltest.MakeRecordID("late"))
 
-			if len(started) != 1 || started[0] != "late" {
+			startedLate := slices.Equal(started, []string{approvaltest.MakeRecordID("late")})
+			if !startedLate {
 				t.Fatalf("runners started = %v", started)
 			}
 		})

@@ -240,12 +240,37 @@ editing the file after you approve cannot change what gets posted. `gh`
 also reads short options joined to their value, such as `-F/path`. The
 program refuses those, so `gh` never reads a body file you did not see.
 
-## Why an Unknown Option Hides the PR Number
+## Why the Approval Names One PR Number
 
-To name the PR, the program picks its number out of the command, and an
-option it does not know might take that number as its value, so it shows
-`merge PR` instead of guessing; the comments on `targetFlags` in
-`internal/ghtool/request.go` explain the lists it uses.
+`gh` picks the pull request of the checked-out branch when a command
+names none. An approval can come hours after the request, when the agent
+has checked out another branch. So a command must give the pull
+request's number, and one with no number, or with a branch in its
+place, is refused. The refusal names `gh pr view --json number`, which
+prints the number. The card shows the number, and the run uses it.
+
+Two more kinds of command are refused, because the program could not
+name the pull request the command would act on. A pull request URL
+makes `gh` use the URL's repository, even with `--repo`. An option the
+program does not know, before the number, might take that number as its
+value. The comments on `targetFlags` in `internal/ghtool/request.go`
+explain the option lists.
+
+The run also gives `gh` the repository that the card showed, in
+`GH_REPO`, so a remote changed after the approval does not move the
+write. It does not add `--repo` to the command, because `gh` then keeps
+the local branch that `--delete-branch` would delete. A `pr create`
+gets the repository the same way, and still takes its branch from the
+folder when it runs.
+
+## Why the Card Lists the Options
+
+An option can change what a command does. `pr comment --delete-last`
+deletes a comment, and `pr merge --admin` merges past branch protection.
+So the first line of the card lists every option, and the phone shows
+that line whole. The popup's header cuts a long first line short, so
+the rows below the title list the options again. A command with more
+options than the popup's first screen can show is refused.
 
 Exact states, exit codes, files, and limits are in the
 [reference](../reference/requests.md).
