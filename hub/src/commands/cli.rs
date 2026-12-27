@@ -761,7 +761,7 @@ pub enum RulesStep {
     ///
     /// Asks the user in the Herdr popup or on the phone, and writes
     /// the rule after a yes. Exit 3 means no answer yet; run the same
-    /// command again later. Each other exit but 0 prints what to do.
+    /// command again later. Any other exit above 0 prints what to do.
     #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
 
 RULE is the rule's text with no
@@ -780,7 +780,7 @@ as hub rules --help shows.")]
     /// N is the rule's number in hub rules. Prints the rule it names,
     /// asks the user, and after a yes takes that rule out and adds
     /// RULE at the end of the list. Exit 3 means no answer yet; run
-    /// the same command again later. Each other exit but 0 prints
+    /// the same command again later. Any other exit above 0 prints
     /// what to do.
     #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
     Change {
@@ -799,7 +799,7 @@ as hub rules --help shows.")]
     /// N is the rule's number in hub rules. Prints the rule it names,
     /// asks the user, and after a yes moves it to rules-archive.md.
     /// Exit 3 means no answer yet; run the same command again later.
-    /// Each other exit but 0 prints what to do.
+    /// Any other exit above 0 prints what to do.
     #[command(after_help = "Example: hub rules end 2")]
     End {
         /// Ask again after exit 5

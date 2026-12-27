@@ -254,7 +254,9 @@ fn read_call_lines(
     match step {
         AdapterStep::Prepare => {
             if !call.input.is_object() {
-                return Err("the request file does not hold one JSON object".to_owned());
+                return Err("the request file does not hold one JSON object. Write the \
+                            file as one JSON object with the lists add and remove."
+                    .to_owned());
             }
             let PrepareInput { mut input } =
                 serde_json::from_str(call_text).map_err(|error| describe_input_error(&error))?;
@@ -420,8 +422,8 @@ pub(super) fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<Ru
     let row_length = format_where_row(&resolved).len();
     if row_length > CARD_WIDTH {
         return Err(format!(
-            "The name of {path_text} is {} characters long. A card shows at most {} \
-             characters of a run folder's name. Give the run folder a shorter name.",
+            "the run folder's name is {} characters long, and a card shows at most {}. \
+             Give the run folder a shorter name.",
             row_length - WHERE_ROW_END.len(),
             CARD_WIDTH - WHERE_ROW_END.len()
         ));
@@ -452,7 +454,12 @@ pub(super) fn check_lines_fit_rules(lines: &RuleLines, text: &str) -> Result<(),
     let count_copies = |line: &String| count_line_copies(text, line);
     for line in &lines.remove {
         match count_copies(line) {
-            0 => return Err(format!("'{line}' is not in rules.md")),
+            0 => {
+                return Err(format!(
+                    "'{line}' is not in rules.md. List only lines that rules.md holds. \
+                     {ASK_AGAIN}"
+                ));
+            }
             1 => {}
             count => {
                 return Err(format!(
@@ -463,7 +470,9 @@ pub(super) fn check_lines_fit_rules(lines: &RuleLines, text: &str) -> Result<(),
         }
     }
     if let Some(line) = lines.add.iter().find(|line| count_copies(line) > 0) {
-        return Err(format!("'{line}' is already in rules.md"));
+        return Err(format!(
+            "'{line}' is already in rules.md. Leave the line out. {ASK_AGAIN}"
+        ));
     }
     Ok(())
 }
@@ -570,7 +579,7 @@ fn write_approved_change(
     let text = run.read_optional_file("rules.md").map_err(fail_unchanged)?;
     if check_lines_fit_rules(lines, &text).is_err() {
         return Err(fail_unchanged(
-            "rules.md changed since the request; ask again",
+            "rules.md changed after the user was asked; ask again",
         ));
     }
     // An `end` writes the archive first. So only a failed write of `rules.md`

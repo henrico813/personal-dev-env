@@ -214,8 +214,8 @@ pub fn run_rule_change(
         Some(4) => (
             exit_with(
                 4,
-                "the user said no, so no rule changed. The same words now ask anew, so \
-                 run the command again only when the user asks for the change."
+                "the user said no, so no rule changed. Run the command again only when \
+                 the user asks for the change."
                     .to_owned(),
             ),
             true,
@@ -235,16 +235,17 @@ pub fn run_rule_change(
             ),
             true,
         ),
+        // Any other code names no answer, so it comes out as a failed program.
         Some(code) => {
             let next_step = describe_program_failure(code, &result.complaint);
-            (exit_with(u8::try_from(code).unwrap_or(1), next_step), false)
+            (exit_with(1, next_step), false)
         }
         None => (
             exit_with(
                 1,
                 "the approval program was stopped before it answered, so hub cannot tell \
-                 whether the user was asked. No answer was read. Run this same command \
-                 again to read it."
+                 whether the user was asked. Run this same command again to read the \
+                 answer."
                     .to_owned(),
             ),
             false,
@@ -330,9 +331,9 @@ fn make_new_ask(
 ) -> Result<Ask, HubError> {
     if retry {
         return Err(HubError::Usage(
-            "this command has no earlier ask to ask again, and --retry only asks again \
-             after exit 5. Run hub rules to read the numbers as they are now, then run \
-             the command without --retry to ask anew."
+            "--retry found no earlier question of this command to ask again; it works \
+             only after exit 5. Run hub rules to read the numbers, then run the command \
+             without --retry."
                 .to_owned(),
         ));
     }
@@ -509,9 +510,8 @@ fn find_ask_refusal(
     if let Some(line) = left {
         return Some(AskRefusal {
             reason: format!(
-                "the rule '{}' is no longer in rules.md, so nothing was ended or \
-                 changed. Run hub rules, and name the rule again by its new number if \
-                 you still want the change.",
+                "the rule '{}' is no longer in rules.md, so nothing changed. Run hub \
+                 rules to read the rules as they are now.",
                 replace_refused_characters(strip_rule_start(line))
             ),
             has_rule_left: true,
@@ -541,7 +541,7 @@ fn describe_earlier_ask(
     let asked_rule = strip_rule_start(asked_line);
     let line_now = find_live_rule(tools, run, number, today).ok();
     let first_line =
-        format!("this reads the answer to your earlier ask about the rule: {asked_rule}");
+        format!("this is the answer to your earlier question about the rule: {asked_rule}");
     match line_now {
         Some(line) if line == *asked_line => vec![format!("rule {number} is: {asked_rule}")],
         Some(line) => vec![
@@ -728,8 +728,7 @@ fn make_damaged_file_error() -> HubError {
     HubError::Usage(format!(
         "{WAITING_FILE} in the run folder is damaged, so hub cannot tell which rule \
          an earlier command asked about. Nothing was asked. Delete that file, run \
-         hub rules to read the numbers as they are now, then run this command \
-         again, which asks anew."
+         hub rules to read the numbers, then run this command again."
     ))
 }
 

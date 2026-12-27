@@ -367,8 +367,8 @@ line that starts with `hub: ` for each exit but 0:
 | 1 | The approval program is not installed, does not know the hub's rules, failed, was stopped, or ended with no result. No answer was read. | Do what the line says, which mostly is to ask the user to run `pde-installer install`. Then run the same command again. |
 | 2 | The change was refused and the user was asked nothing. | Fix what the line names, as below. |
 | 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. If no popup or phone question reached the user, tell them the command the line gives. |
-| 4 | The user said no, and no rule changed. | Nothing. The same words now ask anew. |
-| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. When the line says the rule is no longer in `rules.md`, name the rule again by its new number. |
+| 4 | The user said no, and no rule changed. | Nothing. Run the command again only when the user asks for the change. |
+| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. |
 | 6 | The write was cut off, so `rules.md` may be half changed. | Ask the user to check `rules.md` by hand. |
 
 Outside Herdr no popup opens, and the phone is asked only about one
@@ -391,7 +391,7 @@ number since. This also holds after the first run was killed. When N
 names another rule by then, the rerun says so before the answer:
 
 ```text
-this reads the answer to your earlier ask about the rule: keep app logs for a day
+this is the answer to your earlier question about the rule: keep app logs for a day
 rule 2 is now another rule: keep app logs for a week
 ```
 
@@ -529,7 +529,7 @@ replies with a nonzero `exit` and `unchanged`, when:
   reason names both paths.
 - `rules.md` lacks a `remove` line, holds one more than once, or
   already holds an `add` line. The reason is
-  `rules.md changed since the request; ask again`.
+  `rules.md changed after the user was asked; ask again`.
 - The payload is not one that `prepare` returned, such as a list.
 
 `run` follows no symbolic link at `rules-archive.md`, at

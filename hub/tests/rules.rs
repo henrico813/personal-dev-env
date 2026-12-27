@@ -305,7 +305,7 @@ fn adapter_refuses_lines_that_misfit_rules() {
             json!({
                 "protocol": 1,
                 "exit": 1,
-                "output": "rules.md changed since the request; ask again",
+                "output": "rules.md changed after the user was asked; ask again",
                 "unchanged": true,
             }),
             "{reason}"
@@ -1282,8 +1282,8 @@ fn rules_add_exit_code_names_next_step() {
         ),
         (
             4,
-            "the user said no, so no rule changed. The same words now ask anew, so run \
-             the command again only when the user asks for the change.",
+            "the user said no, so no rule changed. Run the command again only when the \
+             user asks for the change.",
         ),
         (
             5,
@@ -1310,6 +1310,27 @@ fn rules_add_exit_code_names_next_step() {
         assert!(!names_approval_program(&stderr), "exit {code}: {stderr}");
         assert_eq!(read_stdout(&output), "", "exit {code}");
     }
+}
+
+/// An agent acts on the exit code, and the docs list exits 0 to 6. A code of
+/// the approval program that names no answer, such as 7, must come out as
+/// exit 1 with the line of a failed program, or the agent meets a code that
+/// no table explains.
+#[test]
+fn rules_add_exits_1_on_unlisted_code() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    set_request_answer(&test_tools, 7, "");
+
+    let output = run_hub_rules(&test_tools, &folder, &["add", "new rule"]);
+
+    let stderr = read_stderr(&output);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains("the approval program failed with exit 7"),
+        "{stderr}"
+    );
 }
 
 /// An agent takes exit 0 for a written change. A program that a signal
@@ -1462,7 +1483,7 @@ fn rules_end_rerun_reads_first_answer() {
     assert_eq!(
         read_stdout(&rerun),
         format!(
-            "this reads the answer to your earlier ask about the rule: keep app logs for a day\n\
+            "this is the answer to your earlier question about the rule: keep app logs for a day\n\
              rule 1 is now another rule: keep app logs for a week\n\
              approved; moved 1 line to rules-archive.md\n\
              The numbers of other rules may have changed. Run hub rules to read them.\n"
@@ -1531,7 +1552,7 @@ fn rules_end_rerun_finds_killed_ask() {
     assert_eq!(read_filed(&folder), first_filed);
     assert_eq!(
         read_stdout(&rerun),
-        "this reads the answer to your earlier ask about the rule: keep app logs for a week\n\
+        "this is the answer to your earlier question about the rule: keep app logs for a week\n\
          rule 2 is now another rule: keep app logs for an hour\n"
     );
 }
@@ -1594,7 +1615,7 @@ fn rules_retry_asks_about_same_rule() {
         "--retry hub-rules end-rules\n"
     );
     assert!(read_stdout(&retried).starts_with(
-        "this reads the answer to your earlier ask about the rule: keep app logs for a week\n"
+        "this is the answer to your earlier question about the rule: keep app logs for a week\n"
     ));
 }
 
@@ -1612,7 +1633,7 @@ fn rules_end_names_retry_after_failed_write() {
     set_request_answer(
         &test_tools,
         5,
-        "rules.md changed since the request; ask again",
+        "rules.md changed after the user was asked; ask again",
     );
 
     let failed = run_hub_rules(&test_tools, &folder, &["end", "1"]);
@@ -1653,7 +1674,7 @@ fn rules_end_forgets_ask_of_gone_rule() {
     set_request_answer(
         &test_tools,
         5,
-        "rules.md changed since the request; ask again",
+        "rules.md changed after the user was asked; ask again",
     );
 
     let failed = run_hub_rules(&test_tools, &folder, &["end", "2"]);
@@ -1667,11 +1688,10 @@ fn rules_end_forgets_ask_of_gone_rule() {
     assert_eq!(
         read_stderr(&failed),
         "hub: the user said yes, but the rule 'keep app logs for a week' is no longer in \
-         rules.md, so nothing was ended or changed. Run hub rules, and name the rule again \
-         by its new number if you still want the change.\n"
+         rules.md, so nothing changed. Run hub rules to read the rules as they are now.\n"
     );
     assert_eq!(retried.status.code(), Some(2));
-    assert!(read_stderr(&retried).contains("has no earlier ask to ask again"));
+    assert!(read_stderr(&retried).contains("--retry found no earlier question"));
     assert!(!was_retry_filed);
     assert_eq!(read_stdout(&next), "rule 2 is: keep app logs for an hour\n");
     assert_eq!(read_filed(&folder)["remove"], json!([HOUR_RULE]));
