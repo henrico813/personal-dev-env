@@ -335,9 +335,9 @@ pub enum Command {
     /// List or change the rules
     ///
     /// Alone, prints each rule whose end has not come with its number,
-    /// then a count. add, change, end and import with no RUN ask the
-    /// user first. A rule ends at the tag at its end, as below. A rule
-    /// with no tag, or whose end cannot be checked, stays.
+    /// then a count. add, change and end ask the user first. A rule
+    /// ends at the tag at its end, as below. A rule with no tag, or
+    /// whose end cannot be checked, stays.
     #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
@@ -351,7 +351,7 @@ a merge, a done card, or never
         #[arg(long, value_name = "DIR", global = true)]
         run: Option<PathBuf>,
         #[command(subcommand)]
-        step: Option<RulesStep>,
+        command: Option<RulesCommand>,
     },
     // `request`, pdev's approval program, runs this command once to
     // check a proposed change to `rules.md`, and again to write it after the
@@ -743,15 +743,25 @@ a merge, a done card, or never
     },
 }
 
+/// Reads the N of `hub rules change N` and `end N`.
+fn parse_rule_number(text: &str) -> Result<usize, String> {
+    text.parse().map_err(|_| {
+        format!(
+            "'{text}' is not a rule's number. N is a number from the list that hub rules \
+             prints. Run hub rules to read the numbers."
+        )
+    })
+}
+
 #[derive(clap::Subcommand)]
-pub enum RulesStep {
+pub enum RulesCommand {
     /// Move ended rules to rules-archive.md
     Prune,
     /// Ask the user to add a rule
     ///
     /// Asks the user in the Herdr popup or on the phone, and writes
     /// the rule after a yes. Exit 3 means no answer yet; run the same
-    /// command again later. Each other exit but 0 prints what to do.
+    /// command again later. Any other exit above 0 prints what to do.
     #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
 
 RULE is the rule's text with no
@@ -770,7 +780,7 @@ as hub rules --help shows.")]
     /// N is the rule's number in hub rules. Prints the rule it names,
     /// asks the user, and after a yes takes that rule out and adds
     /// RULE at the end of the list. Exit 3 means no answer yet; run
-    /// the same command again later. Each other exit but 0 prints
+    /// the same command again later. Any other exit above 0 prints
     /// what to do.
     #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
     Change {
@@ -778,8 +788,8 @@ as hub rules --help shows.")]
         #[arg(long)]
         retry: bool,
         /// The rule's number in hub rules
-        #[arg(value_name = "N")]
-        number: String,
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
         /// The new text, with no leading dash
         #[arg(value_name = "RULE", allow_hyphen_values = true)]
         rule: String,
@@ -789,39 +799,15 @@ as hub rules --help shows.")]
     /// N is the rule's number in hub rules. Prints the rule it names,
     /// asks the user, and after a yes moves it to rules-archive.md.
     /// Exit 3 means no answer yet; run the same command again later.
-    /// Each other exit but 0 prints what to do.
+    /// Any other exit above 0 prints what to do.
     #[command(after_help = "Example: hub rules end 2")]
     End {
         /// Ask again after exit 5
         #[arg(long)]
         retry: bool,
         /// The rule's number in hub rules
-        #[arg(value_name = "N")]
-        number: String,
-    },
-    /// Copy old rules, or approve hand-written
-    ///
-    /// With RUN, copies each live rule the user approved in that old
-    /// run folder into this run, asks nothing, and prints how many it
-    /// copied and why it left the others out. With no RUN, asks the
-    /// user once to approve each rule that rules.md holds with no
-    /// approval, such as one written by hand. Exit 3 means no answer
-    /// yet; run the same command again later. Each other exit but 0
-    /// prints what to do.
-    #[command(
-        after_help = "Example: hub rules import \\\n  ~/.local/state/herdr-hub.c1a
-
-A RUN that is no whole path is read
-from the folder this command runs in,
-not from --run."
-    )]
-    Import {
-        /// Ask again after exit 5
-        #[arg(long)]
-        retry: bool,
-        /// An old hub's run folder to copy from
-        #[arg(value_name = "RUN")]
-        from: Option<PathBuf>,
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
     },
 }
 

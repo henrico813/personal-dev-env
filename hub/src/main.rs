@@ -13,14 +13,14 @@ use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
-    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesStep,
+    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesCommand,
     RunArg, WatchStep,
 };
 use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
-use hub::commands::rules::{ApprovalProgram, RuleChange};
+use hub::commands::rules::RuleChange;
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
@@ -285,52 +285,33 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             run: _,
             set_count: Some(count),
         } => waiting::run_set_count(&tools, *count),
-        Command::Rules { run, step } => {
+        Command::Rules { run, command } => {
             let run = find_run(&RunArg { run: run.clone() })?;
-            let (change, retry) = match step {
+            let (change, retry) = match command {
                 None => return rules::run_rules(&tools, &run, now.date(), false),
-                Some(RulesStep::Prune) => {
+                Some(RulesCommand::Prune) => {
                     return rules::run_rules(&tools, &run, now.date(), true);
                 }
-                Some(RulesStep::Add { retry, rule }) => {
+                Some(RulesCommand::Add { retry, rule }) => {
                     (RuleChange::Add { rule: rule.clone() }, *retry)
                 }
-                Some(RulesStep::Change {
+                Some(RulesCommand::Change {
                     retry,
                     number,
                     rule,
                 }) => {
-                    let change = RuleChange::Replace {
-                        number: rules::parse_rule_number(&tools, &run, number, now.date())?,
+                    let change = RuleChange::Change {
+                        number: *number,
                         rule: rule.clone(),
                     };
                     (change, *retry)
                 }
-                Some(RulesStep::End { retry, number }) => {
-                    let number = rules::parse_rule_number(&tools, &run, number, now.date())?;
-                    (RuleChange::End { number }, *retry)
+                Some(RulesCommand::End { retry, number }) => {
+                    (RuleChange::End { number: *number }, *retry)
                 }
-                Some(RulesStep::Import {
-                    retry,
-                    from: Some(old),
-                }) => {
-                    if *retry {
-                        return Err(HubError::Usage(
-                            "hub rules import RUN asks the user nothing, so --retry has \
-                             nothing to ask again, and nothing was copied. Run this \
-                             command again without --retry."
-                                .to_owned(),
-                        ));
-                    }
-                    return rules::copy_approved_rules(&tools, old, &run, now.date());
-                }
-                Some(RulesStep::Import { retry, from: None }) => (RuleChange::Import, *retry),
             };
-            let approval = ApprovalProgram {
-                program: Path::new("request"),
-                retry,
-            };
-            rules::run_rule_change(&tools, &run, &change, &approval, &now)
+            // pdev's `request` asks the user and runs `hub approval` after a yes.
+            rules::run_rule_change(&tools, &run, &change, retry, Path::new("request"), &now)
         }
         Command::Approval { step } => {
             let mut call = String::new();
@@ -340,7 +321,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     path: PathBuf::from("standard input"),
                     source,
                 })?;
-            rules::run_approval_adapter(*step, &call, &local_state, now.date())
+            rules::run_approval_adapter(*step, &call, &local_state)
         }
         Command::Ask { key, file, pick } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
