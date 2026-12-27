@@ -132,6 +132,10 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		reason := fmt.Sprintf("the action %q is not the gh pr subcommand %q", message.Action, req.Operation)
 		return prepareReply{Protocol: adapterProtocol, Refused: reason}, nil
 	}
+	listed := listOptionsAndEmptiedTexts(req)
+	if err := checkOptionsFit(req.Args, listed); err != nil {
+		return replyToFailedCheck(err)
+	}
 	req.Directory = message.Directory
 	// The approval text shows the ID the record will get.
 	req.ID = message.RequestID
@@ -160,10 +164,6 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		Repo:         req.Repo,
 		PRTitle:      currentTitle(gh, req, fetchedTitle),
 		Directory:    message.Directory,
-	}
-	listed := listOptionsAndEmptiedTexts(req)
-	if err := checkOptionsFit(req.Args, listed); err != nil {
-		return replyToFailedCheck(err)
 	}
 	payload, err := json.Marshal(approved)
 	if err != nil {
