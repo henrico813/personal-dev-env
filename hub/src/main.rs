@@ -13,7 +13,7 @@ use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
-    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesStep,
+    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesCommand,
     RunArg, WatchStep,
 };
 use hub::commands::handoff::HandoffRequest;
@@ -285,28 +285,28 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             run: _,
             set_count: Some(count),
         } => waiting::run_set_count(&tools, *count),
-        Command::Rules { run, step } => {
+        Command::Rules { run, command } => {
             let run = find_run(&RunArg { run: run.clone() })?;
-            let (change, retry) = match step {
+            let (change, retry) = match command {
                 None => return rules::run_rules(&tools, &run, now.date(), false),
-                Some(RulesStep::Prune) => {
+                Some(RulesCommand::Prune) => {
                     return rules::run_rules(&tools, &run, now.date(), true);
                 }
-                Some(RulesStep::Add { retry, rule }) => {
+                Some(RulesCommand::Add { retry, rule }) => {
                     (RuleChange::Add { rule: rule.clone() }, *retry)
                 }
-                Some(RulesStep::Change {
+                Some(RulesCommand::Change {
                     retry,
                     number,
                     rule,
                 }) => {
-                    let change = RuleChange::Replace {
+                    let change = RuleChange::Change {
                         number: *number,
                         rule: rule.clone(),
                     };
                     (change, *retry)
                 }
-                Some(RulesStep::End { retry, number }) => {
+                Some(RulesCommand::End { retry, number }) => {
                     (RuleChange::End { number: *number }, *retry)
                 }
             };

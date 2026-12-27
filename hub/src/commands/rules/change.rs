@@ -9,18 +9,19 @@ use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
 use jiff::civil::Date;
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{Timestamp, Zoned};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::adapter::{
     APPROVED_START, ASK_AGAIN, ApprovalAction, RuleLines, check_files_are_plain, check_line_forms,
-    check_lines_fit_rules, check_payload_shape, count_line_copies, open_hub_folder,
+    check_lines_fit_rules, check_lists_fit_action, count_line_copies, open_hub_folder,
     replace_refused_characters,
 };
 use super::{RULE_START, RULES_LOCK, WAITING_FILE, sort_rules};
 use crate::commands::Outcome;
+use crate::external::requests::REQUEST_EXPIRY;
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
 use crate::shared::{HubError, Tools, facts};
 
@@ -31,9 +32,6 @@ const RULES_TOOL: &str = "hub-rules";
 const RETRY_OPTION: &str = "--retry";
 /// The path `request` reads its own standard input by, in place of a file.
 const STANDARD_INPUT: &str = "/dev/stdin";
-/// How long pdev lets a request wait for the user. An ask is kept this
-/// long, counted from the ask.
-const WAITING_KEPT: SignedDuration = SignedDuration::from_hours(4);
 
 /// Takes the place of `ASK_AGAIN` after a write that failed. A plain rerun
 /// reads the saved failure again, so only `--retry` asks again.
@@ -49,7 +47,7 @@ pub enum RuleChange {
         rule: String,
     },
     /// Takes rule `number` out and appends `rule`.
-    Replace {
+    Change {
         number: usize,
         rule: String,
     },
@@ -64,7 +62,7 @@ impl RuleChange {
     fn to_command_words(&self) -> String {
         match self {
             RuleChange::Add { rule } => format!("add {rule}"),
-            RuleChange::Replace { number, rule } => format!("change {number} {rule}"),
+            RuleChange::Change { number, rule } => format!("change {number} {rule}"),
             RuleChange::End { number } => format!("end {number}"),
         }
     }
@@ -73,7 +71,7 @@ impl RuleChange {
     fn find_rule_number(&self) -> Option<usize> {
         match self {
             RuleChange::Add { .. } => None,
-            RuleChange::Replace { number, .. } | RuleChange::End { number } => Some(*number),
+            RuleChange::Change { number, .. } | RuleChange::End { number } => Some(*number),
         }
     }
 
@@ -81,7 +79,7 @@ impl RuleChange {
     fn to_approval_action(&self) -> ApprovalAction {
         match self {
             RuleChange::Add { .. } => ApprovalAction::Add,
-            RuleChange::Replace { .. } => ApprovalAction::Change,
+            RuleChange::Change { .. } => ApprovalAction::Change,
             RuleChange::End { .. } => ApprovalAction::End,
         }
     }
@@ -94,7 +92,7 @@ struct WaitingFile {
 }
 
 /// One ask of a rules command whose last answer has not been read. A rerun
-/// of the same words by the same agent hands `filed` over again, so it reads
+/// of the same words by the same agent hands `filed_text` over again, so it reads
 /// the answer of this ask and looks no number up again.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct WaitingAsk {
@@ -102,20 +100,20 @@ struct WaitingAsk {
     /// hub could not find it.
     asker: Option<String>,
     /// The command's words, as `RuleChange::to_command_words` gives them.
-    words: String,
-    asked: Timestamp,
+    command_words: String,
+    asked_at: Timestamp,
     /// The text handed to the approval program, which finds the request
     /// again by these bytes. It holds the lines and the token of the ask.
-    filed: String,
+    filed_text: String,
 }
 
 /// What one run of a rules command hands to the approval program.
 struct Ask {
     entry: WaitingAsk,
-    /// The lines and the token in `entry.filed`.
+    /// The lines and the token in `entry.filed_text`.
     lines: RuleLines,
     /// What the agent reads before the answer, such as `rule 2 is: ...`.
-    shown: Vec<String>,
+    printed_before_answer: Vec<String>,
 }
 
 /// Why hub's own check refuses an ask now.
@@ -124,18 +122,17 @@ struct AskRefusal {
     reason: String,
     /// The rule the ask takes out is no longer in `rules.md`, so the ask can
     /// never be written.
-    has_rule_left: bool,
+    is_rule_gone: bool,
 }
 
 /// What the approval program left when it ended.
 struct ProgramResult {
     /// `None` when a signal stopped the program.
     code: Option<i32>,
-    /// Its standard output, which after a yes holds the line that
-    /// `hub approval run` printed.
-    printed: String,
-    /// Its standard error, worded for a caller that ran it by hand.
-    complaint: String,
+    /// After a yes, holds the line that `hub approval run` printed.
+    stdout: String,
+    /// Worded for a caller that ran the program by hand.
+    stderr: String,
 }
 
 /// Asks the user to add, change or end a rule, and prints the answer. The
@@ -167,23 +164,23 @@ pub fn run_rule_change(
     // may take 90 seconds to bring. A closed standard output must not stop
     // the command here, after the ask is stored.
     let mut stdout = io::stdout();
-    for line in &ask.shown {
+    for line in &ask.printed_before_answer {
         let _ = writeln!(stdout, "{line}");
     }
     let _ = stdout.flush();
     let action = change.to_approval_action();
-    let result = send_ask_to_program(program, retry, run, action, &ask.entry.filed)?;
+    let result = send_ask_to_program(program, retry, run, action, &ask.entry.filed_text)?;
     let today = now.date();
     // Exit 0 counts as a yes only with the line `hub approval run` prints
     // after its write, so another program at the same path never reads as a
     // written change.
-    let has_written_line = result.printed.starts_with(APPROVED_START);
+    let has_written_line = result.stdout.starts_with(APPROVED_START);
     let exit_with = |code, next_step: String| Err(HubError::Exited { code, next_step });
     // An ask is forgotten once its last answer is read. After that, the same
     // words are a new ask.
     let (answer, is_last_answer) = match result.code {
         Some(0) if has_written_line => {
-            let mut lines: Vec<String> = result.printed.lines().map(str::to_owned).collect();
+            let mut lines: Vec<String> = result.stdout.lines().map(str::to_owned).collect();
             if change.find_rule_number().is_some() {
                 lines.push(
                     "The numbers of other rules may have changed. Run hub rules to read them."
@@ -204,11 +201,11 @@ pub fn run_rule_change(
         ),
         Some(2) => {
             let refusal = find_ask_refusal(tools, run, action, &ask.lines, today);
-            let next_step = describe_program_refusal(refusal, &result.complaint);
+            let next_step = describe_program_refusal(refusal, &result.stderr);
             (exit_with(2, next_step), true)
         }
         Some(3) => {
-            let request_id = find_request_id(&result.complaint);
+            let request_id = find_request_id(&result.stderr);
             (exit_with(3, describe_wait(request_id.as_deref())), false)
         }
         Some(4) => (
@@ -222,9 +219,9 @@ pub fn run_rule_change(
         ),
         Some(5) => {
             let refusal = find_ask_refusal(tools, run, action, &ask.lines, today);
-            let has_rule_left = refusal.as_ref().is_some_and(|found| found.has_rule_left);
-            let next_step = describe_failed_write(refusal, &result.printed);
-            (exit_with(5, next_step), has_rule_left)
+            let is_rule_gone = refusal.as_ref().is_some_and(|found| found.is_rule_gone);
+            let next_step = describe_failed_write(refusal, &result.stdout);
+            (exit_with(5, next_step), is_rule_gone)
         }
         Some(6) => (
             exit_with(
@@ -237,7 +234,7 @@ pub fn run_rule_change(
         ),
         // Any other code names no answer, so it comes out as a failed program.
         Some(code) => {
-            let next_step = describe_program_failure(code, &result.complaint);
+            let next_step = describe_program_failure(code, &result.stderr);
             (exit_with(1, next_step), false)
         }
         None => (
@@ -287,11 +284,11 @@ fn find_or_store_ask(
     let read = read_waiting_asks(run)?;
     let mut asks = read.clone();
     // pdev drops a request that got no answer this long after the ask.
-    asks.retain(|ask| now.timestamp().duration_since(ask.asked) <= WAITING_KEPT);
-    let words = change.to_command_words();
+    asks.retain(|ask| now.timestamp().duration_since(ask.asked_at) <= REQUEST_EXPIRY);
+    let command_words = change.to_command_words();
     let earlier = asks
         .iter()
-        .find(|ask| ask.asker == asker && ask.words == words)
+        .find(|ask| ask.asker == asker && ask.command_words == command_words)
         .cloned();
     let ask = match earlier {
         // Nothing is checked again here. After a yes the lines no longer
@@ -299,15 +296,15 @@ fn find_or_store_ask(
         // before it asks the user again for `--retry`.
         Some(entry) => {
             let lines: RuleLines =
-                serde_json::from_str(&entry.filed).map_err(|_| make_damaged_file_error())?;
+                serde_json::from_str(&entry.filed_text).map_err(|_| make_damaged_file_error())?;
             Ask {
-                shown: describe_earlier_ask(tools, run, change, &lines, now.date()),
+                printed_before_answer: describe_earlier_ask(tools, run, change, &lines, now.date()),
                 entry,
                 lines,
             }
         }
         None => {
-            let ask = make_new_ask(tools, run, change, asker, words, retry, now)?;
+            let ask = make_new_ask(tools, run, change, asker, command_words, retry, now)?;
             asks.push(ask.entry.clone());
             ask
         }
@@ -325,7 +322,7 @@ fn make_new_ask(
     run: &RunFolder,
     change: &RuleChange,
     asker: Option<String>,
-    words: String,
+    command_words: String,
     retry: bool,
     now: &Zoned,
 ) -> Result<Ask, HubError> {
@@ -342,20 +339,20 @@ fn make_new_ask(
     let action = change.to_approval_action();
     check_before_asking(tools, run, action, &lines, now.date()).map_err(HubError::Usage)?;
     let named_rule = change.find_rule_number().zip(lines.remove.first());
-    let shown = named_rule
+    let printed_before_answer = named_rule
         .map(|(number, line)| format!("rule {number} is: {}", strip_rule_start(line)))
         .into_iter()
         .collect();
     let entry = WaitingAsk {
         asker,
-        words,
-        asked: now.timestamp(),
-        filed: serde_json::to_string(&lines).expect("lists of text always serialize"),
+        command_words,
+        asked_at: now.timestamp(),
+        filed_text: serde_json::to_string(&lines).expect("lists of text always serialize"),
     };
     Ok(Ask {
         entry,
         lines,
-        shown,
+        printed_before_answer,
     })
 }
 
@@ -370,7 +367,7 @@ fn build_ask_lines(
     let mut lines = RuleLines::default();
     match change {
         RuleChange::Add { rule } => lines.add.push(format_rule_line(rule)?),
-        RuleChange::Replace { number, rule } => {
+        RuleChange::Change { number, rule } => {
             let new_line = format_rule_line(rule)?;
             let old_line = find_live_rule(tools, run, *number, today)?;
             if old_line == new_line {
@@ -459,7 +456,7 @@ fn check_before_asking(
     for line in &lines.add {
         check_rule_is_new(tools, &text, line, today)?;
     }
-    check_payload_shape(action, lines)?;
+    check_lists_fit_action(action, lines)?;
     check_line_forms(lines)?;
     check_lines_fit_rules(lines, &text)
 }
@@ -503,24 +500,24 @@ fn find_ask_refusal(
     today: Date,
 ) -> Option<AskRefusal> {
     let text = run.read_optional_file("rules.md").unwrap_or_default();
-    let left = lines
+    let gone_line = lines
         .remove
         .iter()
         .find(|line| count_line_copies(&text, line) == 0);
-    if let Some(line) = left {
+    if let Some(line) = gone_line {
         return Some(AskRefusal {
             reason: format!(
                 "the rule '{}' is no longer in rules.md, so nothing changed. Run hub \
                  rules to read the rules as they are now.",
                 replace_refused_characters(strip_rule_start(line))
             ),
-            has_rule_left: true,
+            is_rule_gone: true,
         });
     }
     let refused = check_before_asking(tools, run, action, lines, today).err()?;
     Some(AskRefusal {
         reason: refused,
-        has_rule_left: false,
+        is_rule_gone: false,
     })
 }
 
@@ -610,16 +607,16 @@ fn send_ask_to_program(
     })?;
     Ok(ProgramResult {
         code: output.status.code(),
-        printed: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-        complaint: String::from_utf8_lossy(&output.stderr).into_owned(),
+        stdout: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
 }
 
 /// Returns the ID of the request that the approval program named on its
 /// standard error, which is the SHA-256 that pdev names the request by.
-fn find_request_id(complaint: &str) -> Option<String> {
+fn find_request_id(stderr: &str) -> Option<String> {
     REQUEST_ID
-        .find(complaint)
+        .find(stderr)
         .map(|found| found.as_str().to_owned())
 }
 
@@ -640,11 +637,11 @@ fn describe_wait(request_id: Option<&str>) -> String {
 }
 
 /// Says why a write after a yes failed and what the agent does now.
-/// `refusal` is what hub's own check finds wrong now, and `printed` the
+/// `refusal` is what hub's own check finds wrong now, and `stdout` the
 /// reason that `hub approval run` saved, which is worded for another caller.
-fn describe_failed_write(refusal: Option<AskRefusal>, printed: &str) -> String {
+fn describe_failed_write(refusal: Option<AskRefusal>, stdout: &str) -> String {
     match refusal {
-        Some(refusal) if refusal.has_rule_left => {
+        Some(refusal) if refusal.is_rule_gone => {
             format!("the user said yes, but {}", refusal.reason)
         }
         Some(refusal) => format!(
@@ -655,14 +652,14 @@ fn describe_failed_write(refusal: Option<AskRefusal>, printed: &str) -> String {
             "the user said yes, but the write failed and changed no file. Run hub rules \
              to read the rules as they are now. To ask again, run this command with \
              --retry.{}",
-            quote_for_user(printed)
+            quote_for_user(stdout)
         ),
     }
 }
 
 /// Says what the agent does after the approval program's own check refused
 /// a change that hub's check allowed a moment before.
-fn describe_program_refusal(refusal: Option<AskRefusal>, complaint: &str) -> String {
+fn describe_program_refusal(refusal: Option<AskRefusal>, stderr: &str) -> String {
     match refusal {
         Some(refusal) => refusal.reason,
         None => format!(
@@ -670,18 +667,18 @@ fn describe_program_refusal(refusal: Option<AskRefusal>, complaint: &str) -> Str
              so the user was not asked and no rule changed. The installed hub may \
              differ from this one. Ask the user to run pde-installer install. Then \
              run this same command again.{}",
-            quote_for_user(complaint)
+            quote_for_user(stderr)
         ),
     }
 }
 
 /// Says what the agent does after the approval program failed with an exit
 /// code that names no answer.
-fn describe_program_failure(code: i32, complaint: &str) -> String {
+fn describe_program_failure(code: i32, stderr: &str) -> String {
     format!(
         "the approval program failed with exit {code}, and this run changed no rule. \
          Ask the user to run pde-installer install. Then run this same command again.{}",
-        quote_for_user(complaint)
+        quote_for_user(stderr)
     )
 }
 
@@ -746,6 +743,6 @@ fn forget_waiting_ask(run: &RunFolder, entry: &WaitingAsk) -> Result<(), HubErro
     let _lock = take_file_lock(&run.path().join(RULES_LOCK))?;
     let mut asks = read_waiting_asks(run)?;
     // The token makes the filed text of each ask its own.
-    asks.retain(|ask| ask.filed != entry.filed);
+    asks.retain(|ask| ask.filed_text != entry.filed_text);
     write_waiting_asks(run, &asks)
 }

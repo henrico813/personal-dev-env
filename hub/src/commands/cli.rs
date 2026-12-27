@@ -351,7 +351,7 @@ a merge, a done card, or never
         #[arg(long, value_name = "DIR", global = true)]
         run: Option<PathBuf>,
         #[command(subcommand)]
-        step: Option<RulesStep>,
+        command: Option<RulesCommand>,
     },
     // `request`, pdev's approval program, runs this command once to
     // check a proposed change to `rules.md`, and again to write it after the
@@ -754,7 +754,7 @@ fn parse_rule_number(typed: &str) -> Result<usize, String> {
 }
 
 #[derive(clap::Subcommand)]
-pub enum RulesStep {
+pub enum RulesCommand {
     /// Move ended rules to rules-archive.md
     Prune,
     /// Ask the user to add a rule

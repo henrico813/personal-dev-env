@@ -228,7 +228,7 @@ fn check_rule_change(
 ) -> Result<CheckedChange, String> {
     let action: ApprovalAction = call.action.parse()?;
     let (lines, saved_folder) = read_call_lines(step, call, call_text)?;
-    check_payload_shape(action, &lines)?;
+    check_lists_fit_action(action, &lines)?;
     check_line_forms(&lines)?;
     let run = open_hub_folder(&call.directory, runs_folder)?;
     let folder_now = run.path().to_string_lossy();
@@ -290,7 +290,10 @@ fn describe_input_error(error: &serde_json::Error) -> String {
 }
 
 /// Refuses lines whose kinds do not match the action.
-pub(super) fn check_payload_shape(action: ApprovalAction, lines: &RuleLines) -> Result<(), String> {
+pub(super) fn check_lists_fit_action(
+    action: ApprovalAction,
+    lines: &RuleLines,
+) -> Result<(), String> {
     let adds = !lines.add.is_empty();
     let removes = !lines.remove.is_empty();
     let (fits, kinds) = match action {

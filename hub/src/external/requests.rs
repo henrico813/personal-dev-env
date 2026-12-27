@@ -39,7 +39,7 @@ const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 /// pdev's `approval.Expiry`. Its runner gives up on a pending or
 /// approved request this long after the last change, so the request
 /// never runs.
-const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
+pub(crate) const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
 /// The pane and session that filed one request of any tool. The
 /// request waits on the user or on its run, or ran lately. Each field

@@ -531,7 +531,7 @@ pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> 
     // An error of the first two steps names the temporary file, since that
     // is the path something blocks.
     let made = remove_leftover_file(&temporary)
-        .and_then(|()| create_file_anew(&temporary))
+        .and_then(|()| create_new_file(&temporary))
         .map_err(|source| HubError::File {
             path: temporary.clone(),
             source,
@@ -562,7 +562,7 @@ fn remove_leftover_file(path: &Path) -> io::Result<()> {
 /// Makes the file at `path` and fails when anything is there, a link
 /// included. So a link put there after `remove_leftover_file` stops the
 /// write.
-fn create_file_anew(path: &Path) -> io::Result<File> {
+fn create_new_file(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
         .create_new(true)
