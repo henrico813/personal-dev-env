@@ -19,7 +19,7 @@ export const ANSWER_HELP: HelpSection[] = [
       { term: "Enter", text: "pick the (rec) choice, or save a pick" },
       { term: "t", text: "type an answer" },
       { term: "n p", text: "next or previous question" },
-      { term: "Up Down", text: "scroll the question" },
+      { term: "j k", text: "scroll the question; Up and Down do too" },
       { term: "r", text: "read the board again" },
       { term: "?", text: "close, and print this help" },
       { term: "Esc", text: "go back, or close" },
