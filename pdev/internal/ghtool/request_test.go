@@ -2,12 +2,15 @@ package ghtool
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"pdev/internal/approval"
+	"pdev/internal/approvaltest"
 )
 
 // The approver must see the text gh will post. A body file is read once and
@@ -146,5 +149,70 @@ func TestFindsPRNumberAfterOptions(t *testing.T) {
 				t.Errorf("target = %q, error %v; want %q, refused %t", req.Target, err, tc.target, tc.refused)
 			}
 		})
+	}
+}
+
+// With no number, gh acts on the pull request of the branch checked out when
+// it runs, which may be another one than the user approved. Such a command
+// must be refused with the way to get the number, before anything is filed.
+func TestRequestWriteRefusesMissingPRNumber(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "merge", args: []string{"pr", "merge", "--squash"}},
+		{name: "comment", args: []string{"pr", "comment", "--body", "hi"}},
+		{name: "review", args: []string{"pr", "review", "--approve"}},
+		{name: "edit", args: []string{"pr", "edit", "--add-label", "bug"}},
+		{name: "ready", args: []string{"pr", "ready"}},
+		{name: "close", args: []string{"pr", "close"}},
+		{name: "reopen", args: []string{"pr", "reopen"}},
+		{name: "branch named", args: []string{"pr", "merge", "topic", "--squash"}},
+		// gh reads 05 as a branch name, and no pull request has the number 0.
+		{name: "number with a leading zero", args: []string{"pr", "merge", "05", "--squash"}},
+		{name: "number zero", args: []string{"pr", "merge", "0", "--squash"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			var output bytes.Buffer
+			approvaltest.Replace[io.Writer](t, &stderr, &output)
+			// Every call is logged, lookups too.
+			_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+
+			code := requestWrite(tc.args)
+
+			fix := "gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr " + tc.args[1] + "\n"
+			waiting := len(approval.Queued())
+			refused := code == exitRejected
+			tellsFix := strings.HasSuffix(output.String(), fix)
+			filedNothing := waiting == 0
+			if !refused || !tellsFix || !filedNothing {
+				t.Errorf("exit %d with %d requests waiting and output %q; want %d, none and a line that ends with %q", code, waiting, output.String(), exitRejected, fix)
+			}
+			if n := countCalls(t, calls); n != 0 {
+				t.Errorf("gh ran %d times, want 0", n)
+			}
+		})
+	}
+}
+
+// Any program can file a command through request github, which never runs
+// pde-gh-write. A filed command with no number must be refused there too, or
+// the card would name no pull request and gh would pick one at the run.
+func TestPrepareRefusesMissingPRNumber(t *testing.T) {
+	discardStderr(t)
+	// Every call is logged, lookups too.
+	_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+
+	reply, _ := servePrepare(t, t.TempDir(), "merge", buildPrepareInput(t, "pr", "merge", "--squash"))
+
+	tellsFix := strings.Contains(reply.Refused, "with the number right after pr merge")
+	savedNothing := reply.Payload.Args == nil
+	if !tellsFix || !savedNothing {
+		t.Errorf("prepare refused with %q and payload %+v, want the fix and no payload", reply.Refused, reply.Payload)
+	}
+	if n := countCalls(t, calls); n != 0 {
+		t.Errorf("gh ran %d times, want 0", n)
 	}
 }
