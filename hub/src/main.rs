@@ -21,9 +21,10 @@ use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
 use hub::commands::send::SendRequest;
+use hub::commands::start::StartOptions;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
-    requests, rules, send, sidebar, status, transcript, typed, usage, waiting, week,
+    requests, rules, send, sidebar, start, status, transcript, typed, usage, waiting, week,
 };
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
@@ -33,7 +34,7 @@ use hub::external::requests::RequestFolder;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
 use hub::shared::run_folder_search::find_run_folder;
-use hub::shared::{HubError, OwnedTools};
+use hub::shared::{HubError, OwnedTools, RouteScript};
 use hub::watch::jobs::{self, JobPaths, RunBy};
 use hub::watch::wait::{self, WaitRequest};
 use hub::watch::{self, WatchOptions, WatchStart};
@@ -109,6 +110,11 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         state_folder,
         runs_folder: local_state.clone(),
         pr_list: find_pr_list(&home),
+        projects_file: home.join(".config/pde/hub-projects.toml"),
+        route_script: RouteScript {
+            program: PathBuf::from("python3"),
+            script: home.join(".agents/skills/model-routing/scripts/pde_route.py"),
+        },
         reopen_poll: REOPEN_POLL,
     };
     let tools = owned_tools.lend();
@@ -333,6 +339,22 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                 cwd: read_current_folder()?,
             };
             handoff::run_handoff(&tools, &run, &request, &now, poll)
+        }
+        Command::Start {
+            run,
+            key,
+            role,
+            model,
+            dry_run,
+            json,
+        } => {
+            let options = StartOptions {
+                role: *role,
+                model: model.clone(),
+                dry_run: *dry_run,
+                json: *json,
+            };
+            start::run_start(&tools, &find_run(run)?, key, &options, &now)
         }
         Command::Launch {
             run,

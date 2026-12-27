@@ -24,7 +24,7 @@ this rule wins over the line of `status-updates` that asks for an
 update after each step of delegated work.
 
 Load `status-updates` at the start. Load each other skill only when
-its step comes, such as `herdr-handoff` when you start a session.
+its step comes, such as `herdr-handoff` when you write a handoff.
 
 In Pi with regent, also read
 [references/regent-hub.md](references/regent-hub.md) at the start.
@@ -99,16 +99,16 @@ Before you tell the user that a worker or subagent died, run
 `hub alive <session ID>` with its OpenCode session ID. Its line ends in
 `working`, `finished` or `stopped`. Report it dead only on `stopped`.
 
-Write the handoff of a worker that reports to you as `herdr-handoff`
-says, with you as its one owner. Then start it with `hub launch`:
+Start a todo card's worker with `hub start`, which writes the handoff
+and picks the model. The other workers that report to you start with
+`hub launch`, from a handoff you write as `herdr-handoff` says:
 
+    hub start --run "<run folder>" <KEY>
     hub launch --run "<run folder>" <name> <handoff> --model <model>
 
-`<name>` is its agent name, `<handoff>` the handoff file and `<model>`
-the `model-routing` pick. `hub launch` opens its tab as Sidebar names
-says, starts the agent with `HUB_RUN` set, sends the handoff and
-records the worker for the watch. It reports to
-`<run folder>/report-<name>.md`. Workers never message each other.
+Read [references/start-workers.md](references/start-workers.md)
+first. It lists those workers, and covers a paused card and a start
+that is refused or fails. Workers never message each other.
 
 ## Wake on news
 
@@ -459,9 +459,9 @@ regent hub also reads regent-hub.md's Hand off first.
 - Never do a worker's task yourself, even when the user asks you to
   manage it. Send it to the worker that owns it. When you need a
   tool, have a worker build it.
-- Hand every piece of work, merges included, to a new Herdr session
-  by `herdr-handoff`. Never hand it to a subagent. The user cannot
-  watch or steer a subagent, and it dies if your process exits.
+- Hand every piece of work to a new Herdr session, as The sessions
+  says or, for a merge, merge-worker.md. Never hand it to a subagent.
+  The user cannot watch or steer one, and it dies if your process exits.
 - When the user asks to delegate, follow `delegate` instead, and show
   the result in your own pane. When the user asks to hand off, never
   delegate: the user chose where to watch the work.

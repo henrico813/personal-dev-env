@@ -9,6 +9,7 @@ use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
 use super::handoff::Harness;
+use super::start::Role;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
 use crate::external::programs::ProgramName;
@@ -69,6 +70,7 @@ one used last.
   transcript Print a session as JSON
   usage    Print a day's model steps
   handoff* Start the next hub
+  start*   Put a worker on a todo card
   launch*  Start a worker from a handoff
   adopt*   Take on an old hub or worker
   clean*   Close and park finished tabs
@@ -490,13 +492,41 @@ a merge, a done card, or never
         #[arg(long, value_enum)]
         harness: Option<Harness>,
     },
+    /// Put a worker on a todo card
+    ///
+    /// Writes the card's handoff from its Context, criteria and
+    /// Decisions, picks the model, moves the card to active and starts
+    /// its worker, as hub launch does. It refuses a card that is not
+    /// todo, has no criteria, waits on another card, or whose project
+    /// has no row in hub-projects.toml. Run it to start a todo card.
+    #[command(after_help = "Example: hub start DEMO-KB-007 --dry-run")]
+    Start {
+        #[command(flatten)]
+        run: RunArg,
+        /// The todo card's key, such as DEMO-KB-007
+        key: CardKey,
+        /// What the worker does with the card
+        #[arg(long, value_enum, default_value = "impl")]
+        role: Role,
+        /// The worker's model and effort; the default asks the
+        /// routing script
+        #[arg(long)]
+        model: Option<String>,
+        /// Print the handoff and start nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// With --dry-run, print the handoff's path and the model
+        #[arg(long, requires = "dry_run")]
+        json: bool,
+    },
     /// Start a worker from a handoff
     ///
     /// Starts a worker in a new tab or workspace, gives it the handoff
     /// file, and records the start on its card and in notes.md. A card
     /// key at the start of NAME makes it that card's worker, and a
-    /// todo card moves to active first. Run it to start each worker.
-    /// A worker passes --successor to start its own next session.
+    /// todo card moves to active first. Run it to start a worker from
+    /// a handoff that is already written. A worker passes --successor
+    /// to start its own next session.
     #[command(
         after_help = "Example: hub launch demo-kb-007-impl \\\n  /tmp/impl.md \\\n  --model anthropic/claude-sonnet-5#high"
     )]
@@ -940,6 +970,7 @@ impl Command {
             Command::Transcript { .. } => "transcript",
             Command::Usage { .. } => "usage",
             Command::Handoff { .. } => "handoff",
+            Command::Start { .. } => "start",
             Command::Launch { .. } => "launch",
             Command::Adopt { .. } => "adopt",
             Command::Clean { .. } => "clean",
@@ -1094,6 +1125,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Transcript { .. }
         | Command::Usage { .. }
         | Command::Handoff { .. }
+        | Command::Start { .. }
         | Command::Launch { .. }
         | Command::Adopt { .. }
         | Command::Clean { .. }

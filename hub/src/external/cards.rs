@@ -448,6 +448,13 @@ pub struct CardNote {
     pub open_questions: Vec<OpenItem>,
     /// The bullets of Context and Acceptance Criteria, in note order.
     pub criteria: Vec<String>,
+    /// The text under the Context heading, without the `---` line
+    /// each section starts with.
+    pub context: String,
+    /// The text under the Acceptance Criteria heading.
+    pub acceptance_criteria: String,
+    /// The text under the Decisions heading.
+    pub decisions: String,
     /// The front matter's plan notes, such as `DEMO-12 Retry uploads`.
     pub plans: Vec<String>,
     /// The front matter's pull request links.
@@ -658,8 +665,18 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         open_questions: card.open_questions,
         logged_sessions,
         criteria,
+        context: read_section_text(&card.sections, "Context"),
+        acceptance_criteria: read_section_text(&card.sections, "Acceptance Criteria"),
+        decisions: read_section_text(&card.sections, "Decisions"),
         next_step,
     })
+}
+
+/// Returns the text under the heading `name`, such as `Context`,
+/// without the `---` line a card's section starts with.
+fn read_section_text(sections: &BTreeMap<String, String>, name: &str) -> String {
+    let text = sections.get(name).map_or("", String::as_str).trim();
+    text.strip_prefix("---").unwrap_or(text).trim().to_owned()
 }
 
 /// Reads JSON that `card` printed, or fails with the reason.
@@ -944,10 +961,11 @@ mod tests {
     }
 
     /// The AI model sorts cards ready to start from `run_auto_todo`'s
-    /// text alone. A title, project or criterion read wrong, or a Log
-    /// line read as a criterion, sorts the card on wrong facts.
+    /// text, and `run_start` copies a card's sections into its worker's
+    /// handoff. A title, project, criterion or section read wrong, or a
+    /// Log line read as a criterion, gives both wrong facts.
     #[test]
-    fn parse_card_note_reads_title_project_criteria() {
+    fn parse_card_note_reads_title_project_sections() {
         let card_show = r#"{
             "key": "DEMO-KB-001",
             "title": "Retry failed uploads",
@@ -956,6 +974,7 @@ mod tests {
             "sections": {
                 "Context": "---\n\n- Uploads fail on a slow link.",
                 "Acceptance Criteria": "---\n\n- [ ] A failed upload retries.",
+                "Decisions": "---\n\n- Retry three times.",
                 "Log": "---\n\n- 2026-11-10 todo: by the user"
             }
         }"#;
@@ -972,6 +991,9 @@ mod tests {
                     "- Uploads fail on a slow link.".to_owned(),
                     "- [ ] A failed upload retries.".to_owned(),
                 ],
+                context: "- Uploads fail on a slow link.".to_owned(),
+                acceptance_criteria: "- [ ] A failed upload retries.".to_owned(),
+                decisions: "- Retry three times.".to_owned(),
                 ..CardNote::default()
             }
         );

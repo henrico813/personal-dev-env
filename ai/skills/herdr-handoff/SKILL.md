@@ -117,6 +117,15 @@ the handoff file through Tell the user:
 
 ## Write the handoff file
 
+Write no handoff file for a todo card that a hub starts, since
+`hub start` writes it from the card, as The sessions of
+[herdr-hub](../herdr-hub/SKILL.md) says. To read the handoff such a
+card would get, run `hub start <KEY> --dry-run`, which starts
+nothing. Write every other handoff by hand, as the steps below say.
+`herdr-hub`'s
+[start-workers.md](../herdr-hub/references/start-workers.md) lists
+them, and says when a dry run prints no handoff.
+
 1. Save it as `~/.local/state/pde/handoffs/<date>-<slug>.md`, such as
    `20261101-design-process.md`. Get the date with `date +%Y%m%d`.
    Never put it in the repository, a pull request or the vault.
@@ -227,9 +236,10 @@ the handoff file through Tell the user:
 
 ## Start the session
 
-When a hub runs, a worker that reports to it starts with `hub launch`
-instead, as The sessions of [herdr-hub](../herdr-hub/SKILL.md) and
-Hand off when hub watch asks say.
+When a hub runs, a worker that reports to it starts with `hub start`
+or `hub launch` instead, as The sessions of
+[herdr-hub](../herdr-hub/SKILL.md) and Hand off when hub watch asks
+say.
 
 1. Check that you run inside Herdr with `test "${HERDR_ENV:-}" = 1`.
    If it fails, run no `herdr` command, not even `--help`. Tell the
@@ -399,6 +409,8 @@ or revising this skill.
 
 ## Final checks
 
+- You wrote no handoff file by hand for a todo card that a hub
+  starts.
 - A local job passed `model-routing`'s check, or you reported it as
   that skill says. Of the checks below, only the first two, and
   the `--auto` and title checks, apply to it.

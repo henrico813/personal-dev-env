@@ -457,8 +457,9 @@ pub(crate) fn find_unsafe_problem(collected: &CollectedFacts) -> Option<&str> {
 /// Returns the names of the sessions this run knows, the scope of
 /// `run_clean`'s tidy pass. Only tabs that hold one of them may change.
 /// Those are each session
-/// `run_launch` started from this run, each name with a report here,
-/// read or not, and each old hub a `handoff` event of this run named.
+/// `run_launch` or `run_start` started from this run, each name with a
+/// report here, read or not, and each old hub a `handoff` event of this
+/// run named.
 ///
 /// # Errors
 ///

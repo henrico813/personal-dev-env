@@ -794,6 +794,110 @@ now`.
 as `gather` does. When that fails, they add
 `could not put the hubs on top: REASON; hub gather tries again`.
 
+### start
+
+`hub start [--run DIR] KEY [--role impl|plan] [--model MODEL]
+[--dry-run] [--json]` starts the worker of the todo card KEY with no
+handoff written by hand. It writes the handoff from the card's title,
+Context, Acceptance Criteria, Decisions and linked plans, and from
+the row of the card's project in `hub-projects.toml`. The handoff
+goes to `~/.local/state/pde/handoffs/YYYYMMDD-<key>-<role>.md`, and
+the same card and row always give the same text. The rest is what
+`launch` does, with the worker named after the key and the role, such
+as `demo-007-impl`, in the folder the row's `repo` names. Prints
+`wrote PATH` for the handoff, then the lines of `launch`.
+
+`--role impl`, the default, tells the worker to build the card and
+open its pull request. `--role plan` tells it to write the card's
+plan and build nothing. The model comes from `pde_route.py`, the
+script of the `model-routing` skill, which is asked for the job kind
+`orchestrator` for `impl` and `plan-write` for `plan`. `--model MODEL`
+skips the script.
+
+`--dry-run` prints the handoff. It moves no card, writes no handoff,
+starts no worker and runs no routing script. With `--json` it prints
+one line instead, such as `{"handoff":"PATH","model":"MODEL"}`, and
+`--json` alone is a usage mistake. `--dry-run --json` asks the
+routing script unless `--model` gives the model. The script logs its
+pick and sends the model a one-line job, so it can take a minute. A
+dry run still finds the run folder.
+
+It exits 3 before it moves the card or starts a worker, with the
+first of these lines that fits:
+
+- `no card KEY` when `card list` holds no such card.
+- `KEY not todo (STAGE): only a todo card starts`.
+- `KEY no criteria: add a checkbox under Acceptance Criteria`.
+- `KEY waits on DEP: finish DEP or take it out of depends_on` when
+  DEP, an entry of its `depends_on`, is a card that is not done or
+  was dropped, or names no card.
+- `KEY project not mapped: add [project.NAME] to FILE` when the
+  projects file has no row for the card's project.
+- `KEY handoff exists: move PATH away or start with hub launch` when
+  a file at the handoff's path holds other text, such as a handoff
+  written by hand. A start never replaces a file, and it keeps one
+  that already holds the same text. A dry run does not look for the
+  file.
+
+It also exits 3 for a key too long for a worker's name. It exits 1
+with `FILE: REASON` when the projects file does not parse or the
+row's `repo` is not an existing folder, and with `SCRIPT: REASON`
+when the routing script fails.
+
+Once the handoff is written, it fails as `launch` does, and the
+handoff file stays. `launch` refuses before the move when a live
+agent already has the worker's name (exit 3), and when `card`
+refuses the move to active, such as past the active limit (exit 1).
+Nothing else changed then, so run `start` again once the cause is
+gone. If the card changed meanwhile, a start on the same day gets
+the `handoff exists` line above.
+
+A failure after the move begins
+`wrote PATH for MODEL, moved KEY to active, but REASON`. PATH is the
+handoff and MODEL the model the worker was to run on. The card is
+active now, so a second `start` is refused with `not todo`. Finish
+the start with `launch` instead, from the folder the row's `repo`
+names, since `launch` opens the worker in the current folder:
+
+```sh
+cd /srv/demo
+hub launch demo-007-impl PATH --model MODEL
+```
+
+A failure after the worker started begins
+`wrote PATH for MODEL, started NAME` and lists each later step that
+finished, so the hub does the rest by hand, as `launch` says.
+
+`~/.config/pde/hub-projects.toml` has one row for each project, a
+table named `[project.NAME]`, where NAME is the `project` field of
+the project's cards. A NAME that holds anything but ASCII letters,
+digits, `_` and `-` goes in double quotes, such as
+`[project."Dev Env"]`, and the `project not mapped` line prints it
+that way. The user writes the file, and no command changes it. A
+missing file maps no project.
+
+```toml
+[project.Demo]
+repo = "/srv/demo"
+default_branch = "main"
+extra_instructions = "Run make check before each commit."
+goals = ["/srv/demo-docs/roadmap.md"]
+```
+
+- `repo`: the folder the worker opens in. It must be the absolute
+  path of a folder that exists. `~/Projects/demo` exits 1 with
+  `[project.Demo] repo must be an absolute path`, and a path that is
+  no folder with `[project.Demo] repo PATH is not a folder`. A dry
+  run checks both too.
+- `default_branch`: the branch a pull request targets.
+- `extra_instructions`: text that the handoff of each of the
+  project's cards holds.
+- `goals`: the project's design docs and roadmaps, which the handoff
+  lists.
+
+Only `repo` is required. An unknown field fails the whole file, for
+every project.
+
 ### launch
 
 `hub launch [--run DIR] NAME HANDOFF --model MODEL [--workspace LABEL]`
@@ -869,9 +973,9 @@ NAME`, or `hub watch runs; it watches the workers of NAME`.
 
 The watch is one program per machine, outside every chat. Every 5
 seconds it reads each `~/.local/state/herdr-hub.*` run that has a
-hub. It prods a worker that `launch` or `adopt` added to the run and
-that sat idle 10 minutes owing a report, once for each report it
-owes. A worker owes a report from when it was added, and again from
+hub. It prods a worker that `start`, `launch` or `adopt` added to the
+run and that sat idle 10 minutes owing a report, once for each report
+it owes. A worker owes a report from when it was added, and again from
 each message that reaches it. A worker two runs added belongs to the
 one that added it last. A worker started by an older `hub`, which
 added no workers, is watched only after `hub adopt NAME`. When the
@@ -975,8 +1079,8 @@ more.
 
 `hub clean [--run DIR] [--dry-run]` closes the tab of each `to-close`
 session and parks each `to-park` session. It acts only on tabs that
-hold a session of DIR's run: those `hub launch` started from DIR,
-those that reported to DIR, and the old hubs DIR handed off from. A
+hold a session of DIR's run: those `start` or `launch` started from
+DIR, those that reported to DIR, and the old hubs DIR handed off from. A
 tab with none of them stays open, except in a finished auto run's
 workspace, as the next paragraph says. A finished `to-close` session of
 another run closes with a tab it shares with DIR's sessions, and the
