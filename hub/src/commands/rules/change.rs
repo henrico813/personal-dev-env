@@ -1,7 +1,8 @@
 //! `hub rules add`, `change` and `end` ask the user before a rule changes.
 //! An ask is one question to the user about one change. Read
 //! `run_rule_change` first, then `find_or_store_ask` and
-//! `send_ask_to_program`.
+//! `send_ask_to_program`. `hub rules import` with no run folder asks the same
+//! way, once, about every rule that has no approval.
 //!
 //! pdev's `request` program puts the question to the user. It starts
 //! `hub approval prepare` to check a change and build its card, and
@@ -25,6 +26,7 @@ use super::adapter::{
     check_lines_fit_rules, check_lists_fit_action, count_line_copies, open_hub_folder,
     replace_refused_characters,
 };
+use super::import::find_unapproved_rules;
 use super::{RULE_START, RULES_LOCK, WAITING_FILE, sort_rules};
 use crate::commands::Outcome;
 use crate::external::requests::REQUEST_EXPIRY;
@@ -60,6 +62,9 @@ pub enum RuleChange {
     End {
         number: usize,
     },
+    /// Changes no line. It asks the user to approve each rule of `rules.md`
+    /// that has no approval, such as one written by hand.
+    Import,
 }
 
 impl RuleChange {
@@ -70,13 +75,14 @@ impl RuleChange {
             RuleChange::Add { rule } => format!("add {rule}"),
             RuleChange::Change { number, rule } => format!("change {number} {rule}"),
             RuleChange::End { number } => format!("end {number}"),
+            RuleChange::Import => "import".to_owned(),
         }
     }
 
-    /// Returns the number the command names a rule by, or `None` for `add`.
+    /// Returns the number the command names a rule by, if it names one.
     fn find_rule_number(&self) -> Option<usize> {
         match self {
-            RuleChange::Add { .. } => None,
+            RuleChange::Add { .. } | RuleChange::Import => None,
             RuleChange::Change { number, .. } | RuleChange::End { number } => Some(*number),
         }
     }
@@ -87,6 +93,7 @@ impl RuleChange {
             RuleChange::Add { .. } => ApprovalAction::Add,
             RuleChange::Change { .. } => ApprovalAction::Change,
             RuleChange::End { .. } => ApprovalAction::End,
+            RuleChange::Import => ApprovalAction::Adopt,
         }
     }
 }
@@ -390,6 +397,16 @@ fn build_ask_lines(
                 .remove
                 .push(find_live_rule(tools, run, *number, today)?);
         }
+        RuleChange::Import => {
+            lines.adopt = find_unapproved_rules(run)?;
+            if lines.adopt.is_empty() {
+                return Err(HubError::Usage(
+                    "every rule in rules.md has the user's approval, so there is nothing \
+                     to ask. Run hub rules to read the rules."
+                        .to_owned(),
+                ));
+            }
+        }
     }
     Ok(lines)
 }
@@ -505,10 +522,8 @@ fn find_ask_refusal(
     today: Date,
 ) -> Option<AskRefusal> {
     let text = run.read_optional_file("rules.md").unwrap_or_default();
-    let gone_line = lines
-        .remove
-        .iter()
-        .find(|line| count_line_copies(&text, line) == 0);
+    let mut held_lines = lines.remove.iter().chain(&lines.adopt);
+    let gone_line = held_lines.find(|line| count_line_copies(&text, line) == 0);
     if let Some(line) = gone_line {
         return Some(AskRefusal {
             reason: format!(
@@ -629,7 +644,7 @@ fn find_request_id(stderr: &str) -> Option<String> {
 /// tell whether a popup or a phone question reached the user, so it always
 /// passes on the command the user answers with in a terminal.
 fn describe_wait(request_id: Option<&str>) -> String {
-    let wait = "the user has not answered yet. The rule changes once the user says yes. \
+    let wait = "the user has not answered yet. Nothing changes until the user says yes. \
                 Run this same command again later to read the answer. If no popup or \
                 phone question reached the user,";
     match request_id {
