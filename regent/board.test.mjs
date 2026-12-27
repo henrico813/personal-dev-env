@@ -337,15 +337,18 @@ describe("describeWaitingSessions", () => {
 
 describe("showWaitingCount", () => {
   /**
-   * The sidebar count must follow each read's questions, and a read whose
-   * questions failed must not set 0, or the row would hide waiting questions.
+   * The sidebar count must be the length of each read's wait list, the
+   * number `hub waiting` prints. A read whose questions or wait list
+   * failed must set no count, or the row would hide what waits.
    */
-  test("showWaitingCount sets count only from read questions", async () => {
+  test("sets count only from whole reads", async () => {
     const sample = JSON.parse(SAMPLE);
     const failed = { ...sample, questions: [], problems: ["questions: card: no default vault"] };
+    const noWaits = { ...sample, waiting_count: 0, problems: ["waits: session-waits.json: bad JSON"] };
     const cases = [
-      { id: "read", reply: sample, calls: [["hub", ["waiting", "--set-count", String(sample.questions.length)]]] },
+      { id: "read", reply: sample, calls: [["hub", ["waiting", "--set-count", String(sample.waiting_count)]]] },
       { id: "questions-failed", reply: failed, calls: [] },
+      { id: "waits-failed", reply: noWaits, calls: [] },
     ];
 
     for (const { id, reply, calls } of cases) {

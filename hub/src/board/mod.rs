@@ -23,7 +23,7 @@
 
 mod away;
 mod board_json;
-mod card_state;
+pub(crate) mod card_state;
 mod control;
 mod draw;
 mod elements;
@@ -33,7 +33,7 @@ mod listen;
 mod machine;
 mod panels;
 mod pull_requests;
-mod queue;
+pub(crate) mod queue;
 mod seen;
 mod sessions;
 mod since;
