@@ -236,20 +236,12 @@ The user answers in that session's pane; never answer it yourself.
 The `status-updates` skill says to look up an approval's state now
 before you list it as waiting. Look up any tool's request with
 `hub requests`, even to repeat a line from a handoff or your notes.
-Only state `pending` waits on the user. In state
-`needs a newer hub`, a newer pdev wrote the request file, so its real
-state is unknown. Read what the row's SESSION waits on with
-`herdr agent read`, as above. Tell the user what waits, and that a
-`hub` update shows the state. `hub clean` keeps that session for four
-hours after the file's last change. It and `hub status` give the
-reason `request needs a newer hub`. In state `unknown version`, the file has
-no version or one no pdev reads, so no approval waits in it. A
-`hub status` WHY of `request in the last hour` means a request
-finished or has an unknown version. Its `approval waits` also
-covers approved and running requests
-and an unreadable request file, so it alone does not mean the user
-owes an answer. This check goes once the hub's question queue lists
-live approvals itself.
+Only state `pending` waits on the user. For state `needs a newer hub`
+or `unknown version`, and for a `hub status` or `hub clean` reason
+that names a request or an approval, read
+[references/request-states.md](references/request-states.md) before
+you tell the user what waits. This check goes once the hub's question
+queue lists live approvals itself.
 
 ## Cards
 
