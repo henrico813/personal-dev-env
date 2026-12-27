@@ -46,7 +46,3 @@ quotes with a script, and read only the lines that pass. Load
    since the checks cover only them. A `point` is the job's own
    reading of its quote. Repeat a `point` only when its quote says
    the same thing.
-7. Show the findings in a message with no other news, since findings
-   next to other news go unseen. The user wants no reply to them, so
-   run `card move KEY done --user` first and say the card is now
-   closed.
