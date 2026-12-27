@@ -144,7 +144,7 @@ class AnswerScreen implements Component, Focusable {
 
   /**
    * Handles one key. A letter or digit picks, Enter picks the recommended
-   * choice or saves a pick, j and k scroll, t types, n and p move, and Esc goes back.
+   * choice or saves a pick, j and k scroll, h and l move, t types, and Esc goes back.
    */
   handleInput(data: string): void {
     if (this.mode === "typing") this.input.handleInput(data);
@@ -215,9 +215,9 @@ class AnswerScreen implements Component, Focusable {
     }
     const labels = question.choices.map((choice) => choice.label.toLowerCase()).join(" ");
     const rec = question.recommended === null ? "" : "  Enter rec";
-    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  n p  t type  ?  Esc`; the scroll keys `jk` may wrap it.
+    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  hl  t type  ?  Esc`; the scroll keys `jk` may wrap it.
     const scroll = scrolls ? "jk " : "";
-    return `${labels}${rec}  ${scroll}n p  t type  ?  Esc`;
+    return `${labels}${rec}  ${scroll}hl  t type  ?  Esc`;
   }
 
   /** Picks a choice, starts typing, moves, or closes. */
@@ -233,8 +233,8 @@ class AnswerScreen implements Component, Focusable {
     if (matchesKey(data, Key.escape)) return this.closeOnce(null);
     if (key === "k" || matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
     else if (key === "j" || matchesKey(data, Key.down)) this.scroll += 1;
-    else if (key === "n" || matchesKey(data, Key.right)) this.showQuestion(this.index + 1);
-    else if (key === "p" || matchesKey(data, Key.left)) this.showQuestion(this.index - 1);
+    else if (key === "l" || matchesKey(data, Key.right)) this.showQuestion(this.index + 1);
+    else if (key === "h" || matchesKey(data, Key.left)) this.showQuestion(this.index - 1);
     else if (key === "t") this.startTyping();
     else if (key === "r") this.actions.readBoardNow();
     else if (key === "?") this.closeWithHelp();
