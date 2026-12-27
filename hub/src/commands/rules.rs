@@ -59,6 +59,10 @@ const ONLY_PLAIN_ASCII: &str = "A card shows only plain ASCII characters as they
 /// write another way.
 const ASK_USER_TO_CORRECT: &str =
     "Ask the user to correct the line in rules.md by hand. Then file the request again.";
+/// Ends the refusal of a `remove` or `adopt` line that is no rule, such as a
+/// heading.
+const LIST_ONLY_RULES: &str =
+    "List only rules in the request. Ask the user to edit any other line of rules.md by hand.";
 
 /// The end tag at the end of a rule, such as `(until: never)`.
 static END_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(until: ([^()]+)\)\s*$").unwrap());
@@ -284,7 +288,8 @@ pub fn run_rules(
 
 /// Answers one JSON call from `request` with one JSON line, where a refusal
 /// or a failed run is an `Ok` reply. `runs_folder` is the folder hubs make
-/// their run folders in, and a change to any other folder is refused.
+/// their run folders in, and a change to a folder that is not right inside it
+/// is refused.
 ///
 /// # Errors
 /// Returns an error only when the call does not parse or its protocol is not
@@ -459,10 +464,7 @@ fn check_line_forms(lines: &RuleLines) -> Result<(), String> {
         if !line.starts_with("- ") {
             return Err(format!(
                 "'{line}' does not start with '- ', so it is not a rule. {}",
-                origin.pick_fix(
-                    "Start the line with '- '.",
-                    "Ask the user to change that line in rules.md by hand."
-                )
+                origin.pick_fix("Start the line with '- '.", LIST_ONLY_RULES)
             ));
         }
         if !seen.insert(line.as_str()) {
@@ -473,7 +475,7 @@ fn check_line_forms(lines: &RuleLines) -> Result<(), String> {
 }
 
 /// Tells whether the character is one of U+0020 to U+007E. A rule line and
-/// the folder's path hold no other, since a card draws each of these as
+/// a run folder's name hold no other, since a card draws each of these as
 /// itself, one column wide.
 fn is_plain_ascii(character: char) -> bool {
     (' '..='~').contains(&character)
@@ -504,8 +506,8 @@ fn format_where_row(folder: &Path) -> String {
 
 /// Returns the hub run folder at `directory` with every link in its path
 /// resolved, so the card names the folder that run writes to. It refuses a
-/// folder that is no `herdr-hub.*` folder in `runs_folder`, as
-/// `hub watch start` does, and one whose `where` row a card would cut.
+/// resolved folder that is no `herdr-hub.*` folder right in `runs_folder`,
+/// and one whose name the card's `where` row cannot show whole.
 fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, String> {
     let Ok(resolved) = fs::canonicalize(directory) else {
         return Err(format!(
@@ -516,23 +518,29 @@ fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, St
     let Some(path_text) = resolved.to_str() else {
         return Err("the folder's path is not UTF-8 text. Rename the folder.".to_owned());
     };
-    if let Some(refused) = path_text
+    // A link in the path of `runs_folder` is resolved too, as the folder's is.
+    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
+    // `hub watch start` runs this test on the path as given. So it takes a
+    // `herdr-hub.*` link to a folder in another place, which this refuses.
+    if !is_run_folder_in(&resolved, &runs_folder) {
+        return Err(format!(
+            "{} is no hub run folder. Hubs make their run folders as \
+             {}/{RUN_PREFIX}*. Run request in the hub's run folder.",
+            replace_refused_characters(path_text),
+            replace_refused_characters(&runs_folder.to_string_lossy())
+        ));
+    }
+    // The path above the name is the runs folder's, which no request picks.
+    // It may hold any character, such as an accent in a home folder's name.
+    let folder_name = resolved.file_name().unwrap_or_default().to_string_lossy();
+    if let Some(refused) = folder_name
         .chars()
         .find(|character| !is_plain_ascii(*character))
     {
         return Err(format!(
-            "the folder's path holds U+{:04X}. {ONLY_PLAIN_ASCII} \
-             Rename the part of the path that holds it.",
+            "the run folder's name holds U+{:04X}. {ONLY_PLAIN_ASCII} \
+             Give the run folder a name of plain ASCII characters.",
             u32::from(refused)
-        ));
-    }
-    // A link in the path of `runs_folder` is resolved too, as the folder's is.
-    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
-    if !is_run_folder_in(&resolved, &runs_folder) {
-        return Err(format!(
-            "{path_text} is no hub run folder. Hubs make their run folders as \
-             {}/{RUN_PREFIX}*. Run request in the hub's run folder.",
-            replace_refused_characters(&runs_folder.to_string_lossy())
         ));
     }
     let row_length = format_where_row(&resolved).len();

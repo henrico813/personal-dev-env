@@ -307,7 +307,8 @@ fn adapter_refuses_lines_that_are_no_rules() {
     let folder = make_hub_folder(&test_tools, "rules");
     let rules = format!("# Rules\n\n{DAY_RULE}\n## Merges\n\nkeep app logs\n");
     fs::write(folder.join("rules.md"), rules).unwrap();
-    let ask_user = "Ask the user to change that line in rules.md by hand.";
+    let ask_user = "List only rules in the request. Ask the user to edit any other line of \
+                    rules.md by hand.";
     let start_with_dash = "Start the line with '- '.";
     let cases = [
         ("end-rules", json!({"remove": [""]}), "", ask_user),
@@ -703,6 +704,11 @@ fn adapter_refuses_folders_that_are_no_hub() {
     fs::create_dir(&plain).unwrap();
     let elsewhere = runs_folder.join("elsewhere/herdr-hub.c1a");
     fs::create_dir_all(&elsewhere).unwrap();
+    // A link in the runs folder has a hub's name and points to another place.
+    let link = runs_folder.join("herdr-hub.lnk");
+    symlink(&elsewhere, &link).unwrap();
+    let accented = runs_folder.join("caf\u{e9}");
+    fs::create_dir(&accented).unwrap();
     let missing = runs_folder.join("herdr-hub.gone");
     let name_no_hub = |folder: &Path| {
         format!(
@@ -715,6 +721,11 @@ fn adapter_refuses_folders_that_are_no_hub() {
     let cases = [
         (&plain, name_no_hub(&plain)),
         (&elsewhere, name_no_hub(&elsewhere)),
+        (&link, name_no_hub(&elsewhere)),
+        (
+            &accented,
+            name_no_hub(&accented).replace('\u{e9}', "<U+00E9>"),
+        ),
         (
             &missing,
             format!(
@@ -731,10 +742,17 @@ fn adapter_refuses_folders_that_are_no_hub() {
         let prepared = call_adapter_in(&runs_folder, folder, Prepare, "add-rules", lines);
         let ran = call_adapter_in(&runs_folder, folder, Run, "add-rules", payload);
 
-        assert_eq!(prepared, json!({"protocol": 1, "refused": refusal}));
+        assert_eq!(
+            prepared,
+            json!({"protocol": 1, "refused": refusal}),
+            "prepare, {}",
+            folder.display()
+        );
         assert_eq!(
             ran,
-            json!({"protocol": 1, "exit": 1, "output": refusal, "unchanged": true})
+            json!({"protocol": 1, "exit": 1, "output": refusal, "unchanged": true}),
+            "run, {}",
+            folder.display()
         );
     }
     assert_eq!(fs::read_dir(&plain).unwrap().count(), 0);
@@ -766,11 +784,35 @@ fn adapter_takes_runs_folder_through_a_link() {
     assert_eq!(reply["payload"]["folder"], json!(folder));
 }
 
-/// The card and the refusals print the folder's path, so the path holds only
+/// A home folder's name can hold an accent, and the folder hubs make their run
+/// folders in is then under it. A request in a run folder there must still
+/// pass and write its line once, or that user could change no rule.
+#[test]
+fn adapter_takes_runs_folder_outside_ascii() {
+    let test_tools = TestTools::new();
+    let runs_folder = make_folder(&test_tools, "caf\u{e9}");
+    let folder = runs_folder.join("herdr-hub.c1a");
+    fs::create_dir(&folder).unwrap();
+    let lines = json!({"add": [DAY_RULE]});
+
+    let prepared = call_adapter_in(&runs_folder, &folder, Prepare, "add-rules", lines);
+    let payload = prepared["payload"].clone();
+    let ran = call_adapter_in(&runs_folder, &folder, Run, "add-rules", payload);
+
+    assert_eq!(prepared.get("refused"), None);
+    assert_eq!(prepared["card"]["where"], "herdr-hub.c1a/rules.md");
+    let full = format!("rules.md in {}\n+{DAY_RULE}", folder.display());
+    assert_eq!(prepared["card"]["full"], json!(full));
+    assert_eq!(ran["exit"], 0);
+    let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
+    assert_eq!(rules, format!("{DAY_RULE}\n"));
+}
+
+/// The card's `where` row shows the run folder's name, so the name holds only
 /// the characters a rule line may hold. A tab or an accent in it would draw a
 /// folder name other than the one run writes to.
 #[test]
-fn adapter_refuses_folder_paths_outside_ascii() {
+fn adapter_refuses_folder_names_outside_ascii() {
     let test_tools = TestTools::new();
     let cases = [("a\tb", "U+0009"), ("caf\u{e9}", "U+00E9")];
 
@@ -778,8 +820,8 @@ fn adapter_refuses_folder_paths_outside_ascii() {
         let folder = make_hub_folder(&test_tools, name);
         let lines = json!({"add": [DAY_RULE]});
         let refusal = format!(
-            "the folder's path holds {code}. A card shows only plain ASCII characters as \
-             they are. Rename the part of the path that holds it."
+            "the run folder's name holds {code}. A card shows only plain ASCII characters \
+             as they are. Give the run folder a name of plain ASCII characters."
         );
 
         assert_both_steps_refuse(&folder, "add-rules", &lines, &refusal, &refusal);
@@ -1018,6 +1060,32 @@ fn adapter_run_replaces_a_planted_temporary_link() {
     assert!(rules_file.file_type().is_file());
     let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
     assert_eq!(rules, format!("{DAY_RULE}\n"));
+}
+
+/// When something blocks the temporary file of a write, the reason must name
+/// that file and the next step. A reason that names `rules.md` sends the
+/// agent to a file that is not in the way.
+#[test]
+fn adapter_run_names_a_blocked_temporary_file() {
+    let test_tools = TestTools::new();
+    let folder = make_hub_folder(&test_tools, "rules");
+    // The adapter runs in this test's process, so this is its temporary path.
+    let temporary = folder.join(format!(".rules.md.{}.tmp", std::process::id()));
+    // Run removes a leftover file at that path, and it cannot remove a folder.
+    fs::create_dir(&temporary).unwrap();
+
+    let reply = approve_proposal(&folder, "add-rules", json!({"add": [DAY_RULE]}));
+
+    let reason = format!(
+        "{}: hub writes rules.md through a temporary file at this path, and something \
+         else is there. Remove it if it is still there. Then run the command again.",
+        temporary.display()
+    );
+    assert_eq!(
+        reply,
+        json!({"protocol": 1, "exit": 1, "output": reason, "unchanged": true})
+    );
+    assert!(!folder.join("rules.md").exists());
 }
 
 /// A change takes the old line out of `rules.md` and appends the new one. A

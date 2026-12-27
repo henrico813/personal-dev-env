@@ -362,9 +362,13 @@ saves nothing. `prepare` refuses:
   gives the line and the count. The user removes the extra copies by
   hand first.
 - A folder that is not a `herdr-hub.*` folder right in
-  `~/.local/state`, with every link in both paths resolved.
-  `hub watch start` takes no other folder either.
-- A folder whose path holds a character outside U+0020 to U+007E.
+  `~/.local/state`, with every link in both paths resolved. So a
+  `herdr-hub.*` link there to a folder in another place is refused.
+  `hub watch start` tests the name and the place too, but it resolves
+  no link, so it takes such a link.
+- A run folder whose name holds a character outside U+0020 to U+007E.
+  The path above the name may hold any character, such as an accent
+  in the home folder's name.
 - A run folder whose name is longer than 28 characters. The card's
   place, `FOLDER/rules.md`, would not fit a row of 37, and the popup
   cuts a longer row with no mark.
