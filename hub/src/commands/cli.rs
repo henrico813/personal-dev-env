@@ -779,7 +779,7 @@ as hub rules --help shows.")]
         retry: bool,
         /// The rule's number in hub rules
         #[arg(value_name = "N")]
-        number: usize,
+        number: String,
         /// The new text, with no leading dash
         #[arg(value_name = "RULE", allow_hyphen_values = true)]
         rule: String,
@@ -797,7 +797,7 @@ as hub rules --help shows.")]
         retry: bool,
         /// The rule's number in hub rules
         #[arg(value_name = "N")]
-        number: usize,
+        number: String,
     },
 }
 

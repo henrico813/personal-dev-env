@@ -304,9 +304,10 @@ any other line, such as a heading, as it is.
 The numbers count the live rules from 1 in the order of `rules.md`,
 and `change` and `end` take them. A number can name another rule after
 any change to the list: a rule that was added by hand above it, a rule
-that was changed or ended, a rule whose end came, or a `prune`. An
-added rule goes to the end and moves no number. Run `hub rules` again
-before you use a number.
+that was changed or ended, or a rule whose end came. An added rule
+goes to the end and moves no number, and `prune` moves none, since an
+ended rule has no number. Run `hub rules` again before you use a
+number.
 
 A rule ends at a tag at the end of its line:
 
@@ -345,13 +346,13 @@ and it may end in a tag:
 hub rules add "keep app logs (until: never)"
 ```
 
-`hub` writes the `- `. A RULE that starts with `- `, or an empty one,
-exits 2 with the right form.
+`hub` writes the `- `. A RULE that starts with `- ` or with a space,
+or an empty one, exits 2 with the right form.
 
 `change` and `end` look N up in the live rules and first print the
 rule it names, as `rule 2 is: keep app logs for a day`. A number with
-no live rule exits 2 with the count of live rules. A `change` to the
-text the rule already has exits 2.
+no live rule, and an N that is no number, exit 2 with the count of
+live rules. A `change` to the text the rule already has exits 2.
 
 The user is asked in the Herdr popup, on the phone or in a terminal
 with `pde-pr-approve`. The card shows the place, `FOLDER/rules.md`, and
@@ -370,24 +371,55 @@ line that starts with `hub: ` for each exit but 0:
 | Exit | What happened | What to do next |
 | --- | --- | --- |
 | 0 | The user said yes and the change is written. The command prints `approved; added N, removed N and adopted N lines in rules.md`, and after a `change` or `end` a line that says the numbers may have changed. | Nothing. |
-| 1 | The approval program is missing or failed, and the line quotes its reason. | Ask the user to fix that. Then run the same command again. |
-| 2 | `hub` refused the change and asked the user nothing. | Fix what the line names, as below. |
+| 1 | The approval program is not installed, does not know the hub's rules, failed, was stopped, or ended with no result. No answer was read. | Do what the line says, which mostly is to ask the user to run `pde-installer install`. Then run the same command again. |
+| 2 | The change was refused and the user was asked nothing. | Fix what the line names, as below. |
 | 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. |
-| 4 | The user said no, and no rule changed. | Nothing. The same command exits 4 again for 4 hours. |
-| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. The line quotes the reason. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. |
+| 4 | The user said no, and no rule changed. | Nothing. The same words now ask anew. |
+| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. When the line says the rule is no longer in `rules.md`, name the rule again by its new number. |
 | 6 | The write was cut off, so `rules.md` may be half changed. | Ask the user to check `rules.md` and `rules-approved.json` by hand. |
 
-After exit 3, `hub` keeps the lines the command asked about in
-`rules-waiting.json` in the run folder. A rerun of the same command,
-with the same N and RULE, reads the answer for those lines. It looks
-up no number again, so it never asks about the rule that got the
-number after the yes. It then prints `rule 2 was: ...`. `hub` drops
-the lines once the rerun reads an answer, or after 4 hours, when no
-answer can come any more. The same command then asks anew.
+Outside Herdr no popup opens, and the phone is asked only about one
+short line. When neither reaches the user, the line of exit 3 also
+gives the command the user answers with in a terminal,
+`pde-pr-approve ID`. Tell the user that command. Never run it
+yourself, since only the user answers.
 
-`--retry` on `add`, `change` or `end` asks the user again after exit
-5, and changes nothing after any other exit. Without it, the same
-command exits 5 again for 4 hours.
+Each command is one ask, and the user is asked once for each ask.
+`hub` keeps an ask in `rules-waiting.json` in the run folder from
+before the user is asked until its last answer is read. An ask holds
+the lines it asked about, the words of the command, such as `end 2`,
+and the agent name Herdr gives the session that ran it, when `hub`
+can find that name.
+
+A rerun is the same command, with the same N and RULE, from the same
+agent while its ask is kept. A rerun reads the answer of that ask, so
+it looks up no number again and never asks about the rule that got the
+number since. This also holds after the first run was killed. When N
+names another rule by then, the rerun says so before the answer:
+
+```text
+this reads the answer to your earlier ask about the rule: keep app logs for a day
+rule 2 is now another rule: keep app logs for a week
+```
+
+The same words are a new ask, which looks N up again and asks the
+user again, when no ask is kept for them:
+
+- The last answer was read: exit 0, 2, 4 or 6, or exit 5 with a rule
+  that is no longer in `rules.md`.
+- pdev dropped the request, 4 hours after its last change. A request
+  that got no answer ends 4 hours after the ask, and the result of an
+  answered one can be read for 4 hours after the answer.
+- Another agent runs them. Two agents that type `end 2` are two asks.
+
+So `hub rules add "RULE"` after RULE was added and ended asks the
+user again and never prints an old `approved`.
+
+`--retry` on `add`, `change` or `end` asks the user again about the
+same lines after exit 5, even when N names another rule by then.
+Without it, the same command exits 5 again while pdev keeps the
+request. `--retry` exits 2 when its rule is no longer in `rules.md`,
+and when no ask is kept for the command.
 
 A command exits 2 and asks the user nothing when:
 
@@ -395,7 +427,11 @@ A command exits 2 and asks the user nothing when:
   characters, such as a tab, a line break or an accented letter, or
   RULE ends in a space. A card cannot show these as they are. Write
   RULE another way.
-- `rules.md` already holds RULE as a line. There is nothing to add.
+- `rules.md` already holds RULE as a live rule. There is nothing to
+  add, and the line gives the rule's number for `change`.
+- `rules.md` holds RULE as a rule that ended and is not pruned yet,
+  which `hub rules` does not list. Add it with another end tag or with
+  none.
 - Rule N holds such a character or ends in a space. The agent cannot
   write a line of `rules.md` another way, so ask the user to correct
   the line in `rules.md` by hand, then run the command again.
@@ -407,9 +443,14 @@ A command exits 2 and asks the user nothing when:
 - The run folder's name is longer than 28 characters or holds a
   character outside U+0020 to U+007E. The card's place would not fit
   a row. Ask the user to rename the folder.
-- `rules.md`, `rules-archive.md`, `rules-approved.json` or
-  `rules.md.lock` is a link in the run folder. Replace the link with
-  the file itself, then run the command again.
+- `rules.md`, `rules-archive.md`, `rules-approved.json`,
+  `rules.md.lock` or `rules-waiting.json` is a link in the run folder.
+  Replace the link with the file itself, then run the command again.
+- `rules-waiting.json` does not parse, so `hub` cannot tell which rule
+  an earlier command asked about. Delete the file, run `hub rules` to
+  read the numbers, then run the command again, which asks anew. An ask
+  in that file for another run folder, or of another form, is dropped
+  without a word.
 
 ### approval
 
@@ -418,7 +459,8 @@ A command exits 2 and asks the user nothing when:
 `pdev/docs/reference/adapter-registry.md` says. `hub --help` does not
 list it, since no person and no agent types it. `hub rules add`,
 `change` and `end` file their change with pdev's `request` program
-under that tool. pdev then starts `hub approval prepare` to check the
+under that tool, on its standard input, so no file with the change is
+left in the run folder. pdev then starts `hub approval prepare` to check the
 change and build the card, asks the user, and starts
 `hub approval run` once after a yes.
 
@@ -438,16 +480,24 @@ The lists must fit the action:
 | `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
 | `adopt-rules` | `adopt` | Records the hash of each line, which is already in `rules.md`, and writes no line. |
 
+The object may also hold `ask`, a token of 16 ASCII letters and digits
+that `hub rules add`, `change` and `end` make for each new ask, since
+`request` answers the same bytes with a saved result for 4 hours.
+`prepare` checks only its form, and the token is not on the card, not
+in the payload and not written.
+
 `prepare` only reads files. It builds the card the user reads and the
 payload that `run` writes from the same lines, and refuses an input it
 cannot show whole. pdev then saves nothing and asks nothing.
-`prepare` refuses each case that [rules](#rules) lists for exit 2,
-and these, which the `hub rules` commands never send:
+`prepare` refuses each case that [rules](#rules) lists for exit 2 but
+the two about `rules-waiting.json`, which only those commands read. It
+also refuses these, which the `hub rules` commands never send:
 
 - An action not in the table, or lists that do not fit it.
 - An input that is not one JSON object, or that holds a key other
-  than the three, one key twice, or a value that is not a list of
-  text.
+  than the three lists and `ask`, one key twice, or a list value that
+  is not a list of text.
+- An `ask` that is not 16 ASCII letters and digits.
 - A line in any list that does not start with `- `. An empty line and
   a heading are no rules.
 - One line listed twice.

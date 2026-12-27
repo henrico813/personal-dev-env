@@ -301,13 +301,14 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     rule,
                 }) => {
                     let change = RuleChange::Replace {
-                        number: *number,
+                        number: rules::parse_rule_number(&tools, &run, number, now.date())?,
                         rule: rule.clone(),
                     };
                     (change, *retry)
                 }
                 Some(RulesStep::End { retry, number }) => {
-                    (RuleChange::End { number: *number }, *retry)
+                    let number = rules::parse_rule_number(&tools, &run, number, now.date())?;
+                    (RuleChange::End { number }, *retry)
                 }
             };
             let approval = ApprovalProgram {
