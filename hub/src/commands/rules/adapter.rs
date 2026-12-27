@@ -221,6 +221,9 @@ fn prepare_rule_change(
     runs_folder: &Path,
 ) -> Result<Value, String> {
     let change = check_rule_change(AdapterStep::Prepare, call, call_text, runs_folder)?;
+    // A damaged file would fail the write after the yes. This refusal also
+    // stops `--retry`, which skips hub's own check before asking.
+    read_approved_hashes(&change.run).map_err(|error| error.to_string())?;
     let text = change
         .run
         .read_optional_file("rules.md")

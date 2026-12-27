@@ -889,8 +889,11 @@ fn adapter_run_stops_on_damaged_approvals() {
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
     fs::write(folder.join("rules-approved.json"), "not json").unwrap();
     let before = read_change_files(&folder);
+    // Prepare refuses a damaged file, so run gets the payload of an earlier
+    // prepare, as when the file breaks after the user was asked.
+    let payload = make_payload(&folder, &json!({"remove": [DAY_RULE]}));
 
-    let reply = approve_change(&folder, "end-rules", json!({"remove": [DAY_RULE]}));
+    let reply = call_adapter(&folder, Run, "end-rules", payload);
 
     let output = reply["output"].as_str().unwrap_or_default();
     assert!(output.starts_with("rules-approved.json in "), "{reply}");
@@ -1729,6 +1732,46 @@ fn rules_end_names_retry_after_failed_write() {
     assert!(!names_approval_program(&stderr), "{stderr}");
     assert_eq!(rerun.status.code(), Some(5));
     assert_eq!(read_filed(&folder), first_filed);
+}
+
+/// While `rules-approved.json` stays damaged, a yes would fail again. So
+/// `--retry` must exit 2 and ask the user nothing, with the line of a first
+/// call.
+#[test]
+fn rules_retry_refuses_damaged_approvals_file() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+    let cases: [(&[&str], &[&str]); 4] = [
+        (&["add", "new rule"], &["add", "--retry", "new rule"]),
+        (
+            &["change", "1", "new rule"],
+            &["change", "--retry", "1", "new rule"],
+        ),
+        (&["end", "1"], &["end", "--retry", "1"]),
+        (&["import"], &["import", "--retry"]),
+    ];
+    set_request_answer(&test_tools, 5, "");
+    for (args, _) in cases {
+        run_hub_rules(&test_tools, &folder, args);
+    }
+    fs::write(folder.join("rules-approved.json"), "not json").unwrap();
+    clear_request_answer(&test_tools);
+
+    for (_, retry_args) in cases {
+        let output = run_hub_rules(&test_tools, &folder, retry_args);
+
+        let stderr = read_stderr(&output);
+        assert_eq!(output.status.code(), Some(2), "{retry_args:?}");
+        assert!(stderr.contains("rules-approved.json in"), "{stderr}");
+        assert!(stderr.contains("is damaged"), "{stderr}");
+        assert!(
+            stderr.trim_end().ends_with("Then run this command again."),
+            "{stderr}"
+        );
+        let prepared = read_saved_json(&folder, "prepared.json");
+        assert!(prepared.get("refused").is_some(), "{retry_args:?}");
+    }
 }
 
 /// A write fails when the rule to end has left `rules.md`. The agent must
