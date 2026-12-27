@@ -2,9 +2,17 @@
 //! hold, and `hub rules prune`, which moves ended rules to
 //! `rules-archive.md`. A rule is a `- ` line, and a tag at its end,
 //! such as `(until: never)`, says when it ends. A rule with no tag stays live.
+//!
+//! The `change` module runs `hub rules add`, `change` and `end`, which ask
+//! the user before a rule changes. The `adapter` module runs `hub approval`,
+//! which checks such a change and writes it after the user's yes.
+
+mod adapter;
+mod change;
 
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::LazyLock;
 
 use jiff::civil::Date;
@@ -12,12 +20,30 @@ use regex::Regex;
 
 use super::Outcome;
 use crate::external::cards::{CardKey, ListedCard, Stage};
-use crate::shared::run_folder::{RunFolder, write_file_whole};
+use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
 use crate::shared::{HubError, Tools};
+
+pub use adapter::{AdapterStep, run_approval_adapter};
+pub use change::{RuleChange, run_rule_change};
 
 /// Past this many live rules, `hub handoff` warns, since every new hub
 /// reads them all.
 pub(crate) const LIVE_RULE_LIMIT: usize = 40;
+
+/// Prune and each approved change hold this lock from their read of
+/// `rules.md` to their last write, so neither undoes the other.
+const RULES_LOCK: &str = "rules.md.lock";
+const ARCHIVE_FILE: &str = "rules-archive.md";
+/// Holds each `add`, `change` and `end` ask whose last answer has not been
+/// read, so a rerun of the same command reads that answer.
+const WAITING_FILE: &str = "rules-waiting.json";
+/// The files a rules command or `hub approval` reads or writes. A link in
+/// place of one would take a read or a write out of the run folder.
+const RULES_FILES: [&str; 4] = ["rules.md", ARCHIVE_FILE, RULES_LOCK, WAITING_FILE];
+
+/// Starts each rule's line in `rules.md`. `hub rules` and its commands show
+/// and take a rule's text without it.
+const RULE_START: &str = "- ";
 
 /// The end tag at the end of a rule, such as `(until: never)`.
 static END_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(until: ([^()]+)\)\s*$").unwrap());
@@ -41,14 +67,18 @@ pub(crate) struct SortedRules {
 }
 
 /// Prints the kept lines of `rules.md`, a count line, then a warning
-/// per rule it could not check. With `prune`, it moves the ended
-/// rules to `rules-archive.md` and prints the count line and warnings.
+/// per rule it could not check. Each live rule gets its number, counted
+/// from 1 in file order, in place of its `- `. With `prune`, it moves the ended
+/// rules to `rules-archive.md` and prints how many it moved, then the warnings.
 pub fn run_rules(
     tools: &Tools<'_>,
     run: &RunFolder,
     today: Date,
     prune: bool,
 ) -> Result<Outcome, HubError> {
+    let _lock = prune
+        .then(|| take_file_lock(&run.path().join(RULES_LOCK)))
+        .transpose()?;
     let text = run.read_optional_file("rules.md")?;
     let sorted = sort_rules(&text, tools, today);
     let mut lines = Vec::new();
@@ -60,7 +90,16 @@ pub fn run_rules(
             sorted.live_count
         ));
     } else {
-        lines.extend(sorted.kept.iter().cloned());
+        let mut number = 0;
+        for line in &sorted.kept {
+            match line.strip_prefix(RULE_START) {
+                Some(text) => {
+                    number += 1;
+                    lines.push(format!("{number}. {text}"));
+                }
+                None => lines.push(line.clone()),
+            }
+        }
         lines.push(format!(
             "{} live rules, {} ended",
             sorted.live_count,
@@ -77,7 +116,7 @@ pub(crate) fn sort_rules(text: &str, tools: &Tools<'_>, today: Date) -> SortedRu
     // `card list` runs at most once, on the first rule that names a card.
     let mut card_list = None;
     for line in text.lines() {
-        let is_rule = line.starts_with("- ");
+        let is_rule = line.starts_with(RULE_START);
         let end = is_rule
             .then(|| END_TAG.captures(line))
             .flatten()
@@ -144,22 +183,24 @@ fn move_ended_rules(run: &RunFolder, sorted: &SortedRules) -> Result<(), HubErro
     if sorted.ended.is_empty() {
         return Ok(());
     }
-    let archive = run.path().join("rules-archive.md");
-    let appended = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&archive)
-        .and_then(|mut file| {
-            sorted
-                .ended
-                .iter()
-                .try_for_each(|line| writeln!(file, "{line}"))
-        });
-    appended.map_err(|source| HubError::File {
-        path: archive,
-        source,
-    })?;
+    append_to_archive(run, &sorted.ended)?;
     let mut kept = sorted.kept.join("\n");
     kept.push('\n');
     write_file_whole(&run.path().join("rules.md"), &kept)
+}
+
+/// Appends the lines to `rules-archive.md`, making it when missing. It
+/// follows no symbolic link at that path.
+fn append_to_archive(run: &RunFolder, lines: &[String]) -> Result<(), HubError> {
+    let archive = run.path().join(ARCHIVE_FILE);
+    let appended = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&archive)
+        .and_then(|mut file| lines.iter().try_for_each(|line| writeln!(file, "{line}")));
+    appended.map_err(|source| HubError::File {
+        path: archive,
+        source,
+    })
 }

@@ -314,6 +314,7 @@ dependencies = [
  "clap",
  "crossterm",
  "jiff",
+ "libc",
  "ratatui",
  "regex",
  "rusqlite",
