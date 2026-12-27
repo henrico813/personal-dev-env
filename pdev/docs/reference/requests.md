@@ -6,7 +6,7 @@
 |---|---|
 | `pde-gh-write pr OPERATION [ARGS]` | Record the request, wait for an answer, run `gh` once |
 | `pde-gh-write --retry pr OPERATION [ARGS]` | The same, but a request whose `gh` run failed is asked again as a new request; any other request is handled as without `--retry` |
-| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no`. An ID that is not 64 characters of `0-9` and `a-f` is refused, here and in every mode below that takes an ID |
+| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no`. The ID has the form in [Request ID](request-command.md#request-id) |
 | `pde-pr-approve --herdr-popup` | Run by Herdr to draw the popup, starting with the request in `PDE_REQUEST_ID` |
 | `pde-pr-approve --herdr-inbox` | Open the popup on the oldest pending request, dismissed or not; with none, on [other machines](#other-herdr-machines) when one is saved; or say why it cannot |
 | `pde-pr-approve --moshi-ask ID` | Not for people: started by the program that files a request, such as `pde-gh-write`, to send the phone question and save the answer |

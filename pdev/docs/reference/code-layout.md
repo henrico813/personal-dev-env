@@ -120,7 +120,7 @@ Each approval promise, and the tests that fail when it breaks:
 | A request whose meaning to gh is unclear is refused | `TestParseRejectsUnsafeRequests` |
 | A command that gives no PR number, or a URL in its place, is refused | `TestRequestWriteRefusesMissingPRNumber`, `TestPrepareRefusesMissingPRNumber`, `TestPrepareRefusesURLTarget` |
 | The popup's first screen and the phone question hold every option of a GitHub command | `TestCardShowsOptionsWhereUserAnswers`, `TestPrepareRefusesOptionsBeyondFirstScreen` |
-| Only an ID of the saved form reaches a record file or a lock | `TestMainRefusesMalformedRecordID`, `TestLoadRecordRefusesPathInID`, `TestLockRefusesIDOutsideStateFolder` |
+| Only an ID of the saved form reaches a record file or a lock | `TestCheckRecordIDAcceptsOnlyHashes`, `TestLoadRecordRefusesPathInID`, `TestLockRefusesIDOutsideStateFolder` |
 | An approval covers one command, text, and directory | `TestRequestIDChangesWithPostedText`, `TestOtherDirectoryNeedsNewApproval` |
 | Only a typed yes or a second tap approves | `TestPromptNeedsDeliberateAnswer`, `TestPopupRejectsLoneY`, `TestPopupDiscardsEarlyInput`, `TestPopupAppliesTapAndSettleRules` |
 | A later answer cannot change a decision | `TestLateYesKeepsDeclinedRequest`, `TestMoshiAnswersPendingRequest` |

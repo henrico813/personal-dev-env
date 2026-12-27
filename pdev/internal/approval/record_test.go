@@ -218,6 +218,50 @@ func makeTestID(name string) string {
 	return hashSHA256([]byte(name))
 }
 
+// Every command that takes a request ID builds a file path from it. Only the
+// form BuildRecordID makes may pass, or a typed ID could name a file outside
+// the state folder.
+func TestCheckRecordIDAcceptsOnlyHashes(t *testing.T) {
+	valid := makeTestID("approved")
+	cases := []struct {
+		name     string
+		id       string
+		accepted bool
+	}{
+		{
+			name:     "hash",
+			id:       valid,
+			accepted: true,
+		},
+		{
+			name: "path outside the state folder",
+			id:   "../../planted",
+		},
+		{
+			name: "empty",
+			id:   "",
+		},
+		{
+			name: "63 characters",
+			id:   valid[:63],
+		},
+		{
+			name: "upper-case letter",
+			id:   "A" + valid[1:],
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckRecordID(tc.id)
+
+			accepted := err == nil
+			if accepted != tc.accepted {
+				t.Errorf("CheckRecordID(%q) = %v, want accepted %t", tc.id, err, tc.accepted)
+			}
+		})
+	}
+}
+
 // A lock is a file named after the request. An ID with "../" must be refused
 // before the lock is made, or a command line could create files anywhere the
 // user can write.
