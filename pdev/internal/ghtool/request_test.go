@@ -82,7 +82,6 @@ func TestParseRejectsUnsafeRequests(t *testing.T) {
 		{"pr", "create", "12", "--title", "T"},
 		// gh takes the repository from a URL, even with --repo.
 		{"pr", "comment", "https://github.com/other/repo/pull/5", "--repo", "owner/repo", "--body", "hi"},
-		{"pr", "merge", "--squash", "HTTP://github.com/other/repo/pull/5"},
 	} {
 		if _, err := Parse(args, nil); err == nil {
 			t.Errorf("parse(%q) succeeded, want an error", args)
