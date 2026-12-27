@@ -427,12 +427,12 @@ note says each of these:
 - Your recommendation.
 
 Never read a research note in full. Have a `local-read` job quote it,
-check the quotes with `check_quotes.py`, and read only what passed, as
-[references/research-notes.md](references/research-notes.md) says.
+check the quotes with `check_quotes.py`, read only the sections that
+`check_sections.py` lists as having no quote, and follow
+[references/research-notes.md](references/research-notes.md).
 
-Show a research note's findings in a message with no other news, or
-they go unseen. They need no reply: run `card move KEY done --user`
-first and say the card is now closed.
+Show a research note's findings in a message with no other news. They
+need no reply: run `card move KEY done --user`, say the card is closed.
 
 When a pull request has a try script for the user, its worker runs it
 and reports its `You should see:` line and result. List both in
