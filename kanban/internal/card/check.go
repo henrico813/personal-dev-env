@@ -23,10 +23,6 @@ func (f TitleFinding) String() string {
 	return fmt.Sprintf("%s %s: %s", f.Rule, f.Name, f.Detail)
 }
 
-// One fault that card check finds by reading other cards too, such as a
-// depends_on key with no card. Card prints it as "<card key> <detail>".
-type Problem struct{ CardKey, Detail string }
-
 // Lists what is wrong with one card's fields, sections and title. Done and
 // dropped cards keep the titles they closed with.
 func FindIssues(rules NameRules, c Card) []string {
@@ -55,33 +51,34 @@ func FindIssues(rules NameRules, c Card) []string {
 }
 
 // Lists, in card order, each depends_on key that names no card and each
-// card that depends on itself, directly or through other cards. Each card
-// on a loop gets one problem, which names the cards the loop passes through.
-func CheckDependsOn(all []Card) []Problem {
+// card that depends on itself, directly or through other cards. Each line
+// starts with its card's key, and a card on a loop gets one line, which
+// names the cards the loop passes through.
+func CheckDependsOn(all []Card) []string {
 	dependsOn := map[string][]string{}
 	for _, c := range all {
-		dependsOn[c.CardKey] = c.ReadDependsOn()
+		dependsOn[c.CardKey] = ReadFields(c.Text)["depends_on"].AsList()
 	}
-	problems := []Problem{}
+	problems := []string{}
 	for _, c := range all {
 		for _, key := range dependsOn[c.CardKey] {
 			if _, found := dependsOn[key]; !found {
-				problems = append(problems, Problem{CardKey: c.CardKey, Detail: "depends on unknown card " + key})
+				problems = append(problems, c.CardKey+" depends on unknown card "+key)
 			}
 		}
 		if path, loops := findPathBack(dependsOn, c.CardKey); loops {
-			detail := "depends on itself"
+			problem := c.CardKey + " depends on itself"
 			if len(path) > 0 {
-				detail += " through " + strings.Join(path, ", ")
+				problem += " through " + strings.Join(path, ", ")
 			}
-			problems = append(problems, Problem{CardKey: c.CardKey, Detail: detail})
+			problems = append(problems, problem)
 		}
 	}
 	return problems
 }
 
-// Returns the cards on the first chain of depends_on keys that leads from
-// a card back to itself, without that card, and false when no chain does.
+// Follows depends_on keys from one card and reports whether a chain leads
+// back to it. The list holds the other cards on the first such chain.
 func findPathBack(dependsOn map[string][]string, start string) ([]string, bool) {
 	// A card already walked is skipped. Without this the walk never ends
 	// on a loop that does not pass through the start card.

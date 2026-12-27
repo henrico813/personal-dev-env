@@ -75,7 +75,7 @@ func describeCard(c card.Card) cardReply {
 
 		HasCriteria:    hasCriteria,
 		FirstCriterion: firstCriterion,
-		DependsOn:      c.ReadDependsOn(),
+		DependsOn:      fields["depends_on"].AsList(),
 		CriteriaSHA256: c.HashCriteria(),
 	}
 }

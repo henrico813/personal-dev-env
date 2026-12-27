@@ -6,12 +6,6 @@ import (
 	"strings"
 )
 
-// Lists the card keys in the depends_on field as the card writes them, or
-// an empty list when the card has no such field.
-func (c Card) ReadDependsOn() []string {
-	return ReadFields(c.Text)["depends_on"].AsList()
-}
-
 // Returns the words of the first Acceptance Criteria checkbox that has
 // words, ticked or not, and false when none has. It is the checkbox card
 // move asks for before a move from draft to todo.
