@@ -335,9 +335,9 @@ pub enum Command {
     /// List or change the rules
     ///
     /// Alone, prints each rule whose end has not come with its number,
-    /// then a count. add, change and end ask the user first. A rule
-    /// ends at the tag at its end, as below. A rule with no tag, or
-    /// whose end cannot be checked, stays.
+    /// then a count. add, change, end and import with no RUN ask the
+    /// user first. A rule ends at the tag at its end, as below. A rule
+    /// with no tag, or whose end cannot be checked, stays.
     #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
@@ -808,10 +808,16 @@ as hub rules --help shows.")]
     /// approval, such as one written by hand. Exit 3 means no answer
     /// yet; run the same command again later. Each other exit but 0
     /// prints what to do.
-    #[command(after_help = "Example: hub rules import \\\n  ../herdr-hub.c1a")]
+    #[command(
+        after_help = "Example: hub rules import \\\n  ~/.local/state/herdr-hub.c1a
+
+A RUN that is no whole path is read
+from the folder this command runs in,
+not from --run."
+    )]
     Import {
         /// Ask again after exit 5
-        #[arg(long, conflicts_with = "from")]
+        #[arg(long)]
         retry: bool,
         /// An old hub's run folder to copy from
         #[arg(value_name = "RUN")]

@@ -1098,10 +1098,11 @@ fn adapter_run_names_a_blocked_temporary_file() {
 }
 
 /// A change takes the old line out of `rules.md` and appends the new one. A
-/// run that kept the old line would leave a rule the user replaced, and the
-/// old line does not go to the archive, since it did not end.
+/// run that kept the old line would leave a rule the user replaced. The old
+/// line goes to the archive, which is the only record that the user took it
+/// out, so `hub rules import RUN` does not bring it back.
 #[test]
-fn change_rules_replaces_line_without_archive() {
+fn change_rules_archives_the_replaced_line() {
     let test_tools = TestTools::new();
     let folder = make_hub_folder(&test_tools, "rules");
     let rules = format!("# Rules\n{WEEK_RULE}\n- ask first\n");
@@ -1113,7 +1114,10 @@ fn change_rules_replaces_line_without_archive() {
     assert_eq!(reply["exit"], 0);
     let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
     assert_eq!(rules, format!("# Rules\n- ask first\n{DAY_RULE}\n"));
-    assert!(!folder.join("rules-archive.md").exists());
+    assert_eq!(
+        fs::read_to_string(folder.join("rules-archive.md")).unwrap(),
+        format!("{WEEK_RULE}\n")
+    );
 }
 
 /// When `rules.md` changed after the user saw the card, run writes nothing,
@@ -2675,8 +2679,8 @@ fn rules_import_rerun_waits_on_same_ask() {
 }
 
 /// After a yes that comes late, a rerun must read that answer in the words
-/// of `import`, and the run after it must find nothing left to approve. If
-/// the rerun asked anew, the user would get the same rules a second time.
+/// of `import`. If the rerun asked anew, the user would get the same rules a
+/// second time.
 #[test]
 fn rules_import_rerun_reads_first_answer() {
     let test_tools = TestTools::new();
@@ -2691,8 +2695,6 @@ fn rules_import_rerun_reads_first_answer() {
     );
 
     let rerun = run_hub_rules(&test_tools, &folder, &["import"]);
-    fs::remove_file(folder.join("args.txt")).unwrap();
-    let last = run_hub_rules(&test_tools, &folder, &["import"]);
 
     assert_eq!(rerun.status.code(), Some(0));
     assert_eq!(
@@ -2703,11 +2705,6 @@ fn rules_import_rerun_reads_first_answer() {
         read_approved(&folder)["lines"].as_object().unwrap().len(),
         2
     );
-    assert_eq!(
-        read_stdout(&last),
-        "no rule in rules.md lacks the user's approval, so nothing was asked\n"
-    );
-    assert!(!folder.join("args.txt").exists());
 }
 
 /// After a no, the same command is a new ask with a token of its own. With
@@ -3049,4 +3046,179 @@ fn rules_import_names_lines_it_leaves_out() {
         fs::read_to_string(new.join("rules.md")).unwrap(),
         format!("{DAY_RULE}\n")
     );
+}
+
+/// The line `hub rules import RUN` prints for a rule this run's archive holds.
+const LEFT_OUT_TAKEN_OUT: &str = "left out 1 rules that rules-archive.md of this run holds, \
+     since they ended here or the user changed them here. To bring one back, run hub \
+     rules add with its text, which asks the user.";
+
+/// The old run's approval is the only reason `import RUN` copies with no
+/// ask. Once this run's user ended the rule, or changed it to other words,
+/// that later answer wins. A second import must leave the rule out, count it
+/// and send the agent to `hub rules add`, or it would undo the user's yes.
+#[test]
+fn rules_import_leaves_out_rules_taken_out() {
+    let cases = [
+        ("ended", "end-rules", json!({"remove": [DAY_RULE]}), ""),
+        (
+            "changed",
+            "change-rules",
+            json!({"remove": [DAY_RULE], "add": [WEEK_RULE]}),
+            "- keep app logs for a week\n",
+        ),
+    ];
+
+    for (case_name, action, change, rules_after) in cases {
+        let test_tools = TestTools::new();
+        let old = make_hub_folder(&test_tools, "old");
+        approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE]}));
+        let new = make_hub_folder(&test_tools, "new");
+        copy_rules(&test_tools, &old, &new).unwrap();
+        approve_proposal(&new, action, change);
+
+        let lines = copy_rules(&test_tools, &old, &new).unwrap();
+
+        assert_eq!(
+            lines,
+            [
+                "copied 0 approved live rules from herdr-hub.old/rules.md; the user was not asked",
+                LEFT_OUT_TAKEN_OUT,
+            ],
+            "{case_name}"
+        );
+        assert_eq!(
+            fs::read_to_string(new.join("rules.md")).unwrap(),
+            rules_after,
+            "{case_name}"
+        );
+        assert_eq!(
+            read_approved(&new)["lines"].get(DAY_HASH),
+            None,
+            "{case_name}"
+        );
+    }
+}
+
+/// After the user ended a rule here, an agent can write the same line back
+/// into `rules.md` by hand. `import RUN` must give that line no approval, or
+/// a rule the user ended would count as approved with no ask.
+#[test]
+fn rules_import_approves_no_rule_ended_here() {
+    let test_tools = TestTools::new();
+    let old = make_hub_folder(&test_tools, "old");
+    approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE]}));
+    let new = make_hub_folder(&test_tools, "new");
+    approve_proposal(&new, "add-rules", json!({"add": [DAY_RULE]}));
+    approve_proposal(&new, "end-rules", json!({"remove": [DAY_RULE]}));
+    write_rules(&new, &[DAY_RULE]);
+
+    let lines = copy_rules(&test_tools, &old, &new).unwrap();
+
+    assert_eq!(lines[1], LEFT_OUT_TAKEN_OUT);
+    assert_eq!(read_approved(&new)["lines"].get(DAY_HASH), None);
+}
+
+/// A rule the user ended here and then approved again with `hub rules add`
+/// is live by the user's last answer. `import RUN` must report it as held,
+/// not send the agent to add a rule that is already there.
+#[test]
+fn rules_import_holds_rule_approved_again() {
+    let test_tools = TestTools::new();
+    let old = make_hub_folder(&test_tools, "old");
+    approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE]}));
+    let new = make_hub_folder(&test_tools, "new");
+    approve_proposal(&new, "add-rules", json!({"add": [DAY_RULE]}));
+    approve_proposal(&new, "end-rules", json!({"remove": [DAY_RULE]}));
+    approve_proposal(&new, "add-rules", json!({"add": [DAY_RULE]}));
+
+    let lines = copy_rules(&test_tools, &old, &new).unwrap();
+
+    assert_eq!(
+        lines,
+        [
+            "copied 0 approved live rules from herdr-hub.old/rules.md; the user was not asked",
+            "left out 1 rules that this run holds with an approval already",
+        ]
+    );
+}
+
+/// Both forms of import ask or copy by what `rules-approved.json` says. For
+/// a file that does not parse, the agent must read which folder holds it
+/// and a step it can take, not only the parser's reason.
+#[test]
+fn rules_import_names_step_for_damaged_approvals() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let damaged = make_home_hub_folder(&test_tools, "damaged");
+    write_rules(&damaged, &[DAY_RULE]);
+    fs::write(damaged.join("rules-approved.json"), "not json").unwrap();
+    let new = make_home_hub_folder(&test_tools, "new");
+    let cases: [(&Path, &[&str]); 2] = [
+        (&damaged, &["import"]),
+        (&new, &["import", damaged.to_str().unwrap()]),
+    ];
+
+    for (run, args) in cases {
+        let output = run_hub_rules(&test_tools, run, args);
+
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            read_stderr(&output),
+            "hub: rules-approved.json in herdr-hub.damaged is damaged, so hub cannot tell \
+             which rules the user approved there. Nothing was asked and nothing was \
+             copied. Ask the user to repair that file by hand, or to delete it, which \
+             leaves every rule of that folder with no approval. Then run this command \
+             again.\n",
+            "{args:?}"
+        );
+        assert!(!run.join("args.txt").exists(), "{args:?}");
+        assert!(!new.join("rules.md").exists(), "{args:?}");
+    }
+}
+
+/// `--retry` asks the user again, and `import RUN` asks nothing. The two
+/// together must copy nothing and say to leave `--retry` out, or an agent
+/// that retries a failed ask by habit would copy rules without meaning to.
+#[test]
+fn rules_import_refuses_retry_with_a_folder() {
+    let test_tools = TestTools::new();
+    let old = make_home_hub_folder(&test_tools, "old");
+    approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE]}));
+    let new = make_home_hub_folder(&test_tools, "new");
+
+    let output = run_hub_rules(
+        &test_tools,
+        &new,
+        &["import", old.to_str().unwrap(), "--retry"],
+    );
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        read_stderr(&output),
+        "hub: hub rules import RUN asks the user nothing, so --retry has nothing to ask \
+         again, and nothing was copied. Run this command again without --retry.\n"
+    );
+    assert!(!new.join("rules.md").exists());
+}
+
+/// `--retry` only asks again about an ask whose write failed. With no such
+/// ask, `import --retry` must ask the user nothing and name the plain
+/// command, or `--retry` would become a second way to file a new ask.
+#[test]
+fn rules_import_retry_needs_an_earlier_ask() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+
+    let output = run_hub_rules(&test_tools, &folder, &["import", "--retry"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        read_stderr(&output),
+        "hub: this command has no earlier ask to ask again, and --retry only asks again \
+         after exit 5. Run hub rules import without --retry, which asks anew about each \
+         rule that has no approval now.\n"
+    );
+    assert!(!folder.join("args.txt").exists());
 }

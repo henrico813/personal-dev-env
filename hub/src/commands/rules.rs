@@ -47,7 +47,7 @@ pub(crate) const LIVE_RULE_LIMIT: usize = 40;
 const RULES_LOCK: &str = "rules.md.lock";
 /// Holds each approved line's hash, with the request and day of its approval.
 const APPROVED_LINES_FILE: &str = "rules-approved.json";
-/// Holds the rules that ended.
+/// Holds the rules that ended and the old line of each changed rule.
 const ARCHIVE_FILE: &str = "rules-archive.md";
 /// The files an approved change reads or writes. A link in place of one
 /// would take a write out of the run folder.
@@ -692,6 +692,9 @@ struct CopyCounts {
     copied: usize,
     /// Rules this run already held with an approval.
     held: usize,
+    /// Rules that this run's `rules-archive.md` holds, which ended here or
+    /// which the user changed to other words here.
+    taken_out: usize,
     unapproved: usize,
     ended: usize,
     /// Second copies of a rule the old `rules.md` holds more than once.
@@ -709,11 +712,14 @@ struct CopyCounts {
 ///
 /// One rule is left out, and the rest are copied, when it has no approval,
 /// has ended, is a second copy, or has a form that `hub approval` refuses,
-/// which no approval could have covered.
+/// which no approval could have covered. A rule that `rules-archive.md` of
+/// `new` holds is left out too. The user of this run ended it or changed it
+/// to other words, and that later answer wins over the old approval.
 ///
 /// # Errors
 /// Returns `HubError::Usage`, and copies nothing, when either folder is one
-/// that `hub approval` would refuse to change, or when both are one folder.
+/// that `hub approval` would refuse to change, when both are one folder, or
+/// when `rules-approved.json` of either does not parse.
 pub fn copy_approved_rules(
     tools: &Tools<'_>,
     old: &Path,
@@ -738,9 +744,10 @@ pub fn copy_approved_rules(
     let _new_lock = take_file_lock(&new.path().join(RULES_LOCK))?;
     let old_text = old.read_optional_file("rules.md")?;
     let sorted = sort_rules(&old_text, tools, today);
-    let old_approved = read_approved_lines(&old)?;
+    let old_approved = read_approvals_for_import(&old)?;
     let mut new_text = new.read_optional_file("rules.md")?;
-    let mut new_approved = read_approved_lines(&new)?;
+    let mut new_approved = read_approvals_for_import(&new)?;
+    let new_archive = new.read_optional_file(ARCHIVE_FILE)?;
     let from = old.path().display().to_string();
     let mut counts = CopyCounts {
         ended: sorted.ended.len(),
@@ -773,6 +780,13 @@ pub fn copy_approved_rules(
         let has_hash = new_approved.lines.contains_key(&hash);
         if has_line && has_hash {
             counts.held += 1;
+            continue;
+        }
+        // This comes after the test above, so a rule the user approved again
+        // with `hub rules add` counts as held.
+        let was_taken_out = count_line_copies(&new_archive, line) > 0;
+        if was_taken_out {
+            counts.taken_out += 1;
             continue;
         }
         // This run may hold the line with no hash, such as one copied by
@@ -823,6 +837,12 @@ fn describe_copy(counts: &CopyCounts, old_rules: &str) -> Vec<String> {
              with its text, which asks the user.",
         ),
         (counts.ended, "rules that ended"),
+        (
+            counts.taken_out,
+            "rules that rules-archive.md of this run holds, since they ended here or \
+             the user changed them here. To bring one back, run hub rules add with its \
+             text, which asks the user.",
+        ),
         (counts.repeated, "lines that repeat a rule above them"),
         (
             counts.other_lines,
@@ -918,16 +938,20 @@ fn make_new_ask(
     retry: bool,
     now: &Zoned,
 ) -> Result<Option<Ask>, HubError> {
+    let is_import = matches!(change, RuleChange::Import);
     if retry {
-        return Err(HubError::Usage(
-            "this command has no earlier ask to ask again, and --retry only asks again \
-             after exit 5. Run hub rules to read the numbers as they are now, then run \
-             the command without --retry to ask anew."
-                .to_owned(),
-        ));
+        let no_earlier_ask = "this command has no earlier ask to ask again, and --retry \
+                              only asks again after exit 5.";
+        let next_step = if is_import {
+            "Run hub rules import without --retry, which asks anew about each rule that \
+             has no approval now."
+        } else {
+            "Run hub rules to read the numbers as they are now, then run the command \
+             without --retry to ask anew."
+        };
+        return Err(HubError::Usage(format!("{no_earlier_ask} {next_step}")));
     }
     let mut file = build_request_file(tools, run, change, now.date())?;
-    let is_import = matches!(change, RuleChange::Import);
     let has_no_rule_to_approve = file.adopt.is_empty();
     if is_import && has_no_rule_to_approve {
         return Ok(None);
@@ -962,12 +986,43 @@ fn describe_import_ask(file: &RequestFile) -> Option<String> {
     })
 }
 
+/// Reads `rules-approved.json` for `hub rules import`, which asks and copies
+/// by what that file says.
+///
+/// # Errors
+/// Returns `HubError::Usage` with a next step for a file that does not
+/// parse, where `read_approved_lines` gives only the parser's reason.
+fn read_approvals_for_import(run: &RunFolder) -> Result<ApprovedLines, HubError> {
+    read_approved_lines(run).map_err(|error| {
+        let failure_kind = match &error {
+            HubError::File { source, .. } => Some(source.kind()),
+            _ => None,
+        };
+        // Serde gives these kinds for text that is no JSON, or not this
+        // file's JSON.
+        let is_unparsed = matches!(
+            failure_kind,
+            Some(io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof)
+        );
+        if !is_unparsed {
+            return error;
+        }
+        let folder_name = run.path().file_name().unwrap_or_default().to_string_lossy();
+        HubError::Usage(format!(
+            "{APPROVED_LINES_FILE} in {folder_name} is damaged, so hub cannot tell which \
+             rules the user approved there. Nothing was asked and nothing was copied. Ask \
+             the user to repair that file by hand, or to delete it, which leaves every \
+             rule of that folder with no approval. Then run this command again."
+        ))
+    })
+}
+
 /// Returns each rule of `rules.md` that has no hash in `rules-approved.json`,
 /// once and in file order. An ended rule counts too, since it stays in
 /// `rules.md` until a prune.
 fn find_unapproved_rules(run: &RunFolder) -> Result<Vec<String>, HubError> {
     let text = run.read_optional_file("rules.md")?;
-    let approved = read_approved_lines(run)?;
+    let approved = read_approvals_for_import(run)?;
     let mut unapproved: Vec<String> = Vec::new();
     for line in text.lines().filter(|line| line.starts_with(RULE_START)) {
         let is_approved = approved.lines.contains_key(&hash_line(line));
@@ -1989,9 +2044,13 @@ fn write_approved_change(
     let (text, mut approved) = read_files_for_run(run, lines)?;
     // The writes run in this order, archive, then `rules.md`, then the hash
     // file. Each failure reports as unchanged only when no earlier write ran.
-    let archive_untouched = *action != ApprovalAction::End;
+    // The old line of a changed rule goes to the archive as an ended rule
+    // does. `hub rules import RUN` reads there that the user took a line out
+    // of this run, and the record is written before the line leaves.
+    let archives_removed_lines = matches!(action, ApprovalAction::End | ApprovalAction::Change);
+    let archive_untouched = !archives_removed_lines;
     let rules_file_untouched = *action == ApprovalAction::Adopt;
-    if *action == ApprovalAction::End {
+    if archives_removed_lines {
         append_to_archive(run, &lines.remove).map_err(|error| RunFailure {
             reason: error.to_string(),
             unchanged: false,

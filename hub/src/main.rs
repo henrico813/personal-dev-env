@@ -311,8 +311,17 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     (RuleChange::End { number }, *retry)
                 }
                 Some(RulesStep::Import {
-                    from: Some(old), ..
+                    retry,
+                    from: Some(old),
                 }) => {
+                    if *retry {
+                        return Err(HubError::Usage(
+                            "hub rules import RUN asks the user nothing, so --retry has \
+                             nothing to ask again, and nothing was copied. Run this \
+                             command again without --retry."
+                                .to_owned(),
+                        ));
+                    }
                     return rules::copy_approved_rules(&tools, old, &run, now.date());
                 }
                 Some(RulesStep::Import { retry, from: None }) => (RuleChange::Import, *retry),

@@ -60,7 +60,7 @@ The folder holds these files, among others:
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
 - `rules-archive.md`: ended rules, moved out by `hub rules prune` or
-  by `hub approval`.
+  by `hub approval`, and the old line of each changed rule.
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
   approved, written by [`hub approval`](#approval).
 
@@ -336,7 +336,7 @@ Three commands change a rule, and each asks the user first:
 | Command | After the user's yes |
 | --- | --- |
 | `hub rules add "RULE"` | RULE is appended to `rules.md`. |
-| `hub rules change N "RULE"` | Rule N leaves `rules.md` and RULE is appended, so it gets the last number. |
+| `hub rules change N "RULE"` | Rule N moves to `rules-archive.md` and RULE is appended, so it gets the last number. |
 | `hub rules end N` | Rule N moves to `rules-archive.md`. |
 
 RULE is the rule's text as the list shows it, with no leading `- `,
@@ -467,12 +467,15 @@ An ended rule that is not pruned yet counts too. A rule that
 `rules.md` holds twice is asked about once, and a line that is no
 rule, such as a heading, is never asked about. The card shows each
 rule whole with two spaces before it, since no line of `rules.md`
-changes, and after the yes only the hashes are written. One rule of at
-most 37 characters is also asked on the phone.
+changes, and after the yes only the hashes are written. One rule is
+also asked on the phone when its line is at most 37 characters with
+the `- ` counted, so its text is at most 35.
 
 It is one ask as above, with the words `import`, a token and an entry
 in `rules-waiting.json` of its own. It has the same exits and reruns,
-and `--retry` asks again after exit 5. It differs in these ways:
+and `--retry` asks again after exit 5. With no ask kept, `--retry`
+exits 2 and asks nothing, so run `hub rules import` without it. It
+differs in these ways:
 
 - Exit 0 prints
   `approved; N rules of rules.md now have the user's approval`.
@@ -494,14 +497,20 @@ and `--retry` asks again after exit 5. It differs in these ways:
 hub, and asks the user nothing:
 
 ```sh
-hub rules import ../herdr-hub.c1a
+hub rules import ~/.local/state/herdr-hub.c1a
 ```
+
+A RUN that is no whole path is read from the folder the command runs
+in, not from `--run`.
 
 It copies each live rule of RUN's `rules.md` that has a hash in RUN's
 `rules-approved.json`. The rule is appended to this run's `rules.md`,
 and its hash goes to this run's `rules-approved.json` with the request
 and the day of the old approval and with `from`, the path of RUN. A
-rule that this run holds with no hash gets only the hash. It prints
+rule that this run holds with no hash gets only the hash. A rule
+whose end cannot be checked counts as live, as in `hub rules`, and is
+copied with no `unchecked` line. `hub rules` prints that line for it
+in this run. It prints
 `copied N approved live rules from NAME/rules.md; the user was not asked`,
 where NAME is RUN's name, then one line for each reason it left a line
 out. Each such line stays behind alone, and the rest are copied:
@@ -513,6 +522,7 @@ out. Each such line stays behind alone, and the rest are copied:
 | A second copy of a rule that RUN's `rules.md` holds twice. | Nothing. The rule is copied once. |
 | A line that is no rule, such as a heading. | Nothing. |
 | A rule this run already holds with a hash. | Nothing. |
+| A rule that this run's `rules-archive.md` holds. It ended here, or the user changed it to other words here, and that later answer wins over the old approval. A rule the user approved again with `hub rules add` is live and counts as held. | To bring it back, run `hub rules add` with its text, which asks the user. |
 | A rule with a hash that holds a character outside U+0020 to U+007E or ends in a space. The line names the rule. | Ask the user to correct the line in RUN's `rules.md` by hand, then run the command again. |
 
 The whole copy stops with exit 2, and nothing is copied, when:
@@ -529,11 +539,14 @@ The whole copy stops with exit 2, and nothing is copied, when:
   the file itself, then run the command again.
 - RUN names this run's own folder. Name an old hub's run folder, or
   leave RUN out.
-- `--retry` comes with RUN. Nothing is asked, so leave `--retry` out.
+- `--retry` comes with RUN. Nothing is asked, so run the command
+  again without `--retry`.
 
-Both forms exit 1, and ask and copy nothing, when a
+Both forms exit 2, and ask and copy nothing, when a
 `rules-approved.json` they read does not parse. The line names the
-file. Ask the user to repair it.
+folder. Ask the user to repair that file by hand, or to delete it,
+which leaves every rule of that folder with no approval. Then run the
+command again.
 
 ### approval
 
@@ -559,7 +572,7 @@ The lists must fit the action:
 | Action | Lists | The change |
 | --- | --- | --- |
 | `add-rules` | `add` | Appends each line to `rules.md`. |
-| `change-rules` | `remove` and `add` | Takes each `remove` line out of `rules.md` and appends each `add` line. |
+| `change-rules` | `remove` and `add` | Moves each `remove` line to `rules-archive.md` and appends each `add` line to `rules.md`. |
 | `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
 | `adopt-rules` | `adopt` | Records the hash of each line, which is already in `rules.md`, and writes no line. |
 
