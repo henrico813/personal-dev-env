@@ -175,7 +175,7 @@ fn send_call(runs_folder: &Path, step: AdapterStep, call_text: &str) -> Value {
 }
 
 /// Sends one call to `hub approval` for the folder at `folder`, where hubs
-/// make their run folders in `runs_folder`. `body` is the agent's file for
+/// make their run folders in `runs_folder`. `body` is the request file for
 /// prepare, or the saved payload for run.
 fn call_adapter_in(
     runs_folder: &Path,
@@ -710,7 +710,7 @@ fn run_rules_prune_follows_no_link() {
 }
 
 /// Sends a prepare call whose `input` is `file_text` byte for byte, as
-/// `request` sends an agent's file. `call_adapter` cannot send a key
+/// `request` sends a request file. `call_adapter` cannot send a key
 /// twice, since its body is a parsed value.
 fn send_file_to_prepare(folder: &Path, action: &str, file_text: &str) -> Value {
     let call = format!(

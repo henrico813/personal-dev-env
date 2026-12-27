@@ -89,16 +89,14 @@ pub enum HubError {
     /// `archived report-docs-fix.2214.read`. It exits with the failed
     /// step's code.
     PartlyDone { done: String, error: Box<HubError> },
-    /// A program that hub ran for the command exited with `code`. hub
-    /// prints `next_step`, which says what the caller does now, and exits
-    /// with the same code.
+    /// The approval program gave no written yes. hub prints `next_step`,
+    /// which says what the caller does now, and exits with `code`.
     Exited { code: u8, next_step: String },
 }
 
 impl HubError {
     /// Returns 1 for an external failure, 2 for wrong usage and 3 for
-    /// work not done. For `Exited`, returns the code of the program `hub`
-    /// ran.
+    /// work not done. For `Exited`, returns its `code`.
     pub fn exit_code(&self) -> u8 {
         match self {
             HubError::Program(ProgramError::NotSupported { .. } | ProgramError::Refused(_)) => 3,

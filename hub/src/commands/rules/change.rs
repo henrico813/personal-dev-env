@@ -1,6 +1,12 @@
 //! `hub rules add`, `change` and `end` ask the user before a rule changes.
-//! Read `run_rule_change` first, then `find_or_store_ask` and
+//! An ask is one question to the user about one change. Read
+//! `run_rule_change` first, then `find_or_store_ask` and
 //! `send_ask_to_program`.
+//!
+//! pdev's `request` program puts the question to the user. It starts
+//! `hub approval prepare` to check a change and build its card, and
+//! `hub approval run` to write the change after the user's yes. The
+//! `adapter` module runs both.
 
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
@@ -110,7 +116,7 @@ struct WaitingAsk {
 /// What one run of a rules command hands to the approval program.
 struct Ask {
     entry: WaitingAsk,
-    /// The lines and the token in `entry.filed_text`.
+    /// Parsed from `entry.filed_text`, so the token is in it too.
     lines: RuleLines,
     /// What the agent reads before the answer, such as `rule 2 is: ...`.
     printed_before_answer: Vec<String>,
@@ -139,9 +145,9 @@ struct ProgramResult {
 /// rule changes only when the user says yes, and `hub approval` writes it.
 /// A `change` or `end` first prints the rule its number names.
 ///
-/// Each new ask is its own request to the user. A rerun of the same words by
-/// the same agent reads the answer of its earlier ask until that answer is
-/// read, so it never means the rule that got the number since.
+/// Each new ask is one question to the user. Until its answer is read, the
+/// same command from the same agent reads that answer and looks its number
+/// up no more, since the number may name another rule by then.
 ///
 /// # Errors
 /// Returns `HubError::Usage`, and asks the user nothing, for a number with
@@ -277,8 +283,8 @@ fn find_or_store_ask(
     retry: bool,
     now: &Zoned,
 ) -> Result<Ask, HubError> {
-    // Herdr is asked before the lock is taken, so a slow answer holds up no
-    // other command.
+    // Herdr is asked before the lock is taken. A rule with a pull request or
+    // card tag still makes `gh` or `card` run under the lock.
     let asker = find_asker_name(tools);
     let _lock = take_file_lock(&run.path().join(RULES_LOCK))?;
     let read = read_waiting_asks(run)?;
@@ -389,7 +395,7 @@ fn build_ask_lines(
 }
 
 /// Returns the line of `rules.md` for a rule's text as the agent typed it.
-/// The text holds no leading `- ` and no leading space, and may end in a tag.
+/// It refuses text that is blank or starts with `- ` or a space.
 fn format_rule_line(rule: &str) -> Result<String, HubError> {
     let has_rule_start = rule.starts_with(RULE_START);
     let has_leading_space = rule.starts_with(' ');
@@ -433,9 +439,8 @@ fn find_live_rule(
     })
 }
 
-/// Returns a new token for one ask, 16 random hex digits. It makes the bytes
-/// of each ask differ, so the approval program never answers a new ask with
-/// an earlier ask's result.
+/// Returns a new token for one ask, 16 random hex digits. `RuleLines::ask`
+/// says what it is for.
 fn make_ask_token() -> String {
     format!("{:016x}", RandomState::new().hash_one(0_u8))
 }
@@ -489,9 +494,9 @@ fn check_rule_is_new(tools: &Tools<'_>, text: &str, line: &str, today: Date) -> 
     })
 }
 
-/// Returns why hub's own check would refuse the ask now, or `None` when it
-/// would not. It words a failed write and a refusal by the approval program
-/// for the agent, since `rules.md` may have changed after the first check.
+/// Runs hub's own checks on an ask again, after the approval program
+/// refused it or its write failed. Returns what is wrong now, or `None` when
+/// the checks pass. `rules.md` may have changed since the first check.
 fn find_ask_refusal(
     tools: &Tools<'_>,
     run: &RunFolder,

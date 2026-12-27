@@ -2,6 +2,10 @@
 //! hold, and `hub rules prune`, which moves ended rules to
 //! `rules-archive.md`. A rule is a `- ` line, and a tag at its end,
 //! such as `(until: never)`, says when it ends. A rule with no tag stays live.
+//!
+//! The `change` module runs `hub rules add`, `change` and `end`, which ask
+//! the user before a rule changes. The `adapter` module runs `hub approval`,
+//! which checks such a change and writes it after the user's yes.
 
 mod adapter;
 mod change;
@@ -29,7 +33,6 @@ pub(crate) const LIVE_RULE_LIMIT: usize = 40;
 /// Prune and each approved change hold this lock from their read of
 /// `rules.md` to their last write, so neither undoes the other.
 const RULES_LOCK: &str = "rules.md.lock";
-/// Holds the rules that ended.
 const ARCHIVE_FILE: &str = "rules-archive.md";
 /// Holds each `add`, `change` and `end` ask whose last answer has not been
 /// read, so a rerun of the same command reads that answer.

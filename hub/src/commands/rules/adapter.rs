@@ -1,6 +1,8 @@
-//! This module also runs `hub approval`, which `request` calls to check a
-//! change to `rules.md` and to write it after the user's yes, a yes that
-//! only `request` checks.
+//! Runs `hub approval`, the adapter that pdev's `request` program starts
+//! for a change to `rules.md`. `prepare` checks the change and builds the
+//! card the user reads, and `run` writes the change after the user's yes.
+//! Read `run_approval_adapter` first. Each refusal is a `String`, the text
+//! that `request` prints.
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
@@ -45,7 +47,8 @@ pub(super) const ASK_AGAIN: &str = "Then run this command again.";
 const LIST_ONLY_RULES: &str =
     "List only rules in the request. Ask the user to edit any other line of rules.md by hand.";
 
-/// The action word an agent passes to `request`, such as `add-rules`.
+/// The action hub files a change under with pdev's approval program, such
+/// as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ApprovalAction {
     Add,
@@ -55,7 +58,8 @@ pub(super) enum ApprovalAction {
 }
 
 impl ApprovalAction {
-    /// Returns the action word as the agent wrote it, such as `end-rules`.
+    /// Returns the action as pdev's approval program takes it, such as
+    /// `end-rules`.
     pub(super) fn as_str(self) -> &'static str {
         match self {
             ApprovalAction::Add => "add-rules",
@@ -120,7 +124,7 @@ struct AdapterCall {
     action: String,
     /// The folder `request` ran in, which must be a hub's run folder.
     directory: PathBuf,
-    /// The JSON of the file the agent passed to `request`, sent to prepare.
+    /// The JSON of the request file, sent to prepare.
     /// Hub reads the lines from the call's text, as `PrepareInput` says.
     #[serde(default)]
     input: Value,
@@ -129,7 +133,7 @@ struct AdapterCall {
     payload: Value,
 }
 
-/// The agent's file inside a prepare call, read from the call's text. There
+/// The request file inside a prepare call, read from the call's text. There
 /// serde refuses a key written twice, where a parsed `Value` keeps the last
 /// copy without a word.
 #[derive(Deserialize)]
@@ -165,7 +169,7 @@ struct RunFailure {
 ///
 /// # Errors
 /// Returns an error only when the call does not parse or its protocol is not
-/// 1, and `request` then treats a run as possibly made.
+/// 1. After such an error `request` cannot tell whether run wrote.
 pub fn run_approval_adapter(
     step: AdapterStep,
     call_text: &str,
@@ -195,7 +199,7 @@ pub fn run_approval_adapter(
     Ok(Outcome::from_line(reply.to_string()))
 }
 
-/// Checks a proposal and returns the payload and the approval card, which
+/// Checks a change and returns the payload and the approval card, which
 /// both come from the lines read here. It only reads files, and each `Err`
 /// holds the refusal text that `request` prints.
 fn prepare_rule_change(
@@ -280,7 +284,7 @@ fn read_call_lines(
 }
 
 /// Returns serde's reason without its line and column, which count in the
-/// adapter call and not in the agent's file.
+/// adapter call and not in the request file.
 fn describe_input_error(error: &serde_json::Error) -> String {
     let reason = error.to_string();
     match reason.rfind(" at line ") {
@@ -399,8 +403,8 @@ pub(super) fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<Ru
     };
     // A link in the path of `runs_folder` is resolved too, as the folder's is.
     let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
-    // `hub watch start` runs this test on the path as given. So it takes a
-    // `herdr-hub.*` link to a folder in another place, which this refuses.
+    // The resolved path is tested, so a `herdr-hub.*` link to a folder
+    // elsewhere is refused.
     if !is_run_folder_in(&resolved, &runs_folder) {
         return Err(format!(
             "{} is no hub run folder. Hubs make their run folders as \
@@ -480,7 +484,6 @@ pub(super) fn check_lines_fit_rules(lines: &RuleLines, text: &str) -> Result<(),
     Ok(())
 }
 
-/// Returns how many lines of the text of `rules.md` are `line`.
 pub(super) fn count_line_copies(text: &str, line: &str) -> usize {
     text.lines().filter(|kept| *kept == line).count()
 }
@@ -623,7 +626,6 @@ fn describe_written_change(action: ApprovalAction, lines: &RuleLines) -> String 
     format!("{APPROVED_START}{written}")
 }
 
-/// Returns a run failure that changed no file.
 fn fail_unchanged(reason: impl Display) -> RunFailure {
     RunFailure {
         reason: reason.to_string(),
