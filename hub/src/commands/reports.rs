@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::Outcome;
 use crate::external::cards::CardKey;
-use crate::external::git::{self, ChangedFile};
+use crate::external::git::{self, ChangedFile, GitError};
 use crate::shared::events::{self, CheckRun, Event, EventKind, ReportReview, ReportStatus};
 use crate::shared::facts;
 use crate::shared::run_folder::RunFolder;
@@ -35,8 +35,8 @@ pub enum CardChoice {
 /// What `hub report` saves, and where it runs.
 pub struct ReportRequest {
     pub text: String,
-    /// Skips the header, so no header is refused and the event gets no
-    /// status.
+    /// Skips the header, so a bad header is saved as plain text and the
+    /// event gets no status.
     pub raw: bool,
     /// The folder the command runs in. The linked worktree that holds
     /// it gives the changed files and the tree hash.
@@ -124,7 +124,7 @@ pub fn run_read(
 /// cannot report under a wrong name.
 ///
 /// The header is checked before anything is written. The report is
-/// written before git is read, so a git failure never refuses it and
+/// written before git is read, so a git failure still saves it and
 /// adds a `worktree not recorded` line.
 ///
 /// # Errors
@@ -349,7 +349,7 @@ fn make_header_refusal(field: &str, problem: &str) -> HubError {
 /// Returns what git says about the linked worktree that holds
 /// `folder`. A folder in no linked worktree, such as a main checkout,
 /// gives an empty record.
-fn read_worktree_record(folder: &Path) -> Result<WorktreeRecord, HubError> {
+fn read_worktree_record(folder: &Path) -> Result<WorktreeRecord, GitError> {
     let worktrees = git::find_card_worktrees(&[folder.to_owned()], None)?;
     // A worktree made inside another holds the folder too, and has the
     // longer path.
@@ -361,7 +361,7 @@ fn read_worktree_record(folder: &Path) -> Result<WorktreeRecord, HubError> {
     };
     let base_ref = git::find_default_branch(&worktree)?;
     let files = git::list_changed_files(&worktree, &base_ref)?;
-    let (tree_hash, dirty) = git::read_tree_hash(&worktree)?;
+    let (tree_hash, dirty) = git::read_tree_hash_and_dirty_flag(&worktree)?;
     Ok(WorktreeRecord {
         files,
         tree_hash: Some(tree_hash),

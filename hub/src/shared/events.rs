@@ -227,7 +227,7 @@ pub(crate) struct CheckRun {
 /// A reviewer's verdict in a report's header.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct ReportReview {
-    pub verdict: Verdict,
+    pub verdict: ReviewVerdict,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     /// The reviewer's count named `p0`, 0 when left out. It is saved
@@ -240,9 +240,9 @@ pub(crate) struct ReportReview {
 }
 
 /// What a reviewer decided.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Verdict {
+pub(crate) enum ReviewVerdict {
     Approved,
     ChangesRequested,
     Blocked,

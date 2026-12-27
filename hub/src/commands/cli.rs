@@ -258,8 +258,8 @@ pub enum Command {
     Report {
         #[command(flatten)]
         run: RunArg,
-        /// Do not read the header, so no header is refused and no status
-        /// is recorded
+        /// Do not read the header, so a bad header is saved as plain text
+        /// and no status is recorded
         #[arg(long)]
         raw: bool,
         /// The report file, or - for standard input

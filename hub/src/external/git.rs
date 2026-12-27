@@ -2,8 +2,9 @@
 //! No fetch runs, so a branch pushed from elsewhere looks unpushed and
 //! its session stays.
 //!
-//! `list_changed_files` and `read_tree_hash` say what a worktree holds
-//! when a worker reports, so no report has to be trusted for it.
+//! `list_changed_files` and `read_tree_hash_and_dirty_flag` say what a
+//! worktree holds when a worker reports, so no report has to be
+//! trusted for it.
 
 use std::fmt;
 use std::io;
@@ -13,7 +14,6 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use super::cards::CardKey;
-use crate::shared::HubError;
 
 /// What a session's worktrees hold that only they hold. From worst to
 /// best, a git failure, then files, then commits, then clean.
@@ -51,7 +51,7 @@ pub(crate) struct ChangedFile {
     pub change: char,
 }
 
-/// Writes the failure's message and the folder git ran in.
+/// Writes the failure's message, with the folder when git ran.
 impl fmt::Display for GitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -62,8 +62,6 @@ impl fmt::Display for GitError {
         }
     }
 }
-
-impl std::error::Error for GitError {}
 
 /// Returns the linked worktrees that hold the agent's folders or, with
 /// a key, whose branch names it. Never returns the main checkout,
@@ -115,7 +113,7 @@ pub fn check_unsaved(worktree: &Path) -> Result<Unsaved, GitError> {
 /// Returns the ref the merge base is taken against, the first remote
 /// `HEAD` by name, else local `main`, else `master`. Reads local refs
 /// only.
-pub(crate) fn find_default_branch(worktree: &Path) -> Result<String, HubError> {
+pub(crate) fn find_default_branch(worktree: &Path) -> Result<String, GitError> {
     let refs = run_git(
         worktree,
         &[
@@ -131,10 +129,10 @@ pub(crate) fn find_default_branch(worktree: &Path) -> Result<String, HubError> {
     let default_branch = remote_head.or_else(|| refs.lines().next());
     match default_branch {
         Some(name) => Ok(name.to_owned()),
-        None => Err(HubError::Git(GitError::Failed {
+        None => Err(GitError::Failed {
             folder: worktree.to_owned(),
             message: "no default branch, since no remote HEAD, main or master exists".to_owned(),
-        })),
+        }),
     }
 }
 
@@ -143,7 +141,7 @@ pub(crate) fn find_default_branch(worktree: &Path) -> Result<String, HubError> {
 pub(crate) fn list_changed_files(
     worktree: &Path,
     base_ref: &str,
-) -> Result<Vec<ChangedFile>, HubError> {
+) -> Result<Vec<ChangedFile>, GitError> {
     let merge_base = run_git(worktree, &["merge-base", base_ref, "HEAD"])?;
     // Comparing the merge base with the worktree's files, not with
     // `HEAD`, covers committed, staged and unstaged changes in one list.
@@ -166,8 +164,9 @@ pub(crate) fn list_changed_files(
     Ok(files)
 }
 
-/// Returns the tree hash of HEAD and whether uncommitted or untracked files exist.
-pub(crate) fn read_tree_hash(worktree: &Path) -> Result<(String, bool), HubError> {
+/// Returns the tree hash of `HEAD`, and whether uncommitted or
+/// untracked files exist.
+pub(crate) fn read_tree_hash_and_dirty_flag(worktree: &Path) -> Result<(String, bool), GitError> {
     let tree_hash = run_git(worktree, &["rev-parse", "HEAD^{tree}"])?;
     // The same call `check_unsaved` makes, so both agree on what is
     // uncommitted.

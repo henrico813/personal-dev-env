@@ -387,9 +387,8 @@ fn run_report_records_header_fields() {
 }
 
 /// The hub trusts the event to say what a worker changed, so the files
-/// and tree hash must be git's. A header that sets them is ignored, and
-/// a file the worker has not committed yet still counts. A renamed
-/// file is listed under both names, so a reader finds each path.
+/// and tree hash must be git's, never the header's. A rename is listed
+/// under both names.
 #[test]
 fn run_report_records_files_and_tree_hash() {
     let test_tools = make_worker_tools();
@@ -413,7 +412,7 @@ fn run_report_records_files_and_tree_hash() {
     run_git(&main, &["add", "later.txt"]);
     run_git(&main, &["commit", "-m", "move the default branch on"]);
     run_git(&main, &["push", "origin", "HEAD"]);
-    // The local default branch falls back to the first commit, as in a
+    // The local default branch is reset to the first commit, as in a
     // main checkout nobody pulled. Only the remote's `HEAD` is current.
     run_git(&main, &["reset", "--hard", "HEAD~2"]);
     // The worker deletes one file, renames one, commits one and leaves
@@ -461,8 +460,8 @@ fn run_report_records_files_and_tree_hash() {
     assert_eq!(event["dirty"], true);
 }
 
-/// A worker often reports before it commits. An edit to a tracked file
-/// that is staged or unstaged must still be listed, or the hub misses it.
+/// A worker often reports before it commits. An unstaged edit to a
+/// tracked file must still be listed, or the hub misses it.
 #[test]
 fn run_report_lists_uncommitted_tracked_edit() {
     let test_tools = make_worker_tools();
@@ -580,9 +579,9 @@ fn run_report_refuses_bad_header_naming_field() {
     }
 }
 
-/// A session with no card may send a plain report that starts with a
-/// `---` line, and `raw` is its only way to do so. The text must be
-/// saved whole, with no status taken from it.
+/// A plain report may start with a `---` line, such as a note with
+/// front matter, and `raw` is the only way to send it. The text must
+/// be saved whole, with no status taken from it.
 #[test]
 fn run_report_raw_skips_header_checks() {
     let test_tools = make_worker_tools();
@@ -608,8 +607,8 @@ fn run_report_raw_skips_header_checks() {
     assert!(events[0].get("status").is_none(), "{}", events[0]);
 }
 
-/// Sessions with no card still send plain reports. One must be saved
-/// whole and get no status, even when a `---` line comes later in it.
+/// A report with no header must be saved whole and get no status,
+/// even when a `---` line comes later in it.
 #[test]
 fn run_report_saves_report_without_header() {
     let test_tools = make_worker_tools();
@@ -633,9 +632,8 @@ fn run_report_saves_report_without_header() {
     assert!(events[0].get("status").is_none(), "{}", events[0]);
 }
 
-/// A worker may send three follow-up notes. A fourth is refused, not
-/// cut, so the worker picks which three matter and no note is lost
-/// without its knowing.
+/// A fourth follow-up note is refused, not cut, so the worker picks
+/// which three matter.
 #[test]
 fn run_report_refuses_fourth_follow_up_note() {
     let test_tools = make_worker_tools();
