@@ -58,8 +58,9 @@ func RequestText(req Request, edit string) string {
 }
 
 // Builds the card that is saved with a GitHub request and drawn on every
-// screen. Every action has normal risk, merge too, so no GitHub popup shows "!".
-func buildPRCard(approved approvedCommand) approval.Card {
+// screen, where listed is what listOptionsAndEmptiedTexts returns. Every
+// action has normal risk, merge too, so no GitHub popup shows "!".
+func buildPRCard(approved approvedCommand, listed []string) approval.Card {
 	card := approval.Card{
 		Full:  approved.ApprovalText,
 		Risk:  approval.RiskNormal,
@@ -72,9 +73,8 @@ func buildPRCard(approved approvedCommand) approval.Card {
 		isEdit = approved.Args[1] == "edit"
 		// The phone shows the first line whole, so the options follow the
 		// target there. The popup cuts it short, so long ones get rows too.
-		words := listCardWords(approved)
-		card.Target = strings.TrimSpace(card.Target + " " + strings.Join(words, " "))
-		text = buildOptionRows(approved)
+		card.Target = strings.TrimSpace(card.Target + " " + strings.Join(listed, " "))
+		text = buildOptionRows(approved.Args, listed)
 	}
 	if approved.Repo != "" {
 		card.Where = approved.Repo

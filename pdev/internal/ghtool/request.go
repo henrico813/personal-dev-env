@@ -156,8 +156,9 @@ func checkTarget(operation, target string, unknown bool) error {
 	actsOnExistingPR := operation != "create"
 	hasArgument := target != ""
 	hasNumber := isPRNumber(target)
+	isURL := strings.Contains(target, "://")
 	switch {
-	case isURL(target):
+	case isURL:
 		return fmt.Errorf("refuses the URL %s as the pull request, because gh would take the repository from it; give the number and --repo OWNER/REPO instead", target)
 	case hasArgument && !actsOnExistingPR:
 		return fmt.Errorf("refuses the argument %s, because gh pr create takes options only; leave it out, or give it as the value of an option", target)
@@ -167,11 +168,6 @@ func checkTarget(operation, target string, unknown bool) error {
 		return fmt.Errorf("the command must give the pull request's number, so the approval can name it; gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr %s", operation)
 	}
 	return nil
-}
-
-// Reports whether target is a URL, such as a pull request's web address.
-func isURL(target string) bool {
-	return strings.Contains(target, "://")
 }
 
 // Reports whether target is a pull request number, as gh reads one.
@@ -222,16 +218,16 @@ var targetFlags = map[string]map[string]bool{
 // An option missing from the lists may take the next argument as its value, so
 // meeting one first reports unknown instead of guessing.
 func findTarget(operation string, args []string) (target string, unknown bool) {
-	index, unknown := findTargetIndex(operation, args)
-	if index < 0 {
+	targetIndex, unknown := findTargetIndex(operation, args)
+	if targetIndex < 0 {
 		return "", unknown
 	}
-	return args[index], false
+	return args[targetIndex], false
 }
 
 // Returns where the target that findTarget returns is in args, or -1 when
 // args name none.
-func findTargetIndex(operation string, args []string) (index int, unknown bool) {
+func findTargetIndex(operation string, args []string) (at int, unknown bool) {
 	for index := 0; index < len(args); index++ {
 		name, _, inline := strings.Cut(args[index], "=")
 		takesValue, known := targetFlags[operation][name]
@@ -260,20 +256,15 @@ func FindCommandTarget(args []string) (target string, unknown bool) {
 // repository, the title and the body, which the card shows on other lines.
 func listShownOptions(args []string) []string {
 	operation, rest := args[1], args[2:]
-	target, _ := findTargetIndex(operation, rest)
-	if operation == "create" {
-		// A create names no pull request, so every argument is shown.
-		target = -1
-	}
+	targetIndex, _ := findTargetIndex(operation, rest)
 	var shown []string
 	for index := 0; index < len(rest); index++ {
 		arg := rest[index]
 		name, _, inline := strings.Cut(arg, "=")
 		isOption := strings.HasPrefix(arg, "-")
 		takesNextValue := targetFlags[operation][name] && !inline
-		hasNext := index+1 < len(rest)
 		switch {
-		case index == target:
+		case index == targetIndex:
 			continue
 		case !isOption:
 			shown = append(shown, arg)
@@ -281,7 +272,7 @@ func listShownOptions(args []string) []string {
 			if !inline {
 				index++
 			}
-		case takesNextValue && hasNext:
+		case takesNextValue:
 			shown = append(shown, arg, rest[index+1])
 			index++
 		default:

@@ -9,20 +9,6 @@ import (
 	"pdev/internal/approval"
 )
 
-// Looks up the pull request of a merge for the stack check. It returns nil
-// for another command and for a failed lookup, which the run checks again.
-func viewMergeTarget(gh string, req Request) *mergePR {
-	if req.Operation != "merge" {
-		return nil
-	}
-	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target)
-	found := err == nil && pr.Number > 0
-	if !found {
-		return nil
-	}
-	return &pr
-}
-
 // What the first option row starts with, so the user can tell the rows from
 // the text of a body.
 const optionRowLabel = "options:"
@@ -51,44 +37,35 @@ func describeCommand(args []string) (action, target string) {
 	return args[1] + " PR", ""
 }
 
-// Returns what the card lists after the target, which is each option as
-// quoteOption writes it and then a note for each text the command empties.
-func listCardWords(approved approvedCommand) []string {
-	return append(quoteOptions(listShownOptions(approved.Args)), listEmptiedTexts(approved)...)
-}
-
-// Returns "empty title" and "empty body" for a command that sets that text to
-// nothing. gh then clears the text, and no other line of the card shows it.
-func listEmptiedTexts(approved approvedCommand) []string {
-	req, err := parseFiledCommand(filedCommand{Args: approved.Args, Body: approved.Body})
-	if err != nil {
-		return nil
+// Returns what the card lists after the target, the quoted options and then
+// "empty title" or "empty body". gh clears a text that the command sets to
+// nothing, and no other line of the card shows it.
+func listOptionsAndEmptiedTexts(req Request) []string {
+	var listed []string
+	for _, option := range listShownOptions(req.Args) {
+		listed = append(listed, quoteOption(option))
 	}
 	titleIsEmpty := req.Title == ""
 	bodyIsEmpty := req.Body == ""
-	var emptied []string
 	if req.HasTitle && titleIsEmpty {
-		emptied = append(emptied, "empty title")
+		listed = append(listed, "empty title")
 	}
 	if req.HasBody && bodyIsEmpty {
-		emptied = append(emptied, "empty body")
+		listed = append(listed, "empty body")
 	}
-	return emptied
+	return listed
 }
 
-// Returns the rows that list a command's options below the title. It returns
-// none when the popup's header surely shows them all on the first line.
-func buildOptionRows(approved approvedCommand) []string {
-	if len(approved.Args) < 2 {
-		return nil
-	}
-	words := listCardWords(approved)
-	action, target := describeCommand(approved.Args)
-	firstLine := strings.Join(append([]string{action, target}, words...), " ")
+// Returns the rows that list a command's options below the title, where
+// listed is what listOptionsAndEmptiedTexts returns. It returns none when the
+// popup's header surely shows them all on the first line.
+func buildOptionRows(args, listed []string) []string {
+	action, target := describeCommand(args)
+	firstLine := strings.Join(append([]string{action, target}, listed...), " ")
 	if len([]rune(firstLine)) <= headerRoom {
 		return nil
 	}
-	labeled := append([]string{optionRowLabel}, words...)
+	labeled := append([]string{optionRowLabel}, listed...)
 	rows := wrapWords(labeled, optionRowWidth)
 	if len(rows) > maxOptionRows {
 		// Rows broken between words leave room unused, and a full row may
@@ -100,8 +77,8 @@ func buildOptionRows(approved approvedCommand) []string {
 
 // Refuses a command with more option rows than the popup's first screen
 // holds, since the user would approve options that the screen did not show.
-func checkOptionsFit(approved approvedCommand) error {
-	rows := buildOptionRows(approved)
+func checkOptionsFit(args, listed []string) error {
+	rows := buildOptionRows(args, listed)
 	if len(rows) <= maxOptionRows {
 		return nil
 	}
@@ -161,21 +138,10 @@ func joinWord(row, word []rune) []rune {
 	return append(append(row, ' '), word...)
 }
 
-// Returns each option as quoteOption writes it.
-func quoteOptions(options []string) []string {
-	quoted := make([]string, len(options))
-	for index, option := range options {
-		quoted[index] = quoteOption(option)
-	}
-	return quoted
-}
-
 // Returns option as the screens show it, quoted when it is empty or holds a
 // space, a quote or a control character, so it cannot pass for two options.
 func quoteOption(option string) string {
-	needsQuoting := func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r) || r == '"' || !unicode.IsPrint(r)
-	}
+	needsQuoting := func(r rune) bool { return r == ' ' || r == '"' || !unicode.IsPrint(r) }
 	isEmpty := option == ""
 	hasUnsafeRune := strings.ContainsFunc(option, needsQuoting)
 	if isEmpty || hasUnsafeRune {

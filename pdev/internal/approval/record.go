@@ -119,9 +119,8 @@ const recordIDLength = 2 * sha256.Size
 // read. An ID such as "../x" would otherwise name a file outside the state
 // folder.
 func CheckRecordID(id string) error {
-	isHexDigit := func(r rune) bool { return strings.ContainsRune("0123456789abcdef", r) }
 	hasIDLength := len(id) == recordIDLength
-	hasOnlyHexDigits := strings.IndexFunc(id, func(r rune) bool { return !isHexDigit(r) }) < 0
+	hasOnlyHexDigits := strings.Trim(id, "0123456789abcdef") == ""
 	if hasIDLength && hasOnlyHexDigits {
 		return nil
 	}

@@ -22,17 +22,13 @@ import (
 // Start with checkStackOrder, run before the owner is asked, and runMerge, run
 // after approval.
 
-func checkStackOrder(gh string, req Request, viewed *mergePR) error {
+func checkStackOrder(gh string, req Request) error {
 	switch req.Operation {
 	case "create":
 		return checkCreateBase(gh, req)
 	case "merge":
-		// A merge by number whose lookup failed is checked again when it runs.
-		if viewed == nil {
-			return nil
-		}
-		pr := *viewed
-		if err := addStackState(gh, req.Directory, req.Repo, &pr); err != nil {
+		pr, err := findMergePR(gh, req.Directory, req.Repo, req.Target)
+		if err != nil {
 			return nil
 		}
 		if err := checkStackMerge(pr); err != nil {
@@ -149,28 +145,14 @@ const mergePRQuery = `query($owner: String!, $name: String!, $number: Int!, $hea
 // Returns the PR a merge names and the open PRs based on its branch. An empty
 // target means the checked-out branch's PR.
 func findMergePR(gh, directory, repo, target string) (mergePR, error) {
-	pr, err := viewPR(gh, directory, repo, target)
-	if err != nil {
-		return pr, err
-	}
-	return pr, addStackState(gh, directory, repo, &pr)
-}
-
-// Asks gh which PR target names. An empty target means the checked-out
-// branch's PR.
-func viewPR(gh, directory, repo, target string) (mergePR, error) {
 	var pr mergePR
 	view := []string{"pr", "view"}
 	if target != "" {
 		view = append(view, target)
 	}
-	err := readGHJSON(gh, directory, repo, &pr, append(view, "--json", "number,headRefName,url")...)
-	return pr, err
-}
-
-// Fills in the state, the base, the stack and the dependents of a PR that
-// viewPR found.
-func addStackState(gh, directory, repo string, pr *mergePR) error {
+	if err := readGHJSON(gh, directory, repo, &pr, append(view, "--json", "number,headRefName,url")...); err != nil {
+		return pr, err
+	}
 	var reply struct {
 		Data struct {
 			Repository struct {
@@ -186,12 +168,12 @@ func addStackState(gh, directory, repo string, pr *mergePR) error {
 	err := readGHJSON(gh, directory, repo, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
 		"-F", "number="+strconv.Itoa(pr.Number), "-f", "head="+pr.HeadRefName, "-f", "query="+mergePRQuery)
 	if err != nil {
-		return err
+		return pr, err
 	}
 	found := reply.Data.Repository.PullRequest
 	pr.State, pr.BaseRefName, pr.Stack = found.State, found.BaseRefName, found.Stack
 	pr.Dependents = reply.Data.Repository.PullRequests.Nodes
-	return nil
+	return pr, nil
 }
 
 // GitHub merges a stacked PR together with every open PR below it, so only

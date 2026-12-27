@@ -143,7 +143,7 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		// left out of the request ID.
 		req.Repo = ghLookup(gh, req.Directory, "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
 	}
-	if err := checkStackOrder(gh, req, viewMergeTarget(gh, req)); err != nil {
+	if err := checkStackOrder(gh, req); err != nil {
 		return replyToFailedCheck(err)
 	}
 	text, fetchedTitle, err := approvalText(gh, req)
@@ -161,14 +161,15 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		PRTitle:      currentTitle(gh, req, fetchedTitle),
 		Directory:    message.Directory,
 	}
-	if err := checkOptionsFit(approved); err != nil {
+	listed := listOptionsAndEmptiedTexts(req)
+	if err := checkOptionsFit(req.Args, listed); err != nil {
 		return replyToFailedCheck(err)
 	}
-	card := buildPRCard(approved)
 	payload, err := json.Marshal(approved)
 	if err != nil {
 		return prepareReply{}, err
 	}
+	card := buildPRCard(approved, listed)
 	return prepareReply{Protocol: adapterProtocol, Payload: payload, Card: &card}, nil
 }
 
