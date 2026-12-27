@@ -360,7 +360,7 @@ line that starts with `hub: ` for each exit but 0:
 | 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. If no popup or phone question reached the user, tell them the command the line gives. |
 | 4 | The user said no, and no rule changed. | Nothing. Run the command again only when the user asks for the change. |
 | 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. |
-| 6 | The write was cut off, so `rules.md` may be half changed. | Ask the user to check `rules.md` by hand. |
+| 6 | The write was cut off, so `rules.md` and `rules-archive.md` may be half changed. | Ask the user to check both files by hand. |
 
 `hub` cannot tell whether a popup or a phone question reached the
 user, so the line of exit 3 always gives the command the user answers
@@ -380,9 +380,10 @@ rule 2 is now another rule: keep app logs for a week
 
 After exit 0, 2, 4 or 6, or 4 hours after the question, the same
 command asks a new question and looks N up again. So does the same
-command from another agent, and one after an exit 5 whose line says
-the rule is no longer in `rules.md`. `hub` keeps each question whose
-answer is not read yet in `rules-waiting.json` in the run folder.
+command from another agent, when `hub` can find each agent's Herdr
+name, and one after an exit 5 whose line says the rule is no longer
+in `rules.md`. `hub` keeps each question whose answer is not read yet
+in `rules-waiting.json` in the run folder.
 
 `--retry` asks the user again about the same lines after exit 5, even
 when N names another rule by then. Without it, the same command exits
@@ -411,7 +412,7 @@ A command exits 2 and asks the user nothing when:
 list it, since no person and no agent types it. `hub rules add`,
 `change` and `end` file their change under that tool with `request`,
 the program of pdev, the approval gate. They hand the change over on
-standard input, so no file with it is left in the run folder. pdev
+standard input, so no request file is left in the run folder. pdev
 then starts `hub approval prepare` to check the change and build the
 card, asks the user, and starts `hub approval run` once after a yes.
 `prepare` checks each input the same, whoever filed it.

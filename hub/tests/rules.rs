@@ -1037,13 +1037,14 @@ fn rules_change_replaces_rule_card_shows() {
         &folder,
         &["change", "2", "keep app logs for an hour"],
     );
-    let (shown, _) = approve_and_read_card(&folder, "change-rules");
+    let (shown, written_line) = approve_and_read_card(&folder, "change-rules");
 
     assert_eq!(
         read_stdout(&output),
         "rule 2 is: keep app logs for a week\n"
     );
     assert_eq!(shown, format!("-{WEEK_RULE}\n+{HOUR_RULE}"));
+    assert_eq!(written_line, "approved; replaced 1 line in rules.md");
     assert_eq!(
         fs::read_to_string(folder.join("rules.md")).unwrap(),
         format!("{DAY_RULE}\n{HOUR_RULE}\n")
@@ -1245,8 +1246,7 @@ fn rules_commands_refuse_what_prepare_refuses() {
             "{case_name}: {stderr}"
         );
         assert!(!names_approval_program(&stderr), "{case_name}: {stderr}");
-        assert!(!folder.join("args.txt").exists(), "{case_name}");
-        assert!(!elsewhere.join("args.txt").exists(), "{case_name}");
+        assert!(!run.join("args.txt").exists(), "{case_name}");
         assert!(!elsewhere.join("asks.json").exists(), "{case_name}");
     }
 }
@@ -1275,7 +1275,9 @@ fn rules_add_exit_code_names_next_step() {
         (
             3,
             "has not answered yet. The rule changes once the user says yes. Run this \
-             same command again later",
+             same command again later to read the answer. If no popup or phone \
+             question reached the user, tell them that a change to the hub's rules \
+             waits for an answer.",
         ),
         (
             4,
@@ -1288,7 +1290,11 @@ fn rules_add_exit_code_names_next_step() {
              to read the rules as they are now. To ask again, run this command with \
              --retry.",
         ),
-        (6, "Ask the user to check rules.md"),
+        (
+            6,
+            "the write was cut off, so rules.md and rules-archive.md may be half \
+             changed. Ask the user to check both files by hand.",
+        ),
     ];
 
     for (code, next_step) in cases {

@@ -232,8 +232,8 @@ pub fn run_rule_change(
         Some(6) => (
             exit_with(
                 6,
-                "the write was cut off, so rules.md may be half changed. Ask the user to \
-                 check rules.md by hand."
+                "the write was cut off, so rules.md and rules-archive.md may be half \
+                 changed. Ask the user to check both files by hand."
                     .to_owned(),
             ),
             true,
@@ -562,9 +562,9 @@ fn describe_earlier_ask(
 
 /// Runs `request [--retry] hub-rules ACTION /dev/stdin` in the run folder
 /// and writes `filed` to its standard input. `request` reads that path as
-/// its file, so no file with the change is left in the run folder, even when
-/// this command is killed. `request` finds an earlier request by the action,
-/// these bytes and the folder it runs in.
+/// its file, so no request file is left in the run folder, even when this
+/// command is killed. `request` finds an earlier request by the action, these
+/// bytes and the folder it runs in.
 ///
 /// # Errors
 /// Returns `HubError::Exited` with code 1 when the program cannot start.
