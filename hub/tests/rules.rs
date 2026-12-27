@@ -759,9 +759,9 @@ fn adapter_refuses_folders_that_are_no_hub() {
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }
 
-/// A home folder can be a link, as on systems that keep it on another disk.
-/// The folder hubs make their run folders in is then reached through a link,
-/// and a request in a real run folder must still pass.
+/// A home folder can be a link. The folder hubs make their run folders in is
+/// then reached through a link, and a request in a real run folder must
+/// still pass.
 #[test]
 fn adapter_takes_runs_folder_through_a_link() {
     let test_tools = TestTools::new();
