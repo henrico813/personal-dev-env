@@ -59,7 +59,7 @@ one used last.
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
-  rules*   Print only the live rules
+  rules*   List or change the rules
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -332,13 +332,13 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
-    /// Print only the live rules
+    /// List or change the rules
     ///
-    /// Prints each rules.md line whose end has not come, then a count.
-    /// A rule ends at the tag at its line's end, as below. A rule with
-    /// no tag, or whose end cannot be checked, stays. prune moves ended
-    /// rules to rules-archive.md.
-    #[command(after_help = "Example: hub rules prune
+    /// Alone, prints each rule whose end has not come with its number,
+    /// then a count. add, change and end ask the user first. A rule
+    /// ends at the tag at its end, as below. A rule with no tag, or
+    /// whose end cannot be checked, stays.
+    #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
 a merge, a done card, or never
@@ -347,10 +347,11 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules {
-        #[command(flatten)]
-        run: RunArg,
-        /// prune, to move ended rules to rules-archive.md
-        action: Option<RulesAction>,
+        /// The hub's run folder
+        #[arg(long, value_name = "DIR", global = true)]
+        run: Option<PathBuf>,
+        #[command(subcommand)]
+        step: Option<RulesStep>,
     },
     // `request`, pdev's approval program, runs this command once to
     // check a proposed change to `rules.md`, and again to write it after the
@@ -742,10 +743,62 @@ a merge, a done card, or never
     },
 }
 
-/// What `hub rules` does besides printing.
-#[derive(Clone, Copy, clap::ValueEnum)]
-pub enum RulesAction {
+#[derive(clap::Subcommand)]
+pub enum RulesStep {
+    /// Move ended rules to rules-archive.md
     Prune,
+    /// Ask the user to add a rule
+    ///
+    /// Asks the user in the Herdr popup or on the phone, and writes
+    /// the rule after a yes. Exit 3 means no answer yet; run the same
+    /// command again later. Each other exit but 0 prints what to do.
+    #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
+
+RULE is the rule's text with no
+leading dash. It may end in a tag,
+as hub rules --help shows.")]
+    Add {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's text
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to replace rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes takes that rule out and adds
+    /// RULE at the end of the list. Exit 3 means no answer yet; run
+    /// the same command again later. Each other exit but 0 prints
+    /// what to do.
+    #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
+    Change {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N")]
+        number: usize,
+        /// The new text, with no leading dash
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to end rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes moves it to rules-archive.md.
+    /// Exit 3 means no answer yet; run the same command again later.
+    /// Each other exit but 0 prints what to do.
+    #[command(after_help = "Example: hub rules end 2")]
+    End {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N")]
+        number: usize,
+    },
 }
 
 #[derive(clap::Subcommand)]
