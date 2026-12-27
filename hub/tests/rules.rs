@@ -1482,12 +1482,10 @@ fn rules_end_rerun_reads_first_answer() {
     assert_eq!(rerun_filed, first_filed);
     assert_eq!(
         read_stdout(&rerun),
-        format!(
-            "this is the answer to your earlier question about the rule: keep app logs for a day\n\
-             rule 1 is now another rule: keep app logs for a week\n\
-             approved; moved 1 line to rules-archive.md\n\
-             The numbers of other rules may have changed. Run hub rules to read them.\n"
-        )
+        "this is the answer to your earlier question about the rule: keep app logs for a day\n\
+         rule 1 is now another rule: keep app logs for a week\n\
+         approved; moved 1 line to rules-archive.md\n\
+         The numbers of other rules may have changed. Run hub rules to read them.\n"
     );
 }
 
