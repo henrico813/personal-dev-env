@@ -2398,7 +2398,7 @@ class TestList:
     ) -> None:
         """card list --json gives a card's criteria facts and dependencies.
 
-        The hub decides from this one call whether a todo card can start.
+        The hub decides from this one call whether a card can start.
         A wrong fact starts a card that has no criteria, or one that waits
         for another card. A hash of more than Context and Acceptance
         Criteria would change with every Log line.
@@ -3423,7 +3423,7 @@ class TestDependsOn:
         projects: Path,
         run_card: RunCard,
     ) -> None:
-        """card check names each card on a loop, and the cards it passes.
+        """card check reports each card on a loop with the loop's other cards.
 
         Cards on a loop each wait for the next, so none of them ever
         starts. The line names the other cards so the user knows which
@@ -3447,13 +3447,33 @@ class TestDependsOn:
             "3 problems in 3 cards\n"
         )
 
+    @pytest.mark.cmd_check
+    def test_check_reports_card_depending_on_itself(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card check names a card whose depends_on holds its own key.
+
+        Such a card waits for itself, so it never starts, and nothing
+        else says why.
+        """
+        add_depends_on(write_card(projects, KEY, "todo"), KEY)
+
+        result = run_card("check")
+
+        assert result.returncode == 1
+        assert result.stdout == (
+            "PDEV-101 depends on itself\n1 problems in 1 cards\n"
+        )
+
     @pytest.mark.cmd_set
     def test_set_depends_on_writes_the_field(
         self,
         projects: Path,
         run_card: RunCard,
     ) -> None:
-        """card set --depends-on adds the field after sessions, and no more.
+        """card set --depends-on adds the field and changes no other line.
 
         The hub holds a card back by these keys, so a lost key starts it
         too early. A change to another line garbles the user's card.
@@ -3469,6 +3489,25 @@ class TestDependsOn:
             "sessions: []\n",
             'sessions: []\ndepends_on:\n  - "PDEV-102"\n  - "PDEV-103"\n',
         )
+
+    @pytest.mark.cmd_set
+    def test_set_depends_on_normalizes_keys(
+        self,
+        projects: Path,
+        run_card: RunCard,
+    ) -> None:
+        """card set --depends-on stores upper-case keys, each once.
+
+        The user types this value by hand, and card check matches keys
+        by exact case. A lower-case or repeated key would leave the card
+        waiting for a card that is never found.
+        """
+        write_card(projects, KEY, "todo")
+
+        run_card("set", KEY, "--depends-on", "pdev-102, PDEV-103 pdev-102")
+
+        [listed] = json.loads(run_card("list", "--json").stdout)
+        assert listed["depends_on"] == ["PDEV-102", "PDEV-103"]
 
     @pytest.mark.cmd_set
     def test_set_depends_on_empty_removes_field(

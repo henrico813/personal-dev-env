@@ -35,13 +35,12 @@ func TestCheckDependsOnPassesLoopDependant(t *testing.T) {
 
 	problems := CheckDependsOn(cards)
 
-	reported := []string{}
-	for _, problem := range problems {
-		reported = append(reported, problem.CardKey)
+	want := []string{
+		"DEMO-2 depends on itself through DEMO-3",
+		"DEMO-3 depends on itself through DEMO-2",
 	}
-	want := []string{"DEMO-2", "DEMO-3"}
-	if !slices.Equal(reported, want) {
-		t.Errorf("CheckDependsOn() reports %v, want %v", reported, want)
+	if !slices.Equal(problems, want) {
+		t.Errorf("CheckDependsOn() = %v, want %v", problems, want)
 	}
 }
 

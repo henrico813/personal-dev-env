@@ -76,9 +76,7 @@ func runCheck(e *env, out io.Writer, asJSON bool) error {
 			}
 		}
 	}
-	for _, problem := range card.CheckDependsOn(cards) {
-		problems = append(problems, problem.CardKey+" "+problem.Detail)
-	}
+	problems = append(problems, card.CheckDependsOn(cards)...)
 	if asJSON {
 		err = printJSON(out, checkReply{Cards: len(cards), Problems: problems})
 	} else {
