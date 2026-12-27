@@ -35,6 +35,7 @@ fn make_tools_with_live_agents() -> (TestTools, PathBuf) {
 fn write_request(folder: &Path, id: &str, state: &str, changed_age: SignedDuration, source: Value) {
     let now: Timestamp = NOW.parse().unwrap();
     let mut request = json!({
+        "version": 1,
         "id": id,
         "state": state,
         "card": {
@@ -165,6 +166,7 @@ fn run_requests_summarizes_each_card_shape() {
     let write_card = |id: &str, minutes: i64, card: Option<Value>| {
         let now: Timestamp = NOW.parse().unwrap();
         let mut request = json!({
+            "version": 1,
             "id": id,
             "state": "pending",
             "pane_id": "w1:demo-kb-007-impl",

@@ -318,8 +318,13 @@ then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` The text after the time left comes from
 the `card` object in the request's file, as `hub requests` shows it.
 A pending request does not show
-once it expires, four hours after its last change. A question's
-section starts
+once it expires, four hours after its last change. Nor does a request
+in state `needs a newer hub` or `unknown version`, which
+[requests](#requests) explains. A line
+`requests: 2 files need a newer hub` counts the files in state
+`needs a newer hub` that changed in the last four hours. Update `hub`
+to read them. A
+question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -717,7 +722,18 @@ Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ projec
 
 STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when it can no longer
-run. SUMMARY comes from the `card` object every tool saves in its
+run. A file whose version is a whole number larger than the one this
+hub knows shows `needs a newer hub`, at any age. A newer pdev wrote it
+and may still answer or run it. The hub cannot tell whether it waits,
+so it never counts the file as open. `hub clean` keeps the session
+that filed it for four hours after the file's last change, with the
+reason `request needs a newer hub`. Update `hub` to read its state.
+A file with no version, or with any other version, shows
+`unknown version`. No pdev answers or runs such a file, and the hub
+never counts it as open. `hub clean` keeps the session that filed it
+for only an hour after the file's last change, as it does for a
+request that ran. SUMMARY comes from the
+`card` object every tool saves in its
 request file: the tool's label when the card has one, the action and
 its target, then the place. A card with a label and no action shows
 `Tracker, PROJ project`. It is `-` for a file with no card or an

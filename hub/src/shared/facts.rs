@@ -265,6 +265,7 @@ pub(crate) fn collect_session_facts(
             name: agent.name.clone(),
             approval_pending: has_bad_request
                 || match_open_request(&agent, &open_requests.requests),
+            request_needs_newer_hub: match_open_request(&agent, &open_requests.newer),
             filed_request_recently: match_open_request(&agent, &open_requests.recent),
             wait_open: open_waits.contains(&agent.name),
             handed_off: agent
@@ -301,6 +302,7 @@ pub(crate) fn collect_session_facts(
             messages: counts.get(&record.name).copied().unwrap_or_default(),
             unsaved: Unsaved::NotChecked,
             approval_pending: false,
+            request_needs_newer_hub: false,
             filed_request_recently: false,
             wait_open: false,
             handed_off: false,
