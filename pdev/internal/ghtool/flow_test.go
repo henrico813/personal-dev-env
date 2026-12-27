@@ -149,7 +149,7 @@ func TestPostsApprovedTextAfterFileChanges(t *testing.T) {
 
 	// A rerun would read the rewritten file and file a new request, so the
 	// approved one is run by its ID, as the runner does.
-	code := reportOrRunOutput(id, findGitHubAdapter(t), io.Discard)
+	code := reportOrRunOutput(id, findGitHubAdapter(t), exactRerun, io.Discard)
 
 	posted, err := os.ReadFile(env.calls + ".body")
 	if code != 0 || err != nil || string(posted) != "approved text" {

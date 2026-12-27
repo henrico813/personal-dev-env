@@ -31,7 +31,7 @@ func TestMoshiRerunKeepsLiveAsk(t *testing.T) {
 	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
-	if err := startWaitingPrograms(rec.ID); err != nil {
+	if err := startWaitingPrograms(rec.ID, exactRerun); err != nil {
 		t.Fatal(err)
 	}
 	first, err := approval.LoadRecord(rec.ID)
@@ -45,7 +45,7 @@ func TestMoshiRerunKeepsLiveAsk(t *testing.T) {
 	}
 
 	// Rerun the same request while the first question is still running.
-	err = startWaitingPrograms(rec.ID)
+	err = startWaitingPrograms(rec.ID, exactRerun)
 
 	if err != nil {
 		t.Fatalf("rerun err %v", err)
@@ -94,7 +94,7 @@ func TestMoshiRerunRestartsDeadAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := startWaitingPrograms(rec.ID)
+	err := startWaitingPrograms(rec.ID, exactRerun)
 
 	if err != nil {
 		t.Fatalf("rerun err %v", err)
@@ -153,7 +153,7 @@ func TestReportOrRunNamesFailedPhone(t *testing.T) {
 	var messages strings.Builder
 	approvaltest.Replace[io.Writer](t, &stderr, &messages)
 
-	reportOrRun(rec.ID, findGitHubAdapter(t))
+	reportOrRun(rec.ID, findGitHubAdapter(t), exactRerun)
 
 	for _, want := range []string{"phone question failed", "not paired", "moshi-hook status"} {
 		if !strings.Contains(messages.String(), want) {

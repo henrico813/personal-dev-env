@@ -15,7 +15,9 @@ type Request struct {
 	Operation string
 	Title     string
 	Body      string
-	Repo      string // From --repo until prepareRequest looks it up for display.
+	// From --repo, or else the folder's repository as prepareRequest looked
+	// it up. The card shows it, and the run names it to gh.
+	Repo string
 	// The PR number or branch the command names. pde-gh-write replaces a
 	// branch or a gap with the number before it files the command.
 	Target   string
@@ -254,8 +256,8 @@ func FindCommandTarget(args []string) (target string, unknown bool) {
 
 // Returns args with the pull request number as the target, in place of the
 // branch the command named, or right after the subcommand when it named none.
-func replaceTarget(args []string, number int) []string {
-	pinned := []string{args[0], args[1], strconv.Itoa(number)}
+func replaceTarget(args []string, number string) []string {
+	pinned := []string{args[0], args[1], number}
 	named, _ := findTargetIndex(args[1], args[2:])
 	for index, arg := range args[2:] {
 		if index != named {

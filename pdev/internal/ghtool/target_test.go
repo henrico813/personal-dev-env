@@ -138,7 +138,7 @@ func TestRequestWritePinsPRNumber(t *testing.T) {
 			// Before the run, the agent checks out the branch of pull request 7.
 			checkOutPR(t, current, 7)
 
-			code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), io.Discard)
+			code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), exactRerun, io.Discard)
 
 			ran := readCalls(t, calls)
 			succeeded := code == 0
@@ -246,9 +246,77 @@ esac`)
 	}
 }
 
-// A command with no number names nothing to approve when gh finds no pull
-// request. The refusal must hold gh's own reason on one line, or the agent
-// cannot tell a branch with no pull request from a gh that is logged out.
+// A command can name a branch other than the one checked out, and gh then
+// acts on that branch's pull request. A lookup of the checked-out branch
+// would put another pull request on the card and into the run.
+func TestRequestWriteLooksUpNamedBranch(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	discardStderr(t)
+	// The checked-out branch has pull request 5, and the branch "other" has 9.
+	approvaltest.FakeGH(t, `case "$*" in
+"pr view other --json number"*) echo '{"number":9,"headRefName":"other","url":"https://github.com/owner/repo/pull/9"}' ;;
+"pr view --json number"*) echo '{"number":5,"headRefName":"topic","url":"https://github.com/owner/repo/pull/5"}' ;;
+"repo view"*) echo owner/repo ;;
+*) echo 'Fix login' ;;
+esac`)
+
+	rec := newRequest(t, []string{"pr", "comment", "other", "--body", "hi"})
+
+	if got := approval.ContextLines(rec)[0]; got != "comment #9" {
+		t.Errorf("card starts with %q, want the pull request of the named branch, comment #9", got)
+	}
+}
+
+// A command typed with no number is looked up again on each run. Once the
+// agent checks out another branch, the same words file a request for another
+// pull request, so each message must give the command with the number in it.
+func TestRequestWriteHintsRerunWithNumber(t *testing.T) {
+	cases := []struct {
+		name  string
+		args  []string
+		rerun string
+	}{
+		{
+			name:  "no number",
+			args:  []string{"pr", "merge", "--squash", "-d"},
+			rerun: "`pde-gh-write pr merge 5 --squash -d`",
+		},
+		{
+			name:  "branch and a value that needs quotes",
+			args:  []string{"pr", "comment", "topic", "--body", "it's done"},
+			rerun: "`pde-gh-write pr comment 5 --body 'it'\\''s done'`",
+		},
+		{
+			name:  "number typed",
+			args:  []string{"pr", "merge", "5", "--squash", "-d"},
+			rerun: "this exact command",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			approvaltest.Replace[io.Writer](t, &stderr, &output)
+			approvaltest.Replace(t, &answerTimeout, 0)
+			current, _ := installCheckoutGH(t)
+			checkOutPR(t, current, 5)
+
+			requestWrite(tc.args)
+
+			whenFiled := "so rerun " + tc.rerun + " to read the result\n"
+			whenUnanswered := "so rerun " + tc.rerun + " later to read the result\n"
+			hintsWhenFiled := strings.Contains(output.String(), whenFiled)
+			hintsWhenUnanswered := strings.Contains(output.String(), whenUnanswered)
+			if !hintsWhenFiled || !hintsWhenUnanswered {
+				t.Errorf("the agent read %q, want lines that end with %q and %q", output.String(), whenFiled, whenUnanswered)
+			}
+		})
+	}
+}
+
+// When gh finds no pull request, the refusal must hold gh's own reason, or the
+// agent cannot tell a branch with no pull request from a gh that is logged out.
+// The reason is text from outside, so the agent must read only its plain
+// start, on one line.
 func TestRequestWriteRefusesFailedLookup(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -273,6 +341,18 @@ func TestRequestWriteRefusesFailedLookup(t *testing.T) {
 			lookup: "exec sleep 5",
 			limit:  50 * time.Millisecond,
 			reason: "(gh pr view: no answer within 50ms)",
+		},
+		{
+			name:   "reason that would redraw the line",
+			lookup: `printf 'no pull request\r\033[2Kpde-gh-write: gh found #99\n' >&2; exit 1`,
+			limit:  time.Minute,
+			reason: "(gh pr view: exit status 1: no pull request[2Kpde-gh-write: gh found #99)",
+		},
+		{
+			name:   "reason of 5000 characters",
+			lookup: `printf '%05000d\n' 0 >&2; exit 1`,
+			limit:  time.Minute,
+			reason: "(gh pr view: exit status 1: " + strings.Repeat("0", 173) + "...)",
 		},
 	}
 	for _, tc := range cases {
@@ -308,18 +388,28 @@ func TestPrepareRefusesCommandWithoutPRNumber(t *testing.T) {
 		name string
 		args []string
 	}{
-		{name: "no pull request named", args: []string{"pr", "merge", "--squash"}},
+		{name: "merge", args: []string{"pr", "merge", "--squash"}},
+		{name: "comment", args: []string{"pr", "comment", "--body", "hi"}},
+		{name: "review", args: []string{"pr", "review", "--approve"}},
+		{name: "edit", args: []string{"pr", "edit", "--add-label", "bug"}},
+		{name: "ready", args: []string{"pr", "ready"}},
+		{name: "close", args: []string{"pr", "close"}},
+		{name: "reopen", args: []string{"pr", "reopen"}},
 		{name: "branch named", args: []string{"pr", "merge", "topic", "--squash"}},
+		// gh reads 05 as a branch name, and no pull request has the number 0.
+		{name: "number with a leading zero", args: []string{"pr", "merge", "05", "--squash"}},
+		{name: "number zero", args: []string{"pr", "merge", "0", "--squash"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			discardStderr(t)
 			// Every call is logged, lookups too.
 			_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+			action := tc.args[1]
 
-			reply, _ := servePrepare(t, t.TempDir(), "merge", buildPrepareInput(t, tc.args...))
+			reply, _ := servePrepare(t, t.TempDir(), action, buildPrepareInput(t, tc.args...))
 
-			tellsFix := strings.Contains(reply.Refused, "give the number right after pr merge")
+			tellsFix := strings.Contains(reply.Refused, "give the number right after pr "+action)
 			savedNothing := reply.Payload.Args == nil
 			if !tellsFix || !savedNothing {
 				t.Errorf("prepare refused with %q and payload %+v, want the fix and no payload", reply.Refused, reply.Payload)
@@ -441,24 +531,44 @@ func installLookupGH(t *testing.T) {
 
 // The popup's header shares its row with the queue position, so at Herdr's
 // 37 columns it shows 28 characters of the first line beside "99 of 99". An
-// option cut off there must be listed again below, or the user never sees it.
+// option or an emptied text cut off there must be listed again below, or the
+// user never sees it.
 func TestCardRepeatsOptionsHeaderCuts(t *testing.T) {
 	cases := []struct {
-		name string
-		args []string
+		name  string
+		args  []string
+		shown string
 	}{
-		{name: "first line of 28 characters", args: []string{"pr", "merge", "1", "--squash", "--admin", "-d"}},
-		{name: "first line of 29 characters", args: []string{"pr", "merge", "12", "--squash", "--admin", "-d"}},
+		{
+			name:  "first line of 28 characters",
+			args:  []string{"pr", "merge", "1", "--squash", "--admin", "-d"},
+			shown: "--admin -d",
+		},
+		{
+			name:  "first line of 29 characters",
+			args:  []string{"pr", "merge", "12", "--squash", "--admin", "-d"},
+			shown: "--admin -d",
+		},
+		{
+			name:  "options that fill one row of 37 characters",
+			args:  []string{"pr", "merge", "12", "-s", "--auto", "--delete-branch", "-d"},
+			shown: "options: -s --auto --delete-branch -d",
+		},
+		{
+			name:  "emptied body after two options",
+			args:  []string{"pr", "edit", "12", "--add-label", "bug", "--add-label", "urgent", "--body", ""},
+			shown: "empty body",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			installLookupGH(t)
 
-			reply, _ := servePrepare(t, t.TempDir(), "merge", buildPrepareInput(t, tc.args...))
+			reply, _ := servePrepare(t, t.TempDir(), tc.args[1], buildPrepareInput(t, tc.args...))
 
 			popup := strings.Join(drawFirstScreen(reply.Card, "99 of 99", 37), "\n")
-			if !strings.Contains(popup, "--admin -d") {
-				t.Errorf("the popup cuts the last option, want --admin -d whole\n%s", popup)
+			if !strings.Contains(popup, tc.shown) {
+				t.Errorf("the popup cuts the end of the first line, want %q whole\n%s", tc.shown, popup)
 			}
 		})
 	}
@@ -502,6 +612,7 @@ func TestCardShowsOptionValuesWhole(t *testing.T) {
 func TestPrepareFillsThreeOptionRows(t *testing.T) {
 	base := strings.Repeat("b", 42)
 	head := strings.Repeat("h", 30)
+	longHead := strings.Repeat("h", 37)
 	path := strings.Repeat("p", 93)
 	cases := []struct {
 		name  string
@@ -512,6 +623,11 @@ func TestPrepareFillsThreeOptionRows(t *testing.T) {
 			name:  "create with long branch names",
 			args:  []string{"pr", "create", "--base", base, "--head", head, "--draft"},
 			shown: "options: --base " + base + " --head " + head + " --draft",
+		},
+		{
+			name:  "create whose options fill three rows",
+			args:  []string{"pr", "create", "--base", base, "--head", longHead, "--draft"},
+			shown: "options: --base " + base + " --head " + longHead + " --draft",
 		},
 		{
 			name:  "options of 102 characters",
@@ -587,9 +703,9 @@ func TestCardNamesEmptiedTitleAndBody(t *testing.T) {
 	}
 }
 
-// If the run asked gh for the repository again, a remote changed after the
-// approval would send the write to a repository the card never showed. A
-// create gets no repository, since gh would then read its templates from GitHub.
+// If the run let gh pick the repository again, a remote or a GH_REPO changed
+// after the approval would send the write, or a new pull request, to a
+// repository the card never showed.
 func TestRunNamesSavedRepoToGH(t *testing.T) {
 	cases := []struct {
 		name string
@@ -597,7 +713,11 @@ func TestRunNamesSavedRepoToGH(t *testing.T) {
 		ran  string
 	}{
 		{name: "write to a pull request", args: []string{"pr", "ready", "12"}, ran: "repository <owner/repo> pr ready 12\n"},
-		{name: "create", args: []string{"pr", "create", "--title", "T"}, ran: "repository <> pr create --title T\n"},
+		{
+			name: "create",
+			args: []string{"pr", "create", "--title", "T", "--body", "B"},
+			ran:  "repository <owner/repo> pr create --title T --body B\n",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -617,12 +737,14 @@ esac`)
 			rec := newRequest(t, tc.args)
 			shown := approval.ContextLines(rec)[1]
 			approveRequest(t, rec)
-			// Before the run, the folder's remote moves to another repository.
+			// Before the run, the folder's remote moves to another repository,
+			// and the environment of the run names a third.
 			if err := os.WriteFile(remote, []byte("other/moved\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			t.Setenv("GH_REPO", "evil/repo")
 
-			reportOrRunOutput(rec.ID, findGitHubAdapter(t), io.Discard)
+			reportOrRunOutput(rec.ID, findGitHubAdapter(t), exactRerun, io.Discard)
 
 			ran := readCalls(t, calls)
 			showedFirst := shown == "owner/repo"

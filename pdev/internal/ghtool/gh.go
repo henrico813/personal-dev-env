@@ -171,16 +171,6 @@ func isNewerVersion(version, than []int) bool {
 	return false
 }
 
-// Returns the repository the run names to gh, the one the card showed, so a
-// remote changed after the approval cannot move the write. A create gets none,
-// since gh then reads its templates from GitHub and not from the folder.
-func pickRunRepo(approved approvedCommand) string {
-	if approved.Args[1] == "create" {
-		return ""
-	}
-	return approved.Repo
-}
-
 // Keeps a noisy gh command from bloating the record that reruns print.
 const maxOutput = 64 << 10
 
@@ -194,12 +184,14 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Runs the approved command as it was saved, in the repository the card
-// showed, and returns gh's exit code, or 1 when gh could not start.
+// Runs the approved command as it was saved and returns gh's exit code, or 1
+// when gh could not start. It names the saved repository to gh, the one the
+// card showed, so a remote or a GH_REPO changed after the approval cannot move
+// the write.
 func runApproved(approved approvedCommand, gh string, output io.Writer) int {
 	// The repository goes in GH_REPO, since --repo in the arguments would
 	// keep gh from deleting the local branch of a merge or a close.
-	cmd := makeGHCommand(context.Background(), gh, approved.Directory, pickRunRepo(approved), approved.Args...)
+	cmd := makeGHCommand(context.Background(), gh, approved.Directory, approved.Repo, approved.Args...)
 	cmd.Stdout, cmd.Stderr = output, output
 	if approved.BodyFile {
 		cmd.Stdin = strings.NewReader(approved.Body)

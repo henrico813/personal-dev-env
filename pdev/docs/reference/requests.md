@@ -39,7 +39,9 @@ Refused, because the approval could not name one pull request:
   the number right after the operation.
 - A command with no number, or with a branch, when `gh pr view` finds
   no pull request for it. The message holds the first line of what
-  `gh` said, such as that it is logged out. Give the number.
+  `gh` said, such as that it is logged out. It keeps only the
+  characters U+0020 to U+007E of that line, and cuts it at 200 of them
+  with `...`. Give the number.
 - An argument that is not an option after `pr create`, such as
   `pr create 12`. `gh pr create` takes options only.
 
@@ -48,8 +50,11 @@ with a branch, it asks `gh pr view` each time the command runs, before
 it files or finds the request. It puts the number right after the
 operation, so `pr merge --squash` on the branch of pull request 5 is
 filed as `pr merge 5 --squash`. It prints one line that names the
-number, and the card and the run use it. The number is part of the
-[request ID](#request-id):
+number, and the card and the run use it. Its other messages then name
+the command to rerun with that number in it, such as
+`pde-gh-write pr merge 5 --squash`. That command needs no lookup, so it
+reads the result of this request whichever branch is checked out. The
+number is part of the [request ID](#request-id):
 
 - The same command on another branch is another request, with its own
   card and its own answer.
@@ -70,7 +75,9 @@ or `empty body`. The phone question shows that line whole. The popup's
 header shares its row with the queue position. At 37 columns it shows
 at least 28 characters of the line, and at 40 columns with `1 of 1` it
 shows 33. For a first line longer than 28 characters, the rows below
-the title start with `options:` and list every option again.
+the title list every option again, and `empty title` or `empty body`
+when the command has one. The first of these rows starts with
+`options:`.
 
 Refused, because the popup's first screen could not show every option:
 
@@ -514,7 +521,7 @@ The `payload` of a `github` record holds the approved `gh pr` command:
 | `body_file` | `body` is sent to `gh` on standard input |
 | `approval_text` | The text the approver reads, also saved as `card.full` |
 | `gh` (optional) | The real `gh` found at creation; a run uses it when its own `PATH` holds no `gh` |
-| `repo` (optional) | `--repo` value, or the repository `gh` found. The run names it to `gh` in `GH_REPO`, except for `pr create` |
+| `repo` (optional) | `--repo` value, or the repository `gh` found. The run names it to `gh` in `GH_REPO` |
 | `pr_title` (optional) | Current PR title, when the request sets none |
 
 ### Another Tool's Popup
@@ -590,8 +597,11 @@ on the title and body.
 
 The adapter is not asked for the ID. The values it looks up, such as
 the repository name and the PR title, are never part of it. The PR
-number that `pde-gh-write` looks up is part of it, inside `args`, so two
-pull requests never share a request. `--retry`, an
+number that `pde-gh-write` looks up is part of it, inside `args`, so a
+command on two pull requests makes two requests. A `pr create` names no
+number and no branch. The same `pr create` with the same text, filed
+from one folder on two branches, is one request, and it runs once, for
+the branch checked out when it runs. `--retry`, an
 option of `pde-gh-write`, is left out too, so a rerun without it finds
 the same request.
 

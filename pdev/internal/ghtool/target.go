@@ -27,7 +27,7 @@ func pinPullRequestNumber(gh string, req *Request) (pinned bool, err error) {
 		return false, &approval.Refusal{Reason: describeFailedLookup(req.Operation, req.Target, err)}
 	}
 	req.Target = strconv.Itoa(pr.Number)
-	req.Args = replaceTarget(req.Args, pr.Number)
+	req.Args = replaceTarget(req.Args, req.Target)
 	req.Command = commandText(req.Args)
 	return true, nil
 }
@@ -57,14 +57,37 @@ func describeFailedLookup(operation, target string, lookup error) string {
 	if target != "" {
 		branch = "the branch " + target
 	}
-	return fmt.Sprintf("cannot find the pull request of %s (%s); give its number right after pr %s", branch, cutToFirstLine(lookup.Error()), operation)
+	return fmt.Sprintf("cannot find the pull request of %s (%s); give its number right after pr %s", branch, cutToPlainFirstLine(lookup.Error()), operation)
 }
 
-// Returns the first line of text that is not blank, without the space
-// around it.
-func cutToFirstLine(text string) string {
+// How many characters of gh's reason a refusal holds, before reasonCutMark.
+const maxReasonLength = 200
+
+// What ends a reason that was cut at maxReasonLength characters.
+const reasonCutMark = "..."
+
+// Returns the first line of text that is not blank, with only its characters
+// U+0020 to U+007E and cut at maxReasonLength of them. The text is gh's own
+// error, and an escape sequence or a carriage return in it would redraw the
+// line the agent reads.
+func cutToPlainFirstLine(text string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	return strings.TrimSpace(first)
+	plain := strings.TrimSpace(strings.Map(dropUnsafeRune, first))
+	if len(plain) <= maxReasonLength {
+		return plain
+	}
+	return plain[:maxReasonLength] + reasonCutMark
+}
+
+// Returns r when it is one of the characters U+0020 to U+007E, and -1, which
+// strings.Map drops, for any other.
+func dropUnsafeRune(r rune) rune {
+	isControl := r < ' '
+	isBeyondASCII := r > '~'
+	if isControl || isBeyondASCII {
+		return -1
+	}
+	return r
 }
 
 // Looks up the pull request of a merge for the stack check. It returns nil

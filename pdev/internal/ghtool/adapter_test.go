@@ -67,7 +67,7 @@ func TestRunUsesSavedGHWithoutPATH(t *testing.T) {
 	}
 	var output strings.Builder
 
-	code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), &output)
+	code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), exactRerun, &output)
 
 	succeeded := code == 0
 	printsURL := strings.Contains(output.String(), "pull/7")
@@ -113,7 +113,7 @@ func TestRunWithoutGHSavesUnchangedFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), io.Discard)
+	code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), exactRerun, io.Discard)
 
 	got, err := approval.LoadRecord(rec.ID)
 	if err != nil {
@@ -385,7 +385,7 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := startWaitingPrograms(rec.ID)
+	err := startWaitingPrograms(rec.ID, exactRerun)
 
 	if err != nil {
 		t.Fatalf("rerun err %v", err)
@@ -439,7 +439,7 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := startWaitingPrograms(rec.ID)
+	err := startWaitingPrograms(rec.ID, exactRerun)
 
 	if err != nil {
 		t.Fatal(err)

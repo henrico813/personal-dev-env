@@ -98,7 +98,9 @@ the second branch would find the first branch's request, whose card
 names the first pull request. The price is one lookup on each rerun of
 a command with no number. When that lookup fails, the rerun is refused
 with `gh`'s reason, and the same command with the number typed after
-the operation finds the request.
+the operation finds the request. The messages of `pde-gh-write` name
+that command as the one to rerun, because the command with no number
+files another request once another branch is checked out.
 
 ## Why a Request Runs Only Once
 
@@ -271,7 +273,8 @@ The run also names the repository the card showed to `gh`, in
 `GH_REPO`, so a remote changed after the approval does not move the
 write. It does not add `--repo` to the command, because `gh` then keeps
 the local branch that `--delete-branch` would delete. A `pr create`
-still takes its repository and its branch from the folder when it runs.
+gets the repository the same way, and still takes its branch from the
+folder when it runs.
 
 ## Why the Card Lists the Options
 
