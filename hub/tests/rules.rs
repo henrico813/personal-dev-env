@@ -1239,10 +1239,12 @@ fn rules_commands_refuse_what_prepare_refuses() {
     .unwrap();
     let twice = make_home_hub_folder(&test_tools, "twice");
     write_rules(&twice, &[WEEK_RULE, WEEK_RULE]);
+    let damaged = make_home_hub_folder(&test_tools, "damaged");
+    fs::write(damaged.join("rules-approved.json"), "not json").unwrap();
     let run_again = "Then run this command again.";
     let name_folder = "Use the hub's run folder, which hub rules takes with --run.";
     let name_old_folder = "Name an old hub's run folder after hub rules import.";
-    let cases: [(&Path, &[&str], &str, &str); 14] = [
+    let cases: [(&Path, &[&str], &str, &str); 15] = [
         (&folder, &["import"], "holds U+00E9", run_again),
         (&twice, &["import"], "2 times", run_again),
         (
@@ -1302,6 +1304,7 @@ fn rules_commands_refuse_what_prepare_refuses() {
             "rules-waiting.json in",
             run_again,
         ),
+        (&damaged, &["add", "new rule"], "is damaged", run_again),
     ];
 
     for (run, args, reason, next_step) in cases {
@@ -1364,7 +1367,9 @@ fn rules_add_exit_code_names_next_step() {
         (
             6,
             "the write was cut off, so rules.md and rules-archive.md may be half \
-             changed. Ask the user to check both files by hand.",
+             changed, and rules-approved.json may lack the approval of a rule. Ask the \
+             user to check both files by hand. Then run hub rules import with no RUN, \
+             which asks about each rule with no approval.",
         ),
     ];
 
@@ -2024,7 +2029,8 @@ fn rules_import_copies_only_approved_rules() {
         format!(
             "copied 1 rule that the user approved in {old_path}; the user was not asked\n\
              left out 1 rule, not approved there. To keep one, run hub rules add with \
-             its text, which asks the user.\n\
+             its text, which asks the user. If rules.md here already holds it, run hub \
+             rules import with no RUN instead.\n\
              left out 1 rule, ended there\n"
         )
     );
@@ -2057,6 +2063,8 @@ fn rules_import_leaves_out_rules_taken_out() {
     let month_rule = "- keep app logs for a month";
     let added = json!({"add": [DAY_RULE, WEEK_RULE, HOUR_RULE]});
     approve_change(&old, "add-rules", added);
+    // The old run also holds, with no approval, the text a rule changes to here.
+    write_rules(&old, &[DAY_RULE, WEEK_RULE, HOUR_RULE, month_rule]);
     let new = make_home_hub_folder(&test_tools, "new");
     let old_path = old.to_str().unwrap();
     run_hub_rules(&test_tools, &new, &["import", old_path]);
@@ -2076,7 +2084,7 @@ fn rules_import_leaves_out_rules_taken_out() {
         read_stdout(&output),
         format!(
             "copied 0 rules that the user approved in {old_path}; the user was not asked\n\
-             left out 1 rule, already held here with an approval\n\
+             left out 2 rules, already held here with an approval\n\
              left out 2 rules, ended or changed by the user in this run. To bring one \
              back, run hub rules add with its text, which asks the user. If rules.md \
              holds it again, run hub rules import with no RUN instead.\n"

@@ -27,7 +27,7 @@ use super::adapter::{
     replace_refused_characters,
 };
 use super::import::find_unapproved_rules;
-use super::{RULE_START, RULES_LOCK, WAITING_FILE, sort_rules};
+use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, sort_rules};
 use crate::commands::Outcome;
 use crate::external::requests::REQUEST_EXPIRY;
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
@@ -240,7 +240,9 @@ pub fn run_rule_change(
             exit_with(
                 6,
                 "the write was cut off, so rules.md and rules-archive.md may be half \
-                 changed. Ask the user to check both files by hand."
+                 changed, and rules-approved.json may lack the approval of a rule. Ask \
+                 the user to check both files by hand. Then run hub rules import with no \
+                 RUN, which asks about each rule with no approval."
                     .to_owned(),
             ),
             true,
@@ -472,6 +474,8 @@ fn check_before_asking(
     lines: &RuleLines,
     today: Date,
 ) -> Result<(), String> {
+    // A damaged file would fail the write after the yes, so it is refused here.
+    read_approved_hashes(run).map_err(|error| error.to_string())?;
     let text = run
         .read_optional_file("rules.md")
         .map_err(|error| error.to_string())?;

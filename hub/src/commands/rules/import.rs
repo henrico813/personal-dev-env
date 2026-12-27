@@ -57,10 +57,10 @@ pub fn copy_approved_rules(
         let hash = hash_line(line);
         let holds_line = lines.contains(&line.as_str());
         let holds_hash = approved.contains(&hash);
-        if !old_approved.contains(&hash) {
-            unapproved += 1;
-        } else if holds_line && holds_hash {
+        if holds_line && holds_hash {
             held += 1;
+        } else if !old_approved.contains(&hash) {
+            unapproved += 1;
         } else if count_line_copies(&archive, line) > 0 {
             taken_out += 1;
         } else {
@@ -90,7 +90,8 @@ pub fn copy_approved_rules(
         (
             unapproved,
             "not approved there. To keep one, run hub rules add with its text, which \
-             asks the user.",
+             asks the user. If rules.md here already holds it, run hub rules import with \
+             no RUN instead.",
         ),
         (old_rules.ended.len(), "ended there"),
         (

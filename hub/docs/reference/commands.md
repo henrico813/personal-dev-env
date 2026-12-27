@@ -364,7 +364,7 @@ line that starts with `hub: ` for each exit but 0:
 | 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. If no popup or phone question reached the user, tell them the command the line gives. |
 | 4 | The user said no, and no rule changed. | Nothing. Run the command again only when the user asks for the change. |
 | 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. |
-| 6 | The write was cut off, so `rules.md` and `rules-archive.md` may be half changed. | Ask the user to check both files by hand. |
+| 6 | The write was cut off, so `rules.md` and `rules-archive.md` may be half changed, and `rules-approved.json` may lack a rule's hash. | Ask the user to check both files by hand. Then run `hub rules import` with no RUN, which asks about each rule with no hash. |
 
 `hub` cannot tell whether a popup or a phone question reached the
 user, so the line of exit 3 always gives the command the user answers
@@ -406,7 +406,7 @@ A command exits 2 and asks the user nothing when:
   U+0020 to U+007E.
 - `rules.md`, `rules-archive.md`, `rules.md.lock`,
   `rules-waiting.json` or `rules-approved.json` is a link.
-- `rules-waiting.json` is damaged.
+- `rules-waiting.json` or `rules-approved.json` is damaged.
 
 `hub rules import` is for rules that no `add` of this run wrote. An
 approved `add` or `change` records the hash of its new line in
@@ -435,7 +435,7 @@ rules out:
 | Line | What to do next |
 | --- | --- |
 | `left out N rules, already held here with an approval` | Nothing. |
-| `left out N rules, not approved there` | To keep one, run `hub rules add` with its text, which asks the user. |
+| `left out N rules, not approved there` | To keep one, run `hub rules add` with its text, which asks the user. When this run's `rules.md` already holds the line, run `hub rules import` with no RUN. |
 | `left out N rules, ended there` | Nothing. |
 | `left out N rules, ended or changed by the user in this run` | `rules-archive.md` of this run holds each one. To bring one back, run `hub rules add` with its text. When `rules.md` holds the line again, run `hub rules import` with no RUN. |
 
