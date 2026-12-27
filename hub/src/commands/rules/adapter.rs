@@ -113,8 +113,8 @@ pub(super) struct RuleLines {
     /// Lines to approve as `rules.md` holds them, each one once.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) adopt: Vec<String>,
-    /// A token that `hub rules add`, `change` and `end` make for each new
-    /// ask. `request` finds a saved request by the file's bytes, so the token
+    /// A token that `hub rules add`, `change`, `end` and `import` make for each
+    /// new ask. `request` finds a saved request by the file's bytes, so the token
     /// keeps a new ask from reading the result of an earlier one for the same
     /// lines. Prepare takes it out, so the card and the payload hold none.
     #[serde(skip_serializing_if = "Option::is_none")]

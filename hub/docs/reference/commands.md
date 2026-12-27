@@ -319,7 +319,8 @@ the tag is unknown, stays live, and a line
 `hub rules prune` appends the ended rules to `rules-archive.md`,
 rewrites `rules.md` without them, and prints
 `moved N ended rules to rules-archive.md; M live rules left`. It
-also takes their hashes out of `rules-approved.json`.
+also takes their hashes out of `rules-approved.json`. When that file
+is damaged, `prune` exits 2 and moves no rule.
 `prune` opens `rules-archive.md` and `rules.md.lock` without following
 a link. When one it opens is a link, it exits 1 and moves no rule.
 

@@ -43,8 +43,8 @@ const ARCHIVE_FILE: &str = "rules-archive.md";
 /// Holds the SHA-256 of each line of `rules.md` that the user approved. A
 /// line that a change, an end or a prune takes out of `rules.md` loses its hash.
 const APPROVED_FILE: &str = "rules-approved.json";
-/// Holds each `add`, `change` and `end` ask whose last answer has not been
-/// read, so a rerun of the same command reads that answer.
+/// Holds each `add`, `change`, `end` and `import` ask whose last answer has
+/// not been read, so a rerun of the same command reads that answer.
 const WAITING_FILE: &str = "rules-waiting.json";
 /// The files a rules command or `hub approval` reads or writes. A link in
 /// place of one would take a read or a write out of the run folder.
