@@ -28,14 +28,6 @@ func approvalText(gh string, req Request) (string, string, error) {
 	if req.Operation != "edit" {
 		return RequestText(req, ""), "", nil
 	}
-	if req.TargetUnknown {
-		return RequestText(req, EditHeader+"Cannot show current values: the PR number or branch is unclear.\n"), "", nil
-	}
-	// With no target gh edits the current branch's PR, which is not looked up
-	// here, so no diff is shown.
-	if req.Target == "" {
-		return RequestText(req, ""), "", nil
-	}
 	current, err := fetchCurrent(gh, req)
 	if err != nil {
 		// A fetch failure is shown to the approver instead of blocking the write.
@@ -192,17 +184,20 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Runs the approved command as the agent gave it and returns gh's exit
-// code, or 1 when gh could not start.
+// Runs the approved command as it was saved and returns gh's exit code, or 1
+// when gh could not start. It names the saved repository to gh, the one the
+// card showed, so a remote or a GH_REPO changed after the approval can move
+// the write only when the request saved none.
 func runApproved(approved approvedCommand, gh string, output io.Writer) int {
-	cmd := exec.Command(gh, approved.Args...)
-	cmd.Dir = approved.Directory
+	// The repository goes in GH_REPO, since --repo in the arguments would
+	// keep gh from deleting the local branch of a merge or a close.
+	cmd := makeGHCommand(context.Background(), gh, approved.Directory, approved.Repo, approved.Args...)
 	cmd.Stdout, cmd.Stderr = output, output
 	if approved.BodyFile {
 		cmd.Stdin = strings.NewReader(approved.Body)
 	}
 	// Lets this one approved command through the gh guard.
-	cmd.Env = append(os.Environ(), "PDE_GH_WRITE=1")
+	cmd.Env = append(cmd.Env, "PDE_GH_WRITE=1")
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	switch {

@@ -23,7 +23,7 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	// Run the queue in the background; approvePopup returns once no
 	// undismissed request is left.
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 
 	// The first popup settles too; wait for the redraw that clears its notice.
 	approvaltest.ReadUntil(t, master, "Typed:")
@@ -36,7 +36,7 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	// clears it, so the taps below land after the pause.
 	approvaltest.ReadUntil(t, master, terminal.SettleNotice)
 	approvaltest.ShownBeforeAnswer(t, master, "Typed:", done)
-	second, err := approval.LoadRecord("second")
+	second, err := approval.LoadRecord(approvaltest.MakeRecordID("second"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a tap after the settle time was ignored")
 	}
-	second, err = approval.LoadRecord("second")
+	second, err = approval.LoadRecord(approvaltest.MakeRecordID("second"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +70,8 @@ func queueTwoRequests(t *testing.T) (*os.File, terminal.Layout) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
-	for i, id := range []string{"first", "second"} {
-		rec := buildTrackerRecord(id, approval.StatePending)
+	for i, name := range []string{"first", "second"} {
+		rec := buildTrackerRecord(name, approval.StatePending)
 		rec.Created = now.Add(time.Duration(i) * time.Second)
 		rec.Workspace = "app"
 		rec.SessionTitle = "fix login"
@@ -107,7 +107,7 @@ func TestPopupShowsAskerAndSavesWorkspace(t *testing.T) {
 	// trimmed copy from a real popup.
 	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"workspace_id":"w1G","workspace_label":"home-docs-stash","tab_id":"w1G:t1","focused_pane_id":"w1G:p1","invocation_source":"api","correlation_id":"plugin-pane"}`)
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 
 	// The popup saves its workspace before it draws, and it shows who asked.
 	approvaltest.ReadUntil(t, master, "app / fix login")
@@ -160,12 +160,12 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 	master, _ := queueTwoRequests(t)
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 	approvaltest.ReadUntil(t, master, "1 of 2")
 
 	// A phone answer comes after many checks, so let the first check pass.
 	time.Sleep(1500 * time.Millisecond)
-	answerElsewhere(t, "first", approval.StateApproved)
+	answerElsewhere(t, approvaltest.MakeRecordID("first"), approval.StateApproved)
 	approvaltest.ShownBeforeAnswer(t, master, "1 of 1", done)
 	// Let the first popup's reader pass its 100 ms wait, so a read it left
 	// behind would take the key below.
@@ -174,7 +174,7 @@ func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 	approvaltest.WriteTerminal(t, master, "q")
 	code := approvaltest.Receive(t, done)
 
-	second, err := approval.LoadRecord("second")
+	second, err := approval.LoadRecord(approvaltest.MakeRecordID("second"))
 	if code != 0 || err != nil || !second.Dismissed {
 		t.Fatalf("exit %d, second = %#v, %v; want exit 0 and second dismissed", code, second, err)
 	}
@@ -184,13 +184,13 @@ func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 // expires. Moving on must not dismiss or answer that request.
 func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 	master, _ := queueTwoRequests(t)
-	answerElsewhere(t, "second", approval.StateDeclined)
+	answerElsewhere(t, approvaltest.MakeRecordID("second"), approval.StateDeclined)
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 	approvaltest.ReadUntil(t, master, "Typed:")
 
 	// The first request was last changed five hours ago, past its expiry.
-	first, err := approval.LoadRecord("first")
+	first, err := approval.LoadRecord(approvaltest.MakeRecordID("first"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 		t.Fatal("the popup stayed open on an expired request")
 	}
 
-	first, err = approval.LoadRecord("first")
+	first, err = approval.LoadRecord(approvaltest.MakeRecordID("first"))
 	if code != 0 || err != nil || first.State != approval.StatePending || first.Dismissed {
 		t.Fatalf("exit %d, first = %#v, %v; want exit 0 and first pending, not dismissed", code, first, err)
 	}

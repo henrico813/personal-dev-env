@@ -111,9 +111,9 @@ func serveAdapter(args []string, in io.Reader, out io.Writer) int {
 	return 0
 }
 
-// Looks up what the approver needs to see, and refuses a command
-// pde-gh-write would refuse, text the checkout's ci/scan refuses, and a merge
-// or a create that would break a stack. It never changes GitHub.
+// Looks up what the approver needs to see and never changes GitHub. It refuses
+// what pde-gh-write and the checkout's ci/scan refuse, options the popup
+// cannot show, and a merge or a create that would break a stack.
 func prepareRequest(message adapterMessage) (prepareReply, error) {
 	gh := findRealGH()
 	if gh == "" {
@@ -132,6 +132,10 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		reason := fmt.Sprintf("the action %q is not the gh pr subcommand %q", message.Action, req.Operation)
 		return prepareReply{Protocol: adapterProtocol, Refused: reason}, nil
 	}
+	listed := listOptionsAndEmptiedTexts(req)
+	if err := checkOptionsFit(req.Args, listed); err != nil {
+		return replyToFailedCheck(err)
+	}
 	req.Directory = message.Directory
 	// The approval text shows the ID the record will get.
 	req.ID = message.RequestID
@@ -139,8 +143,8 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		return replyToFailedCheck(err)
 	}
 	if req.Repo == "" {
-		// A lookup can fail, so it is left out of the filed request and a
-		// rerun still finds the same record.
+		// This lookup can fail, so its answer is saved in the payload and
+		// left out of the request ID.
 		req.Repo = ghLookup(gh, req.Directory, "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
 	}
 	if err := checkStackOrder(gh, req); err != nil {
@@ -165,7 +169,7 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 	if err != nil {
 		return prepareReply{}, err
 	}
-	card := buildPRCard(approved)
+	card := buildPRCard(approved, listed)
 	return prepareReply{Protocol: adapterProtocol, Payload: payload, Card: &card}, nil
 }
 

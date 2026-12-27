@@ -56,7 +56,7 @@ func TestRunUsesSavedGHWithoutPATH(t *testing.T) {
 	// An empty PATH, so only the saved gh path can work.
 	t.Setenv("PATH", t.TempDir())
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "late",
+		ID:    approvaltest.MakeRecordID("late"),
 		State: approval.StateApproved,
 	}, approvedCommand{
 		Args: []string{"pr", "create"},
@@ -95,6 +95,62 @@ func TestRunStartsGHInRequestDirectory(t *testing.T) {
 	}
 }
 
+// If the run let gh pick the repository again, a remote or a GH_REPO changed
+// after the approval would send the write, or a new pull request, to a
+// repository the card never showed.
+func TestRunNamesSavedRepoToGH(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		ran  string
+	}{
+		{name: "write to a pull request", args: []string{"pr", "ready", "12"}, ran: "repository <owner/repo> pr ready 12\n"},
+		{
+			name: "create",
+			args: []string{"pr", "create", "--title", "T", "--body", "B"},
+			ran:  "repository <owner/repo> pr create --title T --body B\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			t.Setenv("GH_REPO", "")
+			discardStderr(t)
+			remote := filepath.Join(t.TempDir(), "remote")
+			// The fake gh logs each write with the repository it was told to use.
+			_, calls := approvaltest.FakeGH(t, `case "$*" in
+"repo view"*) cat '`+remote+`' ;;
+"pr view"*) echo 'Fix login' ;;
+*) echo "repository <$GH_REPO> $*" >> "$log" ;;
+esac`)
+			if err := os.WriteFile(remote, []byte("owner/repo\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			rec := newRequest(t, tc.args)
+			shown := approval.ContextLines(rec)[1]
+			rec.State = approval.StateApproved
+			if err := rec.SaveChange(); err != nil {
+				t.Fatal(err)
+			}
+			// Before the run, the folder's remote moves to another repository,
+			// and the environment of the run names a third.
+			if err := os.WriteFile(remote, []byte("other/moved\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GH_REPO", "evil/repo")
+
+			reportOrRunOutput(rec.ID, findGitHubAdapter(t), io.Discard)
+
+			ran := readCalls(t, calls)
+			showedFirst := shown == "owner/repo"
+			ranAsWanted := ran == tc.ran
+			if !showedFirst || !ranAsWanted {
+				t.Errorf("card showed %q and gh ran %q, want owner/repo on the card and %q", shown, ran, tc.ran)
+			}
+		})
+	}
+}
+
 // The saved gh can move after the request is made, such as on an upgrade,
 // and the runner's PATH may hold no other. The run must then be saved as a
 // failure that changed nothing, so the agent reads why and --retry asks again.
@@ -103,7 +159,7 @@ func TestRunWithoutGHSavesUnchangedFailure(t *testing.T) {
 	discardStderr(t)
 	t.Setenv("PATH", t.TempDir())
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "moved",
+		ID:    approvaltest.MakeRecordID("moved"),
 		State: approval.StateApproved,
 	}, approvedCommand{
 		Args: []string{"pr", "create"},
@@ -225,6 +281,17 @@ func servePrepare(t *testing.T, directory, action, input string) (preparedReply,
 		t.Fatalf("prepare replied %q (%v), want one JSON object", out.String(), err)
 	}
 	return reply, code
+}
+
+// Returns the input of a prepare message for args, as request github reads
+// it from a file.
+func buildPrepareInput(t *testing.T, args ...string) string {
+	t.Helper()
+	filed, err := json.Marshal(map[string]any{"args": args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(filed)
 }
 
 // The user matches the popup to the agent's message by the request ID, and
@@ -376,7 +443,7 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 	// the request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:        "dead",
+		ID:        approvaltest.MakeRecordID("dead"),
 		RunnerPID: deadPID(t),
 		State:     approval.StatePending,
 		Updated:   saved,
@@ -432,7 +499,7 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 	discardStderr(t)
 
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "new",
+		ID:    approvaltest.MakeRecordID("new"),
 		State: approval.StatePending,
 	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
 	if err := rec.SaveChange(); err != nil {
@@ -444,7 +511,7 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := approval.LoadRecord("new")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("new"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,9 +27,6 @@ func checkStackOrder(gh string, req Request) error {
 	case "create":
 		return checkCreateBase(gh, req)
 	case "merge":
-		if req.TargetUnknown {
-			return nil
-		}
 		pr, err := findMergePR(gh, req.Directory, req.Repo, req.Target)
 		if err != nil {
 			return nil

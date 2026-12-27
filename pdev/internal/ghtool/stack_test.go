@@ -70,7 +70,8 @@ func TestMergeRefusesMidStackPR(t *testing.T) {
 // failed. The merge must go to merge-async with the approved method and commit
 // title.
 func TestStackedMergeUsesMergeAsyncAPI(t *testing.T) {
-	calls := fakeStackGH(t, lowestView, lowestGraphQL, pendingMerge, mergedResult)
+	logsLookups := `case "$*" in "pr view"*) echo "$*" >> "$log" ;; esac`
+	calls := fakeStackGH(t, lowestView, lowestGraphQL, pendingMerge, mergedResult, logsLookups)
 	args := []string{"pr", "merge", "502", "--squash", "--subject", "Part 1 (#502)"}
 	requestAndAnswer(t, args, approval.StateApproved)
 
@@ -88,8 +89,13 @@ func TestStackedMergeUsesMergeAsyncAPI(t *testing.T) {
 	if !reflect.DeepEqual(sent, want) {
 		t.Errorf("merge-async body = %v, want %v", sent, want)
 	}
-	if log := readCalls(t, calls); strings.Contains(log, "pr merge") {
+	log := readCalls(t, calls)
+	if strings.Contains(log, "pr merge") {
 		t.Errorf("gh pr merge ran:\n%s", log)
+	}
+	// merge-async gets the number that the lookup returns, not the approved one.
+	if lookups := strings.Count(log, "pr view "); lookups != strings.Count(log, "pr view 502 ") {
+		t.Errorf("gh looked up a pull request other than the approved #502:\n%s", log)
 	}
 }
 
