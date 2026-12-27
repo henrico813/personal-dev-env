@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"pdev/internal/approval"
 )
@@ -193,40 +194,24 @@ func fillRows(text string, width int) []string {
 // where it can. A word longer than a whole row fills each row it crosses.
 func wrapWords(words []string, width int) []string {
 	var rows []string
-	var row []rune
+	row := ""
 	for _, word := range words {
-		rest := []rune(word)
-		for len(rest) > 0 {
-			room := width - len(row)
-			if len(row) > 0 {
-				// One column goes to the space before the word.
-				room--
-			}
-			fitsRow := len(rest) <= room
-			fitsNextRow := len(rest) <= width
-			rowIsFull := room < 1
-			switch {
-			case fitsRow:
-				row, rest = joinWord(row, rest), nil
-			case fitsNextRow || rowIsFull:
-				rows, row = append(rows, string(row)), nil
-			default:
-				rows, row, rest = append(rows, string(joinWord(row, rest[:room]))), nil, rest[room:]
-			}
+		joined := strings.TrimSpace(row + " " + word)
+		switch {
+		case utf8.RuneCountInString(joined) <= width:
+			row = joined
+		case utf8.RuneCountInString(word) <= width:
+			rows, row = append(rows, row), word
+		default:
+			filled := fillRows(joined, width)
+			last := len(filled) - 1
+			rows, row = append(rows, filled[:last]...), filled[last]
 		}
 	}
-	if len(row) > 0 {
-		rows = append(rows, string(row))
+	if row != "" {
+		rows = append(rows, row)
 	}
 	return rows
-}
-
-// Returns row with word added after a space, or word alone for an empty row.
-func joinWord(row, word []rune) []rune {
-	if len(row) == 0 {
-		return word
-	}
-	return append(append(row, ' '), word...)
 }
 
 // Returns option as the screens show it, quoted when it is empty or holds a
