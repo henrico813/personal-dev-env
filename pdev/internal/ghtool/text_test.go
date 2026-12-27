@@ -117,6 +117,22 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 			},
 		},
 		{
+			name: "merge with an unknown option and its value",
+			approved: approvedCommand{
+				Args:         []string{"pr", "merge", "12", "--squash", "--new-flag", "x"},
+				Repo:         "octo/app",
+				PRTitle:      "Fix login",
+				ApprovalText: "gh pr merge 12",
+			},
+			want: []string{
+				"merge #12 --squash --new-flag x",
+				"octo/app",
+				"app / fix login",
+				"Fix login",
+				"options: --squash --new-flag x",
+			},
+		},
+		{
 			name: "ready",
 			approved: approvedCommand{
 				Args:         []string{"pr", "ready", "12"},
