@@ -199,7 +199,7 @@ func TestRequestWriteRefusesMissingPRNumber(t *testing.T) {
 
 			code := requestWrite(tc.args)
 
-			fix := "gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr " + tc.args[1] + "\n"
+			fix := "gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; give the number right after pr " + tc.args[1] + "\n"
 			waiting := len(approval.Queued())
 			refused := code == exitRejected
 			tellsFix := strings.HasSuffix(output.String(), fix)
@@ -224,7 +224,7 @@ func TestPrepareRefusesMissingPRNumber(t *testing.T) {
 
 	reply, _ := servePrepare(t, t.TempDir(), "merge", buildPrepareInput(t, "pr", "merge", "--squash"))
 
-	tellsFix := strings.Contains(reply.Refused, "with the number right after pr merge")
+	tellsFix := strings.Contains(reply.Refused, "give the number right after pr merge")
 	savedNothing := reply.Payload.Args == nil
 	if !tellsFix || !savedNothing {
 		t.Errorf("prepare refused with %q and payload %+v, want the fix and no payload", reply.Refused, reply.Payload)

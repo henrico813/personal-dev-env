@@ -165,7 +165,7 @@ func checkTarget(operation, target string, followsUnknownOption bool) error {
 	case followsUnknownOption && actsOnExistingPR:
 		return fmt.Errorf("cannot tell which pull request is meant, because an option this program does not know comes first; give the number right after pr %s, before every option", operation)
 	case actsOnExistingPR && !hasNumber:
-		return fmt.Errorf("the command must give the pull request's number, so the approval can name it; gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr %s", operation)
+		return fmt.Errorf("the command must give the pull request's number, so the approval can name it; gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; give the number right after pr %s", operation)
 	}
 	return nil
 }
