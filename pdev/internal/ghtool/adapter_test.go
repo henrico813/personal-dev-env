@@ -56,7 +56,7 @@ func TestRunUsesSavedGHWithoutPATH(t *testing.T) {
 	// An empty PATH, so only the saved gh path can work.
 	t.Setenv("PATH", t.TempDir())
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "late",
+		ID:    approvaltest.MakeRecordID("late"),
 		State: approval.StateApproved,
 	}, approvedCommand{
 		Args: []string{"pr", "create"},
@@ -103,7 +103,7 @@ func TestRunWithoutGHSavesUnchangedFailure(t *testing.T) {
 	discardStderr(t)
 	t.Setenv("PATH", t.TempDir())
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "moved",
+		ID:    approvaltest.MakeRecordID("moved"),
 		State: approval.StateApproved,
 	}, approvedCommand{
 		Args: []string{"pr", "create"},
@@ -376,7 +376,7 @@ func TestRunnerRestartKeepsRequestAge(t *testing.T) {
 	// the request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:        "dead",
+		ID:        approvaltest.MakeRecordID("dead"),
 		RunnerPID: deadPID(t),
 		State:     approval.StatePending,
 		Updated:   saved,
@@ -432,7 +432,7 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 	discardStderr(t)
 
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "new",
+		ID:    approvaltest.MakeRecordID("new"),
 		State: approval.StatePending,
 	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
 	if err := rec.SaveChange(); err != nil {
@@ -444,7 +444,7 @@ func TestRequestSavesRunnerAndPhonePIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := approval.LoadRecord("new")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("new"))
 	if err != nil {
 		t.Fatal(err)
 	}

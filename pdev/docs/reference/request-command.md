@@ -195,7 +195,9 @@ holds the request ID, the tool name and the time.
 
 The ID is a SHA-256 hash of the tool, the action, the request file's
 exact bytes and the directory (`approval.BuildRecordID`). Two request files that differ only in
-spacing are two requests.
+spacing are two requests. It is 64 characters of `0-9` and `a-f`. Every
+command that takes an ID refuses another form before it reads a file,
+so an ID cannot name a file outside the state folder.
 
 ## Limits
 

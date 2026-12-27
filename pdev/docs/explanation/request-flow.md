@@ -88,7 +88,8 @@ to another copy of the repository.
 
 Details the program looks up on GitHub, such as the repository name and the
 PR title shown to you, are not part of the ID. If a lookup fails on a rerun,
-the rerun still finds the same request.
+the rerun still finds the same request. The PR number that the program
+looks up for a command with none is saved in the record, not in the ID.
 
 ## Why a Request Runs Only Once
 
@@ -240,12 +241,27 @@ editing the file after you approve cannot change what gets posted. `gh`
 also reads short options joined to their value, such as `-F/path`. The
 program refuses those, so `gh` never reads a body file you did not see.
 
-## Why an Unknown Option Hides the PR Number
+## Why the Approval Names One PR Number
 
-To name the PR, the program picks its number out of the command, and an
-option it does not know might take that number as its value, so it shows
-`merge PR` instead of guessing; the comments on `targetFlags` in
-`internal/ghtool/request.go` explain the lists it uses.
+`gh` picks the pull request of the checked-out branch when a command
+names none. An approval can come hours after the request, when the agent
+has checked out another branch. So the program asks `gh` for the number
+when the request is made, saves it in the command, and shows it to you.
+The run uses that number.
+
+Three kinds of command are refused, because the program could not name
+the pull request that would run. A pull request URL makes `gh` use the
+URL's repository, even with `--repo`. An option the program does not
+know, before the number, might take that number as its value. A branch
+with no pull request has no number to save. The comments on
+`targetFlags` in `internal/ghtool/request.go` explain the option lists.
+
+## Why the Card Lists the Options
+
+An option can change what a command does. `pr comment --delete-last`
+deletes a comment, and `pr merge --admin` merges past branch protection.
+So the first line you see holds every option, and a command with more
+options than the popup's first screen can show is refused.
 
 Exact states, exit codes, files, and limits are in the
 [reference](../reference/requests.md).

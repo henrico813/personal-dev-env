@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -114,11 +115,11 @@ func TestLoadRecordRefusesOtherVersions(t *testing.T) {
 			if err := os.MkdirAll(stateDir(), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(buildRecordPath("req1"), []byte(tc.file), 0o600); err != nil {
+			if err := os.WriteFile(buildRecordPath(makeTestID("req1")), []byte(tc.file), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
-			rec, err := LoadRecord("req1")
+			rec, err := LoadRecord(makeTestID("req1"))
 
 			var newer *NewerVersion
 			loaded := rec != nil
@@ -209,5 +210,51 @@ func TestRetryPreparesOnlyUnchangedFailures(t *testing.T) {
 				t.Errorf("state %q, want %q", got.State, tc.want)
 			}
 		})
+	}
+}
+
+// Returns a request ID of the form BuildRecordID makes, the hash of name.
+func makeTestID(name string) string {
+	return hashSHA256([]byte(name))
+}
+
+// A lock is a file named after the request. An ID with "../" must be refused
+// before the lock is made, or a command line could create files anywhere the
+// user can write.
+func TestLockRefusesIDOutsideStateFolder(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+
+	lock, err := Lock("../../planted")
+
+	if err == nil {
+		lock.Close()
+	}
+	_, statErr := os.Stat(filepath.Join(state, "planted.json.lock"))
+	madeNoFile := os.IsNotExist(statErr)
+	refused := err != nil
+	if !refused || !madeNoFile {
+		t.Errorf("Lock() error %v, lock file outside the state folder %v; want an error and no file", err, statErr)
+	}
+}
+
+// An agent can write a record file anywhere, such as in its worktree. An ID
+// with "../" must not load that file, or the terminal prompt would show its
+// text as a request to approve.
+func TestLoadRecordRefusesPathInID(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	// A record that loads when its file is read waits outside the state folder.
+	planted := `{"version": 1, "id": "planted", "state": "pending"}`
+	if err := os.WriteFile(filepath.Join(state, "planted.json"), []byte(planted), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, err := LoadRecord("../../planted")
+
+	loaded := rec != nil
+	refused := err != nil
+	if loaded || !refused {
+		t.Errorf("LoadRecord() = %v, %v, want no record and an error", rec, err)
 	}
 }

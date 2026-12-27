@@ -1,6 +1,8 @@
 package approvaltest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,13 @@ func WriteScript(t *testing.T, dir, name, body string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// Returns a request ID of the form approval builds, the hash of name, so a
+// test can name its requests in plain words.
+func MakeRecordID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:])
 }
 
 // FakeGH puts a fake gh on PATH that runs steps in order, and returns its

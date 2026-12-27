@@ -61,18 +61,20 @@ func RequestText(req Request, edit string) string {
 // screen. Every action has normal risk, merge too, so no GitHub popup shows "!".
 func buildPRCard(approved approvedCommand) approval.Card {
 	card := approval.Card{
-		Action: "PR approval",
-		Full:   approved.ApprovalText,
-		Risk:   approval.RiskNormal,
-		Phone:  approval.PhoneAsk,
+		Full:  approved.ApprovalText,
+		Risk:  approval.RiskNormal,
+		Phone: approval.PhoneAsk,
 	}
+	card.Action, card.Target = describeCommand(approved.Args)
 	isEdit := false
+	var text []string
 	if len(approved.Args) > 1 {
 		isEdit = approved.Args[1] == "edit"
-		card.Action = approved.Args[1] + " PR"
-		if target, _ := FindCommandTarget(approved.Args); target != "" {
-			card.Action, card.Target = approved.Args[1], "#"+target
-		}
+		// The phone shows the first line whole, so the options follow the
+		// target there. The popup cuts it short, so long ones get rows too.
+		options := quoteOptions(listShownOptions(approved.Args))
+		card.Target = strings.TrimSpace(card.Target + " " + strings.Join(options, " "))
+		text = buildOptionRows(approved.Args)
 	}
 	if approved.Repo != "" {
 		card.Where = approved.Repo
@@ -84,11 +86,10 @@ func buildPRCard(approved approvedCommand) approval.Card {
 		card.Subject = approved.PRTitle
 	}
 	// The full approval text starts with ID, time, and command lines that
-	// would fill the popup, so the preview holds only an edit's changes and
-	// the body.
-	var text []string
+	// would fill the popup, so the preview holds only the option rows, an
+	// edit's changes and the body.
 	if isEdit {
-		text = editChanges(approved.ApprovalText)
+		text = append(text, editChanges(approved.ApprovalText)...)
 	}
 	if approved.Body != "" {
 		text = append(text, strings.Split(approved.Body, "\n")...)

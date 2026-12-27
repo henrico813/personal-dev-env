@@ -22,16 +22,17 @@ import (
 // Start with checkStackOrder, run before the owner is asked, and runMerge, run
 // after approval.
 
-func checkStackOrder(gh string, req Request) error {
+func checkStackOrder(gh string, req Request, viewed *mergePR) error {
 	switch req.Operation {
 	case "create":
 		return checkCreateBase(gh, req)
 	case "merge":
-		if req.TargetUnknown {
+		// A merge by number whose lookup failed is checked again when it runs.
+		if viewed == nil {
 			return nil
 		}
-		pr, err := findMergePR(gh, req.Directory, req.Repo, req.Target)
-		if err != nil {
+		pr := *viewed
+		if err := addStackState(gh, req.Directory, req.Repo, &pr); err != nil {
 			return nil
 		}
 		if err := checkStackMerge(pr); err != nil {
@@ -148,14 +149,28 @@ const mergePRQuery = `query($owner: String!, $name: String!, $number: Int!, $hea
 // Returns the PR a merge names and the open PRs based on its branch. An empty
 // target means the checked-out branch's PR.
 func findMergePR(gh, directory, repo, target string) (mergePR, error) {
+	pr, err := viewPR(gh, directory, repo, target, lookupTimeout)
+	if err != nil {
+		return pr, err
+	}
+	return pr, addStackState(gh, directory, repo, &pr)
+}
+
+// Asks gh which PR target names, within limit. An empty target means the
+// checked-out branch's PR.
+func viewPR(gh, directory, repo, target string, limit time.Duration) (mergePR, error) {
 	var pr mergePR
 	view := []string{"pr", "view"}
 	if target != "" {
 		view = append(view, target)
 	}
-	if err := readGHJSON(gh, directory, repo, &pr, append(view, "--json", "number,headRefName,url")...); err != nil {
-		return pr, err
-	}
+	err := readGHJSONWithin(limit, gh, directory, repo, &pr, append(view, "--json", "number,headRefName,url")...)
+	return pr, err
+}
+
+// Fills in the state, the base, the stack and the dependents of a PR that
+// viewPR found.
+func addStackState(gh, directory, repo string, pr *mergePR) error {
 	var reply struct {
 		Data struct {
 			Repository struct {
@@ -171,12 +186,12 @@ func findMergePR(gh, directory, repo, target string) (mergePR, error) {
 	err := readGHJSON(gh, directory, repo, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
 		"-F", "number="+strconv.Itoa(pr.Number), "-f", "head="+pr.HeadRefName, "-f", "query="+mergePRQuery)
 	if err != nil {
-		return pr, err
+		return err
 	}
 	found := reply.Data.Repository.PullRequest
 	pr.State, pr.BaseRefName, pr.Stack = found.State, found.BaseRefName, found.Stack
 	pr.Dependents = reply.Data.Repository.PullRequests.Nodes
-	return pr, nil
+	return nil
 }
 
 // GitHub merges a stacked PR together with every open PR below it, so only
@@ -351,7 +366,13 @@ const lookupTimeout = 10 * time.Second
 // Runs a read-only gh command, stopped after lookupTimeout, and decodes the
 // JSON it prints.
 func readGHJSON(gh, directory, repo string, out any, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
+	return readGHJSONWithin(lookupTimeout, gh, directory, repo, out, args...)
+}
+
+// Runs a read-only gh command, stopped after limit, and decodes the JSON it
+// prints.
+func readGHJSONWithin(limit time.Duration, gh, directory, repo string, out any, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := makeGHCommand(ctx, gh, directory, repo, args...)
 	var ghErr bytes.Buffer

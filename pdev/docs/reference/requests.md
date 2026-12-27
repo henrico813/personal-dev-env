@@ -6,7 +6,7 @@
 |---|---|
 | `pde-gh-write pr OPERATION [ARGS]` | Record the request, wait for an answer, run `gh` once |
 | `pde-gh-write --retry pr OPERATION [ARGS]` | The same, but a request whose `gh` run failed is asked again as a new request; any other request is handled as without `--retry` |
-| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no` |
+| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no`. An ID that is not 64 characters of `0-9` and `a-f` is refused, here and in every mode below that takes an ID |
 | `pde-pr-approve --herdr-popup` | Run by Herdr to draw the popup, starting with the request in `PDE_REQUEST_ID` |
 | `pde-pr-approve --herdr-inbox` | Open the popup on the oldest pending request, dismissed or not; with none, on [other machines](#other-herdr-machines) when one is saved; or say why it cannot |
 | `pde-pr-approve --moshi-ask ID` | Not for people: started by the program that files a request, such as `pde-gh-write`, to send the phone question and save the answer |
@@ -28,6 +28,31 @@ posts:
   `internal/ghtool/request.go` does not list for that operation, since
   `gh` may take it as that option's value.
 - `--` and everything after it.
+
+Refused, because the approval could not name one pull request:
+
+- A pull request URL as the target, for every operation. `gh` takes
+  the repository from the URL, even with `--repo`. Give the number and
+  `--repo OWNER/REPO`.
+- A command, other than `pr create`, with an option that
+  `internal/ghtool/request.go` does not list before the number. Give
+  the number right after the operation.
+- A command with no number, or with a branch, when `gh pr view` finds
+  no pull request for it. Give the number.
+- A command whose options need more than three rows of the popup.
+  Leave out options that repeat a default, or use several commands.
+
+A command with no number, or with a branch, is saved with the number
+that `gh pr view` finds when the request is made. The card shows that
+number, and `gh` later runs with it. A checkout made after the request
+does not change which pull request runs.
+
+The first line of the card lists every option of the command after the
+number, such as `comment #12 --delete-last --yes`. It leaves out the
+repository, the title and the body, which have their own lines. The
+phone question shows that line whole. The popup cuts a first line
+longer than 28 characters short. For such a command the rows below the
+title start with `options:` and list every option again.
 
 Refused before anyone is asked, when the checkout has a `ci/scan`
 script: a title or body that `ci/scan text` finds private text in, or
@@ -216,7 +241,7 @@ GitHub's adapter fills its card like this:
 
 | Line | Holds | Source |
 |---|---|---|
-| 1 | `comment #12`, `merge #185`, or `create PR`; `merge PR` when the number is unclear | The command |
+| 1 | `comment #12`, `merge #185`, or `create PR`, then the command's options, as in `merge #185 --squash` | The command, with the number from `gh pr view` when it names none |
 | 2 | The repository, or `dir: ` and the folder name when `gh` finds none | `--repo`, otherwise `gh repo view` |
 | 4 | The new title when the request sets one, otherwise the PR's current title | The command, otherwise `gh pr view` |
 
@@ -546,12 +571,9 @@ the same request.
 The PR number or branch is the first argument that is not an option or an
 option's value. In `gh pr edit --base main 12`, that is `12`. `pr create`
 has no PR number. When an option the program does not know comes before
-the number, the write still works, but:
-
-- The popup and the phone show `merge PR` instead of `merge #12`, and no
-  current PR title.
-- For `pr edit`, the approval screen shows `Cannot show current values: the
-  PR number or branch is unclear.` instead of the old values.
+the number, the command is refused, since that option may take the
+number as its value. A branch, or no target at all, is replaced by the
+number of that branch's PR when the request is made. A URL is refused.
 
 ## Limits
 

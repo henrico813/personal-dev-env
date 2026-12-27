@@ -65,7 +65,8 @@ func TestHerdrPopupUsesSocketRequest(t *testing.T) {
 		t.Fatalf("request = %#v", message)
 	}
 	env, ok := params["env"].(map[string]any)
-	if !ok || env["PDE_REQUEST_ID"] != "request-id" {
+	namesRequest := env["PDE_REQUEST_ID"] == approvaltest.MakeRecordID("request-id")
+	if !ok || !namesRequest {
 		t.Fatalf("env = %#v", params["env"])
 	}
 }
@@ -244,7 +245,7 @@ func TestInboxPopupChecksOtherMachines(t *testing.T) {
 		waiting bool
 		wantEnv map[string]any
 	}{
-		{"request here", true, map[string]any{"PDE_REQUEST_ID": "waiting"}},
+		{"request here", true, map[string]any{"PDE_REQUEST_ID": approvaltest.MakeRecordID("waiting")}},
 		{"none here", false, map[string]any{"PDE_CHECK_MACHINES": "1"}},
 	}
 	for _, tt := range tests {
@@ -372,17 +373,17 @@ func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr logs each call, so the test can see marker changes.
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	for _, id := range []string{"first", "second"} {
-		rec := buildTrackerRecord(id, approval.StatePending)
+	for _, name := range []string{"first", "second"} {
+		rec := buildTrackerRecord(name, approval.StatePending)
 		rec.PaneID = "w1:p2"
 		if err := rec.SaveChange(); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	saveAnswer("first", approval.ChoiceNo)
+	saveAnswer(approvaltest.MakeRecordID("first"), approval.ChoiceNo)
 	afterFirst, _ := os.ReadFile(log)
-	saveAnswer("second", approval.ChoiceNo)
+	saveAnswer(approvaltest.MakeRecordID("second"), approval.ChoiceNo)
 	afterSecond, _ := os.ReadFile(log)
 
 	if len(afterFirst) != 0 {

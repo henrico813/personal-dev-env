@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -98,7 +100,7 @@ func TestRunnerRunsRegisteredProgramOnceApproved(t *testing.T) {
 	program := registerTrackerProgram(t, trackerScript)
 	poll := 10 * time.Millisecond
 	approvaltest.Replace(t, &runnerPoll, poll)
-	rec := saveTrackerRecord(t, "late", program, approval.StatePending)
+	rec := saveTrackerRecord(t, approvaltest.MakeRecordID("late"), program, approval.StatePending)
 
 	// Start the runner on the pending request and let it check the record a
 	// few times.
@@ -142,7 +144,7 @@ func TestRunnerRunsRegisteredProgramOnceApproved(t *testing.T) {
 func TestStartOwnRunnerRunsApprovedRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	program := registerTrackerProgram(t, trackerScript)
-	rec := saveTrackerRecord(t, "lost", program, approval.StateApproved)
+	rec := saveTrackerRecord(t, approvaltest.MakeRecordID("lost"), program, approval.StateApproved)
 	// Callers hold the request lock, and the runner waits for it.
 	lock, err := approval.Lock(rec.ID)
 	if err != nil {
@@ -163,5 +165,66 @@ func TestStartOwnRunnerRunsApprovedRequest(t *testing.T) {
 	ranOnce := runs == "run\n"
 	if !savedKey || !ranOnce {
 		t.Errorf("saved key %q after runs %q, want app-31 and one run", saved.Key, runs)
+	}
+}
+
+// Copies the saved record of rec to the file a request named id would have,
+// which is outside the state folder for an ID such as "../../planted".
+func copyRecordFile(t *testing.T, state string, rec *approval.Record, id string) {
+	t.Helper()
+	folder := filepath.Join(state, "pde", "approval")
+	saved, err := os.ReadFile(filepath.Join(folder, rec.ID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, id+".json"), saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An agent can write a record file anywhere, such as in its worktree, and
+// mark it approved. If an ID with "../" reached that file, the runner would
+// run a change nobody approved, so only an ID of the saved form is read.
+func TestMainRefusesMalformedRecordID(t *testing.T) {
+	valid := approvaltest.MakeRecordID("approved")
+	ids := []struct {
+		name string
+		id   string
+	}{
+		{name: "path outside the state folder", id: "../../planted"},
+		{name: "empty", id: ""},
+		{name: "63 characters", id: valid[:63]},
+		{name: "upper-case letter", id: "A" + valid[1:]},
+	}
+	modes := []struct {
+		name string
+		args []string
+	}{
+		{name: "runner", args: []string{"pde-pr-approve", approval.RunnerFlag}},
+		{name: "answer", args: []string{"pde-pr-approve"}},
+	}
+	for _, mode := range modes {
+		for _, tc := range ids {
+			t.Run(mode.name+" "+tc.name, func(t *testing.T) {
+				state := t.TempDir()
+				t.Setenv("XDG_STATE_HOME", state)
+				program := registerTrackerProgram(t, trackerScript)
+				var output strings.Builder
+				approvaltest.Replace[io.Writer](t, &stderr, &output)
+				// An approved record waits in the file the malformed ID names.
+				rec := saveTrackerRecord(t, valid, program, approval.StateApproved)
+				copyRecordFile(t, state, rec, tc.id)
+
+				code := Main(append(mode.args, tc.id))
+
+				refused := code != 0
+				saysWhy := strings.Contains(output.String(), "is not a request ID")
+				runs := readTrackerRuns(t, program)
+				ranAdapter := runs != ""
+				if !refused || !saysWhy || ranAdapter {
+					t.Errorf("exit %d with output %q after runs %q; want a nonzero exit, the ID error and no run", code, output.String(), runs)
+				}
+			})
+		}
 	}
 }

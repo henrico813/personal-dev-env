@@ -15,6 +15,10 @@ func approve(args []string) int {
 		fmt.Fprintln(stderr, "usage: pde-pr-approve REQUEST_ID")
 		return exitRejected
 	}
+	if err := approval.CheckRecordID(args[0]); err != nil {
+		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
+		return exitRejected
+	}
 	rec, err := approval.LoadRecord(args[0])
 	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
 		fmt.Fprintf(stderr, "pde-pr-approve: no pending request %s\n", args[0])

@@ -28,14 +28,6 @@ func approvalText(gh string, req Request) (string, string, error) {
 	if req.Operation != "edit" {
 		return RequestText(req, ""), "", nil
 	}
-	if req.TargetUnknown {
-		return RequestText(req, EditHeader+"Cannot show current values: the PR number or branch is unclear.\n"), "", nil
-	}
-	// With no target gh edits the current branch's PR, which is not looked up
-	// here, so no diff is shown.
-	if req.Target == "" {
-		return RequestText(req, ""), "", nil
-	}
 	current, err := fetchCurrent(gh, req)
 	if err != nil {
 		// A fetch failure is shown to the approver instead of blocking the write.

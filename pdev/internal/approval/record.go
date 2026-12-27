@@ -112,6 +112,22 @@ func BuildRecordID(tool, action string, request []byte, requestDir string) strin
 	return hashSHA256(fields)
 }
 
+// How long an ID from BuildRecordID is, the hex form of a SHA-256 hash.
+const recordIDLength = 2 * sha256.Size
+
+// Refuses an ID that BuildRecordID could not have made, before any file is
+// read. An ID such as "../x" would otherwise name a file outside the state
+// folder.
+func CheckRecordID(id string) error {
+	isHexDigit := func(r rune) bool { return strings.ContainsRune("0123456789abcdef", r) }
+	hasIDLength := len(id) == recordIDLength
+	hasOnlyHexDigits := strings.IndexFunc(id, func(r rune) bool { return !isHexDigit(r) }) < 0
+	if hasIDLength && hasOnlyHexDigits {
+		return nil
+	}
+	return fmt.Errorf("%q is not a request ID, which is %d characters of 0-9 and a-f", id, recordIDLength)
+}
+
 // Returns the unexpired record of this request, or has the adapter prepare a
 // new pending one and saves it, under the request lock. With retry set, a
 // record whose run failed with Unchanged is prepared again.
@@ -186,6 +202,9 @@ func prepareCheckedCard(a Adapter, action string, request []byte, requestDir str
 // that wraps os.ErrNotExist, and a record a newer pdev saved gives a
 // *NewerVersion error.
 func LoadRecord(id string) (*Record, error) {
+	if err := CheckRecordID(id); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(buildRecordPath(id))
 	if err != nil {
 		return nil, fmt.Errorf("request %s: %w", id, err)
@@ -226,7 +245,12 @@ func SaveKeepingAge(rec *Record) error {
 }
 
 // Saves rec with its Updated time as given; SaveChange is for a change.
-func Write(rec *Record) error { return writeJSON(buildRecordPath(rec.ID), rec) }
+func Write(rec *Record) error {
+	if err := CheckRecordID(rec.ID); err != nil {
+		return err
+	}
+	return writeJSON(buildRecordPath(rec.ID), rec)
+}
 
 // Refuses a payload that no longer matches its hash, such as one changed by
 // a careless hand edit, and a request whose adapter is no longer the one the
@@ -293,6 +317,9 @@ func writeJSON(path string, v any) error {
 
 // Lock waits for the request's lock and holds it until the file is closed.
 func Lock(id string) (*os.File, error) {
+	if err := CheckRecordID(id); err != nil {
+		return nil, err
+	}
 	path := buildRecordPath(id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err

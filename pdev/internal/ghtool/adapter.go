@@ -111,9 +111,10 @@ func serveAdapter(args []string, in io.Reader, out io.Writer) int {
 	return 0
 }
 
-// Looks up what the approver needs to see, and refuses a command
-// pde-gh-write would refuse, text the checkout's ci/scan refuses, and a merge
-// or a create that would break a stack. It never changes GitHub.
+// Looks up what the approver needs to see, saves the pull request's number in
+// the command, and never changes GitHub. It refuses what pde-gh-write and the
+// checkout's ci/scan refuse, a pull request it cannot find, options the popup
+// cannot show, and a merge or a create that would break a stack.
 func prepareRequest(message adapterMessage) (prepareReply, error) {
 	gh := findRealGH()
 	if gh == "" {
@@ -143,7 +144,11 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		// rerun still finds the same record.
 		req.Repo = ghLookup(gh, req.Directory, "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
 	}
-	if err := checkStackOrder(gh, req); err != nil {
+	viewed, err := pinPullRequest(gh, &req)
+	if err != nil {
+		return replyToFailedCheck(err)
+	}
+	if err := checkStackOrder(gh, req, viewed); err != nil {
 		return replyToFailedCheck(err)
 	}
 	text, fetchedTitle, err := approvalText(gh, req)
@@ -161,11 +166,14 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 		PRTitle:      currentTitle(gh, req, fetchedTitle),
 		Directory:    message.Directory,
 	}
+	if err := checkOptionsFit(approved.Args); err != nil {
+		return replyToFailedCheck(err)
+	}
+	card := buildPRCard(approved)
 	payload, err := json.Marshal(approved)
 	if err != nil {
 		return prepareReply{}, err
 	}
-	card := buildPRCard(approved)
 	return prepareReply{Protocol: adapterProtocol, Payload: payload, Card: &card}, nil
 }
 

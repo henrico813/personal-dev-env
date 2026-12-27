@@ -40,7 +40,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 				ApprovalText: "gh pr create --draft",
 			},
 			want: []string{
-				"create PR",
+				"create PR --draft",
 				"octo/app",
 				"app / fix login",
 				"Fix login",
@@ -91,7 +91,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 				ApprovalText: "gh pr review 12",
 			},
 			want: []string{
-				"review #12",
+				"review #12 --approve",
 				"octo/app",
 				"app / fix login",
 				"Fix login",
@@ -106,7 +106,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 				ApprovalText: "gh pr merge 12",
 			},
 			want: []string{
-				"merge #12",
+				"merge #12 --squash",
 				"dir: project",
 				"app / fix login",
 				"Fix login",

@@ -25,7 +25,7 @@ func TestMoshiRerunKeepsLiveAsk(t *testing.T) {
 	discardStderr(t)
 	// Create the request, which starts the first question.
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:    "live",
+		ID:    approvaltest.MakeRecordID("live"),
 		State: approval.StatePending,
 	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
 	if err := rec.SaveChange(); err != nil {
@@ -83,7 +83,7 @@ func TestMoshiRerunRestartsDeadAsk(t *testing.T) {
 	// It failed, so the record holds its reason. The live runner PID makes
 	// this a rerun, which prints no message for a new request.
 	rec := buildGitHubRecord(t, approval.Record{
-		ID:         "dead",
+		ID:         approvaltest.MakeRecordID("dead"),
 		MoshiPID:   deadPID(t),
 		MoshiError: "exit status 4",
 		RunnerPID:  os.Getpid(),
@@ -142,7 +142,7 @@ func TestReportOrRunNamesFailedPhone(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	rec := &approval.Record{
 		Version:    approval.RecordVersion,
-		ID:         "unpaired",
+		ID:         approvaltest.MakeRecordID("unpaired"),
 		Tool:       toolName,
 		State:      approval.StatePending,
 		MoshiError: "exit status 4: moshi-hook: not paired",
