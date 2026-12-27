@@ -3,6 +3,9 @@
 //! rule about which tabs may close, and `find_retiring_workspaces`
 //! picks the workspaces of a finished auto run whose every tab the
 //! pass judges.
+//!
+//! Just before a tab closes, `shared/tab_still_free.rs` checks again
+//! that closing it loses nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -11,15 +14,14 @@ use jiff::Zoned;
 
 use super::events::{self, Event, EventKind, Memory};
 use super::facts::CollectedFacts;
-use super::lifecycle::{
-    KeptReason, Lifecycle, SessionFacts, Verdict, decide_lifecycle, is_hub_name,
-};
+use super::hub_names::is_hub_name;
+use super::lifecycle::{KeptReason, Lifecycle, SessionFacts, Verdict, decide_lifecycle};
 use super::parking::{self, ParkOutcome, TidyLock};
 use super::run_folder::RunFolder;
+use super::tab_still_free::{find_quiet_shells, is_tab_still_free};
 use super::{HubError, Tools};
 use crate::external::cards::{CardKey, Stage};
-use crate::external::herdr::{Herdr, Pane, Workspace};
-use crate::external::processes;
+use crate::external::herdr::{Pane, Workspace};
 
 /// The problem lines that leave facts out. A failed card read can
 /// hide a session's card. A request file that does not parse can hide
@@ -81,7 +83,7 @@ pub(crate) enum TidyAction<'a> {
         why: String,
     },
     /// Deletes a parked record whose card's work is over or whose
-    /// session is live again.
+    /// session runs again.
     Forget { name: String },
     /// Leaves a `to-close` or `to-park` session open because closing
     /// its tab would close another pane's work too. `why` names that
@@ -112,7 +114,9 @@ pub(crate) enum TidyOutcome {
     Forgot {
         name: String,
     },
-    Kept {
+    /// A session, pane, workspace or record the pass left as it was,
+    /// printed as `kept`.
+    Stayed {
         name: String,
         reason: String,
     },
@@ -142,7 +146,7 @@ impl TidyOutcome {
                 card.as_str()
             ),
             TidyOutcome::Forgot { name } => format!("{} {name}", pick("forgot", "would forget")),
-            TidyOutcome::Kept { name, reason } => format!("kept {name}: {reason}"),
+            TidyOutcome::Stayed { name, reason } => format!("kept {name}: {reason}"),
             TidyOutcome::Stopped { problem } => format!("kept every session: {problem}"),
         }
     }
@@ -157,19 +161,11 @@ impl TidyOutcome {
     }
 }
 
-/// Closes, parks and forgets what the collected facts allow, one
-/// action at a time, and adds a `Kept` outcome for each kept session
-/// in `scope.names`. Only tabs that hold a session in `scope.names`,
-/// or tabs of a retiring workspace, close or park, as
-/// `plan_tidy_actions` says. Each agent in a retiring workspace that
-/// is not finished gets a `Kept` outcome too, and a retiring workspace
-/// whose every tab closed gets a `Closed` outcome. A live session's
-/// old parked record is deleted whatever its run.
-/// One failed action becomes a `Kept` outcome, and the pass keeps
-/// going. So one bad card call does not leave every other finished
-/// session open.
-/// With `dry_run`, it only plans. The caller holds the tidy lock from
-/// before it collected the facts.
+/// Closes and parks what the collected facts and `scope` allow and
+/// forgets old parked records, one action at a time, so a failed
+/// action becomes a `Stayed` outcome and the rest still run. The caller
+/// holds the tidy lock from before it collected the facts, and with
+/// `dry_run` the pass only plans.
 ///
 /// # Errors
 ///
@@ -215,8 +211,9 @@ pub(crate) fn run_tidy_pass(
         tools.herdr.list_panes()?
     };
     let quiet_shells = find_quiet_shells(tools.herdr, &panes, &closing_tabs);
-    // A live session's old record goes before any park, so a park in
-    // this pass saves its new record after the delete.
+    // A running session's old record goes whatever its run, and before
+    // any park, so a park in this pass saves its new record after the
+    // delete.
     let mut actions: Vec<TidyAction<'_>> = collected
         .live_records
         .iter()
@@ -270,7 +267,7 @@ pub(crate) fn run_tidy_pass(
             | Lifecycle::ToPark
             | Lifecycle::Parked => continue,
         };
-        outcomes.push(TidyOutcome::Kept {
+        outcomes.push(TidyOutcome::Stayed {
             name: facts.name.clone(),
             reason: reason.to_owned(),
         });
@@ -286,7 +283,7 @@ pub(crate) fn run_tidy_pass(
 
 /// Returns the workspaces whose every tab `run_tidy_pass` may close.
 /// Each holds an adopted auto hub that is `to-close`, as
-/// `memory.auto_runs` names it, or a live session that hub's run
+/// `memory.auto_runs` names it, or a running session that hub's run
 /// started, as its `notes.md` says. The desk and a workspace with this
 /// hub's pane or another open hub are left out. When it cannot tell
 /// which workspaces those are, none retire, and each such hub gets a
@@ -308,7 +305,7 @@ pub(crate) fn find_retiring_workspaces(
     match list_auto_run_workspaces(tools, collected, &old_hubs) {
         Ok(retiring) => (retiring, Vec::new()),
         Err(why) => {
-            let kept = old_hubs.iter().map(|(facts, _)| TidyOutcome::Kept {
+            let kept = old_hubs.iter().map(|(facts, _)| TidyOutcome::Stayed {
                 name: format!("workspaces of {}", facts.name),
                 reason: why.clone(),
             });
@@ -317,7 +314,7 @@ pub(crate) fn find_retiring_workspaces(
     }
 }
 
-/// Returns the workspaces of `old_hubs` and of the live sessions their
+/// Returns the workspaces of `old_hubs` and of the running sessions their
 /// runs started, or why none may retire. A workspace is left out when
 /// its tabs hold this hub's own pane, when it holds a hub that stays
 /// open, or when it is the user's desk, since its other tabs are not
@@ -642,7 +639,7 @@ pub(crate) fn plan_tidy_actions<'a>(
 
 /// Carries out one action after working out each session's state
 /// again, with `panes` as the pass read them. Any failure becomes a
-/// `Kept` outcome with its reason.
+/// `Stayed` outcome with its reason.
 fn apply_tidy_action(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -650,7 +647,7 @@ fn apply_tidy_action(
     panes: &[Pane],
     now: &Zoned,
 ) -> Vec<TidyOutcome> {
-    let make_kept_outcome = |name: &str, reason: String| TidyOutcome::Kept {
+    let make_stayed_outcome = |name: &str, reason: String| TidyOutcome::Stayed {
         name: name.to_owned(),
         reason,
     };
@@ -662,12 +659,12 @@ fn apply_tidy_action(
                     card: card.clone(),
                 },
                 Ok(ParkOutcome::Stays(verdict)) => {
-                    make_kept_outcome(&facts.name, verdict.pick_why_or_state().to_owned())
+                    make_stayed_outcome(&facts.name, verdict.pick_why_or_state().to_owned())
                 }
                 Ok(ParkOutcome::TabInUse) => {
-                    make_kept_outcome(&facts.name, TAB_HOLDS_WORK.to_owned())
+                    make_stayed_outcome(&facts.name, TAB_HOLDS_WORK.to_owned())
                 }
-                Err(error) => make_kept_outcome(&facts.name, error.to_string()),
+                Err(error) => make_stayed_outcome(&facts.name, error.to_string()),
             };
             vec![outcome]
         }
@@ -679,23 +676,23 @@ fn apply_tidy_action(
             |error| {
                 sessions
                     .iter()
-                    .map(|facts| make_kept_outcome(&facts.name, error.to_string()))
+                    .map(|facts| make_stayed_outcome(&facts.name, error.to_string()))
                     .collect()
             },
         ),
         TidyAction::Forget { name } => match tools.parked.delete_parked_record(name) {
             Ok(()) => vec![TidyOutcome::Forgot { name: name.clone() }],
-            Err(error) => vec![make_kept_outcome(name, error.to_string())],
+            Err(error) => vec![make_stayed_outcome(name, error.to_string())],
         },
         TidyAction::CloseShells { tab_id, names } => match close_shell_tab(tools, tab_id, panes) {
             Ok(true) => vec![describe_planned_action(action)],
             Ok(false) => names
                 .iter()
-                .map(|name| make_kept_outcome(name, TAB_HOLDS_WORK.to_owned()))
+                .map(|name| make_stayed_outcome(name, TAB_HOLDS_WORK.to_owned()))
                 .collect(),
             Err(error) => names
                 .iter()
-                .map(|name| make_kept_outcome(name, error.to_string()))
+                .map(|name| make_stayed_outcome(name, error.to_string()))
                 .collect(),
         },
         TidyAction::Keep { .. } | TidyAction::KeepPane { .. } => {
@@ -717,7 +714,7 @@ fn close_shell_tab(tools: &Tools<'_>, tab_id: &str, planned: &[Pane]) -> Result<
 
 /// Closes a tab once every session in it is still `to-close` and its
 /// panes still lose nothing, then logs `closed` and one `notes.md` line
-/// for each. A kept tab gives one `Kept` outcome per session.
+/// for each. A kept tab gives one `Stayed` outcome per session.
 fn close_finished_tab(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -741,7 +738,7 @@ fn close_finished_tab(
         let kept = sessions
             .iter()
             .zip(kept_whys)
-            .map(|(facts, kept_why)| TidyOutcome::Kept {
+            .map(|(facts, kept_why)| TidyOutcome::Stayed {
                 name: facts.name.clone(),
                 reason: kept_why.unwrap_or_else(|| TAB_NOW_IN_USE.to_owned()),
             });
@@ -773,70 +770,6 @@ fn close_finished_tab(
     }])
 }
 
-/// Reads one tab's panes and the plain shells among them that run
-/// nothing.
-///
-/// # Errors
-///
-/// When Herdr cannot list the panes.
-pub(crate) fn read_tab_panes(
-    tools: &Tools<'_>,
-    tab_id: &str,
-) -> Result<(Vec<Pane>, BTreeSet<String>), HubError> {
-    let panes: Vec<Pane> = tools
-        .herdr
-        .list_panes()?
-        .into_iter()
-        .filter(|pane| pane.tab_id == tab_id)
-        .collect();
-    let quiet_shells = find_quiet_shells(tools.herdr, &panes, &BTreeSet::from([tab_id]));
-    Ok((panes, quiet_shells))
-}
-
-/// Reads a tab's panes again just before it closes, and tells whether
-/// closing it still loses nothing. That holds when the tab has the
-/// same panes it had in `planned`, each agent pane is still an agent
-/// and each shell still a shell, none is focused or the hub's own, and
-/// each plain shell still runs nothing.
-///
-/// # Errors
-///
-/// When Herdr cannot list the panes.
-pub(crate) fn is_tab_still_free(
-    tools: &Tools<'_>,
-    tab_id: &str,
-    planned: &[Pane],
-) -> Result<bool, HubError> {
-    let (panes, quiet_shells) = read_tab_panes(tools, tab_id)?;
-    // A shell where the user has since started an agent now counts
-    // as an agent pane, so the tab no longer matches the plan and
-    // stays.
-    let list_tab_panes = |list: &[Pane]| -> BTreeSet<(String, bool)> {
-        list.iter()
-            .filter(|pane| pane.tab_id == tab_id)
-            .map(|pane| (pane.pane_id.clone(), pane.has_agent))
-            .collect()
-    };
-    if list_tab_panes(&panes) != list_tab_panes(planned) {
-        return Ok(false);
-    }
-    Ok(panes.iter().all(|pane| {
-        tools.own_pane != Some(pane.pane_id.as_str())
-            && !pane.focused
-            && (pane.has_agent || quiet_shells.contains(&pane.pane_id))
-    }))
-}
-
-/// Returns the plain shell panes in `tabs` that run nothing.
-fn find_quiet_shells(herdr: &dyn Herdr, panes: &[Pane], tabs: &BTreeSet<&str>) -> BTreeSet<String> {
-    panes
-        .iter()
-        .filter(|pane| !pane.has_agent && tabs.contains(pane.tab_id.as_str()))
-        .filter(|pane| is_shell_at_prompt(herdr, &pane.pane_id))
-        .map(|pane| pane.pane_id.clone())
-        .collect()
-}
-
 /// Returns the outcome an action would have, for a dry run.
 fn describe_planned_action(action: &TidyAction<'_>) -> TidyOutcome {
     match action {
@@ -849,7 +782,7 @@ fn describe_planned_action(action: &TidyAction<'_>) -> TidyOutcome {
             why: why.clone(),
         },
         TidyAction::Forget { name } => TidyOutcome::Forgot { name: name.clone() },
-        TidyAction::Keep { facts, why } => TidyOutcome::Kept {
+        TidyAction::Keep { facts, why } => TidyOutcome::Stayed {
             name: facts.name.clone(),
             reason: why.clone(),
         },
@@ -857,7 +790,7 @@ fn describe_planned_action(action: &TidyAction<'_>) -> TidyOutcome {
             names: names.clone(),
             why: RUN_OVER.to_owned(),
         },
-        TidyAction::KeepPane { name, reason } => TidyOutcome::Kept {
+        TidyAction::KeepPane { name, reason } => TidyOutcome::Stayed {
             name: name.clone(),
             reason: (*reason).to_owned(),
         },
@@ -874,18 +807,6 @@ pub(crate) fn describe_close_why(facts: &SessionFacts, verdict: &Verdict) -> Str
         }
         _ => verdict.why.clone(),
     }
-}
-
-/// Tells whether a plain shell pane runs nothing, so closing its tab
-/// loses nothing. Any error means it cannot tell, and returns false.
-fn is_shell_at_prompt(herdr: &dyn Herdr, pane_id: &str) -> bool {
-    let Ok(info) = herdr.read_process_info(pane_id) else {
-        return false;
-    };
-    // A program in front of the shell, such as an editor, owns the
-    // terminal's process group.
-    info.foreground_group == info.shell_pid
-        && processes::has_shell_jobs(info.shell_pid).is_ok_and(|has_jobs| !has_jobs)
 }
 
 #[cfg(test)]

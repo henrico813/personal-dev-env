@@ -20,12 +20,17 @@ pub struct RequestFolder {
 /// `approved` request waits for its run to start.
 const OPEN_STATES: [&str; 3] = ["pending", "approved", "running"];
 
-/// pdev's `approval.EnvelopeVersion`, the one request file version
-/// whose state this hub trusts.
-const APPROVAL_VERSION: u64 = 1;
+/// pdev's `approval.RecordVersion`, the one request file version whose
+/// state this hub trusts.
+const RECORD_VERSION: u64 = 1;
 
-/// pdev's `approval.GitHubTool`, the `tool` of a GitHub request.
-const GITHUB_TOOL: &str = "github";
+/// The state shown for a file whose version is a whole number larger
+/// than `RECORD_VERSION`, which only a newer pdev writes.
+const NEEDS_NEWER_HUB: &str = "needs a newer hub";
+
+/// The state shown for a file with no version, or one no pdev reads,
+/// such as zero or a string.
+const UNKNOWN_VERSION: &str = "unknown version";
 
 /// How long a request keeps its session after its last change, in any
 /// state. A worker often files its next request soon after one runs.
@@ -36,21 +41,26 @@ const RECENT_REQUEST_AGE: SignedDuration = SignedDuration::from_secs(60 * 60);
 /// never runs.
 const REQUEST_EXPIRY: SignedDuration = SignedDuration::from_secs(4 * 60 * 60);
 
-/// The pane and session that filed a request. Each field is `None`
-/// when the request came from outside Herdr or OpenCode.
+/// The pane and session that filed one request of any tool. The
+/// request waits on the user or on its run, or ran lately. Each field
+/// is `None` when the request came from outside Herdr or OpenCode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequestSource {
     pub pane_id: Option<String>,
     pub session_id: Option<String>,
 }
 
-/// The open requests, the others changed in the last hour, and how
-/// many files did not parse.
+/// The open requests, the ones a newer pdev may still act on, the
+/// others changed in the last hour, and how many files did not parse.
 #[derive(Debug, Default)]
 pub struct OpenRequests {
     pub requests: Vec<RequestSource>,
-    /// Requests that changed in the last hour but are not open, such as
-    /// ones that ran, were declined or need a newer hub.
+    /// Requests whose `may_be_open` is true. The hub cannot tell
+    /// whether one waits.
+    pub newer: Vec<RequestSource>,
+    /// Requests that changed in the last hour and are in neither list
+    /// above, such as ones that ran, were declined or have an unknown
+    /// version.
     pub recent: Vec<RequestSource>,
     pub bad_files: usize,
 }
@@ -59,23 +69,25 @@ pub struct OpenRequests {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedRequest {
     pub id: String,
-    /// The saved `state`, `expired` for a pending or approved request
-    /// past `REQUEST_EXPIRY`, or `needs a newer hub` for a file with no
-    /// version or one that is not `APPROVAL_VERSION`.
+    /// The saved `state`, or `expired` for a pending or approved
+    /// request past `REQUEST_EXPIRY`. A file of a larger version than
+    /// `RECORD_VERSION` gives `needs a newer hub` at any age, and a
+    /// file of no version or any other gives `unknown version`.
     pub state: String,
-    /// Tells whether the hub counts the request as open. An open request
-    /// has a file of version `APPROVAL_VERSION`, a state of pending,
-    /// approved or running, and a last change within `REQUEST_EXPIRY`. A
-    /// run that died stays `running` in its file, and nothing retries
-    /// it.
+    /// pdev's runner may still act on it. Its file has version
+    /// `RECORD_VERSION`, and its state is pending, approved or running,
+    /// and changed within `REQUEST_EXPIRY`. A run that died stays
+    /// `running` in its file, and nothing retries it.
     pub is_open: bool,
+    /// A newer pdev may still answer or run it, and this hub cannot
+    /// tell. Its file has a version larger than `RECORD_VERSION` and
+    /// changed within `REQUEST_EXPIRY`, whatever its state.
+    pub may_be_open: bool,
     /// The last change, from `updated`, else `created`, else the file
     /// time. `None` when none can be read.
     pub changed: Option<Timestamp>,
-    /// What the request changes, such as `personal-dev-env #15 merge`
-    /// from a GitHub request's repository and `gh` arguments, or
-    /// `Tracker: create issue, PROJ project` from the `card` object of
-    /// another tool's request file.
+    /// What the request changes, from the `card` object in its file,
+    /// such as `merge #15, demo/app`. A request with no card shows `-`.
     pub summary: String,
     pub source: RequestSource,
 }
@@ -112,9 +124,9 @@ impl RequestFolder {
         &self.folder
     }
 
-    /// Returns requests still pending, approved or running, and the
-    /// others changed in the last hour by the system clock. A missing
-    /// folder is no requests.
+    /// Returns requests still pending, approved or running, those a
+    /// newer pdev may still act on, and the others changed in the last
+    /// hour by the system clock. A missing folder is no requests.
     pub fn list_open_requests(&self) -> io::Result<OpenRequests> {
         let now = Timestamp::now();
         let saved = self.list_saved_requests(now)?;
@@ -125,6 +137,8 @@ impl RequestFolder {
         for request in saved.requests {
             if request.is_open {
                 open.requests.push(request.source);
+            } else if request.may_be_open {
+                open.newer.push(request.source);
             } else if is_changed_recently(request.changed, now) {
                 open.recent.push(request.source);
             }
@@ -161,20 +175,49 @@ impl RequestFolder {
     }
 }
 
+/// How a request file's `version` compares with `RECORD_VERSION`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VersionKind {
+    Known,
+    /// A whole number larger than `RECORD_VERSION`.
+    Newer,
+    /// Missing, lower, or not a whole number, which no pdev reads.
+    Unknown,
+}
+
+/// Returns how the file's `version` compares with `RECORD_VERSION`.
+fn read_version_kind(raw: &Value) -> VersionKind {
+    match raw["version"].as_u64() {
+        Some(RECORD_VERSION) => VersionKind::Known,
+        Some(version) if version > RECORD_VERSION => VersionKind::Newer,
+        _ => VersionKind::Unknown,
+    }
+}
+
 /// Returns one request file's request, or `None` when it has no
-/// `state`. A file with no `tool` is read as a GitHub request.
+/// `state`. A file of a larger version needs none, since a newer pdev
+/// may save the state in another form.
 fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedRequest> {
-    let saved_state = raw["state"].as_str()?;
+    let version = read_version_kind(raw);
+    let saved_state = match (raw["state"].as_str(), version) {
+        (Some(saved_state), _) => saved_state,
+        (None, VersionKind::Newer) => "",
+        (None, _) => return None,
+    };
     let read_text = |field: &str| raw[field].as_str().map(str::to_owned);
     let changed = read_changed_time(raw, path);
     let is_old = changed.is_some_and(|changed| now.duration_since(changed) > REQUEST_EXPIRY);
     let is_expired = is_old && matches!(saved_state, "pending" | "approved");
-    let needs_newer_hub = raw["version"].as_u64() != Some(APPROVAL_VERSION);
-    let state = match (needs_newer_hub, is_expired) {
-        (true, _) => "needs a newer hub",
-        (false, true) => "expired",
-        (false, false) => saved_state,
+    // A newer pdev may give a state another meaning, so the hub shows
+    // no saved state of a version it does not know.
+    let state = match version {
+        VersionKind::Newer => NEEDS_NEWER_HUB,
+        VersionKind::Unknown => UNKNOWN_VERSION,
+        VersionKind::Known if is_expired => "expired",
+        VersionKind::Known => saved_state,
     };
+    let has_known_version = version == VersionKind::Known;
+    let has_newer_version = version == VersionKind::Newer;
     let has_open_state = OPEN_STATES.contains(&saved_state);
     let id = read_text("id").unwrap_or_else(|| {
         let stem = path.file_stem().unwrap_or_default();
@@ -183,12 +226,10 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     Some(SavedRequest {
         id,
         state: state.to_owned(),
-        is_open: has_open_state && !is_old && !needs_newer_hub,
+        is_open: has_known_version && has_open_state && !is_old,
+        may_be_open: has_newer_version && !is_old,
         changed,
-        summary: match raw["tool"].as_str() {
-            Some(tool) if tool != GITHUB_TOOL => describe_approval_card(&raw["card"]),
-            _ => describe_pull_request(&raw["payload"]),
-        },
+        summary: describe_approval_card(&raw["card"]),
         source: RequestSource {
             pane_id: read_text("pane_id"),
             session_id: read_text("session_id"),
@@ -196,9 +237,9 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
     })
 }
 
-/// Returns the request's last change. pdev sets `updated` on each
-/// answer and run, for every tool, so a request the user approved long
-/// after it was filed counts from when it ran.
+/// Returns the request's last change. Each save that changes a
+/// request sets `updated`, so a request the user approved long after
+/// it was filed counts from when it ran.
 fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
     let saved = raw["updated"]
         .as_str()
@@ -210,37 +251,19 @@ fn read_changed_time(raw: &Value, path: &Path) -> Option<Timestamp> {
     })
 }
 
-/// Returns the repository's short name, the pull request number when
-/// the action takes one, and the action, from a GitHub request's
-/// payload `repo` and `args` such as `["pr", "merge", "15", ...]`.
-fn describe_pull_request(raw: &Value) -> String {
-    let repo = raw["repo"]
-        .as_str()
-        .and_then(|repo| repo.rsplit('/').next())
-        .unwrap_or("-");
-    let args: Vec<&str> = raw["args"]
-        .as_array()
-        .map(|args| args.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let action = args.get(1).copied().unwrap_or("-");
-    match args.get(2) {
-        Some(number) if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => {
-            format!("{repo} #{number} {action}")
-        }
-        _ => format!("{repo} {action}"),
-    }
-}
-
 /// Returns a summary of a request file's `card` object, such as
-/// `Tracker: create issue, PROJ project`. It joins the approval popup's
-/// first row, which is the tool, action and target, with its second
-/// row, the `where` field. A `card` object with none of them gives `-`.
+/// `Tracker: create issue, PROJ project`. The card holds what the
+/// approval popup shows, for every tool. A card with no tool label
+/// starts at the action, and a card with a label and no action gives
+/// the label alone, as in `Tracker, PROJ project`. A missing or empty
+/// card gives `-`.
 fn describe_approval_card(card: &Value) -> String {
     let read_text = |field: &str| card[field].as_str().unwrap_or_default();
     let action = format!("{} {}", read_text("action"), read_text("target"));
-    let what = match read_text("tool") {
-        "" => action.trim().to_owned(),
-        tool => format!("{tool}: {}", action.trim()),
+    let what = match (read_text("tool"), action.trim()) {
+        ("", action) => action.to_owned(),
+        (tool, "") => tool.to_owned(),
+        (tool, action) => format!("{tool}: {action}"),
     };
     let summary = match read_text("where") {
         "" => what,

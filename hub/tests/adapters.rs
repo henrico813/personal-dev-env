@@ -692,7 +692,7 @@ mod card_cli {
         );
     }
 
-    /// A message to a worker that handed off goes to the newest live
+    /// A message to a worker with a successor goes to the newest running
     /// session in its card's `sessions` list. A list misread sends it to
     /// an older session or to none.
     #[test]
@@ -938,8 +938,8 @@ mod requests {
     use std::fs;
 
     use hub::external::requests::RequestFolder;
-    use jiff::Timestamp;
-    use serde_json::json;
+    use jiff::{SignedDuration, Timestamp};
+    use serde_json::{Value, json};
 
     use super::common::TempFolder;
 
@@ -995,31 +995,75 @@ mod requests {
         assert_eq!(open.bad_files, 1);
     }
 
-    /// A hub cannot trust the state of a request file whose version it
-    /// does not know, such as version 2 or no version. It must list the
-    /// file as `needs a newer hub` and never count it as open. Otherwise
-    /// the hub could report an approval as waiting from a state it
-    /// misreads.
+    /// Only a file of a larger whole version shows `needs a newer hub`
+    /// and may be open, and only while it is young. Any other untrusted
+    /// version shows `unknown version`, and none is open. Otherwise the
+    /// hub tells the user an approval waits when none does, or to
+    /// update `hub` when that would not help.
     #[test]
-    fn list_saved_requests_distrusts_unknown_version() {
+    fn list_saved_requests_classifies_untrusted_versions() {
+        struct Case {
+            id: &'static str,
+            file: Value,
+            state: &'static str,
+            may_be_open: bool,
+        }
+        let old = (Timestamp::now() - SignedDuration::from_hours(5)).to_string();
+        let cases = [
+            Case {
+                id: "version-2",
+                file: json!({"version": 2, "state": "pending"}),
+                state: "needs a newer hub",
+                may_be_open: true,
+            },
+            Case {
+                id: "version-2-old",
+                file: json!({"version": 2, "state": "pending", "updated": old}),
+                state: "needs a newer hub",
+                may_be_open: false,
+            },
+            Case {
+                id: "version-2-other-state",
+                file: json!({"version": 2, "state": {"name": "pending"}}),
+                state: "needs a newer hub",
+                may_be_open: true,
+            },
+            Case {
+                id: "version-0",
+                file: json!({"version": 0, "state": "pending"}),
+                state: "unknown version",
+                may_be_open: false,
+            },
+            Case {
+                id: "version-text",
+                file: json!({"version": "2", "state": "pending"}),
+                state: "unknown version",
+                may_be_open: false,
+            },
+            Case {
+                id: "no-version",
+                file: json!({"state": "pending"}),
+                state: "unknown version",
+                may_be_open: false,
+            },
+        ];
         let folder = TempFolder::new();
-        let newer = json!({"version": 2, "state": "pending", "pane_id": "w1:p7"});
-        let unversioned = json!({"state": "pending", "pane_id": "w1:p8"});
-        fs::write(folder.path().join("version-2.json"), newer.to_string()).unwrap();
-        fs::write(
-            folder.path().join("no-version.json"),
-            unversioned.to_string(),
-        )
-        .unwrap();
+        for case in &cases {
+            let path = folder.path().join(format!("{}.json", case.id));
+            fs::write(path, case.file.to_string()).unwrap();
+        }
 
         let saved = RequestFolder::new(folder.path().to_owned())
             .list_saved_requests(Timestamp::now())
             .unwrap();
 
-        assert_eq!(saved.requests.len(), 2);
-        for request in &saved.requests {
-            assert_eq!(request.state, "needs a newer hub", "{}", request.id);
-            assert!(!request.is_open, "{}", request.id);
+        assert_eq!(saved.bad_files, 0);
+        for case in &cases {
+            let request = saved.requests.iter().find(|request| request.id == case.id);
+            let request = request.unwrap_or_else(|| panic!("{} is missing", case.id));
+            assert_eq!(request.state, case.state, "{}", case.id);
+            assert_eq!(request.may_be_open, case.may_be_open, "{}", case.id);
+            assert!(!request.is_open, "{}", case.id);
         }
     }
 }

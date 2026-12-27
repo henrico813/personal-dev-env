@@ -18,23 +18,30 @@ type RegistryEntry struct {
 	File string   `json:"-"` // The file it came from, for error lines.
 }
 
-// Returns the exec adapter the registry names for tool. It refuses "github",
-// a tool no file or more than one file names, and a program that is not an
-// executable absolute path.
+// Returns the exec adapter the registry names for tool. It refuses a tool no
+// file or more than one file names, and a program that is not an executable
+// absolute path.
 func FindAdapter(tool string) (Adapter, error) {
-	if tool == GitHubTool {
-		return nil, fmt.Errorf("%q is the built-in GitHub tool and has no registry file", tool)
-	}
 	entry, err := findEntry(tool)
 	if err != nil {
 		return nil, err
 	}
-	if !filepath.IsAbs(entry.Program) || !IsExecutable(entry.Program) {
+	isAbsolute := filepath.IsAbs(entry.Program)
+	canRun := IsExecutable(entry.Program)
+	if !isAbsolute || !canRun {
 		return nil, fmt.Errorf("%s: program %q is not an executable absolute path", entry.File, entry.Program)
 	}
 	return execAdapter{entry: entry}, nil
 }
 
+// Reports whether the registry still names program as the adapter of tool,
+// as it did when a request was made.
+func isStillRegistered(tool, program string) bool {
+	entry, err := findEntry(tool)
+	return err == nil && entry.Program == program
+}
+
+// Returns the entry of the one registry file that names tool.
 func findEntry(tool string) (RegistryEntry, error) {
 	entries, err := loadRegistry()
 	if err != nil {
@@ -55,8 +62,9 @@ func findEntry(tool string) (RegistryEntry, error) {
 	return RegistryEntry{}, fmt.Errorf("approval adapter %q is named in both %s and %s", tool, found[0].File, found[1].File)
 }
 
-// Reads every registry file. A file that is not JSON, or has a bad tool name,
-// fails every tool, since it may be the one that names the tool asked for.
+// Reads every registry file, and fails every tool for a file that is not
+// JSON, since it may name the tool asked for. A bad tool name in any file
+// fails every tool too.
 func loadRegistry() ([]RegistryEntry, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {

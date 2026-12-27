@@ -38,22 +38,18 @@ func setupFlow(t *testing.T, tail string) flowEnv {
 
 // newRequest runs pde-gh-write with args, as an agent does, and returns the
 // request it leaves waiting. It fails unless that is the only one waiting.
-func newRequest(t *testing.T, args []string) approval.Record {
+func newRequest(t *testing.T, args []string) *approval.Record {
 	t.Helper()
 	// Nobody answers, so the wait is 0 for the rest of the test.
 	approvaltest.Replace(t, &answerTimeout, 0)
 	if code := requestWrite(args); code != exitWaiting {
 		t.Fatalf("unanswered request returned %d, want %d", code, exitWaiting)
 	}
-	waiting := approval.Queue(false)
+	waiting := approval.Queued()
 	if len(waiting) != 1 {
 		t.Fatalf("%d requests waiting, want 1", len(waiting))
 	}
-	rec, err := approval.Load(waiting[0].Common().ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rec
+	return waiting[0]
 }
 
 // requestAndAnswer makes a request, moves it to state, and returns its ID.
@@ -61,7 +57,7 @@ func requestAndAnswer(t *testing.T, args []string, state string) string {
 	t.Helper()
 	rec := newRequest(t, args)
 	rec.State = state
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	return rec.ID
@@ -151,12 +147,13 @@ func TestPostsApprovedTextAfterFileChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The runner runs an approval that came after the agent stopped waiting.
-	code := runnerMain(id)
+	// A rerun would read the rewritten file and file a new request, so the
+	// approved one is run by its ID, as the runner does.
+	code := reportOrRunOutput(id, findGitHubAdapter(t), io.Discard)
 
 	posted, err := os.ReadFile(env.calls + ".body")
 	if code != 0 || err != nil || string(posted) != "approved text" {
-		t.Fatalf("runner returned %d and gh read %q (%v), want the approved text", code, posted, err)
+		t.Fatalf("run returned %d and gh read %q (%v), want the approved text", code, posted, err)
 	}
 }
 
@@ -202,8 +199,8 @@ func TestRetryAsksAgainOnlyAfterFailure(t *testing.T) {
 
 			code := requestWrite(append([]string{retryOption}, args...))
 
-			if code != tc.code || len(approval.Queue(false)) != tc.waiting {
-				t.Errorf("retry returned %d with %d waiting, want %d and %d", code, len(approval.Queue(false)), tc.code, tc.waiting)
+			if code != tc.code || len(approval.Queued()) != tc.waiting {
+				t.Errorf("retry returned %d with %d waiting, want %d and %d", code, len(approval.Queued()), tc.code, tc.waiting)
 			}
 			if calls := countCalls(t, env.calls); calls != 1 {
 				t.Errorf("gh ran %d times, want 1", calls)
@@ -235,7 +232,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	args := []string{"pr", "ready", "12"}
 	rec := newRequest(t, args)
 	rec.Dismissed = true
-	if err := approval.SaveKeepingAge(&rec); err != nil {
+	if err := approval.SaveKeepingAge(rec); err != nil {
 		t.Fatal(err)
 	}
 	// The fake pde-pr-approve logs how it was started.
@@ -246,7 +243,7 @@ func TestRerunShowsDismissedRequestAgain(t *testing.T) {
 	if code != exitWaiting {
 		t.Errorf("rerun returned %d, want %d", code, exitWaiting)
 	}
-	if queued := approval.Queue(false); len(queued) != 1 {
+	if queued := approval.Queued(); len(queued) != 1 {
 		t.Errorf("%d requests in the popup queue, want 1", len(queued))
 	}
 	want := fmt.Sprintf("pde-gh-write: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", rec.ID)
@@ -393,11 +390,27 @@ func TestRerunSurvivesFailedRepoLookup(t *testing.T) {
 // must be refused before anyone is asked, with only the scan's place shown.
 func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 	env := setupFlow(t, "")
+	repo := initScannedCheckout(t)
+	chdir(t, repo)
+
+	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
+
+	if code != exitRejected || len(approval.Queued()) != 0 || countCalls(t, env.calls) != 0 {
+		t.Fatalf("returned %d with %d waiting after %d gh calls, want refusal and none", code, len(approval.Queued()), countCalls(t, env.calls))
+	}
+	if out := env.output.String(); !strings.Contains(out, "private-term text:3") || strings.Contains(out, "hint") {
+		t.Errorf("output = %q, want the scan's place and not the text", out)
+	}
+}
+
+// Makes a git checkout whose ci/scan refuses any text with "hint" in it, and
+// returns its folder.
+func initScannedCheckout(t *testing.T) string {
+	t.Helper()
 	repo := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
 	}
-	// This stand-in for ci/scan refuses any text with "hint" in it.
 	scan := "if grep -q hint; then echo 'private-term text:3'; exit 1; fi\n"
 	if err := os.MkdirAll(filepath.Join(repo, "ci"), 0o755); err != nil {
 		t.Fatal(err)
@@ -405,16 +418,7 @@ func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "ci", "scan"), []byte(scan), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	chdir(t, repo)
-
-	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
-
-	if code != exitRejected || len(approval.Queue(false)) != 0 || countCalls(t, env.calls) != 0 {
-		t.Fatalf("returned %d with %d waiting after %d gh calls, want refusal and none", code, len(approval.Queue(false)), countCalls(t, env.calls))
-	}
-	if out := env.output.String(); !strings.Contains(out, "private-term text:3") || strings.Contains(out, "hint") {
-		t.Errorf("output = %q, want the scan's place and not the text", out)
-	}
+	return repo
 }
 
 func chdir(t *testing.T, dir string) {
@@ -436,7 +440,7 @@ func installFakeApproveProgram(t *testing.T) string {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	fake := approvaltest.WriteScript(t, dir, "pde-pr-approve", `echo "$*" >> '`+log+`'`)
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	return log
 }
 

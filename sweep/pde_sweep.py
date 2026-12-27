@@ -507,15 +507,15 @@ def read_updated(record: dict[str, Any]) -> datetime:
 
 
 def describe_request(record: dict[str, Any]) -> str:
-    """Return one line naming a request, where it acts and its command.
+    """Return one line naming a request, where it acts and what it does.
 
     Args:
         record: One request file.
 
     Returns:
-        A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``. Another tool's request is named by the
-        ``card`` object in its file, as ``describe_approval_card`` shows.
+        A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r merge
+        #15 | title``. The text after the time comes from the ``card``
+        object in the file, as ``describe_approval_card`` shows.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
@@ -523,34 +523,15 @@ def describe_request(record: dict[str, Any]) -> str:
         f"{str(record.get('id', ''))[:8]} {record.get('state')}{dismissed}"
         f" {updated}"
     )
-    tool = record.get("tool")
+    # A file edited by hand may hold any JSON value as its card.
     approval_card = record.get("card")
-    # A file with no tool is a GitHub request. Another tool's request with
-    # no card object falls through to the payload below.
-    is_other_tool = isinstance(tool, str) and tool != "github"
-    has_approval_card = isinstance(approval_card, dict)
-    if is_other_tool and has_approval_card:
-        return f"{head} {describe_approval_card(approval_card)}"
-    # A GitHub request keeps its gh command in the payload. A file edited
-    # by hand may hold any JSON value there.
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        payload = {}
-    args = payload.get("args")
-    if not isinstance(args, list):
-        args = []
-    command = " ".join([arg for arg in args if isinstance(arg, str)][:2])
-    title = (
-        payload.get("pr_title")
-        or payload.get("title")
-        or record.get("session_title")
-        or "-"
-    )
-    return f"{head} {payload.get('repo') or '-'} {command} | {title}"
+    if not isinstance(approval_card, dict):
+        approval_card = {}
+    return f"{head} {describe_approval_card(approval_card)}"
 
 
 def describe_approval_card(card: dict[str, Any]) -> str:
-    """Return where another tool's request acts, what it does and its subject.
+    """Return where a request acts, what it does and its subject.
 
     Args:
         card: The ``card`` object of a request file, which holds what
@@ -558,17 +539,20 @@ def describe_approval_card(card: dict[str, Any]) -> str:
 
     Returns:
         Text such as ``PROJ project Tracker close issue #12 | Save
-        fails``. A tool, action or target that is not text is left out.
-        A place or subject that is missing or not text shows as ``-``.
+        fails``. A tool, action or target that is missing or not text
+        is left out, so a card with only a label and a place gives
+        ``PROJ project Tracker | -``. A place or subject that is
+        missing or not text shows as ``-``, so an empty card gives
+        ``- | -``.
     """
     text = {
         key: value for key, value in card.items() if isinstance(value, str)
     }
-    parts = [text.get("tool"), text.get("action"), text.get("target")]
-    command = " ".join(part for part in parts if part)
     where = text.get("where") or "-"
+    parts = [where, text.get("tool"), text.get("action"), text.get("target")]
+    what = " ".join(part for part in parts if part)
     subject = text.get("subject") or "-"
-    return f"{where} {command} | {subject}"
+    return f"{what} | {subject}"
 
 
 def list_live_runs(state: Path, now: datetime) -> list[Path]:

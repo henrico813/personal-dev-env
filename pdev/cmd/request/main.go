@@ -1,5 +1,5 @@
 // Package main is the request program, which asks the user before an agent
-// changes a tool other than GitHub, and runs the change once approved.
+// changes any registered tool, and runs the change once approved.
 package main
 
 import (

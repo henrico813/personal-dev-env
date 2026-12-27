@@ -2,6 +2,7 @@ package approval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,38 +11,51 @@ import (
 	"time"
 )
 
-// A fake GitHub Runner that counts its runs and returns err from each.
+// A fake Runner for tool "demo" that counts its runs and returns err from each.
 type countingRunner struct {
 	calls int
 	err   error
 }
 
-func (r *countingRunner) Tool() string { return GitHubTool }
+func (r *countingRunner) Tool() string { return "demo" }
 
 func (r *countingRunner) Run(context.Context, RunInput) (RunResult, error) {
 	r.calls++
 	return RunResult{Output: "done\n"}, r.err
 }
 
-// A fake GitHub Runner that sends on ran each time it runs.
+// A fake Runner for tool "demo" that sends on ran each time it runs.
 type reportingRunner struct {
 	ran chan struct{}
 }
 
-func (r reportingRunner) Tool() string { return GitHubTool }
+func (r reportingRunner) Tool() string { return "demo" }
 
 func (r reportingRunner) Run(context.Context, RunInput) (RunResult, error) {
 	r.ran <- struct{}{}
 	return RunResult{}, nil
 }
 
-// Saves an approved request with id in a new state folder and returns the
-// folder that holds approval-runs.log.
+// Saves an approved request of tool "demo" with id in new state and config
+// folders, and returns the folder that holds approval-runs.log.
 func saveApproved(t *testing.T, id string) string {
 	t.Helper()
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	if err := Save(Record{Shared: Shared{ID: id, State: StateApproved}, Args: []string{"pr", "ready", "12"}}); err != nil {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	writeRegistryFile(t, "demo.json", `{"tool": "demo", "program": "/srv/project/bin/demo-adapter"}`)
+	payload := json.RawMessage(`{"add":["rule one"]}`)
+	rec := &Record{
+		Version:       RecordVersion,
+		ID:            id,
+		Tool:          "demo",
+		Action:        "add-rules",
+		Adapter:       "/srv/project/bin/demo-adapter",
+		Payload:       payload,
+		PayloadSHA256: hashSHA256(payload),
+		State:         StateApproved,
+	}
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	return filepath.Join(state, "pde")
@@ -64,8 +78,10 @@ func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "req1 github ") {
-		t.Errorf("run log %q, want one line for req1 and github", log)
+	loggedOnce := len(lines) == 1
+	loggedDemoRun := strings.HasPrefix(lines[0], "req1 demo ")
+	if !loggedOnce || !loggedDemoRun {
+		t.Errorf("run log %q, want one line for req1 and demo", log)
 	}
 }
 
@@ -83,7 +99,7 @@ func TestRunApprovedNeverRetriesRunnerError(t *testing.T) {
 	}
 }
 
-// pdev answer and the popup hold Lock while they change a GitHub record. A run
+// The popup and the phone question hold Lock while they save an answer. A run
 // under another lock could run a request the user is declining at that moment.
 func TestRunApprovedWaitsForRecordLock(t *testing.T) {
 	saveApproved(t, "req3")
@@ -107,7 +123,145 @@ func TestRunApprovedWaitsForRecordLock(t *testing.T) {
 	}
 	// Releasing the lock lets the waiting call run the request once.
 	lock.Close()
-	if outcome := <-done; outcome != OutcomeRan || len(runner.ran) != 1 {
+	outcome := <-done
+	outcomeRan := outcome == OutcomeRan
+	ranOnce := len(runner.ran) == 1
+	if !outcomeRan || !ranOnce {
 		t.Errorf("outcome %v after %d runs, want ran after 1", outcome, len(runner.ran))
+	}
+}
+
+// An approved record runs its program once with the approved payload, and
+// saves the key it replied. A second call reports ran earlier and starts nothing.
+func TestRunApprovedRunsOnceKeepsResult(t *testing.T) {
+	runner := writeProgram(t, `cat >> "$0.runs"; echo >> "$0.runs"; echo '{"protocol": 1, "exit": 0, "output": "added", "key": "app-31"}'`)
+	rec := createApproved(t, runner)
+
+	first, _, err := RunApproved(rec.ID, runner)
+	second, _, _ := RunApproved(rec.ID, runner)
+
+	saved, loadErr := LoadRecord(rec.ID)
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	runs, _ := os.ReadFile(runner.entry.Program + ".runs")
+	ranFirst := first == OutcomeRan
+	reportedEarlierRun := second == OutcomeRanEarlier
+	savedRan := saved.State == StateRan
+	savedKey := saved.Key == "app-31"
+	if !ranFirst || !reportedEarlierRun || !savedRan || !savedKey {
+		t.Errorf("outcomes %v (%v) then %v, saved %q with key %q, want ran then ran earlier with key app-31", first, err, second, saved.State, saved.Key)
+	}
+	// Saving escapes "<", so the program gets the payload as saved.
+	ranOnce := strings.Count(string(runs), "\n") == 1
+	gotSavedPayload := strings.Contains(string(runs), `"payload":{"add":["a \u003c b"]}`)
+	if !ranOnce || !gotSavedPayload {
+		t.Errorf("program got %q, want the approved payload once", runs)
+	}
+}
+
+// The user approved one payload from one registered program. A payload
+// changed after approval, an adapter the registry does not name, or a runner
+// of another tool must leave the request approved and run nothing.
+func TestRunApprovedChecksRecordBeforeRun(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(t *testing.T, rec *Record, runner *execAdapter)
+		want   Outcome
+	}{
+		{
+			name: "payload edited without its hash",
+			change: func(_ *testing.T, rec *Record, _ *execAdapter) {
+				rec.Payload = json.RawMessage(`{"add":["a > b"]}`)
+			},
+			want: OutcomeRefused,
+		},
+		{
+			name: "registry names another program",
+			change: func(t *testing.T, _ *Record, _ *execAdapter) {
+				writeRegistryFile(t, "demo.json", `{"tool": "demo", "program": "/srv/project/bin/new-adapter"}`)
+			},
+			want: OutcomeRefused,
+		},
+		{
+			name: "record saved before its tool had a registry file",
+			change: func(_ *testing.T, rec *Record, _ *execAdapter) {
+				rec.Adapter = "demo-adapter"
+			},
+			want: OutcomeRefused,
+		},
+		{
+			name: "runner of another tool",
+			change: func(_ *testing.T, _ *Record, runner *execAdapter) {
+				runner.entry.Tool = "other"
+			},
+			want: OutcomeFailed,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := writeProgram(t, `echo run >> "$0.runs"; echo '{"protocol": 1, "exit": 0, "output": "added"}'`)
+			rec := createApproved(t, runner)
+			tc.change(t, rec, &runner)
+			if err := Write(rec); err != nil {
+				t.Fatal(err)
+			}
+
+			outcome, _, err := RunApproved(rec.ID, runner)
+
+			saved, loadErr := LoadRecord(rec.ID)
+			if loadErr != nil {
+				t.Fatal(loadErr)
+			}
+			gotWantedOutcome := outcome == tc.want
+			stayedApproved := saved.State == StateApproved
+			if !gotWantedOutcome || !stayedApproved {
+				t.Errorf("outcome %v (%v), saved state %q, want %v and still approved", outcome, err, saved.State, tc.want)
+			}
+			if _, err := os.Stat(runner.entry.Program + ".runs"); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("program ran (%v), want no run", err)
+			}
+		})
+	}
+}
+
+// A run that times out, or fails without saying the tool is unchanged, may
+// already have changed the tool. It must be saved as
+// interrupted, so no later call runs it again.
+func TestRunApprovedInterruptsUntrustedRuns(t *testing.T) {
+	runTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { runTimeout = 10 * time.Minute })
+	cases := []struct {
+		name   string
+		script string
+	}{
+		{
+			name:   "times out",
+			script: `sleep 10; echo '{"protocol": 1, "exit": 0, "output": "added"}'`,
+		},
+		{
+			name:   "failed without unchanged",
+			script: `echo '{"protocol": 1, "exit": 1, "output": "lost connection"}'`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := writeProgram(t, tc.script)
+			rec := createApproved(t, runner)
+
+			first, _, _ := RunApproved(rec.ID, runner)
+			second, _, _ := RunApproved(rec.ID, runner)
+
+			saved, err := LoadRecord(rec.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			interruptedFirst := first == OutcomeInterrupted
+			interruptedSecond := second == OutcomeInterrupted
+			savedInterrupted := saved.State == StateInterrupted
+			if !interruptedFirst || !interruptedSecond || !savedInterrupted {
+				t.Errorf("outcomes %v then %v, saved state %q, want interrupted", first, second, saved.State)
+			}
+		})
 	}
 }

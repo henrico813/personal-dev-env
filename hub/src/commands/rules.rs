@@ -1,26 +1,18 @@
-//! Runs `hub rules`, which prints the live rules of `rules.md`, and `hub rules
-//! prune`, which archives ended rules. A rule is a `- ` line. A tag at its
-//! end, such as `(until: 2026-12-01)`, says when it ends, and a rule with no
-//! tag stays live.
+//! Runs `hub rules`, which prints the rules of `rules.md` that still
+//! hold, and `hub rules prune`, which moves ended rules to
+//! `rules-archive.md`. A rule is a `- ` line, and a tag at its end,
+//! such as `(until: never)`, says when it ends. A rule with no tag stays live.
 //!
-//! This module also runs `hub approval`, which writes a change to
-//! `rules.md` for `request`, a program in this repository's `pdev`
-//! folder. `request` asks the user about the change. It runs the
-//! command once to check the change and, after the user's yes, once more to
-//! write it. The command itself does not check for that yes.
-//! `rules-approved.json` holds the SHA-256 hash of each line the user
-//! approved.
-//!
-//! `hub rules propose` and `hub rules adopt` ask the user through
-//! `request`, and `hub rules carry` copies approved rules to a new
-//! run folder.
+//! This module also runs `hub approval`, which `request` calls to check a
+//! change to `rules.md` and to write it after the user's yes, a yes that
+//! only `request` checks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -33,17 +25,44 @@ use sha2::{Digest, Sha256};
 use super::Outcome;
 use crate::external::cards::{CardKey, ListedCard, Stage};
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
+use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in};
 use crate::shared::{HubError, Tools};
 
 /// Past this many live rules, `hub handoff` warns, since every new hub
 /// reads them all.
 pub(crate) const LIVE_RULE_LIMIT: usize = 40;
 
-/// Prune, carry and each approved change hold this lock from their read
-/// of `rules.md` to their last write, so none undoes another.
+/// Prune and each approved change hold this lock from their read of
+/// `rules.md` to their last write, so neither undoes the other.
 const RULES_LOCK: &str = "rules.md.lock";
 /// Holds each approved line's hash, with the request and day of its approval.
 const APPROVED_LINES_FILE: &str = "rules-approved.json";
+/// Holds the rules that ended.
+const ARCHIVE_FILE: &str = "rules-archive.md";
+/// The files an approved change reads or writes. A link in place of one
+/// would take a write out of the run folder.
+const CHANGE_FILES: [&str; 4] = ["rules.md", ARCHIVE_FILE, APPROVED_LINES_FILE, RULES_LOCK];
+
+/// The widest row a card may hold. Herdr's popup shows 37 columns of a row
+/// and cuts the rest with no mark.
+const CARD_WIDTH: usize = 37;
+/// Ends the card's `where` row, after the run folder's name.
+const WHERE_ROW_END: &str = "/rules.md";
+/// The rows Herdr's popup has left for the preview under a session line.
+const PREVIEW_ROWS: usize = 3;
+/// Starts each preview row that goes on with the line of the row above.
+const CONTINUED_ROW: &str = ".. ";
+
+/// Says in a refusal why a character outside U+0020 to U+007E is refused.
+const ONLY_PLAIN_ASCII: &str = "A card shows only plain ASCII characters as they are.";
+/// Ends the refusal of a line that `rules.md` holds, which the agent cannot
+/// write another way.
+const ASK_USER_TO_CORRECT: &str =
+    "Ask the user to correct the line in rules.md by hand. Then file the request again.";
+/// Ends the refusal of a `remove` or `adopt` line that is no rule, such as a
+/// heading.
+const LIST_ONLY_RULES: &str =
+    "List only rules in the request. Ask the user to edit any other line of rules.md by hand.";
 
 /// The end tag at the end of a rule, such as `(until: never)`.
 static END_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(until: ([^()]+)\)\s*$").unwrap());
@@ -68,7 +87,7 @@ pub(crate) struct SortedRules {
 
 /// The action word an agent passes to `request`, such as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApprovalAction {
+enum ApprovalAction {
     Add,
     Change,
     /// Moves the lines to `rules-archive.md`, as prune does.
@@ -78,6 +97,13 @@ pub enum ApprovalAction {
 }
 
 impl ApprovalAction {
+    const EVERY: [ApprovalAction; 4] = [
+        ApprovalAction::Add,
+        ApprovalAction::Change,
+        ApprovalAction::End,
+        ApprovalAction::Adopt,
+    ];
+
     /// Returns the action word as the agent wrote it, such as `end-rules`.
     fn as_str(self) -> &'static str {
         match self {
@@ -93,15 +119,38 @@ impl FromStr for ApprovalAction {
     type Err = String;
 
     fn from_str(name: &str) -> Result<ApprovalAction, String> {
-        [
-            ApprovalAction::Add,
-            ApprovalAction::Change,
-            ApprovalAction::End,
-            ApprovalAction::Adopt,
-        ]
-        .into_iter()
-        .find(|action| action.as_str() == name)
-        .ok_or_else(|| format!("unknown action {name}"))
+        let known = ApprovalAction::EVERY.map(ApprovalAction::as_str);
+        ApprovalAction::EVERY
+            .into_iter()
+            .find(|action| action.as_str() == name)
+            .ok_or_else(|| {
+                format!(
+                    "unknown action {}. Use one of {}.",
+                    replace_refused_characters(name),
+                    known.join(", ")
+                )
+            })
+    }
+}
+
+/// Where a line of a request comes from, which decides what a refusal tells
+/// the agent to do next.
+#[derive(Clone, Copy)]
+enum LineOrigin {
+    /// An `add` line, which the agent wrote and can write another way.
+    Proposed,
+    /// A `remove` or `adopt` line, which names a line that `rules.md` holds.
+    Held,
+}
+
+impl LineOrigin {
+    /// Picks the next step for a refused line. The agent cannot write a held
+    /// line another way, so `held_fix` sends it to the user.
+    fn pick_fix<'a>(self, own_fix: &'a str, held_fix: &'a str) -> &'a str {
+        match self {
+            LineOrigin::Proposed => own_fix,
+            LineOrigin::Held => held_fix,
+        }
     }
 }
 
@@ -113,18 +162,25 @@ pub enum AdapterStep {
     Run,
 }
 
-/// The lines of one change, as the request file gives them. Hub compares
-/// and writes each line byte for byte. `hub rules propose` and `hub rules
-/// adopt` write that file.
+/// The lines of one change, as the agent's request file gives them. Hub
+/// compares and writes each line byte for byte.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct RulesPayload {
+struct RuleLines {
     add: Vec<String>,
-    /// Lines to take out of `rules.md`. Prepare refuses the change when one
-    /// is missing, and run fails without writing.
+    /// Lines to take out of `rules.md`, which must hold each one once.
     remove: Vec<String>,
     /// Lines in `rules.md` to record as approved.
     adopt: Vec<String>,
+}
+
+/// What prepare saves for run, which is all that run writes.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApprovedPayload {
+    /// The path the card named, with every link in it resolved.
+    folder: String,
+    lines: RuleLines,
 }
 
 /// The contents of `rules-approved.json`. `lines` maps each approved line's
@@ -141,9 +197,6 @@ struct ApprovedLines {
 struct ApprovedLine {
     request: String,
     approved: Date,
-    /// The run folder `hub rules carry` copied the line from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    from: Option<String>,
 }
 
 /// One call from `request`, as JSON on standard input.
@@ -151,18 +204,40 @@ struct ApprovedLine {
 struct AdapterCall {
     protocol: u32,
     action: String,
-    /// The folder `request` ran in, which `hub approval`
-    /// opens as the run folder.
+    /// The folder `request` ran in, which must be a hub's run folder.
     directory: PathBuf,
-    /// The JSON of the file the agent passed to `request`, sent to
-    /// prepare.
+    /// The JSON of the file the agent passed to `request`, sent to prepare.
+    /// Hub reads the lines from the call's text, as `PrepareInput` says.
     #[serde(default)]
     input: Value,
     #[serde(default)]
     request_id: String,
-    /// The payload prepare returned, sent to run.
+    /// What prepare returned for the request, sent to run.
     #[serde(default)]
     payload: Value,
+}
+
+/// The agent's file inside a prepare call, read from the call's text. There
+/// serde refuses a key written twice, where a parsed `Value` keeps the last
+/// copy without a word.
+#[derive(Deserialize)]
+struct PrepareInput {
+    input: RuleLines,
+}
+
+/// The saved payload inside a run call, read from the call's text as
+/// `PrepareInput` is.
+#[derive(Deserialize)]
+struct RunInput {
+    payload: ApprovedPayload,
+}
+
+/// A change that passed every check that needs no read of `rules.md`.
+struct CheckedChange {
+    action: ApprovalAction,
+    lines: RuleLines,
+    /// The hub's folder, with every link in its path resolved.
+    run: RunFolder,
 }
 
 /// Why a run failed, where `unchanged` means it changed no file.
@@ -211,139 +286,21 @@ pub fn run_rules(
     Ok(Outcome { lines })
 }
 
-/// Sends the lines of `file` to `request hub-rules`, which runs
-/// in the run folder. Returns `HubError::Exited` with the code when
-/// `request` exits nonzero, such as 3 for no answer yet. A line
-/// that starts with `was: ` names a rule to remove, and each other line
-/// that is not empty is a new rule. With `retry`, a request for the same
-/// lines whose run failed and changed nothing is asked again.
-pub fn run_rules_propose(
-    request_approval: &Path,
-    run: &RunFolder,
-    action: ApprovalAction,
-    file: &Path,
-    retry: bool,
-) -> Result<Outcome, HubError> {
-    let text = fs::read_to_string(file).map_err(|source| HubError::File {
-        path: file.to_owned(),
-        source,
-    })?;
-    let mut payload = RulesPayload::default();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        match line.strip_prefix("was: ") {
-            Some(old) => payload.remove.push(old.to_owned()),
-            None => payload.add.push(line.to_owned()),
-        }
-    }
-    ask_for_approval(request_approval, run, action, &payload, retry)
-}
-
-/// Asks the user, through `request` as propose does, to approve
-/// each `- ` line of `rules.md` that has no hash. Ended lines count too.
-/// `retry` asks again after a failed run, as in propose.
-pub fn run_rules_adopt(
-    request_approval: &Path,
-    run: &RunFolder,
-    retry: bool,
-) -> Result<Outcome, HubError> {
-    let text = run.read_optional_file("rules.md")?;
-    let approved = read_approved_lines(run)?;
-    let mut payload = RulesPayload::default();
-    for line in text.lines().filter(|line| line.starts_with("- ")) {
-        let is_unapproved = !approved.lines.contains_key(&hash_line(line));
-        if is_unapproved && !payload.adopt.iter().any(|seen| seen == line) {
-            payload.adopt.push(line.to_owned());
-        }
-    }
-    if payload.adopt.is_empty() {
-        return Ok(Outcome::from_line("nothing to adopt"));
-    }
-    ask_for_approval(
-        request_approval,
-        run,
-        ApprovalAction::Adopt,
-        &payload,
-        retry,
-    )
-}
-
-/// Copies each live rule that has a hash from the old run folder to
-/// the new one. Each copied approval gets a `from` field that names
-/// the old folder. Carry asks the user nothing, so a rule without a
-/// hash stays behind.
-pub fn run_rules_carry(
-    tools: &Tools<'_>,
-    old: &RunFolder,
-    new: &RunFolder,
-    today: Date,
-) -> Result<Outcome, HubError> {
-    // Carry would wait forever on its own lock if it locked one folder
-    // twice.
-    if fs::canonicalize(old.path()).ok() == fs::canonicalize(new.path()).ok() {
-        return Err(HubError::Usage(
-            "--from names the same folder as --run".to_owned(),
-        ));
-    }
-    let _old_lock = take_file_lock(&old.path().join(RULES_LOCK))?;
-    let _new_lock = take_file_lock(&new.path().join(RULES_LOCK))?;
-    let sorted = sort_rules(&old.read_optional_file("rules.md")?, tools, today);
-    let old_approved = read_approved_lines(old)?;
-    let mut new_text = new.read_optional_file("rules.md")?;
-    let mut new_approved = read_approved_lines(new)?;
-    let from = old.path().display().to_string();
-    let (mut carried, mut left_out) = (0, 0);
-    for line in sorted.kept.iter().filter(|line| line.starts_with("- ")) {
-        let hash = hash_line(line);
-        let Some(approval) = old_approved.lines.get(&hash) else {
-            left_out += 1;
-            continue;
-        };
-        let has_line = new_text.lines().any(|kept| kept == line);
-        if has_line && new_approved.lines.contains_key(&hash) {
-            continue;
-        }
-        // The new folder may already hold the line, such as one copied by
-        // hand, or only its hash. Add the part it lacks. When the new
-        // folder already has the hash, keep its approval entry as it is.
-        if !has_line {
-            if !new_text.is_empty() && !new_text.ends_with('\n') {
-                new_text.push('\n');
-            }
-            new_text.push_str(&format!("{line}\n"));
-        }
-        new_approved
-            .lines
-            .entry(hash)
-            .or_insert_with(|| ApprovedLine {
-                from: Some(from.clone()),
-                ..approval.clone()
-            });
-        carried += 1;
-    }
-    if carried > 0 {
-        write_file_whole(&new.path().join("rules.md"), &new_text)?;
-        write_approved_lines(new, &new_approved)?;
-    }
-    Ok(Outcome::from_line(format!(
-        "carried {carried} approved live rules; left out {left_out} without approval"
-    )))
-}
-
-/// Answers one JSON call from `request` with one JSON line. Prepare
-/// checks a proposed change and builds the approval card, the summary the
-/// user reads before answering. Run writes the change after the user's yes.
+/// Answers one JSON call from `request` with one JSON line, where a refusal
+/// or a failed run is an `Ok` reply. `runs_folder` is the folder hubs make
+/// their run folders in, and a change to a folder that is not right inside it
+/// is refused.
 ///
 /// # Errors
-/// Returns an error only when the call does not parse or its protocol is
-/// not 1. A refusal or a failed run is an `Ok` reply whose JSON holds
-/// `refused` or an `exit` of 1. After an error on the run step,
-/// `request` treats the change as possibly made.
+/// Returns an error only when the call does not parse or its protocol is not
+/// 1, and `request` then treats a run as possibly made.
 pub fn run_approval_adapter(
     step: AdapterStep,
-    call: &str,
+    call_text: &str,
+    runs_folder: &Path,
     today: Date,
 ) -> Result<Outcome, HubError> {
-    let call: AdapterCall = serde_json::from_str(call)
+    let call: AdapterCall = serde_json::from_str(call_text)
         .map_err(|error| HubError::Usage(format!("not an adapter call, {error}")))?;
     if call.protocol != 1 {
         return Err(HubError::Usage(format!(
@@ -352,10 +309,9 @@ pub fn run_approval_adapter(
         )));
     }
     let mut reply = match step {
-        AdapterStep::Prepare => {
-            prepare_rule_change(call).unwrap_or_else(|reason| json!({"refused": reason}))
-        }
-        AdapterStep::Run => match write_approved_change(call, today) {
+        AdapterStep::Prepare => prepare_rule_change(&call, call_text, runs_folder)
+            .unwrap_or_else(|reason| json!({"refused": reason})),
+        AdapterStep::Run => match write_approved_change(&call, call_text, runs_folder, today) {
             Ok(output) => json!({"exit": 0, "output": output, "unchanged": false}),
             Err(failure) => json!({
                 "exit": 1,
@@ -368,48 +324,101 @@ pub fn run_approval_adapter(
     Ok(Outcome::from_line(reply.to_string()))
 }
 
-/// Checks a proposal against `rules.md` and returns the payload and the
-/// approval card. It only reads files. Each `Err` holds the refusal text
-/// that `request` prints.
-fn prepare_rule_change(call: AdapterCall) -> Result<Value, String> {
-    let action: ApprovalAction = call.action.parse()?;
-    let payload: RulesPayload =
-        serde_json::from_value(call.input).map_err(|error| error.to_string())?;
-    check_payload_shape(action, &payload)?;
-    let run = RunFolder::open(&call.directory).map_err(|error| error.to_string())?;
-    let text = run
+/// Checks a proposal and returns the payload and the approval card, which
+/// both come from the lines read here. It only reads files, and each `Err`
+/// holds the refusal text that `request` prints.
+fn prepare_rule_change(
+    call: &AdapterCall,
+    call_text: &str,
+    runs_folder: &Path,
+) -> Result<Value, String> {
+    let change = check_rule_change(AdapterStep::Prepare, call, call_text, runs_folder)?;
+    let text = change
+        .run
         .read_optional_file("rules.md")
         .map_err(|error| error.to_string())?;
-    let has_line = |line: &&String| text.lines().any(|kept| kept == *line);
-    let mut every_line = payload
-        .add
-        .iter()
-        .chain(&payload.remove)
-        .chain(&payload.adopt);
-    if let Some(line) = every_line.find(|line| line.contains(['\n', '\r'])) {
-        return Err(format!("{line:?} holds a line break"));
-    }
-    if let Some(line) = payload.add.iter().find(|line| !line.starts_with("- ")) {
-        return Err(format!(
-            "'{line}' does not start with '- ', so it is not a rule"
-        ));
-    }
-    let mut old_lines = payload.remove.iter().chain(&payload.adopt);
-    if let Some(line) = old_lines.find(|line| !has_line(line)) {
-        return Err(format!("'{line}' is not in rules.md"));
-    }
-    if let Some(line) = payload.add.iter().find(has_line) {
-        return Err(format!("'{line}' is already in rules.md"));
-    }
-    let card = build_approval_card(action, &payload);
+    check_lines_fit_rules(&change.lines, &text)?;
+    let card = build_approval_card(change.action, &change.lines, change.run.path());
+    let payload = ApprovedPayload {
+        folder: change.run.path().to_string_lossy().into_owned(),
+        lines: change.lines,
+    };
     Ok(json!({"payload": payload, "card": card}))
 }
 
-/// Refuses a payload whose kinds of lines do not match its action.
-fn check_payload_shape(action: ApprovalAction, payload: &RulesPayload) -> Result<(), String> {
-    let adds = !payload.add.is_empty();
-    let removes = !payload.remove.is_empty();
-    let adopts = !payload.adopt.is_empty();
+/// Checks one call's change for prepare and for run alike, in every way that
+/// needs no read of `rules.md`. Each `Err` is a refusal that says what is
+/// wrong.
+fn check_rule_change(
+    step: AdapterStep,
+    call: &AdapterCall,
+    call_text: &str,
+    runs_folder: &Path,
+) -> Result<CheckedChange, String> {
+    let action: ApprovalAction = call.action.parse()?;
+    let (lines, saved_folder) = read_call_lines(step, call, call_text)?;
+    check_payload_shape(action, &lines)?;
+    check_line_forms(&lines)?;
+    let run = open_hub_folder(&call.directory, runs_folder)?;
+    let folder_now = run.path().to_string_lossy();
+    if let Some(saved_folder) = saved_folder.filter(|saved| *saved != folder_now) {
+        return Err(format!(
+            "the folder is now {folder_now}, and the card named {}. \
+             File the request again.",
+            replace_refused_characters(&saved_folder)
+        ));
+    }
+    check_files_are_plain(&run)?;
+    Ok(CheckedChange { action, lines, run })
+}
+
+/// Reads the step's lines from the call's text, and for run the folder that
+/// prepare saved with them. Serde also reads a list as a struct's fields in
+/// order, so a body that is no JSON object is refused first.
+fn read_call_lines(
+    step: AdapterStep,
+    call: &AdapterCall,
+    call_text: &str,
+) -> Result<(RuleLines, Option<String>), String> {
+    match step {
+        AdapterStep::Prepare => {
+            if !call.input.is_object() {
+                return Err("the request file does not hold one JSON object".to_owned());
+            }
+            let PrepareInput { input } =
+                serde_json::from_str(call_text).map_err(|error| describe_input_error(&error))?;
+            Ok((input, None))
+        }
+        AdapterStep::Run => {
+            // A payload that is no object has no `lines`, so this refuses both.
+            if !call.payload["lines"].is_object() {
+                return Err(
+                    "the payload is not one that prepare returned. File the request again."
+                        .to_owned(),
+                );
+            }
+            let RunInput { payload } =
+                serde_json::from_str(call_text).map_err(|error| describe_input_error(&error))?;
+            Ok((payload.lines, Some(payload.folder)))
+        }
+    }
+}
+
+/// Returns serde's reason without its line and column, which count in the
+/// adapter call and not in the agent's file.
+fn describe_input_error(error: &serde_json::Error) -> String {
+    let reason = error.to_string();
+    match reason.rfind(" at line ") {
+        Some(end) => reason[..end].to_owned(),
+        None => reason,
+    }
+}
+
+/// Refuses lines whose kinds do not match the action.
+fn check_payload_shape(action: ApprovalAction, lines: &RuleLines) -> Result<(), String> {
+    let adds = !lines.add.is_empty();
+    let removes = !lines.remove.is_empty();
+    let adopts = !lines.adopt.is_empty();
     let (fits, kinds) = match action {
         ApprovalAction::Add => (adds && !removes && !adopts, "add lines only"),
         ApprovalAction::Change => (adds && removes && !adopts, "remove and add lines"),
@@ -419,86 +428,292 @@ fn check_payload_shape(action: ApprovalAction, payload: &RulesPayload) -> Result
     if fits {
         Ok(())
     } else {
-        Err(format!("{} takes {kinds}", action.as_str()))
+        Err(format!(
+            "{} takes {kinds}. Change the lists in the request file to fit.",
+            action.as_str()
+        ))
     }
 }
 
-/// Builds the approval card, with the change as a diff. An adopt line gets
-/// two spaces where a changed line has `-` or `+`, since `rules.md` keeps the
-/// line as it is.
-///
-/// The phone question shows the card's action and subject, and not the
-/// diff. A one-line change has its line as the subject and `ask` as its
-/// `phone` value, so the question holds the whole change. A longer change
-/// has a count as the subject and `notice` as its `phone` value.
-/// `request` then sends nothing to the phone, and the user answers
-/// in the Herdr popup or a terminal.
-fn build_approval_card(action: ApprovalAction, payload: &RulesPayload) -> Value {
-    let marked: Vec<(&str, &String)> = payload
+/// Refuses a line that a card could not show as `rules.md` would hold it, in
+/// every list alike. The character check comes first, so no later message
+/// prints a refused character raw.
+fn check_line_forms(lines: &RuleLines) -> Result<(), String> {
+    let proposed = lines.add.iter().map(|line| (line, LineOrigin::Proposed));
+    let held = lines.remove.iter().chain(&lines.adopt);
+    let every_line = proposed.chain(held.map(|line| (line, LineOrigin::Held)));
+    let mut seen = BTreeSet::new();
+    for (line, origin) in every_line {
+        if let Some(refused) = line.chars().find(|character| !is_plain_ascii(*character)) {
+            return Err(format!(
+                "'{}' holds U+{:04X}. {ONLY_PLAIN_ASCII} {}",
+                replace_refused_characters(line),
+                u32::from(refused),
+                origin.pick_fix(
+                    "Write the line with plain ASCII characters only.",
+                    ASK_USER_TO_CORRECT
+                )
+            ));
+        }
+        if line.ends_with(' ') {
+            return Err(format!(
+                "'{line}' ends in a space, which a card cannot show. {}",
+                origin.pick_fix("Write the line without it.", ASK_USER_TO_CORRECT)
+            ));
+        }
+        if !line.starts_with("- ") {
+            return Err(format!(
+                "'{line}' does not start with '- ', so it is not a rule. {}",
+                origin.pick_fix("Start the line with '- '.", LIST_ONLY_RULES)
+            ));
+        }
+        if !seen.insert(line.as_str()) {
+            return Err(format!("'{line}' is listed twice. List each line once."));
+        }
+    }
+    Ok(())
+}
+
+/// Tells whether the character is one of U+0020 to U+007E. A rule line and
+/// a run folder's name hold no other, since a card draws each of these as
+/// itself, one column wide.
+fn is_plain_ascii(character: char) -> bool {
+    (' '..='~').contains(&character)
+}
+
+/// Returns `text` with each character that is not plain ASCII written as its
+/// code point, such as `<U+001B>`, so a message never prints one raw.
+fn replace_refused_characters(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if is_plain_ascii(character) {
+                character.to_string()
+            } else {
+                format!("<U+{:04X}>", u32::from(character))
+            }
+        })
+        .collect()
+}
+
+/// Returns the card's `where` row for a run folder, such as
+/// `herdr-hub.c1a/rules.md`.
+fn format_where_row(folder: &Path) -> String {
+    let folder_name = folder
+        .file_name()
+        .map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy());
+    format!("{folder_name}{WHERE_ROW_END}")
+}
+
+/// Returns the hub run folder at `directory` with every link in its path
+/// resolved, so the card names the folder that run writes to. It refuses a
+/// resolved folder that is no `herdr-hub.*` folder right in `runs_folder`,
+/// and one whose name the card's `where` row cannot show whole.
+fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, String> {
+    let Ok(resolved) = fs::canonicalize(directory) else {
+        return Err(format!(
+            "no folder at {}. Run request in the hub's run folder.",
+            replace_refused_characters(&directory.to_string_lossy())
+        ));
+    };
+    let Some(path_text) = resolved.to_str() else {
+        return Err("the folder's path is not UTF-8 text. Rename the folder.".to_owned());
+    };
+    // A link in the path of `runs_folder` is resolved too, as the folder's is.
+    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
+    // `hub watch start` runs this test on the path as given. So it takes a
+    // `herdr-hub.*` link to a folder in another place, which this refuses.
+    if !is_run_folder_in(&resolved, &runs_folder) {
+        return Err(format!(
+            "{} is no hub run folder. Hubs make their run folders as \
+             {}/{RUN_PREFIX}*. Run request in the hub's run folder.",
+            replace_refused_characters(path_text),
+            replace_refused_characters(&runs_folder.to_string_lossy())
+        ));
+    }
+    // The path above the name is the runs folder's, which no request picks.
+    // It may hold any character, such as an accent in a home folder's name.
+    let folder_name = resolved.file_name().unwrap_or_default().to_string_lossy();
+    if let Some(refused) = folder_name
+        .chars()
+        .find(|character| !is_plain_ascii(*character))
+    {
+        return Err(format!(
+            "the run folder's name holds U+{:04X}. {ONLY_PLAIN_ASCII} \
+             Give the run folder a name of plain ASCII characters.",
+            u32::from(refused)
+        ));
+    }
+    let row_length = format_where_row(&resolved).len();
+    if row_length > CARD_WIDTH {
+        return Err(format!(
+            "The name of {path_text} is {} characters long. A card shows at most {} \
+             characters of a run folder's name. Give the run folder a shorter name.",
+            row_length - WHERE_ROW_END.len(),
+            CARD_WIDTH - WHERE_ROW_END.len()
+        ));
+    }
+    RunFolder::open(&resolved).map_err(|error| error.to_string())
+}
+
+/// Refuses a run folder where a file the change reads or writes is a link.
+fn check_files_are_plain(run: &RunFolder) -> Result<(), String> {
+    for name in CHANGE_FILES {
+        let is_link = fs::symlink_metadata(run.path().join(name))
+            .is_ok_and(|metadata| metadata.file_type().is_symlink());
+        if is_link {
+            return Err(format!(
+                "{name} in {} is a link. Hub writes only plain files in a run folder. \
+                 Replace the link with the file itself. Then file the request again.",
+                run.path().display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses lines that the text of `rules.md` cannot take as the card shows
+/// them. A remove line must be there once, an adopt line at least once and an
+/// add line not at all.
+fn check_lines_fit_rules(lines: &RuleLines, text: &str) -> Result<(), String> {
+    let count_copies = |line: &String| text.lines().filter(|kept| kept == line).count();
+    for line in &lines.remove {
+        match count_copies(line) {
+            0 => return Err(format!("'{line}' is not in rules.md")),
+            1 => {}
+            count => {
+                return Err(format!(
+                    "rules.md holds '{line}' {count} times. Ask the user to remove the \
+                     extra copies by hand. Then file the request again."
+                ));
+            }
+        }
+    }
+    if let Some(line) = lines.adopt.iter().find(|line| count_copies(line) == 0) {
+        return Err(format!("'{line}' is not in rules.md"));
+    }
+    if let Some(line) = lines.add.iter().find(|line| count_copies(line) > 0) {
+        return Err(format!("'{line}' is already in rules.md"));
+    }
+    Ok(())
+}
+
+/// Builds the approval card. Its `full` text holds the folder's whole path
+/// and every line whole, and its preview holds the rows that fit the popup.
+fn build_approval_card(action: ApprovalAction, lines: &RuleLines, folder: &Path) -> Value {
+    let marked: Vec<(&str, &String)> = lines
         .remove
         .iter()
         .map(|line| ("-", line))
-        .chain(payload.add.iter().map(|line| ("+", line)))
-        .chain(payload.adopt.iter().map(|line| ("  ", line)))
+        .chain(lines.add.iter().map(|line| ("+", line)))
+        // An adopt line gets two spaces for its mark, since `rules.md` keeps it.
+        .chain(lines.adopt.iter().map(|line| ("  ", line)))
         .collect();
     let diff: Vec<String> = marked
         .iter()
         .map(|(mark, line)| format!("{mark}{line}"))
         .collect();
-    let diff = diff.join("\n");
+    // The phone question shows the subject and not the diff. So it asks only
+    // about one line that fits a row, and any other change gets a count.
     let (subject, phone) = match marked.as_slice() {
-        [(_, line)] => (line.to_string(), "ask"),
-        _ if action == ApprovalAction::Add => (format!("{} new lines", marked.len()), "notice"),
-        _ => (format!("{} lines", marked.len()), "notice"),
+        [(_, line)] if line.chars().count() <= CARD_WIDTH => (line.to_string(), "ask"),
+        _ => (describe_line_count(action, marked.len()), "notice"),
     };
+    let preview_rows = cut_preview_rows(diff.iter().flat_map(|line| wrap_diff_line(line)));
     json!({
         "tool": "Hub",
         "action": action.as_str().replace('-', " "),
         "target": "",
-        "where": "rules.md",
+        "where": format_where_row(folder),
         "subject": subject,
-        "preview": {"text": diff},
-        "full": diff,
+        "preview": {"text": preview_rows.join("\n")},
+        "full": format!("rules.md in {}\n{}", folder.display(), diff.join("\n")),
         "risk": "normal",
         "phone": phone,
     })
 }
 
-/// Writes an approved change if `rules.md` still holds each remove and adopt
-/// line, and no add line. A failure that may have left a file changed sets
-/// `unchanged` to false, so `request` keeps the request for a check
-/// by hand.
-fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFailure> {
-    let action: ApprovalAction = call.action.parse().map_err(fail_unchanged)?;
-    let payload: RulesPayload = serde_json::from_value(call.payload).map_err(fail_unchanged)?;
-    let run = RunFolder::open(&call.directory).map_err(fail_unchanged)?;
-    let _lock = take_file_lock(&run.path().join(RULES_LOCK)).map_err(fail_unchanged)?;
-    let text = run.read_optional_file("rules.md").map_err(fail_unchanged)?;
-    let mut approved = read_approved_lines(&run).map_err(fail_unchanged)?;
-    let has_line = |line: &String| text.lines().any(|kept| kept == line);
-    let old_lines_kept = payload.remove.iter().chain(&payload.adopt).all(has_line);
-    let new_line_present = payload.add.iter().any(has_line);
-    if !old_lines_kept || new_line_present {
-        return Err(fail_unchanged(
-            "rules.md changed since the request; ask again",
-        ));
+/// Returns the subject of a change that is not one short line, such as
+/// `2 new lines`.
+fn describe_line_count(action: ApprovalAction, count: usize) -> String {
+    let kind = if action == ApprovalAction::Add {
+        "new "
+    } else {
+        ""
+    };
+    let noun = if count == 1 { "line" } else { "lines" };
+    format!("{count} {kind}{noun}")
+}
+
+/// Splits one diff line into rows of at most `CARD_WIDTH` characters and
+/// drops no character. It cuts after a space where one fits, and each row
+/// after the first starts with `CONTINUED_ROW`.
+fn wrap_diff_line(line: &str) -> Vec<String> {
+    let characters: Vec<char> = line.chars().collect();
+    let mut rest = characters.as_slice();
+    let mut rows = Vec::new();
+    loop {
+        let start = if rows.is_empty() { "" } else { CONTINUED_ROW };
+        let room = CARD_WIDTH - start.len();
+        let cut = if rest.len() <= room {
+            rest.len()
+        } else {
+            let last_space = rest[..room].iter().rposition(|character| *character == ' ');
+            last_space.map_or(room, |space| space + 1)
+        };
+        let (row, after) = rest.split_at(cut);
+        rows.push(format!("{start}{}", row.iter().collect::<String>()));
+        if after.is_empty() {
+            return rows;
+        }
+        rest = after;
     }
+}
+
+/// Keeps the rows that fit the popup. When some do not fit, the last row
+/// kept counts the rows left out, so no row is hidden without a mark.
+fn cut_preview_rows(rows: impl Iterator<Item = String>) -> Vec<String> {
+    let mut rows: Vec<String> = rows.collect();
+    if rows.len() > PREVIEW_ROWS {
+        let left_out = rows.len() - (PREVIEW_ROWS - 1);
+        rows.truncate(PREVIEW_ROWS - 1);
+        rows.push(format!("({left_out} more rows; v shows all)"));
+    }
+    rows
+}
+
+/// Writes an approved change after every check of prepare passed again. A
+/// failure that may have left a file changed sets `unchanged` to false, so
+/// `request` keeps the request for a check by hand.
+fn write_approved_change(
+    call: &AdapterCall,
+    call_text: &str,
+    runs_folder: &Path,
+    today: Date,
+) -> Result<String, RunFailure> {
+    let change = check_rule_change(AdapterStep::Run, call, call_text, runs_folder)
+        .map_err(fail_unchanged)?;
+    let CheckedChange { action, lines, run } = &change;
+    // This first read comes before the lock, so a refused change makes no
+    // lock file.
+    read_files_for_run(run, lines)?;
+    let _lock = take_file_lock(&run.path().join(RULES_LOCK)).map_err(fail_unchanged)?;
+    let (text, mut approved) = read_files_for_run(run, lines)?;
     // The writes run in this order, archive, then `rules.md`, then the hash
     // file. Each failure reports as unchanged only when no earlier write ran.
-    let archive_untouched = action != ApprovalAction::End;
-    let rules_file_untouched = action == ApprovalAction::Adopt;
-    if action == ApprovalAction::End {
-        append_to_archive(&run, &payload.remove).map_err(|error| RunFailure {
+    let archive_untouched = *action != ApprovalAction::End;
+    let rules_file_untouched = *action == ApprovalAction::Adopt;
+    if *action == ApprovalAction::End {
+        append_to_archive(run, &lines.remove).map_err(|error| RunFailure {
             reason: error.to_string(),
             unchanged: false,
         })?;
     }
-    if action != ApprovalAction::Adopt {
+    if *action != ApprovalAction::Adopt {
         let kept = text
             .lines()
-            .filter(|line| !payload.remove.iter().any(|old| old == line));
+            .filter(|line| !lines.remove.iter().any(|old| old == line));
         let new_text: String = kept
-            .chain(payload.add.iter().map(String::as_str))
+            .chain(lines.add.iter().map(String::as_str))
             .map(|line| format!("{line}\n"))
             .collect();
         write_file_whole(&run.path().join("rules.md"), &new_text).map_err(|error| RunFailure {
@@ -506,27 +721,43 @@ fn write_approved_change(call: AdapterCall, today: Date) -> Result<String, RunFa
             unchanged: archive_untouched,
         })?;
     }
-    for line in &payload.remove {
+    for line in &lines.remove {
         approved.lines.remove(&hash_line(line));
     }
     let approval = ApprovedLine {
-        request: call.request_id,
+        request: call.request_id.clone(),
         approved: today,
-        from: None,
     };
-    for line in payload.add.iter().chain(&payload.adopt) {
+    for line in lines.add.iter().chain(&lines.adopt) {
         approved.lines.insert(hash_line(line), approval.clone());
     }
-    write_approved_lines(&run, &approved).map_err(|error| RunFailure {
+    write_approved_lines(run, &approved).map_err(|error| RunFailure {
         reason: error.to_string(),
         unchanged: rules_file_untouched,
     })?;
     Ok(format!(
         "approved; added {}, removed {} and adopted {} lines in rules.md",
-        payload.add.len(),
-        payload.remove.len(),
-        payload.adopt.len()
+        lines.add.len(),
+        lines.remove.len(),
+        lines.adopt.len()
     ))
+}
+
+/// Reads `rules.md` and the approved hashes for run. It fails with no file
+/// changed when `rules.md` no longer fits the lines, or when the hash file
+/// is damaged.
+fn read_files_for_run(
+    run: &RunFolder,
+    lines: &RuleLines,
+) -> Result<(String, ApprovedLines), RunFailure> {
+    let text = run.read_optional_file("rules.md").map_err(fail_unchanged)?;
+    if check_lines_fit_rules(lines, &text).is_err() {
+        return Err(fail_unchanged(
+            "rules.md changed since the request; ask again",
+        ));
+    }
+    let approved = read_approved_lines(run).map_err(fail_unchanged)?;
+    Ok((text, approved))
 }
 
 /// Returns a run failure that changed no file.
@@ -534,51 +765,6 @@ fn fail_unchanged(reason: impl Display) -> RunFailure {
     RunFailure {
         reason: reason.to_string(),
         unchanged: true,
-    }
-}
-
-/// Runs `request hub-rules ACTION FILE` in the run folder,
-/// where FILE holds the payload, and passes on the exit code.
-/// `request` reads FILE once and finds an earlier request by
-/// the file's bytes and the working folder. So this function deletes
-/// FILE when `request` exits, and a rerun with the same payload
-/// reaches the same request. `retry` passes `--retry`, so `request`
-/// asks again when that request's run failed and changed nothing.
-fn ask_for_approval(
-    request_approval: &Path,
-    run: &RunFolder,
-    action: ApprovalAction,
-    payload: &RulesPayload,
-    retry: bool,
-) -> Result<Outcome, HubError> {
-    let request = run
-        .path()
-        .join(format!(".rules-request.{}.json", std::process::id()));
-    let text = serde_json::to_string(payload).expect("a payload of strings always serializes");
-    fs::write(&request, text).map_err(|source| HubError::File {
-        path: request.clone(),
-        source,
-    })?;
-    let mut command = Command::new(request_approval);
-    // `request` takes `--retry` only before the tool's name.
-    if retry {
-        command.arg("--retry");
-    }
-    let status = command
-        .args(["hub-rules", action.as_str()])
-        .arg(&request)
-        .current_dir(run.path())
-        .status();
-    let _ = fs::remove_file(&request);
-    let status = status.map_err(|source| HubError::File {
-        path: request_approval.to_owned(),
-        source,
-    })?;
-    // A program killed by a signal has no code, and counts as failed.
-    match status.code().and_then(|code| u8::try_from(code).ok()) {
-        Some(0) => Ok(Outcome { lines: Vec::new() }),
-        Some(code) => Err(HubError::Exited(code)),
-        None => Err(HubError::Exited(1)),
     }
 }
 
@@ -709,12 +895,14 @@ fn move_ended_rules(run: &RunFolder, sorted: &SortedRules) -> Result<(), HubErro
     write_file_whole(&run.path().join("rules.md"), &kept)
 }
 
-/// Appends the lines to `rules-archive.md`, making it when missing.
+/// Appends the lines to `rules-archive.md`, making it when missing. It
+/// follows no symbolic link at that path.
 fn append_to_archive(run: &RunFolder, lines: &[String]) -> Result<(), HubError> {
-    let archive = run.path().join("rules-archive.md");
+    let archive = run.path().join(ARCHIVE_FILE);
     let appended = OpenOptions::new()
         .create(true)
         .append(true)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(&archive)
         .and_then(|mut file| lines.iter().try_for_each(|line| writeln!(file, "{line}")));
     appended.map_err(|source| HubError::File {

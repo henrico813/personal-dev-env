@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
@@ -306,19 +307,35 @@ impl RunFolder {
     }
 
     /// Returns the model of the last `--model '...'` line in
-    /// `rules.md`, or `None`.
-    pub(crate) fn read_rules_model(&self) -> Result<Option<String>, HubError> {
-        let rules = self.read_optional_file("rules.md")?;
-        let last = RULES_MODEL.captures_iter(&rules).last();
-        Ok(last.map(|found| found[1].to_owned()))
+    /// `rules.md`.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::NotDone` naming the file's full path when `rules.md`
+    /// is missing or has no such line, and `HubError::File` when it
+    /// cannot be read.
+    pub(crate) fn read_rules_model(&self) -> Result<String, HubError> {
+        self.read_last_rules_value(&RULES_MODEL, "--model")
     }
 
     /// Returns the model of the last `--regent-model '...'` line in
-    /// `rules.md`, or `None`.
-    pub(crate) fn read_rules_regent_model(&self) -> Result<Option<String>, HubError> {
+    /// `rules.md`, with the errors of `read_rules_model`.
+    pub(crate) fn read_rules_regent_model(&self) -> Result<String, HubError> {
+        self.read_last_rules_value(&RULES_REGENT_MODEL, "--regent-model")
+    }
+
+    /// Returns the quoted value of the last line of `rules.md` that
+    /// `pattern` matches, or an error that names the file's full path
+    /// and `flag`.
+    fn read_last_rules_value(&self, pattern: &Regex, flag: &str) -> Result<String, HubError> {
         let rules = self.read_optional_file("rules.md")?;
-        let last = RULES_REGENT_MODEL.captures_iter(&rules).last();
-        Ok(last.map(|found| found[1].to_owned()))
+        let Some(last) = pattern.captures_iter(&rules).last() else {
+            return Err(HubError::NotDone(format!(
+                "{} has no {flag} '...' line",
+                self.path.join("rules.md").display()
+            )));
+        };
+        Ok(last[1].to_owned())
     }
 
     /// Tells whether this folder holds an auto run the user approved.
@@ -389,7 +406,7 @@ impl RunFolder {
     }
 
     /// Tells whether a newer `run_next` process claimed the watcher.
-    pub(crate) fn is_replaced(&self, process_id: u32) -> Result<bool, HubError> {
+    pub(crate) fn is_superseded(&self, process_id: u32) -> Result<bool, HubError> {
         let claimed = self.read_optional_file(".watcher-pid")?;
         let claimed = claimed.trim();
         Ok(!claimed.is_empty() && claimed != process_id.to_string())
@@ -434,13 +451,25 @@ impl RunFolder {
     }
 }
 
+/// Splits a `--model` value, such as `claude-code/claude-opus-5-5#high`,
+/// into the model and its effort. The effort is `None` when the value
+/// has no `#` or nothing after it.
+pub(crate) fn split_model_effort(value: &str) -> (&str, Option<&str>) {
+    match value.split_once('#') {
+        Some((base, effort)) => (base, Some(effort).filter(|effort| !effort.is_empty())),
+        None => (value, None),
+    }
+}
+
 /// Waits for the lock on the file at `path`, making the file when it
-/// is missing, and holds it.
+/// is missing, and holds it. It never follows a link at `path`, so it
+/// makes no lock file outside the folder.
 pub(crate) fn take_file_lock(path: &Path) -> Result<FileLock, HubError> {
     let locked = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(path)
         .and_then(|file| file.lock().map(|()| file));
     match locked {
@@ -493,18 +522,72 @@ pub(crate) fn is_file_locked(path: &Path) -> Result<bool, HubError> {
 }
 
 /// Replaces a file through a temporary file and a rename, so a reader
-/// never sees half of it.
+/// never sees half of it. It follows no symbolic link at the temporary
+/// file's path.
 pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> {
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     // The dot keeps the temporary file out of `list_reports`.
     let temporary = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path));
-    if let Err(source) = written {
+    let written = make_temporary_file(&temporary, path).and_then(|mut file| {
+        file.write_all(text.as_bytes())
+            .and_then(|()| fs::rename(&temporary, path))
+            .map_err(|source| HubError::File {
+                path: path.to_owned(),
+                source,
+            })
+    });
+    if written.is_err() {
         let _ = fs::remove_file(&temporary);
-        return Err(HubError::File {
-            path: path.to_owned(),
-            source,
-        });
     }
-    Ok(())
+    written
+}
+
+/// Makes the temporary file for a write to `path`, after removing what an
+/// earlier write left at `temporary`. When a file or folder there blocks it,
+/// the error names the temporary file and says what to do.
+fn make_temporary_file(temporary: &Path, path: &Path) -> Result<File, HubError> {
+    let made = remove_leftover_file(temporary).and_then(|()| create_file_anew(temporary));
+    made.map_err(|source| {
+        // A folder there fails the removal, and a file put there after the
+        // removal fails the create.
+        let is_path_taken = matches!(
+            source.kind(),
+            io::ErrorKind::IsADirectory | io::ErrorKind::AlreadyExists
+        );
+        if !is_path_taken {
+            return HubError::File {
+                path: path.to_owned(),
+                source,
+            };
+        }
+        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+        let next_step = format!(
+            "hub writes {file_name} through a temporary file at this path, and something \
+             else is there. Remove it if it is still there. Then run the command again."
+        );
+        HubError::File {
+            path: temporary.to_owned(),
+            source: io::Error::new(source.kind(), next_step),
+        }
+    })
+}
+
+/// Removes what an earlier write left at `path`, which may be a link. A
+/// removal takes the link away and leaves its target alone.
+fn remove_leftover_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Makes the file at `path` and fails when anything is there, a link
+/// included. So a link put there after `remove_leftover_file` stops the
+/// write.
+fn create_file_anew(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
 }

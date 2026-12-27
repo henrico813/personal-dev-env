@@ -29,34 +29,75 @@ func TestFindAdapterRefusesClash(t *testing.T) {
 
 	_, err := FindAdapter("tracker")
 
-	if err == nil || !strings.Contains(err.Error(), "tracker.json") || !strings.Contains(err.Error(), "tracker-copy.json") {
+	namesFirst := isErrorWith(err, "tracker.json")
+	namesCopy := isErrorWith(err, "tracker-copy.json")
+	if !namesFirst || !namesCopy {
 		t.Errorf("FindAdapter() = %v, want an error naming both files", err)
 	}
 }
 
-// A registry file named for "github" must not replace the built-in GitHub
-// runner, or a program the registry names would run GitHub writes.
-func TestFindAdapterRefusesGitHubTool(t *testing.T) {
+// No tool has an adapter without a registry file, so the user picks every
+// program that can change a tool. A tool no file names must be refused by
+// name, so the user knows which file to install.
+func TestFindAdapterRefusesUnregisteredTool(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "github.json", `{"tool": "github", "program": "/bin/true"}`)
+	writeRegistryFile(t, "tracker.json", `{"tool": "tracker", "program": "/bin/true"}`)
 
 	_, err := FindAdapter("github")
 
-	if err == nil {
-		t.Error("FindAdapter() accepted a registry file for the built-in github tool")
+	if !isErrorWith(err, `no approval adapter is registered for "github"`) {
+		t.Errorf("FindAdapter() = %v, want an error that names the unregistered tool", err)
 	}
 }
 
-// moshi-hook refuses a source with a capital letter, so such a tool name
-// would fail only at the phone. The user needs the file name to fix it.
-func TestFindAdapterRefusesCapitalToolName(t *testing.T) {
+// moshi-hook refuses such a name as the source of a phone question, so the
+// tool would fail only at the phone. The user needs the file name to fix it.
+func TestFindAdapterRefusesBadToolNames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tool string
+	}{
+		{
+			name: "capital letter",
+			tool: "Tracker",
+		},
+		{
+			name: "33 characters",
+			tool: strings.Repeat("a", 33),
+		},
+		{
+			name: "starts with a dash",
+			tool: "-tracker",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			writeRegistryFile(t, "tracker.json", `{"tool": "`+tc.tool+`", "program": "/bin/true"}`)
+
+			_, err := FindAdapter(tc.tool)
+
+			if !isErrorWith(err, "tracker.json: tool") {
+				t.Errorf("FindAdapter() = %v, want an error naming tracker.json and its tool", err)
+			}
+		})
+	}
+}
+
+// The pattern allows a name of up to 32 characters, the longest moshi-hook
+// accepts. FindAdapter must accept one of exactly that length, or a tool
+// with a long name could never be registered.
+func TestFindAdapterAccepts32CharacterTool(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRegistryFile(t, "tracker.json", `{"tool": "Tracker", "program": "/bin/true"}`)
+	tool := strings.Repeat("a", 32)
+	writeRegistryFile(t, "tracker.json", `{"tool": "`+tool+`", "program": "/bin/true"}`)
 
-	_, err := FindAdapter("Tracker")
+	adapter, err := FindAdapter(tool)
 
-	if err == nil || !strings.Contains(err.Error(), "tracker.json") {
-		t.Errorf("FindAdapter() = %v, want an error naming tracker.json", err)
+	if err != nil {
+		t.Fatalf("FindAdapter() = %v, want the adapter of a 32-character tool", err)
+	}
+	if adapter.Tool() != tool {
+		t.Errorf("FindAdapter() found the tool %q, want %q", adapter.Tool(), tool)
 	}
 }
 
@@ -82,8 +123,8 @@ func TestFindAdapterRefusesRelativeProgram(t *testing.T) {
 }
 
 // The program the registry names for a tool must be the one that runs, and Run
-// must send it the payload Prepare froze. Otherwise the user approves one
-// change and another runs, or a failed run is saved as a success.
+// must send it the payload PrepareRequest froze. Otherwise the user approves
+// one change and another runs, or a failed run is saved as a success.
 func TestFindAdapterProgramRunsPreparedPayload(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	other := writeProgram(t, "exit 1")
@@ -100,7 +141,7 @@ esac`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := adapter.Prepare(context.Background(), "add-rules", []byte(`{"add": "rule one"}`), dir)
+	prepared, err := adapter.PrepareRequest(context.Background(), "add-rules", []byte(`{"add": "rule one"}`), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,13 +153,16 @@ esac`)
 	})
 
 	if prepared.Card.Full != "+ rule one" {
-		t.Errorf("Prepare() card shows %q, want the program's card", prepared.Card.Full)
+		t.Errorf("PrepareRequest() card shows %q, want the program's card", prepared.Card.Full)
 	}
-	if err != nil || result.Exit != 3 || result.Key != "app-31" {
+	ran := err == nil
+	hasExit := result.Exit == 3
+	hasKey := result.Key == "app-31"
+	if !ran || !hasExit || !hasKey {
 		t.Errorf("Run() = %+v, %v, want the program's exit 3 and key", result, err)
 	}
 	sent, err := os.ReadFile(demo.entry.Program + ".run.in")
-	if err != nil || !strings.Contains(string(sent), `"payload":{"add":["rule one"]}`) {
+	if !strings.Contains(string(sent), `"payload":{"add":["rule one"]}`) {
 		t.Errorf("run got %q (%v), want the prepared payload", sent, err)
 	}
 }

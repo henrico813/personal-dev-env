@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 )
 
 // A high-risk card shows "!" before its queue position in the popup.
@@ -13,8 +14,8 @@ const (
 	RiskHigh   = "high"
 )
 
-// Phone is the tool's choice for the phone question. StartMoshi does not read
-// it and always asks.
+// Phone is the tool's choice for the phone question. StartWaitingPrograms
+// asks on the phone only for PhoneAsk.
 const (
 	PhoneAsk    = "ask"
 	PhoneNotice = "notice"
@@ -27,11 +28,11 @@ const (
 	maxPreviewFields = 8
 )
 
-// What a screen draws for a request, filled in by a tool's code. Each screen
-// adds who asked from Shared, and the popup adds the queue position from
-// terminal.View.Queue.
+// What a screen draws for a request, filled in by the tool's adapter. Each
+// screen adds who asked from the Record, and the popup adds the queue position
+// from terminal.View.Queue.
 type Card struct {
-	Tool    string  `json:"tool"`    // Short label such as "Tracker"; empty for GitHub.
+	Tool    string  `json:"tool"`    // Short label such as "Tracker"; an adapter may leave it empty.
 	Action  string  `json:"action"`  // Such as "comment" or "create issue".
 	Target  string  `json:"target"`  // Such as "#12"; empty for a create.
 	Where   string  `json:"where"`   // Repository, project or file.
@@ -61,8 +62,11 @@ type cardFields Card
 // Writes the card's fields and the unknown keys UnmarshalJSON kept.
 func (c Card) MarshalJSON() ([]byte, error) {
 	data, err := json.Marshal(cardFields(c))
-	if err != nil || len(c.extra) == 0 {
-		return data, err
+	if err != nil {
+		return nil, err
+	}
+	if len(c.extra) == 0 {
+		return data, nil
 	}
 	merged := maps.Clone(c.extra)
 	if err := json.Unmarshal(data, &merged); err != nil {
@@ -93,17 +97,29 @@ func (c *Card) UnmarshalJSON(data []byte) error {
 // Refuses an empty Full, an unknown Risk or Phone, more than 8 preview fields,
 // or a Full over 1 MiB. It never refuses a long line, since screens clip.
 func CheckCard(c Card) error {
+	isKnownRisk := slices.Contains([]string{RiskNormal, RiskHigh}, c.Risk)
+	isKnownPhone := slices.Contains([]string{PhoneAsk, PhoneNotice, PhoneNone}, c.Phone)
 	switch {
 	case c.Full == "":
 		return errors.New("card has no full text to approve")
 	case len(c.Full) > maxFullBytes:
 		return fmt.Errorf("card full text is over %d bytes", maxFullBytes)
-	case c.Risk != RiskNormal && c.Risk != RiskHigh:
+	case !isKnownRisk:
 		return fmt.Errorf("card risk %q is not %q or %q", c.Risk, RiskNormal, RiskHigh)
-	case c.Phone != PhoneAsk && c.Phone != PhoneNotice && c.Phone != PhoneNone:
-		return fmt.Errorf("card phone %q is not %q, %q or %q", c.Phone, PhoneAsk, PhoneNotice, PhoneNone)
+	case !isKnownPhone:
+		return fmt.Errorf(
+			"card phone %q is not %q, %q or %q",
+			c.Phone,
+			PhoneAsk,
+			PhoneNotice,
+			PhoneNone,
+		)
 	case len(c.Preview.Fields) > maxPreviewFields:
-		return fmt.Errorf("card has %d preview fields, more than %d", len(c.Preview.Fields), maxPreviewFields)
+		return fmt.Errorf(
+			"card has %d preview fields, more than %d",
+			len(c.Preview.Fields),
+			maxPreviewFields,
+		)
 	}
 	return nil
 }

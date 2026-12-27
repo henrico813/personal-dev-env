@@ -62,11 +62,7 @@ The folder holds these files, among others:
 - `rules-archive.md`: ended rules, moved out by `hub rules prune` or
   by `hub approval`.
 - `rules-approved.json`: the SHA-256 hash of each rule line the user
-  approved. The `hub approval` command, which `hub --help`
-  does not list, writes it when `request`, pdev's approval
-  program, runs that command.
-  `pdev/docs/reference/request-command.md` describes the JSON that
-  `request` and the command exchange.
+  approved, written by [`hub approval`](#approval).
 
 ## --machine
 
@@ -319,7 +315,122 @@ the tag is unknown, stays live, and a line
 `rules-approved.json`, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
 When rules have ended and `rules-approved.json` does not parse, `prune`
-exits 1 and moves no rule.
+exits 1 and moves no rule. `prune` opens `rules-archive.md` and
+`rules.md.lock` without following a link. When one it opens is a link,
+it exits 1 and moves no rule.
+
+### approval
+
+`hub approval prepare|run` is the approval adapter of the tool
+`hub-rules`. `hub --help` does not list it, since no person types it.
+pdev starts it when an agent asks to change `rules.md`:
+
+```sh
+request hub-rules ACTION FILE
+```
+
+`request` asks the user and runs the change once after a yes. The
+change goes to the `rules.md` of the folder the agent ran `request`
+in, so the agent runs it in the hub's run folder. FILE holds one JSON
+object with lists of whole lines, such as
+`{"add": ["- keep app logs for a day"]}`. Its lists must fit ACTION:
+
+| ACTION | FILE holds | The change |
+| --- | --- | --- |
+| `add-rules` | `add` | Appends each line to `rules.md`. |
+| `change-rules` | `remove` and `add` | Takes each `remove` line out of `rules.md` and appends each `add` line. |
+| `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
+| `adopt-rules` | `adopt` | Records the hash of each line, which is already in `rules.md`, and writes no line. |
+
+`prepare` only reads files. It builds the card the user reads and the
+payload that `run` writes from the same lines of FILE, and refuses a
+FILE it cannot show whole. `request` then exits 2 with the reason and
+saves nothing. `prepare` refuses:
+
+- An ACTION not in the table, or lists that do not fit it.
+- A FILE that is not one JSON object, or that holds a key other than
+  the three, one key twice, or a value that is not a list of text.
+- A line in any list that does not start with `- `. An empty line and
+  a heading are no rules.
+- A line in any list with a character outside U+0020 to U+007E, the
+  plain ASCII characters. A card draws each of those as itself, one
+  column wide. A tab, a line break, an accented letter and a character
+  that draws nothing are all refused. The reason names the first such
+  character by its code point.
+- A line in any list that ends in a space.
+- One line listed twice.
+- A `remove` or `adopt` line that is not in `rules.md`, or an `add`
+  line that is already there.
+- A `remove` line that `rules.md` holds more than once. The reason
+  gives the line and the count. The user removes the extra copies by
+  hand first.
+- A folder that is not a `herdr-hub.*` folder right in
+  `~/.local/state`, with every link in both paths resolved. So a
+  `herdr-hub.*` link there to a folder in another place is refused.
+  `hub watch start` tests the name and the place too, but it resolves
+  no link, so it takes such a link.
+- A run folder whose name holds a character outside U+0020 to U+007E.
+  The path above the name may hold any character, such as an accent
+  in the home folder's name.
+- A run folder whose name is longer than 28 characters. The card's
+  place, `FOLDER/rules.md`, would not fit a row of 37, and the popup
+  cuts a longer row with no mark.
+- A run folder where `rules.md`, `rules-archive.md`,
+  `rules-approved.json` or `rules.md.lock` is a link.
+
+The agent cannot write a `remove` or `adopt` line another way, since
+`rules.md` holds it. When such a line holds a refused character or
+ends in a space, the reason says to ask the user to correct the line
+in `rules.md` by hand and to file the request again.
+
+`prepare` resolves every link and `..` in the folder's path. The card
+and the payload hold the resolved path, so the card names the folder
+that `run` writes to.
+
+The card has the label `Hub`, the action in words, such as
+`add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
+folder's name. Its full text starts with `rules.md in DIR`, the run
+folder's whole path. Then it shows the change as a diff with each line
+whole: `-` before a removed line, `+` before an added line and two
+spaces before an adopted line.
+
+The popup's preview shows the same diff in rows of at most 37
+characters. A row that goes on with the line of the row above starts
+with `.. `. The preview holds three rows. When the diff needs more,
+the third row reads `(N more rows; v shows all)`.
+
+One line of at most 37 characters is the card's subject and is asked
+on the phone. Any other change has a count as its subject, such as
+`2 new lines`, and is answered in the Herdr popup or a terminal.
+
+`run` repeats every check of `prepare` and then writes only the
+payload. It records the hash of each added or adopted line in
+`rules-approved.json`, with the request's ID and the day, and drops
+the hash of each removed line. It replies with
+`approved; added N, removed N and adopted N lines in rules.md`. It
+writes nothing, and replies with a nonzero `exit` and `unchanged`,
+when:
+
+- `prepare` would refuse the action, the form of a line, the folder
+  or one of the four files. The reason is the one `prepare` gives.
+- The folder's resolved path is not the one the payload holds. The
+  reason names both paths.
+- `rules.md` lacks a `remove` or `adopt` line, holds a `remove` line
+  more than once, or already holds an `add` line. The reason is
+  `rules.md changed since the request; ask again`.
+- The payload is not one that `prepare` returned, such as a list.
+- `rules-approved.json` does not parse.
+
+`run` follows no symbolic link at `rules-archive.md`, at
+`rules.md.lock` or at the temporary file it writes `rules.md` and
+`rules-approved.json` through. A link put at the first two after the
+checks stops the run.
+
+Both steps exit 0 with one JSON reply on standard output. They exit 2
+with no reply when the call on standard input is not the JSON pdev
+sends or its `protocol` is not 1.
+`pdev/docs/reference/request-command.md` lists the fields of each call
+and reply.
 
 `hub rules propose [--run DIR] [--change | --end] [--retry] FILE` asks
 the user through `request hub-rules`, pdev's program that gets the
@@ -376,12 +487,17 @@ run folder.
 `hub brief [--run DIR]` prints what waits on the user. The first line
 is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
 `board: REASON`. Then come one line per pending request of any tool,
-oldest first, such as `approval A0016cd 1h12m left app #515 merge` or
-`approval A3f9c21 3h40m left Tracker: create issue, PROJ project`,
+oldest first, such as `approval A0016cd 1h12m left merge #515, demo/app`,
 then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request does not show once it
-expires, four hours after its last change. Nor does a request in state
-`needs a newer hub`, which [requests](#requests) explains. A
+`Nothing waits on the user.` The text after the time left comes from
+the `card` object in the request's file, as `hub requests` shows it.
+A pending request does not show
+once it expires, four hours after its last change. Nor does a request
+in state `needs a newer hub` or `unknown version`, which
+[requests](#requests) explains. A line
+`requests: 2 files need a newer hub` counts the files in state
+`needs a newer hub` that changed in the last four hours. Update `hub`
+to read them. A
 question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
@@ -774,28 +890,31 @@ counts from the last change.
 
 ```text
 REF      SESSION           STATE    AGE    SUMMARY
-Abb0001  demo-009-impl     pending  2m     Tracker: create issue, PROJ project
-Aaa0004  demo-008-impl     pending  5m     app #20 merge
-Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
+Aaa0004  demo-008-impl     pending  5m     merge #20, demo/app
+Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ project
 ```
-
-SUMMARY names a GitHub request from its repository and `gh`
-arguments. For another tool's request, `hub` reads the `card` object
-in the request file, where pdev saves what its approval popup shows.
-That summary is the object's `tool`, `action` and `target`, then its
-`where` field, such as a project. `--json` gives it as the `summary`
-key.
 
 STATE is the file's `state`, or `expired` for a pending or approved
 request four hours after its last change, when it can no longer
-run. A file of a version this hub does not know, or with
-no version, shows `needs a newer hub`. The hub never counts such a
-file as open. `hub clean` keeps the session that filed it for only
-an hour after the file's last change, as it does for a request that
-ran. Updating `hub` helps only when the file's version is newer than
-the one this hub knows. Only `pending` waits on the user. A `running`
-request four hours after its last change is a run that died. It
-shows only as a live session's request. With no rows it prints
+run. A file whose version is a whole number larger than the one this
+hub knows shows `needs a newer hub`, at any age. A newer pdev wrote it
+and may still answer or run it. The hub cannot tell whether it waits,
+so it never counts the file as open. `hub clean` keeps the session
+that filed it for four hours after the file's last change, with the
+reason `request needs a newer hub`. Update `hub` to read its state.
+A file with no version, or with any other version, shows
+`unknown version`. No pdev answers or runs such a file, and the hub
+never counts it as open. `hub clean` keeps the session that filed it
+for only an hour after the file's last change, as it does for a
+request that ran. SUMMARY comes from the
+`card` object every tool saves in its
+request file: the tool's label when the card has one, the action and
+its target, then the place. A card with a label and no action shows
+`Tracker, PROJ project`. It is `-` for a file with no card or an
+empty one. `--json` gives it under the `summary` key. Only `pending`
+waits on the user. A `running` request
+that old is a run that died; it shows only as a live session's
+request. With no rows it prints
 `No requests from live sessions in the last day.` A last line
 `requests: N files did not parse` names unreadable files.
 

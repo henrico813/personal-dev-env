@@ -1,8 +1,9 @@
-// Package ghtool is pde-gh, which refuses pull request writes as gh and asks
-// for approval as pde-gh-write; read Main, guardGH and requestWrite first.
+// Package ghtool is pde-gh, which refuses pull request writes as gh, asks for
+// approval as pde-gh-write and is the adapter program a registry file names
+// for "github"; read Main, guardGH, requestWrite and serveAdapter first.
 //
 // It imports no pdev package but approval, and starts pde-pr-approve beside
-// itself for Herdr and the phone.
+// itself for Herdr, the phone and the runner.
 package ghtool
 
 import (
@@ -32,14 +33,16 @@ func Main(args []string) int {
 	case "gh", "pde-gh-guard":
 		return guardGH(args[1:])
 	}
-	// Hidden mode for the detached runner that runnerStart starts.
-	if len(args) > 1 && args[1] == approval.RunnerFlag {
-		if len(args) != 3 {
-			return exitFailed
-		}
-		return runnerMain(args[2])
+	if picksAdapterMode(args) {
+		return serveAdapter(args[2:], os.Stdin, os.Stdout)
 	}
 	return requestWrite(args[1:])
+}
+
+// Reports whether the first argument picks the adapter mode, which pdev
+// starts for a request of the tool this program is registered for.
+func picksAdapterMode(args []string) bool {
+	return len(args) > 1 && args[1] == adapterMode
 }
 
 var (
@@ -52,27 +55,16 @@ func printError(err error) int {
 	return exitFailed
 }
 
-// pde-pr-approve sends the phone question and talks to Herdr. Tests replace
-// this so they never start it.
-var approveProgram = func() (string, error) { return approval.FindSibling("pde-pr-approve") }
+// Returns the path of pde-pr-approve, which sends the phone question, talks to
+// Herdr and runs a request approved late. Tests replace this so they never
+// start it.
+var approveProgram = approval.FindApproveProgram
 
-// Returns the pde-pr-approve path, or "" when it cannot be found, which
-// starts nothing.
-func findApproveProgram() string {
-	path, err := approveProgram()
-	if err != nil {
-		return ""
-	}
-	return path
-}
+// Starts pde-pr-approve as the detached runner of a new request. Tests replace
+// runnerStart so they start none.
+var runnerStart = startApproveRunner
 
-// Starts pde-pr-approve --moshi-ask ID unless the saved phone question still
-// runs. Callers hold the request lock.
-func startMoshi(s approval.Saved) {
-	approval.StartMoshi(s, findApproveProgram())
-}
-
-// Starts pde-pr-approve --herdr-notify ID detached.
-func startHerdrNotify(id string) {
-	approval.StartHerdrNotify(id, findApproveProgram())
+// Callers hold the request lock, because the runner PID is saved into rec.
+func startApproveRunner(rec *approval.Record) {
+	approval.StartRunner(rec, approveProgram())
 }

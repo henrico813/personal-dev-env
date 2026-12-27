@@ -26,7 +26,8 @@ const (
 	// A run started and never saved its result, or ended without pdev
 	// knowing whether the tool changed. The request never runs again.
 	OutcomeInterrupted
-	// The request or the Runner cannot run now, and the request stays approved.
+	// The payload or the registry no longer matches the request, so nothing
+	// ran and the request stays approved.
 	OutcomeRefused
 )
 
@@ -38,19 +39,18 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	s, err := LoadAny(id)
+	rec, err := LoadRecord(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	if s.Tool() != r.Tool() {
-		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, s.Tool(), r.Tool())
+	if rec.Tool != r.Tool() {
+		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, rec.Tool, r.Tool())
 	}
-	shared := s.Common()
-	switch shared.State {
+	switch rec.State {
 	case StateApproved:
-		return runLocked(s, r)
+		return runLocked(rec, r)
 	case StateRan:
-		return OutcomeRanEarlier, RunResult{Exit: shared.Exit, Output: shared.Output}, nil
+		return OutcomeRanEarlier, RunResult{Exit: rec.Exit, Output: rec.Output}, nil
 	case StateDeclined:
 		return OutcomeDeclined, RunResult{}, nil
 	case StateRunning, StateInterrupted:
@@ -59,65 +59,113 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 	return OutcomeWaiting, RunResult{}, nil
 }
 
-// Waits for an answer to request id, whatever its tool, checking every poll,
-// and reports whether one came. On expiry it stops the phone question and has
-// program, the pde-pr-approve path, clear the sidebar marker.
+// Waits for an answer to request id, then runs it with its tool's registered
+// adapter, as the detached runner of every tool does. A request that expires
+// unanswered gives OutcomeWaiting.
+func RunOnceAnswered(id string, poll time.Duration, approveProgram string) (Outcome, RunResult, error) {
+	answered, err := WaitForAnswer(id, poll, approveProgram)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	if !answered {
+		return OutcomeWaiting, RunResult{}, nil
+	}
+	return RunWithRegisteredAdapter(id)
+}
+
+// Runs request id as RunApproved does, with the adapter the registry names for
+// the tool saved in its record.
+func RunWithRegisteredAdapter(id string) (Outcome, RunResult, error) {
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	adapter, err := FindAdapter(rec.Tool)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	return RunApproved(id, adapter)
+}
+
+// Waits for an answer to request id, checking every poll, and reports whether
+// one came. On expiry it stops the phone question and has program, the
+// pde-pr-approve path, clear the sidebar marker.
 func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) {
 	for {
-		s, err := LoadAny(id)
+		rec, err := LoadRecord(id)
 		if err != nil {
 			return false, err
 		}
-		shared := s.Common()
-		if Expired(s) {
-			StopGroup(shared.MoshiPID)
-			if shared.PaneID != "" {
-				StartHerdrNotify(shared.ID, program)
+		if Expired(rec) {
+			StopGroup(rec.MoshiPID)
+			if rec.PaneID != "" {
+				StartHerdrNotify(rec.ID, program)
 			}
 			return false, nil
 		}
-		if shared.State != StatePending {
+		if rec.State != StatePending {
 			return true, nil
 		}
 		time.Sleep(poll)
 	}
 }
 
+// Waits up to limit for an answer to request id, as a program that files a
+// request does before it reports to its agent. A request that cannot be read
+// counts as unanswered, so the wait goes on.
+func WaitBrieflyForAnswer(id string, limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		rec, err := LoadRecord(id)
+		wasRead := err == nil
+		if wasRead && rec.State != StatePending {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Returns why the phone question of request id failed, or "" when it did not
+// fail or the request cannot be read.
+func ReadMoshiError(id string) string {
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return ""
+	}
+	return rec.MoshiError
+}
+
 // The caller holds the request lock. The request is saved as running before
 // the run, so a crash during it leaves a request that is never run again.
-func runLocked(s Saved, r Runner) (Outcome, RunResult, error) {
-	in, err := s.RunInput()
+func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {
+	in, err := rec.BuildRunInput()
 	if err != nil {
 		return OutcomeRefused, RunResult{}, err
 	}
-	if checker, ok := r.(readyChecker); ok {
-		if err := checker.CheckReady(in); err != nil {
-			return OutcomeRefused, RunResult{}, err
-		}
-	}
-	shared := s.Common()
-	shared.State = StateRunning
-	if err := s.Save(); err != nil {
+	rec.State = StateRunning
+	if err := rec.SaveChange(); err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
-	logRun(shared.ID, r.Tool())
+	logRun(rec.ID, r.Tool())
 	result, runErr := r.Run(context.Background(), in)
 	outcome := OutcomeRan
-	shared.State = StateRan
+	rec.State = StateRan
 	// A failed run is saved as ran only when the Runner marks it Unchanged, so
 	// --retry may ask again.
-	if runErr != nil || (result.Exit != 0 && !result.Unchanged) {
-		outcome, shared.State = OutcomeInterrupted, StateInterrupted
+	runFailed := runErr != nil
+	exitedNonzero := result.Exit != 0
+	if runFailed || (exitedNonzero && !result.Unchanged) {
+		outcome, rec.State = OutcomeInterrupted, StateInterrupted
 	}
-	s.SetResult(result)
-	return outcome, result, errors.Join(runErr, s.Save())
+	rec.setResult(result)
+	return outcome, result, errors.Join(runErr, rec.SaveChange())
 }
 
 // Appends "ID TOOL TIME" to approval-runs.log beside the request folder, so
 // a count can find a request that ran twice. A failed write is ignored,
 // since the log must never stop an approved run.
 func logRun(id, tool string) {
-	path := filepath.Join(filepath.Dir(buildEnvelopeDir()), "approval-runs.log")
+	path := filepath.Join(filepath.Dir(stateDir()), "approval-runs.log")
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return

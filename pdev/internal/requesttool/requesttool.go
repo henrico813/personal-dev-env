@@ -1,7 +1,8 @@
 // Package requesttool is the request program, which asks the user before an
-// agent changes a tool other than GitHub; read RunCommand and requestChange
-// first. It imports only the approval package from pdev, and starts the
-// pde-pr-approve installed beside it for the Herdr popup and the phone.
+// agent changes any registered tool; read RunCommand and requestChange first.
+// It imports only the approval package from pdev, and starts the
+// pde-pr-approve installed beside it for the Herdr popup, the phone question
+// and the run of a request approved late.
 package requesttool
 
 import (
@@ -14,7 +15,8 @@ import (
 	"pdev/internal/approval"
 )
 
-// pde-gh-write uses the same codes where they share a meaning.
+// The exit codes an agent reads to learn what became of its request. Exit 0
+// means the change ran.
 const (
 	exitFailed      = 1
 	exitRefused     = 2
@@ -28,13 +30,9 @@ const (
 // It is left out of the request ID, so a rerun without it reads the new result.
 const retryOption = "--retry"
 
-// Returns an exit code from 0 to 6, given args as os.Args holds them. With
-// --pde-runner ID, it runs as the detached runner of request ID.
+// Returns an exit code from 0 to 6, given args as os.Args holds them.
 func RunCommand(args []string) int {
 	args = args[1:]
-	if len(args) == 2 && args[0] == approval.RunnerFlag {
-		return runAfterAnswer(args[1])
-	}
 	retry := len(args) > 0 && args[0] == retryOption
 	if retry {
 		args = args[1:]
@@ -72,8 +70,7 @@ func requestChange(tool, action, file string, retry bool) int {
 	if err != nil {
 		return printError(err)
 	}
-	id := approval.BuildEnvelopeID(tool, action, request, requestDir)
-	env, err := approval.LoadOrCreateEnvelope(adapter, action, requestDir, id, request, retry)
+	rec, err := approval.LoadOrCreateRecord(adapter, action, requestDir, request, retry)
 	var refusal *approval.Refusal
 	if errors.As(err, &refusal) {
 		fmt.Fprintf(stderr, "request: the request was refused: %v\n", err)
@@ -82,13 +79,13 @@ func requestChange(tool, action, file string, retry bool) int {
 	if err != nil {
 		return printError(err)
 	}
-	if env.State == approval.StatePending {
-		if err := startWaitingPrograms(id, file); err != nil {
+	if rec.State == approval.StatePending {
+		if err := startWaitingPrograms(rec.ID, file); err != nil {
 			return printError(err)
 		}
-		return waitThenReport(id, adapter)
+		approval.WaitBrieflyForAnswer(rec.ID, answerTimeout)
 	}
-	return reportOrRun(id, adapter, stdout)
+	return reportOrRun(rec.ID, adapter)
 }
 
 func printError(err error) int {
@@ -96,62 +93,30 @@ func printError(err error) int {
 	return exitFailed
 }
 
-// Starts the Herdr popup, phone question and runner that a pending request
-// waits on, under the request lock. A dismissed request goes back in the popup queue.
-func startWaitingPrograms(id, file string) error {
-	lock, err := approval.Lock(id)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	s, err := approval.LoadAny(id)
-	if err != nil {
-		return err
-	}
-	shared := s.Common()
-	if shared.State != approval.StatePending {
-		return nil
-	}
-	switch {
-	// No runner has started, so this is the first call or the runner failed to start.
-	case shared.RunnerPID == 0:
-		fmt.Fprintf(stderr, "request: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command from this folder without editing %s.\n", id, id, file)
-		// pde-pr-approve finds the agent's Herdr pane and opens the popup.
-		if os.Getenv("HERDR_ENV") == "1" {
-			approval.StartHerdrNotify(id, findApproveProgram())
-		}
-	case shared.Dismissed:
-		shared.Dismissed = false
-		// Like dismissing, this does not restart the four-hour expiry.
-		if err := approval.SaveKeepingAge(s); err != nil {
-			return err
-		}
-		fmt.Fprintf(stderr, "request: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", id)
-		approval.StartHerdrNotify(id, findApproveProgram())
-	}
-	// The user cannot answer a phone notice, so only phone policy ask gets a phone
-	// question. Notice and none wait for a screen that shows the whole card.
-	if s.Card().Phone == approval.PhoneAsk {
-		approval.StartMoshi(s, findApproveProgram())
-	}
-	approval.EnsureRunner(s, runnerStart)
-	return nil
-}
+// Returns the path of pde-pr-approve, or "" to start nothing. Tests replace
+// this so they never reach a real Herdr or phone.
+var approveProgram = approval.FindApproveProgram
 
-func waitThenReport(id string, r approval.Runner) int {
-	deadline := time.Now().Add(answerTimeout)
-	for time.Now().Before(deadline) {
-		if s, err := approval.LoadAny(id); err == nil && s.Common().State != approval.StatePending {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
+// Starts the Herdr popup, the phone question and the runner of a pending
+// request, and tells the agent when the request is new or was dismissed.
+func startWaitingPrograms(id, file string) error {
+	program := approveProgram()
+	// The runner is pde-pr-approve, so a yes that comes after this command
+	// stopped waiting still runs the change.
+	startRunner := func(rec *approval.Record) { approval.StartRunner(rec, program) }
+	start, err := approval.StartWaitingPrograms(id, program, startRunner)
+	switch start {
+	case approval.WaitingNew:
+		fmt.Fprintf(stderr, "request: waiting for the user to approve %s. The user can also run pde-pr-approve %s in a terminal. The change runs once approved. To read its result, rerun this exact command from this folder without editing %s.\n", id, id, file)
+	case approval.WaitingRequeued:
+		fmt.Fprintf(stderr, "request: %s had been dismissed in the Herdr popup; it is back in the popup queue\n", id)
 	}
-	return reportOrRun(id, r, stdout)
+	return err
 }
 
 // Runs request id if it is approved, or reports its state, and returns the
-// exit code. The adapter's output goes to output and messages go to stderr.
-func reportOrRun(id string, r approval.Runner, output io.Writer) int {
+// exit code. The adapter's output goes to stdout and messages go to stderr.
+func reportOrRun(id string, r approval.Runner) int {
 	outcome, result, err := approval.RunApproved(id, r)
 	switch outcome {
 	case approval.OutcomeFailed:
@@ -168,7 +133,7 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 			// RunApproved saves a failed run as ran only when the adapter set unchanged.
 			fmt.Fprintf(stderr, "request: the run of %s failed and changed nothing; to ask again, rerun this exact command from this folder with %s before TOOL\n", id, retryOption)
 		}
-		fmt.Fprint(output, result.Output)
+		fmt.Fprint(stdout, result.Output)
 		if result.Exit != 0 {
 			return exitRunFailed
 		}
@@ -185,56 +150,8 @@ func reportOrRun(id string, r approval.Runner, output io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "request: still waiting for approval of %s; it runs once approved, so rerun this exact command from this folder later to read the result\n", id)
 	// The phone question runs detached, so this is where its failure is seen.
-	if s, err := approval.LoadAny(id); err == nil && s.Common().MoshiError != "" {
-		fmt.Fprintf(stderr, "request: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", s.Common().MoshiError)
+	if moshiError := approval.ReadMoshiError(id); moshiError != "" {
+		fmt.Fprintf(stderr, "request: the phone question failed (%s); ask the user to check moshi-hook with moshi-hook status and moshi-hook doctor\n", moshiError)
 	}
 	return exitWaiting
-}
-
-// pde-pr-approve asks on the phone and talks to Herdr; tests replace this.
-var approveProgram = func() (string, error) { return approval.FindSibling("pde-pr-approve") }
-
-// Returns the pde-pr-approve path, or "" when it is missing, which starts nothing.
-func findApproveProgram() string {
-	path, err := approveProgram()
-	if err != nil {
-		return ""
-	}
-	return path
-}
-
-// Starts this binary detached as --pde-runner ID. Tests replace it so no runner starts.
-var runnerStart = startDetachedRunner
-
-// Once a second is prompt enough for a person and cheap over a four-hour wait.
-var runnerPoll = time.Second
-
-// Callers must hold the request lock, because StartRunner saves the runner PID into s.
-func startDetachedRunner(s approval.Saved) {
-	path, err := os.Executable()
-	if err != nil {
-		return
-	}
-	approval.StartRunner(s, path)
-}
-
-// Waits for an answer, then runs through the same locked path as the
-// agent's command, so the adapter runs at most once whichever gets there first.
-func runAfterAnswer(id string) int {
-	answered, err := approval.WaitForAnswer(id, runnerPoll, findApproveProgram())
-	if err != nil {
-		return exitFailed
-	}
-	if !answered {
-		return 0
-	}
-	s, err := approval.LoadAny(id)
-	if err != nil {
-		return exitFailed
-	}
-	adapter, err := approval.FindAdapter(s.Tool())
-	if err != nil {
-		return exitFailed
-	}
-	return reportOrRun(id, adapter, io.Discard)
 }

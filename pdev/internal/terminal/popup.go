@@ -31,8 +31,7 @@ func (l Layout) hit(x, y int) string {
 // What the popup shows for one request, its card and who asked. Queue reads
 // like "1 of 2", and selected names the button waiting for its confirming tap.
 type View struct {
-	Card                           approval.Card
-	Who                            approval.Shared
+	Request                        *approval.Record
 	Queue, typed, notice, selected string
 }
 
@@ -46,9 +45,9 @@ func PopupScreen(v View, cols, rows int) ([]string, Layout) {
 	if rows < 1 {
 		rows = 1
 	}
-	summary := approval.Summary(v.Card, v.Who)
+	summary := approval.Summary(v.Request)
 	queue := v.Queue
-	if v.Card.Risk == approval.RiskHigh {
+	if v.Request.Card.Risk == approval.RiskHigh {
 		queue = "! " + queue
 	}
 	header := headerLine(visibleScreenText(summary[0]), queue, cols)
@@ -211,7 +210,14 @@ const requestCheckInterval = time.Second
 // for q, "focus" for g, or "gone" once stillWaiting reports false. A nil
 // stillWaiting turns that check off, and taps and Enter do nothing until
 // settle has passed.
-func AskPopup(in *os.File, out io.Writer, s approval.Saved, queue string, settle time.Duration, stillWaiting func() bool) (string, error) {
+func AskPopup(
+	in *os.File,
+	out io.Writer,
+	rec *approval.Record,
+	queue string,
+	settle time.Duration,
+	stillWaiting func() bool,
+) (string, error) {
 	// Throws away input typed before the draw, for each queued request too.
 	// Herdr moves the keyboard here, so keys meant for another terminal could
 	// otherwise answer.
@@ -220,8 +226,7 @@ func AskPopup(in *os.File, out io.Writer, s approval.Saved, queue string, settle
 		return "", err
 	}
 	defer leave()
-	card := s.Card()
-	v := &View{Card: card, Who: *s.Common(), Queue: queue}
+	v := &View{Request: rec, Queue: queue}
 	if settle > 0 {
 		v.notice = SettleNotice
 	}
@@ -292,7 +297,7 @@ func AskPopup(in *os.File, out io.Writer, s approval.Saved, queue string, settle
 			// drawPopup turns reporting back on.
 			fmt.Fprint(out, mouseReportingOff)
 			restore(in, old)
-			showDetails(card.Full)
+			showDetails(rec.Card.Full)
 			old, err = setRaw(in)
 			if err != nil {
 				return "", err

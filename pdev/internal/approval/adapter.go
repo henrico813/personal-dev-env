@@ -5,33 +5,28 @@ import (
 	"encoding/json"
 )
 
-// The tool name of the built-in GitHub runner. FindAdapter refuses it, so no
-// registry file can take over GitHub requests.
-const GitHubTool = "github"
-
-// Makes one approved change to a tool, such as GitHub. RunApproved calls it at
+// Makes one approved change to a tool, such as a tracker. RunApproved calls it at
 // most once per request, under the request lock.
 type Runner interface {
-	// The tool's name in approval-runs.log, such as "github" or a registry
-	// file's "tracker".
+	// The tool's name in its registry file and in approval-runs.log, such as
+	// "github" or "tracker".
 	Tool() string
 	// An error, or a nonzero Exit without Unchanged, means the tool may have
 	// changed, so RunApproved never runs the request again.
 	Run(ctx context.Context, in RunInput) (RunResult, error)
 }
 
-// A Runner that also turns an agent's request file into what the user
-// approves. execAdapter is the only one.
+// A Runner that also turns an agent's request into what the user approves.
+// FindAdapter returns the only one, which starts the tool's registered program.
 type Adapter interface {
 	Runner
 	// Must not change the tool. It returns *Refusal for a request the agent
 	// must fix, such as one with an unknown field.
-	Prepare(ctx context.Context, action string, request []byte, requestDir string) (Prepared, error)
+	PrepareRequest(ctx context.Context, action string, request []byte, requestDir string) (Prepared, error)
 }
 
-// What the user approves for one request.
+// What the user approves. Run reads Payload and never the request file.
 type Prepared struct {
-	// The frozen change. Run reads it and never the request file.
 	Payload json.RawMessage
 	Card    Card
 }
@@ -41,13 +36,6 @@ type Prepared struct {
 type Refusal struct{ Reason string }
 
 func (r *Refusal) Error() string { return r.Reason }
-
-// A Runner that can tell before a run starts that it cannot run, such as
-// GitHub with no gh. RunApproved then keeps the request approved for a later
-// call.
-type readyChecker interface {
-	CheckReady(in RunInput) error
-}
 
 // What a Runner gets for one approved request.
 type RunInput struct {
