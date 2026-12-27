@@ -2017,8 +2017,8 @@ fn rules_import_copies_only_approved_rules() {
     approve_change(&old, "add-rules", added);
     let by_hand = format!("# Rules\n{DAY_RULE}\n{HOUR_RULE}\n{ended_rule}\n{WEEK_RULE}\n");
     fs::write(old.join("rules.md"), by_hand).unwrap();
-    // This run holds one of the approved rules already, written by hand.
-    let new = make_rules_folder(&test_tools, &[HOUR_RULE]);
+    // This run holds two of those rules by hand, one approved there and one not.
+    let new = make_rules_folder(&test_tools, &[HOUR_RULE, WEEK_RULE]);
     let old_path = old.to_str().unwrap();
 
     let output = run_hub_rules(&test_tools, &new, &["import", old_path]);
@@ -2036,7 +2036,7 @@ fn rules_import_copies_only_approved_rules() {
     );
     assert_eq!(
         fs::read_to_string(new.join("rules.md")).unwrap(),
-        format!("{HOUR_RULE}\n{DAY_RULE}\n")
+        format!("{HOUR_RULE}\n{WEEK_RULE}\n{DAY_RULE}\n")
     );
     // Only a rule copied with its approval counts as held with one.
     let rerun_lines = read_stdout(&rerun);
