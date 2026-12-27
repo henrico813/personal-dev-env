@@ -145,13 +145,14 @@ pub(crate) struct SessionFacts {
     pub reports: ReportFacts,
     pub messages: MessageCounts,
     pub unsaved: Unsaved,
-    /// True when a pending, approved or running pde-gh-write request
+    /// True when a pending, approved or running approval request
     /// came from this session's pane or session ID. Such a request
-    /// asks the user to approve a pull request change. A request file
+    /// asks the user to approve a change to a tool, most often a pull
+    /// request. A request file
     /// that does not parse sets it for every running session.
     pub approval_pending: bool,
-    /// True when this session's pane or session ID filed a
-    /// pde-gh-write request that is no longer open and changed in the
+    /// True when this session's pane or session ID filed an
+    /// approval request that is no longer open and changed in the
     /// last hour. A worker that just merged one pull request may still
     /// have more to do.
     pub filed_request_recently: bool,
@@ -337,7 +338,7 @@ pub(crate) fn find_tab_wait(agent: &Agent) -> Option<&'static str> {
 
 /// Returns the first check that keeps a finished session open. The
 /// checks look for unsaved work, then the user in its pane, then a
-/// waiting or recent pde-gh-write request, then an open wait record. A
+/// waiting or recent approval request, then an open wait record. A
 /// session that would be parked also needs a way to reopen it.
 fn find_kept_reason(facts: &SessionFacts, agent: &Agent, needs_reopen: bool) -> Option<Verdict> {
     match &facts.unsaved {
@@ -375,14 +376,14 @@ fn find_kept_reason(facts: &SessionFacts, agent: &Agent, needs_reopen: bool) -> 
 }
 
 /// Returns `to-close` with WHY, unless the user is in the pane or a
-/// pde-gh-write request waits or changed lately. git does not look,
+/// approval request waits or changed lately. git does not look,
 /// since a newer hub or session owns the worktree.
 fn make_close_unless_user_waits(facts: &SessionFacts, agent: &Agent, why: &str) -> Verdict {
     find_focus_or_approval(facts, agent).unwrap_or_else(|| make_verdict(Lifecycle::ToClose, why))
 }
 
 /// Returns a kept verdict when the user is in the pane, or a
-/// pde-gh-write request from it waits or changed in the last hour.
+/// approval request from it waits or changed in the last hour.
 fn find_focus_or_approval(facts: &SessionFacts, agent: &Agent) -> Option<Verdict> {
     if agent.focused {
         return Some(make_kept(KeptReason::UserInPane));

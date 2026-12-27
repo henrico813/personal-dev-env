@@ -634,7 +634,7 @@ a merge, a done card, or never
     },
     /// Approval requests and state
     ///
-    /// Reads the pde-gh-write request files and prints each live
+    /// Reads the approval request files and prints each live
     /// session's requests from the last day, and every open request,
     /// with its state, one of pending, approved, running, declined, ran or
     /// expired. Only pending waits on the user. Run it before you tell

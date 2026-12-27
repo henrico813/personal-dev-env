@@ -312,11 +312,14 @@ the tag is unknown, stays live, and a line
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
 is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
-`board: REASON`. Then come one line per pending pde-gh-write request,
-oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
+`board: REASON`. Then come one line per pending request of any tool,
+oldest first, such as `approval A0016cd 1h12m left merge #515, demo/app`,
 then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request past pde-gh-write's
-four-hour expiry does not show. A question's section starts
+`Nothing waits on the user.` The text after the time left comes from
+the `card` object in the request's file, as `hub requests` shows it.
+A pending request does not show
+once it expires, four hours after its last change. A question's
+section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -700,21 +703,26 @@ PC, oldest first. `session-review`'s day review reads it.
 
 ### requests
 
-`hub requests [--json]` reads every pde-gh-write request file and
+`hub requests [--json]` reads every approval request file and
 prints one row per request, newest change first: each live session's
 requests changed in the last day, and every open request whatever
 its session. SESSION is `-` when no live session filed it, and AGE
 counts from the last change.
 
 ```text
-REF      SESSION           STATE    AGE    PULL REQUEST
-Aaa0004  demo-008-impl     pending  5m     app #20 merge
-Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
+REF      SESSION           STATE    AGE    SUMMARY
+Aaa0004  demo-008-impl     pending  5m     merge #20, demo/app
+Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ project
 ```
 
 STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when pde-gh-write no
-longer runs it. Only `pending` waits on the user. A `running` request
+request four hours after its last change, when it can no longer
+run. SUMMARY comes from the `card` object every tool saves in its
+request file: the tool's label when the card has one, the action and
+its target, then the place. A card with a label and no action shows
+`Tracker, PROJ project`. It is `-` for a file with no card or an
+empty one. `--json` gives it under the `summary` key. Only `pending`
+waits on the user. A `running` request
 that old is a run that died; it shows only as a live session's
 request. With no rows it prints
 `No requests from live sessions in the last day.` A last line

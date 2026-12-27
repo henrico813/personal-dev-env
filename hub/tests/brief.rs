@@ -7,7 +7,7 @@ use hub::external::cards::{BlockedCard, CardBoardCounts, CardNote, OpenItem, Sta
 use hub::external::herdr::AgentStatus;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use common::{OpenCodeRow, TestTools, make_agent, write_opencode_db};
 
@@ -188,7 +188,7 @@ fn run_brief_reports_failed_question_read() {
 /// Hubs told the user an approval waited after it had run or expired,
 /// because they repeated an old line. The brief reads each request
 /// file fresh, so it names only pending requests with the time left,
-/// and drops a pending request past pde-gh-write's four-hour expiry.
+/// and drops a pending request past the four-hour expiry.
 #[test]
 fn run_brief_lists_only_live_pending_approvals() {
     let mut test_tools = TestTools::new();
@@ -198,15 +198,14 @@ fn run_brief_lists_only_live_pending_approvals() {
         active_limit: 8,
         in_review_limit: 6,
     });
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let now: Timestamp = "2026-11-16T10:00:00Z".parse().unwrap();
-    let write_request = |id: &str, state: &str, changed_age: SignedDuration, args: &[&str]| {
+    let write_request = |id: &str, state: &str, changed_age: SignedDuration, card: Value| {
         let request = json!({
             "id": id,
             "state": state,
-            "repo": "demo/app",
-            "args": args,
+            "card": card,
             "updated": (now - changed_age).to_string(),
         });
         fs::write(requests.join(format!("{id}.json")), request.to_string()).unwrap();
@@ -215,19 +214,19 @@ fn run_brief_lists_only_live_pending_approvals() {
         "0016cdaa",
         "pending",
         SignedDuration::from_mins(168),
-        &["pr", "merge", "515"],
+        json!({"action": "merge", "target": "#515", "where": "demo/app"}),
     );
     write_request(
         "0096efbb",
         "pending",
         SignedDuration::from_hours(5),
-        &["pr", "create"],
+        json!({"action": "create PR", "target": "", "where": "demo/app"}),
     );
     write_request(
         "00c8be58",
         "ran",
         SignedDuration::from_mins(10),
-        &["pr", "merge", "20"],
+        json!({"action": "merge", "target": "#20", "where": "demo/app"}),
     );
 
     let outcome = run_brief(&test_tools.tools(), &test_tools.run(), now).unwrap();
@@ -237,7 +236,7 @@ fn run_brief_lists_only_live_pending_approvals() {
         [
             "board active 3 of 8, in-review 0 of 6; 0 questions",
             "",
-            "approval A0016cd 1h12m left app #515 merge",
+            "approval A0016cd 1h12m left merge #515, demo/app",
         ]
     );
 }

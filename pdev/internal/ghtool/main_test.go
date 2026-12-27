@@ -69,7 +69,7 @@ func TestRequestWriteHelpFilesNoRequest(t *testing.T) {
 			if code != 0 || !strings.Contains(output.String(), "usage: pde-gh-write") {
 				t.Errorf("exit %d with stdout %q, want 0 with usage", code, output.String())
 			}
-			if entries, _ := os.ReadDir(filepath.Join(state, "pde", "pr-write")); len(entries) != 0 {
+			if entries, _ := os.ReadDir(filepath.Join(state, "pde", "approval")); len(entries) != 0 {
 				t.Errorf("filed %d request files, want none", len(entries))
 			}
 		})
