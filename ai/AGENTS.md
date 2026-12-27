@@ -42,6 +42,8 @@
   answer, and offer two or three readings to pick from. A reply key,
   such as `1A`, can too; match it to a question as `status-updates`
   says.
+- A request for research is the exception to the two rules above:
+  never ask about it or its card, as `card-writing` says.
 - Ask the user questions as plain text in your reply, in the short
   form of the `status-updates` skill. Never use a tool that shows the
   user a question with clickable choices, such as `question`; the
@@ -101,6 +103,9 @@
 - When asked to write a kanban card, review a card's title or
   criteria, or turn dictation into a card, load and follow the
   `card-writing` skill.
+- When the user asks for research, load `card-writing` to make its
+  card before the research starts, beside any skill that does the
+  research, such as `research-codebase`.
 - When writing a status update, progress report, recap, handoff
   message or question to the user, load and follow the
   `status-updates` skill.
@@ -118,6 +123,8 @@
   `skill-development` skill.
 - When the user corrects how you did work under a skill, load and
   follow the `skill-fix` skill.
+- Before naming or renaming a command, subcommand, script, program
+  or package, load and follow the `tool-names` skill.
 - When delegating domain work, include an `Applicable skills:` line in the
   delegation prompt with each skill's exact name. Require the subagent to load
   available skills before working and to report required skills that are
@@ -154,9 +161,6 @@ pattern over the whole file.
 
 - When planning changes to, writing, changing, or reviewing source code or
   automated tests, load and follow the `code-documentation` skill.
-- Before naming or renaming a command, script, program or package, load
-  and follow the `code-documentation` skill. Its "Tool names" section
-  says how.
 - During implementation, make supported source-documentation fixes within the
   current task. During review-only work, report findings without editing files.
 - When delegating source or test work, include `code-documentation` in the

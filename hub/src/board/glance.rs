@@ -17,10 +17,10 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
 use super::away;
 use super::draw;
-use super::elements::{Action, Element, HiddenBy, Kind, Place};
+use super::elements::{Action, Element, HiddenBy, Kind, Place, build_text_element};
 use super::groups::{Group, Item, Status, Target};
 use super::panels::{Panel, WIDE_COLUMNS};
-use super::queue::{CardLine, NO_HUB, Queue};
+use super::queue::{BoardReading, CardLine, NO_HUB};
 use super::sessions::fit;
 use super::since::{self, CardEvents};
 use super::view::Line;
@@ -53,7 +53,7 @@ const WIDE_HINT: [(&str, Action); 7] = [
 pub(super) struct Glance<'a> {
     pub groups: &'a [(Group, Vec<Item>)],
     /// The last read, or `None` before the first.
-    pub queue: Option<&'a Queue>,
+    pub queue: Option<&'a BoardReading>,
     /// The top line's end, such as `read 10:42 0.6s`.
     pub status: &'a str,
     /// The start of the user's visit, or `None` with no saved time.
@@ -139,7 +139,7 @@ pub(super) fn draw_glance(frame: &mut Frame, area: Rect, glance: &Glance<'_>) ->
 /// key that scrolls toward it, as on the list pages.
 pub(super) fn build_glance_elements(area: Rect, glance: &Glance<'_>) -> Vec<Element> {
     let parts = split_glance(area);
-    let mut elements = vec![draw::build_text_element(
+    let mut elements = vec![build_text_element(
         "status",
         &format_top_line(glance),
         parts.top,
@@ -163,7 +163,7 @@ pub(super) fn build_glance_elements(area: Rect, glance: &Glance<'_>) -> Vec<Elem
                 tap,
                 chosen: is_chosen(&line, glance),
                 action: line.place.map_or(Action::Open(panel), Action::Line),
-                ..draw::build_text_element(&line.id, &draw::join_line_text(&line.text), *column)
+                ..build_text_element(&line.id, &draw::join_line_text(&line.text), *column)
             };
             let Some(drawn_row) = drawn_row else {
                 let show = format!("press {}", panel.number());
@@ -197,7 +197,7 @@ pub(super) fn build_glance_elements(area: Rect, glance: &Glance<'_>) -> Vec<Elem
         elements.push(Element {
             tap: (action != Action::None).then_some("open"),
             action,
-            ..draw::build_text_element(&id, words, place)
+            ..build_text_element(&id, words, place)
         });
     }
     elements
@@ -700,7 +700,11 @@ fn format_since_row(
 /// run, other sessions count as tabs, and questions count as old when
 /// none of them was asked today. Old questions are yellow, like a
 /// question's age on page 1, and the other words dim.
-fn describe_waiting_fold(hidden: &[&Item], queue: &Queue, color: bool) -> Vec<Span<'static>> {
+fn describe_waiting_fold(
+    hidden: &[&Item],
+    queue: &BoardReading,
+    color: bool,
+) -> Vec<Span<'static>> {
     let dim = draw::pick_dim_style();
     let mut hubs = Vec::new();
     let mut tabs = 0;
@@ -826,7 +830,7 @@ fn fit_spans(spans: Vec<Span<'static>>, width: usize) -> TextLine<'static> {
 fn describe_active_fold(hidden: &[&Item]) -> String {
     let at_work = hidden
         .iter()
-        .filter(|item| item.status == Status::Run)
+        .filter(|item| item.status == Status::Working)
         .count();
     match at_work {
         0 => format!("{} more, none at work", hidden.len()),

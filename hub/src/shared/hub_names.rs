@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-/// The review session that `run_handoff` creates for the old hub gets
+/// The review session that `start_review` starts for an old hub gets
 /// a name starting with this, so `review-kanban-hub-16` is not a hub.
 const REVIEW_PREFIX: &str = "review-";
 /// The word before `-hub-` in an auto run's hub, as in `auto-hub-13`.
@@ -26,11 +26,11 @@ pub(crate) fn name_reviewer(old: &str) -> String {
     format!("{REVIEW_PREFIX}{old}").chars().take(32).collect()
 }
 
-/// Tells whether `name`, run as live session `live_session`, is a hub
+/// Tells whether `name`, whose session ID is `live_session`, is a hub
 /// older than `own` that no `handoff` event named, such as
 /// `kanban-hub-3` left open when the user started `kanban-hub-4` by
 /// hand. Only hubs of the same run count, which share the word before
-/// `-hub-`. A live session is named once a `handoff` event recorded
+/// `-hub-`. A running session is named once a `handoff` event recorded
 /// its ID in `handed_off_sessions`, so one whose name an older hub
 /// once had still counts.
 pub(crate) fn is_unadopted_hub(
@@ -51,9 +51,10 @@ pub(crate) fn is_unadopted_hub(
 /// Tells whether `run_adopt`, run by `own`, may take over `name`, an
 /// unadopted hub, or an auto run's hub, such as `auto-hub-13`, that no
 /// `handoff` event named. An auto hub hands off to no one, so the front
-/// hub adopts it once its run is over, and Rule 6 can close it. The
-/// check is by the live session's ID, so a hub that reuses a name an
-/// adopted hub once had stays adoptable itself.
+/// hub adopts it once its run is over, and lifecycle rule 6 in
+/// `lifecycle.rs` can close it. The check is by the session ID
+/// `live_session`, so a hub that reuses a name an adopted hub once had
+/// stays adoptable itself.
 pub(crate) fn can_adopt_hub(
     own: &str,
     name: &str,
@@ -153,7 +154,7 @@ mod tests {
     /// The front hub adopts an auto hub once its run is over, since an
     /// auto hub hands off to no one and would stay open for good. A
     /// wrong match would adopt the running hub itself or adopt one
-    /// hub twice, which starts a second review of it. A live session
+    /// hub twice, which starts a second review of it. A running session
     /// that only reuses the name of an adopted hub stays adoptable,
     /// because the already-adopted one is told apart by session ID.
     #[test]

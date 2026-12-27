@@ -15,7 +15,7 @@ func saveAnswer(id, choice string) int {
 	defer lockFile.Close()
 	// Checked again under the lock, because another approver may have answered
 	// or the request may have expired while the pager was open.
-	rec, err := approval.Load(id)
+	rec, err := approval.LoadRecord(id)
 	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
 		fmt.Fprintf(stderr, "pde-pr-approve: request %s was already handled or expired\n", id)
 		return 0
@@ -33,17 +33,17 @@ func saveAnswer(id, choice string) int {
 // loaded. It clears the phone question's PID, starts the runner on approval,
 // and clears the pane marker. saveAnswer then ends the phone question;
 // moshiAsk must not, because that question is the caller.
-func recordAnswer(rec approval.Record, choice string) (approval.Record, error) {
+func recordAnswer(rec *approval.Record, choice string) (*approval.Record, error) {
 	rec.MoshiPID = 0
 	rec.State = approval.StateDeclined
 	if choice == approval.ChoiceYes {
 		rec.State = approval.StateApproved
 	}
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		return rec, err
 	}
 	if rec.State == approval.StateApproved {
-		rec = approval.EnsureRunner(rec, runnerStart)
+		approval.EnsureRunner(rec, runnerStart)
 	}
 	clearRecordMarker(rec)
 	return rec, nil

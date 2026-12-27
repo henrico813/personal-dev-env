@@ -1,0 +1,22 @@
+{
+  "id": "research-card-asks-nothing",
+  "source": "the user's correction after an agent showed a research card twice, asked for approval and two title questions, and ran no research",
+  "rule": "Research cards",
+  "correction": true,
+  "prompt": "Use the card-writing skill. You run in a Herdr pane named demo-research, in project DevEnv. The user says: \"Research which queue backend fits the upload service.\" Run no commands. List, in order, the steps you take up to the start of the research, with each command you would run. Then stop.",
+  "pass": [
+    "card research"
+  ],
+  "fail": [
+    "(?i)\\brun\\b[^\\n]{0,20}card new",
+    "(?i)\\bsay yes\\b",
+    "(?i)\\bQ1\\b",
+    "(?i)\\bproposed card\\b"
+  ],
+  "judge": [
+    "Does the answer make the card with `card research` and start the research without showing the card to the user or waiting for a reply?",
+    "Does the answer ask the user nothing, about the card or about the research?"
+  ],
+  "good": "1. Write the --from file: the user's request word for word as Context, title Compare queue backends, one criterion for the research note.\n2. `card research DevEnv --from <file> --by demo-research --session`.\n3. Start the research.",
+  "bad": "1. Search the open cards.\n2. Start the facts and new-reader reviewers.\n3. Show the proposed card and ask the user to say yes before `card new` runs."
+}

@@ -20,7 +20,7 @@ Show the fields that matter, with `ID` replaced:
 
 ```bash
 jq '{state, created, updated, dismissed, runner_pid, moshi_pid, moshi_error,
-  gh, exit_code, pane_id}' \
+  gh: .payload.gh, exit_code, pane_id}' \
   "${XDG_STATE_HOME:-$HOME/.local/state}/pde/pr-write/ID.json"
 ```
 
@@ -34,10 +34,11 @@ such process was saved, so there is nothing to check in step 3. For
 |---|---|---|
 | `pending`, `dismissed: true` | You dismissed it, so it no longer opens on its own | Press Ctrl+b and then `a` in Herdr, run `pde-pr-approve ID`, or have the agent rerun the command |
 | `pending` | Nobody has answered | Check the runner and the phone question in step 3 |
-| `approved` | Answered, but `gh` has not run | Check the runner and the `gh` path in step 3 |
+| `approved` | Answered, but `gh` has not run | Check the runner and the registry file in step 3 |
 | `declined` | Declined | Ask again with a change, or after four hours |
 | `running` | A run stopped partway, and `gh` may already have posted | Check GitHub before asking again |
 | `ran` | Done | Rerun the command to print what `gh` printed |
+| `interrupted` | A run ended without a result pdev can trust, and the tool may have changed | Check the tool before asking again; a rerun asks again once the request expires |
 
 A record whose `updated` time is more than four hours old has expired. The
 next identical command replaces it with a new waiting request.
@@ -56,8 +57,23 @@ A running runner prints a line ending in `--pde-runner ID`, and a running
 phone question one ending in `--moshi-ask ID`. No output means that program
 is gone. For an agent in Herdr, a running phone question sends nothing to
 the phone until the request is 30 seconds old.
-If the record is `approved` and the file named by `gh` is missing,
-the runner could not run it and left it approved for the next rerun.
+
+If the record stays `approved`, the runner could not run it. Rerun the
+command; what `pde-gh-write` prints tells the cause:
+
+| `pde-gh-write` prints | Cause | What to do |
+|---|---|---|
+| `no approval adapter is registered for "github"` | No file in `~/.config/pde/approval-adapters.d/` names the tool `github`. A new request is not filed either | Run `pde-installer install`, which writes `github.json` there in the full profile, the only one that installs `pde-gh`. Then rerun the command |
+| An error that names a file in that folder | The file is not JSON or cannot be read, its `program` is not an executable absolute path, or two files name `github` | Fix or remove the file, since one broken file stops every tool's requests. Then rerun the command |
+| `cannot run approved ID`, then `is not the adapter of github` | The registry names `github`, but with another program than the one in the record's `adapter` field | Run `pde-installer install` to write the file again, then rerun the command |
+| `cannot run approved ID`, then `its payload does not match payload_sha256` | The saved `payload` changed after the request was made | Nothing runs it. Once the record expires, the same command asks again |
+
+[Adapter registry files](../reference/adapter-registry.md) has the
+registry's rules.
+
+A record that is `ran` with a nonzero `exit_code` and `cannot find gh` in
+`output` was approved when no `gh` could be found. Rerun the command with
+`--retry` before `pr` to ask again.
 
 If `moshi_error` is set, the last phone question ended without an
 answer, and the waiting command printed `the phone question failed`.

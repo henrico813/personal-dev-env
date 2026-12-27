@@ -41,7 +41,7 @@ pub(crate) enum ReviewStart {
 /// outside Herdr, and when the review already runs, as when the hub
 /// started it by hand. Only that last case is recorded here. `run_next`
 /// records a start or a failure when it prints the line, so a lost
-/// line means one more try. `agents` are the live agents `run_next`
+/// line means one more try. `agents` are the running agents `run_next`
 /// listed.
 ///
 /// # Errors

@@ -7,14 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 )
 
 // The installer links gh, pde-gh-guard and pde-gh-write to one pde-gh
-// binary, which starts its runner as a copy of itself. If the program name
-// or first argument picked the wrong mode, gh would let writes through or a
-// late approval would never run.
+// binary, which the registry also names as an adapter program. If the
+// program name or first argument picked the wrong mode, gh would let writes
+// through or no approved request would run.
 func TestMainPicksModeByName(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -26,16 +25,17 @@ func TestMainPicksModeByName(t *testing.T) {
 			stderr: "pde-gh-write: usage: pde-gh-write [--retry] pr {create|edit|comment|review|merge|ready|close|reopen} [gh arguments...]\n"},
 		{name: "gh guard", args: []string{"/home/me/.local/bin/gh", "pr", "close", "7"}, code: exitRejected,
 			stderr: prWriteMessage + "\n"},
-		{name: "runner", args: []string{"pde-gh", approval.RunnerFlag, "ran"}, code: 5,
-			stderr: "pde-gh-write: already ran ran, exit 5\npde-gh-write: to ask for approval again, rerun this exact command with --retry before pr\n"},
+		{
+			name:   "adapter program",
+			args:   []string{"/usr/local/bin/pde-gh", "approval-adapter"},
+			code:   exitRejected,
+			stderr: "pde-gh: usage: pde-gh approval-adapter prepare|run\n",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_GH_WRITE", "")
-			if err := approval.Save(approval.Record{ID: "ran", State: approval.StateRan, Exit: 5}); err != nil {
-				t.Fatal(err)
-			}
 			var output strings.Builder
 			approvaltest.Replace[io.Writer](t, &stderr, &output)
 

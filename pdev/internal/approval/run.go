@@ -2,6 +2,7 @@ package approval
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,17 +16,18 @@ type Outcome int
 const (
 	// The request could not be locked, read or saved, and nothing ran.
 	OutcomeFailed Outcome = iota
-	// Ran now. With an error the result was not saved, so the record stays
+	// Ran now. With an error the result was not saved, so the request stays
 	// running and later calls report it interrupted.
 	OutcomeRan
 	// An earlier call ran it; the result holds what it saved.
 	OutcomeRanEarlier
 	OutcomeWaiting
 	OutcomeDeclined
-	// A run started and never saved its result. The tool may have changed,
-	// so the request never runs again.
+	// A run started and never saved its result, or ended without pdev
+	// knowing whether the tool changed. The request never runs again.
 	OutcomeInterrupted
-	// The Runner cannot run now, and the request stays approved.
+	// The payload or the registry no longer matches the request, so nothing
+	// ran and the request stays approved.
 	OutcomeRefused
 )
 
@@ -37,9 +39,12 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeFailed, RunResult{}, err
 	}
 	defer lockFile.Close()
-	rec, err := Load(id)
+	rec, err := LoadRecord(id)
 	if err != nil {
 		return OutcomeFailed, RunResult{}, err
+	}
+	if rec.Tool != r.Tool() {
+		return OutcomeFailed, RunResult{}, fmt.Errorf("request %s is for %s, not %s", id, rec.Tool, r.Tool())
 	}
 	switch rec.State {
 	case StateApproved:
@@ -48,10 +53,38 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 		return OutcomeRanEarlier, RunResult{Exit: rec.Exit, Output: rec.Output}, nil
 	case StateDeclined:
 		return OutcomeDeclined, RunResult{}, nil
-	case StateRunning:
+	case StateRunning, StateInterrupted:
 		return OutcomeInterrupted, RunResult{}, nil
 	}
 	return OutcomeWaiting, RunResult{}, nil
+}
+
+// Waits for an answer to request id, then runs it with its tool's registered
+// adapter, as the detached runner of every tool does. A request that expires
+// unanswered gives OutcomeWaiting.
+func RunOnceAnswered(id string, poll time.Duration, approveProgram string) (Outcome, RunResult, error) {
+	answered, err := WaitForAnswer(id, poll, approveProgram)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	if !answered {
+		return OutcomeWaiting, RunResult{}, nil
+	}
+	return RunWithRegisteredAdapter(id)
+}
+
+// Runs request id as RunApproved does, with the adapter the registry names for
+// the tool saved in its record.
+func RunWithRegisteredAdapter(id string) (Outcome, RunResult, error) {
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	adapter, err := FindAdapter(rec.Tool)
+	if err != nil {
+		return OutcomeFailed, RunResult{}, err
+	}
+	return RunApproved(id, adapter)
 }
 
 // Waits for an answer to request id, checking every poll, and reports whether
@@ -59,7 +92,7 @@ func RunApproved(id string, r Runner) (Outcome, RunResult, error) {
 // pde-pr-approve path, clear the sidebar marker.
 func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) {
 	for {
-		rec, err := Load(id)
+		rec, err := LoadRecord(id)
 		if err != nil {
 			return false, err
 		}
@@ -77,30 +110,30 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 	}
 }
 
-// The caller holds the request lock. The record is saved as running before
-// the run, so a crash during it leaves a record that is never run again.
-func runLocked(rec Record, r Runner) (Outcome, RunResult, error) {
-	if checker, ok := r.(readyChecker); ok {
-		if err := checker.CheckReady(); err != nil {
-			return OutcomeRefused, RunResult{}, err
-		}
-	}
-	in, err := rec.ToRunInput()
+// The caller holds the request lock. The request is saved as running before
+// the run, so a crash during it leaves a request that is never run again.
+func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {
+	in, err := rec.BuildRunInput()
 	if err != nil {
-		return OutcomeFailed, RunResult{}, err
+		return OutcomeRefused, RunResult{}, err
 	}
 	rec.State = StateRunning
-	if err := Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		return OutcomeFailed, RunResult{}, err
 	}
 	logRun(rec.ID, r.Tool())
-	result, err := r.Run(context.Background(), in)
-	if err != nil {
-		return OutcomeInterrupted, result, err
-	}
-	rec.Exit, rec.Output = result.Exit, result.Output
+	result, runErr := r.Run(context.Background(), in)
+	outcome := OutcomeRan
 	rec.State = StateRan
-	return OutcomeRan, result, Save(rec)
+	// A failed run is saved as ran only when the Runner marks it Unchanged, so
+	// --retry may ask again.
+	runFailed := runErr != nil
+	exitedNonzero := result.Exit != 0
+	if runFailed || (exitedNonzero && !result.Unchanged) {
+		outcome, rec.State = OutcomeInterrupted, StateInterrupted
+	}
+	rec.setResult(result)
+	return outcome, result, errors.Join(runErr, rec.SaveChange())
 }
 
 // Appends "ID TOOL TIME" to approval-runs.log beside the request folder, so

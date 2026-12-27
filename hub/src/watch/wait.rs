@@ -136,7 +136,8 @@ fn write_wait(run: &RunFolder, wait: &WaitFile) -> Result<(), HubError> {
 }
 
 /// Lists the run's open waits, by name. A file that does not parse is
-/// left out, so it never hides a stall.
+/// left out, so it never holds back the prod of an idle worker or the
+/// stall alert of an auto run.
 pub(crate) fn list_waits(run: &RunFolder) -> Result<Vec<WaitFile>, HubError> {
     let folder = run.path().join(WAITS_FOLDER);
     let wrap_file_error = |source| HubError::File {

@@ -25,8 +25,10 @@ One request goes like this:
 2. The guard refuses the write, exits 2, and tells the agent to use
    `pde-gh-write`. Any other command passes through to the real `gh`.
 3. The agent runs the same command through `pde-gh-write`, another name
-   for `pde-gh`. It saves the request in a file and starts the runner, a
-   copy of itself that waits in the background.
+   for `pde-gh`. It has the program the registry names for `github`,
+   which the installer sets to `pde-gh` itself, prepare what you will
+   approve. It saves that in a file and starts the runner,
+   `pde-pr-approve --pde-runner`, which waits in the background.
 4. If the agent runs inside Herdr, `pde-gh-write` starts
    `pde-pr-approve --herdr-notify`, which asks Herdr, through Herdr's
    socket, to open the approval plugin's popup. The popup runs
@@ -37,7 +39,8 @@ One request goes like this:
 6. You answer in the popup, on the phone, or with `pde-pr-approve ID` in
    a terminal. The first answer counts.
 7. After an approval, the agent's waiting command or the runner, whichever
-   gets there first, runs the real `gh` directly, once. After 90 seconds
+   gets there first, starts the registered program once, and it runs the
+   real `gh`. After 90 seconds
    the agent's command stops waiting, and only the runner is left. A
    merge may also run GitHub's merge API for stacks, move the PRs based
    on the merged branch and run `card merged`, all under the same
@@ -51,10 +54,14 @@ One request goes like this:
 two Go programs from `pdev/` into `~/.local/bin`. `pde-gh` is the gh tool,
 linked as `gh`, `pde-gh-guard` and `pde-gh-write`; it picks its mode from
 the name it was started under. `pde-pr-approve` is where you answer, and it
-talks to Herdr and the phone. Each starts the other from its own folder.
+talks to Herdr and the phone. `pde-gh` starts it from its own folder.
 It also installs `moshi-hook`. chezmoi, which
 the installer also runs, places the files that tie the program into your tools:
-the Herdr plugin, and the `prefix+a` inbox key.
+the Herdr plugin, the `prefix+a` inbox key, and
+`~/.config/pde/approval-adapters.d/github.json`, the
+[registry file](../reference/adapter-registry.md) that names `pde-gh` as
+the program that changes GitHub. Without that file `pde-gh-write` files
+no request.
 Herdr loads plugins only into a running server, so a separate script links the
 plugin after each install and, when Herdr is not running, prints how to link it
 later. The terminal and client profiles install none of this, and remove the
@@ -102,22 +109,26 @@ command.
 
 ## The Runner
 
-The runner is a second copy of `pde-gh`, started with the request as
-`pde-gh --pde-runner ID`. It is started apart from the agent's
+The runner is `pde-pr-approve --pde-runner ID`, started with the request.
+It is the same program for every tool. It is started apart from the agent's
 command, so it keeps running when the agent's tool stops that command. It
 checks the record until the request is answered or expires. When the
-request is approved, it runs `gh` the same way the waiting command would,
-holding the lock, in the directory where the request was made. It saves
-what `gh` printed in the record, so the agent's next rerun can print it.
+request is approved, it looks the record's tool up in the registry and
+starts that program the same way the waiting command would, holding the
+lock, in the directory where the request was made. For `github` that
+program is `pde-gh`, which runs `gh`. The runner saves what `gh` printed
+in the record, so the agent's next rerun can print it.
 
 ### Which gh the Runner Uses
 
 The runner may be started again later from the popup, a terminal, or the
 phone question. Their `PATH`, the list of folders searched for programs,
 may not include `gh`. So the record keeps the path of the real `gh` found
-when the request was made, and the runner uses that. If that file is gone,
-for example after `gh` was upgraded, the runner leaves the request
-approved. The agent's next rerun then runs it with the `gh` it finds.
+when the request was made. `pde-gh` runs the `gh` on its `PATH`, and the
+saved one when there is none. If neither exists, for example after `gh`
+was upgraded, nothing runs and the request is saved as a failed run that
+changed nothing. The agent's rerun prints why, and a rerun with `--retry`
+asks you again.
 
 ### Replacing a Runner That Died
 
@@ -226,7 +237,7 @@ program refuses those, so `gh` never reads a body file you did not see.
 To name the PR, the program picks its number out of the command, and an
 option it does not know might take that number as its value, so it shows
 `merge PR` instead of guessing; the comments on `targetFlags` in
-`internal/approval/request.go` explain the lists it uses.
+`internal/ghtool/request.go` explain the lists it uses.
 
 Exact states, exit codes, files, and limits are in the
 [reference](../reference/requests.md).
