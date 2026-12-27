@@ -1108,10 +1108,7 @@ fn rules_end_refuses_number_without_live_rule() {
     let cases: [(&[&str], &str); 3] = [
         (&["end", "3"], "lists 2 live rules"),
         (&["end", "0"], "lists 2 live rules"),
-        (
-            &["end", "two"],
-            "N is a rule's number from the list that hub rules prints",
-        ),
+        (&["end", "two"], "'two' is not a rule's number"),
     ];
 
     for (args, reason) in cases {

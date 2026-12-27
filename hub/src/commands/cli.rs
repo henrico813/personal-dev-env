@@ -743,13 +743,13 @@ a merge, a done card, or never
     },
 }
 
-/// Reads the N of `hub rules change N` and `end N`. Its error follows the
-/// text an agent typed in clap's usage error.
-fn parse_rule_number(typed: &str) -> Result<usize, String> {
-    typed.parse().map_err(|_| {
-        "N is a rule's number from the list that hub rules prints. Run hub rules to \
-         read the numbers."
-            .to_owned()
+/// Reads the N of `hub rules change N` and `end N`.
+fn parse_rule_number(text: &str) -> Result<usize, String> {
+    text.parse().map_err(|_| {
+        format!(
+            "'{text}' is not a rule's number. N is a number from the list that hub rules \
+             prints. Run hub rules to read the numbers."
+        )
     })
 }
 
