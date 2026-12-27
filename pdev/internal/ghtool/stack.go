@@ -149,22 +149,22 @@ const mergePRQuery = `query($owner: String!, $name: String!, $number: Int!, $hea
 // Returns the PR a merge names and the open PRs based on its branch. An empty
 // target means the checked-out branch's PR.
 func findMergePR(gh, directory, repo, target string) (mergePR, error) {
-	pr, err := viewPR(gh, directory, repo, target, lookupTimeout)
+	pr, err := viewPR(gh, directory, repo, target)
 	if err != nil {
 		return pr, err
 	}
 	return pr, addStackState(gh, directory, repo, &pr)
 }
 
-// Asks gh which PR target names, within limit. An empty target means the
-// checked-out branch's PR.
-func viewPR(gh, directory, repo, target string, limit time.Duration) (mergePR, error) {
+// Asks gh which PR target names. An empty target means the checked-out
+// branch's PR.
+func viewPR(gh, directory, repo, target string) (mergePR, error) {
 	var pr mergePR
 	view := []string{"pr", "view"}
 	if target != "" {
 		view = append(view, target)
 	}
-	err := readGHJSONWithin(limit, gh, directory, repo, &pr, append(view, "--json", "number,headRefName,url")...)
+	err := readGHJSON(gh, directory, repo, &pr, append(view, "--json", "number,headRefName,url")...)
 	return pr, err
 }
 
@@ -366,24 +366,13 @@ const lookupTimeout = 10 * time.Second
 // Runs a read-only gh command, stopped after lookupTimeout, and decodes the
 // JSON it prints.
 func readGHJSON(gh, directory, repo string, out any, args ...string) error {
-	return readGHJSONWithin(lookupTimeout, gh, directory, repo, out, args...)
-}
-
-// Runs a read-only gh command, stopped after limit, and decodes the JSON it
-// prints.
-func readGHJSONWithin(limit time.Duration, gh, directory, repo string, out any, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
 	cmd := makeGHCommand(ctx, gh, directory, repo, args...)
 	var ghErr bytes.Buffer
 	cmd.Stderr = &ghErr
 	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
-	failed := err != nil
-	ranOutOfTime := ctx.Err() != nil
-	if failed && ranOutOfTime {
-		return fmt.Errorf("gh %s %s: no answer within %s", args[0], args[1], limit)
-	}
 	if err != nil {
 		return fmt.Errorf("gh %s %s: %v: %s", args[0], args[1], err, strings.TrimSpace(ghErr.String()))
 	}

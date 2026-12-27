@@ -58,7 +58,7 @@ hold the calls to gh and herdr.
 | To change | Look in |
 |---|---|
 | Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/ghtool/request.go` |
-| How a command with no PR number gets one, or how the card lists the options | `internal/ghtool/target.go` |
+| How the card lists the options of a GitHub command | `internal/ghtool/target.go` |
 | What an approval record saves for every tool, its ID and payload hash, when it expires, or the queue order | `internal/approval/record.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
 | Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
@@ -119,7 +119,7 @@ Each approval promise, and the tests that fail when it breaks:
 |---|---|
 | gh posts the text the approver saw | `TestParseReadsEveryFlagForm`, `TestPostsApprovedTextAfterFileChanges` |
 | A request whose meaning to gh is unclear is refused | `TestParseRejectsUnsafeRequests` |
-| The run acts on the PR number the card showed, and a URL, or a command whose PR cannot be found, is refused | `TestPreparePinsPRNumberBeforeApproval`, `TestPrepareRefusesCommandWithoutFindablePR`, `TestPrepareRefusesURLTarget` |
+| A command that gives no PR number, or a URL in its place, is refused | `TestRequestWriteRefusesMissingPRNumber`, `TestPrepareRefusesMissingPRNumber`, `TestPrepareRefusesURLTarget` |
 | The popup's first screen and the phone question hold every option of a GitHub command | `TestCardShowsOptionsWhereUserAnswers`, `TestPrepareRefusesOptionsBeyondFirstScreen` |
 | Only an ID of the saved form reaches a record file or a lock | `TestMainRefusesMalformedRecordID`, `TestLoadRecordRefusesPathInID`, `TestLockRefusesIDOutsideStateFolder` |
 | An approval covers one command, text, and directory | `TestRequestIDChangesWithPostedText`, `TestOtherDirectoryNeedsNewApproval` |

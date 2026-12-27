@@ -17,10 +17,8 @@ type Request struct {
 	Body      string
 	// From --repo, or else the folder's repository as prepareRequest looked
 	// it up. The card shows it, and the run names it to gh.
-	Repo string
-	// The PR number or branch the command names. pde-gh-write replaces a
-	// branch or a gap with the number before it files the command.
-	Target   string
+	Repo     string
+	Target   string // The PR number the command names, or "" for a create.
 	Base     string // From --base. pr create needs it to name a branch with an open PR.
 	Command  string // Quoted command shown to the approver.
 	Args     []string
@@ -157,6 +155,7 @@ func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (R
 func checkTarget(operation, target string, unknown bool) error {
 	actsOnExistingPR := operation != "create"
 	hasArgument := target != ""
+	hasNumber := isPRNumber(target)
 	switch {
 	case isURL(target):
 		return fmt.Errorf("refuses the URL %s as the pull request, because gh would take the repository from it; give the number and --repo OWNER/REPO instead", target)
@@ -164,6 +163,8 @@ func checkTarget(operation, target string, unknown bool) error {
 		return fmt.Errorf("refuses the argument %s, because gh pr create takes options only; leave it out, or give it as the value of an option", target)
 	case unknown && actsOnExistingPR:
 		return fmt.Errorf("cannot tell which argument is the pull request, because an option this program does not know comes before it; give the number right after pr %s", operation)
+	case actsOnExistingPR && !hasNumber:
+		return fmt.Errorf("the command must give the pull request's number, so the approval can name it; gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr %s", operation)
 	}
 	return nil
 }
@@ -252,19 +253,6 @@ func findTargetIndex(operation string, args []string) (index int, unknown bool) 
 // Returns the PR number or branch that Parse found in a saved command.
 func FindCommandTarget(args []string) (target string, unknown bool) {
 	return findTarget(args[1], args[2:])
-}
-
-// Returns args with the pull request number as the target, in place of the
-// branch the command named, or right after the subcommand when it named none.
-func replaceTarget(args []string, number string) []string {
-	pinned := []string{args[0], args[1], number}
-	named, _ := findTargetIndex(args[1], args[2:])
-	for index, arg := range args[2:] {
-		if index != named {
-			pinned = append(pinned, arg)
-		}
-	}
-	return pinned
 }
 
 // Returns the options of a saved command that change what gh does, each with

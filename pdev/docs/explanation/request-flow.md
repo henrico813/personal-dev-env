@@ -86,21 +86,9 @@ result. Changing any of these makes a new request that needs its own
 answer, so an approval never covers text you did not see or carries over
 to another copy of the repository.
 
-The repository name and the PR title shown to you are looked up on GitHub
-after the ID is built, so they are not part of it. If one of those
-lookups fails on a rerun, the rerun still finds the same request.
-
-The PR number is part of the ID. For a command that names none,
-`pde-gh-write` asks `gh` for the number first and files the command with
-it. So `pr merge --squash` on two branches makes two requests, each with
-its own card and its own answer. With the number left out of the ID,
-the second branch would find the first branch's request, whose card
-names the first pull request. The price is one lookup on each rerun of
-a command with no number. When that lookup fails, the rerun is refused
-with `gh`'s reason, and the same command with the number typed after
-the operation finds the request. The messages of `pde-gh-write` name
-that command as the one to rerun, because the command with no number
-files another request once another branch is checked out.
+Details the program looks up on GitHub, such as the repository name and the
+PR title shown to you, are not part of the ID. If a lookup fails on a rerun,
+the rerun still finds the same request.
 
 ## Why a Request Runs Only Once
 
@@ -256,18 +244,17 @@ program refuses those, so `gh` never reads a body file you did not see.
 
 `gh` picks the pull request of the checked-out branch when a command
 names none. An approval can come hours after the request, when the agent
-has checked out another branch. So `pde-gh-write` asks `gh` for the
-number before it files the request, puts it in the command, and prints
-it for the agent. The card shows that number, and the run uses it.
-GitHub's adapter looks no number up, so a command filed with
-`request github` must hold one.
+has checked out another branch. So a command must give the pull
+request's number, and one with no number, or with a branch in its
+place, is refused. The refusal names `gh pr view --json number`, which
+prints the number. The card shows the number, and the run uses it.
 
-Three kinds of command are refused, because the program could not name
-the pull request that would run. A pull request URL makes `gh` use the
-URL's repository, even with `--repo`. An option the program does not
-know, before the number, might take that number as its value. A branch
-with no pull request has no number to save. The comments on
-`targetFlags` in `internal/ghtool/request.go` explain the option lists.
+Two more kinds of command are refused, because the program could not
+name the pull request the command would act on. A pull request URL
+makes `gh` use the URL's repository, even with `--repo`. An option the
+program does not know, before the number, might take that number as its
+value. The comments on `targetFlags` in `internal/ghtool/request.go`
+explain the option lists.
 
 The run also names the repository the card showed to `gh`, in
 `GH_REPO`, so a remote changed after the approval does not move the

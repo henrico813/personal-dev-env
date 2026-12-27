@@ -3,49 +3,16 @@ package ghtool
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"pdev/internal/approval"
 	"pdev/internal/approvaltest"
 	"pdev/internal/terminal"
 )
-
-// A plain open PR with no stack and nothing based on its branch.
-const plainGraphQL = `{"data":{"repository":{"pullRequest":{"state":"OPEN","baseRefName":"main","stack":null},"pullRequests":{"nodes":[]}}}}`
-
-// Puts a fake gh on PATH that logs every call but a lookup. It answers a
-// lookup with no target, or with the branch "topic", from the file it
-// returns, and fails that lookup as gh does while the file is missing.
-func installCheckoutGH(t *testing.T) (current, calls string) {
-	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	current = filepath.Join(t.TempDir(), "current-pr")
-	_, calls = approvaltest.FakeGH(t, `case "$*" in
-"repo view"*) echo owner/repo ;;
-"pr view --json number"*|"pr view topic --json number"*)
-	cat '`+current+`' 2>/dev/null || { echo 'no pull requests found for branch "topic"' >&2; exit 1; } ;;
-"pr view "*" --json number"*) echo "{\"number\":$3,\"headRefName\":\"topic\",\"url\":\"https://github.com/owner/repo/pull/$3\"}" ;;
-"pr view"*) echo 'Fix login' ;;
-"api graphql"*) echo '`+plainGraphQL+`' ;;
-*) echo "$*" >> "$log" ;;
-esac`)
-	return current, calls
-}
-
-// Makes number the pull request of the branch the fake gh has checked out.
-func checkOutPR(t *testing.T, current string, number int) {
-	t.Helper()
-	view := fmt.Sprintf(`{"number":%d,"headRefName":"topic","url":"https://github.com/owner/repo/pull/%d"}`, number, number)
-	if err := os.WriteFile(current, []byte(view), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // Moves a waiting request to approved, as the user's yes does.
 func approveRequest(t *testing.T, rec *approval.Record) {
@@ -67,323 +34,10 @@ func buildPrepareInput(t *testing.T, args ...string) string {
 	return string(filed)
 }
 
-// An approval can come hours after the request, when the agent has checked
-// out another branch. If the run let gh pick the pull request then, the user
-// would approve one pull request and gh would write to another.
-func TestRequestWritePinsPRNumber(t *testing.T) {
-	cases := []struct {
-		name  string
-		args  []string
-		shown string
-		ran   string
-	}{
-		{
-			name:  "merge with no number",
-			args:  []string{"pr", "merge", "--squash"},
-			shown: "merge #5 --squash",
-			ran:   "pr merge 5 --squash\n",
-		},
-		{
-			name:  "comment with no number",
-			args:  []string{"pr", "comment", "--body", "hi"},
-			shown: "comment #5",
-			ran:   "pr comment 5 --body hi\n",
-		},
-		{
-			name:  "comment by branch after an option",
-			args:  []string{"pr", "comment", "--edit-last", "topic", "--body", "hi"},
-			shown: "comment #5 --edit-last",
-			ran:   "pr comment 5 --edit-last --body hi\n",
-		},
-		{
-			name:  "review",
-			args:  []string{"pr", "review", "--approve"},
-			shown: "review #5 --approve",
-			ran:   "pr review 5 --approve\n",
-		},
-		{
-			name:  "edit",
-			args:  []string{"pr", "edit", "--add-label", "bug"},
-			shown: "edit #5 --add-label bug",
-			ran:   "pr edit 5 --add-label bug\n",
-		},
-		{
-			name:  "ready",
-			args:  []string{"pr", "ready"},
-			shown: "ready #5",
-			ran:   "pr ready 5\n",
-		},
-		{
-			name:  "close",
-			args:  []string{"pr", "close"},
-			shown: "close #5",
-			ran:   "pr close 5\n",
-		},
-		{
-			name:  "reopen",
-			args:  []string{"pr", "reopen"},
-			shown: "reopen #5",
-			ran:   "pr reopen 5\n",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			discardStderr(t)
-			current, calls := installCheckoutGH(t)
-			// The request is made on the branch of pull request 5.
-			checkOutPR(t, current, 5)
-			rec := newRequest(t, tc.args)
-			shown := approval.ContextLines(rec)[0]
-			approveRequest(t, rec)
-			// Before the run, the agent checks out the branch of pull request 7.
-			checkOutPR(t, current, 7)
-
-			code := reportOrRunOutput(rec.ID, findGitHubAdapter(t), exactRerun, io.Discard)
-
-			ran := readCalls(t, calls)
-			succeeded := code == 0
-			showedPinned := shown == tc.shown
-			ranPinned := ran == tc.ran
-			if !succeeded || !showedPinned || !ranPinned {
-				t.Errorf("exit %d, card showed %q and gh ran %q; want exit 0, %q and %q", code, shown, ran, tc.shown, tc.ran)
-			}
-		})
-	}
-}
-
-// The same command on two branches acts on two pull requests. If both shared
-// one request, the second card would name the first pull request, and after
-// the answer the agent would read "already ran" for a merge that never ran.
-func TestRequestWriteSeparatesTwoBranches(t *testing.T) {
-	var output bytes.Buffer
-	approvaltest.Replace[io.Writer](t, &stderr, &output)
-	approvaltest.Replace(t, &answerTimeout, 0)
-	current, calls := installCheckoutGH(t)
-	args := []string{"pr", "merge", "--squash"}
-
-	// The agent files the command on the branch of pull request 5, then of 7.
-	checkOutPR(t, current, 5)
-	requestWrite(args)
-	checkOutPR(t, current, 7)
-	requestWrite(args)
-
-	waiting := approval.Queued()
-	if len(waiting) != 2 {
-		t.Fatalf("%d requests waiting after two filings, want 2", len(waiting))
-	}
-	first, second := approval.ContextLines(waiting[0])[0], approval.ContextLines(waiting[1])[0]
-	namesFirst := first == "merge #5 --squash" && strings.Contains(output.String(), "this request acts on #5\n")
-	namesSecond := second == "merge #7 --squash" && strings.Contains(output.String(), "this request acts on #7\n")
-	if !namesFirst || !namesSecond {
-		t.Errorf("cards showed %q and %q, and the agent read %q; want #5 and #7 on the cards and in the output", first, second, output.String())
-	}
-
-	// The user approves pull request 5, and the agent reruns on the branch of 7.
-	approveRequest(t, waiting[0])
-	code := requestWrite(args)
-
-	ran := readCalls(t, calls)
-	stillWaits := code == exitWaiting
-	ranNothing := ran == ""
-	if !stillWaits || !ranNothing {
-		t.Errorf("rerun on the second branch returned %d after gh ran %q; want %d and no write", code, ran, exitWaiting)
-	}
-
-	// Back on the branch of 5, the same command finds its approved request.
-	checkOutPR(t, current, 5)
-	code = requestWrite(args)
-
-	ran = readCalls(t, calls)
-	succeeded := code == 0
-	ranFirst := ran == "pr merge 5 --squash\n"
-	if !succeeded || !ranFirst {
-		t.Errorf("rerun on the first branch returned %d after gh ran %q; want 0 and the merge of 5", code, ran)
-	}
-}
-
-// When gh cannot be reached, a rerun with no number cannot learn which
-// request it means. The refusal tells the agent to type the number, and that
-// command must find the request the lookup filed, not ask the user again.
-func TestRequestWriteFindsRecordByNumber(t *testing.T) {
-	discardStderr(t)
-	current, _ := installCheckoutGH(t)
-	checkOutPR(t, current, 5)
-	filed := newRequest(t, []string{"pr", "merge", "--squash"})
-	// From here on the fake gh fails every lookup with no number.
-	if err := os.Remove(current); err != nil {
-		t.Fatal(err)
-	}
-
-	withoutNumber := requestWrite([]string{"pr", "merge", "--squash"})
-	withNumber := requestWrite([]string{"pr", "merge", "5", "--squash"})
-
-	waiting := approval.Queued()
-	refusedLookup := withoutNumber == exitRejected
-	foundRecord := withNumber == exitWaiting && len(waiting) == 1 && waiting[0].ID == filed.ID
-	if !refusedLookup || !foundRecord {
-		t.Errorf("exit %d without the number and %d with it, %d requests waiting; want %d, %d and the one filed first", withoutNumber, withNumber, len(waiting), exitRejected, exitWaiting)
-	}
-}
-
-// With --repo, gh acts on a pull request of that repository, whichever one
-// the folder belongs to. A lookup in the folder's repository would put
-// another pull request's number on the card and into the run.
-func TestRequestWriteLooksUpNamedRepo(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	discardStderr(t)
-	// The checked-out branch has pull request 9 in other/repo and 5 elsewhere.
-	approvaltest.FakeGH(t, `case "$GH_REPO $*" in
-"other/repo pr view --json number"*) echo '{"number":9,"headRefName":"topic","url":"https://github.com/other/repo/pull/9"}' ;;
-*" pr view --json number"*) echo '{"number":5,"headRefName":"topic","url":"https://github.com/owner/repo/pull/5"}' ;;
-*) echo 'Fix login' ;;
-esac`)
-
-	rec := newRequest(t, []string{"pr", "comment", "--repo", "other/repo", "--body", "hi"})
-
-	lines := approval.ContextLines(rec)
-	if got := strings.Join(lines[:2], "\n"); got != "comment #9\nother/repo" {
-		t.Errorf("card starts with %q, want pull request 9 of other/repo", got)
-	}
-}
-
-// A command can name a branch other than the one checked out, and gh then
-// acts on that branch's pull request. A lookup of the checked-out branch
-// would put another pull request on the card and into the run.
-func TestRequestWriteLooksUpNamedBranch(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	discardStderr(t)
-	// The checked-out branch has pull request 5, and the branch "other" has 9.
-	approvaltest.FakeGH(t, `case "$*" in
-"pr view other --json number"*) echo '{"number":9,"headRefName":"other","url":"https://github.com/owner/repo/pull/9"}' ;;
-"pr view --json number"*) echo '{"number":5,"headRefName":"topic","url":"https://github.com/owner/repo/pull/5"}' ;;
-"repo view"*) echo owner/repo ;;
-*) echo 'Fix login' ;;
-esac`)
-
-	rec := newRequest(t, []string{"pr", "comment", "other", "--body", "hi"})
-
-	if got := approval.ContextLines(rec)[0]; got != "comment #9" {
-		t.Errorf("card starts with %q, want the pull request of the named branch, comment #9", got)
-	}
-}
-
-// A command typed with no number is looked up again on each run. Once the
-// agent checks out another branch, the same words file a request for another
-// pull request, so each message must give the command with the number in it.
-func TestRequestWriteHintsRerunWithNumber(t *testing.T) {
-	cases := []struct {
-		name  string
-		args  []string
-		rerun string
-	}{
-		{
-			name:  "no number",
-			args:  []string{"pr", "merge", "--squash", "-d"},
-			rerun: "`pde-gh-write pr merge 5 --squash -d`",
-		},
-		{
-			name:  "branch and a value that needs quotes",
-			args:  []string{"pr", "comment", "topic", "--body", "it's done"},
-			rerun: "`pde-gh-write pr comment 5 --body 'it'\\''s done'`",
-		},
-		{
-			name:  "number typed",
-			args:  []string{"pr", "merge", "5", "--squash", "-d"},
-			rerun: "this exact command",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var output bytes.Buffer
-			approvaltest.Replace[io.Writer](t, &stderr, &output)
-			approvaltest.Replace(t, &answerTimeout, 0)
-			current, _ := installCheckoutGH(t)
-			checkOutPR(t, current, 5)
-
-			requestWrite(tc.args)
-
-			whenFiled := "so rerun " + tc.rerun + " to read the result\n"
-			whenUnanswered := "so rerun " + tc.rerun + " later to read the result\n"
-			hintsWhenFiled := strings.Contains(output.String(), whenFiled)
-			hintsWhenUnanswered := strings.Contains(output.String(), whenUnanswered)
-			if !hintsWhenFiled || !hintsWhenUnanswered {
-				t.Errorf("the agent read %q, want lines that end with %q and %q", output.String(), whenFiled, whenUnanswered)
-			}
-		})
-	}
-}
-
-// When gh finds no pull request, the refusal must hold gh's own reason, or the
-// agent cannot tell a branch with no pull request from a gh that is logged out.
-// The reason is text from outside, so the agent must read only its plain
-// start, on one line.
-func TestRequestWriteRefusesFailedLookup(t *testing.T) {
-	cases := []struct {
-		name   string
-		lookup string
-		limit  time.Duration
-		reason string
-	}{
-		{
-			name:   "branch with no pull request",
-			lookup: `echo 'no pull requests found for branch "topic"' >&2; exit 1`,
-			limit:  time.Minute,
-			reason: `(gh pr view: exit status 1: no pull requests found for branch "topic")`,
-		},
-		{
-			name:   "gh that is logged out",
-			lookup: `printf 'To get started, please run:  gh auth login\nAlternatively, set GH_TOKEN.\n' >&2; exit 4`,
-			limit:  time.Minute,
-			reason: "(gh pr view: exit status 4: To get started, please run:  gh auth login)",
-		},
-		{
-			name:   "gh that hangs",
-			lookup: "exec sleep 5",
-			limit:  50 * time.Millisecond,
-			reason: "(gh pr view: no answer within 50ms)",
-		},
-		{
-			name:   "reason that would redraw the line",
-			lookup: `printf 'no pull request\r\033[2Kpde-gh-write: gh found #99\n' >&2; exit 1`,
-			limit:  time.Minute,
-			reason: "(gh pr view: exit status 1: no pull request[2Kpde-gh-write: gh found #99)",
-		},
-		{
-			name:   "reason of 5000 characters",
-			lookup: `printf '%05000d\n' 0 >&2; exit 1`,
-			limit:  time.Minute,
-			reason: "(gh pr view: exit status 1: " + strings.Repeat("0", 173) + "...)",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			var output bytes.Buffer
-			approvaltest.Replace[io.Writer](t, &stderr, &output)
-			approvaltest.Replace(t, &fetchTimeout, tc.limit)
-			_, calls := approvaltest.FakeGH(t, `if [ "$1 $2" = 'pr view' ]; then `+tc.lookup+`; fi`, approvaltest.GHLogsCall)
-
-			code := requestWrite([]string{"pr", "merge", "--squash"})
-
-			want := "pde-gh-write: cannot find the pull request of the checked-out branch " + tc.reason + "; give its number right after pr merge\n"
-			waiting := len(approval.Queued())
-			refused := code == exitRejected
-			filedNothing := waiting == 0
-			saysWhy := output.String() == want
-			if !refused || !filedNothing || !saysWhy {
-				t.Errorf("exit %d with %d requests waiting and output %q; want %d, none and %q", code, waiting, output.String(), exitRejected, want)
-			}
-			if n := countCalls(t, calls); n != 0 {
-				t.Errorf("gh ran %d times besides the lookup, want 0", n)
-			}
-		})
-	}
-}
-
-// Any program can file a command through request github, and the request ID
-// is made of that file alone. A file with no number would give two branches
-// one request, so prepare must refuse it before it asks gh anything.
-func TestPrepareRefusesCommandWithoutPRNumber(t *testing.T) {
+// With no number, gh acts on the pull request of the branch checked out when
+// it runs, which may be another one than the user approved. Such a command
+// must be refused with the way to get the number, before anything is filed.
+func TestRequestWriteRefusesMissingPRNumber(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
@@ -402,22 +56,46 @@ func TestPrepareRefusesCommandWithoutPRNumber(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			discardStderr(t)
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			var output bytes.Buffer
+			approvaltest.Replace[io.Writer](t, &stderr, &output)
 			// Every call is logged, lookups too.
 			_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
-			action := tc.args[1]
 
-			reply, _ := servePrepare(t, t.TempDir(), action, buildPrepareInput(t, tc.args...))
+			code := requestWrite(tc.args)
 
-			tellsFix := strings.Contains(reply.Refused, "give the number right after pr "+action)
-			savedNothing := reply.Payload.Args == nil
-			if !tellsFix || !savedNothing {
-				t.Errorf("prepare refused with %q and payload %+v, want the fix and no payload", reply.Refused, reply.Payload)
+			fix := "gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr " + tc.args[1] + "\n"
+			waiting := len(approval.Queued())
+			refused := code == exitRejected
+			tellsFix := strings.HasSuffix(output.String(), fix)
+			filedNothing := waiting == 0
+			if !refused || !tellsFix || !filedNothing {
+				t.Errorf("exit %d with %d requests waiting and output %q; want %d, none and a line that ends with %q", code, waiting, output.String(), exitRejected, fix)
 			}
 			if n := countCalls(t, calls); n != 0 {
 				t.Errorf("gh ran %d times, want 0", n)
 			}
 		})
+	}
+}
+
+// Any program can file a command through request github, which never runs
+// pde-gh-write. A filed command with no number must be refused there too, or
+// the card would name no pull request and gh would pick one at the run.
+func TestPrepareRefusesMissingPRNumber(t *testing.T) {
+	discardStderr(t)
+	// Every call is logged, lookups too.
+	_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
+
+	reply, _ := servePrepare(t, t.TempDir(), "merge", buildPrepareInput(t, "pr", "merge", "--squash"))
+
+	tellsFix := strings.Contains(reply.Refused, "with the number right after pr merge")
+	savedNothing := reply.Payload.Args == nil
+	if !tellsFix || !savedNothing {
+		t.Errorf("prepare refused with %q and payload %+v, want the fix and no payload", reply.Refused, reply.Payload)
+	}
+	if n := countCalls(t, calls); n != 0 {
+		t.Errorf("gh ran %d times, want 0", n)
 	}
 }
 
@@ -744,7 +422,7 @@ esac`)
 			}
 			t.Setenv("GH_REPO", "evil/repo")
 
-			reportOrRunOutput(rec.ID, findGitHubAdapter(t), exactRerun, io.Discard)
+			reportOrRunOutput(rec.ID, findGitHubAdapter(t), io.Discard)
 
 			ran := readCalls(t, calls)
 			showedFirst := shown == "owner/repo"

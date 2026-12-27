@@ -24,7 +24,7 @@ const adapterProtocol = 1
 // approval record. Changing a JSON tag drops that field from requests an
 // older build saved.
 type approvedCommand struct {
-	// The gh command as it was filed, with the pull request's number.
+	// The gh command as the agent made it.
 	Args         []string `json:"args"`
 	Title        string   `json:"title"`
 	Body         string   `json:"body"`
@@ -45,8 +45,7 @@ type approvedCommand struct {
 // prepare message. Any program may file it, so prepareRequest works out
 // everything it shows and saves from these two fields.
 type filedCommand struct {
-	// The gh command, with the pull request's number and each body file
-	// given as "-".
+	// The gh command, with each body file given as "-".
 	Args []string `json:"args"`
 	// The text gh reads on standard input for the body file "-".
 	Body string `json:"body"`
@@ -113,9 +112,8 @@ func serveAdapter(args []string, in io.Reader, out io.Writer) int {
 }
 
 // Looks up what the approver needs to see and never changes GitHub. It refuses
-// what pde-gh-write and the checkout's ci/scan refuse, a command that names no
-// pull request by number, options the popup cannot show, and a merge or a
-// create that would break a stack.
+// what pde-gh-write and the checkout's ci/scan refuse, options the popup
+// cannot show, and a merge or a create that would break a stack.
 func prepareRequest(message adapterMessage) (prepareReply, error) {
 	gh := findRealGH()
 	if gh == "" {
@@ -133,9 +131,6 @@ func prepareRequest(message adapterMessage) (prepareReply, error) {
 	if message.Action != req.Operation {
 		reason := fmt.Sprintf("the action %q is not the gh pr subcommand %q", message.Action, req.Operation)
 		return prepareReply{Protocol: adapterProtocol, Refused: reason}, nil
-	}
-	if err := checkTargetIsNumber(req); err != nil {
-		return replyToFailedCheck(err)
 	}
 	req.Directory = message.Directory
 	// The approval text shows the ID the record will get.

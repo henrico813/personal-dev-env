@@ -1,7 +1,6 @@
 package ghtool
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,93 +9,13 @@ import (
 	"pdev/internal/approval"
 )
 
-// Puts the pull request's number into a command that names a branch or no
-// pull request, and reports whether it did. pde-gh-write calls it before it
-// files the command, so the request ID and every later step hold the number.
-func pinPullRequestNumber(gh string, req *Request) (pinned bool, err error) {
-	if namesPullRequest(*req) {
-		return false, nil
-	}
-	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target, fetchTimeout)
-	answered := err == nil
-	hasNumber := pr.Number > 0
-	if answered && !hasNumber {
-		err = errors.New("gh pr view printed no number")
-	}
-	if err != nil {
-		return false, &approval.Refusal{Reason: describeFailedLookup(req.Operation, req.Target, err)}
-	}
-	req.Target = strconv.Itoa(pr.Number)
-	req.Args = replaceTarget(req.Args, req.Target)
-	req.Command = commandText(req.Args)
-	return true, nil
-}
-
-// Reports whether a command names its pull request by number, or is a create,
-// which acts on none.
-func namesPullRequest(req Request) bool {
-	isCreate := req.Operation == "create"
-	return isCreate || isPRNumber(req.Target)
-}
-
-// Refuses a filed command that names no pull request by number. Two such
-// commands on two branches would share one request, and the card of the first
-// would stand for both.
-func checkTargetIsNumber(req Request) error {
-	if namesPullRequest(req) {
-		return nil
-	}
-	reason := fmt.Sprintf("the command gives no pull request number, so the approval could not name the pull request; give the number right after pr %s", req.Operation)
-	return &approval.Refusal{Reason: reason}
-}
-
-// Returns why a command with no pull request number is refused, with gh's own
-// reason on one line, and what the agent types instead.
-func describeFailedLookup(operation, target string, lookup error) string {
-	branch := "the checked-out branch"
-	if target != "" {
-		branch = "the branch " + target
-	}
-	return fmt.Sprintf("cannot find the pull request of %s (%s); give its number right after pr %s", branch, cutToPlainFirstLine(lookup.Error()), operation)
-}
-
-// How many characters of gh's reason a refusal holds, before reasonCutMark.
-const maxReasonLength = 200
-
-// What ends a reason that was cut at maxReasonLength characters.
-const reasonCutMark = "..."
-
-// Returns the first line of text that is not blank, with only its characters
-// U+0020 to U+007E and cut at maxReasonLength of them. The text is gh's own
-// error, and an escape sequence or a carriage return in it would redraw the
-// line the agent reads.
-func cutToPlainFirstLine(text string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	plain := strings.TrimSpace(strings.Map(dropUnsafeRune, first))
-	if len(plain) <= maxReasonLength {
-		return plain
-	}
-	return plain[:maxReasonLength] + reasonCutMark
-}
-
-// Returns r when it is one of the characters U+0020 to U+007E, and -1, which
-// strings.Map drops, for any other.
-func dropUnsafeRune(r rune) rune {
-	isControl := r < ' '
-	isBeyondASCII := r > '~'
-	if isControl || isBeyondASCII {
-		return -1
-	}
-	return r
-}
-
 // Looks up the pull request of a merge for the stack check. It returns nil
 // for another command and for a failed lookup, which the run checks again.
 func viewMergeTarget(gh string, req Request) *mergePR {
 	if req.Operation != "merge" {
 		return nil
 	}
-	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target, lookupTimeout)
+	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target)
 	found := err == nil && pr.Number > 0
 	if !found {
 		return nil
