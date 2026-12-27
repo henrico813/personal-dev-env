@@ -199,8 +199,8 @@ skills of your current step again.
   refused header through, since it reads no header and records no
   status.
 - `hub report` also records the files that differ from the default
-  branch in the worktree it runs in, and records none outside a
-  worktree. So run it as
+  branch in the linked worktree it runs in. It records none in a
+  main checkout or outside a repository. So run it as
   `cd <worktree> && hub report --run "<run folder>" <file>`, with
   `<file>` as an absolute path. For a report on several pull
   requests, use the worktree of the stack's last pull request, since

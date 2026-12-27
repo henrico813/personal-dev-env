@@ -51,7 +51,7 @@ pub(crate) struct ChangedFile {
     pub change: char,
 }
 
-/// Writes git's own message and the folder it ran in.
+/// Writes the failure's message and the folder git ran in.
 impl fmt::Display for GitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

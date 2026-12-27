@@ -461,6 +461,38 @@ fn run_report_records_files_and_tree_hash() {
     assert_eq!(event["dirty"], true);
 }
 
+/// A worker often reports before it commits. An edit to a tracked file
+/// that is staged or unstaged must still be listed, or the hub misses it.
+#[test]
+fn run_report_lists_uncommitted_tracked_edit() {
+    let test_tools = make_worker_tools();
+    let repo = test_tools.path().join("repo");
+    let main = make_card_repo(&repo);
+    fs::write(main.join("edited.txt"), "one\n").unwrap();
+    run_git(&main, &["add", "edited.txt"]);
+    run_git(&main, &["commit", "-m", "add a file to edit"]);
+    run_git(&main, &["push", "origin", "HEAD"]);
+    run_git(&main, &["remote", "set-head", "origin", "--auto"]);
+    let worktree = repo.join("card-wt");
+    run_git(&worktree, &["merge", "--ff-only", "origin/HEAD"]);
+    fs::write(worktree.join("edited.txt"), "two\n").unwrap();
+
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &make_report_request("PR opened.\n", &worktree),
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let events = read_events(&test_tools.run_path());
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events[0]["files"],
+        json!([{ "path": "edited.txt", "change": "M" }])
+    );
+}
+
 /// A report is a worker's only way to reach the hub, so a git failure
 /// must not refuse it. Its event then holds nothing about the worktree.
 #[test]
@@ -518,6 +550,8 @@ fn run_report_refuses_bad_header_naming_field() {
             "checks",
         ),
         ("no-closing-line", "---\nstatus: checkpoint\n", "---"),
+        ("unclosed-list", "---\nstatus: [checkpoint\n---\n", "yaml"),
+        ("not-a-map", "---\njust text\n---\n", "yaml"),
     ];
     for (case, text, field) in cases {
         let test_tools = make_worker_tools();
@@ -536,6 +570,7 @@ fn run_report_refuses_bad_header_naming_field() {
         let expected_start = format!("report header: {field}: ");
         let message = error.to_string();
         assert!(message.starts_with(&expected_start), "{case}: {error}");
+        assert_eq!(message.lines().count(), 1, "{case}: {error}");
         assert_eq!(
             fs::read_to_string(&report).unwrap(),
             "Old report.\n",

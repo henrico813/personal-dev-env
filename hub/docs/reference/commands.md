@@ -111,8 +111,8 @@ closing `---` line it is refused as
 `report header: ---: no closing line`, and YAML that cannot be read is
 refused as `report header: yaml: PROBLEM`.
 
-`--raw` does not read the header. No header is refused, and the event
-has no status, summary, checks or review. Use it for a plain report
+`--raw` does not read the header, so a bad header is saved as plain
+text. The event has no status, summary, checks or review. Use it for a plain report
 whose first line is `---`, such as a note with front matter.
 
 Each saved report adds a `report_recorded` event to `events.jsonl`
@@ -123,6 +123,9 @@ the event also holds what git gives, which no header can set:
   default branch, uncommitted and untracked files included.
 - `tree_hash`: the tree hash of `HEAD`.
 - `dirty`: true when uncommitted or untracked files exist.
+
+The default branch is the remote's `HEAD`, else local `main`, else
+`master`. No fetch runs.
 
 `tree_hash` is missing outside a linked worktree and when git failed.
 `files` is then empty and `dirty` is false, and neither says anything
