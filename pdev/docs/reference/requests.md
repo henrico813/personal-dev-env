@@ -330,9 +330,12 @@ moshi-hook ask --require-remote --source TOOL --timeout 4h QUESTION
 request's card shows a tool name, `--label NAME` follows `--source TOOL`,
 so the phone shows that name.
 
-`moshi-hook` refuses some names, and pdev does not check them first. A
-tool whose names break these rules gets no phone question; the popup
-and the terminal still work. A refused name is no decline: `moshi-hook
+`moshi-hook` refuses some names. pdev checks only the first rule below,
+when it reads the registry files, and a file whose tool name breaks it
+fails every lookup; see
+[Adapter registry files](adapter-registry.md#rules). A tool whose names
+break another rule gets no phone question; the popup and the terminal
+still work. A refused name is no decline: `moshi-hook
 ask` exits 2 on such a usage error, and pdev reads only exit 0 as yes
 and exit 1 as no. The request keeps waiting, and the refusal is saved
 in `moshi_error`. The rules:
@@ -505,19 +508,33 @@ The ID is the SHA-256 of the JSON array
 - `action` is the request's action. For `pde-gh-write` it is the
   `OPERATION`, such as `merge`.
 - `request` is the bytes the filing program hands the adapter's
-  `prepare`, which JSON encodes as base64. `pde-gh-write` sends its
-  parsed command as JSON, the `Request` in `internal/ghtool/request.go`.
+  `prepare`, which JSON encodes as base64. `pde-gh-write` sends two
+  fields as JSON, the `filedCommand` in `internal/ghtool/adapter.go`.
 - `directory` is the folder the request was made in. For `pde-gh-write`
   it is the working directory.
 
-The parsed command of `pde-gh-write` holds:
+The two fields are:
 
-- The arguments, and `gh` followed by each original argument quoted, as
-  shown to the approver.
-- The title, which is the value of `--title`, `-t`, or `--subject`.
-- The body, which is the value of `--body` or `-b`, or the contents of
-  the `--body-file` or `-F` file. For `pr close` and `pr reopen`, it is
-  the value of `--comment` or `-c`.
+- `args`, the arguments given to `gh`, with each body file changed to
+  `--body-file -`.
+- `body`, the contents of the `--body-file` or `-F` file, which `gh`
+  reads on standard input. It is empty without a body file.
+
+GitHub's adapter reads only these two fields, whichever program filed
+them. Its `prepare` builds the approval text, the card and the saved
+command from them:
+
+- The command line shown is `gh` followed by each argument in `args`,
+  quoted, so a body file shows as `-`.
+- The title is the value of `--title`, `-t`, or `--subject`.
+- The body is the value of `--body` or `-b`, or `body` for a body
+  file. For `pr close` and `pr reopen`, it is the value of `--comment`
+  or `-c`.
+
+`prepare` refuses a command that `pde-gh-write` does not
+[accept](#what-pde-gh-write-accepts), a body file given as a path, and
+an `action` that is not the `gh pr` subcommand in `args`. It also runs
+the `ci/scan` check on the title and body.
 
 The adapter is not asked for the ID. Looked-up values, such as the
 repository name and the PR title, are never part of it. `--retry`, an

@@ -9,9 +9,8 @@ import (
 	"strings"
 )
 
-// One gh pr command as Parse read it, which pde-gh-write files as JSON. The
-// request ID is a hash of that JSON, so each saved field is a local input that
-// a rerun repeats, never a network lookup that may fail once.
+// One gh pr command as Parse read it. The approval text, the card and the
+// saved payload are all made from it.
 type Request struct {
 	Operation string
 	Title     string
@@ -24,10 +23,9 @@ type Request struct {
 	HasTitle  bool
 	HasBody   bool
 	BodyFile  bool // Body is sent to gh on standard input.
-	// prepareRequest fills both in, since the record holds the folder and the
-	// ID is made from the filed JSON.
-	ID        string `json:"-"`
-	Directory string `json:"-"`
+	// prepareRequest fills both in from its message.
+	ID        string
+	Directory string
 	// An unrecognized flag came before the target and may have taken it as
 	// its value, so Target is empty and current values cannot be shown.
 	TargetUnknown bool
@@ -52,6 +50,17 @@ func ListWriteOperations() []string { return slices.Clone(writeOperations) }
 // Body files are read once and sent to gh on standard input, so gh posts the
 // approved text.
 func Parse(args []string, stdin io.Reader) (Request, error) {
+	return parseWithBody(args, func(path string) ([]byte, error) {
+		if path == "-" {
+			return io.ReadAll(stdin)
+		}
+		return os.ReadFile(path)
+	})
+}
+
+// Reads args as Parse does, and gets the text of each body file from
+// readBody, which is given the path as the command names it.
+func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (Request, error) {
 	if len(args) < 2 || args[0] != "pr" {
 		return Request{}, fmt.Errorf("usage: pde-gh-write [--retry] pr {%s} [gh arguments...]", strings.Join(writeOperations, "|"))
 	}
@@ -120,9 +129,11 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 		case "repo":
 			req.Repo = value
 		case "file":
-			if err := readBodyFile(&req, value, stdin); err != nil {
-				return Request{}, err
+			body, err := readBody(value)
+			if err != nil {
+				return Request{}, fmt.Errorf("read PR body file: %w", err)
 			}
+			req.Body, req.HasBody, req.BodyFile = string(body), true, true
 			if inline {
 				req.Args[index] = "--body-file=-"
 			} else {
@@ -133,21 +144,6 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 	req.Target, req.TargetUnknown = findTarget(req.Operation, args[2:])
 	req.Command = commandText(args)
 	return req, nil
-}
-
-func readBodyFile(req *Request, path string, stdin io.Reader) error {
-	var body []byte
-	var err error
-	if path == "-" {
-		body, err = io.ReadAll(stdin)
-	} else {
-		body, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return fmt.Errorf("read PR body file: %w", err)
-	}
-	req.Body, req.HasBody, req.BodyFile = string(body), true, true
-	return nil
 }
 
 // The popup and the phone name the PR a request is for, such as "merge #12"

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 // One file in ~/.config/pde/approval-adapters.d/. Only the installer and the
@@ -61,8 +62,9 @@ func findEntry(tool string) (RegistryEntry, error) {
 	return RegistryEntry{}, fmt.Errorf("approval adapter %q is named in both %s and %s", tool, found[0].File, found[1].File)
 }
 
-// Reads every registry file. A file that is not JSON fails every tool, since
-// it may be the one that names the tool asked for.
+// Reads every registry file, and fails every tool for a file that is not
+// JSON, since it may name the tool asked for. A bad tool name in any file
+// fails every tool too.
 func loadRegistry() ([]RegistryEntry, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {
@@ -82,7 +84,14 @@ func loadRegistry() ([]RegistryEntry, error) {
 		if err := json.Unmarshal(data, &entry); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		if !toolNamePattern.MatchString(entry.Tool) {
+			return nil, fmt.Errorf("%s: tool %q must be 1 to 32 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit", path, entry.Tool)
+		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
 }
+
+// moshi-hook accepts a phone question's source only when it matches this
+// pattern, and the tool name is that source.
+var toolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)

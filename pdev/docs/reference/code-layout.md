@@ -82,7 +82,8 @@ hold the calls to gh and herdr.
 A request that is waiting when pdev is rebuilt must still be found by the
 new build. The request ID is a hash of the tool, the action, the request
 as the tool filed it, and the directory (`approval.BuildRecordID`). For
-GitHub the filed request is the parsed command, `ghtool.Request` as JSON.
+GitHub the filed request is `ghtool.filedCommand` as JSON, which holds the
+command's arguments and the text of its body file.
 The record is saved as JSON with the tags in `approval.Record`, and a
 GitHub payload with the tags in `approvedCommand` in
 `internal/ghtool/adapter.go`. Changing what goes into the ID or a tag

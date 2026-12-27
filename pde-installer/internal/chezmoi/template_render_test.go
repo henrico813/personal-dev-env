@@ -334,6 +334,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".local/bin/pde-gh-guard",
 		".local/bin/pde-gh-write",
 		".local/bin/pde-pr-approve",
+		".local/bin/request",
 		".local/bin/prs",
 		".local/bin/pde-x-watch",
 		".local/bin/card",

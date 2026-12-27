@@ -44,8 +44,20 @@ func FindSibling(name string) (string, error) {
 	return filepath.Join(filepath.Dir(self), name), nil
 }
 
+// Returns the path the installer gives pde-pr-approve, beside this program,
+// without checking that a file is there. It returns "", which starts nothing,
+// only when this program's own path is unknown.
+func FindApproveProgram() string {
+	path, err := FindSibling("pde-pr-approve")
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
 // Starts program, the pde-pr-approve path, as the runner of rec and saves its
-// PID into rec. Callers hold the request lock.
+// PID into rec, or leaves rec as it is when program cannot start, as an empty
+// path cannot. Callers hold the request lock.
 func StartRunner(rec *Record, program string) {
 	pid, err := StartDetached(program, RunnerFlag, rec.ID)
 	if err != nil {

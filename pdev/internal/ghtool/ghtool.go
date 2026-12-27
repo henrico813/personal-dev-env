@@ -55,19 +55,10 @@ func printError(err error) int {
 	return exitFailed
 }
 
-// pde-pr-approve sends the phone question, talks to Herdr and runs a request
-// approved late. Tests replace this so they never start it.
-var approveProgram = func() (string, error) { return approval.FindSibling("pde-pr-approve") }
-
-// Returns the pde-pr-approve path, or "" when it cannot be found, which
-// starts nothing.
-func findApproveProgram() string {
-	path, err := approveProgram()
-	if err != nil {
-		return ""
-	}
-	return path
-}
+// Returns the path of pde-pr-approve, which sends the phone question, talks to
+// Herdr and runs a request approved late. Tests replace this so they never
+// start it.
+var approveProgram = approval.FindApproveProgram
 
 // Starts pde-pr-approve as the detached runner of a new request. Tests replace
 // runnerStart so they start none.
@@ -75,7 +66,5 @@ var runnerStart = startApproveRunner
 
 // Callers hold the request lock, because the runner PID is saved into rec.
 func startApproveRunner(rec *approval.Record) {
-	if path := findApproveProgram(); path != "" {
-		approval.StartRunner(rec, path)
-	}
+	approval.StartRunner(rec, approveProgram())
 }

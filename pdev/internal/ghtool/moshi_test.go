@@ -21,7 +21,7 @@ func TestMoshiRerunKeepsLiveAsk(t *testing.T) {
 	fake := approvaltest.WriteScript(t, t.TempDir(), "ask", "sleep 30")
 	// The fake question program just sleeps, standing in for a phone question
 	// still waiting for an answer.
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	discardStderr(t)
 	// Create the request, which starts the first question.
 	rec := buildGitHubRecord(t, approval.Record{
@@ -76,7 +76,7 @@ func TestMoshiRerunRestartsDeadAsk(t *testing.T) {
 	// The fake question program just sleeps, standing in for a new question
 	// waiting for an answer.
 	fake := approvaltest.WriteScript(t, t.TempDir(), "ask", "sleep 30")
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	// The saved PID belongs to a process that has already exited, and the
 	// request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)

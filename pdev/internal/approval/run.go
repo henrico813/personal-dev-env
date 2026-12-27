@@ -110,6 +110,31 @@ func WaitForAnswer(id string, poll time.Duration, program string) (bool, error) 
 	}
 }
 
+// Waits up to limit for an answer to request id, as a program that files a
+// request does before it reports to its agent. A request that cannot be read
+// counts as unanswered, so the wait goes on.
+func WaitBrieflyForAnswer(id string, limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		rec, err := LoadRecord(id)
+		wasRead := err == nil
+		if wasRead && rec.State != StatePending {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Returns why the phone question of request id failed, or "" when it did not
+// fail or the request cannot be read.
+func ReadMoshiError(id string) string {
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return ""
+	}
+	return rec.MoshiError
+}
+
 // The caller holds the request lock. The request is saved as running before
 // the run, so a crash during it leaves a request that is never run again.
 func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,7 +23,7 @@ const (
 	cardProgramEnv = "PDEV_TEST_CARD_PROGRAM"
 )
 
-// The failing approveProgram keeps go test from reaching your Herdr or phone
+// The empty approveProgram keeps go test from reaching your Herdr or phone
 // through pde-pr-approve, and the no-op runnerStart from starting a runner. A
 // test that needs either sets up a fake itself.
 func TestMain(m *testing.M) {
@@ -36,7 +35,7 @@ func TestMain(m *testing.M) {
 		os.Exit(Main(os.Args))
 	}
 	runnerStart = func(*approval.Record) {}
-	approveProgram = func() (string, error) { return "", errors.New("tests set approveProgram") }
+	approveProgram = func() string { return "" }
 	os.Unsetenv("HERDR_ENV")
 	os.Unsetenv("OPENCODE_SESSION_ID")
 	os.Exit(runOutsideCheckout(m))
