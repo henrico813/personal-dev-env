@@ -20,7 +20,7 @@ use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
-use hub::commands::rules::ApprovalAction;
+use hub::commands::rules::{ApprovalProgram, RuleChange};
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
@@ -287,32 +287,35 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         } => waiting::run_set_count(&tools, *count),
         Command::Rules { run, step } => {
             let run = find_run(&RunArg { run: run.clone() })?;
-            let request_program = Path::new("request");
-            match step {
-                None => rules::run_rules(&tools, &run, now.date(), false),
-                Some(RulesStep::Prune) => rules::run_rules(&tools, &run, now.date(), true),
-                Some(RulesStep::Propose {
-                    change,
-                    end,
+            let (change, retry) = match step {
+                None => return rules::run_rules(&tools, &run, now.date(), false),
+                Some(RulesStep::Prune) => {
+                    return rules::run_rules(&tools, &run, now.date(), true);
+                }
+                Some(RulesStep::Add { retry, rule }) => {
+                    (RuleChange::Add { rule: rule.clone() }, *retry)
+                }
+                Some(RulesStep::Change {
                     retry,
-                    file,
+                    number,
+                    rule,
                 }) => {
-                    let action = if *change {
-                        ApprovalAction::Change
-                    } else if *end {
-                        ApprovalAction::End
-                    } else {
-                        ApprovalAction::Add
+                    let change = RuleChange::Replace {
+                        number: rules::parse_rule_number(&tools, &run, number, now.date())?,
+                        rule: rule.clone(),
                     };
-                    rules::run_rules_propose(request_program, &run, action, file, *retry)
+                    (change, *retry)
                 }
-                Some(RulesStep::Adopt { retry }) => {
-                    rules::run_rules_adopt(request_program, &run, *retry)
+                Some(RulesStep::End { retry, number }) => {
+                    let number = rules::parse_rule_number(&tools, &run, number, now.date())?;
+                    (RuleChange::End { number }, *retry)
                 }
-                Some(RulesStep::Carry { from }) => {
-                    rules::run_rules_carry(&tools, &RunFolder::open(from)?, &run, now.date())
-                }
-            }
+            };
+            let approval = ApprovalProgram {
+                program: Path::new("request"),
+                retry,
+            };
+            rules::run_rule_change(&tools, &run, &change, &approval, &now)
         }
         Command::Approval { step } => {
             let mut call = String::new();

@@ -11,8 +11,8 @@ file. `pde-installer install full` writes `github.json`, which names
 `~/.local/bin/pde-gh` as the adapter of `github`, the tool
 `pde-gh-write` files pull request writes under. It also writes
 `hub-rules.json`, which names `~/.local/bin/hub` as the adapter of
-`hub-rules`, the tool an agent files a change to a hub's `rules.md`
-under.
+`hub-rules`, the tool `hub rules add`, `change` and `end` file a
+change to a hub's `rules.md` under.
 
 Each file has the same form. This complete file, saved as
 `tracker.json`, registers the tool `tracker`:

@@ -59,7 +59,7 @@ one used last.
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
-  rules*   Print or ask to change rules
+  rules*   List or change the rules
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -332,13 +332,13 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
-    /// Print or ask to change rules
+    /// List or change the rules
     ///
-    /// Prints each rules.md line whose end has not come, then a count.
-    /// A rule ends at the tag at its line's end, as below. A rule with
-    /// no tag, or whose end cannot be checked, stays. prune moves ended
-    /// rules to rules-archive.md.
-    #[command(after_help = "Example: hub rules prune
+    /// Alone, prints each rule whose end has not come with its number,
+    /// then a count. add, change and end ask the user first. A rule
+    /// ends at the tag at its end, as below. A rule with no tag, or
+    /// whose end cannot be checked, stays.
+    #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
 a merge, a done card, or never
@@ -747,58 +747,57 @@ a merge, a done card, or never
 pub enum RulesStep {
     /// Move ended rules to rules-archive.md
     Prune,
-    /// Ask the user to add, change or end rules
+    /// Ask the user to add a rule
     ///
-    /// Sends FILE's lines to `request`, the program that asks the user,
-    /// and exits with its code. After each code but 0, the line that
-    /// starts with "hub" says what to do next. Exit 3 means no answer
-    /// yet; run the same command again later. After exit 5, add --retry
-    /// to ask again.
-    #[command(after_help = "Example: hub rules propose --change FILE
+    /// Asks the user in the Herdr popup or on the phone, and writes
+    /// the rule after a yes. Exit 3 means no answer yet; run the same
+    /// command again later. Each other exit but 0 prints what to do.
+    #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
 
-A FILE for --change, where was: marks
-the rule to remove
-was: - old rule
-- new rule
-
-With --end, each line starts with was:")]
-    Propose {
-        /// Replace the old rules with the new ones
-        #[arg(long, conflicts_with = "end")]
-        change: bool,
-        /// Move the old rules to rules-archive.md
-        #[arg(long)]
-        end: bool,
+RULE is the rule's text with no
+leading dash. It may end in a tag,
+as hub rules --help shows.")]
+    Add {
         /// Ask again after exit 5
         #[arg(long)]
         retry: bool,
-        /// The rules to propose, one per line
-        file: PathBuf,
+        /// The rule's text
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
     },
-    /// Ask the user to approve hand-written rules
+    /// Ask the user to replace rule N
     ///
-    /// Asks once to approve each rules.md rule that has no hash in
-    /// rules-approved.json, ended ones too. Prints "nothing to adopt"
-    /// when every rule has one. Exits with the code of `request`.
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes takes that rule out and adds
+    /// RULE at the end of the list. Exit 3 means no answer yet; run
+    /// the same command again later. Each other exit but 0 prints
+    /// what to do.
+    #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
+    Change {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N")]
+        number: String,
+        /// The new text, with no leading dash
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to end rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes moves it to rules-archive.md.
     /// Exit 3 means no answer yet; run the same command again later.
-    /// After a yes, the rerun prints "nothing to adopt". After exit 5,
-    /// add --retry to ask again.
-    #[command(after_help = "Example: hub rules adopt")]
-    Adopt {
+    /// Each other exit but 0 prints what to do.
+    #[command(after_help = "Example: hub rules end 2")]
+    End {
         /// Ask again after exit 5
         #[arg(long)]
         retry: bool,
-    },
-    /// Copy approved live rules from an old run
-    ///
-    /// Copies each live rule of the --from folder that has a hash in
-    /// rules-approved.json into the --run folder, and asks the user
-    /// nothing. Both are run folders that hubs made.
-    #[command(after_help = "Example: hub rules carry \\\n  --from ../herdr-hub.c1a")]
-    Carry {
-        /// The old hub's run folder
-        #[arg(long, value_name = "DIR")]
-        from: PathBuf,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N")]
+        number: String,
     },
 }
 

@@ -89,9 +89,9 @@ pub enum HubError {
     /// `archived report-docs-fix.2214.read`. It exits with the failed
     /// step's code.
     PartlyDone { done: String, error: Box<HubError> },
-    /// A program that printed its own messages, such as `request`,
-    /// exited with `code`. hub prints `next_step`, which says what the
-    /// caller does now, and exits with the same code.
+    /// A program that hub ran for the command exited with `code`. hub
+    /// prints `next_step`, which says what the caller does now, and exits
+    /// with the same code.
     Exited { code: u8, next_step: String },
 }
 

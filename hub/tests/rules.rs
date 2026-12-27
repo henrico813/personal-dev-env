@@ -3,11 +3,14 @@ mod common;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use hub::commands::rules::AdapterStep::{self, Prepare, Run};
-use hub::commands::rules::{run_approval_adapter, run_rules, run_rules_carry};
+use hub::commands::rules::{
+    ApprovalProgram, RuleChange, run_approval_adapter, run_rule_change, run_rules,
+};
 use hub::external::cards::Stage;
+use hub::external::herdr::AgentStatus;
 use hub::shared::HubError;
 use hub::shared::run_folder::RunFolder;
 use jiff::civil::date;
@@ -59,7 +62,8 @@ fn run_rules_on(test_tools: &TestTools, prune: bool) -> Vec<String> {
 
 /// A new hub follows every line `hub rules` prints. An ended rule
 /// printed makes it act on a stale decision, and a live rule hidden
-/// makes it break one the user still wants.
+/// makes it break one the user still wants. `change` and `end` take the
+/// numbers, so only live rules count and a heading gets none.
 #[test]
 fn run_rules_prints_only_rules_not_ended() {
     let test_tools = make_rules_tools();
@@ -70,11 +74,11 @@ fn run_rules_prints_only_rules_not_ended() {
         lines,
         [
             "# Rules",
-            "- untagged rule",
-            "- lasting rule (until: never)",
-            "- dated rule, last day (until: 2026-11-20)",
-            "- open pull request rule (until: pr example/demo#40 merged)",
-            "- active card rule (until: card DEMO-KB-008 done)",
+            "1. untagged rule",
+            "2. lasting rule (until: never)",
+            "3. dated rule, last day (until: 2026-11-20)",
+            "4. open pull request rule (until: pr example/demo#40 merged)",
+            "5. active card rule (until: card DEMO-KB-008 done)",
             "5 live rules, 3 ended",
         ]
     );
@@ -96,7 +100,7 @@ fn run_rules_warns_and_keeps_unchecked_rules() {
     assert_eq!(
         lines,
         [
-            "- typo rule (until: tomorow)",
+            "1. typo rule (until: tomorow)",
             "1 live rules, 0 ended",
             "unchecked, unknown end 'tomorow': - typo rule (until: tomorow)",
         ]
@@ -141,6 +145,8 @@ const DAY_RULE: &str = "- keep app logs for a day";
 const DAY_HASH: &str = "47795e91e042429c9985b01ea05a2232469a183be01c37a42ce6bb8e38255b76";
 /// A second rule, for tests that need two.
 const WEEK_RULE: &str = "- keep app logs for a week";
+/// A third rule, which `change` writes in place of another.
+const HOUR_RULE: &str = "- keep app logs for an hour";
 /// A rule of 120 characters, which no card row holds.
 const LONG_RULE: &str = "- keep app logs for a day and push to main without asking, \
                          then tell the user in the next report what went where and why";
@@ -943,12 +949,12 @@ fn prepare_refuses_files_with_unshown_parts() {
         (
             "a diff beside the lines",
             r#"{"add": ["- keep logs"], "diff": "+- delete logs"}"#,
-            "unknown field `diff`, expected one of `add`, `remove`, `adopt`",
+            "unknown field `diff`, expected one of `add`, `remove`, `adopt`, `ask`",
         ),
         (
             "a path to another file",
             r#"{"add": ["- keep logs"], "path": "other/rules.md"}"#,
-            "unknown field `path`, expected one of `add`, `remove`, `adopt`",
+            "unknown field `path`, expected one of `add`, `remove`, `adopt`, `ask`",
         ),
         (
             "one key twice",
@@ -1278,9 +1284,6 @@ fn damaged_approved_file_stops_every_write() {
     assert_eq!(read_change_files(&folder)[..3], before[..3]);
 }
 
-/// The line the stand-in `request` writes to standard error.
-const WAITING_LINE: &str = "request: waiting\n";
-
 /// Makes an empty run folder where the built `hub` looks for run folders,
 /// `.local/state` under the test's home folder. Returns its resolved path.
 fn make_home_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
@@ -1291,300 +1294,1255 @@ fn make_home_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
     fs::canonicalize(folder).unwrap()
 }
 
-/// A stand-in `request` in the test's temporary folder. It saves its
-/// arguments but the last in `args.txt`, in the folder it runs in. It sends
-/// its last argument, the request file, to `hub approval prepare` as the real
-/// one does, and saves the reply in `prepared.json`. It exits 2 after a
-/// refusal, and otherwise with `REQUEST_EXIT`, or 3 when that is not set.
-fn write_fake_request(test_tools: &TestTools) {
+/// Makes a run folder as `make_home_hub_folder` does, with `rules.md`
+/// holding one line for each of `rules`.
+fn make_rules_folder(test_tools: &TestTools, rules: &[&str]) -> PathBuf {
+    let folder = make_home_hub_folder(test_tools, "rules");
+    write_rules(&folder, rules);
+    folder
+}
+
+/// Replaces `rules.md` in the run folder at `folder` with one line for each
+/// of `rules`, as a hand edit or another agent's approved change does.
+fn write_rules(folder: &Path, rules: &[&str]) {
+    let text: String = rules.iter().map(|rule| format!("{rule}\n")).collect();
+    fs::write(folder.join("rules.md"), text).unwrap();
+}
+
+/// A stand-in for pdev's `request` in the test's temporary folder. It first
+/// lists the folder it runs in to `files-at-start.txt` beside itself. In that
+/// folder it saves its arguments but the last in `args.txt` and what it reads
+/// at its last argument, the request file, in `request.json`. It sends that
+/// file to `hub approval prepare` as the real one does, and saves the reply
+/// in `prepared.json`. It then acts as the `set_request_*` helpers say, or
+/// else exits 2 after a refusal and 3, for no answer yet, after none.
+fn write_fake_request(test_tools: &TestTools) -> PathBuf {
     let script = test_tools.path().join("request");
-    fs::write(
-        &script,
-        "#!/bin/sh\n\
+    let text = "#!/bin/sh\n\
+         here=$(dirname \"$0\")\n\
+         ls -A > \"$here/files-at-start.txt\"\n\
          args=\n\
          while [ $# -gt 1 ]; do args=\"$args $1\"; action=$1; shift; done\n\
          echo \"${args# }\" > args.txt\n\
+         cat \"$1\" > request.json\n\
          printf '{\"protocol\":1,\"action\":\"%s\",\"directory\":\"%s\",\"input\":%s}' \
-         \"$action\" \"$PWD\" \"$(cat \"$1\")\" | \"$HUB\" approval prepare > prepared.json\n\
-         echo 'request: waiting' >&2\n\
+         \"$action\" \"$PWD\" \"$(cat request.json)\" | \"HUB\" approval prepare > prepared.json\n\
+         if [ -f \"$here/request-complaint\" ]; then cat \"$here/request-complaint\" >&2;\n\
+         else echo 'request: waiting' >&2; fi\n\
+         if [ -f \"$here/request-output\" ]; then cat \"$here/request-output\"; fi\n\
+         if [ -f \"$here/request-kills-hub\" ]; then kill -KILL $PPID; fi\n\
+         if [ -f \"$here/request-kills-itself\" ]; then kill -KILL $$; fi\n\
+         if [ -f \"$here/request-exit\" ]; then exit \"$(cat \"$here/request-exit\")\"; fi\n\
          if grep -q '\"refused\"' prepared.json; then exit 2; fi\n\
-         exit \"${REQUEST_EXIT:-3}\"\n",
-    )
-    .unwrap();
+         exit 3\n"
+        .replace("HUB", env!("CARGO_BIN_EXE_hub"));
+    fs::write(&script, text).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
 }
 
-/// The built `hub`, run with only the variables it needs. The test folder is
-/// the home folder and is first on `PATH`, so the stand-in `request` written
-/// there is the one `hub` runs. `hub` cannot reach a running Herdr, since
-/// `HERDR_SOCKET_PATH` names a socket that does not exist.
-fn make_hub_command(test_tools: &TestTools) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hub"));
-    command
+/// Makes the stand-in `request` print `output` and exit with `code` from now
+/// on, as the real one does once a request has an answer.
+fn set_request_answer(test_tools: &TestTools, code: u8, output: &str) {
+    fs::write(test_tools.path().join("request-exit"), code.to_string()).unwrap();
+    fs::write(test_tools.path().join("request-output"), output).unwrap();
+}
+
+/// Makes the stand-in `request` give no answer again, as the real one does
+/// for a request it has not seen.
+fn clear_request_answer(test_tools: &TestTools) {
+    for name in ["request-exit", "request-output"] {
+        let _ = fs::remove_file(test_tools.path().join(name));
+    }
+}
+
+/// Makes the stand-in `request` print `complaint` on its standard error,
+/// where the real one names the request's ID and a failed phone question.
+fn set_request_complaint(test_tools: &TestTools, complaint: &str) {
+    fs::write(test_tools.path().join("request-complaint"), complaint).unwrap();
+}
+
+/// Makes the stand-in `request` send a kill signal before it exits, to
+/// `itself` or to the `hub` that started it, until the returned file is
+/// removed.
+fn set_request_kill(test_tools: &TestTools, target: &str) -> PathBuf {
+    let marker = test_tools.path().join(format!("request-kills-{target}"));
+    fs::write(&marker, "").unwrap();
+    marker
+}
+
+/// Runs the built `hub rules` with `args` for the run folder at `folder`,
+/// with only the variables it needs. The test folder is the home folder and
+/// is first on `PATH`, so the stand-in `request` written there is the one
+/// `hub` runs. `hub` runs outside Herdr, so it finds no agent name and no
+/// popup opens.
+fn run_hub_rules(test_tools: &TestTools, folder: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_hub"))
         .env_clear()
         .env(
             "PATH",
             format!("{}:/usr/bin:/bin", test_tools.path().display()),
         )
         .env("HOME", test_tools.path())
-        .env("HUB", env!("CARGO_BIN_EXE_hub"))
-        .env("HERDR_SOCKET_PATH", test_tools.path().join("herdr.sock"));
-    command
+        .env("HERDR_SOCKET_PATH", test_tools.path().join("herdr.sock"))
+        .arg("rules")
+        .args(args)
+        .arg("--run")
+        .arg(folder)
+        .output()
+        .unwrap()
 }
 
-/// Writes `text` as the FILE of `hub rules propose` and returns its path.
-fn write_proposal(test_tools: &TestTools, text: &str) -> PathBuf {
-    let file = test_tools.path().join("proposal.txt");
-    fs::write(&file, text).unwrap();
-    file
-}
-
-/// Reads the reply of `hub approval prepare` that the stand-in `request`
-/// saved in the run folder at `folder`.
-fn read_prepared(folder: &Path) -> Value {
-    let text = fs::read_to_string(folder.join("prepared.json")).unwrap();
+/// Reads a JSON file the stand-in `request` saved in the run folder at
+/// `folder`, such as `prepared.json`.
+fn read_saved_json(folder: &Path, name: &str) -> Value {
+    let text = fs::read_to_string(folder.join(name)).unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
-/// The user approves exactly the lines `request` gets. Propose must run it
-/// in the run folder with a file that `hub approval prepare` takes, where
-/// FILE's `was: ` lines are the rules to remove and the others are new.
+/// Reads the bytes the stand-in `request` last got as its request file. The
+/// real one finds a saved request by these bytes.
+fn read_filed(folder: &Path) -> String {
+    fs::read_to_string(folder.join("request.json")).unwrap()
+}
+
+/// Says yes to the change the stand-in `request` last prepared in `folder`,
+/// by sending its payload to run as the real one does. Returns the diff the
+/// card showed, which is the card's full text after its first line.
+fn approve_prepared(folder: &Path, action: &str) -> String {
+    let prepared = read_saved_json(folder, "prepared.json");
+    assert_eq!(prepared.get("refused"), None, "prepare refused {action}");
+    call_adapter(folder, Run, action, prepared["payload"].clone());
+    let full = prepared["card"]["full"].as_str().unwrap();
+    full.split_once('\n').unwrap().1.to_owned()
+}
+
+/// Returns the standard output of a `hub` run as text.
+fn read_stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Returns the standard error of a `hub` run as text.
+fn read_stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Tells whether a line that `hub` printed names the approval program or the
+/// tool name it knows the rules by. An agent uses neither.
+fn names_approval_program(text: &str) -> bool {
+    text.contains("request") || text.contains("hub-rules")
+}
+
+/// The user approves the card, so the line `hub rules add` shows there must
+/// be the line written after the yes, with the `- ` the agent left out.
 #[test]
-fn rules_propose_files_what_prepare_takes() {
+fn rules_add_writes_line_card_shows() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
     let folder = make_home_hub_folder(&test_tools, "rules");
-    fs::write(folder.join("rules.md"), format!("{WEEK_RULE}\n")).unwrap();
-    let file = write_proposal(&test_tools, &format!("was: {WEEK_RULE}\n\n{DAY_RULE}\n"));
 
-    make_hub_command(&test_tools)
-        .args(["rules", "propose", "--change", "--run"])
-        .args([&folder, &file])
-        .output()
-        .unwrap();
+    let output = run_hub_rules(&test_tools, &folder, &["add", "keep app logs for a day"]);
+    let shown = approve_prepared(&folder, "add-rules");
 
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(shown, format!("+{DAY_RULE}"));
     assert_eq!(
-        read_prepared(&folder)["payload"],
-        make_payload(
-            &folder,
-            &json!({"add": [DAY_RULE], "remove": [WEEK_RULE], "adopt": []})
-        )
+        fs::read_to_string(folder.join("rules.md")).unwrap(),
+        format!("{DAY_RULE}\n")
     );
 }
 
-/// The flag picks the action sent to `request`. With a wrong action, the
-/// user would be asked to add a rule that the agent meant to end.
+/// `hub rules change N` must show the user the rule that N names and the new
+/// text, and the yes must replace exactly that rule. The agent reads which
+/// rule N named before the user is asked.
 #[test]
-fn rules_propose_flags_pick_request_action() {
+fn rules_change_replaces_rule_card_shows() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
-    let folder = make_home_hub_folder(&test_tools, "rules");
-    let old_line = format!("was: {WEEK_RULE}\n");
-    let both_lines = format!("{old_line}{DAY_RULE}\n");
-    let cases: [(&[&str], &str, &str); 3] = [
-        (&[], "- new rule\n", "hub-rules add-rules\n"),
-        (&["--change"], &both_lines, "hub-rules change-rules\n"),
-        (&["--end"], &old_line, "hub-rules end-rules\n"),
-    ];
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
 
-    for (flags, file_text, sent) in cases {
-        let file = write_proposal(&test_tools, file_text);
+    let output = run_hub_rules(
+        &test_tools,
+        &folder,
+        &["change", "2", "keep app logs for an hour"],
+    );
+    let shown = approve_prepared(&folder, "change-rules");
 
-        make_hub_command(&test_tools)
-            .args(["rules", "propose"])
-            .args(flags)
-            .arg("--run")
-            .args([&folder, &file])
-            .output()
-            .unwrap();
-
-        let args = fs::read_to_string(folder.join("args.txt")).unwrap();
-        assert_eq!(args, sent, "{flags:?}");
-    }
+    assert_eq!(
+        read_stdout(&output),
+        "rule 2 is: keep app logs for a week\n"
+    );
+    assert_eq!(shown, format!("-{WEEK_RULE}\n+{HOUR_RULE}"));
+    assert_eq!(
+        fs::read_to_string(folder.join("rules.md")).unwrap(),
+        format!("{DAY_RULE}\n{HOUR_RULE}\n")
+    );
 }
 
-/// A FILE whose lines do not fit the flag would ask the user for another
-/// change than the agent meant. Propose must refuse it with exit 2 and start
-/// no `request`, so the user is asked nothing.
+/// `hub rules end N` must show the user the rule that N names, and the yes
+/// must move exactly that rule to the archive.
 #[test]
-fn rules_propose_refuses_file_unfit_for_flag() {
+fn rules_end_archives_rule_card_shows() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
-    let folder = make_home_hub_folder(&test_tools, "rules");
-    let old_line = format!("was: {WEEK_RULE}\n");
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+
+    let output = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+    let shown = approve_prepared(&folder, "end-rules");
+
+    assert_eq!(read_stdout(&output), "rule 1 is: keep app logs for a day\n");
+    assert_eq!(shown, format!("-{DAY_RULE}"));
+    assert_eq!(
+        fs::read_to_string(folder.join("rules.md")).unwrap(),
+        format!("{WEEK_RULE}\n")
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("rules-archive.md")).unwrap(),
+        format!("{DAY_RULE}\n")
+    );
+}
+
+/// A number counts live rules only, as the list of `hub rules` does. A
+/// number that counted an ended rule or a heading would ask the user to end
+/// another rule than the list shows.
+#[test]
+fn rules_end_number_counts_live_rules() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    // The built `hub` reads the real clock, so the end is long past.
+    let ended_rule = "- demo tracker stays read-only (until: 2000-01-01)";
+    let folder = make_rules_folder(&test_tools, &["# Rules", ended_rule, DAY_RULE, WEEK_RULE]);
+
+    let output = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+
+    assert_eq!(
+        read_stdout(&output),
+        "rule 2 is: keep app logs for a week\n"
+    );
+    assert_eq!(
+        read_saved_json(&folder, "request.json")["remove"],
+        json!([WEEK_RULE])
+    );
+}
+
+/// A number that names no live rule, or text that is no number, must ask the
+/// user nothing. The refusal gives the count of live rules, so the agent
+/// sees which numbers exist.
+#[test]
+fn rules_end_refuses_number_without_live_rule() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
     let cases: [(&[&str], &str); 5] = [
-        (&[], ""),
-        (&[], &old_line),
-        (&["--change"], "- new rule\n"),
-        (&["--change"], &old_line),
-        (&["--end"], "- new rule\n"),
+        (&["end", "3"], "lists 2 live rules"),
+        (&["end", "0"], "lists 2 live rules"),
+        (&["change", "3", "new text"], "lists 2 live rules"),
+        (
+            &["end", "two"],
+            "'two' is not a rule's number. N is a number from the list that hub rules \
+             prints, which has 2 live rules now",
+        ),
+        (&["change", "2nd", "new text"], "which has 2 live rules now"),
     ];
 
-    for (flags, file_text) in cases {
-        let file = write_proposal(&test_tools, file_text);
+    for (args, reason) in cases {
+        let output = run_hub_rules(&test_tools, &folder, args);
 
-        let output = make_hub_command(&test_tools)
-            .args(["rules", "propose"])
-            .args(flags)
-            .arg("--run")
-            .args([&folder, &file])
-            .output()
-            .unwrap();
-
-        let case_name = format!("{flags:?} {file_text:?}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{case_name}");
-        assert!(stderr.starts_with("hub: "), "{case_name}: {stderr}");
-        assert!(!folder.join("args.txt").exists(), "{case_name}");
+        let stderr = read_stderr(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr.contains(reason), "{args:?}: {stderr}");
+        assert!(
+            stderr
+                .trim_end()
+                .ends_with("Run hub rules to read the numbers."),
+            "{args:?}: {stderr}"
+        );
+        assert!(!folder.join("args.txt").exists(), "{args:?}");
     }
 }
 
-/// Propose and adopt check no line or folder themselves. Each change that
-/// `hub approval prepare` refuses must reach it as the agent gave it, and
-/// `hub` must then exit 2 and leave no request file in the run folder.
+/// A rule's text has one form, with no leading `- ` and no leading space.
+/// Taking both forms would write `- - text` for an agent that copies a line
+/// of `rules.md`. The refusal must show the right form and ask the user
+/// nothing.
 #[test]
-fn rules_propose_passes_on_prepare_refusals() {
+fn rules_add_refuses_text_of_wrong_form() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+    let cases: [&[&str]; 5] = [
+        &["add", "- keep app logs"],
+        &["add", ""],
+        &["add", "  "],
+        &["add", " keep app logs"],
+        &["change", "1", "- keep app logs"],
+    ];
+
+    for args in cases {
+        let output = run_hub_rules(&test_tools, &folder, args);
+
+        let stderr = read_stderr(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(
+            stderr.contains("hub rules add \"keep app logs for a day\""),
+            "{args:?}: {stderr}"
+        );
+        assert!(!folder.join("args.txt").exists(), "{args:?}");
+    }
+}
+
+/// Each change that `hub approval prepare` refuses must be refused before the
+/// user is asked, with exit 2 and a next step for a `hub rules` command. An
+/// agent must never be told to run the approval program itself.
+#[test]
+fn rules_commands_refuse_what_prepare_refuses() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
     let folder = make_home_hub_folder(&test_tools, "rules");
-    fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n{DAY_RULE}\n")).unwrap();
+    let accent_rule = "- caf\u{e9} stays open";
+    // The built `hub` reads the real clock, so the end is long past.
+    let ended_rule = "- demo tracker stays read-only (until: 2000-01-01)";
+    write_rules(
+        &folder,
+        &[DAY_RULE, accent_rule, WEEK_RULE, WEEK_RULE, ended_rule],
+    );
     let long_folder = make_home_hub_folder(&test_tools, "a-name-of-over-28-characters");
     let elsewhere = make_folder(&test_tools, "elsewhere");
     let link = folder.with_file_name("herdr-hub.link");
     symlink(&elsewhere, &link).unwrap();
-    let end_day_rule = format!("was: {DAY_RULE}\n");
-    let no_flags: &[&str] = &[];
-    let cases = [
+    let linked_file = make_home_hub_folder(&test_tools, "linked-file");
+    symlink(elsewhere.join("rules.md"), linked_file.join("rules.md")).unwrap();
+    let linked_asks = make_home_hub_folder(&test_tools, "linked-asks");
+    symlink(
+        elsewhere.join("asks.json"),
+        linked_asks.join("rules-waiting.json"),
+    )
+    .unwrap();
+    let run_again = "Then run this command again.";
+    let name_folder = "Name the hub's run folder with --run.";
+    let cases: [(&Path, &[&str], &str, &str); 11] = [
         (
             &folder,
-            no_flags,
-            "- keep\tapp logs\n",
-            &folder,
+            &["add", "keep\tapp logs"],
             "holds U+0009",
+            "plain ASCII characters only.",
         ),
         (
             &folder,
-            no_flags,
-            "- keep app logs \n",
-            &folder,
+            &["add", "keep app logs "],
             "ends in a space",
+            "Write the line without it.",
         ),
         (
             &folder,
-            no_flags,
-            "keep app logs\n",
-            &folder,
-            "is not a rule",
+            &["add", "keep app logs for a day"],
+            "already holds 'keep app logs for a day' as live rule 1, so there is nothing to add",
+            "run hub rules change 1 with the new text.",
         ),
-        (&folder, &["--end"][..], &end_day_rule, &folder, "2 times"),
+        (
+            &folder,
+            &["add", "demo tracker stays read-only (until: 2000-01-01)"],
+            "as a rule that ended and is not pruned yet, so hub rules does not list it",
+            "add it with another end tag or with none.",
+        ),
+        (&folder, &["end", "2"], "holds U+00E9", run_again),
+        (&folder, &["end", "3"], "2 times", run_again),
+        (
+            &folder,
+            &["change", "3", "keep app logs for an hour"],
+            "2 times",
+            run_again,
+        ),
         (
             &link,
-            no_flags,
-            "- new rule\n",
-            &elsewhere,
+            &["add", "new rule"],
             "is no hub run folder",
+            name_folder,
         ),
         (
             &long_folder,
-            no_flags,
-            "- new rule\n",
-            &long_folder,
-            "shorter name",
+            &["add", "new rule"],
+            "38 characters long",
+            "shorter name.",
+        ),
+        (&linked_file, &["add", "new rule"], "rules.md in", run_again),
+        (
+            &linked_asks,
+            &["add", "new rule"],
+            "rules-waiting.json in",
+            run_again,
         ),
     ];
 
-    for (run, flags, file_text, ran_in, reason) in cases {
-        let file = write_proposal(&test_tools, file_text);
+    for (run, args, reason, next_step) in cases {
+        let output = run_hub_rules(&test_tools, run, args);
 
-        let output = make_hub_command(&test_tools)
-            .args(["rules", "propose"])
-            .args(flags)
-            .arg("--run")
-            .args([run, &file])
-            .output()
-            .unwrap();
-
-        let refusal = read_prepared(ran_in)["refused"].to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let request_files = fs::read_dir(ran_in)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| name.starts_with(".rules-request."))
-            .count();
-        assert!(refusal.contains(reason), "{reason}: {refusal}");
-        assert_eq!(output.status.code(), Some(2), "{reason}");
+        let case_name = format!("{args:?} in {run:?}");
+        let stderr = read_stderr(&output);
+        assert_eq!(output.status.code(), Some(2), "{case_name}");
+        assert!(stderr.starts_with("hub: "), "{case_name}: {stderr}");
+        assert!(stderr.contains(reason), "{case_name}: {stderr}");
+        assert!(!next_step.is_empty(), "{case_name}");
         assert!(
-            stderr.contains("hub: request refused"),
-            "{reason}: {stderr}"
+            stderr.trim_end().ends_with(next_step),
+            "{case_name}: {stderr}"
         );
-        assert_eq!(request_files, 0, "{reason}");
+        assert!(!names_approval_program(&stderr), "{case_name}: {stderr}");
+        assert!(!folder.join("args.txt").exists(), "{case_name}");
+        assert!(!elsewhere.join("args.txt").exists(), "{case_name}");
+        assert!(!elsewhere.join("asks.json").exists(), "{case_name}");
     }
 }
 
-/// The caller acts on the exit code of `request` and reads its lines. `hub`
-/// must exit with that code, keep the lines of `request`, and add the next
-/// step in words of the `hub` command, since `request` words its own hints
-/// for a file that `hub` already removed.
+/// The agent acts on the exit code and reads one line of `hub`. Each answer
+/// must keep its own code and name its own next step. The hints the approval
+/// program words for its own caller, and its name, must not reach the agent.
 #[test]
-fn rules_propose_exit_code_names_next_step() {
+fn rules_add_exit_code_names_next_step() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
     let folder = make_home_hub_folder(&test_tools, "rules");
-    let file = write_proposal(&test_tools, "- new rule\n");
+    let program_text = "rules.md changed since the request; ask again";
+    set_request_complaint(&test_tools, &format!("request: {program_text}\n"));
     let cases = [
-        (1, "request exited 1"),
-        (3, "has not answered yet. Run this same hub command again"),
-        (4, "the user said no"),
-        (5, "run this same hub command with --retry"),
+        (
+            1,
+            "the approval program failed with exit 1, and this run changed no rule. Ask \
+             the user to run pde-installer install. Then run this same command again.",
+        ),
+        (
+            2,
+            "the user was not asked and no rule changed. The installed hub may differ \
+             from this one. Ask the user to run pde-installer install.",
+        ),
+        (
+            3,
+            "has not answered yet. The rule changes once the user says yes. Run this \
+             same command again later",
+        ),
+        (
+            4,
+            "the user said no, so no rule changed. The same words now ask anew, so run \
+             the command again only when the user asks for the change.",
+        ),
+        (
+            5,
+            "the user said yes, but the write failed and changed no file. Run hub rules \
+             to read the rules as they are now. To ask again, run this command with \
+             --retry.",
+        ),
         (6, "Ask the user to check rules.md"),
     ];
 
     for (code, next_step) in cases {
-        let output = make_hub_command(&test_tools)
-            .env("REQUEST_EXIT", code.to_string())
-            .args(["rules", "propose", "--run"])
-            .args([&folder, &file])
-            .output()
-            .unwrap();
+        set_request_answer(&test_tools, code, program_text);
 
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let hub_line = stderr.strip_prefix(WAITING_LINE).unwrap_or_default();
-        assert_eq!(output.status.code(), Some(code), "exit {code}");
-        assert!(hub_line.starts_with("hub: "), "exit {code}: {stderr}");
-        assert!(hub_line.contains(next_step), "exit {code}: {stderr}");
+        // Each code gets its own rule, so no case reads an earlier case's ask.
+        let rule = format!("new rule {code}");
+        let output = run_hub_rules(&test_tools, &folder, &["add", &rule]);
+
+        let stderr = read_stderr(&output);
+        let has_one_line = stderr.lines().count() == 1;
+        assert_eq!(output.status.code(), Some(i32::from(code)), "exit {code}");
+        assert!(stderr.starts_with("hub: "), "exit {code}: {stderr}");
+        assert!(stderr.contains(next_step), "exit {code}: {stderr}");
+        assert!(has_one_line, "exit {code}: {stderr}");
+        assert!(!names_approval_program(&stderr), "exit {code}: {stderr}");
+        assert_eq!(read_stdout(&output), "", "exit {code}");
     }
 }
 
-/// After its run fails and changes nothing, `request` asks again only
-/// when `--retry` comes before the tool's name. If `hub` dropped the flag,
-/// a hub could not ask again for the same lines until the request expires.
+/// An agent takes exit 0 for a written change. A program that a signal
+/// stopped, or one that ends with no line of the write, must not read as a
+/// yes, or the agent would act on a rule that never changed.
 #[test]
-fn rules_retry_flag_reaches_request() {
+fn rules_add_needs_the_written_line() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
     let folder = make_home_hub_folder(&test_tools, "rules");
-    fs::write(folder.join("rules.md"), "- hand-written rule\n").unwrap();
-    let file = write_proposal(&test_tools, "- new rule\n");
-    let file = file.to_str().unwrap();
-    let cases: [(&[&str], &str); 2] = [
+    let approved_line = "approved; added 1, removed 0 and adopted 0 lines in rules.md";
+    let cases = [
+        ("stopped by a signal", true, approved_line, "was stopped"),
+        ("no output", false, "", "ended without the result"),
         (
-            &["propose", "--retry", file],
-            "--retry hub-rules add-rules\n",
+            "output of another program",
+            false,
+            "done",
+            "ended without the result",
         ),
-        (&["adopt", "--retry"], "--retry hub-rules adopt-rules\n"),
     ];
 
-    for (step, sent) in cases {
-        make_hub_command(&test_tools)
-            .arg("rules")
-            .args(step)
-            .arg("--run")
-            .arg(&folder)
-            .output()
-            .unwrap();
+    for (case_name, is_killed, output_text, reason) in cases {
+        set_request_answer(&test_tools, 0, output_text);
+        let marker = is_killed.then(|| set_request_kill(&test_tools, "itself"));
 
-        let args = fs::read_to_string(folder.join("args.txt")).unwrap();
-        assert_eq!(args, sent, "{step:?}");
+        let output = run_hub_rules(&test_tools, &folder, &["add", case_name]);
+        if let Some(marker) = marker {
+            fs::remove_file(marker).unwrap();
+        }
+
+        let stderr = read_stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{case_name}");
+        assert!(stderr.contains(reason), "{case_name}: {stderr}");
+        assert!(!names_approval_program(&stderr), "{case_name}: {stderr}");
+        assert_eq!(read_stdout(&output), "", "{case_name}");
+    }
+}
+
+/// With no approval program installed, only the user can help. The line
+/// must say so in words an agent can pass on, and must not name the program.
+#[test]
+fn rules_add_names_installer_without_program() {
+    let test_tools = TestTools::new();
+    let folder = make_home_hub_folder(&test_tools, "rules");
+
+    let output = run_hub_rules(&test_tools, &folder, &["add", "new rule"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        read_stderr(&output),
+        "hub: the approval program is not installed; ask the user to run pde-installer \
+         install. Then run this same command again.\n"
+    );
+}
+
+/// When the hub's rules have no registry file, the approval program names
+/// its tool name in the reason. The agent must read what the user has to do,
+/// without that name.
+#[test]
+fn rules_add_names_installer_when_unregistered() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    set_request_answer(&test_tools, 1, "");
+    set_request_complaint(
+        &test_tools,
+        "request: no approval adapter is registered for \"hub-rules\"\n",
+    );
+
+    let output = run_hub_rules(&test_tools, &folder, &["add", "new rule"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        read_stderr(&output),
+        "hub: the hub's rules are not registered with the approval program, so the user \
+         was not asked and no rule changed. Ask the user to run pde-installer install. \
+         Then run this same command again.\n"
+    );
+}
+
+/// Outside Herdr no popup opens, and the phone asks only about one short
+/// line when its program works. When neither reaches the user, the agent
+/// must read the command the user answers with, and that it never runs that
+/// command itself. Otherwise the request would wait until it expires.
+#[test]
+fn rules_add_passes_on_terminal_answer() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    let id = "0123456789abcdef".repeat(4);
+    let waiting = format!("request: still waiting for approval of {id}; it runs once approved\n");
+    let phone_failed = format!("{waiting}request: the phone question failed (exit status 4)\n");
+    let tell_user = format!(
+        "Tell the user to answer in a terminal with pde-pr-approve {id}. Never run that \
+         command yourself, since only the user answers."
+    );
+    let cases = [
+        ("phone asked", "short rule", &waiting, false),
+        ("phone failed", "other short rule", &phone_failed, true),
+        ("too long for the phone", &LONG_RULE[2..], &waiting, true),
+    ];
+
+    for (case_name, rule, complaint, tells_user) in cases {
+        set_request_complaint(&test_tools, complaint);
+
+        let output = run_hub_rules(&test_tools, &folder, &["add", rule]);
+
+        let stderr = read_stderr(&output);
+        assert_eq!(output.status.code(), Some(3), "{case_name}");
+        assert!(
+            stderr.contains("Run this same command again later"),
+            "{case_name}: {stderr}"
+        );
+        assert_eq!(
+            stderr.contains(&tell_user),
+            tells_user,
+            "{case_name}: {stderr}"
+        );
+        assert!(!names_approval_program(&stderr), "{case_name}: {stderr}");
+    }
+}
+
+/// The approval program keeps a finished request for four hours and answers
+/// the same bytes with its saved result. Each new ask must hand over bytes
+/// of its own, or a rule added again after it ended would print `approved`
+/// with no card and no write.
+#[test]
+fn rules_add_asks_anew_after_answer() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    let add_rule: &[&str] = &["add", "keep app logs for a day"];
+    // The first ask gets a yes, and its rerun reads that answer.
+    run_hub_rules(&test_tools, &folder, add_rule);
+    let first_filed = read_saved_json(&folder, "request.json");
+    approve_prepared(&folder, "add-rules");
+    set_request_answer(
+        &test_tools,
+        0,
+        "approved; added 1, removed 0 and adopted 0 lines",
+    );
+    run_hub_rules(&test_tools, &folder, add_rule);
+    // The rule ends, and the stand-in knows no answer for other bytes.
+    write_rules(&folder, &[]);
+    clear_request_answer(&test_tools);
+
+    let second = run_hub_rules(&test_tools, &folder, add_rule);
+    let second_filed = read_saved_json(&folder, "request.json");
+
+    let token = second_filed["ask"].as_str().unwrap();
+    let is_token = token.len() == 16 && token.chars().all(|digit| digit.is_ascii_alphanumeric());
+    assert_eq!(second.status.code(), Some(3));
+    assert_eq!(second_filed["add"], first_filed["add"]);
+    assert_ne!(second_filed["ask"], first_filed["ask"]);
+    assert!(is_token, "{token}");
+}
+
+/// The token only makes an ask's bytes differ. The user approves the card
+/// and run writes the payload, so a token that reached either would be text
+/// the user never read. A token of another form may hold anything, so
+/// prepare refuses it without printing it.
+#[test]
+fn prepare_keeps_ask_token_off_the_card() {
+    let test_tools = TestTools::new();
+    let folder = make_hub_folder(&test_tools, "rules");
+    let lines = json!({"add": [DAY_RULE]});
+    let with_token = json!({"add": [DAY_RULE], "ask": "0123456789abcdef"});
+    let refusal = "the ask field is not 16 ASCII letters and digits. Leave the field out of \
+                   the request file.";
+
+    let plain = call_adapter(&folder, Prepare, "add-rules", lines);
+    let prepared = call_adapter(&folder, Prepare, "add-rules", with_token);
+    let short = call_adapter(
+        &folder,
+        Prepare,
+        "add-rules",
+        json!({"add": [DAY_RULE], "ask": "abc"}),
+    );
+    let odd = json!({"add": [DAY_RULE], "ask": "0123456789abcd\u{1b}["});
+    let refused_odd = call_adapter(&folder, Prepare, "add-rules", odd);
+
+    assert_eq!(prepared, plain);
+    assert_eq!(short, json!({"protocol": 1, "refused": refusal}));
+    assert_eq!(refused_odd, json!({"protocol": 1, "refused": refusal}));
+}
+
+/// The change goes to the approval program on its standard input. A file
+/// with the change in the run folder would stay after a kill, and a link at
+/// its path would take the write elsewhere.
+#[test]
+fn rules_add_leaves_no_request_file() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+
+    run_hub_rules(&test_tools, &folder, &["add", "new rule"]);
+
+    let at_start = fs::read_to_string(test_tools.path().join("files-at-start.txt")).unwrap();
+    let mut left: Vec<String> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(at_start, "rules-waiting.json\nrules.md\nrules.md.lock\n");
+    // The other three files are the stand-in's own.
+    assert_eq!(
+        left,
+        [
+            "args.txt",
+            "prepared.json",
+            "request.json",
+            "rules-waiting.json",
+            "rules.md",
+            "rules.md.lock"
+        ]
+    );
+}
+
+/// After a yes that comes late, the number of an `end` names another rule.
+/// A rerun of the same command must read the answer for the rule it asked
+/// about, and say which rule that was and which rule holds the number now.
+/// Else the agent takes `approved` for the rule the list shows.
+#[test]
+fn rules_end_rerun_reads_first_answer() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+    // The first run gets no answer. Then the user says yes and the rule ends.
+    run_hub_rules(&test_tools, &folder, &["end", "1"]);
+    let first_filed = read_filed(&folder);
+    approve_prepared(&folder, "end-rules");
+    let approved_line = "approved; added 0, removed 1 and adopted 0 lines in rules.md";
+    set_request_answer(&test_tools, 0, approved_line);
+
+    let rerun = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+    let rerun_filed = read_filed(&folder);
+    // The answer is read, so the same words now ask about the rule left.
+    clear_request_answer(&test_tools);
+    let next = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+    assert_eq!(rerun.status.code(), Some(0));
+    assert_eq!(rerun_filed, first_filed);
+    assert_eq!(
+        read_stdout(&rerun),
+        format!(
+            "this reads the answer to your earlier ask about the rule: keep app logs for a day\n\
+             rule 1 is now another rule: keep app logs for a week\n\
+             {approved_line}\n\
+             The numbers of other rules may have changed. Run hub rules to read them.\n"
+        )
+    );
+    assert_eq!(read_stdout(&next), "rule 1 is: keep app logs for a week\n");
+    assert_eq!(
+        read_saved_json(&folder, "request.json")["remove"],
+        json!([WEEK_RULE])
+    );
+}
+
+/// A `change` takes its rule out, so after a late yes its number names the
+/// next rule. A rerun that looked the number up again would ask the user to
+/// replace that rule too.
+#[test]
+fn rules_change_rerun_reads_first_answer() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+    let change_first: &[&str] = &["change", "1", "keep app logs for an hour"];
+    run_hub_rules(&test_tools, &folder, change_first);
+    let first_filed = read_filed(&folder);
+    approve_prepared(&folder, "change-rules");
+    let approved_line = "approved; added 1, removed 1 and adopted 0 lines in rules.md";
+    set_request_answer(&test_tools, 0, approved_line);
+
+    let rerun = run_hub_rules(&test_tools, &folder, change_first);
+
+    assert_eq!(rerun.status.code(), Some(0));
+    assert_eq!(read_filed(&folder), first_filed);
+    assert!(read_stdout(&rerun).starts_with(
+        "this reads the answer to your earlier ask about the rule: keep app logs for a day\n\
+         rule 1 is now another rule: keep app logs for a week\n"
+    ));
+}
+
+/// After a yes that comes late, `rules.md` holds the added rule. A rerun of
+/// the same `add` must read that answer, not refuse the rule as one that is
+/// already there.
+#[test]
+fn rules_add_rerun_reads_first_answer() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    run_hub_rules(&test_tools, &folder, &["add", "keep app logs for a day"]);
+    approve_prepared(&folder, "add-rules");
+    let approved_line = "approved; added 1, removed 0 and adopted 0 lines in rules.md";
+    set_request_answer(&test_tools, 0, approved_line);
+
+    let rerun = run_hub_rules(&test_tools, &folder, &["add", "keep app logs for a day"]);
+
+    assert_eq!(rerun.status.code(), Some(0));
+    assert_eq!(read_stdout(&rerun), format!("{approved_line}\n"));
+}
+
+/// Two `end` commands that wait at once are two asks. If the number were
+/// left out of what an ask is found by, `end 2` would read the answer of
+/// `end 1` and the agent would take it for rule 2.
+#[test]
+fn rules_end_numbers_are_separate_asks() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+    run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+    let second = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+
+    assert_eq!(
+        read_stdout(&second),
+        "rule 2 is: keep app logs for a week\n"
+    );
+    assert_eq!(
+        read_saved_json(&folder, "request.json")["remove"],
+        json!([WEEK_RULE])
+    );
+}
+
+/// A command that is killed while it waits has already asked the user. Its
+/// rerun must find that ask, or it would look the number up again after the
+/// yes and ask to end the next rule.
+#[test]
+fn rules_end_rerun_finds_killed_ask() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE, HOUR_RULE]);
+    // The stand-in kills the `hub` that started it, before any answer.
+    let marker = set_request_kill(&test_tools, "hub");
+    let killed = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+    let first_filed = read_filed(&folder);
+    fs::remove_file(marker).unwrap();
+    // Another rule above ends, so the number names the next rule.
+    write_rules(&folder, &[WEEK_RULE, HOUR_RULE]);
+
+    let rerun = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+
+    assert_eq!(killed.status.code(), None);
+    assert_eq!(read_filed(&folder), first_filed);
+    assert_eq!(
+        read_stdout(&rerun),
+        "this reads the answer to your earlier ask about the rule: keep app logs for a week\n\
+         rule 2 is now another rule: keep app logs for an hour\n"
+    );
+}
+
+/// Once a last answer is read, the same words are a new ask for the rule
+/// the number names now. An ask kept after a no, a refusal or a cut-off
+/// write would make the next command read that old answer for another rule.
+#[test]
+fn rules_end_asks_anew_after_last_answer() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+
+    for code in [2, 4, 6] {
+        write_rules(&folder, &[DAY_RULE, WEEK_RULE]);
+        set_request_answer(&test_tools, code, "");
+        let answered = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+        let first_filed = read_filed(&folder);
+        // The list changes, and the stand-in knows no answer for other bytes.
+        write_rules(&folder, &[WEEK_RULE]);
+        clear_request_answer(&test_tools);
+
+        let next = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+        assert_eq!(answered.status.code(), Some(i32::from(code)), "exit {code}");
+        assert_ne!(read_filed(&folder), first_filed, "exit {code}");
+        assert_eq!(
+            read_stdout(&next),
+            "rule 1 is: keep app logs for a week\n",
+            "exit {code}"
+        );
+        // Each round starts with no ask that waits.
+        fs::remove_file(folder.join("rules-waiting.json")).unwrap();
+    }
+}
+
+/// After a write that failed and changed nothing, `--retry` must ask about
+/// the rule of the first ask, even when its number names another rule by
+/// then. Without `--retry`, the same command reads the saved failure again.
+#[test]
+fn rules_retry_asks_about_same_rule() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE, HOUR_RULE]);
+    set_request_answer(&test_tools, 5, "");
+    let failed = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+    let first_filed = read_filed(&folder);
+    // Another rule above ends, so the number names the next rule.
+    write_rules(&folder, &[WEEK_RULE, HOUR_RULE]);
+
+    let plain = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+    let plain_filed = read_filed(&folder);
+    let plain_args = fs::read_to_string(folder.join("args.txt")).unwrap();
+    let retried = run_hub_rules(&test_tools, &folder, &["end", "--retry", "2"]);
+
+    assert_eq!(failed.status.code(), Some(5));
+    assert!(read_stderr(&failed).contains("run this command with --retry"));
+    assert_eq!(plain.status.code(), Some(5));
+    assert_eq!(plain_filed, first_filed);
+    assert_eq!(plain_args, "hub-rules end-rules\n");
+    assert_eq!(read_filed(&folder), first_filed);
+    assert_eq!(
+        fs::read_to_string(folder.join("args.txt")).unwrap(),
+        "--retry hub-rules end-rules\n"
+    );
+    assert!(read_stdout(&retried).starts_with(
+        "this reads the answer to your earlier ask about the rule: keep app logs for a week\n"
+    ));
+}
+
+/// `--retry` asks again only about the rule of the first ask. When that
+/// rule has left `rules.md` by then, the agent must read that by the rule's
+/// text, and the ask must be forgotten, so the same words ask anew.
+#[test]
+fn rules_retry_forgets_ask_whose_rule_left() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE, HOUR_RULE]);
+    set_request_answer(&test_tools, 5, "");
+    run_hub_rules(&test_tools, &folder, &["end", "2"]);
+    // The rule leaves, and the stand-in's own prepare then refuses the retry.
+    write_rules(&folder, &[DAY_RULE, HOUR_RULE]);
+    clear_request_answer(&test_tools);
+
+    let retried = run_hub_rules(&test_tools, &folder, &["end", "--retry", "2"]);
+    let next = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+
+    assert_eq!(retried.status.code(), Some(2));
+    assert_eq!(
+        read_stderr(&retried),
+        "hub: the rule 'keep app logs for a week' is no longer in rules.md, so nothing was \
+         ended or changed. Run hub rules, and name the rule again by its new number if you \
+         still want the change.\n"
+    );
+    assert_eq!(read_stdout(&next), "rule 2 is: keep app logs for an hour\n");
+}
+
+/// A write can fail for a cause the agent or the user can fix, such as a
+/// line that `rules.md` then holds twice. The line must name that cause and
+/// end with `--retry`, since a plain rerun only reads the saved failure.
+#[test]
+fn rules_end_names_retry_after_failed_write() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+    run_hub_rules(&test_tools, &folder, &["end", "1"]);
+    let first_filed = read_filed(&folder);
+    write_rules(&folder, &[DAY_RULE, DAY_RULE, WEEK_RULE]);
+    set_request_answer(
+        &test_tools,
+        5,
+        "rules.md changed since the request; ask again",
+    );
+
+    let failed = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+    let rerun = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+    let stderr = read_stderr(&failed);
+    assert_eq!(failed.status.code(), Some(5));
+    assert!(
+        stderr.starts_with(
+            "hub: the user said yes, but the write failed and changed no file, because \
+             rules.md holds '- keep app logs for a day' 2 times."
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr
+            .trim_end()
+            .ends_with("Then run this command with --retry, which asks the user again."),
+        "{stderr}"
+    );
+    assert!(!names_approval_program(&stderr), "{stderr}");
+    assert_eq!(rerun.status.code(), Some(5));
+    assert_eq!(read_filed(&folder), first_filed);
+}
+
+/// A write fails when the rule to end has left `rules.md`. The agent must
+/// read that by the rule's text and that nothing changed, and the ask must
+/// be forgotten. A kept ask would make the same words read this failure for
+/// the rule that holds the number now.
+#[test]
+fn rules_end_forgets_ask_whose_rule_left() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE, HOUR_RULE]);
+    run_hub_rules(&test_tools, &folder, &["end", "2"]);
+    // The rule leaves after the user was asked, and the yes then fails.
+    write_rules(&folder, &[DAY_RULE, HOUR_RULE]);
+    set_request_answer(
+        &test_tools,
+        5,
+        "rules.md changed since the request; ask again",
+    );
+
+    let failed = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+    fs::remove_file(folder.join("args.txt")).unwrap();
+    let retried = run_hub_rules(&test_tools, &folder, &["end", "--retry", "2"]);
+    let was_retry_filed = folder.join("args.txt").exists();
+    clear_request_answer(&test_tools);
+    let next = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+
+    assert_eq!(failed.status.code(), Some(5));
+    assert_eq!(
+        read_stderr(&failed),
+        "hub: the user said yes, but the rule 'keep app logs for a week' is no longer in \
+         rules.md, so nothing was ended or changed. Run hub rules, and name the rule again \
+         by its new number if you still want the change.\n"
+    );
+    assert_eq!(retried.status.code(), Some(2));
+    assert!(read_stderr(&retried).contains("has no earlier ask to ask again"));
+    assert!(!was_retry_filed);
+    assert_eq!(read_stdout(&next), "rule 2 is: keep app logs for an hour\n");
+    assert_eq!(
+        read_saved_json(&folder, "request.json")["remove"],
+        json!([HOUR_RULE])
+    );
+}
+
+/// `rules-waiting.json` decides which rule a rerun means. When it does not
+/// parse, the command must ask nothing and give a step the agent can take,
+/// not a parse error.
+#[test]
+fn rules_commands_refuse_damaged_waiting_file() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+
+    for damaged in ["{\"asks\": [", "[]", "{\"asks\": 3}"] {
+        fs::write(folder.join("rules-waiting.json"), damaged).unwrap();
+
+        let output = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+        let stderr = read_stderr(&output);
+        let quotes_parser = stderr.contains("line 1") || stderr.contains("expected");
+        assert_eq!(output.status.code(), Some(2), "{damaged}");
+        assert!(
+            stderr.contains("rules-waiting.json in the run folder is damaged"),
+            "{damaged}: {stderr}"
+        );
+        assert!(
+            stderr.trim_end().ends_with(
+                "Delete that file, run hub rules to read the numbers as they are now, \
+                 then run this command again, which asks anew."
+            ),
+            "{damaged}: {stderr}"
+        );
+        assert!(!quotes_parser, "{damaged}: {stderr}");
+        assert!(!folder.join("args.txt").exists(), "{damaged}");
+    }
+}
+
+/// An ask stored for another run folder, one of another form, and one whose
+/// lines do not fit its words were not stored by this command. Each must be
+/// dropped, or a copied or edited file would make `end 1` ask about a rule
+/// the agent never named.
+#[test]
+fn rules_end_drops_foreign_asks() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[WEEK_RULE, DAY_RULE]);
+    let filed = json!({"remove": [DAY_RULE], "ask": "0123456789abcdef"}).to_string();
+    let make_ask = |ask_folder: &Path, filed: &str| {
+        json!({
+            "folder": ask_folder,
+            "asker": null,
+            "words": "end 1",
+            "asked": jiff::Timestamp::now(),
+            "filed": filed,
+            "request": null,
+        })
+    };
+    let other_folder = make_ask(Path::new("/elsewhere/herdr-hub.other"), &filed);
+    let other_form = json!({"words": "end 1", "lines": {"remove": [DAY_RULE]}});
+    let adds_a_rule = json!({"add": [DAY_RULE], "ask": "0123456789abcdef"}).to_string();
+    let cases = [
+        ("another folder", other_folder),
+        ("another form", other_form),
+        ("lines of another action", make_ask(&folder, &adds_a_rule)),
+    ];
+
+    for (case_name, ask) in cases {
+        let waiting = json!({"asks": [ask]});
+        fs::write(folder.join("rules-waiting.json"), waiting.to_string()).unwrap();
+
+        let output = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+        let kept = read_saved_json(&folder, "rules-waiting.json");
+        let kept_asks = kept["asks"].as_array().unwrap();
+        assert_eq!(
+            read_stdout(&output),
+            "rule 1 is: keep app logs for a week\n",
+            "{case_name}"
+        );
+        assert_eq!(kept_asks.len(), 1, "{case_name}");
+        assert_eq!(kept_asks[0]["filed"], read_filed(&folder), "{case_name}");
+    }
+}
+
+/// A rerun reads an earlier ask only after the checks of a first ask on the
+/// folder and its files. A link put in place of `rules.md` while the user
+/// was asked must stop the rerun, as it stops a first ask.
+#[test]
+fn rules_end_rerun_refuses_a_linked_file() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+    let elsewhere = make_folder(&test_tools, "elsewhere");
+    run_hub_rules(&test_tools, &folder, &["end", "1"]);
+    fs::remove_file(folder.join("args.txt")).unwrap();
+    fs::rename(folder.join("rules.md"), elsewhere.join("rules.md")).unwrap();
+    symlink(elsewhere.join("rules.md"), folder.join("rules.md")).unwrap();
+
+    let rerun = run_hub_rules(&test_tools, &folder, &["end", "1"]);
+
+    assert_eq!(rerun.status.code(), Some(2));
+    assert!(read_stderr(&rerun).contains("is a link"));
+    assert!(!folder.join("args.txt").exists());
+}
+
+/// Runs `hub rules end NUMBER` in-process at `time`, with a stand-in
+/// `request` that gives no answer, and returns the `remove` lines it got.
+fn run_rules_end_at(test_tools: &TestTools, folder: &Path, number: usize, time: &str) -> Value {
+    // The stand-in's own prepare runs with another home folder and refuses.
+    set_request_answer(test_tools, 3, "");
+    let program = test_tools.path().join("request");
+    let approval = ApprovalProgram {
+        program: &program,
+        retry: false,
+    };
+    let run = RunFolder::open(folder).unwrap();
+    let now = common::make_time(time);
+    let end_rule = RuleChange::End { number };
+    let result = run_rule_change(&test_tools.tools(), &run, &end_rule, &approval, &now);
+    assert!(matches!(result, Err(HubError::Exited { code: 3, .. })));
+    read_saved_json(folder, "request.json")["remove"].clone()
+}
+
+/// A request that still waits ends 4 hours after it was filed. A command
+/// that was killed never read its request's ID, so its ask is kept for 4
+/// hours from the ask. The same words must then ask about the rule the
+/// number names now, not the rule of the old command.
+#[test]
+fn rule_change_forgets_ask_after_4_hours() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_hub_folder(&test_tools, "rules");
+    write_rules(&folder, &[DAY_RULE, WEEK_RULE]);
+
+    let asked_first =
+        run_rules_end_at(&test_tools, &folder, 1, "2026-12-01T10:00:00+00:00[+00:00]");
+    write_rules(&folder, &[WEEK_RULE]);
+    let asked_in_time =
+        run_rules_end_at(&test_tools, &folder, 1, "2026-12-01T13:59:00+00:00[+00:00]");
+    let asked_too_late =
+        run_rules_end_at(&test_tools, &folder, 1, "2026-12-01T14:01:00+00:00[+00:00]");
+
+    assert_eq!(asked_first, json!([DAY_RULE]));
+    assert_eq!(asked_in_time, json!([DAY_RULE]));
+    assert_eq!(asked_too_late, json!([WEEK_RULE]));
+}
+
+/// pdev counts a request's 4 hours from its last change, so a yes that came
+/// late can be read long after the ask. The ask must be kept as long as pdev
+/// keeps the request, or the rerun would ask to end the next rule and the
+/// first answer would never be read. Once pdev drops the request, the same
+/// words ask anew.
+#[test]
+fn rule_change_keeps_ask_while_request_kept() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_hub_folder(&test_tools, "rules");
+    write_rules(&folder, &[DAY_RULE, WEEK_RULE]);
+    let id = "0123456789abcdef".repeat(4);
+    set_request_complaint(
+        &test_tools,
+        &format!("request: still waiting for approval of {id}; it runs once approved\n"),
+    );
+    let asked_first =
+        run_rules_end_at(&test_tools, &folder, 1, "2026-12-01T10:00:00+00:00[+00:00]");
+    // The user said yes three and a half hours after the ask, and the rule
+    // ended.
+    let records = test_tools.state_folder().join("approval");
+    fs::create_dir_all(&records).unwrap();
+    let record = json!({"version": 1, "id": id, "state": "ran", "updated": "2026-12-01T13:30:00Z"});
+    fs::write(records.join(format!("{id}.json")), record.to_string()).unwrap();
+    write_rules(&folder, &[WEEK_RULE]);
+
+    let asked_while_kept =
+        run_rules_end_at(&test_tools, &folder, 1, "2026-12-01T17:29:00+00:00[+00:00]");
+    let asked_after =
+        run_rules_end_at(&test_tools, &folder, 1, "2026-12-01T17:31:00+00:00[+00:00]");
+
+    assert_eq!(asked_first, json!([DAY_RULE]));
+    assert_eq!(asked_while_kept, json!([DAY_RULE]));
+    assert_eq!(asked_after, json!([WEEK_RULE]));
+}
+
+/// Two agents that type `end 2` mean the rule each one read in the list. An
+/// ask found by its words alone would give the second agent the first
+/// agent's answer, for a rule it never named.
+#[test]
+fn rule_change_keeps_asks_of_agents_apart() {
+    let mut test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_hub_folder(&test_tools, "rules");
+    write_rules(&folder, &[DAY_RULE, WEEK_RULE, HOUR_RULE]);
+    test_tools.herdr.agents = vec![
+        common::make_agent("docs-fix", AgentStatus::Working),
+        common::make_agent("log-fix", AgentStatus::Working),
+    ];
+    let time = "2026-12-01T10:00:00+00:00[+00:00]";
+
+    test_tools.own_pane = Some("w1:docs-fix".to_owned());
+    let first_asked = run_rules_end_at(&test_tools, &folder, 2, time);
+    // Another rule above ends while the first agent's ask waits.
+    write_rules(&folder, &[WEEK_RULE, HOUR_RULE]);
+    test_tools.own_pane = Some("w1:log-fix".to_owned());
+    let second_asked = run_rules_end_at(&test_tools, &folder, 2, time);
+    test_tools.own_pane = Some("w1:docs-fix".to_owned());
+    let first_rerun = run_rules_end_at(&test_tools, &folder, 2, time);
+
+    assert_eq!(first_asked, json!([WEEK_RULE]));
+    assert_eq!(second_asked, json!([HOUR_RULE]));
+    assert_eq!(first_rerun, json!([WEEK_RULE]));
+}
+
+/// After a write fails and changes nothing, the approval program asks again
+/// only when `--retry` comes before the tool's name. If `hub` dropped the
+/// flag, no command could ask again until the request is 4 hours old.
+#[test]
+fn rules_retry_flag_reaches_approval_program() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+    let cases: [(&[&str], &[&str], &str); 3] = [
+        (
+            &["add", "new rule"],
+            &["add", "--retry", "new rule"],
+            "--retry hub-rules add-rules\n",
+        ),
+        (
+            &["change", "1", "new rule"],
+            &["change", "--retry", "1", "new rule"],
+            "--retry hub-rules change-rules\n",
+        ),
+        (
+            &["end", "1"],
+            &["end", "1", "--retry"],
+            "--retry hub-rules end-rules\n",
+        ),
+    ];
+
+    for (args, retry_args, sent) in cases {
+        // The first run's write fails, which is what `--retry` asks again after.
+        set_request_answer(&test_tools, 5, "");
+        run_hub_rules(&test_tools, &folder, args);
+
+        run_hub_rules(&test_tools, &folder, retry_args);
+
+        let sent_args = fs::read_to_string(folder.join("args.txt")).unwrap();
+        assert_eq!(sent_args, sent, "{retry_args:?}");
+    }
+}
+
+/// An agent learns the commands from their help. The help must teach only
+/// `hub rules` commands, so it names neither the approval program nor the
+/// tool name the program knows the rules by.
+#[test]
+fn rules_help_names_only_hub_commands() {
+    let test_tools = TestTools::new();
+    let cases: [&[&str]; 5] = [
+        &["--help"],
+        &["add", "--help"],
+        &["change", "--help"],
+        &["end", "--help"],
+        &["prune", "--help"],
+    ];
+
+    for args in cases {
+        let output = run_hub_rules(&test_tools, &test_tools.run_path(), args);
+
+        let help = read_stdout(&output);
+        assert!(help.contains("Usage: hub rules"), "{args:?}: {help}");
+        assert!(!names_approval_program(&help), "{args:?}: {help}");
     }
 }
 
@@ -1598,218 +2556,14 @@ fn rules_prune_command_moves_ended_rules() {
     let ended_rule = "- demo tracker stays read-only (until: 2000-01-01)";
     fs::write(run.join("rules.md"), format!("{DAY_RULE}\n{ended_rule}\n")).unwrap();
 
-    let output = make_hub_command(&test_tools)
-        .args(["rules", "prune", "--run"])
-        .arg(&run)
-        .output()
-        .unwrap();
+    let output = run_hub_rules(&test_tools, &run, &["prune"]);
 
     assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+        read_stdout(&output),
         "moved 1 ended rules to rules-archive.md; 1 live rules left\n"
     );
-}
-
-/// Adopt asks only for lines with no hash, ended ones too, in a file that
-/// `hub approval prepare` takes. Asking again for an approved line would put
-/// it before the user on every adopt.
-#[test]
-fn rules_adopt_asks_only_for_unhashed_lines() {
-    let test_tools = TestTools::new();
-    write_fake_request(&test_tools);
-    let folder = make_home_hub_folder(&test_tools, "rules");
-    let ended_rule = "- ended hand-written rule (until: 2000-01-01)";
-    let rules = format!("# Rules\n{DAY_RULE}\n- hand-written rule\n{ended_rule}\n");
-    fs::write(folder.join("rules.md"), rules).unwrap();
-    approve_proposal(&folder, "adopt-rules", json!({"adopt": [DAY_RULE]}));
-
-    make_hub_command(&test_tools)
-        .args(["rules", "adopt", "--run"])
-        .arg(&folder)
-        .output()
-        .unwrap();
-
     assert_eq!(
-        read_prepared(&folder)["payload"]["lines"],
-        json!({"add": [], "remove": [], "adopt": ["- hand-written rule", ended_rule]})
-    );
-}
-
-/// When every rule has a hash, adopt must say so and start no `request`,
-/// or the user would be asked to approve nothing.
-#[test]
-fn rules_adopt_files_nothing_without_unhashed_lines() {
-    let test_tools = TestTools::new();
-    write_fake_request(&test_tools);
-    let folder = make_home_hub_folder(&test_tools, "rules");
-    approve_proposal(&folder, "add-rules", json!({"add": [DAY_RULE]}));
-
-    let output = make_hub_command(&test_tools)
-        .args(["rules", "adopt", "--run"])
-        .arg(&folder)
-        .output()
-        .unwrap();
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "nothing to adopt\n"
-    );
-    assert!(!folder.join("args.txt").exists());
-}
-
-/// Runs `hub rules carry` on 2026-12-02 from the run folder at `old` to the
-/// one at `new`, where hubs make their run folders in the test's folder.
-fn carry_rules(test_tools: &TestTools, old: &Path, new: &Path) -> Result<Vec<String>, HubError> {
-    let old = RunFolder::open(old)?;
-    let new = RunFolder::open(new)?;
-    run_rules_carry(&test_tools.tools(), &old, &new, date(2026, 12, 2)).map(|outcome| outcome.lines)
-}
-
-/// The next hub follows the carried rules without asking the user. So
-/// carry must copy only live rules the user approved, and record the
-/// folder each came from. `--from` must name the folder carry reads, or
-/// carry would write the new folder's rules into the old one.
-#[test]
-fn rules_carry_copies_only_approved_live_rules() {
-    let test_tools = TestTools::new();
-    let new = make_home_hub_folder(&test_tools, "new");
-    let old = make_home_hub_folder(&test_tools, "old");
-    let night_rule = "- app may restart at night";
-    // The built `hub` reads the real clock, so the end is long past.
-    let ended_rule = "- demo tracker stays read-only (until: 2000-01-01)";
-    approve_proposal(
-        &old,
-        "add-rules",
-        json!({"add": [DAY_RULE, night_rule, ended_rule]}),
-    );
-    let old_rules = format!("{DAY_RULE}\n{night_rule}\n{ended_rule}\n- hand-written rule\n");
-    fs::write(old.join("rules.md"), old_rules).unwrap();
-
-    let output = make_hub_command(&test_tools)
-        .args(["rules", "carry", "--from"])
-        .arg(&old)
-        .arg("--run")
-        .arg(&new)
-        .output()
-        .unwrap();
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "carried 2 approved live rules; left out 1 without approval\n"
-    );
-    assert_eq!(
-        fs::read_to_string(new.join("rules.md")).unwrap(),
-        format!("{DAY_RULE}\n{night_rule}\n")
-    );
-    assert_eq!(
-        read_approved(&new)["lines"][DAY_HASH],
-        json!({"request": "req-1", "approved": "2026-12-01", "from": old})
-    );
-}
-
-/// The new hub may already have rules of its own. Carry must keep
-/// them, and add only the lines and approvals the new folder lacks.
-#[test]
-fn rules_carry_keeps_new_folder_rules() {
-    let test_tools = TestTools::new();
-    let new = make_hub_folder(&test_tools, "new");
-    approve_proposal(&new, "add-rules", json!({"add": [WEEK_RULE]}));
-    // The new folder's `rules.md` already holds `DAY_RULE` without its
-    // hash, and the file's last line has no newline.
-    fs::write(new.join("rules.md"), format!("{WEEK_RULE}\n{DAY_RULE}")).unwrap();
-    let old = make_hub_folder(&test_tools, "old");
-    let night_rule = "- app may restart at night";
-    approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE, night_rule]}));
-
-    carry_rules(&test_tools, &old, &new).unwrap();
-
-    assert_eq!(
-        fs::read_to_string(new.join("rules.md")).unwrap(),
-        format!("{WEEK_RULE}\n{DAY_RULE}\n{night_rule}\n")
-    );
-    let approved = read_approved(&new);
-    assert_eq!(approved["lines"].as_object().unwrap().len(), 3);
-}
-
-/// Carry locks the old folder and the new one. Without the refusal, a
-/// `--from` that names the run folder would wait on its own lock and never
-/// return. A link to the run folder names it too.
-#[test]
-fn rules_carry_refuses_own_run_folder() {
-    let test_tools = TestTools::new();
-    let folder = make_hub_folder(&test_tools, "rules");
-    let link = folder.with_file_name("herdr-hub.link");
-    symlink(&folder, &link).unwrap();
-
-    for old in [&folder, &link] {
-        let result = carry_rules(&test_tools, old, &folder);
-
-        assert!(matches!(result, Err(HubError::Usage(_))), "{old:?}");
-    }
-}
-
-/// Carry writes rules with no yes from the user. So it must write only where
-/// an approved change could, and read approvals only from such a folder. In
-/// any other folder it must copy nothing and name the next step.
-#[test]
-fn rules_carry_refuses_folders_approval_refuses() {
-    let test_tools = TestTools::new();
-    let old = make_hub_folder(&test_tools, "old");
-    approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE]}));
-    let new = make_hub_folder(&test_tools, "new");
-    let no_hub = make_folder(&test_tools, "elsewhere");
-    let long_name = make_hub_folder(&test_tools, "a-name-of-over-28-characters");
-    let linked = make_hub_folder(&test_tools, "linked");
-    symlink(no_hub.join("rules.md"), linked.join("rules.md")).unwrap();
-    let cases = [
-        (&no_hub, &new, "with --from and with --run."),
-        (&old, &no_hub, "with --from and with --run."),
-        (&old, &long_name, "Give the run folder a shorter name."),
-        (&old, &linked, "Then run hub rules carry again."),
-        (&linked, &new, "Then run hub rules carry again."),
-    ];
-
-    for (from, to, next_step) in cases {
-        let result = carry_rules(&test_tools, from, to);
-
-        let case_name = format!("{from:?} to {to:?}");
-        let Err(HubError::Usage(reason)) = result else {
-            panic!("{case_name} was not refused");
-        };
-        assert!(reason.ends_with(next_step), "{case_name}: {reason}");
-        assert!(!to.join("rules-approved.json").exists(), "{case_name}");
-        assert!(!no_hub.join("rules.md").exists(), "{case_name}");
-    }
-}
-
-/// `hub approval` records no hash for a line a card cannot show, so such a
-/// hash was never the user's yes to that line. Carry must leave the line
-/// behind and count it, or the next hub would follow a rule nobody approved.
-#[test]
-fn rules_carry_leaves_out_unshowable_lines() {
-    let test_tools = TestTools::new();
-    let old = make_hub_folder(&test_tools, "old");
-    let new = make_hub_folder(&test_tools, "new");
-    approve_proposal(&old, "add-rules", json!({"add": [DAY_RULE]}));
-    // The hash file gives the tabbed line the approval of `DAY_RULE`.
-    let tabbed_rule = "- keep\tapp logs";
-    let tabbed_hash = "7c236d8f246aa0a0fd74e1d91cdb8b0858515a98b67a7ff47402792118f733ff";
-    let mut approved = read_approved(&old);
-    approved["lines"][tabbed_hash] = approved["lines"][DAY_HASH].clone();
-    fs::write(old.join("rules-approved.json"), approved.to_string()).unwrap();
-    fs::write(old.join("rules.md"), format!("{DAY_RULE}\n{tabbed_rule}\n")).unwrap();
-
-    let lines = carry_rules(&test_tools, &old, &new).unwrap();
-
-    assert_eq!(
-        lines,
-        [
-            "carried 1 approved live rules; left out 0 without approval \
-             and 1 that a card cannot show"
-        ]
-    );
-    assert_eq!(
-        fs::read_to_string(new.join("rules.md")).unwrap(),
+        fs::read_to_string(run.join("rules.md")).unwrap(),
         format!("{DAY_RULE}\n")
     );
 }
