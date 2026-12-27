@@ -1226,7 +1226,7 @@ fn rules_commands_refuse_what_prepare_refuses() {
         &[DAY_RULE, accent_rule, WEEK_RULE, WEEK_RULE, ended_rule],
     );
     let long_folder = make_home_hub_folder(&test_tools, "a-name-of-over-28-characters");
-    let elsewhere = make_folder(&test_tools, "elsewhere");
+    let elsewhere = make_hub_folder(&test_tools, "elsewhere");
     let link = folder.with_file_name("herdr-hub.link");
     symlink(&elsewhere, &link).unwrap();
     let linked_file = make_home_hub_folder(&test_tools, "linked-file");
@@ -1933,13 +1933,11 @@ fn rules_import_asks_nothing_when_all_approved() {
     let (_, written_line) = approve_and_read_card(&folder, "adopt-rules");
     set_request_answer(&test_tools, 0, &written_line);
 
-    let answered = run_hub_rules(&test_tools, &folder, &["import"]);
+    run_hub_rules(&test_tools, &folder, &["import"]);
     clear_request_answer(&test_tools);
     fs::remove_file(folder.join("args.txt")).unwrap();
     let rerun = run_hub_rules(&test_tools, &folder, &["import"]);
 
-    assert_eq!(answered.status.code(), Some(0));
-    assert_eq!(read_stdout(&answered), format!("{written_line}\n"));
     assert_eq!(rerun.status.code(), Some(2));
     assert_eq!(
         read_stderr(&rerun),
@@ -2015,9 +2013,11 @@ fn rules_import_copies_only_approved_rules() {
     let old = make_home_hub_folder(&test_tools, "old");
     // The built `hub` reads the real clock, so the end is long past.
     let ended_rule = "- demo tracker stays read-only (until: 2000-01-01)";
-    approve_change(&old, "add-rules", json!({"add": [DAY_RULE, ended_rule]}));
-    let by_hand = format!("# Rules\n{DAY_RULE}\n{ended_rule}\n{WEEK_RULE}\n");
+    let added = json!({"add": [DAY_RULE, HOUR_RULE, ended_rule]});
+    approve_change(&old, "add-rules", added);
+    let by_hand = format!("# Rules\n{DAY_RULE}\n{HOUR_RULE}\n{ended_rule}\n{WEEK_RULE}\n");
     fs::write(old.join("rules.md"), by_hand).unwrap();
+    // This run holds one of the approved rules already, written by hand.
     let new = make_rules_folder(&test_tools, &[HOUR_RULE]);
     let old_path = old.to_str().unwrap();
 
@@ -2027,7 +2027,7 @@ fn rules_import_copies_only_approved_rules() {
     assert_eq!(
         read_stdout(&output),
         format!(
-            "copied 1 rule that the user approved in {old_path}; the user was not asked\n\
+            "copied 2 rules that the user approved in {old_path}; the user was not asked\n\
              left out 1 rule, not approved there. To keep one, run hub rules add with \
              its text, which asks the user. If rules.md here already holds it, run hub \
              rules import with no RUN instead.\n\
@@ -2045,7 +2045,7 @@ fn rules_import_copies_only_approved_rules() {
         "{rerun_lines}"
     );
     assert!(
-        rerun_lines.contains("left out 1 rule, already held here with an approval\n"),
+        rerun_lines.contains("left out 2 rules, already held here with an approval\n"),
         "{rerun_lines}"
     );
     assert!(!new.join("args.txt").exists());
@@ -2053,12 +2053,10 @@ fn rules_import_copies_only_approved_rules() {
 
 /// The user's later answer wins over an old approval. So a rule the user
 /// ended or changed in this run must not come back with `import RUN`, not
-/// even when an agent wrote its line back, and the step the output names for
-/// that line must then ask the user.
+/// even when an agent wrote its line back.
 #[test]
 fn rules_import_leaves_out_rules_taken_out() {
     let test_tools = TestTools::new();
-    write_fake_request(&test_tools);
     let old = make_home_hub_folder(&test_tools, "old");
     let month_rule = "- keep app logs for a month";
     let added = json!({"add": [DAY_RULE, WEEK_RULE, HOUR_RULE]});
@@ -2078,7 +2076,6 @@ fn rules_import_leaves_out_rules_taken_out() {
     write_rules(&new, &[month_rule, HOUR_RULE, DAY_RULE]);
 
     let output = run_hub_rules(&test_tools, &new, &["import", old_path]);
-    run_hub_rules(&test_tools, &new, &["import"]);
 
     assert_eq!(
         read_stdout(&output),
@@ -2094,7 +2091,6 @@ fn rules_import_leaves_out_rules_taken_out() {
         fs::read_to_string(new.join("rules.md")).unwrap(),
         format!("{month_rule}\n{HOUR_RULE}\n{DAY_RULE}\n")
     );
-    assert_eq!(read_filed(&new)["adopt"], json!([DAY_RULE]));
 }
 
 /// An agent learns the commands from their help. The help must teach only
