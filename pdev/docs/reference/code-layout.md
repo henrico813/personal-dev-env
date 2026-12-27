@@ -58,7 +58,6 @@ hold the calls to gh and herdr.
 | To change | Look in |
 |---|---|
 | Which `gh pr` commands and options are accepted, or how the PR number is found | `internal/ghtool/request.go` |
-| How the card lists the options of a GitHub command | `internal/ghtool/target.go` |
 | What an approval record saves for every tool, its ID and payload hash, when it expires, or the queue order | `internal/approval/record.go` |
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
 | Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
@@ -67,7 +66,7 @@ hold the calls to gh and herdr.
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
 | The context lines on the popup and the phone | `internal/approval/text.go` |
-| The card of a GitHub request, or its approval text | `internal/ghtool/text.go` |
+| The card of a GitHub request, how it lists the options, or its approval text | `internal/ghtool/text.go` |
 | Where the open popup's workspace is saved | `internal/approval/popup.go` |
 | How the popup looks | `internal/terminal/popup.go` |
 | What a key or tap does in the popup | `internal/terminal/input.go` |
