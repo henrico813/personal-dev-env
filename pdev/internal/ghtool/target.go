@@ -1,6 +1,7 @@
 package ghtool
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,47 +10,75 @@ import (
 	"pdev/internal/approval"
 )
 
-// Finds the pull request a command acts on and saves its number as the
-// command's target, so a later checkout cannot change which one runs. It
-// returns the pull request when gh found it, for the stack check.
-func pinPullRequest(gh string, req *Request) (*mergePR, error) {
-	if req.Operation == "create" {
-		return nil, nil
+// Puts the pull request's number into a command that names a branch or no
+// pull request, and reports whether it did. pde-gh-write calls it before it
+// files the command, so the request ID and every later step hold the number.
+func pinPullRequestNumber(gh string, req *Request) (pinned bool, err error) {
+	if namesPullRequest(*req) {
+		return false, nil
 	}
-	namesNumber := isPRNumber(req.Target)
-	isMerge := req.Operation == "merge"
-	if namesNumber && !isMerge {
-		return nil, nil
+	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target, fetchTimeout)
+	answered := err == nil
+	hasNumber := pr.Number > 0
+	if answered && !hasNumber {
+		err = errors.New("gh pr view printed no number")
 	}
-	limit := fetchTimeout
-	if isMerge {
-		// A merge also reads the stack from this answer, as it always has.
-		limit = lookupTimeout
-	}
-	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target, limit)
-	found := err == nil && pr.Number > 0
-	switch {
-	case namesNumber && found:
-		return &pr, nil
-	case namesNumber:
-		return nil, nil
-	case !found:
-		return nil, &approval.Refusal{Reason: describeMissingPR(req.Operation, req.Target)}
+	if err != nil {
+		return false, &approval.Refusal{Reason: describeFailedLookup(req.Operation, req.Target, err)}
 	}
 	req.Target = strconv.Itoa(pr.Number)
 	req.Args = replaceTarget(req.Args, pr.Number)
 	req.Command = commandText(req.Args)
-	return &pr, nil
+	return true, nil
 }
 
-// Returns why a command with no pull request number is refused, and what the
-// agent types instead.
-func describeMissingPR(operation, target string) string {
+// Reports whether a command names its pull request by number, or is a create,
+// which acts on none.
+func namesPullRequest(req Request) bool {
+	isCreate := req.Operation == "create"
+	return isCreate || isPRNumber(req.Target)
+}
+
+// Refuses a filed command that names no pull request by number. Two such
+// commands on two branches would share one request, and the card of the first
+// would stand for both.
+func checkTargetIsNumber(req Request) error {
+	if namesPullRequest(req) {
+		return nil
+	}
+	reason := fmt.Sprintf("the command gives no pull request number, so the approval could not name the pull request; give the number right after pr %s", req.Operation)
+	return &approval.Refusal{Reason: reason}
+}
+
+// Returns why a command with no pull request number is refused, with gh's own
+// reason on one line, and what the agent types instead.
+func describeFailedLookup(operation, target string, lookup error) string {
 	branch := "the checked-out branch"
 	if target != "" {
 		branch = "the branch " + target
 	}
-	return fmt.Sprintf("cannot find the pull request of %s, so the approval could not name it; give its number right after pr %s", branch, operation)
+	return fmt.Sprintf("cannot find the pull request of %s (%s); give its number right after pr %s", branch, cutToFirstLine(lookup.Error()), operation)
+}
+
+// Returns the first line of text that is not blank, without the space
+// around it.
+func cutToFirstLine(text string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(first)
+}
+
+// Looks up the pull request of a merge for the stack check. It returns nil
+// for another command and for a failed lookup, which the run checks again.
+func viewMergeTarget(gh string, req Request) *mergePR {
+	if req.Operation != "merge" {
+		return nil
+	}
+	pr, err := viewPR(gh, req.Directory, req.Repo, req.Target, lookupTimeout)
+	found := err == nil && pr.Number > 0
+	if !found {
+		return nil
+	}
+	return &pr
 }
 
 // What the first option row starts with, so the user can tell the rows from
@@ -80,30 +109,74 @@ func describeCommand(args []string) (action, target string) {
 	return args[1] + " PR", ""
 }
 
-// Returns the rows that list a command's options below the title. It returns
-// none when the popup's header surely shows them all on the first line.
-func buildOptionRows(args []string) []string {
-	if len(args) < 2 {
+// Returns what the card lists after the target, which is each option as
+// quoteOption writes it and then a note for each text the command empties.
+func listCardWords(approved approvedCommand) []string {
+	return append(quoteOptions(listShownOptions(approved.Args)), listEmptiedTexts(approved)...)
+}
+
+// Returns "empty title" and "empty body" for a command that sets that text to
+// nothing. gh then clears the text, and no other line of the card shows it.
+func listEmptiedTexts(approved approvedCommand) []string {
+	req, err := parseFiledCommand(filedCommand{Args: approved.Args, Body: approved.Body})
+	if err != nil {
 		return nil
 	}
-	options := quoteOptions(listShownOptions(args))
-	action, target := describeCommand(args)
-	firstLine := strings.Join(append([]string{action, target}, options...), " ")
+	titleIsEmpty := req.Title == ""
+	bodyIsEmpty := req.Body == ""
+	var emptied []string
+	if req.HasTitle && titleIsEmpty {
+		emptied = append(emptied, "empty title")
+	}
+	if req.HasBody && bodyIsEmpty {
+		emptied = append(emptied, "empty body")
+	}
+	return emptied
+}
+
+// Returns the rows that list a command's options below the title. It returns
+// none when the popup's header surely shows them all on the first line.
+func buildOptionRows(approved approvedCommand) []string {
+	if len(approved.Args) < 2 {
+		return nil
+	}
+	words := listCardWords(approved)
+	action, target := describeCommand(approved.Args)
+	firstLine := strings.Join(append([]string{action, target}, words...), " ")
 	if len([]rune(firstLine)) <= headerRoom {
 		return nil
 	}
-	return wrapWords(append([]string{optionRowLabel}, options...), optionRowWidth)
+	labeled := append([]string{optionRowLabel}, words...)
+	rows := wrapWords(labeled, optionRowWidth)
+	if len(rows) > maxOptionRows {
+		// Rows broken between words leave room unused, and a full row may
+		// make the options fit.
+		rows = fillRows(strings.Join(labeled, " "), optionRowWidth)
+	}
+	return rows
 }
 
 // Refuses a command with more option rows than the popup's first screen
 // holds, since the user would approve options that the screen did not show.
-func checkOptionsFit(args []string) error {
-	rows := len(buildOptionRows(args))
-	if rows <= maxOptionRows {
+func checkOptionsFit(approved approvedCommand) error {
+	rows := buildOptionRows(approved)
+	if len(rows) <= maxOptionRows {
 		return nil
 	}
-	reason := fmt.Sprintf("has more options than the approval popup can show, since they need %d rows and %d fit; leave out options that repeat a default, or make the change with several commands", rows, maxOptionRows)
+	needed := len([]rune(strings.Join(rows, ""))) - len(optionRowLabel) - 1
+	room := maxOptionRows*optionRowWidth - len(optionRowLabel) - 1
+	reason := fmt.Sprintf("the command has more options than the approval popup can show, since they take %d characters and %d fit; leave out options that repeat a default, or make the change with several commands", needed, room)
 	return &approval.Refusal{Reason: reason}
+}
+
+// Cuts text into rows of width characters each, with the rest in the last.
+func fillRows(text string, width int) []string {
+	var rows []string
+	for rest := []rune(text); len(rest) > 0; {
+		cut := min(width, len(rest))
+		rows, rest = append(rows, string(rest[:cut])), rest[cut:]
+	}
+	return rows
 }
 
 // Joins words into rows of at most width characters and breaks between words

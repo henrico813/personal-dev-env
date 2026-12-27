@@ -38,18 +38,27 @@ func requestWrite(args []string) int {
 		fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
 		return exitRejected
 	}
-	if findRealGH() == "" {
+	gh := findRealGH()
+	if gh == "" {
 		return printError(errors.New("cannot find the real gh executable"))
 	}
 	// The same command in another directory is a different request, so an
 	// approval never carries over between checkouts.
 	req.Directory, _ = os.Getwd()
+	pinned, err := pinPullRequestNumber(gh, &req)
+	if err != nil {
+		fmt.Fprintf(stderr, "pde-gh-write: %v\n", err)
+		return exitRejected
+	}
+	if pinned {
+		fmt.Fprintf(stderr, "pde-gh-write: the command gives no pull request number; gh found #%s, so this request acts on #%s\n", req.Target, req.Target)
+	}
 	filed := filedCommand{Args: req.Args}
 	if req.BodyFile {
 		filed.Body = req.Body
 	}
-	// The request ID is a hash of this JSON, so it holds only local input
-	// that a rerun repeats, never a network lookup that may fail once.
+	// The request ID is a hash of this JSON. It holds the pull request's
+	// number, so the same command on two branches makes two requests.
 	request, err := json.Marshal(filed)
 	if err != nil {
 		return printError(err)
@@ -90,7 +99,9 @@ func printHelp() {
 
 Each command becomes an approval request for the user, and gh runs it once
 approved. Rerun the exact command to read the result. --retry asks again
-after a failed gh run. For gh's own options, run gh pr <command> --help.
+after a failed gh run. A command with no pull request number is filed for
+the pull request of the checked-out branch, which gh looks up each time.
+For gh's own options, run gh pr <command> --help.
 `, strings.Join(ListWriteOperations(), "|"))
 }
 

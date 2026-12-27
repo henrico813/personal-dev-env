@@ -238,6 +238,23 @@ func TestLockRefusesIDOutsideStateFolder(t *testing.T) {
 	}
 }
 
+// A record is saved to a file named after its ID. A record whose ID holds
+// "../" must not be saved, or a program that builds one from outside input
+// could write a file anywhere the user can.
+func TestWriteRefusesIDOutsideStateFolder(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+
+	err := Write(&Record{Version: RecordVersion, ID: "../../planted", State: StatePending})
+
+	_, statErr := os.Stat(filepath.Join(state, "planted.json"))
+	madeNoFile := os.IsNotExist(statErr)
+	refused := err != nil
+	if !refused || !madeNoFile {
+		t.Errorf("Write() error %v, file outside the state folder %v; want an error and no file", err, statErr)
+	}
+}
+
 // An agent can write a record file anywhere, such as in its worktree. An ID
 // with "../" must not load that file, or the terminal prompt would show its
 // text as a request to approve.

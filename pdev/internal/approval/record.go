@@ -125,7 +125,7 @@ func CheckRecordID(id string) error {
 	if hasIDLength && hasOnlyHexDigits {
 		return nil
 	}
-	return fmt.Errorf("%q is not a request ID, which is %d characters of 0-9 and a-f", id, recordIDLength)
+	return fmt.Errorf("%q is not a request ID, which is %d characters of 0-9 and a-f; the program that filed the request printed the ID", id, recordIDLength)
 }
 
 // Returns the unexpired record of this request, or has the adapter prepare a

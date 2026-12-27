@@ -86,10 +86,19 @@ result. Changing any of these makes a new request that needs its own
 answer, so an approval never covers text you did not see or carries over
 to another copy of the repository.
 
-Details the program looks up on GitHub, such as the repository name and the
-PR title shown to you, are not part of the ID. If a lookup fails on a rerun,
-the rerun still finds the same request. The PR number that the program
-looks up for a command with none is saved in the record, not in the ID.
+The repository name and the PR title shown to you are looked up on GitHub
+after the ID is built, so they are not part of it. If one of those
+lookups fails on a rerun, the rerun still finds the same request.
+
+The PR number is part of the ID. For a command that names none,
+`pde-gh-write` asks `gh` for the number first and files the command with
+it. So `pr merge --squash` on two branches makes two requests, each with
+its own card and its own answer. With the number left out of the ID,
+the second branch would find the first branch's request, whose card
+names the first pull request. The price is one lookup on each rerun of
+a command with no number. When that lookup fails, the rerun is refused
+with `gh`'s reason, and the same command with the number typed after
+the operation finds the request.
 
 ## Why a Request Runs Only Once
 
@@ -245,9 +254,11 @@ program refuses those, so `gh` never reads a body file you did not see.
 
 `gh` picks the pull request of the checked-out branch when a command
 names none. An approval can come hours after the request, when the agent
-has checked out another branch. So the program asks `gh` for the number
-when the request is made, saves it in the command, and shows it to you.
-The run uses that number.
+has checked out another branch. So `pde-gh-write` asks `gh` for the
+number before it files the request, puts it in the command, and prints
+it for the agent. The card shows that number, and the run uses it.
+GitHub's adapter looks no number up, so a command filed with
+`request github` must hold one.
 
 Three kinds of command are refused, because the program could not name
 the pull request that would run. A pull request URL makes `gh` use the
@@ -256,11 +267,19 @@ know, before the number, might take that number as its value. A branch
 with no pull request has no number to save. The comments on
 `targetFlags` in `internal/ghtool/request.go` explain the option lists.
 
+The run also names the repository the card showed to `gh`, in
+`GH_REPO`, so a remote changed after the approval does not move the
+write. It does not add `--repo` to the command, because `gh` then keeps
+the local branch that `--delete-branch` would delete. A `pr create`
+still takes its repository and its branch from the folder when it runs.
+
 ## Why the Card Lists the Options
 
 An option can change what a command does. `pr comment --delete-last`
 deletes a comment, and `pr merge --admin` merges past branch protection.
-So the first line you see holds every option, and a command with more
+So the first line of the card lists every option, and the phone shows
+that line whole. The popup's header cuts a long first line short, so
+the rows below the title list the options again. A command with more
 options than the popup's first screen can show is refused.
 
 Exact states, exit codes, files, and limits are in the

@@ -379,6 +379,11 @@ func readGHJSONWithin(limit time.Duration, gh, directory, repo string, out any, 
 	cmd.Stderr = &ghErr
 	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
+	failed := err != nil
+	ranOutOfTime := ctx.Err() != nil
+	if failed && ranOutOfTime {
+		return fmt.Errorf("gh %s %s: no answer within %s", args[0], args[1], limit)
+	}
 	if err != nil {
 		return fmt.Errorf("gh %s %s: %v: %s", args[0], args[1], err, strings.TrimSpace(ghErr.String()))
 	}

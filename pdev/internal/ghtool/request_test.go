@@ -76,6 +76,7 @@ func TestParseRejectsUnsafeRequests(t *testing.T) {
 		{"pr", "comment", "12", "-b=x"},
 		{"pr", "edit", "12", "--new-flag", "--body=x"},
 		{"pr", "reopen", "--", "12", "--comment=C"},
+		{"pr", "create", "12", "--title", "T"},
 	} {
 		if _, err := Parse(args, nil); err == nil {
 			t.Errorf("parse(%q) succeeded, want an error", args)

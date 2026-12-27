@@ -16,8 +16,8 @@ type Request struct {
 	Title     string
 	Body      string
 	Repo      string // From --repo until prepareRequest looks it up for display.
-	// The PR number or branch the command names. prepareRequest replaces a
-	// branch or a gap with the number, so the approval names one PR.
+	// The PR number or branch the command names. pde-gh-write replaces a
+	// branch or a gap with the number before it files the command.
 	Target   string
 	Base     string // From --base. pr create needs it to name a branch with an open PR.
 	Command  string // Quoted command shown to the approver.
@@ -154,9 +154,12 @@ func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (R
 // an option missing from targetFlags may have taken the number as its value.
 func checkTarget(operation, target string, unknown bool) error {
 	actsOnExistingPR := operation != "create"
+	hasArgument := target != ""
 	switch {
 	case isURL(target):
 		return fmt.Errorf("refuses the URL %s as the pull request, because gh would take the repository from it; give the number and --repo OWNER/REPO instead", target)
+	case hasArgument && !actsOnExistingPR:
+		return fmt.Errorf("refuses the argument %s, because gh pr create takes options only; leave it out, or give it as the value of an option", target)
 	case unknown && actsOnExistingPR:
 		return fmt.Errorf("cannot tell which argument is the pull request, because an option this program does not know comes before it; give the number right after pr %s", operation)
 	}

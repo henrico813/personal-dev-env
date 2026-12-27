@@ -72,9 +72,9 @@ func buildPRCard(approved approvedCommand) approval.Card {
 		isEdit = approved.Args[1] == "edit"
 		// The phone shows the first line whole, so the options follow the
 		// target there. The popup cuts it short, so long ones get rows too.
-		options := quoteOptions(listShownOptions(approved.Args))
-		card.Target = strings.TrimSpace(card.Target + " " + strings.Join(options, " "))
-		text = buildOptionRows(approved.Args)
+		words := listCardWords(approved)
+		card.Target = strings.TrimSpace(card.Target + " " + strings.Join(words, " "))
+		text = buildOptionRows(approved)
 	}
 	if approved.Repo != "" {
 		card.Where = approved.Repo
