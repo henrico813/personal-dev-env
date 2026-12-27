@@ -339,9 +339,9 @@ or an empty one, exits 2 and shows the right form.
 
 `change` and `end` look N up in the live rules and first print the
 rule it names, as `rule 2 is: keep app logs for a day`. A number with
-no live rule exits 2 with the count of live rules, and so does an N
-that is no number, as a usage mistake. A `change` to the text the rule
-already has exits 2.
+no live rule exits 2 with the count of live rules. An N that is no
+number exits 2 too. A `change` to the text the rule already has exits
+2.
 
 The user is asked in the Herdr popup, on the phone, or in a terminal
 with `pde-pr-approve`, the user's command for answering. The card

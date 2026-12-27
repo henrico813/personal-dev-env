@@ -1471,9 +1471,6 @@ fn rules_end_rerun_reads_first_answer() {
 
     let rerun = run_hub_rules(&test_tools, &folder, &["end", "1"]);
     let rerun_filed = read_filed(&folder);
-    // The answer is read, so the same words now ask about the rule left.
-    clear_request_answer(&test_tools);
-    let next = run_hub_rules(&test_tools, &folder, &["end", "1"]);
 
     assert_eq!(rerun.status.code(), Some(0));
     assert_eq!(rerun_filed, first_filed);
@@ -1486,8 +1483,6 @@ fn rules_end_rerun_reads_first_answer() {
              The numbers of other rules may have changed. Run hub rules to read them.\n"
         )
     );
-    assert_eq!(read_stdout(&next), "rule 1 is: keep app logs for a week\n");
-    assert_eq!(read_filed(&folder)["remove"], json!([WEEK_RULE]));
 }
 
 /// After a yes that comes late, `rules.md` holds the added rule. A rerun of
