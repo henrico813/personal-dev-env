@@ -160,8 +160,8 @@ func buildOptionRows(args, listed []string) []string {
 	labeled := append([]string{optionRowLabel}, listed...)
 	rows := wrapWords(labeled, optionRowWidth)
 	if len(rows) > maxOptionRows {
-		// Rows broken between words leave room unused, and a full row may
-		// make the options fit.
+		// Breaking between words wastes columns, so fill every row before
+		// the command is refused.
 		rows = fillRows(strings.Join(labeled, " "), optionRowWidth)
 	}
 	return rows

@@ -38,29 +38,27 @@ Refused, because the approval could not name one pull request:
 - A pull request URL as the target, for every operation. `gh` takes
   the repository from the URL, even with `--repo`. Give the number and
   `--repo OWNER/REPO`.
-- A command, other than `pr create`, with an option that
-  `internal/ghtool/request.go` does not list before the number. Give
-  the number right after the operation.
+- An option that the program does not know, placed before the number,
+  for every operation but `pr create`. `targetFlags` in
+  `internal/ghtool/request.go` lists the known ones. Give the number
+  right after the operation.
 - An argument that is not an option after `pr create`, such as
   `pr create 12`. `gh pr create` takes options only.
 
 The first line of the card lists every option of the command after the
 number, such as `comment #12 --delete-last --yes`. It leaves out the
-repository, the title and the body, which have their own lines. A title
-or body that the command sets to nothing shows there as `empty title`
-or `empty body`. The phone question shows that line whole. The popup's
-header shares its row with the queue position. At 37 columns it shows
-at least 28 characters of the line, and at 40 columns with `1 of 1` it
-shows 33. For a first line longer than 28 characters, the rows below
-the title list every option again, and `empty title` or `empty body`
-when the command has one. The first of these rows starts with
-`options:`.
+repository, the title and the body, which have their own lines, and
+shows `empty title` or `empty body` for one the command sets to
+nothing. The phone question shows that line whole. The popup's header
+shows at least 28 characters of it. For a longer line, the rows below
+the title list the options again, and the first starts with `options:`.
 
 Refused, because the popup's first screen could not show every option:
 
-- A command whose options take more than 102 characters, which is three
-  full rows of the popup. A value longer than a row goes on in the next
-  row. Leave out options that repeat a default, or use several commands.
+- A command whose options take more than 102 characters. With
+  `options: ` in front, they fill three rows of 37. A value longer than
+  a row goes on in the next row. Leave out options that repeat a
+  default, or use several commands.
 
 Refused before anyone is asked, when the checkout has a `ci/scan`
 script: a title or body that `ci/scan text` finds private text in, or

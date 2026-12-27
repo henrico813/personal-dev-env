@@ -190,8 +190,8 @@ func drawFirstScreen(card approval.Card, queue string, cols int) []string {
 	return lines
 }
 
-// Answers the lookups of a prepare, with a pull request title longer than any
-// screen is wide and a base branch that has an open pull request.
+// Hides this program's messages and answers the lookups of a prepare, with a
+// pull request title longer than any screen and a base that has an open one.
 func installGHForPrepare(t *testing.T) {
 	t.Helper()
 	discardStderr(t)
@@ -200,10 +200,9 @@ func installGHForPrepare(t *testing.T) {
 		approvaltest.GHAnswers("api graphql", `{"data":{"repository":{"defaultBranchRef":{"name":"main"},"pullRequests":{"totalCount":1}}}}`))
 }
 
-// The popup's header shares its row with the queue position, so at Herdr's
-// 37 columns it shows 28 characters of the first line beside "99 of 99". An
-// option or an emptied text cut off there must be listed again below, or the
-// user never sees it.
+// The popup's header shares its row with the queue position, so on a
+// 37-column screen it shows 28 characters of the first line beside "99 of 99".
+// What is cut off there must be listed again below.
 func TestCardRepeatsOptionsCutFromHeader(t *testing.T) {
 	cases := []struct {
 		name  string

@@ -12,11 +12,11 @@ safeguards are in
 
 ## In the Herdr Popup
 
-1. Read the first lines: what is asked and of what, with the command's
-   options for a pull request write, where it is, the
-   Herdr workspace and agent, and its subject, such as a pull request's
-   number, repository and title. The start of the change follows, such
-   as the text a comment will post.
+1. Read the first lines. They say what is asked and of what, then where
+   it is, the Herdr workspace and agent, and its subject, such as a pull
+   request's number, repository and title. For a pull request write,
+   the first line also lists the command's options. The start of the
+   change follows, such as the text a comment will post.
 2. To read the whole request, type `v`. It opens in `less`; press `q` to
    come back.
 3. To see what the agent is doing first, type `g`. The popup closes and

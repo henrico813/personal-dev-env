@@ -149,9 +149,9 @@ func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (R
 	return req, nil
 }
 
-// Refuses a target the approval could not name as one pull request of the
-// repository shown. gh takes the repository from a URL, even with --repo, and
-// an option missing from targetFlags may have taken the number as its value.
+// Refuses a command whose pull request the approval could not name by number.
+// With no number gh acts on the checked-out branch, a URL brings its own
+// repository, and an unknown option may take the number as its value.
 func checkTarget(operation, target string, followsUnknownOption bool) error {
 	actsOnExistingPR := operation != "create"
 	hasArgument := target != ""
@@ -176,11 +176,10 @@ func isPRNumber(target string) bool {
 	return err == nil && number > 0 && strconv.Itoa(number) == target
 }
 
-// Lists, per operation, the options from gh pr OPERATION --help that may come
-// before the PR number, with true for one whose value Parse and findTarget
-// skip, so in "gh pr edit --base main 12" the PR is 12 and not main. When gh
-// adds an option, add it here, or a command with it before the number is
-// refused.
+// Lists, per operation, the options that may come before the PR number, with
+// true for one that takes a value, so in "gh pr edit --base main 12" the PR
+// is 12. When gh adds an option, add it here, or a command with it before the
+// number is refused.
 var targetFlags = map[string]map[string]bool{
 	// A create has no PR number, so its options are listed for Parse only.
 	"create": {
@@ -214,9 +213,8 @@ var targetFlags = map[string]map[string]bool{
 	"ready": {"--undo": false},
 }
 
-// Returns the first argument that is neither an option nor an option's value.
-// An option missing from the lists may take the next argument as its value, so
-// meeting one first reports unknown instead of guessing.
+// Returns the argument that findTargetIndex points at, or "" when there is
+// none.
 func findTarget(operation string, args []string) (target string, unknown bool) {
 	targetIndex, unknown := findTargetIndex(operation, args)
 	if targetIndex < 0 {
@@ -225,8 +223,9 @@ func findTarget(operation string, args []string) (target string, unknown bool) {
 	return args[targetIndex], false
 }
 
-// Returns where the target that findTarget returns is in args, or -1 when
-// args name none.
+// Returns the index of the first argument that is neither an option nor an
+// option's value, or -1. An option missing from the lists may take the next
+// argument as its value, so meeting one first reports unknown.
 func findTargetIndex(operation string, args []string) (at int, unknown bool) {
 	for index := 0; index < len(args); index++ {
 		name, _, inline := strings.Cut(args[index], "=")
@@ -251,9 +250,9 @@ func FindCommandTarget(args []string) (target string, unknown bool) {
 	return findTarget(args[1], args[2:])
 }
 
-// Returns the options of a saved command that change what gh does, each with
-// its value, in the order given. It leaves out the pull request, the
-// repository, the title and the body, which the card shows on other lines.
+// Returns every argument of a saved command, in the order given, but the
+// pull request and the repository, title and body, which the card shows on
+// other lines.
 func listShownOptions(args []string) []string {
 	operation, rest := args[1], args[2:]
 	targetIndex, _ := findTargetIndex(operation, rest)

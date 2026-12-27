@@ -115,9 +115,9 @@ func BuildRecordID(tool, action string, request []byte, requestDir string) strin
 // How long an ID from BuildRecordID is, the hex form of a SHA-256 hash.
 const recordIDLength = 2 * sha256.Size
 
-// Refuses an ID that BuildRecordID could not have made, before any file is
-// read. An ID such as "../x" would otherwise name a file outside the state
-// folder.
+// Refuses an ID that BuildRecordID could not have made. Callers check before
+// they read a file, since an ID such as "../x" would name one outside the
+// state folder.
 func CheckRecordID(id string) error {
 	hasIDLength := len(id) == recordIDLength
 	hasOnlyHexDigits := strings.Trim(id, "0123456789abcdef") == ""

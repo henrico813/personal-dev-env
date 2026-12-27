@@ -256,7 +256,7 @@ program does not know, before the number, might take that number as its
 value. The comments on `targetFlags` in `internal/ghtool/request.go`
 explain the option lists.
 
-The run also names the repository the card showed to `gh`, in
+The run also gives `gh` the repository that the card showed, in
 `GH_REPO`, so a remote changed after the approval does not move the
 write. It does not add `--repo` to the command, because `gh` then keeps
 the local branch that `--delete-branch` would delete. A `pr create`
