@@ -498,6 +498,13 @@ fn make_tools_with_todo_card() -> TestTools {
             ..CardNote::default()
         },
     );
+    test_tools.cards.listed_facts.insert(
+        "DEMO-KB-007".to_owned(),
+        ListedFacts {
+            first_criterion: "A failed upload retries.".to_owned(),
+            depends_on: Vec::new(),
+        },
+    );
     test_tools
 }
 
@@ -508,7 +515,7 @@ fn make_tools_with_todo_card() -> TestTools {
 fn control_board_prints_screen_after_each_step() {
     let test_tools = make_tools_with_todo_card();
 
-    let steps = "tap block:active\ntap card:DEMO-KB-007\npress q\npress q\npress q\n";
+    let steps = "tap block:queue\ntap card:DEMO-KB-007\npress q\npress q\npress q\n";
     let (result, screens) = control(&test_tools, steps);
 
     result.unwrap();
@@ -521,7 +528,7 @@ fn control_board_prints_screen_after_each_step() {
         .collect();
     let expected = [
         ("first", "list"),
-        ("tap block:active", "list"),
+        ("tap block:queue", "list"),
         ("tap card:DEMO-KB-007", "details"),
         ("press q", "list"),
         ("press q", "list"),
@@ -537,7 +544,7 @@ fn control_board_prints_screen_after_each_step() {
 fn control_board_open_card_reads_unread_note() {
     let test_tools = make_tools_with_todo_card();
 
-    let steps = "tap block:active\ntap card:DEMO-KB-007\n";
+    let steps = "press 6\ntap card:DEMO-KB-007\n";
     let (result, screens) = control(&test_tools, steps);
 
     result.unwrap();
