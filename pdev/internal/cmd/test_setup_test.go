@@ -46,15 +46,15 @@ func runOutsideCheckout(m *testing.M) int {
 	return m.Run()
 }
 
-// A GitHub request saved with no command, so its card names no pull request.
-func buildGitHubRecord(id, state string) *approval.Record {
+// A request of tool "tracker" whose card shows no tool name.
+func buildTrackerRecord(id, state string) *approval.Record {
 	return &approval.Record{
 		Version: approval.RecordVersion,
 		ID:      id,
-		Tool:    "github",
+		Tool:    "tracker",
 		State:   state,
 		Card: approval.Card{
-			Action: "PR approval",
+			Action: "comment",
 			Risk:   approval.RiskNormal,
 			Phone:  approval.PhoneAsk,
 		},

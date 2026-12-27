@@ -132,7 +132,7 @@ func openInbox() int {
 		err = openPopup("inbox", map[string]string{checkMachinesEnv: "1"})
 	default:
 		// The key otherwise seems to do nothing.
-		runInboxHerdr("notification", "show", "PR approval", "--body", "No approvals waiting")
+		runInboxHerdr("notification", "show", "Approval", "--body", "No approvals waiting")
 		return 0
 	}
 	if err == nil {
@@ -145,7 +145,7 @@ func openInbox() int {
 	if workspace != "" {
 		runInboxHerdr("workspace", "focus", workspace)
 	}
-	runInboxHerdr("notification", "show", "PR approval", "--body", body)
+	runInboxHerdr("notification", "show", "Approval", "--body", body)
 	return 1
 }
 

@@ -36,7 +36,7 @@ func TestMoshiAnswersPendingRequest(t *testing.T) {
 			// moshiAsk runs in this test process, so the PID saved for the
 			// question is the test's own; the record was last changed an hour ago.
 			saved := time.Now().Add(-time.Hour).Round(0)
-			rec := buildGitHubRecord(tc.name, tc.state)
+			rec := buildTrackerRecord(tc.name, tc.state)
 			rec.Updated = saved
 			rec.MoshiPID = os.Getpid()
 			if err := approval.Write(rec); err != nil {
@@ -82,7 +82,7 @@ func TestAnsweredRequestStopsPhoneAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := buildGitHubRecord("popup", approval.StatePending)
+	rec := buildTrackerRecord("popup", approval.StatePending)
 	rec.MoshiPID = pid
 	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestPhoneWaitsForPopupInHerdr(t *testing.T) {
 			t.Setenv("HERDR_ENV", tc.herdrEnv)
 			// The fake moshi-hook logs each call and approves.
 			log := approvaltest.FakeMoshiHook(t, `echo ask >> "$log"`)
-			rec := buildGitHubRecord("new", approval.StatePending)
+			rec := buildTrackerRecord("new", approval.StatePending)
 			rec.Created = time.Now()
 			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
@@ -156,7 +156,7 @@ func TestPhoneAnswerClearsMarker(t *testing.T) {
 	// The fake moshi-hook approves at once; the fake herdr logs each call.
 	approvaltest.FakeMoshiHook(t, "exit 0")
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	rec := buildGitHubRecord("phone", approval.StatePending)
+	rec := buildTrackerRecord("phone", approval.StatePending)
 	rec.PaneID = "w1:p2"
 	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 	approvaltest.FakeMoshiHook(t, `echo 'moshi-hook: not paired; run moshi-hook pair' >&2; exit 4`)
 	// moshiAsk runs in this test process, so the saved question PID is the
 	// test's own.
-	rec := buildGitHubRecord("unpaired", approval.StatePending)
+	rec := buildTrackerRecord("unpaired", approval.StatePending)
 	rec.MoshiPID = os.Getpid()
 	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
@@ -199,10 +199,10 @@ func TestUnreachablePhoneSavesItsReason(t *testing.T) {
 
 // A decision is final. A yes saved after a decline, such as from
 // pde-pr-approve left open while the popup declined, must not approve the
-// request and let gh post.
+// request and let its change run.
 func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := buildGitHubRecord("declined", approval.StateDeclined).SaveChange(); err != nil {
+	if err := buildTrackerRecord("declined", approval.StateDeclined).SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	discardStderr(t)
@@ -242,7 +242,7 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 				func(rec *approval.Record) { started = append(started, rec.ID) },
 			)
 			// The saved runner PID belongs to a process that has already exited.
-			rec := buildGitHubRecord("late", approval.StatePending)
+			rec := buildTrackerRecord("late", approval.StatePending)
 			rec.RunnerPID = deadPID(t)
 			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
@@ -252,6 +252,45 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 
 			if len(started) != 1 || started[0] != "late" {
 				t.Fatalf("runners started = %v", started)
+			}
+		})
+	}
+}
+
+// moshi-hook refuses a source with spaces or capitals, so a card's tool name
+// sent as the source would never reach the phone. The registry name is the
+// source, and only a card that shows a tool name adds a label.
+func TestMoshiAskSendsSourceAndLabel(t *testing.T) {
+	labeled := buildTrackerRecord("labeled", approval.StatePending)
+	labeled.Tool = "demo"
+	labeled.Card.Tool = "Demo tracker"
+	for _, tc := range []struct {
+		name    string
+		request *approval.Record
+		want    string
+	}{
+		{
+			name:    "card with no tool name",
+			request: buildTrackerRecord("plain", approval.StatePending),
+			want:    "ask --require-remote --source tracker --timeout 4h Approve comment?\n",
+		},
+		{
+			name:    "card with a tool name",
+			request: labeled,
+			want:    "ask --require-remote --source demo --label Demo tracker --timeout 4h Approve Demo tracker: comment?\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			saveRequest(t, tc.request)
+			// The fake moshi-hook logs its arguments and declines.
+			log := approvaltest.FakeMoshiHook(t, `echo "$*" >> "$log"; exit 1`)
+
+			moshiAsk([]string{tc.request.ID})
+
+			calls, _ := os.ReadFile(log)
+			if string(calls) != tc.want {
+				t.Errorf("moshi-hook ran as %q, want %q", calls, tc.want)
 			}
 		})
 	}

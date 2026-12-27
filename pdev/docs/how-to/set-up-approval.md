@@ -1,8 +1,9 @@
 # Set Up Approval
 
-Do this once on each computer where agents write to your pull requests,
-so their requests reach you in Herdr and on your phone. Keep your normal
-`gh` login; approval needs no token of its own.
+Do this once on each computer where agents ask to change your tools,
+such as to write to your pull requests, so their requests reach you in
+Herdr and on your phone. For GitHub requests, keep your normal `gh`
+login; approval needs no token of its own.
 
 1. Install the full profile:
 

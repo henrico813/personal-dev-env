@@ -32,12 +32,33 @@ what the program reads and replies.
 
 | Field | Needed | Meaning |
 |---|---|---|
-| `tool` | yes | The tool's name, which a request must match letter for letter. It is also the tool's name in the run log. |
+| `tool` | yes | The tool's name, which a request must match letter for letter. It is also the tool's name in the run log and the source of the phone question; see [Names the phone accepts](#names-the-phone-accepts). |
 | `program` | yes | The absolute path of the adapter program. `~` and `$HOME` are not expanded. |
 | `args` | no | Arguments pdev passes before `prepare` or `run`, each as written, with no shell. |
 
 pdev ignores any other field. The file's name can be anything that ends
 in `.json`; only `tool` names the tool.
+
+## Names the Phone Accepts
+
+pdev sends `tool` to `moshi-hook` as the source of the phone question.
+It sends the `tool` label of the request's card, when the card has one,
+as the label the phone shows. `moshi-hook` refuses some names, and pdev
+does not check them first:
+
+- The source must be 1 to 32 lowercase letters, digits, `.`, `_` or
+  `-`, and start with a letter or digit.
+- The source and the label must not be the name of an agent
+  `moshi-hook` has built in, and the source must not be a name it keeps
+  for its own commands.
+- The label must not be longer than the label limit of `moshi-hook`,
+  which its refusal prints.
+
+A tool whose names break these rules gets no phone question. The popup
+and the terminal still work. A refused name is no decline: `moshi-hook
+ask` exits 2 on such a usage error, and pdev reads only exit 0 as yes
+and exit 1 as no. The request keeps waiting, and the refusal is saved
+in the record's `moshi_error` field.
 
 ## Rules
 

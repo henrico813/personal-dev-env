@@ -13,13 +13,11 @@ import (
 )
 
 // With several sessions asking at once, the first lines are how a person
-// tells requests apart. The phone used to ask "Approve gh pr merge in
-// current repository (185)?" while the popup showed the command, so the two
-// named a request differently and neither said which agent asked. Both now
-// start with the same context lines, at the top of the popup.
+// tells requests apart. The phone and the popup must start with the same
+// context lines, or the two name one request differently.
 func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := buildGitHubRecord("ctx", approval.StatePending)
+	rec := buildTrackerRecord("ctx", approval.StatePending)
 	rec.Workspace = "pdev-release"
 	rec.SessionTitle = "OC | release"
 	rec.Card.Action = "merge"
@@ -30,7 +28,7 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The fake moshi-hook saves the question it was asked, which comes after
-	// "ask --require-remote --source pde-gh-write --timeout 4h", and declines.
+	// "ask --require-remote --source tracker --timeout 4h", and declines.
 	asked := approvaltest.FakeMoshiHook(t, `printf '%s' "$7" > "$log"; exit 1`)
 
 	lines, _ := terminal.PopupScreen(
@@ -62,7 +60,7 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 
 // With several sessions asking at once, the approver tells requests apart by
 // Herdr workspace and session, beside what each tool's card shows, such as a
-// repository and PR title. The Herdr notification started for a new request
+// repository and a title. The Herdr notification started for a new request
 // must record the agent, or the approver cannot tell which agent asked.
 func TestRequestRecordsHerdrAgentContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -76,7 +74,7 @@ func TestRequestRecordsHerdrAgentContext(t *testing.T) {
 esac`)
 	// HERDR_ENV turns the Herdr calls on.
 	t.Setenv("HERDR_ENV", "1")
-	rec := buildGitHubRecord("ctx", approval.StatePending)
+	rec := buildTrackerRecord("ctx", approval.StatePending)
 	rec.SessionID = "ses_1"
 	saveRequest(t, rec)
 
@@ -92,11 +90,10 @@ esac`)
 	waitForFile(t, done)
 }
 
-// OpenCode runs every agent's tools under one shared server, so a
-// subagent's shell inherits the server's HERDR_PANE_ID: the pane the server
-// started in, which belongs to another agent. Using that pane once labeled a
-// merge request with another workspace's agent, and the owner declined it as
-// suspicious. A subagent Herdr does not list must show its session ID instead.
+// OpenCode runs every agent's tools under one shared server, so a subagent's
+// shell inherits HERDR_PANE_ID, the pane of the agent that started the server.
+// Using that pane once labeled a request with another workspace's agent, so a
+// subagent Herdr does not list must show its session ID instead.
 func TestSubagentRequestNeverNamesServerPane(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr lists only the main agent that started the server, in
@@ -112,7 +109,7 @@ esac`)
 	t.Setenv("HERDR_ENV", "1")
 	// Inherited from the shared server, not set for this agent.
 	t.Setenv("HERDR_PANE_ID", "w1:p2")
-	rec := buildGitHubRecord("sub", approval.StatePending)
+	rec := buildTrackerRecord("sub", approval.StatePending)
 	rec.SessionID = "ses_subagent"
 	rec.Card.Action = "merge"
 	rec.Card.Target = "#185"
@@ -178,7 +175,7 @@ func TestMarkerClearedWhenAnswerArrivesFirst(t *testing.T) {
 "notification show") touch '`+done+`' ;;
 esac`)
 	t.Setenv("HERDR_ENV", "1")
-	rec := buildGitHubRecord("race", approval.StatePending)
+	rec := buildTrackerRecord("race", approval.StatePending)
 	rec.SessionID = "ses_1"
 	saveRequest(t, rec)
 
