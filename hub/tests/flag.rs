@@ -156,7 +156,7 @@ fn make_tools_with_worker() -> TestTools {
 
 /// Flags `docs-fix` on this machine at 18:30, with the reason `why`
 /// and no run folder.
-fn flag_worker(test_tools: &TestTools, why: &str) {
+fn set_worker_flag(test_tools: &TestTools, why: &str) {
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
     run_flag(&test_tools.tools(), Some(&name), why, true, None, &now).unwrap();
@@ -228,7 +228,7 @@ fn run_unflag_without_why_is_refused() {
     let test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    flag_worker(&test_tools, "review the plan");
+    set_worker_flag(&test_tools, "review the plan");
 
     let result = run_unflag(&test_tools.tools(), &name, "", true, &now);
 
@@ -247,8 +247,8 @@ fn run_unflag_without_why_is_refused() {
 fn run_flag_twice_replaces_and_logs_text() {
     let test_tools = make_tools_with_worker();
 
-    flag_worker(&test_tools, "review the plan");
-    flag_worker(&test_tools, "approve the merge");
+    set_worker_flag(&test_tools, "review the plan");
+    set_worker_flag(&test_tools, "approve the merge");
 
     let waits = read_saved_waits(test_tools.state_folder());
     assert_eq!(waits.len(), 1);
@@ -296,7 +296,7 @@ fn run_unflag_ends_wait_when_clear_fails() {
     let test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    flag_worker(&test_tools, "review the plan");
+    set_worker_flag(&test_tools, "review the plan");
     test_tools.herdr.fail_next(
         "clear_marks",
         HerdrError::Failed("herdr is not running".to_owned()),
@@ -319,7 +319,7 @@ fn run_flag_for_machine_keeps_local_wait() {
     let test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    flag_worker(&test_tools, "review the plan");
+    set_worker_flag(&test_tools, "review the plan");
 
     run_flag(
         &test_tools.tools(),
@@ -344,7 +344,7 @@ fn run_unflag_ends_a_gone_sessions_wait() {
     let mut test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    flag_worker(&test_tools, "review the plan");
+    set_worker_flag(&test_tools, "review the plan");
     // The session's tab closes, so Herdr no longer has the agent.
     test_tools.herdr.agents.clear();
 
@@ -381,7 +381,7 @@ fn run_unflag_ends_flag_and_no_question() {
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
     run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
-    flag_worker(&test_tools, "review the plan");
+    set_worker_flag(&test_tools, "review the plan");
 
     run_unflag(&test_tools.tools(), &name, "answered", true, &now).unwrap();
 
