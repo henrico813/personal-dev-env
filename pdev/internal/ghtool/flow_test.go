@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -438,10 +439,45 @@ func chdir(t *testing.T, dir string) {
 func installFakeApproveProgram(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	// A start that outlived the test could write its line while dir is removed.
+	waitForProgramsAtCleanup(t)
 	log := filepath.Join(dir, "log")
 	fake := approvaltest.WriteScript(t, dir, "pde-pr-approve", `echo "$*" >> '`+log+`'`)
 	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	return log
+}
+
+// Makes the test's cleanup wait for every program started after this call,
+// detached ones too. Call it after t.TempDir, so the wait ends before the temp
+// folders are removed.
+func waitForProgramsAtCleanup(t *testing.T) {
+	t.Helper()
+	ends := make([]int, 2)
+	// syscall.Pipe leaves its ends open in the programs the test starts, so
+	// each one holds the write end until it exits.
+	if err := syscall.Pipe(ends); err != nil {
+		t.Fatal(err)
+	}
+	readEnd, writeEnd := ends[0], ends[1]
+	syscall.CloseOnExec(readEnd)
+	// Only a read end that does not block can take the deadline below.
+	if err := syscall.SetNonblock(readEnd, true); err != nil {
+		t.Fatal(err)
+	}
+	programsEnded := os.NewFile(uintptr(readEnd), "started programs")
+	t.Cleanup(func() {
+		defer programsEnded.Close()
+		_ = syscall.Close(writeEnd)
+		limit := 10 * time.Second
+		if err := programsEnded.SetReadDeadline(time.Now().Add(limit)); err != nil {
+			t.Error(err)
+			return
+		}
+		// The read ends once no program holds the write end.
+		if _, err := io.Copy(io.Discard, programsEnded); err != nil {
+			t.Errorf("a program the test started still ran after %v: %v", limit, err)
+		}
+	})
 }
 
 // Waits until the log at path holds line, since the programs that write it
