@@ -6,6 +6,10 @@
 //! This module also runs `hub approval`, which `request` calls to check a
 //! change to `rules.md` and to write it after the user's yes, a yes that
 //! only `request` checks.
+//!
+//! `hub rules propose` and `hub rules adopt` file such a change with
+//! `request`, and `hub rules carry` copies approved rules to the next hub's
+//! run folder. Read `run_rules_propose` and `ask_for_approval` first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
@@ -13,6 +17,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -32,8 +37,8 @@ use crate::shared::{HubError, Tools};
 /// reads them all.
 pub(crate) const LIVE_RULE_LIMIT: usize = 40;
 
-/// Prune and each approved change hold this lock from their read of
-/// `rules.md` to their last write, so neither undoes the other.
+/// Prune, carry and each approved change hold this lock from their read
+/// of `rules.md` to their last write, so none undoes another.
 const RULES_LOCK: &str = "rules.md.lock";
 /// Holds each approved line's hash, with the request and day of its approval.
 const APPROVED_LINES_FILE: &str = "rules-approved.json";
@@ -53,6 +58,15 @@ const PREVIEW_ROWS: usize = 3;
 /// Starts each preview row that goes on with the line of the row above.
 const CONTINUED_ROW: &str = ".. ";
 
+/// Starts each line of the FILE of `hub rules propose` that names a rule to
+/// remove.
+const OLD_RULE_MARK: &str = "was: ";
+/// The tool name that `request` finds the adapter `hub approval` by.
+const RULES_TOOL: &str = "hub-rules";
+/// Goes before the tool's name, and asks again after a run that failed and
+/// changed nothing.
+const RETRY_OPTION: &str = "--retry";
+
 /// Says in a refusal why a character outside U+0020 to U+007E is refused.
 const ONLY_PLAIN_ASCII: &str = "A card shows only plain ASCII characters as they are.";
 /// Ends the refusal of a line that `rules.md` holds, which the agent cannot
@@ -63,6 +77,14 @@ const ASK_USER_TO_CORRECT: &str =
 /// heading.
 const LIST_ONLY_RULES: &str =
     "List only rules in the request. Ask the user to edit any other line of rules.md by hand.";
+/// Ends the adapter's refusal of a folder that is no hub's run folder.
+const RUN_REQUEST_IN_RUN_FOLDER: &str = "Run request in the hub's run folder.";
+/// Ends the adapter's refusal of a linked file, once the link is replaced.
+const FILE_REQUEST_AGAIN: &str = "Then file the request again.";
+/// Ends carry's refusal of a folder that is no hub's run folder.
+const NAME_RUN_FOLDERS: &str = "Name a hub's run folder with --from and with --run.";
+/// Ends carry's refusal of a linked file, once the link is replaced.
+const RUN_CARRY_AGAIN: &str = "Then run hub rules carry again.";
 
 /// The end tag at the end of a rule, such as `(until: never)`.
 static END_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(until: ([^()]+)\)\s*$").unwrap());
@@ -87,7 +109,7 @@ pub(crate) struct SortedRules {
 
 /// The action word an agent passes to `request`, such as `add-rules`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ApprovalAction {
+pub enum ApprovalAction {
     Add,
     Change,
     /// Moves the lines to `rules-archive.md`, as prune does.
@@ -162,8 +184,9 @@ pub enum AdapterStep {
     Run,
 }
 
-/// The lines of one change, as the agent's request file gives them. Hub
-/// compares and writes each line byte for byte.
+/// The lines of one change, as the request file gives them. Hub compares
+/// and writes each line byte for byte. `hub rules propose` and `hub rules
+/// adopt` write that file from this struct.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RuleLines {
@@ -197,6 +220,9 @@ struct ApprovedLines {
 struct ApprovedLine {
     request: String,
     approved: Date,
+    /// The run folder `hub rules carry` copied the line from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
 }
 
 /// One call from `request`, as JSON on standard input.
@@ -286,6 +312,258 @@ pub fn run_rules(
     Ok(Outcome { lines })
 }
 
+/// Files the lines of `file` with `request hub-rules`, as `ask_for_approval`
+/// says. A line that starts with `was: ` names a rule to remove, and each
+/// other line that is not empty is a new rule.
+///
+/// # Errors
+/// Returns `HubError::Usage`, and files nothing, when the kinds of lines do
+/// not fit `action`. Returns `HubError::Exited` when `request` exits nonzero.
+pub fn run_rules_propose(
+    request_program: &Path,
+    run: &RunFolder,
+    action: ApprovalAction,
+    file: &Path,
+    retry: bool,
+) -> Result<Outcome, HubError> {
+    let text = fs::read_to_string(file).map_err(|source| HubError::File {
+        path: file.to_owned(),
+        source,
+    })?;
+    let mut lines = RuleLines::default();
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        match line.strip_prefix(OLD_RULE_MARK) {
+            Some(old) => lines.remove.push(old.to_owned()),
+            None => lines.add.push(line.to_owned()),
+        }
+    }
+    if check_payload_shape(action, &lines).is_err() {
+        return Err(HubError::Usage(describe_file_misfit(action).to_owned()));
+    }
+    ask_for_approval(request_program, run, action, &lines, retry)
+}
+
+/// Files one request, as `ask_for_approval` says, to approve each `- ` line
+/// of `rules.md` that has no hash. Ended lines count too. It files nothing
+/// when every line has a hash.
+pub fn run_rules_adopt(
+    request_program: &Path,
+    run: &RunFolder,
+    retry: bool,
+) -> Result<Outcome, HubError> {
+    let text = run.read_optional_file("rules.md")?;
+    let approved = read_approved_lines(run)?;
+    let mut lines = RuleLines::default();
+    for line in text.lines().filter(|line| line.starts_with("- ")) {
+        let is_approved = approved.lines.contains_key(&hash_line(line));
+        let is_listed = lines.adopt.iter().any(|seen| seen == line);
+        if !is_approved && !is_listed {
+            lines.adopt.push(line.to_owned());
+        }
+    }
+    if lines.adopt.is_empty() {
+        return Ok(Outcome::from_line("nothing to adopt"));
+    }
+    ask_for_approval(request_program, run, ApprovalAction::Adopt, &lines, retry)
+}
+
+/// Copies each live rule that has a hash from the run folder `old` to `new`,
+/// and asks the user nothing. Each copied approval gets a `from` field that
+/// names the old folder. A rule without a hash stays behind, and so does one
+/// of a form that `hub approval` refuses, which no later request could name.
+///
+/// # Errors
+/// Returns `HubError::Usage`, and copies nothing, when `hub approval` would
+/// refuse a change in either folder, or when both name one folder.
+pub fn run_rules_carry(
+    tools: &Tools<'_>,
+    old: &RunFolder,
+    new: &RunFolder,
+    today: Date,
+) -> Result<Outcome, HubError> {
+    let old = open_carry_folder(old, tools.runs_folder)?;
+    let new = open_carry_folder(new, tools.runs_folder)?;
+    // Carry would wait forever on its own lock if it locked one folder
+    // twice.
+    if old.path() == new.path() {
+        return Err(HubError::Usage(
+            "--from names the same folder as --run".to_owned(),
+        ));
+    }
+    let _old_lock = take_file_lock(&old.path().join(RULES_LOCK))?;
+    let _new_lock = take_file_lock(&new.path().join(RULES_LOCK))?;
+    let sorted = sort_rules(&old.read_optional_file("rules.md")?, tools, today);
+    let old_approved = read_approved_lines(&old)?;
+    let mut new_text = new.read_optional_file("rules.md")?;
+    let mut new_approved = read_approved_lines(&new)?;
+    let from = old.path().display().to_string();
+    let (mut carried, mut unapproved, mut unshowable) = (0, 0, 0);
+    for line in sorted.kept.iter().filter(|line| line.starts_with("- ")) {
+        let hash = hash_line(line);
+        let Some(approval) = old_approved.lines.get(&hash) else {
+            unapproved += 1;
+            continue;
+        };
+        let one_line = RuleLines {
+            adopt: vec![line.clone()],
+            ..RuleLines::default()
+        };
+        if check_line_forms(&one_line).is_err() {
+            unshowable += 1;
+            continue;
+        }
+        let has_line = new_text.lines().any(|kept| kept == line);
+        let has_hash = new_approved.lines.contains_key(&hash);
+        if has_line && has_hash {
+            continue;
+        }
+        // The new folder may already hold the line, such as one copied by
+        // hand, or only its hash. Add the part it lacks. When the new
+        // folder already has the hash, keep its approval entry as it is.
+        if !has_line {
+            let lacks_line_end = !new_text.is_empty() && !new_text.ends_with('\n');
+            if lacks_line_end {
+                new_text.push('\n');
+            }
+            new_text.push_str(&format!("{line}\n"));
+        }
+        new_approved
+            .lines
+            .entry(hash)
+            .or_insert_with(|| ApprovedLine {
+                from: Some(from.clone()),
+                ..approval.clone()
+            });
+        carried += 1;
+    }
+    if carried > 0 {
+        write_file_whole(&new.path().join("rules.md"), &new_text)?;
+        write_approved_lines(&new, &new_approved)?;
+    }
+    let mut summary =
+        format!("carried {carried} approved live rules; left out {unapproved} without approval");
+    if unshowable > 0 {
+        summary.push_str(&format!(" and {unshowable} that a card cannot show"));
+    }
+    Ok(Outcome::from_line(summary))
+}
+
+/// Returns the old or the new folder of a carry with every link resolved,
+/// after the folder checks of `hub approval`. Carry asks the user nothing, so
+/// it writes only where an approved change could.
+fn open_carry_folder(folder: &RunFolder, runs_folder: &Path) -> Result<RunFolder, HubError> {
+    let run =
+        open_hub_folder(folder.path(), runs_folder, NAME_RUN_FOLDERS).map_err(HubError::Usage)?;
+    check_files_are_plain(&run, RUN_CARRY_AGAIN).map_err(HubError::Usage)?;
+    Ok(run)
+}
+
+/// Says which lines the FILE of `hub rules propose` holds for the action,
+/// for a FILE that does not fit it.
+fn describe_file_misfit(action: ApprovalAction) -> &'static str {
+    match action {
+        ApprovalAction::Add => {
+            "FILE holds no new rule, or a 'was: ' line. Without a flag, each line of FILE \
+             is a new rule. Pass --change to replace rules, or --end to end them."
+        }
+        ApprovalAction::Change => {
+            "with --change, FILE holds at least one 'was: ' line and one new rule. \
+             Pass no flag to only add rules, or --end to only end them."
+        }
+        ApprovalAction::End => {
+            "with --end, FILE holds 'was: ' lines only, and at least one. \
+             Pass --change to also add rules, or no flag to only add them."
+        }
+        ApprovalAction::Adopt => "adopt takes no FILE. Run hub rules adopt.",
+    }
+}
+
+/// Runs `request [--retry] hub-rules ACTION FILE` in the run folder, where
+/// FILE holds `lines` as JSON, and lets `request` print its own lines.
+/// `request` finds an earlier request by the action, the bytes of FILE and
+/// the folder it runs in. So this function deletes FILE when `request`
+/// exits, and a rerun with the same lines reaches the same request.
+///
+/// # Errors
+/// Returns `HubError::Exited` with the code of `request` when that is not 0,
+/// and with what the agent does next.
+fn ask_for_approval(
+    request_program: &Path,
+    run: &RunFolder,
+    action: ApprovalAction,
+    lines: &RuleLines,
+    retry: bool,
+) -> Result<Outcome, HubError> {
+    let request_file = run
+        .path()
+        .join(format!(".rules-request.{}.json", std::process::id()));
+    let text = serde_json::to_string(lines).expect("lists of text always serialize");
+    fs::write(&request_file, text).map_err(|source| HubError::File {
+        path: request_file.clone(),
+        source,
+    })?;
+    let mut command = Command::new(request_program);
+    // `request` takes `--retry` only before the tool's name.
+    if retry {
+        command.arg(RETRY_OPTION);
+    }
+    let status = command
+        .args([RULES_TOOL, action.as_str()])
+        .arg(&request_file)
+        .current_dir(run.path())
+        .status();
+    let _ = fs::remove_file(&request_file);
+    let status = status.map_err(|source| HubError::File {
+        path: request_program.to_owned(),
+        source,
+    })?;
+    // A program killed by a signal has no code, and counts as failed.
+    let code = status
+        .code()
+        .and_then(|code| u8::try_from(code).ok())
+        .unwrap_or(1);
+    if code == 0 {
+        return Ok(Outcome { lines: Vec::new() });
+    }
+    Err(HubError::Exited {
+        code,
+        next_step: describe_next_step(code),
+    })
+}
+
+/// Says what the agent does after `request` exits with `code`, in words of
+/// the `hub` command it ran. `request` words its own hints for an agent that
+/// ran it by hand, with a FILE that `ask_for_approval` already deleted.
+fn describe_next_step(code: u8) -> String {
+    let next_step = match code {
+        2 => {
+            "request refused the change and asked the user nothing, and its line above \
+             says why. hub runs request for you, so fix that in FILE, in rules.md or \
+             with --run. Then run this hub command again."
+        }
+        3 => {
+            "the user has not answered yet. Run this same hub command again later to \
+             read the answer. Do not run request yourself."
+        }
+        4 => "the user said no, so no rule changed.",
+        5 => {
+            "the user said yes, but the write failed and changed no file. To ask again, \
+             run this same hub command with --retry."
+        }
+        6 => {
+            "the write was cut off, so rules.md may be half changed. Ask the user to \
+             check rules.md and rules-approved.json by hand."
+        }
+        _ => {
+            return format!(
+                "request exited {code}, and its line above says why. Fix that, then run \
+                 this hub command again."
+            );
+        }
+    };
+    next_step.to_owned()
+}
+
 /// Answers one JSON call from `request` with one JSON line, where a refusal
 /// or a failed run is an `Ok` reply. `runs_folder` is the folder hubs make
 /// their run folders in, and a change to a folder that is not right inside it
@@ -359,7 +637,7 @@ fn check_rule_change(
     let (lines, saved_folder) = read_call_lines(step, call, call_text)?;
     check_payload_shape(action, &lines)?;
     check_line_forms(&lines)?;
-    let run = open_hub_folder(&call.directory, runs_folder)?;
+    let run = open_hub_folder(&call.directory, runs_folder, RUN_REQUEST_IN_RUN_FOLDER)?;
     let folder_now = run.path().to_string_lossy();
     if let Some(saved_folder) = saved_folder.filter(|saved| *saved != folder_now) {
         return Err(format!(
@@ -368,7 +646,7 @@ fn check_rule_change(
             replace_refused_characters(&saved_folder)
         ));
     }
-    check_files_are_plain(&run)?;
+    check_files_are_plain(&run, FILE_REQUEST_AGAIN)?;
     Ok(CheckedChange { action, lines, run })
 }
 
@@ -507,11 +785,17 @@ fn format_where_row(folder: &Path) -> String {
 /// Returns the hub run folder at `directory` with every link in its path
 /// resolved, so the card names the folder that run writes to. It refuses a
 /// resolved folder that is no `herdr-hub.*` folder right in `runs_folder`,
-/// and one whose name the card's `where` row cannot show whole.
-fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, String> {
+/// and one whose name the card's `where` row cannot show whole. `folder_fix`
+/// ends the refusal of a folder that is no run folder, with the caller's
+/// next step.
+fn open_hub_folder(
+    directory: &Path,
+    runs_folder: &Path,
+    folder_fix: &str,
+) -> Result<RunFolder, String> {
     let Ok(resolved) = fs::canonicalize(directory) else {
         return Err(format!(
-            "no folder at {}. Run request in the hub's run folder.",
+            "no folder at {}. {folder_fix}",
             replace_refused_characters(&directory.to_string_lossy())
         ));
     };
@@ -525,7 +809,7 @@ fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, St
     if !is_run_folder_in(&resolved, &runs_folder) {
         return Err(format!(
             "{} is no hub run folder. Hubs make their run folders as \
-             {}/{RUN_PREFIX}*. Run request in the hub's run folder.",
+             {}/{RUN_PREFIX}*. {folder_fix}",
             replace_refused_characters(path_text),
             replace_refused_characters(&runs_folder.to_string_lossy())
         ));
@@ -556,14 +840,15 @@ fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, St
 }
 
 /// Refuses a run folder where a file the change reads or writes is a link.
-fn check_files_are_plain(run: &RunFolder) -> Result<(), String> {
+/// `after_fix` ends the refusal with the caller's step after the link is gone.
+fn check_files_are_plain(run: &RunFolder, after_fix: &str) -> Result<(), String> {
     for name in CHANGE_FILES {
         let is_link = fs::symlink_metadata(run.path().join(name))
             .is_ok_and(|metadata| metadata.file_type().is_symlink());
         if is_link {
             return Err(format!(
                 "{name} in {} is a link. Hub writes only plain files in a run folder. \
-                 Replace the link with the file itself. Then file the request again.",
+                 Replace the link with the file itself. {after_fix}",
                 run.path().display()
             ));
         }
@@ -727,6 +1012,7 @@ fn write_approved_change(
     let approval = ApprovedLine {
         request: call.request_id.clone(),
         approved: today,
+        from: None,
     };
     for line in lines.add.iter().chain(&lines.adopt) {
         approved.lines.insert(hash_line(line), approval.clone());

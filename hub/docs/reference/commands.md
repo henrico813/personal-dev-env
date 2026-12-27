@@ -21,7 +21,7 @@ finished, the reason reads `hub: DONE, but REASON`, such as
 is the failed step's code.
 
 `hub rules propose` and `hub rules adopt` exit with the `request`
-command's code instead, as [rules](#rules) says.
+command's code, 0 to 6, when they reach it, as [rules](#rules) says.
 
 ## The run folder
 
@@ -319,6 +319,106 @@ exits 1 and moves no rule. `prune` opens `rules-archive.md` and
 `rules.md.lock` without following a link. When one it opens is a link,
 it exits 1 and moves no rule.
 
+`hub rules propose [--run DIR] [--change | --end] [--retry] FILE` asks
+the user to change `rules.md`. It files the change with
+`request hub-rules`, pdev's program that gets the user's yes before
+an agent changes a tool, and [approval](#approval) says what `request`
+then checks and writes.
+
+A FILE line that starts with `was: ` names a rule to remove, and each
+other line that is not empty is a new rule. Each line is a whole line
+of `rules.md`, so it starts with `- `:
+
+| Flag | FILE holds | After the user's yes |
+| --- | --- | --- |
+| none | New rules only | Each new rule is appended to `rules.md`. |
+| `--change` | `was: ` lines and new rules | Each `was: ` rule leaves `rules.md` and each new rule is appended. |
+| `--end` | `was: ` lines only | Each `was: ` rule moves to `rules-archive.md`. |
+
+A FILE that does not fit its flag, such as an empty one, exits 2 with
+a line that names the lines each flag takes. `hub` then starts no
+`request`. A FILE that `hub` cannot read exits 1.
+
+`hub rules adopt [--run DIR] [--retry]` asks the user in one request
+to approve each `- ` line of `rules.md` that has no hash in
+`rules-approved.json`, ended ones too. A rule with no hash there was
+never approved. It prints `nothing to adopt` and starts no `request`
+when each line has a hash.
+
+For both commands `hub` writes the request file itself, runs `request`
+in the run folder and removes the file when `request` exits. `request`
+prints its own lines, with no `hub: ` in front. For each exit code but
+0, `hub` then prints one line that starts with `hub: ` and says what
+to do next, and exits with the same code:
+
+| Exit | What happened | What to do next |
+| --- | --- | --- |
+| 0 | The user said yes and the change is written. Standard output holds `approved; added N, removed N and adopted N lines in rules.md`. | Nothing. |
+| 1 | `request` could not go on, such as when no adapter is registered for `hub-rules`. | Fix what its line names and run the same command again. |
+| 2 | `request` refused the change, filed nothing and asked the user nothing. | Fix what its line names, as below, and run the same command again. |
+| 3 | The user has not answered within 90 seconds. The change is written as soon as the user says yes. | Run the same command again later to read the answer. |
+| 4 | The user said no, and no rule changed. | Nothing. The same command exits 4 again until the request expires. |
+| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the request was filed. | Run the same command with `--retry`, which asks the user again. Without `--retry` it exits 5 again. |
+| 6 | The write was cut off, so `rules.md` may be half changed. | Ask the user to check `rules.md` and `rules-approved.json` by hand. |
+
+`request` words its own hints for an agent that ran it by hand. They
+name the request file, which is gone, and `--retry before TOOL`.
+Follow the `hub: ` line and run the `hub` command again, never
+`request` itself.
+
+A request expires 4 hours after its last change. Until then, the same
+command for the same lines in the same run folder reads that request's
+result and asks the user nothing. So after a yes, a second
+`hub rules propose` prints the saved `approved; ...` line and writes
+nothing, and a second `hub rules adopt` prints `nothing to adopt`.
+After the 4 hours, the same command asks the user again. `--retry`
+changes nothing for a request in any state but the one of exit 5.
+
+`request` refuses what [approval](#approval) lists, and `hub` checks
+none of it itself. The reason on the `request:` line says what is
+wrong, and the fix depends on where the line or the folder came from:
+
+- A FILE line with a character outside U+0020 to U+007E, such as a
+  tab or an accented letter, one that ends in a space, one that does
+  not start with `- `, or one listed twice. Correct FILE.
+- A new rule that `rules.md` already holds, or a `was: ` rule that it
+  does not hold. Correct FILE.
+- A `was: ` rule that `rules.md` holds more than once, or a line of
+  `rules.md` that `adopt` cannot show, such as one with an accented
+  letter. Ask the user to correct `rules.md` by hand.
+- A run folder that is not a `herdr-hub.*` folder right in
+  `~/.local/state` once every link is resolved. Name the hub's run
+  folder with `--run`.
+- A run folder whose name is longer than 28 characters or holds a
+  character outside U+0020 to U+007E, or where one of the four rules
+  files is a link. Ask the user to rename the folder or replace the
+  link.
+
+`hub rules carry --from OLD [--run DIR]` copies each live rule of the
+run folder OLD that has a hash to the run folder's `rules.md`, and its
+approval to `rules-approved.json` with a `from` field that holds OLD's
+path. It asks the user nothing. It keeps the rules already there. For
+a rule the run folder already holds, by hand or by an earlier carry,
+it adds only the hash that is missing and no second copy. It prints
+`carried N approved live rules; left out M without approval`. A rule
+with a hash that `request` would refuse to show, such as one with a
+tab, is left out too, and the line then ends with
+`and K that a card cannot show`. Propose each rule left out in the run
+folder.
+
+`carry` exits 2 and copies nothing when:
+
+- OLD or the run folder is not a `herdr-hub.*` folder right in
+  `~/.local/state` once every link is resolved. Name a hub's run
+  folder with `--from` and with `--run`.
+- The name of either folder is longer than 28 characters or holds a
+  character outside U+0020 to U+007E. Ask the user to rename it.
+- `rules.md`, `rules-archive.md`, `rules-approved.json` or
+  `rules.md.lock` is a link in either folder. Replace the link with
+  the file itself and run `carry` again.
+- OLD is the run folder. The line reads
+  `--from names the same folder as --run`.
+
 ### approval
 
 `hub approval prepare|run` is the approval adapter of the tool
@@ -431,56 +531,6 @@ with no reply when the call on standard input is not the JSON pdev
 sends or its `protocol` is not 1.
 `pdev/docs/reference/request-command.md` lists the fields of each call
 and reply.
-
-`hub rules propose [--run DIR] [--change | --end] [--retry] FILE` asks
-the user through `request hub-rules`, pdev's program that gets the
-user's yes before an agent changes a tool, and exits with its code, 0
-to 6.
-[The `request` command's exit codes](../../../pdev/docs/reference/request-command.md#exit-codes)
-lists what each code means. `request` prints its own lines,
-with no `hub: ` in front.
-
-A FILE line that starts with `was: ` names a rule to remove, and each
-other line that is not empty is a new rule. Plain propose takes only
-new rules. `--change` needs at least one line of each kind. With
-`--end`, each line starts with `was: `. After the user says yes,
-`request` runs `hub approval`, which writes the new
-rules to `rules.md` and their hashes to `rules-approved.json`. A rule
-with no hash there was never approved. With `--change` it also removes
-the old rules, and with `--end` it moves them to `rules-archive.md`.
-
-Exit 3 means the user has not answered yet; run the same command again
-later to read the answer. Ignore the `request` command's own rerun
-hint, which names a request file that propose or adopt has already
-removed.
-Exit 5 means the user said yes, but writing the rules failed and
-changed nothing. Propose and adopt both take `--retry`, which asks the
-user again for the same lines, as in `hub rules propose --retry FILE`.
-`request` prints a hint to rerun its own command with `--retry`; run
-the `hub` command with `--retry` instead. Without `--retry`, the same
-command exits 5 again until the request expires, 4 hours after its
-last change. For a request in any other state, `--retry` changes
-nothing.
-
-`hub`'s own errors, such as an unreadable FILE, also exit 1 or 2, the
-codes `request` uses for failed and refused. A line on
-standard error that starts with `hub:` or `error:` comes from `hub`,
-not from `request`.
-
-`hub rules adopt [--run DIR] [--retry]` asks through `request`, as
-propose does, to approve each `- ` line that has no hash, ended ones
-too. It prints `nothing to adopt` when there is none. Exit 3 means the
-user has not answered yet; run the same command again later. After a
-yes, the rerun prints `nothing to adopt`, since each line then has a
-hash. After a no, it exits 4, the `request` command's code for
-declined.
-
-`hub rules carry --from OLD [--run DIR]` copies each live rule of OLD
-that has a hash to the run folder's `rules.md`, and its hash to
-`rules-approved.json`. It keeps the rules already there, and prints
-`carried N approved live rules; left out M without approval`. It
-exits 2 with `--from names the same folder as --run` when OLD is the
-run folder.
 
 ### brief
 
