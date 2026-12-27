@@ -192,7 +192,7 @@ func drawFirstScreen(card approval.Card, queue string, cols int) []string {
 
 // Answers the lookups of a prepare, with a pull request title longer than any
 // screen is wide and a base branch that has an open pull request.
-func installLookupGH(t *testing.T) {
+func installGHForPrepare(t *testing.T) {
 	t.Helper()
 	discardStderr(t)
 	approvaltest.FakeGH(t, approvaltest.GHAnswers("repo view", "owner/repo"),
@@ -204,7 +204,7 @@ func installLookupGH(t *testing.T) {
 // 37 columns it shows 28 characters of the first line beside "99 of 99". An
 // option or an emptied text cut off there must be listed again below, or the
 // user never sees it.
-func TestCardRepeatsOptionsHeaderCuts(t *testing.T) {
+func TestCardRepeatsOptionsCutFromHeader(t *testing.T) {
 	cases := []struct {
 		name  string
 		args  []string
@@ -238,7 +238,7 @@ func TestCardRepeatsOptionsHeaderCuts(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			installLookupGH(t)
+			installGHForPrepare(t)
 
 			reply, _ := servePrepare(t, t.TempDir(), tc.args[1], buildPrepareInput(t, tc.args...))
 
@@ -254,7 +254,7 @@ func TestCardRepeatsOptionsHeaderCuts(t *testing.T) {
 // line of its own that reads like another option, since that hides what gh
 // gets.
 func TestCardQuotesOptionValueWithNewline(t *testing.T) {
-	installLookupGH(t)
+	installGHForPrepare(t)
 	filed := buildPrepareInput(t, "pr", "comment", "12", "--attach", "shot.png\n--delete-last", "--body", "X")
 
 	reply, _ := servePrepare(t, t.TempDir(), "comment", filed)
@@ -294,7 +294,7 @@ func TestPrepareFillsThreeOptionRows(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			installLookupGH(t)
+			installGHForPrepare(t)
 
 			reply, _ := servePrepare(t, t.TempDir(), tc.args[1], buildPrepareInput(t, tc.args...))
 
@@ -313,7 +313,7 @@ func TestPrepareFillsThreeOptionRows(t *testing.T) {
 // approve options the screen never showed. One character past three full
 // rows must be refused, with the sizes, so the agent can shorten the command.
 func TestPrepareRefusesOptionsBeyondFirstScreen(t *testing.T) {
-	installLookupGH(t)
+	installGHForPrepare(t)
 	path := strings.Repeat("p", 94)
 
 	reply, _ := servePrepare(t, t.TempDir(), "comment", buildPrepareInput(t, "pr", "comment", "12", "--attach", path))
@@ -345,7 +345,7 @@ func TestCardNamesEmptiedTitleAndBody(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			installLookupGH(t)
+			installGHForPrepare(t)
 
 			rec := newRequest(t, tc.args)
 

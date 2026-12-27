@@ -119,7 +119,7 @@ Each approval promise, and the tests that fail when it breaks:
 | gh posts the text the approver saw | `TestParseReadsEveryFlagForm`, `TestPostsApprovedTextAfterFileChanges` |
 | A request whose meaning to gh is unclear is refused | `TestParseRejectsUnsafeRequests` |
 | `gh` acts on the PR number and the repository the card showed, so a command with no PR number is refused | `TestRunNamesSavedRepoToGH`, `TestRequestWriteRefusesMissingPRNumber`, `TestPrepareRefusesMissingPRNumber` |
-| The popup's first screen and the phone question hold every option of a GitHub command | `TestBuildPRCardKeepsScreens`, `TestCardRepeatsOptionsHeaderCuts`, `TestPrepareRefusesOptionsBeyondFirstScreen` |
+| The popup's first screen and the phone question hold every option of a GitHub command | `TestBuildPRCardKeepsScreens`, `TestCardRepeatsOptionsCutFromHeader`, `TestPrepareRefusesOptionsBeyondFirstScreen` |
 | Only an ID of the saved form reaches a record file or a lock | `TestCheckRecordIDAcceptsOnlyHashes`, `TestLoadRecordRefusesPathInID`, `TestLockRefusesIDOutsideStateFolder` |
 | An approval covers one command, text, and directory | `TestRequestIDChangesWithPostedText`, `TestOtherDirectoryNeedsNewApproval` |
 | Only a typed yes or a second tap approves | `TestPromptNeedsDeliberateAnswer`, `TestPopupRejectsLoneY`, `TestPopupDiscardsEarlyInput`, `TestPopupAppliesTapAndSettleRules` |

@@ -140,8 +140,8 @@ func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (R
 			}
 		}
 	}
-	target, unknown := findTarget(req.Operation, args[2:])
-	if err := checkTarget(req.Operation, target, unknown); err != nil {
+	target, followsUnknownOption := findTarget(req.Operation, args[2:])
+	if err := checkTarget(req.Operation, target, followsUnknownOption); err != nil {
 		return Request{}, err
 	}
 	req.Target = target
@@ -152,7 +152,7 @@ func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (R
 // Refuses a target the approval could not name as one pull request of the
 // repository shown. gh takes the repository from a URL, even with --repo, and
 // an option missing from targetFlags may have taken the number as its value.
-func checkTarget(operation, target string, unknown bool) error {
+func checkTarget(operation, target string, followsUnknownOption bool) error {
 	actsOnExistingPR := operation != "create"
 	hasArgument := target != ""
 	hasNumber := isPRNumber(target)
@@ -162,7 +162,7 @@ func checkTarget(operation, target string, unknown bool) error {
 		return fmt.Errorf("refuses the URL %+q as the pull request, because gh would take the repository from it; give the number and --repo OWNER/REPO instead", target)
 	case hasArgument && !actsOnExistingPR:
 		return fmt.Errorf("refuses the argument %+q, because gh pr create takes options only; leave it out, or give it as the value of an option", target)
-	case unknown && actsOnExistingPR:
+	case followsUnknownOption && actsOnExistingPR:
 		return fmt.Errorf("cannot tell which pull request is meant, because an option this program does not know comes first; give the number right after pr %s, before every option", operation)
 	case actsOnExistingPR && !hasNumber:
 		return fmt.Errorf("the command must give the pull request's number, so the approval can name it; gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; run this command again with the number right after pr %s", operation)
