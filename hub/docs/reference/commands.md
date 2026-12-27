@@ -452,14 +452,97 @@ A command exits 2 and asks the user nothing when:
   in that file for another run folder, or of another form, is dropped
   without a word.
 
+`hub rules import [RUN]` takes in rules that no `add` or `change` of
+this run wrote. It has two forms.
+
+`hub rules import`, with no RUN, asks the user once to approve each
+rule that `rules.md` holds with no hash in `rules-approved.json`, such
+as one the user wrote by hand. It first prints how many:
+
+```text
+asks the user to approve 2 rules that rules.md holds with no approval
+```
+
+An ended rule that is not pruned yet counts too. A rule that
+`rules.md` holds twice is asked about once, and a line that is no
+rule, such as a heading, is never asked about. The card shows each
+rule whole with two spaces before it, since no line of `rules.md`
+changes, and after the yes only the hashes are written. One rule of at
+most 37 characters is also asked on the phone.
+
+It is one ask as above, with the words `import`, a token and an entry
+in `rules-waiting.json` of its own. It has the same exits and reruns,
+and `--retry` asks again after exit 5. It differs in these ways:
+
+- Exit 0 prints
+  `approved; N rules of rules.md now have the user's approval`.
+- When no rule lacks a hash, it asks nothing, exits 0 and prints
+  `no rule in rules.md lacks the user's approval, so nothing was asked`.
+  A run after the yes was read prints that line too.
+- A rule written after the ask is not part of it. Run the command
+  again once the answer is read, which asks about that rule.
+- Exit 5 with `is no longer in rules.md` means a rule of the ask left
+  `rules.md`, so no approval was recorded and the ask is forgotten.
+  Run `hub rules import` again without `--retry`.
+- It exits 2 and asks about no rule when a rule to approve holds a
+  character outside U+0020 to U+007E or ends in a space. Ask the user
+  to correct the line in `rules.md` by hand, then run the command
+  again. The cases above about the run folder, its name, a link and
+  `rules-waiting.json` exit 2 here too.
+
+`hub rules import RUN` copies rules from RUN, the run folder of an old
+hub, and asks the user nothing:
+
+```sh
+hub rules import ../herdr-hub.c1a
+```
+
+It copies each live rule of RUN's `rules.md` that has a hash in RUN's
+`rules-approved.json`. The rule is appended to this run's `rules.md`,
+and its hash goes to this run's `rules-approved.json` with the request
+and the day of the old approval and with `from`, the path of RUN. A
+rule that this run holds with no hash gets only the hash. It prints
+`copied N approved live rules from NAME/rules.md; the user was not asked`,
+where NAME is RUN's name, then one line for each reason it left a line
+out. Each such line stays behind alone, and the rest are copied:
+
+| Left out | What to do next |
+| --- | --- |
+| A rule with no hash in RUN, which the user did not approve there. | To keep it, run `hub rules add` with its text, which asks the user. |
+| A rule that ended. | Nothing. |
+| A second copy of a rule that RUN's `rules.md` holds twice. | Nothing. The rule is copied once. |
+| A line that is no rule, such as a heading. | Nothing. |
+| A rule this run already holds with a hash. | Nothing. |
+| A rule with a hash that holds a character outside U+0020 to U+007E or ends in a space. The line names the rule. | Ask the user to correct the line in RUN's `rules.md` by hand, then run the command again. |
+
+The whole copy stops with exit 2, and nothing is copied, when:
+
+- RUN is no folder, or not a `herdr-hub.*` folder right in
+  `~/.local/state`, with every link in both paths resolved. Name an
+  old hub's run folder after `hub rules import`.
+- This run's folder is not such a folder. Name it with `--run`.
+- The name of either folder is longer than 28 characters or holds a
+  character outside U+0020 to U+007E. Ask the user to rename the
+  folder.
+- `rules.md`, `rules-archive.md`, `rules-approved.json` or
+  `rules.md.lock` is a link in either folder. Replace the link with
+  the file itself, then run the command again.
+- RUN names this run's own folder. Name an old hub's run folder, or
+  leave RUN out.
+- `--retry` comes with RUN. Nothing is asked, so leave `--retry` out.
+
+Both forms exit 1, and ask and copy nothing, when a
+`rules-approved.json` they read does not parse. The line names the
+file. Ask the user to repair it.
+
 ### approval
 
 `hub approval prepare|run` is the approval adapter of the tool
 `hub-rules`, which a registry file names, as
 `pdev/docs/reference/adapter-registry.md` says. `hub --help` does not
 list it, since no person and no agent types it. `hub rules add`,
-`change` and `end` file their change with pdev's `request` program
-under that tool, on its standard input, so no file with the change is
+`change`, `end` and `import` with no RUN file their change with pdev's
+`request` program under that tool, on its standard input, so no file with the change is
 left in the run folder. pdev then starts `hub approval prepare` to check the
 change and build the card, asks the user, and starts
 `hub approval run` once after a yes.
@@ -481,7 +564,8 @@ The lists must fit the action:
 | `adopt-rules` | `adopt` | Records the hash of each line, which is already in `rules.md`, and writes no line. |
 
 The object may also hold `ask`, a token of 16 ASCII letters and digits
-that `hub rules add`, `change` and `end` make for each new ask, since
+that `hub rules add`, `change`, `end` and `import` make for each new
+ask, since
 `request` answers the same bytes with a saved result for 4 hours.
 `prepare` checks only its form, and the token is not on the card, not
 in the payload and not written.

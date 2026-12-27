@@ -7,6 +7,10 @@
 //! Read `run_rule_change` first, then `find_or_store_ask` and
 //! `send_ask_to_program`.
 //!
+//! `hub rules import` asks the same way, once, about every rule that
+//! `rules.md` holds with no approval. With an old run folder it asks nothing
+//! and copies the rules the user approved there, in `copy_approved_rules`.
+//!
 //! This module also runs `hub approval`, which `request` calls to check a
 //! change to `rules.md` and to write it after the user's yes, a yes that
 //! only `request` checks.
@@ -113,9 +117,14 @@ const REQUEST_STEPS: NextSteps = NextSteps {
     name_run_folder: "Run request in the hub's run folder.",
     ask_again: "Then file the request again.",
 };
-/// For a change that `hub rules add`, `change` or `end` asks for.
+/// For a change that `hub rules add`, `change`, `end` or `import` asks for.
 const COMMAND_STEPS: NextSteps = NextSteps {
     name_run_folder: "Name the hub's run folder with --run.",
+    ask_again: "Then run this command again.",
+};
+/// For the old run folder that `hub rules import RUN` copies rules from.
+const OLD_RUN_STEPS: NextSteps = NextSteps {
+    name_run_folder: "Name an old hub's run folder after hub rules import.",
     ask_again: "Then run this command again.",
 };
 /// For a change of those commands whose write failed after the user's yes.
@@ -292,6 +301,10 @@ struct ApprovedLines {
 struct ApprovedLine {
     request: String,
     approved: Date,
+    /// The old run folder that `hub rules import RUN` copied the approval
+    /// from. The user gave it there and was not asked in this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
 }
 
 /// One call from `request`, as JSON on standard input.
@@ -405,6 +418,10 @@ pub enum RuleChange {
     End {
         number: usize,
     },
+    /// Changes no line of `rules.md`. It asks the user to approve every
+    /// rule there that has no hash in `rules-approved.json`, such as one
+    /// written by hand.
+    Import,
 }
 
 impl RuleChange {
@@ -415,13 +432,15 @@ impl RuleChange {
             RuleChange::Add { rule } => format!("add {rule}"),
             RuleChange::Replace { number, rule } => format!("change {number} {rule}"),
             RuleChange::End { number } => format!("end {number}"),
+            RuleChange::Import => "import".to_owned(),
         }
     }
 
-    /// Returns the number the command names a rule by, or `None` for `add`.
+    /// Returns the number the command names a rule by, or `None` for `add`
+    /// and `import`.
     fn find_rule_number(&self) -> Option<usize> {
         match self {
-            RuleChange::Add { .. } => None,
+            RuleChange::Add { .. } | RuleChange::Import => None,
             RuleChange::Replace { number, .. } | RuleChange::End { number } => Some(*number),
         }
     }
@@ -432,6 +451,15 @@ impl RuleChange {
             RuleChange::Add { .. } => ApprovalAction::Add,
             RuleChange::Replace { .. } => ApprovalAction::Change,
             RuleChange::End { .. } => ApprovalAction::End,
+            RuleChange::Import => ApprovalAction::Adopt,
+        }
+    }
+
+    /// Says what the user's yes does, for an agent that waits for it.
+    fn describe_yes_effect(&self) -> &'static str {
+        match self {
+            RuleChange::Import => "The rules count as approved once the user says yes.",
+            _ => "The rule changes once the user says yes.",
         }
     }
 }
@@ -574,7 +602,11 @@ pub fn run_rule_change(
     let run =
         &open_hub_folder(run.path(), tools.runs_folder, &COMMAND_STEPS).map_err(HubError::Usage)?;
     check_files_are_plain(run, &COMMAND_FILES, &COMMAND_STEPS).map_err(HubError::Usage)?;
-    let ask = find_or_store_ask(tools, run, change, approval.retry, now)?;
+    let Some(ask) = find_or_store_ask(tools, run, change, approval.retry, now)? else {
+        return Ok(Outcome::from_line(
+            "no rule in rules.md lacks the user's approval, so nothing was asked",
+        ));
+    };
     // These lines must come before the answer, which the approval program
     // may take 90 seconds to bring.
     for line in &ask.shown {
@@ -596,11 +628,23 @@ pub fn run_rule_change(
                         .to_owned(),
                 );
             }
+            // The program's line counts lines in the words of its own
+            // actions, so `import` says the same in its own.
+            if matches!(change, RuleChange::Import) {
+                lines = vec![format!(
+                    "{APPROVED_START}{} rules of rules.md now have the user's approval",
+                    ask.file.adopt.len()
+                )];
+            }
             (Ok(Outcome { lines }), true)
         }
         Answer::Waiting => {
             let reaches_user = can_question_reach_user(tools, run, action, &ask.file, &result);
-            let next_step = describe_wait(reaches_user, request_id.as_deref());
+            let next_step = describe_wait(
+                change.describe_yes_effect(),
+                reaches_user,
+                request_id.as_deref(),
+            );
             (exit_with(3, next_step), false)
         }
         Answer::Declined => (
@@ -641,6 +685,165 @@ pub fn run_rule_change(
     saved.map(|()| lines)
 }
 
+/// Why `hub rules import RUN` copied or left out each line of the old run's
+/// `rules.md`, as counts for its output.
+#[derive(Default)]
+struct CopyCounts {
+    copied: usize,
+    /// Rules this run already held with an approval.
+    held: usize,
+    unapproved: usize,
+    ended: usize,
+    /// Second copies of a rule the old `rules.md` holds more than once.
+    repeated: usize,
+    /// Lines that are no rules, such as a heading.
+    other_lines: usize,
+    /// Approved rules a card cannot show, with refused characters replaced.
+    unshowable: Vec<String>,
+}
+
+/// Copies each live rule the user approved in the old run folder at `old`
+/// into the run folder `new`, and asks the user nothing. Each copied
+/// approval gets a `from` field that names the old folder. The output counts
+/// the copied rules and the ones left out, with the reason for each kind.
+///
+/// One rule is left out, and the rest are copied, when it has no approval,
+/// has ended, is a second copy, or has a form that `hub approval` refuses,
+/// which no approval could have covered.
+///
+/// # Errors
+/// Returns `HubError::Usage`, and copies nothing, when either folder is one
+/// that `hub approval` would refuse to change, or when both are one folder.
+pub fn copy_approved_rules(
+    tools: &Tools<'_>,
+    old: &Path,
+    new: &RunFolder,
+    today: Date,
+) -> Result<Outcome, HubError> {
+    let old = open_hub_folder(old, tools.runs_folder, &OLD_RUN_STEPS).map_err(HubError::Usage)?;
+    check_files_are_plain(&old, &CHANGE_FILES, &OLD_RUN_STEPS).map_err(HubError::Usage)?;
+    let new =
+        open_hub_folder(new.path(), tools.runs_folder, &COMMAND_STEPS).map_err(HubError::Usage)?;
+    check_files_are_plain(&new, &CHANGE_FILES, &COMMAND_STEPS).map_err(HubError::Usage)?;
+    // Locking one folder twice would wait on its own lock forever.
+    if old.path() == new.path() {
+        return Err(HubError::Usage(
+            "RUN names this run's own folder, which has no rules to copy to itself. Name \
+             an old hub's run folder, or leave RUN out to ask the user to approve this \
+             run's rules."
+                .to_owned(),
+        ));
+    }
+    let _old_lock = take_file_lock(&old.path().join(RULES_LOCK))?;
+    let _new_lock = take_file_lock(&new.path().join(RULES_LOCK))?;
+    let old_text = old.read_optional_file("rules.md")?;
+    let sorted = sort_rules(&old_text, tools, today);
+    let old_approved = read_approved_lines(&old)?;
+    let mut new_text = new.read_optional_file("rules.md")?;
+    let mut new_approved = read_approved_lines(&new)?;
+    let from = old.path().display().to_string();
+    let mut counts = CopyCounts {
+        ended: sorted.ended.len(),
+        ..CopyCounts::default()
+    };
+    let mut seen = BTreeSet::new();
+    for line in &sorted.kept {
+        if !line.starts_with(RULE_START) {
+            counts.other_lines += usize::from(!line.trim().is_empty());
+            continue;
+        }
+        if !seen.insert(line.as_str()) {
+            counts.repeated += 1;
+            continue;
+        }
+        let hash = hash_line(line);
+        let Some(approval) = old_approved.lines.get(&hash) else {
+            counts.unapproved += 1;
+            continue;
+        };
+        let one_line = RuleLines {
+            adopt: vec![line.clone()],
+            ..RuleLines::default()
+        };
+        if check_line_forms(&one_line, &OLD_RUN_STEPS).is_err() {
+            counts.unshowable.push(replace_refused_characters(line));
+            continue;
+        }
+        let has_line = count_line_copies(&new_text, line) > 0;
+        let has_hash = new_approved.lines.contains_key(&hash);
+        if has_line && has_hash {
+            counts.held += 1;
+            continue;
+        }
+        // This run may hold the line with no hash, such as one copied by
+        // hand, or only its hash. Only the part it lacks is added.
+        if !has_line {
+            let lacks_line_end = !new_text.is_empty() && !new_text.ends_with('\n');
+            if lacks_line_end {
+                new_text.push('\n');
+            }
+            new_text.push_str(&format!("{line}\n"));
+        }
+        new_approved
+            .lines
+            .entry(hash)
+            .or_insert_with(|| ApprovedLine {
+                from: Some(from.clone()),
+                ..approval.clone()
+            });
+        counts.copied += 1;
+    }
+    if counts.copied > 0 {
+        // The rules come first, so a failure between the two writes leaves
+        // a rule with no approval, never an approval the user did not give.
+        write_file_whole(&new.path().join("rules.md"), &new_text)?;
+        write_approved_lines(&new, &new_approved)?;
+    }
+    Ok(Outcome {
+        lines: describe_copy(&counts, &format_where_row(old.path())),
+    })
+}
+
+/// Returns the output of `hub rules import RUN`. The first line counts the
+/// copied rules, and one line follows for each reason a line was left out.
+/// `old_rules` names the old run's file, such as `herdr-hub.c1a/rules.md`.
+fn describe_copy(counts: &CopyCounts, old_rules: &str) -> Vec<String> {
+    let mut lines = vec![format!(
+        "copied {} approved live rules from {old_rules}; the user was not asked",
+        counts.copied
+    )];
+    let left_out = [
+        (
+            counts.held,
+            "rules that this run holds with an approval already",
+        ),
+        (
+            counts.unapproved,
+            "rules that the user did not approve there. To keep one, run hub rules add \
+             with its text, which asks the user.",
+        ),
+        (counts.ended, "rules that ended"),
+        (counts.repeated, "lines that repeat a rule above them"),
+        (
+            counts.other_lines,
+            "lines that are no rules, such as a heading",
+        ),
+    ];
+    for (count, reason) in left_out {
+        if count > 0 {
+            lines.push(format!("left out {count} {reason}"));
+        }
+    }
+    for line in &counts.unshowable {
+        lines.push(format!(
+            "left out '{line}', which a card cannot show, since it holds a character \
+             outside plain ASCII or ends in a space. Ask the user to correct the line in \
+             {old_rules} by hand. Then run this command again."
+        ));
+    }
+    lines
+}
+
 /// Returns the agent name Herdr gives the session that runs this command, as
 /// `hub report` finds it, or `None` outside Herdr and when Herdr fails.
 fn find_asker_name(tools: &Tools<'_>) -> Option<String> {
@@ -652,13 +855,14 @@ fn find_asker_name(tools: &Tools<'_>) -> Option<String> {
 /// words and agent, or a new one, which is checked and stored before the
 /// user is asked, so a rerun finds it even after this run is killed. The
 /// rules lock is held throughout, so two runs never store one ask twice.
+/// Returns `None` when `import` finds no rule to ask about.
 fn find_or_store_ask(
     tools: &Tools<'_>,
     run: &RunFolder,
     change: &RuleChange,
     retry: bool,
     now: &Zoned,
-) -> Result<Ask, HubError> {
+) -> Result<Option<Ask>, HubError> {
     // Herdr is asked before the lock is taken, so a slow answer holds up no
     // other command.
     let asker = find_asker_name(tools);
@@ -676,11 +880,11 @@ fn find_or_store_ask(
         // Nothing is checked again here. After a yes the lines no longer
         // fit `rules.md`, and the approval program checks them itself
         // before it asks the user again for `--retry`.
-        Some((Some(file), entry)) => Ok(Ask {
+        Some((Some(file), entry)) => Ok(Some(Ask {
             shown: describe_earlier_ask(tools, run, change, &file, now.date()),
             entry,
             file,
-        }),
+        })),
         // Lines that do not fit the words were not stored by this command,
         // so the ask is dropped and the words ask anew.
         Some((None, entry)) => {
@@ -689,7 +893,7 @@ fn find_or_store_ask(
         }
         None => make_new_ask(tools, run, change, asker, words, retry, now),
     };
-    if let Ok(ask) = &ask {
+    if let Ok(Some(ask)) = &ask {
         let is_new = !asks.contains(&ask.entry);
         if is_new {
             asks.push(ask.entry.clone());
@@ -703,7 +907,8 @@ fn find_or_store_ask(
 }
 
 /// Builds and checks a new ask for the rule the command names today, with a
-/// new token. `--retry` makes no new ask, since it only asks again.
+/// new token. `--retry` makes no new ask, since it only asks again. Returns
+/// `None` for an `import` when every rule has an approval.
 fn make_new_ask(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -712,7 +917,7 @@ fn make_new_ask(
     words: String,
     retry: bool,
     now: &Zoned,
-) -> Result<Ask, HubError> {
+) -> Result<Option<Ask>, HubError> {
     if retry {
         return Err(HubError::Usage(
             "this command has no earlier ask to ask again, and --retry only asks again \
@@ -722,6 +927,11 @@ fn make_new_ask(
         ));
     }
     let mut file = build_request_file(tools, run, change, now.date())?;
+    let is_import = matches!(change, RuleChange::Import);
+    let has_no_rule_to_approve = file.adopt.is_empty();
+    if is_import && has_no_rule_to_approve {
+        return Ok(None);
+    }
     file.ask = Some(make_ask_token()?);
     let action = change.to_approval_action();
     check_before_asking(tools, run, action, &file, &COMMAND_STEPS, now.date())
@@ -730,6 +940,7 @@ fn make_new_ask(
     let shown = named_rule
         .map(|(number, line)| format!("rule {number} is: {}", strip_rule_start(line)))
         .into_iter()
+        .chain(describe_import_ask(&file))
         .collect();
     let entry = WaitingAsk {
         folder: run.path().to_string_lossy().into_owned(),
@@ -739,7 +950,33 @@ fn make_new_ask(
         filed: serde_json::to_string(&file).expect("lists of text always serialize"),
         request: None,
     };
-    Ok(Ask { entry, file, shown })
+    Ok(Some(Ask { entry, file, shown }))
+}
+
+/// Says how many rules an `import` asks the user to approve, before the
+/// answer is read. Returns `None` for the ask of another command.
+fn describe_import_ask(file: &RequestFile) -> Option<String> {
+    let count = file.adopt.len();
+    (count > 0).then(|| {
+        format!("asks the user to approve {count} rules that rules.md holds with no approval")
+    })
+}
+
+/// Returns each rule of `rules.md` that has no hash in `rules-approved.json`,
+/// once and in file order. An ended rule counts too, since it stays in
+/// `rules.md` until a prune.
+fn find_unapproved_rules(run: &RunFolder) -> Result<Vec<String>, HubError> {
+    let text = run.read_optional_file("rules.md")?;
+    let approved = read_approved_lines(run)?;
+    let mut unapproved: Vec<String> = Vec::new();
+    for line in text.lines().filter(|line| line.starts_with(RULE_START)) {
+        let is_approved = approved.lines.contains_key(&hash_line(line));
+        let is_listed = unapproved.iter().any(|seen| seen == line);
+        if !is_approved && !is_listed {
+            unapproved.push(line.to_owned());
+        }
+    }
+    Ok(unapproved)
 }
 
 /// Builds the lines a command asks about. A number is looked up in the live
@@ -769,6 +1006,7 @@ fn build_request_file(
             file.remove
                 .push(find_live_rule(tools, run, *number, today)?);
         }
+        RuleChange::Import => file.adopt = find_unapproved_rules(run)?,
     }
     Ok(file)
 }
@@ -916,6 +1154,21 @@ fn find_ask_refusal(
             has_rule_left: true,
         });
     }
+    let unlisted = file
+        .adopt
+        .iter()
+        .find(|line| count_line_copies(&text, line) == 0);
+    if let Some(line) = unlisted {
+        return Some(AskRefusal {
+            reason: format!(
+                "the rule '{}' is no longer in rules.md, so no approval was recorded. \
+                 Run hub rules import again without --retry, which asks about the rules \
+                 that rules.md holds now.",
+                replace_refused_characters(strip_rule_start(line))
+            ),
+            has_rule_left: true,
+        });
+    }
     let refused = check_before_asking(tools, run, action, file, steps, today).err()?;
     Some(AskRefusal {
         reason: refused,
@@ -940,7 +1193,7 @@ fn read_filed_lines(change: &RuleChange, filed: &str) -> Option<RequestFile> {
         RuleChange::Add { rule } | RuleChange::Replace { rule, .. } => {
             Some(format_rule_line(rule).ok()?)
         }
-        RuleChange::End { .. } => None,
+        RuleChange::End { .. } | RuleChange::Import => None,
     };
     let fits_words = file.add.first() == typed_line.as_ref();
     let is_one_change = file.add.len() <= 1 && file.remove.len() <= 1;
@@ -959,7 +1212,7 @@ fn describe_earlier_ask(
 ) -> Vec<String> {
     let named_rule = change.find_rule_number().zip(file.remove.first());
     let Some((number, asked_line)) = named_rule else {
-        return Vec::new();
+        return describe_import_ask(file).into_iter().collect();
     };
     let asked_rule = strip_rule_start(asked_line);
     let line_now = find_live_rule(tools, run, number, today).ok();
@@ -1099,11 +1352,14 @@ fn can_question_reach_user(
 
 /// Says what the agent does while the user has not answered. When no
 /// question reached the user, it passes on the command the user answers with.
-fn describe_wait(reaches_user: bool, request_id: Option<&str>) -> String {
-    let wait = "the user has not answered yet. The rule changes once the user says yes. \
-                Run this same command again later to read the answer.";
+/// `yes_effect` is the sentence on what the user's yes does.
+fn describe_wait(yes_effect: &str, reaches_user: bool, request_id: Option<&str>) -> String {
+    let wait = format!(
+        "the user has not answered yet. {yes_effect} Run this same command again later \
+         to read the answer."
+    );
     if reaches_user {
-        return wait.to_owned();
+        return wait;
     }
     let not_asked = "This command ran outside Herdr, so no popup opened, and no phone \
                      question was sent. So the user does not know yet.";
@@ -1760,6 +2016,7 @@ fn write_approved_change(
     let approval = ApprovedLine {
         request: call.request_id.clone(),
         approved: today,
+        from: None,
     };
     for line in lines.add.iter().chain(&lines.adopt) {
         approved.lines.insert(hash_line(line), approval.clone());

@@ -799,6 +799,24 @@ as hub rules --help shows.")]
         #[arg(value_name = "N")]
         number: String,
     },
+    /// Copy old rules, or approve hand-written
+    ///
+    /// With RUN, copies each live rule the user approved in that old
+    /// run folder into this run, asks nothing, and prints how many it
+    /// copied and why it left the others out. With no RUN, asks the
+    /// user once to approve each rule that rules.md holds with no
+    /// approval, such as one written by hand. Exit 3 means no answer
+    /// yet; run the same command again later. Each other exit but 0
+    /// prints what to do.
+    #[command(after_help = "Example: hub rules import \\\n  ../herdr-hub.c1a")]
+    Import {
+        /// Ask again after exit 5
+        #[arg(long, conflicts_with = "from")]
+        retry: bool,
+        /// An old hub's run folder to copy from
+        #[arg(value_name = "RUN")]
+        from: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Subcommand)]

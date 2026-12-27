@@ -310,6 +310,12 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     let number = rules::parse_rule_number(&tools, &run, number, now.date())?;
                     (RuleChange::End { number }, *retry)
                 }
+                Some(RulesStep::Import {
+                    from: Some(old), ..
+                }) => {
+                    return rules::copy_approved_rules(&tools, old, &run, now.date());
+                }
+                Some(RulesStep::Import { retry, from: None }) => (RuleChange::Import, *retry),
             };
             let approval = ApprovalProgram {
                 program: Path::new("request"),
