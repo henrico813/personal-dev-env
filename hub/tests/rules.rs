@@ -163,10 +163,23 @@ fn make_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
     make_folder(test_tools, &format!("herdr-hub.{name}"))
 }
 
-/// Sends one call to `hub approval` for the folder at `folder`, on
-/// 2026-12-01. `body` is the agent's file for prepare, or the saved payload
-/// for run.
-fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> Value {
+/// Sends `call_text` to `hub approval` on 2026-12-01 and returns its reply.
+/// `runs_folder` is the folder hubs make their run folders in.
+fn send_call(runs_folder: &Path, step: AdapterStep, call_text: &str) -> Value {
+    let outcome = run_approval_adapter(step, call_text, runs_folder, date(2026, 12, 1)).unwrap();
+    serde_json::from_str(&outcome.lines[0]).unwrap()
+}
+
+/// Sends one call to `hub approval` for the folder at `folder`, where hubs
+/// make their run folders in `runs_folder`. `body` is the agent's file for
+/// prepare, or the saved payload for run.
+fn call_adapter_in(
+    runs_folder: &Path,
+    folder: &Path,
+    step: AdapterStep,
+    action: &str,
+    body: Value,
+) -> Value {
     let mut call = json!({
         "protocol": 1,
         "tool": "hub-rules",
@@ -179,8 +192,13 @@ fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> 
         Run => "payload",
     };
     call[key] = body;
-    let outcome = run_approval_adapter(step, &call.to_string(), date(2026, 12, 1)).unwrap();
-    serde_json::from_str(&outcome.lines[0]).unwrap()
+    send_call(runs_folder, step, &call.to_string())
+}
+
+/// Sends one call as `call_adapter_in` does, for a folder that
+/// `make_hub_folder` made. Hubs make their run folders in the folder above it.
+fn call_adapter(folder: &Path, step: AdapterStep, action: &str, body: Value) -> Value {
+    call_adapter_in(folder.parent().unwrap(), folder, step, action, body)
 }
 
 /// The payload prepare saves for `lines` in the run folder at `folder`.
@@ -267,12 +285,6 @@ fn prepare_refuses_unwritable_proposals() {
             json!({"add": [DAY_RULE]}),
             format!("'{DAY_RULE}' is already in rules.md"),
         ),
-        (
-            "lines of the wrong kind for the action",
-            "adopt-rules",
-            json!({"add": [WEEK_RULE]}),
-            "adopt-rules takes adopt lines only".to_owned(),
-        ),
     ];
 
     for (case_name, action, proposal, refusal) in cases {
@@ -295,43 +307,55 @@ fn adapter_refuses_lines_that_are_no_rules() {
     let folder = make_hub_folder(&test_tools, "rules");
     let rules = format!("# Rules\n\n{DAY_RULE}\n## Merges\n\nkeep app logs\n");
     fs::write(folder.join("rules.md"), rules).unwrap();
+    let ask_user = "Ask the user to change that line in rules.md by hand.";
+    let start_with_dash = "Start the line with '- '.";
     let cases = [
-        ("end-rules", json!({"remove": [""]}), ""),
-        ("end-rules", json!({"remove": ["## Merges"]}), "## Merges"),
+        ("end-rules", json!({"remove": [""]}), "", ask_user),
+        (
+            "end-rules",
+            json!({"remove": ["## Merges"]}),
+            "## Merges",
+            ask_user,
+        ),
         (
             "change-rules",
             json!({"remove": ["# Rules"], "add": [WEEK_RULE]}),
             "# Rules",
+            ask_user,
         ),
         (
             "adopt-rules",
             json!({"adopt": ["keep app logs"]}),
             "keep app logs",
+            ask_user,
         ),
         (
             "add-rules",
             json!({"add": ["keep app logs"]}),
             "keep app logs",
+            start_with_dash,
         ),
         (
             "add-rules",
             json!({"add": [" - keep logs"]}),
             " - keep logs",
+            start_with_dash,
         ),
     ];
 
-    for (action, lines, line) in cases {
-        let refusal = format!("'{line}' does not start with '- ', so it is not a rule");
+    for (action, lines, line, next_step) in cases {
+        let refusal =
+            format!("'{line}' does not start with '- ', so it is not a rule. {next_step}");
 
         assert_both_steps_refuse(&folder, action, &lines, &refusal, &refusal);
     }
 }
 
-/// A card cannot show these characters, so a line with one could read as
-/// another rule than the one written. A line break would write two rules
-/// where the card marks one, and ESC can redraw a terminal.
+/// A rule line holds only U+0020 to U+007E, which a card draws as they are.
+/// Any other character could hide text or read as another, so the user would
+/// approve a rule that differs from the one written to `rules.md`.
 #[test]
-fn adapter_refuses_characters_that_hide_text() {
+fn adapter_refuses_characters_outside_ascii() {
     let test_tools = TestTools::new();
     let folder = make_hub_folder(&test_tools, "rules");
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
@@ -341,50 +365,101 @@ fn adapter_refuses_characters_that_hide_text() {
         ('\t', "U+0009"),
         ('\0', "U+0000"),
         ('\u{1b}', "U+001B"),
+        ('\u{1f}', "U+001F"),
         ('\u{7f}', "U+007F"),
         ('\u{85}', "U+0085"),
-        ('\u{2028}', "U+2028"),
-        ('\u{2029}', "U+2029"),
+        ('\u{a0}', "U+00A0"),
+        ('\u{ad}', "U+00AD"),
+        ('\u{e9}', "U+00E9"),
+        ('\u{34f}', "U+034F"),
         ('\u{61c}', "U+061C"),
+        ('\u{200b}', "U+200B"),
         ('\u{200e}', "U+200E"),
-        ('\u{200f}', "U+200F"),
-        ('\u{202a}', "U+202A"),
+        ('\u{2028}', "U+2028"),
+        ('\u{202c}', "U+202C"),
         ('\u{202e}', "U+202E"),
-        ('\u{2066}', "U+2066"),
-        ('\u{2069}', "U+2069"),
+        ('\u{2067}', "U+2067"),
+        ('\u{2800}', "U+2800"),
+        ('\u{3000}', "U+3000"),
+        ('\u{3164}', "U+3164"),
+        ('\u{fe0f}', "U+FE0F"),
         ('\u{feff}', "U+FEFF"),
+        ('\u{e0041}', "U+E0041"),
     ];
 
     for (character, code) in cases {
         let lines = json!({"add": [format!("- keep{character}logs")]});
         let refusal = format!(
-            "'- keep<{code}>logs' holds {code}. A card cannot show that character. \
-             Write the line without it."
+            "'- keep<{code}>logs' holds {code}. A card shows only plain ASCII characters \
+             as they are. Write the line with plain ASCII characters only."
         );
 
         assert_both_steps_refuse(&folder, "add-rules", &lines, &refusal, &refusal);
     }
+    // Both ends of the allowed range pass.
+    let both_ends = json!({"add": ["- keep ~ logs"]});
+    let reply = call_adapter(&folder, Prepare, "add-rules", both_ends);
+    assert_eq!(reply.get("refused"), None);
 }
 
-/// `- keep logs ` reads on a card as `- keep logs` does, so each list refuses
-/// a line that ends in white space. Otherwise the user could approve a
-/// second copy of a rule, or the end of a line they did not mean.
+/// `- keep logs ` reads on a card as `- keep logs` does, so an `add` line
+/// that ends in a space is refused. Otherwise the user could approve a second
+/// copy of a rule that `rules.md` holds.
 #[test]
 fn adapter_refuses_lines_ending_in_space() {
     let test_tools = TestTools::new();
     let folder = make_hub_folder(&test_tools, "rules");
-    fs::write(folder.join("rules.md"), "- keep logs\n- keep logs \n").unwrap();
+    fs::write(folder.join("rules.md"), "- keep logs\n").unwrap();
+
+    let lines = json!({"add": ["- keep logs "]});
+
+    let refusal = "'- keep logs ' ends in a space, which a card cannot show. \
+                   Write the line without it.";
+    assert_both_steps_refuse(&folder, "add-rules", &lines, refusal, refusal);
+}
+
+/// A `remove` or `adopt` line names a line that `rules.md` holds, so the
+/// agent cannot write it another way. The refusal sends the agent to the
+/// user, since "write the line without it" would only get "is not in rules.md".
+#[test]
+fn adapter_sends_refused_held_lines_to_user() {
+    let test_tools = TestTools::new();
+    let folder = make_hub_folder(&test_tools, "rules");
+    let rules = "- keep logs \n- tab\there\n- zero\u{200b}width\n- tag\u{e0041}hidden\n";
+    fs::write(folder.join("rules.md"), rules).unwrap();
+    let ask_user = "Ask the user to correct the line in rules.md by hand. \
+                    Then file the request again.";
+    let only_ascii = "A card shows only plain ASCII characters as they are.";
     let cases = [
-        ("add-rules", json!({"add": ["- keep logs\u{a0}"]}), "\u{a0}"),
-        ("end-rules", json!({"remove": ["- keep logs "]}), " "),
-        ("adopt-rules", json!({"adopt": ["- keep logs "]}), " "),
+        (
+            "end-rules",
+            json!({"remove": ["- keep logs "]}),
+            "'- keep logs ' ends in a space, which a card cannot show.".to_owned(),
+        ),
+        (
+            "adopt-rules",
+            json!({"adopt": ["- keep logs "]}),
+            "'- keep logs ' ends in a space, which a card cannot show.".to_owned(),
+        ),
+        (
+            "end-rules",
+            json!({"remove": ["- tab\there"]}),
+            format!("'- tab<U+0009>here' holds U+0009. {only_ascii}"),
+        ),
+        (
+            "adopt-rules",
+            json!({"adopt": ["- zero\u{200b}width"]}),
+            format!("'- zero<U+200B>width' holds U+200B. {only_ascii}"),
+        ),
+        (
+            "change-rules",
+            json!({"remove": ["- tag\u{e0041}hidden"], "add": [DAY_RULE]}),
+            format!("'- tag<U+E0041>hidden' holds U+E0041. {only_ascii}"),
+        ),
     ];
 
-    for (action, lines, space) in cases {
-        let refusal = format!(
-            "'- keep logs{space}' ends in white space, which a card cannot show. \
-             Write the line without it."
-        );
+    for (action, lines, reason) in cases {
+        let refusal = format!("{reason} {ask_user}");
 
         assert_both_steps_refuse(&folder, action, &lines, &refusal, &refusal);
     }
@@ -617,24 +692,29 @@ fn adapter_run_refuses_a_swapped_folder() {
     assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
 }
 
-/// `request` files a change for whatever folder the agent ran it in. In a
-/// folder that is no hub's run folder, prepare would name, and run would
-/// make, a `rules.md` that no hub reads.
+/// In a folder that is no hub's run folder, prepare would name, and run would
+/// make, a `rules.md` that no hub reads. A folder with a hub's name in
+/// another place would show the `where` row of a real run folder.
 #[test]
 fn adapter_refuses_folders_that_are_no_hub() {
     let test_tools = TestTools::new();
-    let plain = make_folder(&test_tools, "not-a-hub");
-    let missing = test_tools.path().join("herdr-hub.gone");
-    let tabbed = make_hub_folder(&test_tools, "a\tb");
+    let runs_folder = make_folder(&test_tools, "runs");
+    let plain = runs_folder.join("not-a-hub");
+    fs::create_dir(&plain).unwrap();
+    let elsewhere = runs_folder.join("elsewhere/herdr-hub.c1a");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let missing = runs_folder.join("herdr-hub.gone");
+    let name_no_hub = |folder: &Path| {
+        format!(
+            "{} is no hub run folder. Hubs make their run folders as {}/herdr-hub.*. \
+             Run request in the hub's run folder.",
+            folder.display(),
+            runs_folder.display()
+        )
+    };
     let cases = [
-        (
-            &plain,
-            format!(
-                "The name of {} does not start with 'herdr-hub.', so it is no hub run \
-                 folder. Run request in the hub's run folder.",
-                plain.display()
-            ),
-        ),
+        (&plain, name_no_hub(&plain)),
+        (&elsewhere, name_no_hub(&elsewhere)),
         (
             &missing,
             format!(
@@ -642,20 +722,92 @@ fn adapter_refuses_folders_that_are_no_hub() {
                 missing.display()
             ),
         ),
-        (
-            &tabbed,
-            "the folder's path holds U+0009. A card cannot show that character. \
-             Rename the folder."
-                .to_owned(),
-        ),
     ];
 
     for (folder, refusal) in cases {
         let lines = json!({"add": [DAY_RULE]});
+        let payload = make_payload(folder, &lines);
 
-        assert_both_steps_refuse(folder, "add-rules", &lines, &refusal, &refusal);
+        let prepared = call_adapter_in(&runs_folder, folder, Prepare, "add-rules", lines);
+        let ran = call_adapter_in(&runs_folder, folder, Run, "add-rules", payload);
+
+        assert_eq!(prepared, json!({"protocol": 1, "refused": refusal}));
+        assert_eq!(
+            ran,
+            json!({"protocol": 1, "exit": 1, "output": refusal, "unchanged": true})
+        );
     }
     assert_eq!(fs::read_dir(&plain).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+/// A home folder can be a link, as on systems that keep it on another disk.
+/// The folder hubs make their run folders in is then reached through a link,
+/// and a request in a real run folder must still pass.
+#[test]
+fn adapter_takes_runs_folder_through_a_link() {
+    let test_tools = TestTools::new();
+    let state = make_folder(&test_tools, "real-state");
+    let folder = state.join("herdr-hub.c1a");
+    fs::create_dir(&folder).unwrap();
+    let linked_state = test_tools.path().join("linked-state");
+    symlink(&state, &linked_state).unwrap();
+
+    let lines = json!({"add": [DAY_RULE]});
+    let reply = call_adapter_in(
+        &linked_state,
+        &linked_state.join("herdr-hub.c1a"),
+        Prepare,
+        "add-rules",
+        lines,
+    );
+
+    assert_eq!(reply.get("refused"), None);
+    assert_eq!(reply["payload"]["folder"], json!(folder));
+}
+
+/// The card and the refusals print the folder's path, so the path holds only
+/// the characters a rule line may hold. A tab or an accent in it would draw a
+/// folder name other than the one run writes to.
+#[test]
+fn adapter_refuses_folder_paths_outside_ascii() {
+    let test_tools = TestTools::new();
+    let cases = [("a\tb", "U+0009"), ("caf\u{e9}", "U+00E9")];
+
+    for (name, code) in cases {
+        let folder = make_hub_folder(&test_tools, name);
+        let lines = json!({"add": [DAY_RULE]});
+        let refusal = format!(
+            "the folder's path holds {code}. A card shows only plain ASCII characters as \
+             they are. Rename the part of the path that holds it."
+        );
+
+        assert_both_steps_refuse(&folder, "add-rules", &lines, &refusal, &refusal);
+    }
+}
+
+/// The popup cuts the `where` row at 37 columns with no mark, so two run
+/// folders with long names could show the same row. A name the row cannot
+/// hold is refused, and the longest name that fits shows whole.
+#[test]
+fn adapter_refuses_folder_names_a_row_cuts() {
+    let test_tools = TestTools::new();
+    let fitting = make_hub_folder(&test_tools, "a-name-of-28-chars");
+    let too_long = make_hub_folder(&test_tools, "a-name-of-29-chars1");
+    let lines = json!({"add": [DAY_RULE]});
+
+    let reply = call_adapter(&fitting, Prepare, "add-rules", lines.clone());
+
+    assert_eq!(
+        reply["card"]["where"],
+        "herdr-hub.a-name-of-28-chars/rules.md"
+    );
+    let refusal = format!(
+        "The name of {} is 29 characters long. A card shows at most 28 characters of a \
+         run folder's name. Give the run folder a shorter name.",
+        too_long.display()
+    );
+    assert_both_steps_refuse(&too_long, "add-rules", &lines, &refusal, &refusal);
 }
 
 /// A link in place of one of the four files would take a write out of the
@@ -669,8 +821,8 @@ fn adapter_refuses_linked_change_files() {
     let target = outside.join("target.md");
     fs::write(&target, format!("{DAY_RULE}\n")).unwrap();
 
-    for name in CHANGE_FILES {
-        let folder = make_hub_folder(&test_tools, name);
+    for (number, name) in CHANGE_FILES.into_iter().enumerate() {
+        let folder = make_hub_folder(&test_tools, &format!("linked-{number}"));
         if name == "rules.md" {
             symlink(&target, folder.join(name)).unwrap();
         } else {
@@ -733,8 +885,7 @@ fn send_file_to_prepare(folder: &Path, action: &str, file_text: &str) -> Value {
         json!(folder),
         file_text
     );
-    let outcome = run_approval_adapter(Prepare, &call, date(2026, 12, 1)).unwrap();
-    serde_json::from_str(&outcome.lines[0]).unwrap()
+    send_call(folder.parent().unwrap(), Prepare, &call)
 }
 
 /// An agent's request file can hold more than the lines to write, such as a
@@ -774,8 +925,8 @@ fn prepare_refuses_files_with_unshown_parts() {
 }
 
 /// A request of the wrong form gets a reason the agent can act on. Without
-/// the refusal, prepare would read a list as the `add` lines, or write one
-/// line twice.
+/// the refusal, prepare would read a list as the `add` lines, write one line
+/// twice, or record lines the action does not take.
 #[test]
 fn prepare_refuses_requests_of_wrong_form() {
     let test_tools = TestTools::new();
@@ -797,13 +948,20 @@ fn prepare_refuses_requests_of_wrong_form() {
             "one line twice",
             "add-rules",
             r#"{"add": ["- keep logs", "- keep logs"]}"#,
-            "'- keep logs' is listed twice",
+            "'- keep logs' is listed twice. List each line once.",
         ),
         (
             "an action hub does not know",
             "delete-rules",
             r#"{"remove": ["- keep logs"]}"#,
-            "unknown action delete-rules",
+            "unknown action delete-rules. Use one of add-rules, change-rules, end-rules, \
+             adopt-rules.",
+        ),
+        (
+            "lines of the wrong kind for the action",
+            "adopt-rules",
+            r#"{"add": ["- keep logs"]}"#,
+            "adopt-rules takes adopt lines only. Change the lists in the request file to fit.",
         ),
     ];
 
@@ -836,6 +994,30 @@ fn add_rules_writes_line_and_hash() {
         read_approved(&folder),
         json!({"version": 1, "lines": {DAY_HASH: {"request": "req-1", "approved": "2026-12-01"}}})
     );
+}
+
+/// Run writes `rules.md` through a temporary file named for its process. A
+/// link planted at that name must not take the write to a file outside the
+/// run folder, or leave `rules.md` as a link to it.
+#[test]
+fn adapter_run_replaces_a_planted_temporary_link() {
+    let test_tools = TestTools::new();
+    let folder = make_hub_folder(&test_tools, "rules");
+    let outside = test_tools.path().join("outside.md");
+    fs::write(&outside, "- not hub's file\n").unwrap();
+    // The adapter runs in this test's process, so this is its temporary path.
+    let temporary = folder.join(format!(".rules.md.{}.tmp", std::process::id()));
+    symlink(&outside, &temporary).unwrap();
+
+    let reply = approve_proposal(&folder, "add-rules", json!({"add": [DAY_RULE]}));
+
+    assert_eq!(reply["exit"], 0);
+    let outside_text = fs::read_to_string(&outside).unwrap();
+    assert_eq!(outside_text, "- not hub's file\n");
+    let rules_file = fs::symlink_metadata(folder.join("rules.md")).unwrap();
+    assert!(rules_file.file_type().is_file());
+    let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
+    assert_eq!(rules, format!("{DAY_RULE}\n"));
 }
 
 /// A change takes the old line out of `rules.md` and appends the new one. A
@@ -906,12 +1088,12 @@ fn adapter_run_refuses_payloads_prepare_refuses() {
         (
             "adopt-rules",
             make_payload(&folder, &json!({"add": [WEEK_RULE]})),
-            "adopt-rules takes adopt lines only",
+            "adopt-rules takes adopt lines only. Change the lists in the request file to fit.",
         ),
         (
             "add-rules",
             make_payload(&folder, &json!({"add": [WEEK_RULE, WEEK_RULE]})),
-            "'- keep app logs for a week' is listed twice",
+            "'- keep app logs for a week' is listed twice. List each line once.",
         ),
         ("add-rules", json!([["- by hand"]]), not_from_prepare),
         (

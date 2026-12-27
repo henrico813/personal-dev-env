@@ -3,10 +3,9 @@
 //! `rules-archive.md`. A rule is a `- ` line, and a tag at its end,
 //! such as `(until: never)`, says when it ends. A rule with no tag stays live.
 //!
-//! This module also runs `hub approval`, which checks a change to `rules.md`
-//! for `request`, a program in this repository's `pdev` folder, and writes it
-//! when `request` runs it again after the user's yes. The command itself does
-//! not check for that yes.
+//! This module also runs `hub approval`, which `request` calls to check a
+//! change to `rules.md` and to write it after the user's yes, a yes that
+//! only `request` checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
@@ -26,7 +25,7 @@ use sha2::{Digest, Sha256};
 use super::Outcome;
 use crate::external::cards::{CardKey, ListedCard, Stage};
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
-use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_name};
+use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in};
 use crate::shared::{HubError, Tools};
 
 /// Past this many live rules, `hub handoff` warns, since every new hub
@@ -44,13 +43,22 @@ const ARCHIVE_FILE: &str = "rules-archive.md";
 /// would take a write out of the run folder.
 const CHANGE_FILES: [&str; 4] = ["rules.md", ARCHIVE_FILE, APPROVED_LINES_FILE, RULES_LOCK];
 
-/// The widest row a card may hold, which is the width of a phone card.
-/// Herdr's popup is 40 columns wide and cuts a longer row with no mark.
+/// The widest row a card may hold. Herdr's popup shows 37 columns of a row
+/// and cuts the rest with no mark.
 const CARD_WIDTH: usize = 37;
+/// Ends the card's `where` row, after the run folder's name.
+const WHERE_ROW_END: &str = "/rules.md";
 /// The rows Herdr's popup has left for the preview under a session line.
 const PREVIEW_ROWS: usize = 3;
 /// Starts each preview row that goes on with the line of the row above.
 const CONTINUED_ROW: &str = ".. ";
+
+/// Says in a refusal why a character outside U+0020 to U+007E is refused.
+const ONLY_PLAIN_ASCII: &str = "A card shows only plain ASCII characters as they are.";
+/// Ends the refusal of a line that `rules.md` holds, which the agent cannot
+/// write another way.
+const ASK_USER_TO_CORRECT: &str =
+    "Ask the user to correct the line in rules.md by hand. Then file the request again.";
 
 /// The end tag at the end of a rule, such as `(until: never)`.
 static END_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(until: ([^()]+)\)\s*$").unwrap());
@@ -85,6 +93,13 @@ enum ApprovalAction {
 }
 
 impl ApprovalAction {
+    const EVERY: [ApprovalAction; 4] = [
+        ApprovalAction::Add,
+        ApprovalAction::Change,
+        ApprovalAction::End,
+        ApprovalAction::Adopt,
+    ];
+
     /// Returns the action word as the agent wrote it, such as `end-rules`.
     fn as_str(self) -> &'static str {
         match self {
@@ -100,15 +115,38 @@ impl FromStr for ApprovalAction {
     type Err = String;
 
     fn from_str(name: &str) -> Result<ApprovalAction, String> {
-        [
-            ApprovalAction::Add,
-            ApprovalAction::Change,
-            ApprovalAction::End,
-            ApprovalAction::Adopt,
-        ]
-        .into_iter()
-        .find(|action| action.as_str() == name)
-        .ok_or_else(|| format!("unknown action {name}"))
+        let known = ApprovalAction::EVERY.map(ApprovalAction::as_str);
+        ApprovalAction::EVERY
+            .into_iter()
+            .find(|action| action.as_str() == name)
+            .ok_or_else(|| {
+                format!(
+                    "unknown action {}. Use one of {}.",
+                    replace_refused_characters(name),
+                    known.join(", ")
+                )
+            })
+    }
+}
+
+/// Where a line of a request comes from, which decides what a refusal tells
+/// the agent to do next.
+#[derive(Clone, Copy)]
+enum LineOrigin {
+    /// An `add` line, which the agent wrote and can write another way.
+    Proposed,
+    /// A `remove` or `adopt` line, which names a line that `rules.md` holds.
+    Held,
+}
+
+impl LineOrigin {
+    /// Picks the next step for a refused line. The agent cannot write a held
+    /// line another way, so `held_fix` sends it to the user.
+    fn pick_fix<'a>(self, own_fix: &'a str, held_fix: &'a str) -> &'a str {
+        match self {
+            LineOrigin::Proposed => own_fix,
+            LineOrigin::Held => held_fix,
+        }
     }
 }
 
@@ -245,7 +283,8 @@ pub fn run_rules(
 }
 
 /// Answers one JSON call from `request` with one JSON line, where a refusal
-/// or a failed run is an `Ok` reply.
+/// or a failed run is an `Ok` reply. `runs_folder` is the folder hubs make
+/// their run folders in, and a change to any other folder is refused.
 ///
 /// # Errors
 /// Returns an error only when the call does not parse or its protocol is not
@@ -253,6 +292,7 @@ pub fn run_rules(
 pub fn run_approval_adapter(
     step: AdapterStep,
     call_text: &str,
+    runs_folder: &Path,
     today: Date,
 ) -> Result<Outcome, HubError> {
     let call: AdapterCall = serde_json::from_str(call_text)
@@ -264,9 +304,9 @@ pub fn run_approval_adapter(
         )));
     }
     let mut reply = match step {
-        AdapterStep::Prepare => prepare_rule_change(&call, call_text)
+        AdapterStep::Prepare => prepare_rule_change(&call, call_text, runs_folder)
             .unwrap_or_else(|reason| json!({"refused": reason})),
-        AdapterStep::Run => match write_approved_change(&call, call_text, today) {
+        AdapterStep::Run => match write_approved_change(&call, call_text, runs_folder, today) {
             Ok(output) => json!({"exit": 0, "output": output, "unchanged": false}),
             Err(failure) => json!({
                 "exit": 1,
@@ -282,8 +322,12 @@ pub fn run_approval_adapter(
 /// Checks a proposal and returns the payload and the approval card, which
 /// both come from the lines read here. It only reads files, and each `Err`
 /// holds the refusal text that `request` prints.
-fn prepare_rule_change(call: &AdapterCall, call_text: &str) -> Result<Value, String> {
-    let change = check_rule_change(AdapterStep::Prepare, call, call_text)?;
+fn prepare_rule_change(
+    call: &AdapterCall,
+    call_text: &str,
+    runs_folder: &Path,
+) -> Result<Value, String> {
+    let change = check_rule_change(AdapterStep::Prepare, call, call_text, runs_folder)?;
     let text = change
         .run
         .read_optional_file("rules.md")
@@ -298,24 +342,25 @@ fn prepare_rule_change(call: &AdapterCall, call_text: &str) -> Result<Value, Str
 }
 
 /// Checks one call's change for prepare and for run alike, in every way that
-/// needs no read of `rules.md`. Each `Err` says what is wrong and what the
-/// agent does next.
+/// needs no read of `rules.md`. Each `Err` is a refusal that says what is
+/// wrong.
 fn check_rule_change(
     step: AdapterStep,
     call: &AdapterCall,
     call_text: &str,
+    runs_folder: &Path,
 ) -> Result<CheckedChange, String> {
     let action: ApprovalAction = call.action.parse()?;
     let (lines, saved_folder) = read_call_lines(step, call, call_text)?;
     check_payload_shape(action, &lines)?;
     check_line_forms(&lines)?;
-    let run = open_hub_folder(&call.directory)?;
+    let run = open_hub_folder(&call.directory, runs_folder)?;
     let folder_now = run.path().to_string_lossy();
     if let Some(saved_folder) = saved_folder.filter(|saved| *saved != folder_now) {
         return Err(format!(
             "the folder is now {folder_now}, and the card named {}. \
              File the request again.",
-            replace_hidden_characters(&saved_folder)
+            replace_refused_characters(&saved_folder)
         ));
     }
     check_files_are_plain(&run)?;
@@ -378,106 +423,125 @@ fn check_payload_shape(action: ApprovalAction, lines: &RuleLines) -> Result<(), 
     if fits {
         Ok(())
     } else {
-        Err(format!("{} takes {kinds}", action.as_str()))
+        Err(format!(
+            "{} takes {kinds}. Change the lists in the request file to fit.",
+            action.as_str()
+        ))
     }
 }
 
-/// Refuses a line that `rules.md` could not hold as the card shows it. Every
-/// line of every list passes the same checks, in an order that never prints a
-/// hidden character raw.
+/// Refuses a line that a card could not show as `rules.md` would hold it, in
+/// every list alike. The character check comes first, so no later message
+/// prints a refused character raw.
 fn check_line_forms(lines: &RuleLines) -> Result<(), String> {
-    let every_line = lines.add.iter().chain(&lines.remove).chain(&lines.adopt);
+    let proposed = lines.add.iter().map(|line| (line, LineOrigin::Proposed));
+    let held = lines.remove.iter().chain(&lines.adopt);
+    let every_line = proposed.chain(held.map(|line| (line, LineOrigin::Held)));
     let mut seen = BTreeSet::new();
-    for line in every_line {
-        if let Some(hidden) = line
-            .chars()
-            .find(|character| is_hidden_character(*character))
-        {
+    for (line, origin) in every_line {
+        if let Some(refused) = line.chars().find(|character| !is_plain_ascii(*character)) {
             return Err(format!(
-                "'{}' holds U+{:04X}. A card cannot show that character. \
-                 Write the line without it.",
-                replace_hidden_characters(line),
-                u32::from(hidden)
+                "'{}' holds U+{:04X}. {ONLY_PLAIN_ASCII} {}",
+                replace_refused_characters(line),
+                u32::from(refused),
+                origin.pick_fix(
+                    "Write the line with plain ASCII characters only.",
+                    ASK_USER_TO_CORRECT
+                )
             ));
         }
-        if line.ends_with(char::is_whitespace) {
+        if line.ends_with(' ') {
             return Err(format!(
-                "'{line}' ends in white space, which a card cannot show. \
-                 Write the line without it."
+                "'{line}' ends in a space, which a card cannot show. {}",
+                origin.pick_fix("Write the line without it.", ASK_USER_TO_CORRECT)
             ));
         }
         if !line.starts_with("- ") {
             return Err(format!(
-                "'{line}' does not start with '- ', so it is not a rule"
+                "'{line}' does not start with '- ', so it is not a rule. {}",
+                origin.pick_fix(
+                    "Start the line with '- '.",
+                    "Ask the user to change that line in rules.md by hand."
+                )
             ));
         }
         if !seen.insert(line.as_str()) {
-            return Err(format!("'{line}' is listed twice"));
+            return Err(format!("'{line}' is listed twice. List each line once."));
         }
     }
     Ok(())
 }
 
-/// Tells whether a screen hides the character or lets it hide other text.
-/// These are the control characters, the line and paragraph separators, the
-/// marks that turn the direction of text, and U+FEFF.
-fn is_hidden_character(character: char) -> bool {
-    let is_control = character.is_control();
-    let is_other_hidden = matches!(
-        character,
-        '\u{2028}'
-            | '\u{2029}'
-            | '\u{061C}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    );
-    is_control || is_other_hidden
+/// Tells whether the character is one of U+0020 to U+007E. A rule line and
+/// the folder's path hold no other, since a card draws each of these as
+/// itself, one column wide.
+fn is_plain_ascii(character: char) -> bool {
+    (' '..='~').contains(&character)
 }
 
-/// Returns `text` with each hidden character written as its code point, such
-/// as `<U+001B>`, so a message never prints one raw.
-fn replace_hidden_characters(text: &str) -> String {
+/// Returns `text` with each character that is not plain ASCII written as its
+/// code point, such as `<U+001B>`, so a message never prints one raw.
+fn replace_refused_characters(text: &str) -> String {
     text.chars()
         .map(|character| {
-            if is_hidden_character(character) {
-                format!("<U+{:04X}>", u32::from(character))
-            } else {
+            if is_plain_ascii(character) {
                 character.to_string()
+            } else {
+                format!("<U+{:04X}>", u32::from(character))
             }
         })
         .collect()
 }
 
+/// Returns the card's `where` row for a run folder, such as
+/// `herdr-hub.c1a/rules.md`.
+fn format_where_row(folder: &Path) -> String {
+    let folder_name = folder
+        .file_name()
+        .map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy());
+    format!("{folder_name}{WHERE_ROW_END}")
+}
+
 /// Returns the hub run folder at `directory` with every link in its path
 /// resolved, so the card names the folder that run writes to. It refuses a
-/// folder that the other hub commands would not read as a run folder.
-fn open_hub_folder(directory: &Path) -> Result<RunFolder, String> {
+/// folder that is no `herdr-hub.*` folder in `runs_folder`, as
+/// `hub watch start` does, and one whose `where` row a card would cut.
+fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, String> {
     let Ok(resolved) = fs::canonicalize(directory) else {
         return Err(format!(
             "no folder at {}. Run request in the hub's run folder.",
-            replace_hidden_characters(&directory.to_string_lossy())
+            replace_refused_characters(&directory.to_string_lossy())
         ));
     };
     let Some(path_text) = resolved.to_str() else {
         return Err("the folder's path is not UTF-8 text. Rename the folder.".to_owned());
     };
-    if let Some(hidden) = path_text
+    if let Some(refused) = path_text
         .chars()
-        .find(|character| is_hidden_character(*character))
+        .find(|character| !is_plain_ascii(*character))
     {
         return Err(format!(
-            "the folder's path holds U+{:04X}. A card cannot show that character. \
-             Rename the folder.",
-            u32::from(hidden)
+            "the folder's path holds U+{:04X}. {ONLY_PLAIN_ASCII} \
+             Rename the part of the path that holds it.",
+            u32::from(refused)
         ));
     }
-    if !is_run_folder_name(&resolved) {
+    // A link in the path of `runs_folder` is resolved too, as the folder's is.
+    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
+    if !is_run_folder_in(&resolved, &runs_folder) {
         return Err(format!(
-            "The name of {path_text} does not start with '{RUN_PREFIX}', so it is no hub \
-             run folder. Run request in the hub's run folder."
+            "{path_text} is no hub run folder. Hubs make their run folders as \
+             {}/{RUN_PREFIX}*. Run request in the hub's run folder.",
+            replace_refused_characters(&runs_folder.to_string_lossy())
+        ));
+    }
+    let row_length = format_where_row(&resolved).len();
+    if row_length > CARD_WIDTH {
+        return Err(format!(
+            "The name of {path_text} is {} characters long. A card shows at most {} \
+             characters of a run folder's name. Give the run folder a shorter name.",
+            row_length - WHERE_ROW_END.len(),
+            CARD_WIDTH - WHERE_ROW_END.len()
         ));
     }
     RunFolder::open(&resolved).map_err(|error| error.to_string())
@@ -547,14 +611,11 @@ fn build_approval_card(action: ApprovalAction, lines: &RuleLines, folder: &Path)
         _ => (describe_line_count(action, marked.len()), "notice"),
     };
     let preview_rows = cut_preview_rows(diff.iter().flat_map(|line| wrap_diff_line(line)));
-    let folder_name = folder
-        .file_name()
-        .map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy());
     json!({
         "tool": "Hub",
         "action": action.as_str().replace('-', " "),
         "target": "",
-        "where": format!("{folder_name}/rules.md"),
+        "where": format_where_row(folder),
         "subject": subject,
         "preview": {"text": preview_rows.join("\n")},
         "full": format!("rules.md in {}\n{}", folder.display(), diff.join("\n")),
@@ -618,9 +679,11 @@ fn cut_preview_rows(rows: impl Iterator<Item = String>) -> Vec<String> {
 fn write_approved_change(
     call: &AdapterCall,
     call_text: &str,
+    runs_folder: &Path,
     today: Date,
 ) -> Result<String, RunFailure> {
-    let change = check_rule_change(AdapterStep::Run, call, call_text).map_err(fail_unchanged)?;
+    let change = check_rule_change(AdapterStep::Run, call, call_text, runs_folder)
+        .map_err(fail_unchanged)?;
     let CheckedChange { action, lines, run } = &change;
     // This first read comes before the lock, so a refused change makes no
     // lock file.
@@ -824,8 +887,8 @@ fn move_ended_rules(run: &RunFolder, sorted: &SortedRules) -> Result<(), HubErro
     write_file_whole(&run.path().join("rules.md"), &kept)
 }
 
-/// Appends the lines to `rules-archive.md`, making it when missing. It never
-/// follows a link at that path, so no line lands outside the run folder.
+/// Appends the lines to `rules-archive.md`, making it when missing. It
+/// follows no symbolic link at that path.
 fn append_to_archive(run: &RunFolder, lines: &[String]) -> Result<(), HubError> {
     let archive = run.path().join(ARCHIVE_FILE);
     let appended = OpenOptions::new()

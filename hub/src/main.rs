@@ -298,7 +298,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     path: PathBuf::from("standard input"),
                     source,
                 })?;
-            rules::run_approval_adapter(*step, &call, now.date())
+            rules::run_approval_adapter(*step, &call, &local_state, now.date())
         }
         Command::Ask { key, file, pick } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {

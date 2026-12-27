@@ -522,12 +522,16 @@ pub(crate) fn is_file_locked(path: &Path) -> Result<bool, HubError> {
 }
 
 /// Replaces a file through a temporary file and a rename, so a reader
-/// never sees half of it.
+/// never sees half of it. It follows no symbolic link at the temporary
+/// file's path.
 pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> {
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     // The dot keeps the temporary file out of `list_reports`.
     let temporary = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path));
+    let written = remove_leftover_file(&temporary)
+        .and_then(|()| create_file_anew(&temporary))
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .and_then(|()| fs::rename(&temporary, path));
     if let Err(source) = written {
         let _ = fs::remove_file(&temporary);
         return Err(HubError::File {
@@ -536,4 +540,24 @@ pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> 
         });
     }
     Ok(())
+}
+
+/// Removes what an earlier write left at `path`, which may be a link. A
+/// removal takes the link away and leaves its target alone.
+fn remove_leftover_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Makes the file at `path` and fails when anything is there, a link
+/// included. So a link put there after `remove_leftover_file` stops the
+/// write.
+fn create_file_anew(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
 }

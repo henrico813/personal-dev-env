@@ -349,22 +349,32 @@ saves nothing. `prepare` refuses:
   the three, one key twice, or a value that is not a list of text.
 - A line in any list that does not start with `- `. An empty line and
   a heading are no rules.
-- A line with a control character, such as a tab or a line break.
-  The same goes for U+2028, U+2029, U+FEFF and the marks that turn
-  the direction of text, U+061C, U+200E, U+200F, U+202A to U+202E and
-  U+2066 to U+2069. The reason names the character's code point.
-- A line that ends in white space.
+- A line in any list with a character outside U+0020 to U+007E, the
+  plain ASCII characters. A card draws each of those as itself, one
+  column wide. A tab, a line break, an accented letter and a character
+  that draws nothing are all refused. The reason names the first such
+  character by its code point.
+- A line in any list that ends in a space.
 - One line listed twice.
 - A `remove` or `adopt` line that is not in `rules.md`, or an `add`
   line that is already there.
 - A `remove` line that `rules.md` holds more than once. The reason
   gives the line and the count. The user removes the extra copies by
   hand first.
-- A folder whose name does not start with `herdr-hub.`, since it is
-  no hub's run folder.
-- A folder whose path holds one of the characters above.
+- A folder that is not a `herdr-hub.*` folder right in
+  `~/.local/state`, with every link in both paths resolved.
+  `hub watch start` takes no other folder either.
+- A folder whose path holds a character outside U+0020 to U+007E.
+- A run folder whose name is longer than 28 characters. The card's
+  place, `FOLDER/rules.md`, would not fit a row of 37, and the popup
+  cuts a longer row with no mark.
 - A run folder where `rules.md`, `rules-archive.md`,
   `rules-approved.json` or `rules.md.lock` is a link.
+
+The agent cannot write a `remove` or `adopt` line another way, since
+`rules.md` holds it. When such a line holds a refused character or
+ends in a space, the reason says to ask the user to correct the line
+in `rules.md` by hand and to file the request again.
 
 `prepare` resolves every link and `..` in the folder's path. The card
 and the payload hold the resolved path, so the card names the folder
@@ -404,8 +414,10 @@ when:
 - The payload is not one that `prepare` returned, such as a list.
 - `rules-approved.json` does not parse.
 
-`run` opens `rules-archive.md` and `rules.md.lock` without following
-a link, so a link put there after the checks stops the run.
+`run` follows no symbolic link at `rules-archive.md`, at
+`rules.md.lock` or at the temporary file it writes `rules.md` and
+`rules-approved.json` through. A link put at the first two after the
+checks stops the run.
 
 Both steps exit 0 with one JSON reply on standard output. They exit 2
 with no reply when the call on standard input is not the JSON pdev
