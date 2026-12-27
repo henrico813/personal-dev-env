@@ -132,7 +132,8 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 		{
 			name: "close",
 			approved: approvedCommand{
-				Args:         []string{"pr", "close", "12"},
+				Args:         []string{"pr", "close", "12", "--comment", "Not needed."},
+				Body:         "Not needed.",
 				Repo:         "octo/app",
 				PRTitle:      "Fix login",
 				ApprovalText: "gh pr close 12",
@@ -142,6 +143,7 @@ func TestBuildPRCardKeepsScreens(t *testing.T) {
 				"octo/app",
 				"app / fix login",
 				"Fix login",
+				"Not needed.",
 			},
 		},
 		{

@@ -80,12 +80,28 @@ func TestParseRejectsUnsafeRequests(t *testing.T) {
 		{"pr", "edit", "12", "--new-flag", "--body=x"},
 		{"pr", "reopen", "--", "12", "--comment=C"},
 		{"pr", "create", "12", "--title", "T"},
-		// gh takes the repository from a URL, even with --repo.
-		{"pr", "comment", "https://github.com/other/repo/pull/5", "--repo", "owner/repo", "--body", "hi"},
 	} {
 		if _, err := Parse(args, nil); err == nil {
 			t.Errorf("parse(%q) succeeded, want an error", args)
 		}
+	}
+}
+
+// gh takes the repository from a pull request URL, even with --repo. The
+// refusal must name the number with --repo as the fix, on one plain line, or
+// the agent would look the number up in its own folder's repository.
+func TestParseRefusesURLAsPullRequest(t *testing.T) {
+	url := "https://github.com/other/repo/pull/5\n\x1b[2K"
+
+	_, err := Parse([]string{"pr", "comment", url, "--repo", "owner/repo", "--body", "hi"}, nil)
+
+	if err == nil {
+		t.Fatal("Parse accepted a URL as the pull request")
+	}
+	tellsFix := strings.Contains(err.Error(), "give the number and --repo OWNER/REPO instead")
+	isOnePlainLine := !strings.ContainsAny(err.Error(), "\n\x1b")
+	if !tellsFix || !isOnePlainLine {
+		t.Errorf("Parse refused the URL with %q, want the fix on one line with no escape sequence", err)
 	}
 }
 
@@ -136,7 +152,7 @@ func TestFindsPRNumberAfterOptions(t *testing.T) {
 		{name: "edit option without value before number", operation: "edit", args: []string{"--remove-milestone", "12"}, target: "12"},
 		{name: "merge option without value before number", operation: "merge", args: []string{"--squash", "12"}, target: "12"},
 		{name: "merge -m takes no value", operation: "merge", args: []string{"-m", "12"}, target: "12"},
-		{name: "unlisted option before number", operation: "edit", args: []string{"--new-flag", "x", "12"}, refused: true},
+		{name: "unlisted option before number", operation: "edit", args: []string{"--new-flag", "12"}, refused: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,6 +192,8 @@ func TestRequestWriteRefusesMissingPRNumber(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			var output bytes.Buffer
 			approvaltest.Replace[io.Writer](t, &stderr, &output)
+			// A command that is accepted by mistake fails here at once.
+			approvaltest.Replace(t, &answerTimeout, 0)
 			// Every call is logged, lookups too.
 			_, calls := approvaltest.FakeGH(t, approvaltest.GHLogsCall)
 
