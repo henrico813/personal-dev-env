@@ -3,8 +3,9 @@
 Use this when an agent waits for your approval to change a tool, such as
 to write to a pull request. Its command prints a line that says it waits
 for approval, such as one that starts with
-`pde-gh-write: waiting for approval`; the long ID in that line names the
-request. Every popup key is in the
+`pde-gh-write: waiting for approval` or
+`request: waiting for the user to approve`; the long ID in that line
+names the request. Every popup key is in the
 [reference](../reference/requests.md#herdr-popup), and the reasons for the
 safeguards are in
 [Why popup and phone answers are safe](../explanation/popup-and-phone-approval.md).
@@ -64,8 +65,9 @@ shows "timed out"; answering it changes nothing.
 
 ## In a Terminal
 
-1. Copy the request ID from the agent's `waiting for approval` line, or
-   from the `id:` line that `v` shows in the popup.
+1. Copy the request ID from the agent's `waiting for approval` or
+   `waiting for the user to approve` line, or from the `id:` line that
+   `v` shows in the popup.
 2. In a terminal you type into yourself, not through an agent, run
    `pde-pr-approve ID`.
 3. Read the request in `less`, then press `q`.
@@ -89,3 +91,10 @@ your approval. When the agent runs the same command again, it prints
 `gh`, and what `gh` printed, such as the new PR's address. When `N` is
 not 0, the agent can ask again by putting `--retry` before `pr`, and
 you see the request as a new one.
+
+The `request` command exits 3 the same way, and the same runner starts
+the change within a second of your approval. When the agent runs the
+same command again, it prints the adapter's output. When the run failed
+and changed nothing, the agent can ask again by putting `--retry` before
+TOOL. Every exit code of `request` is under
+[Exit codes](../reference/request-command.md#exit-codes).

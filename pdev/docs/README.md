@@ -3,14 +3,18 @@
 pdev builds the programs that make coding agents ask you before they
 change a tool, such as a pull request on GitHub. Each tool is registered
 with an adapter program, which prepares and runs its changes. You run
-`pde-pr-approve` to answer a request of any tool in a terminal. For
-GitHub, agents run `pde-gh-write`, a name of `pde-gh`, instead of `gh`
-when they write to a pull request.
+`pde-pr-approve` to answer a request of any tool in a terminal. Every
+registered tool's request is the same kind, GitHub's included. Agents
+file one with `request TOOL ACTION FILE`. `pde-gh-write`, a name of
+`pde-gh`, files one from a `gh pr` command line, so agents run it
+instead of `gh` when they write to a pull request.
 
 Pick the page for what you need to do:
 
 - Set it up on a new computer:
   [Set up approval](how-to/set-up-approval.md).
+- Let agents ask before they change a new tool:
+  [Add an approval adapter](how-to/add-an-approval-adapter.md).
 - An agent is waiting for your answer:
   [Approve or decline a request](how-to/approve-a-request.md).
 - A request seems stuck, or nothing happened after you approved:
@@ -20,6 +24,9 @@ Pick the page for what you need to do:
 - Look up an exact detail, such as an exit code, a popup key, or where
   requests are saved:
   [States, exit codes, and files](reference/requests.md).
+- Look up the `request` command's exit codes, status lines or adapter
+  messages:
+  [The request command and adapter messages](reference/request-command.md).
 - Register the program that changes a tool, as the installer does for
   GitHub:
   [Adapter registry files](reference/adapter-registry.md).
