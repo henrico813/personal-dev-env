@@ -426,13 +426,13 @@ note says each of these:
 - For a new skill or tool, why no existing one can hold it.
 - Your recommendation.
 
-Never read a research note in full, such as with `cat` or
-`nobs read`. Have a `local-read` job quote it, and check the quotes
-with `check_quotes.py`. Read only the table of quotes that passed. For
-each section `check_sections.py` lists as having no quote, read only
-its lines, such as with `sed -n`. Follow
-[references/research-notes.md](references/research-notes.md) for
-these steps.
+Never read a research note in full. Have a `local-read` job quote it,
+check the quotes with `check_quotes.py`, read only the sections that
+`check_sections.py` lists as having no quote, and follow
+[references/research-notes.md](references/research-notes.md).
+
+Show a research note's findings in a message with no other news. They
+need no reply: run `card move KEY done --user`, say the card is closed.
 
 When a pull request has a try script for the user, its worker runs it
 and reports its `You should see:` line and result. List both in
