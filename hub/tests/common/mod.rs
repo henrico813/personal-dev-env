@@ -1165,6 +1165,18 @@ pub fn read_events(run_path: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// A question file that passes the checks of `hub ask`, titled
+/// `Deploy tonight?`.
+pub const QUESTION: &str = "## Deploy tonight?\n\
+                            \n\
+                            Deploy the new model tonight?\n\
+                            \n\
+                            - A. Deploy from the branch.\n\
+                            - B. Wait until you return.\n\
+                            \n\
+                            Recommended: A, since you test in the morning.\n\
+                            If no reply: B.\n";
+
 /// Returns the records of the session waits file in `state_folder`,
 /// oldest first, or none when no wait was ever saved.
 pub fn read_saved_waits(state_folder: &Path) -> Vec<Value> {

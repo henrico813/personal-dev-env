@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use hub::commands::ask::{
-    WaitAnswer, run_answer, run_answer_number, run_answer_pick, run_answer_wait, run_ask,
+    WaitReply, run_answer, run_answer_number, run_answer_pick, run_answer_wait, run_ask,
     run_ask_session,
 };
 use hub::commands::flag::run_flag;
@@ -13,18 +13,7 @@ use hub::external::cards::{CardKey, CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
 use hub::shared::{AgentName, HubError};
 
-use common::{TestTools, make_agent, make_time_1830, read_saved_waits, read_wait_log};
-
-/// A whole question file, as the hub writes one.
-const QUESTION: &str = "## Deploy tonight?\n\
-                        \n\
-                        Deploy the new model tonight?\n\
-                        \n\
-                        - A. Deploy from the branch.\n\
-                        - B. Wait until you return.\n\
-                        \n\
-                        Recommended: A, since you test in the morning.\n\
-                        If no reply: B.\n";
+use common::{QUESTION, TestTools, make_agent, make_time_1830, read_saved_waits, read_wait_log};
 
 /// Doubles with the card `DEMO-KB-007`, which shows `note`.
 fn make_tools_with_card(note: CardNote) -> TestTools {
@@ -888,7 +877,7 @@ fn run_answer_wait_logs_then_ends_wait() {
     let now = make_time_1830();
     run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
 
-    let answer = WaitAnswer::Answer("A".to_owned());
+    let answer = WaitReply::Answer("A".to_owned());
     let outcome = run_answer_wait(&test_tools.tools(), "sq:1", answer, &now).unwrap();
 
     assert_eq!(outcome.lines, ["sq:1 (docs-fix) Deploy tonight? -> A"]);
@@ -915,7 +904,7 @@ fn run_answer_wait_keeps_unlogged_wait() {
     fs::remove_file(&log).unwrap();
     fs::create_dir(&log).unwrap();
 
-    let answer = WaitAnswer::Answer("A".to_owned());
+    let answer = WaitReply::Answer("A".to_owned());
     let result = run_answer_wait(&test_tools.tools(), "sq:1", answer, &now);
 
     assert!(matches!(result, Err(HubError::File { .. })));
@@ -934,7 +923,7 @@ fn run_answer_wait_ends_gone_sessions_question() {
     // The session's tab closes, so Herdr no longer has the agent.
     test_tools.herdr.agents.clear();
 
-    let answer = WaitAnswer::Answer("A".to_owned());
+    let answer = WaitReply::Answer("A".to_owned());
     run_answer_wait(&test_tools.tools(), "sq:1", answer, &now).unwrap();
 
     assert!(read_saved_waits(test_tools.state_folder()).is_empty());
@@ -960,11 +949,38 @@ fn run_answer_wait_refuses_a_flag_id() {
     )
     .unwrap();
 
-    let answer = WaitAnswer::Answer("A".to_owned());
+    let answer = WaitReply::Answer("A".to_owned());
     let result = run_answer_wait(&test_tools.tools(), "flag:docs-fix", answer, &now);
 
     assert!(matches!(result, Err(HubError::NotDone(_))));
     assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 1);
+}
+
+/// The echo prints the reply on one line, and an empty answer decides
+/// nothing. Either must end no wait, or the question leaves
+/// `hub waiting` with no usable answer in the log.
+#[test]
+fn run_answer_wait_refuses_unusable_reply() {
+    let cases = [
+        ("blank", WaitReply::Answer(" ".to_owned())),
+        ("line-break", WaitReply::Answer("A\nand B".to_owned())),
+        ("blank-drop", WaitReply::Drop(String::new())),
+    ];
+    for (case, reply) in cases {
+        let test_tools = make_tools_with_session();
+        let name: AgentName = "docs-fix".parse().unwrap();
+        let now = make_time_1830();
+        run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+        let result = run_answer_wait(&test_tools.tools(), "sq:1", reply, &now);
+
+        assert!(matches!(result, Err(HubError::NotDone(_))), "{case}");
+        assert_eq!(
+            read_saved_waits(test_tools.state_folder()).len(),
+            1,
+            "{case}"
+        );
+    }
 }
 
 /// A dropped question was never answered. The wait log must say so
@@ -977,7 +993,7 @@ fn run_answer_wait_logs_drop_as_dropped() {
     let now = make_time_1830();
     run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
 
-    let reason = WaitAnswer::Drop("no longer needed".to_owned());
+    let reason = WaitReply::Drop("no longer needed".to_owned());
     let outcome = run_answer_wait(&test_tools.tools(), "sq:1", reason, &now).unwrap();
 
     assert_eq!(

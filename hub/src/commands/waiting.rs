@@ -104,8 +104,8 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
     let mut shown: Vec<ListedQuestion> = questions
         .iter()
         .filter_map(|question| {
-            let number = batch.find_question(question)?.number;
-            Some(list_card_question(number, question))
+            let number = batch.find_card_question(question)?.number;
+            Some(make_listed_card_question(number, question))
         })
         .collect();
     let mut held_lines = Vec::new();
@@ -113,7 +113,12 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
         match batch.find_session_question(wait) {
             Some(entry) => {
                 let is_gone = is_session_gone(tools, listed_agents, &wait.session);
-                shown.push(list_session_question(entry.number, wait, is_gone, now));
+                shown.push(make_listed_session_question(
+                    entry.number,
+                    wait,
+                    is_gone,
+                    now,
+                ));
             }
             None => held_lines.push(format!("- {} ({}) {}", wait.id, wait.session, wait.text)),
         }
@@ -160,7 +165,7 @@ pub fn run_set_count(tools: &Tools<'_>, count: usize) -> Result<Outcome, HubErro
 }
 
 /// Returns the card question `question` as Q`number`.
-fn list_card_question(number: u8, question: &OpenQuestion) -> ListedQuestion {
+fn make_listed_card_question(number: u8, question: &OpenQuestion) -> ListedQuestion {
     let asked = match question.asked_on {
         Some(date) => format!("asked {date}"),
         None => "undated".to_owned(),
@@ -177,7 +182,7 @@ fn list_card_question(number: u8, question: &OpenQuestion) -> ListedQuestion {
 /// Returns the session question `wait` as Q`number`, dated in the
 /// time zone of `now`. When `is_gone` is set, `, session gone`
 /// follows the session's name.
-fn list_session_question(
+fn make_listed_session_question(
     number: u8,
     wait: &SessionWait,
     is_gone: bool,

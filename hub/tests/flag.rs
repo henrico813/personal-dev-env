@@ -6,19 +6,8 @@ use hub::external::herdr::{Agent, AgentStatus, HerdrError};
 use hub::shared::{AgentName, HubError, Tools};
 
 use common::{
-    InMemoryHerdr, TestTools, make_agent, make_time_1830, read_saved_waits, read_wait_log,
+    InMemoryHerdr, QUESTION, TestTools, make_agent, make_time_1830, read_saved_waits, read_wait_log,
 };
-
-/// A question file that passes the checks of `hub ask`.
-const QUESTION: &str = "## Deploy tonight?\n\
-                        \n\
-                        Deploy the new model tonight?\n\
-                        \n\
-                        - A. Deploy from the branch.\n\
-                        - B. Wait until you return.\n\
-                        \n\
-                        Recommended: A, since you test in the morning.\n\
-                        If no reply: B.\n";
 
 /// Herdr with one idle agent, `docs-fix`, in pane `w4:p2`.
 fn make_flag_herdr() -> InMemoryHerdr {
@@ -157,37 +146,53 @@ fn run_unflag_keeps_away_on_front_hub() {
     assert_eq!(*test_tools.herdr.away_panes.borrow(), ["w1:kanban-hub-7"]);
 }
 
-/// Doubles with the idle agent `docs-fix` in pane `w4:p2`, outside
-/// Herdr, so the session that runs the command is `unknown`.
+/// Doubles with the idle agent `docs-fix` in pane `w4:p2`. No pane
+/// runs the command, so each wait is saved by `unknown`.
 fn make_tools_with_worker() -> TestTools {
     let mut test_tools = TestTools::new();
     test_tools.herdr = make_flag_herdr();
     test_tools
 }
 
-/// A mark with no reason is what a hub handoff could not explain, so
-/// the next hub cleared it and the user's wait was lost. A flag with
-/// no reason must leave neither a mark nor a record.
-#[test]
-fn run_flag_without_why_marks_nothing() {
-    let test_tools = make_tools_with_worker();
+/// Flags `docs-fix` on this machine at 18:30, with the reason `why`
+/// and no run folder.
+fn flag_worker(test_tools: &TestTools, why: &str) {
     let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_flag(&test_tools.tools(), Some(&name), why, true, None, &now).unwrap();
+}
 
-    let result = run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        " ",
-        true,
-        None,
-        &make_time_1830(),
-    );
+/// A mark with no reason is what a hub handoff could not explain, so
+/// the next hub cleared it and the user's wait was lost. A reason with
+/// a line break would break the list `hub waiting` prints. Either must
+/// leave neither a mark nor a record.
+#[test]
+fn run_flag_refuses_unusable_why() {
+    let cases = [
+        ("blank", " ", "flag needs --why"),
+        (
+            "line-break",
+            "review the plan\nand the tests",
+            "--why must be one line",
+        ),
+    ];
+    for (case, why, refusal) in cases {
+        let test_tools = make_tools_with_worker();
+        let name: AgentName = "docs-fix".parse().unwrap();
+        let now = make_time_1830();
 
-    let Err(HubError::NotDone(message)) = result else {
-        panic!("the flag was not refused");
-    };
-    assert_eq!(message, "flag needs --why");
-    assert!(test_tools.herdr.marks.borrow().is_empty());
-    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+        let result = run_flag(&test_tools.tools(), Some(&name), why, true, None, &now);
+
+        let Err(HubError::NotDone(message)) = result else {
+            panic!("{case}: the flag was not refused");
+        };
+        assert_eq!(message, refusal, "{case}");
+        assert!(test_tools.herdr.marks.borrow().is_empty(), "{case}");
+        assert!(
+            read_saved_waits(test_tools.state_folder()).is_empty(),
+            "{case}"
+        );
+    }
 }
 
 /// A worker that must wait on the user flags itself and knows no
@@ -223,15 +228,7 @@ fn run_unflag_without_why_is_refused() {
     let test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
+    flag_worker(&test_tools, "review the plan");
 
     let result = run_unflag(&test_tools.tools(), &name, "", true, &now);
 
@@ -249,27 +246,9 @@ fn run_unflag_without_why_is_refused() {
 #[test]
 fn run_flag_twice_replaces_and_logs_text() {
     let test_tools = make_tools_with_worker();
-    let name: AgentName = "docs-fix".parse().unwrap();
-    let now = make_time_1830();
 
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "approve the merge",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
+    flag_worker(&test_tools, "review the plan");
+    flag_worker(&test_tools, "approve the merge");
 
     let waits = read_saved_waits(test_tools.state_folder());
     assert_eq!(waits.len(), 1);
@@ -317,15 +296,7 @@ fn run_unflag_ends_wait_when_clear_fails() {
     let test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
+    flag_worker(&test_tools, "review the plan");
     test_tools.herdr.fail_next(
         "clear_marks",
         HerdrError::Failed("herdr is not running".to_owned()),
@@ -344,19 +315,11 @@ fn run_unflag_ends_wait_when_clear_fails() {
 /// PC's session of that name must keep its wait and its reason, or a
 /// command meant for the other machine loses a wait here.
 #[test]
-fn run_flag_and_unflag_keep_local_wait() {
+fn run_flag_for_machine_keeps_local_wait() {
     let test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
+    flag_worker(&test_tools, "review the plan");
 
     run_flag(
         &test_tools.tools(),
@@ -374,30 +337,6 @@ fn run_flag_and_unflag_keep_local_wait() {
     assert_eq!(waits[0]["text"], "review the plan");
 }
 
-/// `hub waiting` prints a flag wait as one line, so a reason with a
-/// line break would break the list every hub pastes. It must be
-/// refused, with no record saved.
-#[test]
-fn run_flag_refuses_why_with_line_break() {
-    let test_tools = make_tools_with_worker();
-    let name: AgentName = "docs-fix".parse().unwrap();
-
-    let result = run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan\nand the tests",
-        true,
-        None,
-        &make_time_1830(),
-    );
-
-    let Err(HubError::NotDone(message)) = result else {
-        panic!("the flag was not refused");
-    };
-    assert_eq!(message, "--why must be one line");
-    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
-}
-
 /// A session can close while it waits on the user. Its wait must
 /// still end with a reason, or `hub waiting` lists it for ever.
 #[test]
@@ -405,15 +344,7 @@ fn run_unflag_ends_a_gone_sessions_wait() {
     let mut test_tools = make_tools_with_worker();
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
+    flag_worker(&test_tools, "review the plan");
     // The session's tab closes, so Herdr no longer has the agent.
     test_tools.herdr.agents.clear();
 
@@ -450,15 +381,7 @@ fn run_unflag_ends_flag_and_no_question() {
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
     run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
-    run_flag(
-        &test_tools.tools(),
-        Some(&name),
-        "review the plan",
-        true,
-        None,
-        &now,
-    )
-    .unwrap();
+    flag_worker(&test_tools, "review the plan");
 
     run_unflag(&test_tools.tools(), &name, "answered", true, &now).unwrap();
 

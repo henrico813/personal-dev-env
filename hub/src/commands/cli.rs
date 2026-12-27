@@ -8,7 +8,7 @@ use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
-use super::ask::WaitAnswer;
+use super::ask::WaitReply;
 use super::handoff::Harness;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
@@ -1123,13 +1123,13 @@ pub fn read_ask_values<'a>(
 /// # Errors
 ///
 /// `HubError::Usage` for both, neither, or more than one value.
-pub fn read_wait_answer(
+pub fn read_wait_reply(
     values: &[String],
     drop_reason: Option<&str>,
-) -> Result<WaitAnswer, HubError> {
+) -> Result<WaitReply, HubError> {
     match (values, drop_reason) {
-        ([answer], None) => Ok(WaitAnswer::Answer(answer.clone())),
-        ([], Some(reason)) => Ok(WaitAnswer::Drop(reason.to_owned())),
+        ([answer], None) => Ok(WaitReply::Answer(answer.clone())),
+        ([], Some(reason)) => Ok(WaitReply::Drop(reason.to_owned())),
         _ => Err(HubError::Usage(
             "hub answer --wait ID takes ANSWER, or --drop REASON".to_owned(),
         )),
@@ -1319,9 +1319,10 @@ mod tests {
         );
     }
 
-    /// Every worker runs `hub ask KEY FILE`, and a hub adds
-    /// `--session NAME`. Reading one form as the other, or the two
-    /// values in the wrong order, files the question in the wrong place.
+    /// A worker runs `hub ask KEY FILE`, and a hub runs
+    /// `hub ask --session NAME FILE`. Reading one form as the other, or
+    /// the two values in the wrong order, files the question in the
+    /// wrong place.
     #[test]
     fn read_ask_values_tells_forms_apart() {
         let card = ["DEMO-KB-007".to_owned(), "card.md".to_owned()];
@@ -1344,12 +1345,12 @@ mod tests {
     /// words. Reading one as the other tells the session its question
     /// was dropped when the user answered it.
     #[test]
-    fn read_wait_answer_tells_answer_from_drop() {
-        let answer = read_wait_answer(&["A".to_owned()], None).unwrap();
-        let dropped = read_wait_answer(&[], Some("moot")).unwrap();
+    fn read_wait_reply_tells_answer_from_drop() {
+        let answer = read_wait_reply(&["A".to_owned()], None).unwrap();
+        let dropped = read_wait_reply(&[], Some("moot")).unwrap();
 
-        assert!(matches!(answer, WaitAnswer::Answer(text) if text == "A"));
-        assert!(matches!(dropped, WaitAnswer::Drop(reason) if reason == "moot"));
+        assert!(matches!(answer, WaitReply::Answer(text) if text == "A"));
+        assert!(matches!(dropped, WaitReply::Drop(reason) if reason == "moot"));
     }
 
     /// A hub passes the day a question was asked, or a time `hub

@@ -19,7 +19,7 @@ use super::{HubError, Tools};
 use crate::commands::sidebar;
 use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
-use crate::external::herdr::{Agent, AgentStatus};
+use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::{ProgramError, ProgramName, SessionRef};
 use crate::watch::wait;
 
@@ -99,6 +99,27 @@ pub(crate) fn find_own_agent(
         }
         _ => Ok(agent),
     }
+}
+
+/// Returns the name of the session that runs the command, which a
+/// wait and the wait log keep, or `unknown` when Herdr cannot tell, as
+/// in the user's own shell.
+pub(crate) fn find_own_name(tools: &Tools<'_>) -> String {
+    match find_own_agent(tools, tools.own_session) {
+        Ok(agent) => agent.name,
+        Err(_) => "unknown".to_owned(),
+    }
+}
+
+/// Tells whether `error` is Herdr saying it has no such session.
+pub(crate) fn is_missing_session(error: &HubError) -> bool {
+    matches!(
+        error,
+        HubError::Herdr(HerdrError::Refused {
+            code: HerdrCode::AgentNotFound,
+            ..
+        })
+    )
 }
 
 /// Gathers the facts of every running session but the hub's own, and

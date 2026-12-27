@@ -112,7 +112,9 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         reopen_poll: REOPEN_POLL,
     };
     let tools = owned_tools.lend();
-    let hub_run = env::var_os("HUB_RUN");
+    // An empty `HUB_RUN` counts as not set, so no wait saves an empty
+    // run folder.
+    let hub_run = env::var_os("HUB_RUN").filter(|run| !run.is_empty());
     let find_run =
         |run: &RunArg| find_run_folder(run.run.as_deref(), hub_run.as_deref(), Some(&local_state));
     let find_auto_run =
@@ -316,7 +318,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             wait: Some(id),
             drop: reason,
         } => {
-            let answer = cli::read_wait_answer(values, reason.as_deref())?;
+            let answer = cli::read_wait_reply(values, reason.as_deref())?;
             ask::run_answer_wait(&tools, id, answer, &now)
         }
         Command::Answer {

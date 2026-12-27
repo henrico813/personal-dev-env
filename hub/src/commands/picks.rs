@@ -44,7 +44,7 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
     };
     let mut shown: Vec<(u8, &OpenQuestion)> = picks
         .iter()
-        .filter_map(|pick| Some((batch.find_question(pick)?.number, pick)))
+        .filter_map(|pick| Some((batch.find_card_question(pick)?.number, pick)))
         .collect();
     shown.sort_by_key(|(number, _)| *number);
     let lines = format_picks(&shown, picks.len() - shown.len());

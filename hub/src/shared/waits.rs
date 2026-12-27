@@ -44,7 +44,8 @@ pub(crate) struct SessionWait {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
     pub asked_at: Timestamp,
-    /// The session that ran the command, or `unknown` outside Herdr.
+    /// The session that ran the command, or `unknown` when Herdr cannot
+    /// name it.
     pub by: String,
     /// That session's run folder, or `None` when it has none.
     pub run: Option<PathBuf>,

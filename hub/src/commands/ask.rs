@@ -8,7 +8,6 @@ use std::path::Path;
 
 use jiff::Zoned;
 
-use super::flag::{find_own_name, is_missing_session};
 use super::{Outcome, picks};
 use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::external::herdr::Agent;
@@ -21,7 +20,7 @@ use crate::shared::waits::{
     SessionWait, SessionWaitKind, WaitEnd, close_session_wait, read_session_waits,
     save_session_wait,
 };
-use crate::shared::{AgentName, HubError, Tools, away};
+use crate::shared::{AgentName, HubError, Tools, away, facts};
 
 /// The card section an answered question moves to.
 const DECISIONS: &str = "Decisions";
@@ -144,7 +143,7 @@ pub fn run_ask_session(
         text: question[0].clone(),
         question: Some(text.to_owned()),
         asked_at: now.timestamp(),
-        by: find_own_name(tools),
+        by: facts::find_own_name(tools),
         run: run.map(Path::to_path_buf),
         gone: false,
     };
@@ -163,7 +162,7 @@ pub fn run_ask_session(
 /// error when its read fails.
 fn find_session(tools: &Tools<'_>, name: &AgentName) -> Result<Agent, HubError> {
     match tools.herdr.get_agent(name.as_str()).map_err(HubError::from) {
-        Err(error) if is_missing_session(&error) => Err(HubError::NotDone(format!(
+        Err(error) if facts::is_missing_session(&error) => Err(HubError::NotDone(format!(
             "no such session: {}",
             name.as_str()
         ))),
@@ -172,7 +171,7 @@ fn find_session(tools: &Tools<'_>, name: &AgentName) -> Result<Agent, HubError> 
 }
 
 /// The user's reply to a session question.
-pub enum WaitAnswer {
+pub enum WaitReply {
     /// The answer, one line.
     Answer(String),
     /// Why the question ends with no answer, one line.
@@ -186,17 +185,19 @@ pub enum WaitAnswer {
 ///
 /// # Errors
 ///
-/// As `close_session_question`.
+/// `HubError::NotDone`, changing nothing, when the reply is blank or
+/// has a line break, `id` is not a session question's, or no wait has
+/// it. `HubError::File` when a wait file cannot be read or written.
 pub fn run_answer_wait(
     tools: &Tools<'_>,
     id: &str,
-    answer: WaitAnswer,
+    answer: WaitReply,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
     let wait = close_session_question(tools, id, &answer, now)?;
     let reply = match &answer {
-        WaitAnswer::Answer(answer) => format!("-> {}", answer.trim()),
-        WaitAnswer::Drop(reason) => format!("dropped: {}", reason.trim()),
+        WaitReply::Answer(answer) => format!("-> {}", answer.trim()),
+        WaitReply::Drop(reason) => format!("dropped: {}", reason.trim()),
     };
     Ok(Outcome::from_line(format!(
         "{id} ({}) {} {reply}",
@@ -216,7 +217,7 @@ pub fn run_answer_wait(
 fn close_session_question(
     tools: &Tools<'_>,
     id: &str,
-    answer: &WaitAnswer,
+    answer: &WaitReply,
     now: &Zoned,
 ) -> Result<SessionWait, HubError> {
     if !id.starts_with("sq:") {
@@ -225,22 +226,22 @@ fn close_session_question(
         )));
     }
     let (reply, word) = match answer {
-        WaitAnswer::Answer(answer) => (answer.trim(), "answer"),
-        WaitAnswer::Drop(reason) => (reason.trim(), "drop reason"),
+        WaitReply::Answer(answer) => (answer.trim(), "answer"),
+        WaitReply::Drop(reason) => (reason.trim(), "drop reason"),
     };
     let is_blank = reply.is_empty();
     let has_line_break = reply.contains(['\n', '\r']);
-    // The wait log keeps the reply as one line.
+    // The echo prints the reply on one line.
     if is_blank || has_line_break {
         return Err(HubError::NotDone(format!(
             "the {word} must be one line of text"
         )));
     }
     let end = match answer {
-        WaitAnswer::Answer(_) => WaitEnd::Answered(reply.to_owned()),
-        WaitAnswer::Drop(_) => WaitEnd::Dropped(reply.to_owned()),
+        WaitReply::Answer(_) => WaitEnd::Answered(reply.to_owned()),
+        WaitReply::Drop(_) => WaitEnd::Dropped(reply.to_owned()),
     };
-    let by = find_own_name(tools);
+    let by = facts::find_own_name(tools);
     close_session_wait(tools.state_folder, id, end, &by, now.timestamp())?.ok_or_else(|| {
         HubError::NotDone(format!(
             "no session question {id} waits; run hub waiting for the open ones"
@@ -356,7 +357,7 @@ pub fn run_answer(
 /// `HubError::NotDone`, changing nothing, when no question holds
 /// Q`number`, or its card or the session waits file no longer has it
 /// open under the title the user saw. Otherwise as `run_answer`, or
-/// as `close_session_question` for a session question.
+/// as `run_answer_wait` for a session question.
 pub fn run_answer_number(
     tools: &Tools<'_>,
     number: u32,
@@ -369,12 +370,12 @@ pub fn run_answer_number(
             "Q{number} is not in the list; run hub waiting and show it to the user"
         )));
     };
+    let id = format!("Q{number}");
     let (key, card_number) = match &entry.item {
         NumberedItem::CardItem { key, card_number } => (key, *card_number),
         NumberedItem::SessionQuestion { wait_id } => {
-            let id = format!("Q{number}");
             let wait = find_numbered_session_question(tools, &id, wait_id, &entry.title)?;
-            let reply = WaitAnswer::Answer(answer.to_owned());
+            let reply = WaitReply::Answer(answer.to_owned());
             close_session_question(tools, wait_id, &reply, now)?;
             return Ok(Outcome::from_line(format!(
                 "Q{number} ({}) {} -> {}",
@@ -384,7 +385,6 @@ pub fn run_answer_number(
             )));
         }
     };
-    let id = format!("Q{number}");
     let item = find_numbered_item(tools, &id, key, card_number, &entry.title)?;
     run_answer(tools, key, card_number, answer)?;
     let mut echo = format!(
@@ -568,15 +568,16 @@ fn read_question(text: &str) -> Result<Vec<String>, HubError> {
 }
 
 /// Refuses `question`, a title and its lines, when `find_problems`
-/// names a part it lacks. The refusal is `words`, then each missing
-/// part, as in `question 'Deploy?': no Recommended: line`.
-fn refuse_incomplete_question(question: &[String], words: &str) -> Result<(), HubError> {
+/// names a part it lacks. The refusal starts with `opening`, then
+/// names each missing part, as in
+/// `question 'Deploy?': no Recommended: line`.
+fn refuse_incomplete_question(question: &[String], opening: &str) -> Result<(), HubError> {
     let problems = find_problems(&question[1..]);
     if problems.is_empty() {
         return Ok(());
     }
     Err(HubError::NotDone(format!(
-        "{words}: {}",
+        "{opening}: {}",
         problems.join(", ")
     )))
 }

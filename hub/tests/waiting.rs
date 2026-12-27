@@ -12,30 +12,18 @@ use hub::shared::AgentName;
 use jiff::civil::date;
 
 use common::{
-    InMemoryCards, InMemoryHerdr, TestTools, make_agent, make_time_1830, read_saved_waits,
-    run_hub_next,
+    InMemoryCards, InMemoryHerdr, QUESTION, TestTools, make_agent, make_time_1830,
+    read_saved_waits, run_hub_next,
 };
 
-/// A question file that passes the checks of `hub ask`, titled
-/// `Deploy tonight?`.
-const SESSION_QUESTION: &str = "## Deploy tonight?\n\
-                                \n\
-                                Deploy the new model tonight?\n\
-                                \n\
-                                - A. Deploy from the branch.\n\
-                                - B. Wait until you return.\n\
-                                \n\
-                                Recommended: A, since you test in the morning.\n\
-                                If no reply: B.\n";
-
-/// Adds the idle session `docs-fix` and saves `SESSION_QUESTION` as
+/// Adds the idle session `docs-fix` and saves `QUESTION` as
 /// its session question, asked at 18:30 on 2026-12-14.
 fn ask_session_question(test_tools: &mut TestTools) {
     let agent = make_agent("docs-fix", AgentStatus::Idle);
     test_tools.herdr.agents.push(agent);
     let name: AgentName = "docs-fix".parse().unwrap();
     let now = make_time_1830();
-    run_ask_session(&test_tools.tools(), &name, SESSION_QUESTION, None, &now).unwrap();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
 }
 
 /// Adds the idle session `docs-fix` and flags it with the reason
@@ -181,8 +169,9 @@ fn run_waiting_skips_draft_done_dropped_cards() {
 }
 
 /// The user glances at the sidebar to see whether questions wait, so
-/// the hub's row carries the count and a worker's row does not. Once
-/// the last question is answered, the row must drop its old count.
+/// the hub's row carries the count of card and session questions, and
+/// a worker's row does not. Once questions are answered, the row must
+/// drop its old count.
 #[test]
 fn run_waiting_shows_count_on_hub_row() {
     let mut test_tools = TestTools::new();
@@ -199,6 +188,7 @@ fn run_waiting_shows_count_on_hub_row() {
         Some(21),
     );
     add_question_card(cards, "DEMO-KB-002", Stage::Active, "Pick a name", Some(22));
+    ask_session_question(&mut test_tools);
 
     run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
     test_tools.cards.card_notes.clear();
@@ -207,8 +197,8 @@ fn run_waiting_shows_count_on_hub_row() {
     assert_eq!(
         *test_tools.herdr.waiting_counts.borrow(),
         [
-            ("w1:kanban-hub-7".to_owned(), 2),
-            ("w1:kanban-hub-7".to_owned(), 0),
+            ("w1:kanban-hub-7".to_owned(), 3),
+            ("w1:kanban-hub-7".to_owned(), 1),
         ]
     );
 }
@@ -501,9 +491,9 @@ fn run_waiting_numbers_both_question_kinds() {
 
 /// A session question past Q9 has no number to answer by. Its line
 /// under `Held:` gives the ID that `hub answer --wait` takes, so the
-/// user can still read and answer it.
+/// hub can still answer it.
 #[test]
-fn run_waiting_lists_held_session_question_text() {
+fn run_waiting_lists_held_session_question_id() {
     let mut test_tools = TestTools::new();
     let cards = &mut test_tools.cards;
     for day in 1..=9 {

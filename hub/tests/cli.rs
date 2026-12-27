@@ -23,9 +23,8 @@ use common::{TempFolder, read_script_calls};
 /// search would write into the user's usual hub's folder. The
 /// `board-json-card` case checks that `hub board --json` still exits 0
 /// when `card` fails, since the failure goes into its reply instead.
-/// The `flag-no-why` case runs `hub flag` as the user types it, with
-/// no `--why`. Herdr's empty reply there would fail any call, so the
-/// refusal comes before a mark is set.
+/// In the `flag-no-why` case Herdr's empty reply would fail any call,
+/// so exit code 3 shows that the refusal comes before a mark is set.
 #[test]
 fn hub_exit_code_follows_failure_kind() {
     struct Case {

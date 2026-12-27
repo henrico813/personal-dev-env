@@ -503,7 +503,8 @@ does, and prints the echo, such as
 A bare choice label, such as `A`, shows with its choice's text.
 
 - Exits 3, changing nothing, when no question holds that number, or
-  its card no longer has it open under the title the user saw.
+  its card or `session-waits.json` no longer has it open under the
+  title the user saw.
 - When Q2 is a session question, it ends the wait as
   `hub answer --wait` does, and the echo names the session in place
   of a card, such as
@@ -555,9 +556,11 @@ answer, logs REASON, and prints the same line ending
 - Exits 3, changing nothing, with
   `ID is not a session question; end a flag with hub unflag <name> --why`
   for an ID that does not start with `sq:`, with
-  `no session question ID waits; run hub waiting for the open ones`,
-  and with `the answer must be one line of text` or
-  `the drop reason must be one line of text`.
+  `no session question ID waits; run hub waiting for the open ones`
+  when no wait has the ID, and with
+  `the answer must be one line of text` or
+  `the drop reason must be one line of text` when it is blank or has
+  a line break.
 - Exits 2 with `hub answer --wait ID takes ANSWER, or --drop REASON`
   when both or neither is given.
 

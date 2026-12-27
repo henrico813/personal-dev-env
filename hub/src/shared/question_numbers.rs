@@ -76,7 +76,7 @@ impl NumberEntry {
 }
 
 /// Returns what a number entry keeps for the card item `question`.
-fn name_card_item(question: &OpenQuestion) -> NumberedItem {
+fn make_card_item(question: &OpenQuestion) -> NumberedItem {
     NumberedItem::CardItem {
         key: question.key.clone(),
         card_number: question.number,
@@ -84,7 +84,7 @@ fn name_card_item(question: &OpenQuestion) -> NumberedItem {
 }
 
 /// Returns what a number entry keeps for the session question `wait`.
-fn name_session_question(wait: &SessionWait) -> NumberedItem {
+fn make_session_question_item(wait: &SessionWait) -> NumberedItem {
     NumberedItem::SessionQuestion {
         wait_id: wait.id.clone(),
     }
@@ -98,12 +98,12 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
-    /// Ends the batch when none of its items is in `open`. Each entry of
-    /// `open` pairs an open item with its title. Then gives the next
-    /// number to each item in `open` that has none, in list order, up to
-    /// 9. The rest get a number once the batch ends. A number freed by an
-    /// answer is not given again until the batch ends, so a reply to an
-    /// older message still names one item.
+    /// Ends the batch when none of its items is in `open`. Then gives the
+    /// next number to each item in `open` that has none, in list order,
+    /// up to 9. The rest get a number once the batch ends. A number freed
+    /// by an answer is not given again until the batch ends, so a reply
+    /// to an older message still names one item. Each entry of `open`
+    /// pairs an open item with its title.
     fn give_numbers(&mut self, open: &[(NumberedItem, &str)]) {
         let is_settled = |entry: &NumberEntry| {
             !open
@@ -138,13 +138,13 @@ impl Batch {
     }
 
     /// Returns the entry given to the card item `question`, if any.
-    pub(crate) fn find_question(&self, question: &OpenQuestion) -> Option<&NumberEntry> {
-        self.find_item(&name_card_item(question), &question.title)
+    pub(crate) fn find_card_question(&self, question: &OpenQuestion) -> Option<&NumberEntry> {
+        self.find_item(&make_card_item(question), &question.title)
     }
 
     /// Returns the entry given to the session question `wait`, if any.
     pub(crate) fn find_session_question(&self, wait: &SessionWait) -> Option<&NumberEntry> {
-        self.find_item(&name_session_question(wait), &wait.text)
+        self.find_item(&make_session_question_item(wait), &wait.text)
     }
 
     /// Returns the entry given to `item` under `title`, if any.
@@ -196,10 +196,10 @@ pub(crate) fn give_and_save_numbers(
     let mut batch = read_batch(state_folder, file)?;
     let card_items = open
         .iter()
-        .map(|question| (name_card_item(question), question.title.as_str()));
+        .map(|question| (make_card_item(question), question.title.as_str()));
     let session_items = session_questions
         .iter()
-        .map(|wait| (name_session_question(wait), wait.text.as_str()));
+        .map(|wait| (make_session_question_item(wait), wait.text.as_str()));
     let items: Vec<(NumberedItem, &str)> = card_items.chain(session_items).collect();
     batch.give_numbers(&items);
     let text = serde_json::to_string_pretty(&batch).map_err(|error| HubError::File {

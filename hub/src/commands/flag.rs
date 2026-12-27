@@ -6,7 +6,7 @@ use std::path::Path;
 use jiff::Zoned;
 
 use super::{Outcome, sidebar};
-use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
+use crate::external::herdr::{Agent, AgentStatus};
 use crate::shared::waits::{
     SessionWait, SessionWaitKind, WaitEnd, close_session_wait, save_session_wait,
 };
@@ -15,13 +15,16 @@ use crate::shared::{AgentName, HubError, Tools, facts};
 /// Saves the session's flag wait with the reason `why`, then shows
 /// "needs you" on its sidebar row. With no `name` it flags the session
 /// that runs the command, and without `on_this_machine` it sets the
-/// mark and saves no wait.
+/// mark and saves no wait. With `on_this_machine`, it then sets the
+/// "go to" list again.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone`, saving and marking nothing, when `why` is
 /// blank or has a line break, or `name` is missing without
-/// `on_this_machine`. `HubError::File` as `save_session_wait`.
+/// `on_this_machine`. Herdr's error, saving and marking nothing, when
+/// it cannot find the session, as for a name it does not list.
+/// `HubError::File` as `save_session_wait`.
 /// `HubError::PartlyDone` when the wait was saved and the mark was not
 /// set.
 pub fn run_flag(
@@ -52,7 +55,7 @@ pub fn run_flag(
             text: why.to_owned(),
             question: None,
             asked_at: now.timestamp(),
-            by: find_own_name(tools),
+            by: facts::find_own_name(tools),
             run: run.map(Path::to_path_buf),
             gone: false,
         };
@@ -83,7 +86,8 @@ pub fn run_flag(
 /// Ends the session's flag wait with the reason `why`, which the wait
 /// log keeps, then removes the "needs you" mark. It ends no question,
 /// and it still ends the wait of a session that is gone, which has no
-/// mark to clear.
+/// mark to clear. With `on_this_machine`, it then sets the "go to"
+/// list again.
 ///
 /// # Errors
 ///
@@ -103,7 +107,7 @@ pub fn run_unflag(
     let id = format!("flag:{}", name.as_str());
     let ended = if on_this_machine {
         let end = WaitEnd::Unflagged(why.to_owned());
-        let by = find_own_name(tools);
+        let by = facts::find_own_name(tools);
         close_session_wait(tools.state_folder, &id, end, &by, now.timestamp())?
     } else {
         None
@@ -112,7 +116,7 @@ pub fn run_unflag(
     match (clear_needs_you(tools, name, on_this_machine), ended) {
         // A mark set before waits were saved has no record to end.
         (Ok(()), _) => {}
-        (Err(error), Some(_)) if is_missing_session(&error) => {
+        (Err(error), Some(_)) if facts::is_missing_session(&error) => {
             outcome
                 .lines
                 .push(format!("{} is gone, so no mark was cleared", name.as_str()));
@@ -132,16 +136,6 @@ pub fn run_unflag(
     Ok(outcome)
 }
 
-/// Returns the name of the session that runs the command, which a
-/// wait and the wait log keep, or `unknown` when Herdr cannot tell, as
-/// in the user's own shell.
-pub(super) fn find_own_name(tools: &Tools<'_>) -> String {
-    match facts::find_own_agent(tools, tools.own_session) {
-        Ok(agent) => agent.name,
-        Err(_) => "unknown".to_owned(),
-    }
-}
-
 /// Returns `why` without the spaces around it. `command` is `flag` or
 /// `unflag`, which the refusal names, as in `flag needs --why`.
 fn read_why<'a>(why: &'a str, command: &str) -> Result<&'a str, HubError> {
@@ -149,7 +143,8 @@ fn read_why<'a>(why: &'a str, command: &str) -> Result<&'a str, HubError> {
     if why.is_empty() {
         return Err(HubError::NotDone(format!("{command} needs --why")));
     }
-    // `hub waiting` prints a flag wait as one line.
+    // `hub waiting` prints a flag's reason on one line, and an
+    // unflag's reason takes the same form.
     if why.contains(['\n', '\r']) {
         return Err(HubError::NotDone("--why must be one line".to_owned()));
     }
@@ -176,17 +171,6 @@ fn clear_needs_you(
     let away = shows_away_word(tools, &agent.pane_id, on_this_machine)?;
     tools.herdr.clear_marks(&agent.pane_id, away)?;
     Ok(())
-}
-
-/// Tells whether `error` is Herdr saying it has no such session.
-pub(super) fn is_missing_session(error: &HubError) -> bool {
-    matches!(
-        error,
-        HubError::Herdr(HerdrError::Refused {
-            code: HerdrCode::AgentNotFound,
-            ..
-        })
-    )
 }
 
 /// Returns whether `pane_id` is the row that shows the word `away`,
