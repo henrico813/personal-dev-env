@@ -697,9 +697,9 @@ fn save_waits_for_old_marks(
 }
 
 /// Returns a flag wait for each of `panes` marked on idle or done
-/// that has no flag record and no open card question. A mark on
-/// blocked alone gets no wait, since it ends by itself when the pane
-/// works again.
+/// that has no flag record and whose session ID is on no card with
+/// an open question. A mark on blocked alone gets no wait, since it
+/// ends by itself when the pane works again.
 ///
 /// # Errors
 ///
@@ -720,7 +720,11 @@ fn list_old_marks(
             is_flag && is_its_record
         });
         let asks_on_card = listed.iter().any(|card| {
-            let is_its_card = card.sessions.contains(&agent.name);
+            // A card lists its sessions by ID, so a pane with no ID is on no card.
+            let is_its_card = agent
+                .session_id
+                .as_ref()
+                .is_some_and(|session_id| card.sessions.contains(session_id));
             let has_question = questions.iter().any(|question| question.key == card.key);
             is_its_card && has_question
         });

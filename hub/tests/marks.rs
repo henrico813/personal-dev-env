@@ -93,9 +93,9 @@ fn list_saved_texts(test_tools: &TestTools) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Gives the session `name` the card `DEMO-KB-001` with one open
-/// question.
-fn add_asking_card(test_tools: &mut TestTools, name: &str) {
+/// Gives the session with the ID `session_id` the card `DEMO-KB-001`
+/// with one open question. A card lists its sessions by ID.
+fn add_asking_card(test_tools: &mut TestTools, session_id: &str) {
     let key = "DEMO-KB-001";
     test_tools
         .cards
@@ -109,7 +109,7 @@ fn add_asking_card(test_tools: &mut TestTools, name: &str) {
     };
     let note = CardNote {
         project: "Demo".to_owned(),
-        sessions: vec![name.to_owned()],
+        sessions: vec![session_id.to_owned()],
         open_questions: vec![item],
         ..CardNote::default()
     };
@@ -420,9 +420,12 @@ fn sync_marks_clears_nothing_when_write_fails() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
         make_marked_agent("docs-fix", AgentStatus::Idle),
-        make_marked_agent("card-fix", AgentStatus::Idle),
+        Agent {
+            session_id: Some("ses_card_fix".to_owned()),
+            ..make_marked_agent("card-fix", AgentStatus::Idle)
+        },
     ];
-    add_asking_card(&mut test_tools, "card-fix");
+    add_asking_card(&mut test_tools, "ses_card_fix");
     let log = test_tools
         .state_folder()
         .join("hub/session-waits-log.jsonl");
@@ -448,9 +451,12 @@ fn sync_marks_first_pass_skips_real_waits() {
             marked: true,
             ..make_agent("build-fix", AgentStatus::Blocked)
         },
-        make_marked_agent("card-fix", AgentStatus::Idle),
+        Agent {
+            session_id: Some("ses_card_fix".to_owned()),
+            ..make_marked_agent("card-fix", AgentStatus::Idle)
+        },
     ];
-    add_asking_card(&mut test_tools, "card-fix");
+    add_asking_card(&mut test_tools, "ses_card_fix");
     write_waits_file(&test_tools, false, &["docs-fix"]);
 
     let changes = run_pass(&test_tools).unwrap();
@@ -461,6 +467,31 @@ fn sync_marks_first_pass_skips_real_waits() {
         [("docs-fix".to_owned(), SAVED_TEXT.to_owned())]
     );
     assert!(read_migrated(&test_tools));
+}
+
+/// A card lists its sessions by ID, never by name. A first pass that
+/// looked for the pane's name would save a second wait for a pane
+/// whose card already asks a question. A pane with no session ID is
+/// on no card, so it keeps its wait.
+#[test]
+fn sync_marks_finds_card_by_session_id() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        Agent {
+            session_id: Some("ses_card_fix".to_owned()),
+            ..make_marked_agent("card-fix", AgentStatus::Idle)
+        },
+        make_marked_agent("docs-fix", AgentStatus::Idle),
+    ];
+    add_asking_card(&mut test_tools, "ses_card_fix");
+
+    let changes = run_pass(&test_tools).unwrap();
+
+    assert_eq!(changes.migrated, ["docs-fix"]);
+    assert_eq!(
+        list_saved_texts(&test_tools),
+        [("docs-fix".to_owned(), OLD_MARK_TEXT.to_owned())]
+    );
 }
 
 /// After the first pass, a mark with no wait is a stale mark. A
