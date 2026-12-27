@@ -60,9 +60,7 @@ The folder holds these files, among others:
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
 - `rules-archive.md`: ended rules, moved out by `hub rules prune` or
-  by `hub approval`.
-- `rules-approved.json`: the SHA-256 hash of each rule line the user
-  approved, written by [`hub approval`](#approval).
+  by [`hub approval`](#approval).
 
 ## --machine
 
@@ -323,13 +321,10 @@ the tag is unknown, stays live, and a line
 `unchecked, REASON: RULE` follows the count.
 
 `hub rules prune` appends the ended rules to `rules-archive.md`,
-rewrites `rules.md` without them, drops their hashes from
-`rules-approved.json`, and prints
+rewrites `rules.md` without them, and prints
 `moved N ended rules to rules-archive.md; M live rules left`.
-When rules have ended and `rules-approved.json` does not parse, `prune`
-exits 1 and moves no rule. `prune` opens `rules-archive.md` and
-`rules.md.lock` without following a link. When one it opens is a link,
-it exits 1 and moves no rule.
+`prune` opens `rules-archive.md` and `rules.md.lock` without following
+a link. When one it opens is a link, it exits 1 and moves no rule.
 
 Three commands change a rule, and each asks the user first:
 
@@ -351,8 +346,9 @@ or an empty one, exits 2 with the right form.
 
 `change` and `end` look N up in the live rules and first print the
 rule it names, as `rule 2 is: keep app logs for a day`. A number with
-no live rule, and an N that is no number, exit 2 with the count of
-live rules. A `change` to the text the rule already has exits 2.
+no live rule exits 2 with the count of live rules, and so does an N
+that is no number, as a usage mistake. A `change` to the text the rule
+already has exits 2.
 
 The user is asked in the Herdr popup, on the phone or in a terminal
 with `pde-pr-approve`. The card shows the place, `FOLDER/rules.md`, and
@@ -360,29 +356,26 @@ the change as a diff of whole lines of `rules.md`: `-` before a line
 that leaves and `+` before a line that is added. A change of one line
 of at most 37 characters is also asked on the phone. Any other change
 is answered in the popup or a terminal. Nothing is written before the
-yes, and after it exactly the lines of the card are written. The hash
-of each added line goes to `rules-approved.json`, and the hash of each
-line that left is dropped. A rule with no hash there was never
-approved.
+yes, and after it exactly the lines of the card are written.
 
 Each command waits up to 90 seconds for the answer. It prints one
 line that starts with `hub: ` for each exit but 0:
 
 | Exit | What happened | What to do next |
 | --- | --- | --- |
-| 0 | The user said yes and the change is written. The command prints `approved; added N, removed N and adopted N lines in rules.md`, and after a `change` or `end` a line that says the numbers may have changed. | Nothing. |
+| 0 | The user said yes and the change is written. The command prints a line that starts with `approved; `, such as `approved; added 1 line to rules.md`, and after a `change` or `end` a line that says the numbers may have changed. | Nothing. |
 | 1 | The approval program is not installed, does not know the hub's rules, failed, was stopped, or ended with no result. No answer was read. | Do what the line says, which mostly is to ask the user to run `pde-installer install`. Then run the same command again. |
 | 2 | The change was refused and the user was asked nothing. | Fix what the line names, as below. |
-| 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. |
+| 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. If no popup or phone question reached the user, tell them the command the line gives. |
 | 4 | The user said no, and no rule changed. | Nothing. The same words now ask anew. |
 | 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. When the line says the rule is no longer in `rules.md`, name the rule again by its new number. |
-| 6 | The write was cut off, so `rules.md` may be half changed. | Ask the user to check `rules.md` and `rules-approved.json` by hand. |
+| 6 | The write was cut off, so `rules.md` may be half changed. | Ask the user to check `rules.md` by hand. |
 
 Outside Herdr no popup opens, and the phone is asked only about one
-short line. When neither reaches the user, the line of exit 3 also
-gives the command the user answers with in a terminal,
-`pde-pr-approve ID`. Tell the user that command. Never run it
-yourself, since only the user answers.
+short line. `hub` cannot tell whether either reached the user, so the
+line of exit 3 always gives the command the user answers with in a
+terminal, `pde-pr-approve ID`. Never run it yourself, since only the
+user answers.
 
 Each command is one ask, and the user is asked once for each ask.
 `hub` keeps an ask in `rules-waiting.json` in the run folder from
@@ -407,9 +400,8 @@ user again, when no ask is kept for them:
 
 - The last answer was read: exit 0, 2, 4 or 6, or exit 5 with a rule
   that is no longer in `rules.md`.
-- pdev dropped the request, 4 hours after its last change. A request
-  that got no answer ends 4 hours after the ask, and the result of an
-  answered one can be read for 4 hours after the answer.
+- 4 hours passed since the ask. pdev ends a request that got no
+  answer by then.
 - Another agent runs them. Two agents that type `end 2` are two asks.
 
 So `hub rules add "RULE"` after RULE was added and ended asks the
@@ -443,14 +435,13 @@ A command exits 2 and asks the user nothing when:
 - The run folder's name is longer than 28 characters or holds a
   character outside U+0020 to U+007E. The card's place would not fit
   a row. Ask the user to rename the folder.
-- `rules.md`, `rules-archive.md`, `rules-approved.json`,
-  `rules.md.lock` or `rules-waiting.json` is a link in the run folder.
-  Replace the link with the file itself, then run the command again.
-- `rules-waiting.json` does not parse, so `hub` cannot tell which rule
-  an earlier command asked about. Delete the file, run `hub rules` to
-  read the numbers, then run the command again, which asks anew. An ask
-  in that file for another run folder, or of another form, is dropped
-  without a word.
+- `rules.md`, `rules-archive.md`, `rules.md.lock` or
+  `rules-waiting.json` is a link in the run folder. Replace the link
+  with the file itself, then run the command again.
+- `rules-waiting.json` is not what `hub` writes there, so `hub` cannot
+  tell which rule an earlier command asked about. Delete the file, run
+  `hub rules` to read the numbers, then run the command again, which
+  asks anew.
 
 ### approval
 
@@ -478,30 +469,27 @@ The lists must fit the action:
 | `add-rules` | `add` | Appends each line to `rules.md`. |
 | `change-rules` | `remove` and `add` | Takes each `remove` line out of `rules.md` and appends each `add` line. |
 | `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
-| `adopt-rules` | `adopt` | Records the hash of each line, which is already in `rules.md`, and writes no line. |
 
-The object may also hold `ask`, a token of 16 ASCII letters and digits
-that `hub rules add`, `change` and `end` make for each new ask, since
-`request` answers the same bytes with a saved result for 4 hours.
-`prepare` checks only its form, and the token is not on the card, not
-in the payload and not written.
+The object may also hold `ask`, a token that `hub rules add`, `change`
+and `end` make for each new ask, since `request` answers the same bytes
+with a saved result for 4 hours. The token is not on the card, not in
+the payload and not written.
 
 `prepare` only reads files. It builds the card the user reads and the
 payload that `run` writes from the same lines, and refuses an input it
 cannot show whole. pdev then saves nothing and asks nothing.
 `prepare` refuses each case that [rules](#rules) lists for exit 2 but
-the two about `rules-waiting.json`, which only those commands read. It
+a damaged `rules-waiting.json`, which only those commands read. It
 also refuses these, which the `hub rules` commands never send:
 
 - An action not in the table, or lists that do not fit it.
 - An input that is not one JSON object, or that holds a key other
-  than the three lists and `ask`, one key twice, or a list value that
+  than the two lists and `ask`, one key twice, or a list value that
   is not a list of text.
-- An `ask` that is not 16 ASCII letters and digits.
 - A line in any list that does not start with `- `. An empty line and
   a heading are no rules.
 - One line listed twice.
-- A `remove` or `adopt` line that is not in `rules.md`.
+- A `remove` line that is not in `rules.md`.
 
 `hub watch start` tests a run folder's name and place too, but it
 resolves no link, so it takes a `herdr-hub.*` link to a folder in
@@ -517,8 +505,7 @@ The card has the label `Hub`, the action in words, such as
 `add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
 folder's name. Its full text starts with `rules.md in DIR`, the run
 folder's whole path. Then it shows the change as a diff with each line
-whole: `-` before a removed line, `+` before an added line and two
-spaces before an adopted line.
+whole: `-` before a removed line and `+` before an added line.
 
 The popup's preview shows the same diff in rows of at most 37
 characters. A row that goes on with the line of the row above starts
@@ -530,27 +517,24 @@ on the phone. Any other change has a count as its subject, such as
 `2 new lines`, and is answered in the Herdr popup or a terminal.
 
 `run` repeats every check of `prepare` and then writes only the
-payload. It records the hash of each added or adopted line in
-`rules-approved.json`, with the request's ID and the day, and drops
-the hash of each removed line. It replies with
-`approved; added N, removed N and adopted N lines in rules.md`. It
-writes nothing, and replies with a nonzero `exit` and `unchanged`,
-when:
+payload. It replies with a line that names the action, one of
+`approved; added N lines to rules.md`,
+`approved; replaced N lines in rules.md` and
+`approved; moved N lines to rules-archive.md`. It writes nothing, and
+replies with a nonzero `exit` and `unchanged`, when:
 
 - `prepare` would refuse the action, the form of a line, the folder
   or one of the four files. The reason is the one `prepare` gives.
 - The folder's resolved path is not the one the payload holds. The
   reason names both paths.
-- `rules.md` lacks a `remove` or `adopt` line, holds a `remove` line
-  more than once, or already holds an `add` line. The reason is
+- `rules.md` lacks a `remove` line, holds one more than once, or
+  already holds an `add` line. The reason is
   `rules.md changed since the request; ask again`.
 - The payload is not one that `prepare` returned, such as a list.
-- `rules-approved.json` does not parse.
 
 `run` follows no symbolic link at `rules-archive.md`, at
-`rules.md.lock` or at the temporary file it writes `rules.md` and
-`rules-approved.json` through. A link put at the first two after the
-checks stops the run.
+`rules.md.lock` or at the temporary file it writes `rules.md` through.
+A link put at the first two after the checks stops the run.
 
 Both steps exit 0 with one JSON reply on standard output. They exit 2
 with no reply when the call on standard input is not the JSON pdev

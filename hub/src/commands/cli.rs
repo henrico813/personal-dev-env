@@ -743,6 +743,16 @@ a merge, a done card, or never
     },
 }
 
+/// Reads the N of `hub rules change N` and `end N`. Its error follows the
+/// text an agent typed in clap's usage error.
+fn parse_rule_number(typed: &str) -> Result<usize, String> {
+    typed.parse().map_err(|_| {
+        "N is a rule's number from the list that hub rules prints. Run hub rules to \
+         read the numbers."
+            .to_owned()
+    })
+}
+
 #[derive(clap::Subcommand)]
 pub enum RulesStep {
     /// Move ended rules to rules-archive.md
@@ -778,8 +788,8 @@ as hub rules --help shows.")]
         #[arg(long)]
         retry: bool,
         /// The rule's number in hub rules
-        #[arg(value_name = "N")]
-        number: String,
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
         /// The new text, with no leading dash
         #[arg(value_name = "RULE", allow_hyphen_values = true)]
         rule: String,
@@ -796,8 +806,8 @@ as hub rules --help shows.")]
         #[arg(long)]
         retry: bool,
         /// The rule's number in hub rules
-        #[arg(value_name = "N")]
-        number: String,
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
     },
 }
 

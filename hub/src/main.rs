@@ -20,7 +20,7 @@ use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
-use hub::commands::rules::{ApprovalProgram, RuleChange};
+use hub::commands::rules::RuleChange;
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
@@ -301,21 +301,17 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     rule,
                 }) => {
                     let change = RuleChange::Replace {
-                        number: rules::parse_rule_number(&tools, &run, number, now.date())?,
+                        number: *number,
                         rule: rule.clone(),
                     };
                     (change, *retry)
                 }
                 Some(RulesStep::End { retry, number }) => {
-                    let number = rules::parse_rule_number(&tools, &run, number, now.date())?;
-                    (RuleChange::End { number }, *retry)
+                    (RuleChange::End { number: *number }, *retry)
                 }
             };
-            let approval = ApprovalProgram {
-                program: Path::new("request"),
-                retry,
-            };
-            rules::run_rule_change(&tools, &run, &change, &approval, &now)
+            // pdev's `request` asks the user and runs `hub approval` after a yes.
+            rules::run_rule_change(&tools, &run, &change, retry, Path::new("request"), &now)
         }
         Command::Approval { step } => {
             let mut call = String::new();
@@ -325,7 +321,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                     path: PathBuf::from("standard input"),
                     source,
                 })?;
-            rules::run_approval_adapter(*step, &call, &local_state, now.date())
+            rules::run_approval_adapter(*step, &call, &local_state)
         }
         Command::Ask { key, file, pick } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {

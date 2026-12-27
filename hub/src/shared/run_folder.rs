@@ -528,7 +528,15 @@ pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> 
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     // The dot keeps the temporary file out of `list_reports`.
     let temporary = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = make_temporary_file(&temporary, path).and_then(|mut file| {
+    // An error of the first two steps names the temporary file, since that
+    // is the path something blocks.
+    let made = remove_leftover_file(&temporary)
+        .and_then(|()| create_file_anew(&temporary))
+        .map_err(|source| HubError::File {
+            path: temporary.clone(),
+            source,
+        });
+    let written = made.and_then(|mut file| {
         file.write_all(text.as_bytes())
             .and_then(|()| fs::rename(&temporary, path))
             .map_err(|source| HubError::File {
@@ -540,36 +548,6 @@ pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> 
         let _ = fs::remove_file(&temporary);
     }
     written
-}
-
-/// Makes the temporary file for a write to `path`, after removing what an
-/// earlier write left at `temporary`. When a file or folder there blocks it,
-/// the error names the temporary file and says what to do.
-fn make_temporary_file(temporary: &Path, path: &Path) -> Result<File, HubError> {
-    let made = remove_leftover_file(temporary).and_then(|()| create_file_anew(temporary));
-    made.map_err(|source| {
-        // A folder there fails the removal, and a file put there after the
-        // removal fails the create.
-        let is_path_taken = matches!(
-            source.kind(),
-            io::ErrorKind::IsADirectory | io::ErrorKind::AlreadyExists
-        );
-        if !is_path_taken {
-            return HubError::File {
-                path: path.to_owned(),
-                source,
-            };
-        }
-        let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-        let next_step = format!(
-            "hub writes {file_name} through a temporary file at this path, and something \
-             else is there. Remove it if it is still there. Then run the command again."
-        );
-        HubError::File {
-            path: temporary.to_owned(),
-            source: io::Error::new(source.kind(), next_step),
-        }
-    })
 }
 
 /// Removes what an earlier write left at `path`, which may be a link. A

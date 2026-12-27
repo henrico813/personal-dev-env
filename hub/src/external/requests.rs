@@ -146,30 +146,6 @@ impl RequestFolder {
         Ok(open)
     }
 
-    /// Tells whether pdev still keeps the request `id` at `now`, so a
-    /// rerun of the command that filed it reads its saved state. pdev
-    /// replaces a request of any state once its last change is older
-    /// than `REQUEST_EXPIRY`. A missing file is not kept. A file this
-    /// hub cannot read or date counts as kept, since pdev may still
-    /// answer it.
-    pub fn is_request_kept(&self, id: &str, now: Timestamp) -> bool {
-        // An ID of any other form names no request file.
-        let is_empty = id.is_empty();
-        let has_only_hex_digits = id.chars().all(|digit| digit.is_ascii_hexdigit());
-        if is_empty || !has_only_hex_digits {
-            return false;
-        }
-        let path = self.folder.join(format!("{id}.json"));
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) => return error.kind() != io::ErrorKind::NotFound,
-        };
-        let changed = serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .and_then(|raw| read_changed_time(&raw, &path));
-        changed.is_none_or(|changed| now.duration_since(changed) <= REQUEST_EXPIRY)
-    }
-
     /// Reads every request file, judging expiry at `now`. A missing
     /// folder is no requests.
     pub fn list_saved_requests(&self, now: Timestamp) -> io::Result<SavedRequests> {
