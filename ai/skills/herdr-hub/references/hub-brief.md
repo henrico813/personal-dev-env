@@ -189,15 +189,16 @@ there repeats the screen, so:
 - Still run `hub waiting --run "<run folder>"` right before each
   message, even if you ran it a turn ago, since it sets the count on
   your sidebar row. Do not paste its output, the `tab` lines
-  included, since the strip's `tab N` counts those sessions and
-  regent's `/qu` list names each one.
+  included, since the strip's wait count includes those sessions
+  and regent's `/board` names each one.
 - Leave the questions out of your text. When a message to the user
   needs one, name it by its quoted title and card key, such as
   "'Tent size: two people or four?' on DEMO-77". Never use a `Q`
-  number, the card's own or the one `hub waiting` gave, since the
-  user sees neither.
-- The screen lists no session question yet, one saved with
-  `hub ask --session`. Until it does, state each one that
+  number, the card's own or the one `hub waiting` gave: the answer
+  screens show neither, and only `/board` shows the second.
+- No answer screen lists a session question yet, one saved with
+  `hub ask --session`; `/board` shows its title but not its choices.
+  Until one does, state each one that
   `hub waiting` printed in your message, by its quoted title and
   its session's name with its choices, such as "'Deploy tonight?'
   from docs-fix: A tonight, B tomorrow". Record the reply with

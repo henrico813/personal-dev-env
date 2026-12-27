@@ -3,8 +3,8 @@
  * open `/q` screen and the hub's sidebar count follow, the user picks an
  * answer in `/q` or `/qq`, `saveAnswer` saves it, `sendAnswerMessage`
  * tells the hub agent, and a new read follows. `/qr` and `/ql` list the
- * in-review and active cards. `/qu` lists all that waits on the user.
- * Start with `registerAnswerPath`.
+ * in-review and active cards. `/board` prints all that waits on the
+ * user and every card in work. Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
@@ -16,26 +16,28 @@ import {
   drawStrip,
   type Exec,
   hideSaved,
-  describeQuestionCount,
-  describeWaitingSessions,
   makeBoardState,
   readBoard,
   showWaitingCount,
 } from "./board.ts";
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
-import { drawQueue, readQueue } from "./queue.ts";
+import { cutBoardEntry, drawBoardEntry } from "./queue.ts";
 import { openStageList } from "./stage-screen.ts";
 
-/** The chat entry `/qu` appends. Like help, it never reaches the model. */
-const QUEUE_ENTRY = "regent-queue";
+/**
+ * The chat entry `/board` appends, which like help never reaches the
+ * model. The type keeps an older name, so entries saved in earlier
+ * sessions still draw.
+ */
+const BOARD_ENTRY = "regent-queue";
 
 /** How long the timer waits after a board read ends, as hub board waits. */
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, the answer
- * line and the prompt line. Their help is `ANSWER_HELP` in
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/board`, the
+ * answer line and the prompt line. Their help is `ANSWER_HELP` in
  * answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
@@ -116,7 +118,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     description: "List the in-review cards",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "qr");
-      await openStageList(ctx, exec, "in-review", "qr", actions);
+      await openStageList(ctx, state, "in-review", "qr", actions);
       redrawStrip(true);
     },
   });
@@ -124,20 +126,19 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     description: "List the active cards",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "ql");
-      await openStageList(ctx, exec, "active", "ql", actions);
+      await openStageList(ctx, state, "active", "ql", actions);
       redrawStrip(true);
     },
   });
-  pi.registerEntryRenderer<{ lines: string[] }>(QUEUE_ENTRY, (entry) => ({
-    render: (width: number) => drawQueue(entry.data?.lines ?? [], width, (text, columns) => truncateToWidth(text, columns, "~")),
+  pi.registerEntryRenderer<{ lines: string[] }>(BOARD_ENTRY, (entry) => ({
+    render: (width: number) => cutBoardEntry(entry.data?.lines ?? [], width, (text, columns) => truncateToWidth(text, columns, "~")),
     invalidate(): void {},
   }));
-  pi.registerCommand("qu", {
-    description: "List all that waits on you",
+  pi.registerCommand("board", {
+    description: "Show all that waits on you and every card in work",
     handler: async (args) => {
-      if (isHelpRequest(args)) return showHelp(pi, "qu");
-      const waits = [describeQuestionCount(state), ...describeWaitingSessions(state)];
-      pi.appendEntry(QUEUE_ENTRY, { lines: await readQueue(exec, waits) });
+      if (isHelpRequest(args)) return showHelp(pi, "board");
+      pi.appendEntry(BOARD_ENTRY, { lines: drawBoardEntry(state, (text, columns) => truncateToWidth(text, columns, "~")) });
     },
   });
   registerAnswerLine(pi);

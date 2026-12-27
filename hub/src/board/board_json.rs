@@ -46,8 +46,8 @@ struct BoardJson {
     /// Every waiting question, newest asked first, undated last.
     questions: Vec<QuestionJson>,
     /// Each session that waits on the user in its tab, by name, as
-    /// `BoardReading.waiting` holds them. The strip counts them beside the
-    /// questions.
+    /// `BoardReading.waiting` holds them. The strip counts them in
+    /// `waiting_count`, not on their own.
     waiting_sessions: Vec<SessionJson>,
     active: ActiveJson,
     in_review: ReviewJson,
