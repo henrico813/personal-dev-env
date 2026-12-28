@@ -10,11 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
+use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::{AgentName, HubError};
+use super::{AgentName, HubError, Tools};
+use crate::commands::rules;
 use crate::external::cards::CardKey;
 
 /// The model in `rules.md`, written as `--model '<provider>/<model>#<effort>'`.
@@ -320,36 +322,64 @@ impl RunFolder {
         Ok(stamp)
     }
 
-    /// Returns the model of the last `--model '...'` line in
-    /// `rules.md`.
+    /// Returns the model of the last `--model '...'` in a live rule of
+    /// `rules.md`, or an error when no live rule names one. A line the
+    /// user never approved counts only through the date in the
+    /// `rules-adopt-pending` file.
     ///
     /// # Errors
     ///
-    /// `HubError::NotDone` naming the file's full path when `rules.md`
-    /// is missing or has no such line, and `HubError::File` when it
-    /// cannot be read.
-    pub(crate) fn read_rules_model(&self) -> Result<String, HubError> {
-        self.read_last_rules_value(&RULES_MODEL, "--model")
+    /// `HubError::NotDone` naming the file's full path when no live
+    /// rule names the model, and saying to run `hub rules import` when
+    /// an unapproved rule does. `HubError::File` when `rules.md`,
+    /// `rules-approved.json` or `rules-adopt-pending` cannot be read.
+    pub(crate) fn read_rules_model(
+        &self,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<String, HubError> {
+        self.find_model_in_live_rules(&RULES_MODEL, tools, today, "--model")
     }
 
-    /// Returns the model of the last `--regent-model '...'` line in
-    /// `rules.md`, with the errors of `read_rules_model`.
-    pub(crate) fn read_rules_regent_model(&self) -> Result<String, HubError> {
-        self.read_last_rules_value(&RULES_REGENT_MODEL, "--regent-model")
+    /// Returns the model of the last `--regent-model '...'` in a live
+    /// rule of `rules.md`, with the errors of `read_rules_model`.
+    pub(crate) fn read_rules_regent_model(
+        &self,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<String, HubError> {
+        self.find_model_in_live_rules(&RULES_REGENT_MODEL, tools, today, "--regent-model")
     }
 
-    /// Returns the quoted value of the last line of `rules.md` that
-    /// `pattern` matches, or an error that names the file's full path
-    /// and `flag`.
-    fn read_last_rules_value(&self, pattern: &Regex, flag: &str) -> Result<String, HubError> {
-        let rules = self.read_optional_file("rules.md")?;
-        let Some(last) = pattern.captures_iter(&rules).last() else {
+    /// Returns the model in the last live rule that names one, or an
+    /// error naming the file's full path and `flag`. The model is the
+    /// text the pattern's first group captures.
+    fn find_model_in_live_rules(
+        &self,
+        pattern: &Regex,
+        tools: &Tools<'_>,
+        today: Date,
+        flag: &str,
+    ) -> Result<String, HubError> {
+        let sorted = rules::read_sorted_rules(self, tools, today)?;
+        if let Some(last) = sorted
+            .list_live_rules()
+            .flat_map(|line| pattern.captures_iter(line))
+            .last()
+        {
+            return Ok(last[1].to_owned());
+        }
+        let rules = self.path.join("rules.md");
+        if sorted.unapproved.iter().any(|line| pattern.is_match(line)) {
             return Err(HubError::NotDone(format!(
-                "{} has no {flag} '...' line",
-                self.path.join("rules.md").display()
+                "{} has a {flag} '...' line the user has not approved; run hub rules import",
+                rules.display()
             )));
-        };
-        Ok(last[1].to_owned())
+        }
+        Err(HubError::NotDone(format!(
+            "{} has no live {flag} '...' rule",
+            rules.display()
+        )))
     }
 
     /// Tells whether this folder holds an auto run the user approved.

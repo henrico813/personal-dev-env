@@ -1350,3 +1350,29 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
     );
     main
 }
+
+/// Records the approval of `lines`, as `hub approval` does after the
+/// user says yes. Each line must already be in the folder's
+/// `rules.md`. The hashes merge with the ones the folder already holds.
+pub fn approve_rules(folder: &Path, lines: &[&str]) {
+    use sha2::{Digest, Sha256};
+    let path = folder.join("rules-approved.json");
+    let mut approved: Vec<String> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    for line in lines {
+        let hash = Sha256::digest(line.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if !approved.contains(&hash) {
+            approved.push(hash);
+        }
+    }
+    fs::write(
+        &path,
+        format!("{}\n", serde_json::to_string(&approved).unwrap()),
+    )
+    .unwrap();
+}

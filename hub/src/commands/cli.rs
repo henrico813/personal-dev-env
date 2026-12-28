@@ -334,10 +334,12 @@ pub enum Command {
     },
     /// List or change the rules
     ///
-    /// Alone, prints each rule whose end has not come with its number,
-    /// then a count. add, change, end and import with no RUN ask the
-    /// user first. A rule ends at the tag at its end, as below. A rule
-    /// with no tag, or whose end cannot be checked, stays.
+    /// Alone, prints each live rule whose end has not come with its
+    /// number, then the rules the user has not approved, after the
+    /// others, under Unapproved, then a count of the live rules.
+    /// add, change, end and import with no RUN ask the user first.
+    /// A rule ends at the tag at its end, as below. A rule with no
+    /// tag, or whose end cannot be checked, stays.
     #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,

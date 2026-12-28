@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::{
     ARCHIVE_FILE, RULE_START, RULES_FILES, RULES_LOCK, append_to_archive, hash_line,
-    read_approved_hashes, write_approved_hashes,
+    read_approved_hashes, remove_adopt_marker, write_approved_hashes,
 };
 use crate::commands::Outcome;
 use crate::shared::HubError;
@@ -649,6 +649,14 @@ fn write_approved_change(
         reason: error.to_string(),
         unchanged: keeps_rules_file,
     })?;
+    // The hashes now keep the adopted lines live, so the marker can go.
+    // A marker left behind would keep later hand-written lines live too.
+    if *action == ApprovalAction::Adopt {
+        remove_adopt_marker(run).map_err(|error| RunFailure {
+            reason: format!("could not remove rules-adopt-pending, {error}"),
+            unchanged: false,
+        })?;
+    }
     Ok(describe_written_change(*action, lines))
 }
 

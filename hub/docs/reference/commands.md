@@ -61,6 +61,8 @@ The folder holds these files, among others:
   [`hub approval`](#approval).
 - `rules-approved.json`: the SHA-256 of each line of `rules.md` that
   the user approved, which `hub rules import` reads.
+- `rules-adopt-pending`: the installer's `{"until": DATE}` marker. Through
+  DATE, rules with no approval in `rules-approved.json` stay live.
 
 ## --machine
 
@@ -304,9 +306,34 @@ that ended, then `N live rules, M ended`. A rule is a line of
 number, a dot and its text, such as `2. keep app logs for a day`, and
 any other line, such as a heading, as it is.
 
+A rule is live only when the user approved it, which
+`rules-approved.json` records by hash. The rules with no approval
+print after the other lines, under the heading `Unapproved`. Each
+keeps its `- ` and takes no number, and the live count leaves it out.
+The count line and any warnings follow them:
+
+```text
+1. keep app logs for a day
+Unapproved
+- hand-written rule
+1 live rules, 0 ended
+```
+
+The installer writes `rules-adopt-pending` in each hub folder made
+before rules needed the user's yes. Through its date, the rules with
+no approval stay live and take numbers, and a warning follows the
+count, such as
+`2 unapproved rules stay live through 2026-11-20; run hub rules import`.
+After that date they print under `Unapproved`, and the warning reads
+`unapproved rules stopped counting after DATE; run hub rules import`.
+When a rule has no approval and `rules-adopt-pending` is damaged,
+`hub rules` exits 2, and its
+line says to ask the user to delete the file and then run
+`hub rules import`.
+
 The numbers count the live rules from 1 in the order of `rules.md`.
-Any change to the list can move them, so run `hub rules` again before
-you use a number.
+Unapproved rules take no number. Any change to the list can move them,
+so run `hub rules` again before you use a number.
 
 A rule ends at a tag at the end of its line:
 
@@ -404,15 +431,18 @@ A command exits 2 and asks the user nothing when:
 
 - RULE or rule N holds a character outside U+0020 to U+007E, such as
   a tab or a letter outside ASCII, or ends in a space.
-- `rules.md` already holds RULE, as a live rule or as one that ended
-  and is not pruned yet.
+- `rules.md` already holds RULE, as a live rule, as one that ended
+  and is not pruned yet, or as one with no approval. For one with no
+  approval, the line says to run `hub rules import`.
 - `rules.md` holds the line of rule N more than once.
 - The run folder is no `herdr-hub.*` folder right in `~/.local/state`,
   or its name is over 28 characters or holds a character outside
   U+0020 to U+007E.
 - `rules.md`, `rules-archive.md`, `rules.md.lock`,
-  `rules-waiting.json` or `rules-approved.json` is a link.
-- `rules-waiting.json` or `rules-approved.json` is damaged.
+  `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is a link.
+- `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is damaged.
 
 `hub rules import` is for rules that no `add` of this run wrote. An
 approved `add` or `change` records the hash of its new line in
@@ -423,7 +453,9 @@ With no RUN, `hub rules import` asks the user once to approve every
 rule that `rules.md` holds with no hash, such as one written by hand.
 A rule that ended and is not pruned yet counts too. The card shows
 each such line with two spaces before it, and the yes changes no line
-of `rules.md`. The exits, the rerun and `--retry` are the ones above.
+of `rules.md`. The yes also removes `rules-adopt-pending`, since the
+hashes now keep those rules live. The exits, the rerun and `--retry`
+are the ones above.
 Exit 0 prints `approved; recorded the approval of N lines of
 rules.md`. The command exits 2 and asks nothing when every rule has a
 hash, when `rules-approved.json` is damaged, and when one of the rules
@@ -990,9 +1022,9 @@ request. With no rows it prints
 `hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
 starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
 and gives it FILE to follow. Run it in the hub's own pane.
-`--harness opencode` starts OpenCode on the newest
-`--model '...'` line of `rules.md`. `--harness regent` starts Pi
-through `regent` on the newest `--regent-model '...'` line, such as
+`--harness opencode` starts OpenCode on the last `--model '...'`
+in a live rule of `rules.md`. `--harness regent` starts Pi through
+`regent` on the last `--regent-model '...'` in a live rule, such as
 `--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
 part after `#` is Pi's thinking level. Without `--harness`, the next
 hub runs in the program this hub runs in. Prints:
@@ -1011,11 +1043,12 @@ The next hub's session title is NAME and then the heading of FILE,
 and a review session's title comes from its review handoff the same
 way, as [launch](#launch) says for a worker with no card.
 
-- Exits 3 before it starts anything when `rules.md` has no line for
-  the harness, the `--regent-model` line names no thinking level,
-  FILE does not exist, or it runs outside the hub's pane.
+- Exits 3 before it starts anything when no live rule names a model
+  for the harness, the `--regent-model` line names no thinking level,
+  FILE does not exist, or it runs outside the hub's pane. When only an
+  unapproved rule names the model, the line says to run `hub rules import`.
 - Exits 3 before it starts anything with `pi does not list the model
-  MODEL; fix the --regent-model line in rules.md`, or with
+  MODEL; run hub rules add with a --regent-model rule that names a model pi lists`, or with
   `regent: FILE is missing; run pde-installer install` when the
   regent copy or the Claude bridge is missing.
 - Exits 1 before it starts anything when `regent --pi-args` or

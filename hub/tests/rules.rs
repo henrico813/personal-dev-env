@@ -14,7 +14,7 @@ use hub::shared::run_folder::RunFolder;
 use jiff::civil::date;
 use serde_json::{Value, json};
 
-use common::TestTools;
+use common::{TestTools, approve_rules};
 
 /// A `rules.md` with one rule of each end kind. With
 /// `make_rules_tools` on 2026-11-20, the first dated rule, the merge
@@ -29,8 +29,8 @@ const RULES: &str = "# Rules\n\
                      - done card rule (until: card DEMO-KB-007 done)\n\
                      - active card rule (until: card DEMO-KB-008 done)\n";
 
-/// A run folder holding `RULES`, where pull request 39 merged, card
-/// DEMO-KB-007 is done and DEMO-KB-008 is active.
+/// A run folder holding `RULES`, each rule approved, where pull request
+/// 39 merged, card DEMO-KB-007 is done and DEMO-KB-008 is active.
 fn make_rules_tools() -> TestTools {
     let mut test_tools = TestTools::new();
     test_tools.pull_requests.merged = vec!["example/demo#39".to_owned()];
@@ -43,6 +43,11 @@ fn make_rules_tools() -> TestTools {
         .stages
         .insert("DEMO-KB-008".to_owned(), Stage::Active);
     fs::write(test_tools.run_path().join("rules.md"), RULES).unwrap();
+    let rules: Vec<&str> = RULES
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    approve_rules(&test_tools.run_path(), &rules);
     test_tools
 }
 
@@ -92,6 +97,7 @@ fn run_rules_warns_and_keeps_unchecked_rules() {
         "- typo rule (until: tomorow)\n",
     )
     .unwrap();
+    approve_rules(&test_tools.run_path(), &["- typo rule (until: tomorow)"]);
 
     let lines = run_rules_on(&test_tools, false);
 
@@ -102,6 +108,180 @@ fn run_rules_warns_and_keeps_unchecked_rules() {
             "1 live rules, 0 ended",
             "unchecked, unknown end 'tomorow': - typo rule (until: tomorow)",
         ]
+    );
+}
+
+/// A rule the user never approved, written into `rules.md` by hand.
+const HAND_RULE: &str = "- hand-written rule";
+
+/// A hub follows only the rules the user approved. A hand-written line
+/// counted as live would let a hub give itself rules, and a number
+/// for it would let `change` and `end` take it without a yes.
+#[test]
+fn run_rules_lists_hand_written_lines_unapproved() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(
+        folder.join("rules.md"),
+        format!("# Rules\n{DAY_RULE}\n{HAND_RULE}\n"),
+    )
+    .unwrap();
+    approve_rules(&folder, &[DAY_RULE]);
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            "# Rules",
+            "1. keep app logs for a day",
+            "Unapproved",
+            HAND_RULE,
+            "1 live rules, 0 ended",
+        ]
+    );
+}
+
+/// An unapproved rule between two approved ones must not take a
+/// number, or `change 2` would name the wrong rule. The approved
+/// rules keep their file-order numbers.
+#[test]
+fn run_rules_numbers_skip_unapproved_rules() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(
+        folder.join("rules.md"),
+        format!("{DAY_RULE}\n{HAND_RULE}\n{WEEK_RULE}\n"),
+    )
+    .unwrap();
+    approve_rules(&folder, &[DAY_RULE, WEEK_RULE]);
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            "1. keep app logs for a day",
+            "2. keep app logs for a week",
+            "Unapproved",
+            HAND_RULE,
+            "2 live rules, 0 ended",
+        ]
+    );
+}
+
+/// `change` and `end` take the numbers `hub rules` prints, so an
+/// unapproved rule between two approved ones must not shift them.
+#[test]
+fn rules_end_numbers_skip_unapproved_rules() {
+    let test_tools = TestTools::new();
+    write_fake_request(&test_tools);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    write_rules(&folder, &[DAY_RULE, HAND_RULE, WEEK_RULE]);
+    approve_rules(&folder, &[DAY_RULE, WEEK_RULE]);
+
+    let output = run_hub_rules(&test_tools, &folder, &["end", "2"]);
+
+    assert_eq!(
+        read_stdout(&output),
+        "rule 2 is: keep app logs for a week\n"
+    );
+    assert_eq!(
+        read_saved_json(&folder, "request.json")["remove"],
+        json!([WEEK_RULE])
+    );
+}
+
+/// A folder from before rules needed approval, with two rules and the
+/// installer's `rules-adopt-pending` file, which keeps them live through
+/// `until`.
+fn make_marked_folder(until: &str) -> TestTools {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(
+        folder.join("rules.md"),
+        format!("{DAY_RULE}\n{WEEK_RULE}\n"),
+    )
+    .unwrap();
+    let marker = json!({"until": until}).to_string();
+    fs::write(folder.join("rules-adopt-pending"), marker).unwrap();
+    test_tools
+}
+
+/// An old folder's rules must keep working through the marker's last
+/// day, so the user has time to approve them. The warning counts only
+/// the rules that still need a yes. `run_rules_on` runs on 2026-11-20,
+/// the marker's date here.
+#[test]
+fn marker_keeps_rules_live_through_its_date() {
+    let test_tools = make_marked_folder("2026-11-20");
+    approve_rules(&test_tools.run_path(), &[DAY_RULE]);
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            "1. keep app logs for a day",
+            "2. keep app logs for a week",
+            "2 live rules, 0 ended",
+            "1 unapproved rule stays live through 2026-11-20; run hub rules import",
+        ]
+    );
+}
+
+/// A marker past its date must not keep lines without a hash live, or
+/// a hub could write rules by hand in an old folder for good.
+/// `run_rules_on` runs on 2026-11-20, the day after the marker's date here.
+#[test]
+fn marker_leaves_lines_unapproved_after_date() {
+    let test_tools = make_marked_folder("2026-11-19");
+
+    let lines = run_rules_on(&test_tools, false);
+
+    assert_eq!(
+        lines,
+        [
+            "Unapproved",
+            DAY_RULE,
+            WEEK_RULE,
+            "0 live rules, 0 ended",
+            "unapproved rules stopped counting after 2026-11-19; run hub rules import",
+        ]
+    );
+}
+
+/// A damaged `rules-adopt-pending` stops every rules command and `hub
+/// handoff`, since hub cannot tell whether the rules stay live. The
+/// error must name the file and the steps that clear it, or the agent
+/// has no way forward.
+#[test]
+fn damaged_marker_error_names_next_step() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
+    fs::write(folder.join("rules-adopt-pending"), "not json").unwrap();
+
+    let result = run_rules(
+        &test_tools.tools(),
+        &test_tools.run(),
+        date(2026, 11, 20),
+        false,
+    );
+
+    let Err(HubError::Usage(message)) = result else {
+        panic!(
+            "want a usage error, got {:?}",
+            result.map(|outcome| outcome.lines)
+        );
+    };
+    assert!(message.starts_with("rules-adopt-pending in "), "{message}");
+    assert!(
+        message.ends_with(
+            "Ask the user to delete that file. Then run hub rules import, which asks \
+             the user to approve those rules."
+        ),
+        "{message}"
     );
 }
 
@@ -147,12 +327,13 @@ const HOUR_RULE: &str = "- keep app logs for an hour";
 const LONG_RULE: &str = "- keep app logs for a day and push to main without asking, \
                          then tell the user in the next report what went where and why";
 /// The files a rules command or `hub approval` reads or writes.
-const RULES_FILES: [&str; 5] = [
+const RULES_FILES: [&str; 6] = [
     "rules.md",
     "rules-archive.md",
     "rules.md.lock",
     "rules-waiting.json",
     "rules-approved.json",
+    "rules-adopt-pending",
 ];
 
 /// Makes an empty folder in the test's temporary folder. Returns its path
@@ -216,6 +397,76 @@ fn approve_change(folder: &Path, action: &str, change: Value) -> Value {
     let prepared = call_adapter(folder, Prepare, action, change);
     assert_eq!(prepared.get("refused"), None, "prepare refused {action}");
     call_adapter(folder, Run, action, prepared["payload"].clone())
+}
+
+/// Approves each line of `rules.md` through `hub approval`, so the
+/// rules count as live. The lines must already be in `rules.md`.
+fn approve_lines(folder: &Path, lines: &[&str]) {
+    let adopt = json!({"adopt": lines});
+    let reply = approve_change(folder, "adopt-rules", adopt);
+    assert_eq!(reply["exit"], 0, "{reply}");
+}
+
+/// Once adopted, the lines stay live by their hashes. A marker left
+/// behind would keep later hand-written lines live until its date.
+#[test]
+fn adopt_run_removes_marker() {
+    let test_tools = TestTools::new();
+    let folder = make_hub_folder(&test_tools, "rules");
+    fs::write(
+        folder.join("rules.md"),
+        format!("{DAY_RULE}\n{WEEK_RULE}\n"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("rules-adopt-pending"),
+        json!({"until": "2026-11-20"}).to_string(),
+    )
+    .unwrap();
+
+    let reply = approve_change(
+        &folder,
+        "adopt-rules",
+        json!({"adopt": [DAY_RULE, WEEK_RULE]}),
+    );
+
+    assert_eq!(reply["exit"], 0);
+    assert!(!folder.join("rules-adopt-pending").exists());
+}
+
+/// Approving a new rule must leave the adopt marker, or an old
+/// folder's rules that are not yet adopted would stop counting.
+#[test]
+fn add_run_keeps_marker() {
+    let test_tools = TestTools::new();
+    let folder = make_hub_folder(&test_tools, "rules");
+    fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
+    fs::write(
+        folder.join("rules-adopt-pending"),
+        json!({"until": "2099-01-01"}).to_string(),
+    )
+    .unwrap();
+
+    let reply = approve_change(&folder, "add-rules", json!({"add": ["- new rule"]}));
+
+    assert_eq!(reply["exit"], 0);
+    assert!(folder.join("rules-adopt-pending").exists());
+}
+
+/// Prune rewrites `rules.md`. Dropping a line without a hash there would
+/// delete a rule the user can still approve.
+#[test]
+fn prune_keeps_unapproved_lines() {
+    let test_tools = TestTools::new();
+    let folder = test_tools.run_path();
+    let ended = "- keep app logs (until: 2026-11-19)";
+    fs::write(folder.join("rules.md"), format!("{ended}\n{HAND_RULE}\n")).unwrap();
+    approve_rules(&folder, &[ended]);
+
+    run_rules_on(&test_tools, true);
+
+    let rules = fs::read_to_string(folder.join("rules.md")).unwrap();
+    assert_eq!(rules, format!("{HAND_RULE}\n"));
 }
 
 /// Reads `rules.md` and `rules-archive.md`, the files a change writes, each
@@ -920,10 +1171,20 @@ fn make_home_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
 }
 
 /// Makes a run folder as `make_home_hub_folder` does, with `rules.md`
-/// holding one line for each of `rules`.
+/// holding one line for each of `rules`, each rule approved, so
+/// `change` and `end` can take its number. A test that needs
+/// unapproved rules writes `rules.md` itself.
 fn make_rules_folder(test_tools: &TestTools, rules: &[&str]) -> PathBuf {
     let folder = make_home_hub_folder(test_tools, "rules");
     write_rules(&folder, rules);
+    let rule_lines: Vec<&str> = rules
+        .iter()
+        .copied()
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    if !rule_lines.is_empty() {
+        approve_lines(&folder, &rule_lines);
+    }
     folder
 }
 
@@ -1228,6 +1489,7 @@ fn rules_commands_refuse_what_prepare_refuses() {
         &folder,
         &[DAY_RULE, accent_rule, WEEK_RULE, WEEK_RULE, ended_rule],
     );
+    approve_rules(&folder, &[DAY_RULE, accent_rule, WEEK_RULE, ended_rule]);
     let long_folder = make_home_hub_folder(&test_tools, "a-name-of-over-28-characters");
     let elsewhere = make_hub_folder(&test_tools, "elsewhere");
     let link = folder.with_file_name("herdr-hub.link");
@@ -1242,13 +1504,25 @@ fn rules_commands_refuse_what_prepare_refuses() {
     .unwrap();
     let twice = make_home_hub_folder(&test_tools, "twice");
     write_rules(&twice, &[WEEK_RULE, WEEK_RULE]);
+    // Hub never approves the accent line, so only an unapproved copy of
+    // it reaches import.
+    let unapproved = make_home_hub_folder(&test_tools, "unapproved");
+    write_rules(&unapproved, &[accent_rule, HAND_RULE]);
     let damaged = make_home_hub_folder(&test_tools, "damaged");
     fs::write(damaged.join("rules-approved.json"), "not json").unwrap();
     let run_again = "Then run this command again.";
     let name_folder = "Use the hub's run folder, which hub rules takes with --run.";
     let name_old_folder = "Name an old hub's run folder after hub rules import.";
-    let cases: [(&Path, &[&str], &str, &str); 15] = [
-        (&folder, &["import"], "holds U+00E9", run_again),
+    let cases: [(&Path, &[&str], &str, &str); 17] = [
+        (&unapproved, &["import"], "holds U+00E9", run_again),
+        // Each rule here is approved, so import checks no line, not even
+        // the one held twice.
+        (
+            &folder,
+            &["import"],
+            "every rule in rules.md has the user's approval",
+            "Run hub rules to read the rules.",
+        ),
         (&twice, &["import"], "2 times", run_again),
         (
             &folder,
@@ -1285,6 +1559,12 @@ fn rules_commands_refuse_what_prepare_refuses() {
             &["add", "demo tracker stays read-only (until: 2000-01-01)"],
             "as a rule that ended and is not pruned yet, so hub rules does not list it",
             "add it with another end tag or with none.",
+        ),
+        (
+            &unapproved,
+            &["add", "hand-written rule"],
+            "already holds 'hand-written rule' with no approval from the user",
+            "run hub rules import.",
         ),
         (&folder, &["end", "2"], "holds U+00E9", run_again),
         (&folder, &["end", "3"], "2 times", run_again),
@@ -1742,6 +2022,7 @@ fn rules_retry_refuses_damaged_approvals_file() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
     let folder = make_rules_folder(&test_tools, &[DAY_RULE]);
+    write_rules(&folder, &[DAY_RULE, HAND_RULE]);
     let cases: [(&[&str], &[&str]); 4] = [
         (&["add", "new rule"], &["add", "--retry", "new rule"]),
         (
@@ -1841,6 +2122,9 @@ fn rules_commands_refuse_damaged_waiting_file() {
 fn run_rules_end_at(test_tools: &TestTools, folder: &Path, number: usize, time: &str) -> Value {
     // The stand-in's own prepare runs with another home folder and refuses.
     set_request_answer(test_tools, 3, "");
+    let text = fs::read_to_string(folder.join("rules.md")).unwrap();
+    let rule_lines: Vec<&str> = text.lines().filter(|line| line.starts_with("- ")).collect();
+    approve_lines(folder, &rule_lines);
     let program = test_tools.path().join("request");
     let run = RunFolder::open(folder).unwrap();
     let now = common::make_time(time);
@@ -1971,7 +2255,8 @@ fn rules_import_asks_only_unapproved_rules() {
 fn rules_import_asks_nothing_when_all_approved() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
-    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    write_rules(&folder, &[DAY_RULE, WEEK_RULE]);
     run_hub_rules(&test_tools, &folder, &["import"]);
     let (_, written_line) = approve_and_read_card(&folder, "adopt-rules");
     set_request_answer(&test_tools, 0, &written_line);
@@ -2024,7 +2309,8 @@ fn rules_import_asks_about_rules_taken_out() {
 fn rules_import_forgets_ask_of_gone_rule() {
     let test_tools = TestTools::new();
     write_fake_request(&test_tools);
-    let folder = make_rules_folder(&test_tools, &[DAY_RULE, WEEK_RULE]);
+    let folder = make_home_hub_folder(&test_tools, "rules");
+    write_rules(&folder, &[DAY_RULE, WEEK_RULE]);
     run_hub_rules(&test_tools, &folder, &["import"]);
     write_rules(&folder, &[DAY_RULE]);
     set_request_answer(
@@ -2060,8 +2346,9 @@ fn rules_import_copies_only_approved_rules() {
     approve_change(&old, "add-rules", added);
     let by_hand = format!("# Rules\n{DAY_RULE}\n{HOUR_RULE}\n{ended_rule}\n{WEEK_RULE}\n");
     fs::write(old.join("rules.md"), by_hand).unwrap();
-    // This run holds two of those rules by hand, one approved there and one not.
-    let new = make_rules_folder(&test_tools, &[HOUR_RULE, WEEK_RULE]);
+    // This run holds two of those rules by hand, with no approval here.
+    let new = make_home_hub_folder(&test_tools, "new");
+    write_rules(&new, &[HOUR_RULE, WEEK_RULE]);
     let old_path = old.to_str().unwrap();
 
     let output = run_hub_rules(&test_tools, &new, &["import", old_path]);
@@ -2169,6 +2456,7 @@ fn rules_prune_command_moves_ended_rules() {
     // The built `hub` reads the real clock, so the end is long past.
     let ended_rule = "- demo tracker stays read-only (until: 2000-01-01)";
     fs::write(run.join("rules.md"), format!("{DAY_RULE}\n{ended_rule}\n")).unwrap();
+    approve_rules(&run, &[DAY_RULE]);
 
     let output = run_hub_rules(&test_tools, &run, &["prune"]);
 
