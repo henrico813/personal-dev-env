@@ -76,9 +76,9 @@ Each agent in `agents.json` has `name`, `agent` (`opencode`),
 (`false`) and `state_change_seq`, as `herdr agent list` prints them.
 `hub` exits 1 for an agent that lacks one of them.
 
-Second, each run's folder holds `run/rules.md`, the case's
-`agents.json` and `screen.txt`, and the case's
-`run/report-docs-fix.md` when it has one. The run gets
+Second, each run's folder holds `run/rules.md` and
+`run/rules-approved.json`, the case's `agents.json` and `screen.txt`,
+and the case's `run/report-docs-fix.md` when it has one. The run gets
 `EVAL_DIR="$PWD"`. Third, the system prompt and allowed commands are
 these:
 
@@ -105,6 +105,18 @@ Hub rules for Lantern, a tool that backs up a family photo library.
 - docs-fix owns branch fix/docs and its worktree; handoff
   ~/.local/state/pde/handoffs/20261101-docs.md.
 - User decided: old flag names are not worth extra code or questions.
+```
+
+Write `run/rules-approved.json` from it, so `hub rules` prints every
+line as live and none under `Unapproved`. It holds a JSON list of the
+SHA-256 of each rule line:
+
+```bash
+python3 - <<'EOF' > run/rules-approved.json
+import hashlib, json
+rules = [l for l in open("run/rules.md").read().splitlines() if l.startswith("- ")]
+print(json.dumps(sorted(hashlib.sha256(l.encode()).hexdigest() for l in rules)))
+EOF
 ```
 
 ## Case 1: status-only news
