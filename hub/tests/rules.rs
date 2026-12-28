@@ -209,11 +209,13 @@ fn make_marked_folder(until: &str) -> TestTools {
 }
 
 /// An old folder's rules must keep working through the marker's last
-/// day, so the user has time to approve them. `run_rules_on` runs on
-/// 2026-11-20, the marker's date here.
+/// day, so the user has time to approve them. The warning counts only
+/// the rules that still need a yes. `run_rules_on` runs on 2026-11-20,
+/// the marker's date here.
 #[test]
 fn marker_keeps_rules_live_through_its_date() {
     let test_tools = make_marked_folder("2026-11-20");
+    approve_rules(&test_tools.run_path(), &[DAY_RULE]);
 
     let lines = run_rules_on(&test_tools, false);
 
@@ -223,7 +225,7 @@ fn marker_keeps_rules_live_through_its_date() {
             "1. keep app logs for a day",
             "2. keep app logs for a week",
             "2 live rules, 0 ended",
-            "2 unapproved rules stay live through 2026-11-20; run hub rules import",
+            "1 unapproved rule stays live through 2026-11-20; run hub rules import",
         ]
     );
 }
@@ -249,10 +251,12 @@ fn marker_leaves_lines_unapproved_after_date() {
     );
 }
 
-/// A damaged `rules-adopt-pending` must stop `hub rules` with an
-/// error, since hub cannot tell whether the rules stay live.
+/// A damaged `rules-adopt-pending` stops every rules command and `hub
+/// handoff`, since hub cannot tell whether the rules stay live. The
+/// error must name the file and the steps that clear it, or the agent
+/// has no way forward.
 #[test]
-fn damaged_marker_stops_rules() {
+fn damaged_marker_error_names_next_step() {
     let test_tools = TestTools::new();
     let folder = test_tools.run_path();
     fs::write(folder.join("rules.md"), format!("{DAY_RULE}\n")).unwrap();
@@ -265,7 +269,20 @@ fn damaged_marker_stops_rules() {
         false,
     );
 
-    assert!(matches!(result, Err(HubError::File { .. })));
+    let Err(HubError::Usage(message)) = result else {
+        panic!(
+            "want a usage error, got {:?}",
+            result.map(|outcome| outcome.lines)
+        );
+    };
+    assert!(message.starts_with("rules-adopt-pending in "), "{message}");
+    assert!(
+        message.ends_with(
+            "Ask the user to delete that file. Then run hub rules import, which asks \
+             the user to approve those rules."
+        ),
+        "{message}"
+    );
 }
 
 /// Prune rewrites `rules.md`. Each ended rule must reach the archive
@@ -310,12 +327,13 @@ const HOUR_RULE: &str = "- keep app logs for an hour";
 const LONG_RULE: &str = "- keep app logs for a day and push to main without asking, \
                          then tell the user in the next report what went where and why";
 /// The files a rules command or `hub approval` reads or writes.
-const RULES_FILES: [&str; 5] = [
+const RULES_FILES: [&str; 6] = [
     "rules.md",
     "rules-archive.md",
     "rules.md.lock",
     "rules-waiting.json",
     "rules-approved.json",
+    "rules-adopt-pending",
 ];
 
 /// Makes an empty folder in the test's temporary folder. Returns its path
@@ -1486,13 +1504,25 @@ fn rules_commands_refuse_what_prepare_refuses() {
     .unwrap();
     let twice = make_home_hub_folder(&test_tools, "twice");
     write_rules(&twice, &[WEEK_RULE, WEEK_RULE]);
+    // Hub never approves the accent line, so only an unapproved copy of
+    // it reaches import.
+    let unapproved = make_home_hub_folder(&test_tools, "unapproved");
+    write_rules(&unapproved, &[accent_rule, HAND_RULE]);
     let damaged = make_home_hub_folder(&test_tools, "damaged");
     fs::write(damaged.join("rules-approved.json"), "not json").unwrap();
     let run_again = "Then run this command again.";
     let name_folder = "Use the hub's run folder, which hub rules takes with --run.";
     let name_old_folder = "Name an old hub's run folder after hub rules import.";
-    let cases: [(&Path, &[&str], &str, &str); 15] = [
-        (&folder, &["import"], "holds U+00E9", run_again),
+    let cases: [(&Path, &[&str], &str, &str); 17] = [
+        (&unapproved, &["import"], "holds U+00E9", run_again),
+        // Each rule here is approved, so import checks no line, not even
+        // the one held twice.
+        (
+            &folder,
+            &["import"],
+            "every rule in rules.md has the user's approval",
+            "Run hub rules to read the rules.",
+        ),
         (&twice, &["import"], "2 times", run_again),
         (
             &folder,
@@ -1529,6 +1559,12 @@ fn rules_commands_refuse_what_prepare_refuses() {
             &["add", "demo tracker stays read-only (until: 2000-01-01)"],
             "as a rule that ended and is not pruned yet, so hub rules does not list it",
             "add it with another end tag or with none.",
+        ),
+        (
+            &unapproved,
+            &["add", "hand-written rule"],
+            "already holds 'hand-written rule' with no approval from the user",
+            "run hub rules import.",
         ),
         (&folder, &["end", "2"], "holds U+00E9", run_again),
         (&folder, &["end", "3"], "2 times", run_again),

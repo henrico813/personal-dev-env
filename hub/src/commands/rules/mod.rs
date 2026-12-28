@@ -55,12 +55,13 @@ const WAITING_FILE: &str = "rules-waiting.json";
 const ADOPT_MARKER_FILE: &str = "rules-adopt-pending";
 /// The files a rules command or `hub approval` reads or writes. A link in
 /// place of one would take a read or a write out of the run folder.
-const RULES_FILES: [&str; 5] = [
+const RULES_FILES: [&str; 6] = [
     "rules.md",
     ARCHIVE_FILE,
     RULES_LOCK,
     WAITING_FILE,
     APPROVED_FILE,
+    ADOPT_MARKER_FILE,
 ];
 
 /// Starts each rule's line in `rules.md`. `hub rules` and its commands show
@@ -209,8 +210,8 @@ pub(crate) fn sort_rules(text: &str, tools: &Tools<'_>, today: Date) -> SortedRu
 ///
 /// # Errors
 /// `HubError::File` when `rules.md` or `rules-adopt-pending` cannot be
-/// read or parsed, and `HubError::Usage` when `rules-approved.json` is
-/// damaged.
+/// read, and `HubError::Usage` when `rules-approved.json` or
+/// `rules-adopt-pending` is damaged.
 pub(crate) fn read_sorted_rules(
     run: &RunFolder,
     tools: &Tools<'_>,
@@ -229,9 +230,14 @@ pub(crate) fn read_sorted_rules(
     }
     match read_adopt_marker(run)? {
         Some(marker) if today <= marker.until => {
+            let count = unapproved.len();
+            let (noun, verb) = if count == 1 {
+                ("rule", "stays")
+            } else {
+                ("rules", "stay")
+            };
             sorted.warnings.push(format!(
-                "{} unapproved rules stay live through {}; run hub rules import",
-                unapproved.len(),
+                "{count} unapproved {noun} {verb} live through {}; run hub rules import",
                 marker.until
             ));
             return Ok(sorted);
@@ -250,17 +256,21 @@ pub(crate) fn read_sorted_rules(
 /// Reads `rules-adopt-pending`, where a missing file means no marker.
 ///
 /// # Errors
-/// `HubError::File` when the file cannot be read or parsed.
+/// `HubError::File` when the file cannot be read. `HubError::Usage` with
+/// the next step when it is not the marker the installer writes.
 fn read_adopt_marker(run: &RunFolder) -> Result<Option<AdoptMarker>, HubError> {
     let Some(text) = run.read_file_if_exists(ADOPT_MARKER_FILE)? else {
         return Ok(None);
     };
-    serde_json::from_str(&text)
-        .map(Some)
-        .map_err(|source| HubError::File {
-            path: run.path().join(ADOPT_MARKER_FILE),
-            source: source.into(),
-        })
+    serde_json::from_str(&text).map(Some).map_err(|_| {
+        HubError::Usage(format!(
+            "{ADOPT_MARKER_FILE} in {} is damaged, so hub cannot tell whether the rules \
+             the user has not approved stay live. Nothing changed. Ask the user to delete \
+             that file. Then run hub rules import, which asks the user to approve those \
+             rules.",
+            run.path().display()
+        ))
+    })
 }
 
 /// Removes `rules-adopt-pending`, where a missing file is no error.
