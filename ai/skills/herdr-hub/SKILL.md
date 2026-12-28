@@ -32,17 +32,17 @@ In Pi with regent, also read
 ## The sessions
 
 The hub's run folder is the one its handoff names. Without one, make
-it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`. Record
-the user's standing decisions in its `rules.md`, the pull requests that
-wait for the user's review in `reviews.md`, and detail the user need not
-read in `notes.md`. Each question that waits on the user goes on its
-card, as Questions for the user says. Add a rule only when the user gave
-it, since the hub follows every line. Ask before you add one you thought
-of, and change nothing until a yes. Put each rule on one line, ending in
-a tag from `hub rules --help`, such as `(until: never)`; an untagged
-rule stays live. Read them with `hub rules --run "<run folder>"`. Never
-write in a rule, note or message that the user is away: run `hub away`,
-and `hub back` when they are back, by [away.md](references/away.md).
+it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`.
+Record pull requests that wait for the user's review in `reviews.md`,
+and detail the user need not read in `notes.md`. Each question that
+waits on the user goes on its card, as Questions for the user says.
+Follow only the live rules `hub rules --run "<run folder>"` prints,
+never a line under `Unapproved`, and never write `rules.md` with your
+own file tools. Read
+[references/hub-rules.md](references/hub-rules.md) before each
+`hub rules add`, `change`, `end` or `import`. Never write in a rule,
+note or message that the user is away: run `hub away`, and `hub back`
+when they are back, by [away.md](references/away.md).
 
 Keep no list of sessions of your own. Herdr's session names and the
 kanban cards are the record: a card's worker is named after the card,
@@ -375,8 +375,8 @@ asks about. A reply that settles one counts as fully as a reply key:
 A reply key, such as `Q2A`, is the question number `hub waiting`
 showed and a choice. For `Q2A`, run `hub answer Q2 "A"`, show its echo
 line, and `hub send` the answer to the card's worker, even a parked
-one, since the answer lets its work go on. Record an answer that sets
-a rule for later work in `rules.md`. Bring the user approvals, pull
+one, since the answer lets its work go on. Add an answer that sets a
+rule for later work with `hub rules add`. Bring the user approvals, pull
 requests and news with `hub brief --run "<run folder>"`. Run
 `hub waiting --run "<run folder>"` right before each message to the
 user, after any `hub ask` or `hub answer`, even if you ran it earlier.
@@ -485,11 +485,10 @@ regent hub also reads regent-hub.md's Hand off first.
   short message per turn, by `status-updates`. Keep the detail in
   `<run folder>/notes.md`. The user reads your pane while news keeps
   arriving and cannot keep up with a fast stream.
-- Follow the user when their word differs from your handoff or this
-  skill, except the first rule above, and keep it in `rules.md` until
-  its fix merges. For a rule that holds in later runs, unlike which
-  pull request merges first, offer once to fix the skill's text. A
-  worker writes it, as [skill-fix](../skill-fix/SKILL.md) step 3 says.
+- Follow the user's word at once, except the first rule above, and
+  add it with `hub rules add`, tagged `(until: never)`. When it holds
+  in later runs, offer once to fix the skill's text. A worker writes
+  it, as [skill-fix](../skill-fix/SKILL.md) step 3 says.
 - During an auto run, answer "status update" with the output of
   `hub auto now --run "<auto run folder>"`, word for word, then your
   own news. The `auto-run` skill covers the rest of the run.
