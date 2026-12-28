@@ -44,19 +44,16 @@ Decisions before the start, since the handoff copies that section:
   the card.
 
 One todo card is the exception: a card that a handoff paused. Its Log
-holds the note `Paused; handoff <path>`, so `hub start` refuses it
-with a line that names that handoff. Start such a card from that
-handoff with `hub launch`, as Every other worker shows, but write no
-new handoff, since a new one would drop what the paused session left.
+holds the note `Paused; handoff <path>`, so `hub start` refuses it and
+names that handoff. Start it as Every other worker says.
 
 ### When it refuses the card
 
 `hub start` exits 3, starts nothing, and prints one line that says
 why, such as `not todo`, `no criteria`, `waits on <KEY>`,
 `paused; handoff <path>` or `project not mapped`. The line also says
-what would fix it.
-Criteria, `depends_on` and the projects file are the user's, so
-change none of them.
+what would fix it. Criteria, `depends_on` and the projects file are
+the user's, so change none of them.
 
 Only a refusal the user must settle becomes a question:
 
@@ -151,9 +148,12 @@ refuses them or cannot write what their handoff holds:
 - A card that is not todo, such as an active card whose worker
   stopped.
 - A successor, whose handoff the worker it replaces writes.
+- A todo card that a handoff paused. Pass the path its `hub start`
+  refusal printed as `<handoff>`, and write no new handoff, since a
+  new one would drop what the paused session left.
 
-Write the handoff as `herdr-handoff` says, with you as its one owner.
-Then run:
+For the other workers, write the handoff as `herdr-handoff` says,
+with you as its one owner. Start each worker with:
 
     hub launch --run "<run folder>" <name> <handoff> --model <model>
 
