@@ -13,7 +13,10 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ARCHIVE_FILE, RULE_START, RULES_FILES, RULES_LOCK, append_to_archive};
+use super::{
+    ARCHIVE_FILE, RULE_START, RULES_FILES, RULES_LOCK, append_to_archive, hash_line,
+    read_approved_hashes, write_approved_hashes,
+};
 use crate::commands::Outcome;
 use crate::shared::HubError;
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
@@ -39,7 +42,8 @@ const ASK_USER_TO_CORRECT: &str = "Ask the user to correct the line in rules.md 
 /// command takes only an exit 0 with this line for a written change.
 pub(super) const APPROVED_START: &str = "approved; ";
 /// Ends the refusal of a folder that is no hub's run folder.
-const USE_RUN_FOLDER: &str = "Use the hub's run folder, which hub rules takes with --run.";
+pub(super) const USE_RUN_FOLDER: &str =
+    "Use the hub's run folder, which hub rules takes with --run.";
 /// Ends a refusal once the user or the agent fixed what it names.
 pub(super) const ASK_AGAIN: &str = "Then run this command again.";
 
@@ -55,6 +59,9 @@ pub(super) enum ApprovalAction {
     Change,
     /// Moves the lines to `rules-archive.md`, as prune does.
     End,
+    /// Records the user's approval of lines that `rules.md` holds, and writes
+    /// no line. Only `hub rules import` files it.
+    Adopt,
 }
 
 impl ApprovalAction {
@@ -65,6 +72,7 @@ impl ApprovalAction {
             ApprovalAction::Add => "add-rules",
             ApprovalAction::Change => "change-rules",
             ApprovalAction::End => "end-rules",
+            ApprovalAction::Adopt => "adopt-rules",
         }
     }
 }
@@ -77,8 +85,10 @@ impl FromStr for ApprovalAction {
             "add-rules" => Ok(ApprovalAction::Add),
             "change-rules" => Ok(ApprovalAction::Change),
             "end-rules" => Ok(ApprovalAction::End),
+            "adopt-rules" => Ok(ApprovalAction::Adopt),
             _ => Err(format!(
-                "unknown action {}. Use one of add-rules, change-rules, end-rules.",
+                "unknown action {}. Use one of add-rules, change-rules, end-rules, \
+                 adopt-rules.",
                 replace_refused_characters(name)
             )),
         }
@@ -100,8 +110,11 @@ pub(super) struct RuleLines {
     pub(super) add: Vec<String>,
     /// Lines to take out of `rules.md`, which must hold each one once.
     pub(super) remove: Vec<String>,
-    /// A token that `hub rules add`, `change` and `end` make for each new
-    /// ask. `request` finds a saved request by the file's bytes, so the token
+    /// Lines to approve as `rules.md` holds them, each one once.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) adopt: Vec<String>,
+    /// A token that `hub rules add`, `change`, `end` and `import` make for each
+    /// new ask. `request` finds a saved request by the file's bytes, so the token
     /// keeps a new ask from reading the result of an earlier one for the same
     /// lines. Prepare takes it out, so the card and the payload hold none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,6 +221,9 @@ fn prepare_rule_change(
     runs_folder: &Path,
 ) -> Result<Value, String> {
     let change = check_rule_change(AdapterStep::Prepare, call, call_text, runs_folder)?;
+    // A damaged file would fail the write after the yes. This refusal also
+    // stops `--retry`, which skips hub's own check before asking.
+    read_approved_hashes(&change.run).map_err(|error| error.to_string())?;
     let text = change
         .run
         .read_optional_file("rules.md")
@@ -300,10 +316,12 @@ pub(super) fn check_lists_fit_action(
 ) -> Result<(), String> {
     let adds = !lines.add.is_empty();
     let removes = !lines.remove.is_empty();
+    let adopts = !lines.adopt.is_empty();
     let (fits, kinds) = match action {
-        ApprovalAction::Add => (adds && !removes, "add lines only"),
-        ApprovalAction::Change => (adds && removes, "remove and add lines"),
-        ApprovalAction::End => (!adds && removes, "remove lines only"),
+        ApprovalAction::Add => (adds && !removes && !adopts, "add lines only"),
+        ApprovalAction::Change => (adds && removes && !adopts, "remove and add lines"),
+        ApprovalAction::End => (!adds && removes && !adopts, "remove lines only"),
+        ApprovalAction::Adopt => (!adds && !removes && adopts, "adopt lines only"),
     };
     if fits {
         Ok(())
@@ -321,7 +339,8 @@ pub(super) fn check_lists_fit_action(
 pub(super) fn check_line_forms(lines: &RuleLines) -> Result<(), String> {
     let ask_user_to_correct = format!("{ASK_USER_TO_CORRECT} {ASK_AGAIN}");
     let proposed = lines.add.iter().map(|line| (line, false));
-    let held = lines.remove.iter().map(|line| (line, true));
+    let held = lines.remove.iter().chain(&lines.adopt);
+    let held = held.map(|line| (line, true));
     let mut seen = BTreeSet::new();
     for (line, is_held) in proposed.chain(held) {
         // A held line is one that `rules.md` holds. The agent cannot write it
@@ -456,10 +475,10 @@ pub(super) fn check_files_are_plain(run: &RunFolder) -> Result<(), String> {
 }
 
 /// Refuses lines that the text of `rules.md` cannot take as the card shows
-/// them. A remove line must be there once and an add line not at all.
+/// them. A remove or adopt line must be there once and an add line not at all.
 pub(super) fn check_lines_fit_rules(lines: &RuleLines, text: &str) -> Result<(), String> {
     let count_copies = |line: &String| count_line_copies(text, line);
-    for line in &lines.remove {
+    for line in lines.remove.iter().chain(&lines.adopt) {
         match count_copies(line) {
             0 => {
                 return Err(format!(
@@ -496,6 +515,8 @@ fn build_approval_card(action: ApprovalAction, lines: &RuleLines, folder: &Path)
         .iter()
         .map(|line| ("-", line))
         .chain(lines.add.iter().map(|line| ("+", line)))
+        // An adopt line gets two spaces for its mark, since `rules.md` keeps it.
+        .chain(lines.adopt.iter().map(|line| ("  ", line)))
         .collect();
     let diff: Vec<String> = marked
         .iter()
@@ -588,25 +609,45 @@ fn write_approved_change(
             "rules.md changed after the user was asked; ask again",
         ));
     }
-    // An `end` writes the archive first. So only a failed write of `rules.md`
-    // with no archive write before it reports as unchanged.
-    let is_end = *action == ApprovalAction::End;
-    if is_end {
+    let mut approved = read_approved_hashes(run).map_err(fail_unchanged)?;
+    // The archive gets each line taken out before `rules.md` loses it. There
+    // `hub rules import` reads that the user ended or changed a rule here.
+    let archives_old_lines = matches!(action, ApprovalAction::End | ApprovalAction::Change);
+    if archives_old_lines {
         append_to_archive(run, &lines.remove).map_err(|error| RunFailure {
             reason: error.to_string(),
             unchanged: false,
         })?;
     }
-    let kept = text
-        .lines()
-        .filter(|line| !lines.remove.iter().any(|old| old == line));
-    let new_text: String = kept
-        .chain(lines.add.iter().map(String::as_str))
-        .map(|line| format!("{line}\n"))
-        .collect();
-    write_file_whole(&run.path().join("rules.md"), &new_text).map_err(|error| RunFailure {
+    let keeps_rules_file = *action == ApprovalAction::Adopt;
+    if !keeps_rules_file {
+        let kept = text
+            .lines()
+            .filter(|line| !lines.remove.iter().any(|old| old == line));
+        let new_text: String = kept
+            .chain(lines.add.iter().map(String::as_str))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        write_file_whole(&run.path().join("rules.md"), &new_text).map_err(|error| RunFailure {
+            reason: error.to_string(),
+            unchanged: !archives_old_lines,
+        })?;
+    }
+    for line in &lines.remove {
+        approved.remove(&hash_line(line));
+    }
+    approved.extend(
+        lines
+            .add
+            .iter()
+            .chain(&lines.adopt)
+            .map(|line| hash_line(line)),
+    );
+    // The hashes come last. A failure here leaves an added rule with no
+    // approval, which `hub rules import` then asks about.
+    write_approved_hashes(run, &approved).map_err(|error| RunFailure {
         reason: error.to_string(),
-        unchanged: !is_end,
+        unchanged: keeps_rules_file,
     })?;
     Ok(describe_written_change(*action, lines))
 }
@@ -622,6 +663,10 @@ fn describe_written_change(action: ApprovalAction, lines: &RuleLines) -> String 
         ApprovalAction::Add => format!("added {} to rules.md", count_lines(&lines.add)),
         ApprovalAction::Change => format!("replaced {} in rules.md", count_lines(&lines.remove)),
         ApprovalAction::End => format!("moved {} to {ARCHIVE_FILE}", count_lines(&lines.remove)),
+        ApprovalAction::Adopt => format!(
+            "recorded the approval of {} of rules.md",
+            count_lines(&lines.adopt)
+        ),
     };
     format!("{APPROVED_START}{written}")
 }

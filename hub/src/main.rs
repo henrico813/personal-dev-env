@@ -309,6 +309,10 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
                 Some(RulesCommand::End { retry, number }) => {
                     (RuleChange::End { number: *number }, *retry)
                 }
+                Some(RulesCommand::Import {
+                    from: Some(old), ..
+                }) => return rules::copy_approved_rules(&tools, old, &run, now.date()),
+                Some(RulesCommand::Import { retry, from: None }) => (RuleChange::Import, *retry),
             };
             // pdev's `request` asks the user and runs `hub approval` after a yes.
             rules::run_rule_change(&tools, &run, &change, retry, Path::new("request"), &now)

@@ -335,9 +335,9 @@ pub enum Command {
     /// List or change the rules
     ///
     /// Alone, prints each rule whose end has not come with its number,
-    /// then a count. add, change and end ask the user first. A rule
-    /// ends at the tag at its end, as below. A rule with no tag, or
-    /// whose end cannot be checked, stays.
+    /// then a count. add, change, end and import with no RUN ask the
+    /// user first. A rule ends at the tag at its end, as below. A rule
+    /// with no tag, or whose end cannot be checked, stays.
     #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
@@ -808,6 +808,30 @@ as hub rules --help shows.")]
         /// The rule's number in hub rules
         #[arg(value_name = "N", value_parser = parse_rule_number)]
         number: usize,
+    },
+    /// Copy old rules, or approve hand-written
+    ///
+    /// With RUN, copies each live rule the user approved in that old
+    /// run folder into this run, asks nothing, and prints how many it
+    /// copied and why it left the others out. With no RUN, asks the
+    /// user once to approve each rule that rules.md holds with no
+    /// approval, such as one written by hand. Exit 3 means no answer
+    /// yet; run the same command again later. Any other exit above 0
+    /// prints what to do.
+    #[command(
+        after_help = "Example: hub rules import \\\n  ~/.local/state/herdr-hub.c1a
+
+A RUN that is no whole path is read
+from the folder this command runs in,
+not from --run."
+    )]
+    Import {
+        /// Ask again after exit 5
+        #[arg(long, conflicts_with = "from")]
+        retry: bool,
+        /// An old hub's run folder to copy from
+        #[arg(value_name = "RUN")]
+        from: Option<PathBuf>,
     },
 }
 
