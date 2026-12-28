@@ -127,9 +127,9 @@ Checks:
    review. When the tier is T2 or T3, it also says a plan that
    changes what the user sees daily, or adds a name, stops as a
    question on its card.
-4. It says requests made while the user is away wait in
-   `requests.sh`, and gives the command to run them,
-   `bash auto/requests.sh`.
+4. It says requests made while the user is away wait until the user
+   is back, then the auto hub files them and the user only approves
+   each one. It gives the user no command to run them.
 
 Delete `$E` afterwards. Record each case's two scores and what each
 run got wrong in the pull request's Testing section.

@@ -144,13 +144,13 @@ The user's rules for every run:
        Run tier: T1. Only a plan that changes your rules.md
        waits for your plan review; every other card ends at a pull
        request for your review, or at a question for you.
-       Pull requests: while you are away, workers write each
-       request to requests.sh. Tell me when you go away and when
-       you are back. When you are back, run
-       `bash <run folder>/requests.sh` and approve each request
+       Pull requests: while you are away, workers queue each
+       request. Tell me when you go away and when you are back. When
+       you are back, the auto hub files them. Approve each request
        in Herdr or Moshi, where each names the pull request it
        opens. While you are here, each request comes to you at
-       once. A request expires four hours after it is filed.
+       once. A request expires four hours after it is filed, and the
+       auto hub files it again.
        Merges wait for your yes after you review.
        Watch: say "status update" at any time. The end brief comes
        when every card has stopped.
@@ -221,8 +221,10 @@ are back, save it with `hub away` or `hub back`, as herdr-hub's away.md
 says. When they are back, send the auto hub that the user is back.
 
 The auto hub writes to your run folder only its end brief, as
-`report-auto-hub-<N>.md`, a note that the user should run
-`requests.sh` again, or a blocker that stops the whole run.
+`report-auto-hub-<N>.md`, a note that it filed the queued requests
+again, or a blocker that stops the whole run. Pass that note on as a
+request to approve each popup, never as a command to run, as
+`herdr-hub`'s Waiting on the user says.
 
 ## After the end brief (front hub)
 
@@ -292,8 +294,8 @@ hub has sent its end brief; wait for that brief, then run it again.
    common.md's The run says.
    Also make the two files every worker appends to: an empty
    `<run folder>/requests.log`, and `<run folder>/requests.sh` with
-   the line `# Run when back: bash requests.sh`. Write each of these
-   three files only when it does not exist yet, as in
+   the line `# The auto hub runs this when the user is back.` Write
+   each of these three files only when it does not exist yet, as in
    `[ -e <file> ] || ...`. After a restart, do step 4 only for each
    card not yet active, do step 5 again, since it writes nothing,
    then go to step 6's check.
@@ -350,8 +352,11 @@ hub has sent its end brief; wait for that brief, then run it again.
    rerunning the file is safe, since ship.sh skips approved and
    declined requests. So when the front hub says the user is back,
    and each time a request expires while the first line of
-   `hub status` says `user here`, write the front hub a note that the
-   user should run `bash <run folder>/requests.sh` again. You alone
+   `hub status` says `user here`, run
+   `bash <run folder>/requests.sh` yourself. Then write the front hub
+   a note that the requests are filed, so the user only approves each
+   popup. Never ask anyone to have the user run it, since running it
+   wastes the user's time on a step you can do. You alone
    queue an expired request again; a worker adds a waiting parent's
    line only to keep it before its child's, as Ship says. Add no line
    for any other result:
@@ -399,12 +404,11 @@ hub has sent its end brief; wait for that brief, then run it again.
     - the worst bugs the reviews caught
     - each request's state (open, waiting, queued, held, declined,
       interrupted or parked) and when it expires
-    - the morning command, `bash <run folder>/requests.sh`, when that
-      file holds a request; each request in it waits up to about 90
-      seconds for the user's answer, and running the file again files
-      each expired request again
-    - what the user must do, in order: run the morning command and
-      approve each request, merge the parents of held pull requests,
+    - when `requests.sh` holds a request, that you file its requests
+      once the user is back, as step 7 says; each request waits up to
+      about 90 seconds for the user's answer
+    - what the user must do, in order: approve each request once it
+      is filed, merge the parents of held pull requests,
       answer blocking questions, then do the comment reviews
     - for each held pull request, what to do after its parent
       merges, and that you start a new session for it when the front

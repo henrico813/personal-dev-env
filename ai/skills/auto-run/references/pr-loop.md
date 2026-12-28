@@ -204,7 +204,7 @@ script-checked jobs to the local model says.
    - Read whether the user is away with the command in common.md's
      The run. While it says `user away`, or prints neither state, do
      not rerun ship.sh. Add ship.sh's line to the run's `requests.sh`,
-     which the user runs when back, and set NEXT to
+     which the auto hub runs when the user is back, and set NEXT to
      `queued in requests.sh`. The auto hub made that file; only
      append to it. This snippet adds the line only when that file
      does not hold it yet:

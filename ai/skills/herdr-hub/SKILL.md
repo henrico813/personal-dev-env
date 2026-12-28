@@ -244,6 +244,13 @@ that names a request or an approval, read
 you tell the user what waits. This check goes once the hub's question
 queue lists live approvals itself.
 
+Never ask the user to run a script or command that files, refiles or
+refreshes pull request requests, the approval popups. Have the session
+that owns the request file it again: the card's worker, the auto run's
+hub, or a new worker. The user only approves the popup, since running
+such a script wastes their time on a step a session can do. A script
+that changes the user's login, token or setting is a different case.
+
 ## Cards
 
 Each machine runs its own hub and board, on that machine's default
