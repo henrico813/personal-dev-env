@@ -67,7 +67,7 @@ hold the calls to gh and herdr.
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
 | The context lines on the popup and the phone | `internal/approval/text.go` |
-| The card of a GitHub request, or its approval text | `internal/ghtool/text.go` |
+| The card of a GitHub request, how it lists the options, or its approval text | `internal/ghtool/text.go` |
 | Where the open popup's workspace is saved | `internal/approval/popup.go` |
 | How the popup looks | `internal/terminal/popup.go` |
 | What a key or tap does in the popup | `internal/terminal/input.go` |
@@ -119,6 +119,9 @@ Each approval promise, and the tests that fail when it breaks:
 |---|---|
 | gh posts the text the approver saw | `TestParseReadsEveryFlagForm`, `TestPostsApprovedTextAfterFileChanges` |
 | A request whose meaning to gh is unclear is refused | `TestParseRejectsUnsafeRequests` |
+| `gh` acts on the PR number and the repository the card showed, so a command with no PR number is refused | `TestRunNamesSavedRepoToGH`, `TestRequestWriteRefusesMissingPRNumber`, `TestPrepareRefusesMissingPRNumber` |
+| The popup's first screen and the phone question hold every option of a GitHub command | `TestBuildPRCardKeepsScreens`, `TestCardRepeatsOptionsCutFromHeader`, `TestPrepareRefusesOptionsBeyondFirstScreen` |
+| Only an ID of the saved form reaches a record file or a lock | `TestCheckRecordIDAcceptsOnlyHashes`, `TestLoadRecordRefusesPathInID`, `TestLockRefusesIDOutsideStateFolder` |
 | An approval covers one command, text, and directory | `TestRequestIDChangesWithPostedText`, `TestOtherDirectoryNeedsNewApproval` |
 | Only a typed yes or a second tap approves | `TestPromptNeedsDeliberateAnswer`, `TestPopupRejectsLoneY`, `TestPopupDiscardsEarlyInput`, `TestPopupAppliesTapAndSettleRules` |
 | A later answer cannot change a decision | `TestLateYesKeepsDeclinedRequest`, `TestMoshiAnswersPendingRequest` |

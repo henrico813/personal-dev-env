@@ -6,7 +6,7 @@
 |---|---|
 | `pde-gh-write pr OPERATION [ARGS]` | Record the request, wait for an answer, run `gh` once |
 | `pde-gh-write --retry pr OPERATION [ARGS]` | The same, but a request whose `gh` run failed is asked again as a new request; any other request is handled as without `--retry` |
-| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no` |
+| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no`. The ID has the form in [Request ID](request-command.md#request-id) |
 | `pde-pr-approve --herdr-popup` | Run by Herdr to draw the popup, starting with the request in `PDE_REQUEST_ID` |
 | `pde-pr-approve --herdr-inbox` | Open the popup on the oldest pending request, dismissed or not; with none, on [other machines](#other-herdr-machines) when one is saved; or say why it cannot |
 | `pde-pr-approve --moshi-ask ID` | Not for people: started by the program that files a request, such as `pde-gh-write`, to send the phone question and save the answer |
@@ -28,6 +28,38 @@ posts:
   `internal/ghtool/request.go` does not list for that operation, since
   `gh` may take it as that option's value.
 - `--` and everything after it.
+
+Refused, because the approval could not name one pull request:
+
+- A command, other than `pr create`, with no pull request number, or
+  with a branch in its place. `gh` would act on the pull request of the
+  branch checked out when it runs. Give the number, which
+  `gh pr view --json number` prints.
+- A pull request URL as the target, for every operation. `gh` takes
+  the repository from the URL, even with `--repo`. Give the number and
+  `--repo OWNER/REPO`.
+- An option that the program does not know, placed before the number,
+  for every operation but `pr create`. `targetFlags` and `valueFlags`
+  in `internal/ghtool/request.go` list the known ones. Give the number
+  right after the operation.
+- An argument that is not an option after `pr create`, such as
+  `pr create 12`. `gh pr create` takes options only.
+
+The first line of the card lists every option of the command after the
+number, such as `comment #12 --delete-last --yes`. It leaves out the
+repository, the title and the body, which have their own lines, and
+shows `empty title` or `empty body` for one the command sets to
+nothing. The phone question shows that line whole. The popup's header
+shows at least 28 characters of it. For a longer line, the rows below
+the title list the options again, and the first starts with `options:`.
+
+Refused, because the popup's first screen could not show every option:
+
+- A command whose options, with `options: ` in front, need more than
+  three rows of 37 characters. Options of up to 102 characters always
+  fit, and up to 104 fit when the rows break between words. A value
+  longer than a row goes on in the next row. Leave out options that
+  repeat a default, or use several commands.
 
 Refused before anyone is asked, when the checkout has a `ci/scan`
 script: a title or body that `ci/scan text` finds private text in, or
@@ -216,7 +248,7 @@ GitHub's adapter fills its card like this:
 
 | Line | Holds | Source |
 |---|---|---|
-| 1 | `comment #12`, `merge #185`, or `create PR`; `merge PR` when the number is unclear | The command |
+| 1 | `comment #12`, `merge #185`, or `create PR`, then the command's options, as in `merge #185 --squash` | The command |
 | 2 | The repository, or `dir: ` and the folder name when `gh` finds none | `--repo`, otherwise `gh repo view` |
 | 4 | The new title when the request sets one, otherwise the PR's current title | The command, otherwise `gh pr view` |
 
@@ -465,7 +497,7 @@ The `payload` of a `github` record holds the approved `gh pr` command:
 | `body_file` | `body` is sent to `gh` on standard input |
 | `approval_text` | The text the approver reads, also saved as `card.full` |
 | `gh` (optional) | The real `gh` found at creation; a run uses it when its own `PATH` holds no `gh` |
-| `repo` (optional) | `--repo` value, or the repository `gh` found |
+| `repo` (optional) | `--repo` value, or the repository `gh` found. The run names it to `gh` in `GH_REPO` |
 | `pr_title` (optional) | Current PR title, when the request sets none |
 
 ### Another Tool's Popup
@@ -537,21 +569,22 @@ an `action` that is not the `gh pr` subcommand in `args`. It also runs
 the `ci/scan` check on the title and body.
 
 The adapter is not asked for the ID. Looked-up values, such as the
-repository name and the PR title, are never part of it. `--retry`, an
+repository name and the PR title, are never part of it. The PR number
+is part of it, inside `args`, so a command on two pull requests makes
+two requests. The same `pr create` with the same text, filed from one
+folder on two branches, is one request, and it runs once, for the
+branch checked out when it runs. `--retry`, an
 option of `pde-gh-write`, is left out too, so a rerun without it finds
 the same request.
 
 ## PR Number
 
-The PR number or branch is the first argument that is not an option or an
+The PR number is the first argument that is not an option or an
 option's value. In `gh pr edit --base main 12`, that is `12`. `pr create`
 has no PR number. When an option the program does not know comes before
-the number, the write still works, but:
-
-- The popup and the phone show `merge PR` instead of `merge #12`, and no
-  current PR title.
-- For `pr edit`, the approval screen shows `Cannot show current values: the
-  PR number or branch is unclear.` instead of the old values.
+the number, the command is refused, since that option may take the
+number as its value. A command with no number, with a branch in its
+place or with a URL is refused too.
 
 ## Limits
 

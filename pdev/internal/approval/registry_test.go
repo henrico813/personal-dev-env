@@ -146,7 +146,7 @@ esac`)
 		t.Fatal(err)
 	}
 	result, err := adapter.Run(context.Background(), RunInput{
-		ID:        "req1",
+		ID:        makeTestID("req1"),
 		Action:    "add-rules",
 		Directory: dir,
 		Payload:   prepared.Payload,

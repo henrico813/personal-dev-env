@@ -46,17 +46,17 @@ func TestStartWaitingProgramsHonorsCardPhone(t *testing.T) {
 		t.Run(tc.phone, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("HERDR_ENV", "")
-			rec := &Record{Version: RecordVersion, ID: "req1", State: StatePending, Card: Card{Phone: tc.phone}}
+			rec := &Record{Version: RecordVersion, ID: makeTestID("req1"), State: StatePending, Card: Card{Phone: tc.phone}}
 			if err := rec.SaveChange(); err != nil {
 				t.Fatal(err)
 			}
 
-			start, err := StartWaitingPrograms("req1", "/bin/true", func(*Record) {})
+			start, err := StartWaitingPrograms(makeTestID("req1"), "/bin/true", func(*Record) {})
 
 			if err != nil {
 				t.Fatal(err)
 			}
-			saved, err := LoadRecord("req1")
+			saved, err := LoadRecord(makeTestID("req1"))
 			if err != nil {
 				t.Fatal(err)
 			}

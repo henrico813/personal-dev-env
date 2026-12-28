@@ -98,7 +98,7 @@ func TestRunnerRunsRegisteredProgramOnceApproved(t *testing.T) {
 	program := registerTrackerProgram(t, trackerScript)
 	poll := 10 * time.Millisecond
 	approvaltest.Replace(t, &runnerPoll, poll)
-	rec := saveTrackerRecord(t, "late", program, approval.StatePending)
+	rec := saveTrackerRecord(t, approvaltest.MakeRecordID("late"), program, approval.StatePending)
 
 	// Start the runner on the pending request and let it check the record a
 	// few times.
@@ -142,7 +142,7 @@ func TestRunnerRunsRegisteredProgramOnceApproved(t *testing.T) {
 func TestStartOwnRunnerRunsApprovedRequest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	program := registerTrackerProgram(t, trackerScript)
-	rec := saveTrackerRecord(t, "lost", program, approval.StateApproved)
+	rec := saveTrackerRecord(t, approvaltest.MakeRecordID("lost"), program, approval.StateApproved)
 	// Callers hold the request lock, and the runner waits for it.
 	lock, err := approval.Lock(rec.ID)
 	if err != nil {

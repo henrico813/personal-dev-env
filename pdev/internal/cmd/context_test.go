@@ -78,9 +78,9 @@ esac`)
 	rec.SessionID = "ses_1"
 	saveRequest(t, rec)
 
-	notifyHerdr("ctx")
+	notifyHerdr(approvaltest.MakeRecordID("ctx"))
 
-	got, err := approval.LoadRecord("ctx")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("ctx"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +116,9 @@ esac`)
 	rec.Card.Where = "owner/repo"
 	saveRequest(t, rec)
 
-	notifyHerdr("sub")
+	notifyHerdr(approvaltest.MakeRecordID("sub"))
 
-	got, err := approval.LoadRecord("sub")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("sub"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,9 +181,9 @@ esac`)
 
 	// Start the notification, and approve the request while it waits on the
 	// gate.
-	go notifyHerdr("race")
+	go notifyHerdr(approvaltest.MakeRecordID("race"))
 	waitForFile(t, waiting)
-	if code := saveAnswer("race", approval.ChoiceYes); code != 0 {
+	if code := saveAnswer(approvaltest.MakeRecordID("race"), approval.ChoiceYes); code != 0 {
 		t.Fatalf("saveAnswer returned %d", code)
 	}
 	// Release the notification and wait for it to finish.

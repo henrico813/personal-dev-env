@@ -90,7 +90,9 @@ func printHelp() {
 
 Each command becomes an approval request for the user, and gh runs it once
 approved. Rerun the exact command to read the result. --retry asks again
-after a failed gh run. For gh's own options, run gh pr <command> --help.
+after a failed gh run. Every command but pr create needs the pull request's
+number, which gh pr view --json number prints. For gh's own options, run
+gh pr <command> --help.
 `, strings.Join(ListWriteOperations(), "|"))
 }
 

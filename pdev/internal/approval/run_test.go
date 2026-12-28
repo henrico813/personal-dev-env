@@ -64,11 +64,11 @@ func saveApproved(t *testing.T, id string) string {
 // The run log counts the real runs of each request ID. A rerun that only
 // reports the saved result must add no line, or it would look like a new run.
 func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
-	dir := saveApproved(t, "req1")
+	dir := saveApproved(t, makeTestID("req1"))
 	runner := &countingRunner{}
 
-	first, _, firstErr := RunApproved("req1", runner)
-	second, result, secondErr := RunApproved("req1", runner)
+	first, _, firstErr := RunApproved(makeTestID("req1"), runner)
+	second, result, secondErr := RunApproved(makeTestID("req1"), runner)
 
 	if firstErr != nil || secondErr != nil || first != OutcomeRan || second != OutcomeRanEarlier || result.Output != "done\n" {
 		t.Fatalf("outcomes %v then %v with %q, errors %v and %v", first, second, result.Output, firstErr, secondErr)
@@ -79,7 +79,7 @@ func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
 	loggedOnce := len(lines) == 1
-	loggedDemoRun := strings.HasPrefix(lines[0], "req1 demo ")
+	loggedDemoRun := strings.HasPrefix(lines[0], makeTestID("req1")+" demo ")
 	if !loggedOnce || !loggedDemoRun {
 		t.Errorf("run log %q, want one line for req1 and demo", log)
 	}
@@ -88,11 +88,11 @@ func TestRunApprovedRerunReportsResultWithoutLogging(t *testing.T) {
 // A Runner error, such as a timeout, means the tool may already have
 // changed. Running the request again could make the change twice.
 func TestRunApprovedNeverRetriesRunnerError(t *testing.T) {
-	saveApproved(t, "req2")
+	saveApproved(t, makeTestID("req2"))
 	runner := &countingRunner{err: errors.New("timed out")}
 
-	first, _, err := RunApproved("req2", runner)
-	second, _, _ := RunApproved("req2", runner)
+	first, _, err := RunApproved(makeTestID("req2"), runner)
+	second, _, _ := RunApproved(makeTestID("req2"), runner)
 
 	if first != OutcomeInterrupted || err == nil || second != OutcomeInterrupted || runner.calls != 1 {
 		t.Errorf("outcomes %v (%v) then %v after %d runs, want interrupted twice after 1", first, err, second, runner.calls)
@@ -102,16 +102,16 @@ func TestRunApprovedNeverRetriesRunnerError(t *testing.T) {
 // The popup and the phone question hold Lock while they save an answer. A run
 // under another lock could run a request the user is declining at that moment.
 func TestRunApprovedWaitsForRecordLock(t *testing.T) {
-	saveApproved(t, "req3")
+	saveApproved(t, makeTestID("req3"))
 	runner := reportingRunner{ran: make(chan struct{}, 2)}
-	lock, err := Lock("req3")
+	lock, err := Lock(makeTestID("req3"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan Outcome, 1)
 
 	go func() {
-		outcome, _, _ := RunApproved("req3", runner)
+		outcome, _, _ := RunApproved(makeTestID("req3"), runner)
 		done <- outcome
 	}()
 
