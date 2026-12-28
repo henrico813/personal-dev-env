@@ -29,6 +29,23 @@ export interface Question {
 /** One session that waits in its own tab, such as `docs-fix` with why `blocked`. */
 export interface WaitingSession { name: string; why: string }
 
+/** One card with its state. `next` and `readiness` are the hub's words, such as `fix_ci`. */
+export interface CardRow {
+  key: string;
+  project: string;
+  title: string;
+  /** `card`'s word for the stage, such as `in-review`. */
+  stage: string;
+  readiness: string;
+  waiting_on: string | null;
+  next: string;
+  /** Such as `PR #336 fails`. */
+  next_detail: string | null;
+  /** True when the next step is the user's to do. */
+  needs_owner: boolean;
+  work_summary: string | null;
+}
+
 /** A stage's count and limit. `limit` is null when `card board` failed. */
 export interface StageCount { count: number; limit: number | null }
 
@@ -66,6 +83,9 @@ export interface ExecResult { stdout: string; stderr: string; code: number; kill
  * turns a throw into code 1 too.
  */
 export type Exec = (command: string, args: string[], options?: { timeout?: number }) => Promise<ExecResult>;
+
+/** What a hub call did, as the line to show, whether it worked, and whether the board must be read again. */
+export interface ActResult { ok: boolean; line: string; reread: boolean }
 
 /** The extension's memory between reads. */
 export interface BoardState {

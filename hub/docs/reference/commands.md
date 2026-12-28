@@ -1246,7 +1246,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   `1 waiting  2 since  3 active  4 sessions and machine  5 review  ? help  q quit`.
   On pages 1 to 5 the bottom line reads `esc back  ? help` and the
   status. On a details page and a help page it reads
-  `tap or q to go back`.
+  `tap or q to go back`, and on a todo card's details page
+  `s start  tap or q to go back`.
 - `NO_COLOR` turns colors off. Each color means one thing: cyan at
   work, magenta waits on you, green ready for review, passing,
   finished or ok, yellow held up, such as Blocked, `none` or a
@@ -1334,6 +1335,17 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   from any hub, and shows its output, with a `kept` line for any
   it now keeps. Any other key or a tap cancels. With nothing
   to close or no hub running, c says so and changes nothing.
+- s, on a todo card's details page, reads the model a worker of the
+  card would run on, and the page shows `reading the model` above
+  its bottom line meanwhile. The board then asks
+  `Start KEY in PROJECT on MODEL?`. Enter starts the worker in the
+  folder of the one running hub that is not an auto run, as
+  `hub start --run DIR KEY --model MODEL` does, and shows its
+  output. Enter counts once the question has shown for 1 second
+  and no key came for 0.7 seconds. Any other key or a tap cancels.
+  With none or several such hubs, s says so and starts nothing.
+  When the card cannot start, the page shows the reason above its
+  bottom line. Under `--control`, s starts nothing and says so.
 - A visit is one stretch of the user using the board, ended by
   10 quiet minutes with no key or tap. The board saves the time
   of the user's latest key or tap in
@@ -1432,7 +1444,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   `wheel down`. KEY is `enter`, `esc`, `space`, `tab`, `up`,
   `down`, `pageup`, `pagedown`, `ctrl-c` or one character, such as
   `q`. The hidden `--control`, which tests use, takes the same
-  steps but never jumps or cleans.
+  steps but never jumps or cleans, reads no model and starts no
+  card.
 
 "Screens agents can see and tap" in the [README](../../README.md)
 describes the element JSON and the rules every such screen follows.

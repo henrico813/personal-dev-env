@@ -3,7 +3,8 @@
  * open `/q` screen and the hub's sidebar count follow, the user picks an
  * answer in `/q` or `/qq`, `saveAnswer` saves it, `sendAnswerMessage`
  * tells the hub agent, and a new read follows. `/qr` and `/ql` list the
- * in-review and active cards. `/qu` lists all that waits on the user.
+ * in-review and active cards. `/qt` lists the todo cards and starts
+ * one. `/qu` lists all that waits on the user.
  * Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -25,7 +26,7 @@ import {
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
 import { drawQueue, readQueue } from "./queue.ts";
-import { openStageList } from "./stage-screen.ts";
+import { openStageList, openTodoList } from "./stage-screen.ts";
 
 /** The chat entry `/qu` appends. Like help, it never reaches the model. */
 const QUEUE_ENTRY = "regent-queue";
@@ -34,7 +35,7 @@ const QUEUE_ENTRY = "regent-queue";
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, the answer
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, the answer
  * line and the prompt line. Their help is `ANSWER_HELP` in
  * answer-help.ts.
  */
@@ -125,6 +126,14 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "ql");
       await openStageList(ctx, exec, "active", "ql", actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerCommand("qt", {
+    description: "List the todo cards and start one",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qt");
+      await openTodoList(ctx, exec, actions);
       redrawStrip(true);
     },
   });

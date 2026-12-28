@@ -1,12 +1,12 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql` and the board
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt` and the board
  * strip's legend. Kept apart from `answer-path.ts`, which needs Pi,
  * so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
@@ -64,6 +64,20 @@ export const ANSWER_HELP: HelpSection[] = [
       { term: "q", text: "close from details" },
       { term: "?", text: "close, and print this help" },
       { term: "Esc", text: "go back, or close" },
+    ],
+  },
+  {
+    command: "qt",
+    usage: "list the todo cards and start one",
+    title: "/qt: list the todo cards and start one",
+    rows: [
+      { term: "", text: 'Each row starts with the readiness hub gives the card. "rdy" is ready, "wait" waits on another card, and "crit" needs criteria. s reads the model, which can take a minute, and shows a confirm line with the card, project and model. Only Enter on that line starts the card, and only a second after the line shows.' },
+      { term: "j k", text: "move through the cards" },
+      { term: "g G", text: "first or last card" },
+      { term: "Enter", text: "show a card's project and first criterion; on the confirm line, start the card" },
+      { term: "s", text: "read the model and ask to start the card" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "cancel, go back, or close" },
     ],
   },
   {

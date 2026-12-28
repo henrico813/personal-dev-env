@@ -132,6 +132,7 @@ impl Panel {
                 "BLOCKED: someone outside the hub has to act. UP NEXT: planned. DRAFT: an idea.",
                 "Each row starts with its status: run, you, idle or none.",
                 "Tap a group to fold it, a row to read it.",
+                "On an UP NEXT card's page, s reads the model and asks before a worker starts. Enter starts it, and any other key or a tap cancels.",
             ],
             Panel::Machine => &[
                 "SESSIONS AND MACHINE",

@@ -18,8 +18,8 @@
 //! and can take half a minute, so the keys and the mouse would freeze if
 //! the drawing thread waited for it. For the same reason, a details
 //! page reads its card's note on a thread of its own. The reading
-//! thread also runs a jump to a session and the clean pass after c
-//! and y.
+//! thread also runs a jump to a session, the clean pass after c and
+//! y, and a todo card's start after s and Enter.
 
 mod away;
 mod board_json;
@@ -43,7 +43,7 @@ mod view;
 
 use std::fs;
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,9 +54,10 @@ use std::time::{Duration, Instant};
 use crossterm::event;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use serde::Deserialize;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-use crate::commands::{Outcome, clean};
+use crate::commands::{Outcome, clean, start};
 use crate::external::cards::{CardCli, CardKey, CardNote, Cards};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, OwnedTools, Tools};
@@ -65,6 +66,8 @@ use queue::{BoardReading, read_board_reading};
 use seen::Visits;
 use terminal::Screen;
 use view::{Board, Step};
+
+pub use view::StartPlan;
 
 pub use board_json::print_board_json;
 pub use control::{control_board, dump_board};
@@ -102,6 +105,16 @@ enum Job {
         runs: Vec<PathBuf>,
         names: Vec<String>,
     },
+    /// Pick the one run of these that is not an auto run, and read
+    /// there the model that would start this card's worker, with a
+    /// dry run of `start::run_start`.
+    PreviewStart { runs: Vec<PathBuf>, key: CardKey },
+    /// Start this card's worker on this model in this run.
+    StartCard {
+        run: PathBuf,
+        key: CardKey,
+        model: String,
+    },
 }
 
 /// What the reader thread sends back to the board.
@@ -113,6 +126,23 @@ enum Reply {
     JumpFailed(String),
     /// The clean pass's lines, or why it could not run.
     Cleaned(Vec<String>),
+    /// The run and model read for this card's start, or why the card
+    /// cannot start.
+    StartPreviewed(CardKey, Result<StartPlan, String>),
+    /// A start's lines, or why it failed.
+    Started(Vec<String>),
+}
+
+/// What s shows on a todo card's page when every running hub is an
+/// auto run, which the board never starts a card in.
+const ONLY_AUTO_RUNS: &str = "only auto runs running; use hub start --run DIR";
+
+/// The line a dry run of `start::run_start` prints, such as
+/// `{"handoff":"PATH","model":"MODEL"}`. The board reads only the
+/// model.
+#[derive(Deserialize)]
+struct StartPreview {
+    model: String,
 }
 
 /// Reads `COLSxROWS`, such as `40x16`, with neither number zero.
@@ -215,6 +245,14 @@ pub fn run_board(
                 }
                 Ok(Reply::Cleaned(lines)) => {
                     board.show_clean_output(lines);
+                    changed = true;
+                }
+                Ok(Reply::StartPreviewed(key, plan)) => {
+                    board.show_start_preview(&key, plan, Instant::now());
+                    changed = true;
+                }
+                Ok(Reply::Started(lines)) => {
+                    board.show_start_output(lines);
                     changed = true;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -343,6 +381,12 @@ fn follow_step(
         Step::Clean { runs, names } => {
             let _ = jobs.send(Job::Clean { runs, names });
         }
+        Step::PreviewStart { runs, key } => {
+            let _ = jobs.send(Job::PreviewStart { runs, key });
+        }
+        Step::StartCard { run, key, model } => {
+            let _ = jobs.send(Job::StartCard { run, key, model });
+        }
         Step::ReadCard(key) => read_card_aside(cards, key, notes),
         Step::Stay => {}
     }
@@ -403,7 +447,105 @@ fn run_job(tools: &Tools<'_>, time_zone: &TimeZone, job: Job, replies: &Sender<R
             let _ = replies.send(Reply::Cleaned(lines));
             true
         }
+        Job::PreviewStart { runs, key } => {
+            let plan = read_start_model(tools, time_zone, &runs, &key);
+            let _ = replies.send(Reply::StartPreviewed(key, plan));
+            false
+        }
+        Job::StartCard { run, key, model } => {
+            let lines = start_confirmed_card(tools, time_zone, &run, &key, model);
+            let _ = replies.send(Reply::Started(lines));
+            true
+        }
     }
+}
+
+/// Returns the run and the model a start of `key` from the board
+/// would use, or why the card cannot start. The run is the one of
+/// `runs` that is not an auto run, and the model comes from a dry run
+/// there, which moves no card and starts no worker.
+pub fn read_start_model(
+    tools: &Tools<'_>,
+    time_zone: &TimeZone,
+    runs: &[PathBuf],
+    key: &CardKey,
+) -> Result<StartPlan, String> {
+    let run = pick_start_run(runs)?;
+    let options = start::StartOptions {
+        role: start::Role::Impl,
+        model: None,
+        dry_run: true,
+        json: true,
+    };
+    let lines = run_card_start(tools, time_zone, &run, key, &options)?;
+    let preview = lines
+        .first()
+        .and_then(|line| serde_json::from_str::<StartPreview>(line).ok());
+    let model = preview
+        .map(|preview| preview.model)
+        .ok_or_else(|| "hub start gave no model".to_owned())?;
+    Ok(StartPlan { run, model })
+}
+
+/// Returns the one run of `runs` that is not an auto run, or the line
+/// that says why none or several are left. `hub start` also guesses
+/// among resting folders, and the board never does, so a board start
+/// cannot land in an auto run.
+fn pick_start_run(runs: &[PathBuf]) -> Result<PathBuf, String> {
+    let mut own_runs = Vec::new();
+    for run in runs {
+        let is_auto_run = RunFolder::open(run)
+            .and_then(|folder| folder.is_approved_auto_run())
+            .map_err(|error| error.to_string())?;
+        if !is_auto_run {
+            own_runs.push(run);
+        }
+    }
+    match own_runs.as_slice() {
+        [run] => Ok((*run).clone()),
+        [] => Err(ONLY_AUTO_RUNS.to_owned()),
+        several => Err(format!(
+            "{} hubs running; use hub start --run DIR",
+            several.len()
+        )),
+    }
+}
+
+/// Starts `key`'s worker on `model`, both of which the start dialog
+/// showed, in `run`, where that model was read. Returns the start's
+/// lines or why it failed.
+pub fn start_confirmed_card(
+    tools: &Tools<'_>,
+    time_zone: &TimeZone,
+    run: &Path,
+    key: &CardKey,
+    model: String,
+) -> Vec<String> {
+    let options = start::StartOptions {
+        role: start::Role::Impl,
+        model: Some(model),
+        dry_run: false,
+        json: false,
+    };
+    run_card_start(tools, time_zone, run, key, &options)
+        .unwrap_or_else(|reason| vec![format!("start failed: {reason}")])
+}
+
+/// Runs `start::run_start` for `key` in `run` with `options`, and
+/// returns its lines or the error's text.
+fn run_card_start(
+    tools: &Tools<'_>,
+    time_zone: &TimeZone,
+    run: &Path,
+    key: &CardKey,
+    options: &start::StartOptions,
+) -> Result<Vec<String>, String> {
+    let now = Timestamp::now().to_zoned(time_zone.clone());
+    let started = RunFolder::open(run)
+        .and_then(|folder| start::run_start(tools, &folder, key, options, &now));
+    started
+        .map(|outcome| outcome.lines)
+        .map_err(|error| error.to_string())
 }
 
 /// Runs the clean pass on `names` in the first of `runs`, the runs the

@@ -550,6 +550,23 @@ fn control_board_open_card_reads_unread_note() {
     );
 }
 
+/// An agent driving the board with `--control` must not start a card,
+/// so s on a todo card's page says why. Without that line the agent
+/// sees nothing happen and cannot tell a refusal from a slow read.
+#[test]
+fn control_board_s_explains_why_nothing_starts() {
+    let test_tools = make_tools_with_todo_card();
+
+    let steps = "tap block:active\ntap card:DEMO-KB-007\npress s\n";
+    let (result, screens) = control(&test_tools, steps);
+
+    result.unwrap();
+    let details = screens[3]["lines"].as_array().unwrap();
+    let refusal = Value::from("a start runs only on the live board");
+    assert!(details.contains(&refusal), "got {details:?}");
+    assert!(test_tools.herdr.started.borrow().is_empty());
+}
+
 /// An agent that taps an id the screen does not show must learn which
 /// step failed. Going on would show it screens that follow from a tap
 /// that never happened.
