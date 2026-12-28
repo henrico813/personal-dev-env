@@ -184,10 +184,11 @@ tools, so you never read half a report.
   it to the review list, as Merges says.
 - A merged pull request: check the merge. For a personal-dev-env pull
   request, also check that `pde-installer update` ran. Then accept the
-  work yourself, such as by moving its card to `done`. Do not ask
-  the user, who already approved the merge. A merge worker's summary
-  shows the merge, and the update when it ran with `--update`, so
-  start no other session to check either.
+  work yourself: tick each box the evidence shows checked, then rerun
+  `card merged`, as [tick-criteria](references/tick-criteria.md) says.
+  Do not ask the user, who already approved the merge. A merge
+  worker's summary shows the merge, and the update when it ran with
+  `--update`, so start no other session to check either.
 - Status-only news, such as a passed rehearsal: send the worker
   nothing, and tell the user nothing about it.
 - A change of owner: note it on the card with `card note`, and tell
@@ -415,16 +416,8 @@ to merge, since a message reopens it; hand its merge to a merge worker
 as [references/merge-worker.md](references/merge-worker.md) says.
 
 The first message that shows the user a pull request or a research
-note says each of these:
-
-- What changes for the user.
-- The result the user can look for after trying it.
-- Why that result proves the change. When the change has no result
-  to look for, say "nothing visible", and quote the changed line and
-  the test that covers it.
-- What was tested and what was not.
-- For a new skill or tool, why no existing one can hold it.
-- Your recommendation.
+note says each item in
+[references/first-message.md](references/first-message.md).
 
 Never read a research note in full. Have a `local-read` job quote it,
 check the quotes with `check_quotes.py`, read only the sections that

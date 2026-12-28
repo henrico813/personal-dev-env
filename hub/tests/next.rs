@@ -493,6 +493,41 @@ fn run_next_wakes_once_per_board_crossing() {
     );
 }
 
+/// The hub must hear once that a merge left a card open, with what
+/// holds it, so it ticks what was checked or asks the user. Silence
+/// leaves the card for the user to close by hand, and a line on every
+/// check costs a hub turn each time. A later reason must print again,
+/// since the card is still open.
+#[test]
+fn run_next_prints_each_merge_wait_once() {
+    let mut test_tools = TestTools::new();
+    let key = "DEMO-KB-007".to_owned();
+    test_tools.cards.stages.insert(key.clone(), Stage::Active);
+    let two_unticked = "2 unticked in Acceptance Criteria".to_owned();
+    test_tools
+        .cards
+        .merge_waits
+        .insert(key.clone(), two_unticked);
+
+    let first = check_once(&test_tools);
+    forget_minute_pass(&test_tools);
+    let same_reason = check_once(&test_tools);
+    let one_unticked = "1 unticked in Acceptance Criteria".to_owned();
+    test_tools.cards.merge_waits.insert(key, one_unticked);
+    forget_minute_pass(&test_tools);
+    let new_reason = check_once(&test_tools);
+
+    assert_eq!(
+        first,
+        "card open after merge DEMO-KB-007: 2 unticked in Acceptance Criteria (hub -)"
+    );
+    assert_eq!(same_reason, "timeout (hub -)");
+    assert_eq!(
+        new_reason,
+        "card open after merge DEMO-KB-007: 1 unticked in Acceptance Criteria (hub -)"
+    );
+}
+
 /// `run_next` must name finished sessions and leave them open, so the
 /// hub decides when to run `run_clean`. A minute pass that closed them
 /// itself once closed a worker that had moved to another card and asked
