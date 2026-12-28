@@ -3314,4 +3314,26 @@ pub(super) mod tests {
         );
         assert_eq!(lines[15], "Enter / Esc");
     }
+
+    /// The user can press s on one todo card, leave, and press s on
+    /// another before the first model comes. The first card's model
+    /// must not open the dialog on this page, or Enter starts this
+    /// card on a model read for another.
+    #[test]
+    fn show_start_preview_drops_another_cards_model() {
+        let (mut board, _) = open_todo_card_details();
+        board.handle_input(&press(KeyCode::Char('s')));
+        let other_key: CardKey = "DEMO-KB-001".parse().unwrap();
+
+        let plan = StartPlan {
+            run: PathBuf::from("/runs/sample"),
+            model: LONG_MODEL.to_owned(),
+        };
+        board.show_start_preview(&other_key, Ok(plan), Instant::now());
+        let dump = board.dump(40, 16, None);
+
+        assert_eq!(dump.page, "details");
+        let shows_reading = dump.lines.iter().any(|line| line == READING_MODEL);
+        assert!(shows_reading, "{:?}", dump.lines);
+    }
 }

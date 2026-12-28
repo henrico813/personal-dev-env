@@ -378,6 +378,45 @@ describe("pressTodoKey", () => {
     assert.deepEqual(screen.cards, [makeRow("DEMO-11")]);
     assert.equal(screen.selected, 0);
   });
+
+  /** A start that failed or timed out may still have moved the card, so the list must be read again or it shows a card that left todo. */
+  test("pressTodoKey rereads after failed starts", async () => {
+    const cases = [
+      { id: "exit-code", run: makeFailedRun("") },
+      { id: "timed-out", run: { stdout: "", stderr: "", code: 0, killed: true } },
+    ];
+
+    for (const { id, run } of cases) {
+      const afterStart = makeBoardRun([makeRow("DEMO-11")]);
+      const { exec } = makeRecordingExec({ ...TODO_RUNS, [START_CALL]: run, "hub board --json --todo": afterStart });
+      const screen = makeTwoCardScreen();
+
+      await pressKeys(screen, ["j", "s", "enter"], exec);
+
+      assert.deepEqual(screen.cards, [makeRow("DEMO-11")], id);
+    }
+  });
+
+  /** A dry run whose reply names no model must open no confirm line, or Enter starts the card on a model hub never named. */
+  test("pressTodoKey refuses a reply without model", async () => {
+    const noModel = makeJsonRun({ handoff: "/handoffs/demo-12-worker.md" });
+    const { exec } = makeRecordingExec({ ...TODO_RUNS, [PREVIEW_CALL]: noModel });
+    const screen = makeTwoCardScreen();
+
+    await pressKeys(screen, ["j", "s"], exec);
+
+    assert.deepEqual(screen.view, { kind: "list" });
+    assert.equal(screen.note, "hub start gave no model");
+  });
+
+  /** `?` must close `/qt` and show its help, and the screen shows the help only when the key returns `help`. */
+  test("pressTodoKey returns help on ?", async () => {
+    const { exec } = makeRecordingExec(TODO_RUNS);
+
+    const outcome = await pressTodoKey(makeTwoCardScreen(), "?", exec, () => {});
+
+    assert.equal(outcome, "help");
+  });
 });
 
 describe("drawTodoScreen", () => {
