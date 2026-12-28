@@ -350,23 +350,6 @@ fn make_new_ask(
         ));
     }
     let mut lines = build_ask_lines(tools, run, change, now.date())?;
-    if matches!(change, RuleChange::Import) && lines.adopt.is_empty() {
-        let text = run.read_optional_file("rules.md")?;
-        let all_lines = RuleLines {
-            adopt: text
-                .lines()
-                .filter(|line| line.starts_with(RULE_START))
-                .map(str::to_owned)
-                .collect(),
-            ..RuleLines::default()
-        };
-        check_line_forms(&all_lines).map_err(HubError::Usage)?;
-        return Err(HubError::Usage(
-            "every rule in rules.md has the user's approval, so there is nothing \
-             to ask. Run hub rules to read the rules."
-                .to_owned(),
-        ));
-    }
     lines.ask = Some(make_ask_token());
     let action = change.to_approval_action();
     check_before_asking(tools, run, action, &lines, now.date()).map_err(HubError::Usage)?;
@@ -418,6 +401,13 @@ fn build_ask_lines(
         }
         RuleChange::Import => {
             lines.adopt = find_unapproved_rules(run)?;
+            if lines.adopt.is_empty() {
+                return Err(HubError::Usage(
+                    "every rule in rules.md has the user's approval, so there is nothing \
+                     to ask. Run hub rules to read the rules."
+                        .to_owned(),
+                ));
+            }
         }
     }
     Ok(lines)
@@ -498,8 +488,8 @@ fn check_before_asking(
 }
 
 /// Refuses to add a line that `rules.md` holds, and says whether that rule
-/// is live or ended, since the next step differs. A live rule is an
-/// approved one, as `hub rules` numbers them.
+/// is live, unapproved or ended, since the next step differs. A live rule
+/// is an approved one, as `hub rules` numbers them.
 fn check_rule_is_new(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -516,10 +506,17 @@ fn check_rule_is_new(
         .list_live_rules()
         .zip(1..)
         .find_map(|(kept, number)| (kept == line).then_some(number));
+    let is_unapproved = sorted.unapproved.iter().any(|held| held == line);
     Err(match live_number {
         Some(number) => format!(
             "rules.md already holds '{rule}' as live rule {number}, so there is nothing \
              to add. To reword it, run hub rules change {number} with the new text."
+        ),
+        // Adding it again would leave the unapproved copy in place.
+        None if is_unapproved => format!(
+            "rules.md already holds '{rule}' with no approval from the user, so hub \
+             rules lists it under Unapproved. To have the user approve it, run hub rules \
+             import."
         ),
         None => format!(
             "rules.md already holds '{rule}' as a rule that ended and is not pruned \

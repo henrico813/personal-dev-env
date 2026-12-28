@@ -302,11 +302,29 @@ number, a dot and its text, such as `2. keep app logs for a day`, and
 any other line, such as a heading, as it is.
 
 A rule is live only when the user approved it, which
-`rules-approved.json` records by hash. A rule with no approval prints
-last, under `Unapproved`, with no number, and the live count leaves it
-out. Through the date in `rules-adopt-pending`, such rules stay live
-instead, and a warning after the count says so. After that date they
-move to `Unapproved`, with a warning after the count.
+`rules-approved.json` records by hash. The rules with no approval
+print after the other lines, under the heading `Unapproved`. Each
+keeps its `- ` and takes no number, and the live count leaves it out.
+The count line and any warnings follow them:
+
+```text
+1. keep app logs for a day
+Unapproved
+- hand-written rule
+1 live rules, 0 ended
+```
+
+The installer writes `rules-adopt-pending` in each hub folder made
+before rules needed the user's yes. Through its date, the rules with
+no approval stay live and take numbers, and a warning follows the
+count, such as
+`2 unapproved rules stay live through 2026-11-20; run hub rules import`.
+After that date they print under `Unapproved`, and the warning reads
+`unapproved rules stopped counting after DATE; run hub rules import`.
+When a rule has no approval and `rules-adopt-pending` is damaged,
+`hub rules` exits 2, and its
+line says to ask the user to delete the file and then run
+`hub rules import`.
 
 The numbers count the live rules from 1 in the order of `rules.md`.
 Unapproved rules take no number. Any change to the list can move them,
@@ -408,15 +426,18 @@ A command exits 2 and asks the user nothing when:
 
 - RULE or rule N holds a character outside U+0020 to U+007E, such as
   a tab or a letter outside ASCII, or ends in a space.
-- `rules.md` already holds RULE, as a live rule or as one that ended
-  and is not pruned yet.
+- `rules.md` already holds RULE, as a live rule, as one that ended
+  and is not pruned yet, or as one with no approval. For one with no
+  approval, the line says to run `hub rules import`.
 - `rules.md` holds the line of rule N more than once.
 - The run folder is no `herdr-hub.*` folder right in `~/.local/state`,
   or its name is over 28 characters or holds a character outside
   U+0020 to U+007E.
 - `rules.md`, `rules-archive.md`, `rules.md.lock`,
-  `rules-waiting.json` or `rules-approved.json` is a link.
-- `rules-waiting.json` or `rules-approved.json` is damaged.
+  `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is a link.
+- `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is damaged.
 
 `hub rules import` is for rules that no `add` of this run wrote. An
 approved `add` or `change` records the hash of its new line in
