@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
@@ -475,12 +476,14 @@ pub(crate) fn split_model_effort(value: &str) -> (&str, Option<&str>) {
 }
 
 /// Waits for the lock on the file at `path`, making the file when it
-/// is missing, and holds it.
+/// is missing, and holds it. It never follows a link at `path`, so it
+/// makes no lock file outside the folder.
 pub(crate) fn take_file_lock(path: &Path) -> Result<FileLock, HubError> {
     let locked = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(path)
         .and_then(|file| file.lock().map(|()| file));
     match locked {
@@ -533,18 +536,50 @@ pub(crate) fn is_file_locked(path: &Path) -> Result<bool, HubError> {
 }
 
 /// Replaces a file through a temporary file and a rename, so a reader
-/// never sees half of it.
+/// never sees half of it. It follows no symbolic link at the temporary
+/// file's path.
 pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> {
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     // The dot keeps the temporary file out of `list_reports`.
     let temporary = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path));
-    if let Err(source) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(HubError::File {
-            path: path.to_owned(),
+    // An error of the first two steps names the temporary file, since that
+    // is the path something blocks.
+    let made = remove_leftover_file(&temporary)
+        .and_then(|()| create_new_file(&temporary))
+        .map_err(|source| HubError::File {
+            path: temporary.clone(),
             source,
         });
+    let written = made.and_then(|mut file| {
+        file.write_all(text.as_bytes())
+            .and_then(|()| fs::rename(&temporary, path))
+            .map_err(|source| HubError::File {
+                path: path.to_owned(),
+                source,
+            })
+    });
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
     }
-    Ok(())
+    written
+}
+
+/// Removes what an earlier write left at `path`, which may be a link. A
+/// removal takes the link away and leaves its target alone.
+fn remove_leftover_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Makes the file at `path` and fails when anything is there, a link
+/// included. So a link put there after `remove_leftover_file` stops the
+/// write.
+fn create_new_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
 }

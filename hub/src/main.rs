@@ -13,13 +13,14 @@ use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
-    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesAction,
+    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesCommand,
     RunArg, WatchStep,
 };
 use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
 use hub::commands::reports::{CardChoice, ReadRequest};
+use hub::commands::rules::RuleChange;
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
@@ -284,12 +285,48 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             run: _,
             set_count: Some(count),
         } => waiting::run_set_count(&tools, *count),
-        Command::Rules { run, action } => rules::run_rules(
-            &tools,
-            &find_run(run)?,
-            now.date(),
-            matches!(action, Some(RulesAction::Prune)),
-        ),
+        Command::Rules { run, command } => {
+            let run = find_run(&RunArg { run: run.clone() })?;
+            let (change, retry) = match command {
+                None => return rules::run_rules(&tools, &run, now.date(), false),
+                Some(RulesCommand::Prune) => {
+                    return rules::run_rules(&tools, &run, now.date(), true);
+                }
+                Some(RulesCommand::Add { retry, rule }) => {
+                    (RuleChange::Add { rule: rule.clone() }, *retry)
+                }
+                Some(RulesCommand::Change {
+                    retry,
+                    number,
+                    rule,
+                }) => {
+                    let change = RuleChange::Change {
+                        number: *number,
+                        rule: rule.clone(),
+                    };
+                    (change, *retry)
+                }
+                Some(RulesCommand::End { retry, number }) => {
+                    (RuleChange::End { number: *number }, *retry)
+                }
+                Some(RulesCommand::Import {
+                    from: Some(old), ..
+                }) => return rules::copy_approved_rules(&tools, old, &run, now.date()),
+                Some(RulesCommand::Import { retry, from: None }) => (RuleChange::Import, *retry),
+            };
+            // pdev's `request` asks the user and runs `hub approval` after a yes.
+            rules::run_rule_change(&tools, &run, &change, retry, Path::new("request"), &now)
+        }
+        Command::Approval { step } => {
+            let mut call = String::new();
+            io::stdin()
+                .read_to_string(&mut call)
+                .map_err(|source| HubError::File {
+                    path: PathBuf::from("standard input"),
+                    source,
+                })?;
+            rules::run_approval_adapter(*step, &call, &local_state)
+        }
         Command::Ask { key, file, pick } => {
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
                 path: file.clone(),
@@ -476,14 +513,14 @@ fn find_job_paths(home: &Path, state_folder: &Path) -> JobPaths {
     }
 }
 
-/// Returns the folder pde-gh-write writes its requests to. Like
-/// pde-gh-write, it uses `XDG_STATE_HOME` when that is set and not
-/// empty, else `~/.local/state`.
+/// Returns the folder that holds every tool's approval requests. Like
+/// the programs that save them, it uses `XDG_STATE_HOME` when that is
+/// set and not empty, else `~/.local/state`.
 fn find_request_folder(home: &Path) -> PathBuf {
     let state_home = env::var_os("XDG_STATE_HOME")
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".local/state"), PathBuf::from);
-    state_home.join("pde/pr-write")
+    state_home.join("pde/approval")
 }
 
 /// Returns the list the `prs` tool caches. Like Go's

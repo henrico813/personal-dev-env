@@ -168,6 +168,112 @@ class TestIsRequestLost:
         assert pde_sweep.is_request_lost(record, NOW) is lost
 
 
+class TestDescribeRequest:
+    """A lost request's line, read from the ``card`` object in its file."""
+
+    def test_describe_request_names_place_and_action(self) -> None:
+        """A request shows its place, action, target and subject.
+
+        The ``card`` object holds what the approval popup shows, for
+        every tool. A line without one of these parts would not tell
+        the user which lost request to file again.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "card": {
+                "tool": "",
+                "action": "merge",
+                "target": "#15",
+                "where": "o/r",
+                "subject": "Add the thing",
+            },
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == (
+            "cd1234ef pending 2026-12-20T10:00 o/r merge #15 | Add the thing"
+        )
+
+    @pytest.mark.parametrize(
+        ("action", "target", "shown"),
+        [
+            pytest.param(
+                "close issue",
+                "#12",
+                "PROJ project Tracker close issue #12 | Save fails",
+                id="label-and-action",
+            ),
+            pytest.param(
+                "", "", "PROJ project Tracker | Save fails", id="label-only"
+            ),
+        ],
+    )
+    def test_describe_request_shows_tool_label(
+        self, action: str, target: str, shown: str
+    ) -> None:
+        """A card that names its tool shows the label before the action.
+
+        A tool may label its cards, such as ``Tracker``. Without the
+        label, two tools' requests on the same place and number would
+        read alike. A card with a label and no action must show the
+        label with single spaces around it.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "card": {
+                "tool": "Tracker",
+                "action": action,
+                "target": target,
+                "where": "PROJ project",
+                "subject": "Save fails",
+            },
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == f"cd1234ef pending 2026-12-20T10:00 {shown}"
+
+    @pytest.mark.parametrize(
+        "record_card",
+        [
+            pytest.param({}, id="no-card"),
+            pytest.param({"card": {}}, id="empty-card"),
+            pytest.param({"card": ["x"]}, id="card-not-object"),
+            pytest.param(
+                {"card": {"action": 1, "where": ["x"]}},
+                id="fields-not-text",
+            ),
+        ],
+    )
+    def test_describe_request_blanks_unreadable_card(
+        self, record_card: dict[str, object]
+    ) -> None:
+        """A card the sweep cannot read gives a blank place and subject.
+
+        An older file has no card, and a file edited by hand may hold
+        any JSON value there. Reading it as an object of text would
+        stop the whole sweep, and every other kind of lost work would
+        go unlisted. The line must not borrow the record's
+        ``session_title``, which names a session and not the request.
+        """
+        record = {
+            "id": "cd1234ef99",
+            "state": "pending",
+            "updated": "2026-12-20T10:00:00Z",
+            "session_title": "demo-fix",
+            **record_card,
+        }
+
+        line = pde_sweep.describe_request(record)
+
+        assert line == "cd1234ef pending 2026-12-20T10:00 - | -"
+
+
 class TestClassifyWorktree:
     """Only worktrees with unsaved work get their own line."""
 
@@ -360,18 +466,22 @@ class TestRun:
         (feature / "app.py").write_text("print('bye')\n")
 
         state = home / ".local/state"
-        requests = state / "pde/pr-write"
+        requests = state / "pde/approval"
         requests.mkdir(parents=True)
         five_hours_ago = datetime.now(timezone.utc) - timedelta(hours=5)
         (requests / "ab5246d8ffff.json").write_text(
             json.dumps(
                 {
                     "id": "ab5246d8ffff",
-                    "args": ["pr", "create"],
                     "state": "pending",
                     "updated": format_go_time(five_hours_ago),
-                    "repo": "o/r",
-                    "pr_title": "Add the thing",
+                    "card": {
+                        "tool": "",
+                        "action": "create PR",
+                        "target": "",
+                        "where": "o/r",
+                        "subject": "Add the thing",
+                    },
                 }
             )
         )
@@ -401,9 +511,9 @@ class TestRun:
 
         report = run_sweep(home, bin_folder)
 
-        assert read_items(report, "lost-requests")[0].startswith(
-            "- ab5246d8 pending"
-        )
+        lost = read_items(report, "lost-requests")[0]
+        assert lost.startswith("- ab5246d8 pending")
+        assert lost.endswith(" o/r create PR | Add the thing")
         assert read_items(report, "stuck-cards") == ["- ABCD-001 active"]
         assert read_items(report, "review-cards-pr-done") == [
             "- ABCD-002 https://github.com/o/r/pull/7 MERGED",

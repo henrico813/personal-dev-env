@@ -201,9 +201,10 @@ script-checked jobs to the local model says.
    line changed `$D/FILE`, so get a new privacy review, with
    `"$REMOTE/$BR"` as BASE, and update its line in Testing.
    Then file the request:
-   - While the user is away, as common.md's The run says, do not
-     rerun ship.sh. Add its line to the run's `requests.sh`, which
-     the user runs when back, and set NEXT to
+   - Read whether the user is away with the command in common.md's
+     The run. While it says `user away`, or prints neither state, do
+     not rerun ship.sh. Add ship.sh's line to the run's `requests.sh`,
+     which the user runs when back, and set NEXT to
      `queued in requests.sh`. The auto hub made that file; only
      append to it. This snippet adds the line only when that file
      does not hold it yet:
@@ -222,7 +223,7 @@ script-checked jobs to the local model says.
      before you add a child's line, add its parent's line the same
      way when the parent is yours, its `request.result` starts with
      `exit 3` and its line is not there yet.
-   - When the user is around, rerun ship.sh now. When the parent is
+   - When it says `user here`, rerun ship.sh now. When the parent is
      another worker's pull request that is not open yet, first wait
      for it with build.md's Wait for a parent to open. Then read the
      last line of `<run folder>/requests.log`; when it was filed less

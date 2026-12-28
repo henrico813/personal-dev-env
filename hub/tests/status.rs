@@ -140,10 +140,10 @@ fn run_status_rows_cover_sessions_not_hub() {
         "new": "kanban-hub-18",
     });
     fs::write(run_path.join("events.jsonl"), format!("{handoff}\n")).unwrap();
-    // The pde-gh-write request came from the finished worker's pane.
-    let requests = test_tools.state_folder().join("pr-write");
+    // The approval request came from the finished worker's pane.
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
-    let request = json!({"state": "pending", "pane_id": "w1:demo-kb-007-impl"});
+    let request = json!({"version": 1, "state": "pending", "pane_id": "w1:demo-kb-007-impl"});
     fs::write(requests.join("req1.json"), request.to_string()).unwrap();
     // A `.sending` file is what a process killed mid-send leaves.
     fs::create_dir(run_path.join("sends")).unwrap();
@@ -426,7 +426,7 @@ fn run_status_bad_request_file_keeps_sessions() {
         ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
     }];
     test_tools.cards.stages = [("DEMO-KB-007".to_owned(), Stage::Done)].into();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     fs::write(requests.join("req1.json"), r#"{"state": "pend"#).unwrap();
 
@@ -693,11 +693,12 @@ fn run_status_keeps_session_with_recent_request() {
         ("DEMO-KB-008".to_owned(), Stage::Done),
     ]
     .into();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let filed_age = SignedDuration::from_hours(2);
     let write_ran_request = |file: &str, pane: &str, changed_age: SignedDuration| {
         let request = json!({
+            "version": 1,
             "state": "ran",
             "pane_id": pane,
             "created": (Timestamp::now() - filed_age).to_string(),
@@ -868,9 +869,10 @@ fn run_status_ignores_expired_pending_request() {
         ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
     }];
     test_tools.cards.stages = [("DEMO-KB-007".to_owned(), Stage::Done)].into();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     let request = json!({
+        "version": 1,
         "state": "pending",
         "pane_id": "w1:demo-kb-007-impl",
         "updated": (Timestamp::now() - SignedDuration::from_hours(5)).to_string(),
@@ -885,6 +887,41 @@ fn run_status_ignores_expired_pending_request() {
             "demo-kb-007-impl".to_owned(),
             "to-close".to_owned(),
             "card done".to_owned(),
+        )]
+    );
+}
+
+/// A newer pdev can answer and run its request for four hours, and
+/// this hub cannot read that file's state. Closing the session after
+/// one hour would leave the user an approval whose session is gone.
+#[test]
+fn run_status_keeps_session_with_newer_request() {
+    let mut test_tools = TestTools::new();
+    // A folder outside any repository, where git finds nothing to keep.
+    let plain_folder = test_tools.path().to_owned();
+    test_tools.herdr.agents = vec![Agent {
+        folders: vec![plain_folder],
+        ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
+    }];
+    test_tools.cards.stages = [("DEMO-KB-007".to_owned(), Stage::Done)].into();
+    let requests = test_tools.state_folder().join("approval");
+    fs::create_dir(&requests).unwrap();
+    let request = json!({
+        "version": 2,
+        "state": "pending",
+        "pane_id": "w1:demo-kb-007-impl",
+        "updated": (Timestamp::now() - SignedDuration::from_mins(90)).to_string(),
+    });
+    fs::write(requests.join("req1.json"), request.to_string()).unwrap();
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "demo-kb-007-impl".to_owned(),
+            "kept".to_owned(),
+            "request needs a newer hub".to_owned(),
         )]
     );
 }

@@ -1,0 +1,4 @@
+{{- /* Renders empty without the development tier, which installs pde-gh, so chezmoi removes the file there. Only the full profile has that tier. */ -}}
+{{- if has "development" .pde.tiers -}}
+{"tool": "github", "program": "{{ .chezmoi.destDir }}/.local/bin/pde-gh", "args": ["approval-adapter"]}
+{{ end -}}

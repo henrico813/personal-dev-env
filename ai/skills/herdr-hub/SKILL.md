@@ -32,16 +32,17 @@ In Pi with regent, also read
 ## The sessions
 
 The hub's run folder is the one its handoff names. Without one, make
-it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`.
-Record the user's standing decisions in its `rules.md`, the pull
-requests that wait for the user's review in `reviews.md`, and detail
-the user need not read in `notes.md`. Each question that waits on the
-user goes on its card, as Questions for the user says.
-Add a rule only when the user gave it, since the hub follows every
-line. Ask before you add one you thought of, and change nothing until
-a yes. Put each rule on one line, ending in a tag from
-`hub rules --help`, such as `(until: never)`; an untagged rule stays
-live. Read them with `hub rules --run "<run folder>"`.
+it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`. Record
+the user's standing decisions in its `rules.md`, the pull requests that
+wait for the user's review in `reviews.md`, and detail the user need not
+read in `notes.md`. Each question that waits on the user goes on its
+card, as Questions for the user says. Add a rule only when the user gave
+it, since the hub follows every line. Ask before you add one you thought
+of, and change nothing until a yes. Put each rule on one line, ending in
+a tag from `hub rules --help`, such as `(until: never)`; an untagged
+rule stays live. Read them with `hub rules --run "<run folder>"`. Never
+write in a rule, note or message that the user is away: run `hub away`,
+and `hub back` when they are back, by [away.md](references/away.md).
 
 Keep no list of sessions of your own. Herdr's session names and the
 kanban cards are the record: a card's worker is named after the card,
@@ -52,11 +53,11 @@ command, instead of `ls`, `cat` or `herdr agent list`:
 
     hub status --run "<run folder>"
 
-It prints the hub's own line, the board, a `blocked` line when a card is
-in that stage, one count per state, the unread reports, then one row per
-session:
+It prints the hub's own line, which says whether the user is away, the
+board, a `blocked` line when a card is in that stage, one count per
+state, the unread reports, then one row per session:
 
-    hub kanban-hub-18 131k, watch running, hub next running
+    hub kanban-hub-18 131k, user here, watch running, hub next running
     board active 5 of 16, in-review 19 of 12
     blocked 2, oldest 8 days
     open 24: 4 working, 2 hub, 3 flagged,
@@ -234,14 +235,14 @@ the user which session waits, what it asks and your recommendation.
 The user answers in that session's pane; never answer it yourself.
 
 The `status-updates` skill says to look up an approval's state now
-before you list it as waiting. For pde-gh-write requests, look it up
-with `hub requests`, even to repeat a line from a handoff or your
-notes. Only state `pending` waits on the user. A `hub status` WHY of
-`request in the last hour` means a request already finished. Its
-`approval waits` also covers approved and running requests and an
-unreadable request file, so it alone does not mean the user owes an
-answer. This check goes once the hub's question queue lists live
-approvals itself.
+before you list it as waiting. Look up any tool's request with
+`hub requests`, even to repeat a line from a handoff or your notes.
+Only state `pending` waits on the user. For state `needs a newer hub`
+or `unknown version`, and for a `hub status` or `hub clean` reason
+that names a request or an approval, read
+[references/request-states.md](references/request-states.md) before
+you tell the user what waits. This check goes once the hub's question
+queue lists live approvals itself.
 
 ## Cards
 
@@ -426,13 +427,13 @@ note says each of these:
 - For a new skill or tool, why no existing one can hold it.
 - Your recommendation.
 
-Never read a research note in full, such as with `cat` or
-`nobs read`. Have a `local-read` job quote it, and check the quotes
-with `check_quotes.py`. Read only the table of quotes that passed. For
-each section `check_sections.py` lists as having no quote, read only
-its lines, such as with `sed -n`. Follow
-[references/research-notes.md](references/research-notes.md) for
-these steps.
+Never read a research note in full. Have a `local-read` job quote it,
+check the quotes with `check_quotes.py`, read only the sections that
+`check_sections.py` lists as having no quote, and follow
+[references/research-notes.md](references/research-notes.md).
+
+Show a research note's findings in a message with no other news. They
+need no reply: run `card move KEY done --user`, say the card is closed.
 
 When a pull request has a try script for the user, its worker runs it
 and reports its `You should see:` line and result. List both in

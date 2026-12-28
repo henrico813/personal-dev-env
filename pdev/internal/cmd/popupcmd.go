@@ -28,7 +28,7 @@ func approvePopup(id string) int {
 		}
 		return 0
 	}
-	rec, err := approval.Load(id)
+	rec, err := approval.LoadRecord(id)
 	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
 		return 1
 	}
@@ -90,7 +90,7 @@ func dismissRequest(id string) {
 		return
 	}
 	defer lockFile.Close()
-	rec, err := approval.Load(id)
+	rec, err := approval.LoadRecord(id)
 	if err != nil || rec.State != approval.StatePending {
 		return
 	}
@@ -105,9 +105,9 @@ var popupIn, popupOut = os.Stdin, os.Stdout
 
 // A terminal error closes the popup without an answer; the request keeps
 // waiting for one on the phone or in a terminal.
-func popupAnswer(rec approval.Record, queue string, settle time.Duration) string {
+func popupAnswer(rec *approval.Record, queue string, settle time.Duration) string {
 	stillWaiting := func() bool {
-		current, err := approval.Load(rec.ID)
+		current, err := approval.LoadRecord(rec.ID)
 		return err == nil && current.State == approval.StatePending && !approval.Expired(current)
 	}
 	choice, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle, stillWaiting)
@@ -132,7 +132,7 @@ func openInbox() int {
 		err = openPopup("inbox", map[string]string{checkMachinesEnv: "1"})
 	default:
 		// The key otherwise seems to do nothing.
-		runInboxHerdr("notification", "show", "PR approval", "--body", "No approvals waiting")
+		runInboxHerdr("notification", "show", "Approval", "--body", "No approvals waiting")
 		return 0
 	}
 	if err == nil {
@@ -145,7 +145,7 @@ func openInbox() int {
 	if workspace != "" {
 		runInboxHerdr("workspace", "focus", workspace)
 	}
-	runInboxHerdr("notification", "show", "PR approval", "--body", body)
+	runInboxHerdr("notification", "show", "Approval", "--body", body)
 	return 1
 }
 
