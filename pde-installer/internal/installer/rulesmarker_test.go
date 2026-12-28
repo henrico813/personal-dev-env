@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"pde-installer/internal/fsutil"
 	"pde-installer/internal/run"
 )
 
 // Only folders from before the first successful install may keep rules
-// without the user's yes. A marker in a later folder would let its hub
-// follow hand-written rules.
+// without the user's yes, and only for 14 days from it. An install that
+// marked again would give a later folder a marker, or move an old
+// folder's date on with each hourly update, so its rules stayed live.
 func TestMarkerReachesOnlyOldHubFolders(t *testing.T) {
 	home := t.TempDir()
 	state := filepath.Join(home, ".local", "state")
@@ -24,40 +26,72 @@ func TestMarkerReachesOnlyOldHubFolders(t *testing.T) {
 	runner := run.Runner{Stdout: &bytes.Buffer{}}
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
-	// The first install marks the hub folders that exist.
-	marked, err := markHubFoldersForAdopt(home, runner, now)
+	// The first install marks the hub folders that exist and succeeds.
+	journal, err := markHubFoldersForAdopt(home, runner, now)
 	if err != nil {
 		t.Fatalf("first install: %v", err)
 	}
-	if !marked {
-		t.Error("first install returned false, want true")
-	}
-	// The install succeeded, so it leaves its stamp.
-	if err := writeAdoptStamp(home); err != nil {
-		t.Fatalf("stamp: %v", err)
+	if err := fsutil.CommitJournals(journal); err != nil {
+		t.Fatalf("commit first install: %v", err)
 	}
 	// A hub folder made after that install must get no marker.
 	if err := os.Mkdir(filepath.Join(state, "herdr-hub.later"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The second install finds the stamp and marks nothing.
-	marked, err = markHubFoldersForAdopt(home, runner, now.AddDate(0, 0, 1))
-	if err != nil {
+	// A day later, the second install must find the stamp and mark nothing.
+	if _, err := markHubFoldersForAdopt(home, runner, now.AddDate(0, 0, 1)); err != nil {
 		t.Fatalf("second install: %v", err)
 	}
-	if marked {
-		t.Error("second install returned true, want false")
-	}
 
+	firstInstallMarker := "{\"until\": \"2026-12-15\"}\n"
 	for _, name := range []string{"herdr-hub.app", "herdr-hub.demo"} {
-		if _, err := os.Stat(filepath.Join(state, name, "rules-adopt-pending")); err != nil {
+		marker, err := os.ReadFile(filepath.Join(state, name, "rules-adopt-pending"))
+		if err != nil {
 			t.Errorf("%s has no marker: %v", name, err)
+			continue
+		}
+		if got := string(marker); got != firstInstallMarker {
+			t.Errorf("%s marker = %q, want the first install's %q", name, got, firstInstallMarker)
 		}
 	}
 	for _, name := range []string{"herdr-hub.later", "app"} {
 		if _, err := os.Stat(filepath.Join(state, name, "rules-adopt-pending")); !os.IsNotExist(err) {
 			t.Errorf("%s got a marker, err = %v", name, err)
 		}
+	}
+}
+
+// An install that fails after the marking must leave no stamp, so the
+// next install marks the folders again. A stamp left behind would cut the
+// 14 days short by the time between the failed install and the next one.
+func TestMarkerDateRenewsAfterRollback(t *testing.T) {
+	home := t.TempDir()
+	folder := filepath.Join(home, ".local", "state", "herdr-hub.app")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := run.Runner{Stdout: &bytes.Buffer{}}
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	// A later stage of the first install fails, so the install rolls back.
+	journal, err := markHubFoldersForAdopt(home, runner, now)
+	if err != nil {
+		t.Fatalf("failed install: %v", err)
+	}
+	if err := journal.RollBack(); err != nil {
+		t.Fatalf("roll back: %v", err)
+	}
+	// The next install runs a week later.
+	if _, err := markHubFoldersForAdopt(home, runner, now.AddDate(0, 0, 7)); err != nil {
+		t.Fatalf("next install: %v", err)
+	}
+
+	marker, err := os.ReadFile(filepath.Join(folder, "rules-adopt-pending"))
+	if err != nil {
+		t.Fatalf("read marker: %v", err)
+	}
+	if got, want := string(marker), "{\"until\": \"2026-12-22\"}\n"; got != want {
+		t.Errorf("marker = %q, want %q", got, want)
 	}
 }
 
