@@ -23,6 +23,10 @@ func TestMarkerReachesOnlyOldHubFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A file with a hub folder's name gets no marker and must not stop the install.
+	if err := os.WriteFile(filepath.Join(state, "herdr-hub.log"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	runner := run.Runner{Stdout: &bytes.Buffer{}}
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 

@@ -393,6 +393,28 @@ fn run_handoff_warns_past_live_rule_limit() {
     );
 }
 
+/// The limit counts live rules only. Rules with no approval are not
+/// live, so counting them would tell the hub to prune rules that no
+/// hub reads. The 40 live rules are the two model lines plus 38.
+#[test]
+fn run_handoff_leaves_unapproved_out_of_limit() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+    let rules = test_tools.run_path().join("rules.md");
+    let mut text = fs::read_to_string(&rules).unwrap();
+    text.push_str(&"- a rule the user gave\n".repeat(38));
+    text.push_str(&"- a rule the hub wrote\n".repeat(3));
+    fs::write(&rules, text).unwrap();
+    approve_rules(&test_tools.run_path(), &["- a rule the user gave"]);
+
+    let lines = run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert!(
+        lines.iter().all(|line| !line.contains("live rules, over")),
+        "{lines:?}"
+    );
+}
+
 /// The next hub runs `hub` commands without `--run`, which works only
 /// when its pane has `HUB_RUN`. The agent must start in the new tab,
 /// in the old hub's workspace.
