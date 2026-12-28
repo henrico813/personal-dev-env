@@ -203,7 +203,7 @@ script-checked jobs to the local model says.
    Then file the request:
    - While the user is away, as common.md's The run says, do not
      rerun ship.sh. Add its line to the run's `requests.sh`, which
-     the user runs when back, and set NEXT to
+     the auto hub runs when the user is back, and set NEXT to
      `queued in requests.sh`. The auto hub made that file; only
      append to it. This snippet adds the line only when that file
      does not hold it yet:
