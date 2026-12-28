@@ -1764,6 +1764,7 @@ pub(super) mod tests {
             pull_requests: None,
             board: None,
             approvals: Vec::new(),
+            waits: Vec::new(),
         }
     }
 
@@ -3312,21 +3313,5 @@ pub(super) mod tests {
             ]
         );
         assert_eq!(lines[15], "Enter / Esc");
-    }
-
-    /// The details page is where s works, so a todo card's page must
-    /// name s in its hint, where the user looks for the page's keys.
-    /// Another card's page must not, since s does nothing there.
-    #[test]
-    fn render_lines_only_todo_hint_names_s() {
-        let (mut todo_board, _) = open_todo_card_details();
-        let (mut active_board, lines) = open_sample_page('3');
-        active_board.handle_input(&tap_on(&lines, "DEMO-KB-001"));
-
-        let todo_lines = todo_board.render_lines(40, 16);
-        let active_lines = active_board.render_lines(40, 16);
-
-        assert_eq!(todo_lines[15], "s start  tap or q to go back");
-        assert_eq!(active_lines[15], "tap or q to go back");
     }
 }

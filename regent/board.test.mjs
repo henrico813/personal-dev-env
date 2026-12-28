@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { describeQuestionCount, describeWaitingSessions, drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
+import { describeStripRow, describeWait, drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
 
-/** The sample `hub board --json` reply, with one question on DEMO-102 and two waiting sessions. */
+/** The sample `hub board --json` reply, with every kind of wait but a fault. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
 
 /** Paints nothing, so rows compare as plain text. */
@@ -26,78 +26,47 @@ async function readState(reply = SAMPLE) {
 }
 
 describe("drawStrip", () => {
-  /** The strip must fit a phone's 40 columns with short words, use the board's words when wider, and keep six rows. */
+  /** The strip must keep six rows at every width, or the chat below it jumps when the screen turns. */
   test("drawStrip fills six rows per width", async () => {
     const state = await readState();
     const cases = [
-      { width: 40, first: "/q 1 · tab 2 · act 26/16 · rev 6/12 !" },
-      { width: 80, first: "/q 1 · tab 2 · active 26, max 16 · 2 working · in review 6, max 12 · 1 PR fails" },
+      { width: 40, first: "9 wait apv 1 act 3/2 rev 3/12 ! q 2" },
+      { width: 80, first: "9 wait /q · apv 1 · act 3/2 · rev 3/12 ! · q 2" },
     ];
 
     for (const { width, first } of cases) {
       const rows = drawStrip(state, width, paintNothing, cutAscii);
-      const question = cutAscii("DEMO-102 Old logs: delete them each night?", width);
-      assert.deepEqual(rows, [first, question, "15:05 DEMO-118 Faster search: report", "", "", ""], `width ${width}`);
+      const wait = "tab docs-fix needs the API key";
+      assert.deepEqual(rows, [first, wait, "15:05 DEMO-118 Faster search: report", "", "", ""], `width ${width}`);
     }
   });
 
   /**
-   * A cut first row loses the `!` that says a pull request fails, so at
-   * a phone's 40 columns the row must fit even with every count at two
-   * digits. With nothing waiting it shows both counters at 0 there.
-   */
-  test("drawStrip first row fits 40 columns", async () => {
-    const sample = JSON.parse(SAMPLE);
-    const [question] = sample.questions;
-    const twoDigits = {
-      ...sample,
-      questions: Array.from({ length: 12 }, (_item, at) => ({ ...question, card_number: at + 1 })),
-      waiting_sessions: Array.from({ length: 10 }, (_item, at) => ({ name: `demo-${at}`, why: "blocked" })),
-      active: { count: 26, limit: 16, working: 2 },
-      in_review: { count: 12, limit: 12, failing: 1 },
-    };
-    const none = { ...sample, questions: [], waiting_sessions: [] };
-    const cases = [
-      { id: "two digits", reply: twoDigits, first: "/q 12 · tab 10 · act 26/16 · rev 12/12 !" },
-      { id: "none", reply: none, first: "/q 0 · tab 0 · act 26/16 · rev 6/12 !" },
-    ];
-
-    for (const { id, reply, first } of cases) {
-      const state = await readState(JSON.stringify(reply));
-
-      const [row] = drawStrip(state, 40, paintNothing, (text) => text);
-
-      assert.equal(row, first, id);
-      assert.ok(row.length <= 40, `${id}: ${row.length} columns`);
-    }
-  });
-
-  /**
-   * With no question and no tab wait, the wide row must say so in the
-   * board's own words, not in two zero counters the user has to decode.
+   * With nothing waiting, the wide row must say so in the board's own
+   * words, not in a zero counter the user has to decode.
    */
   test("drawStrip says nothing waits when wide", async () => {
-    const reply = { ...JSON.parse(SAMPLE), questions: [], waiting_sessions: [], in_review: { count: 6, limit: 12, failing: 0 } };
-    const state = await readState(JSON.stringify(reply));
+    const quiet = { waits: [], waiting_count: 0, pending_approvals: [], in_review: { count: 3, limit: 12, failing: 0 } };
+    const state = await readState(JSON.stringify({ ...JSON.parse(SAMPLE), ...quiet }));
 
     const [first] = drawStrip(state, 80, paintNothing, (text) => text);
 
-    assert.equal(first, "nothing waits on you · active 26, max 16 · 2 working · in review 6, max 12");
+    assert.equal(first, "nothing waits on you · active 3/2 (1 working) · in review 3/12 · 2 ready");
   });
 
   /**
    * `/q` stops listing a question once its answer is saved, before the
-   * next read. The strip's `/q` number must drop with it, or the strip
+   * next read. The strip's wait count must drop with it, or the strip
    * counts a question the user cannot find in `/q`.
    */
-  test("drawStrip counts only questions /q lists", async () => {
+  test("drawStrip leaves out answered questions", async () => {
     const state = await readState();
     const [question] = JSON.parse(SAMPLE).questions;
 
     hideSaved(state, question);
     const [first] = drawStrip(state, 40, paintNothing, cutAscii);
 
-    assert.match(first, /^\/q 0 · tab 2 /);
+    assert.match(first, /^8 wait /);
   });
 
   /** `hub board --json` gives up to five events, and the strip has room for the four newest. */
@@ -133,8 +102,8 @@ describe("drawStrip", () => {
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
 
-      const counts = "/q 1 · tab 2 · act 26/16 · rev 6/12 !";
-      const news = "DEMO-102 Old logs: delete them each nig~";
+      const counts = "9 wait apv 1 act 3/2 rev 3/12 ! q 2";
+      const news = "tab docs-fix needs the API key";
       assert.deepEqual(rows, [top, counts, news, "15:05 event at 15:05", "15:04 event at 15:04", "15:03 event at 15:03"], id);
     }
   });
@@ -151,7 +120,7 @@ describe("drawStrip", () => {
       const rows = drawStrip(await readState(JSON.stringify(reply)), 40, paintNothing, cutAscii);
 
       assert.equal(rows.length, 6, id);
-      assert.equal(rows[0], "/q 1 · tab 2 · act 26/16 · rev 6/12 !", id);
+      assert.equal(rows[0], "9 wait apv 1 act 3/2 rev 3/12 ! q 2", id);
     }
   });
 
@@ -162,17 +131,24 @@ describe("drawStrip", () => {
 
     const [first, , event] = drawStrip(state, 40, paintTags, (text) => text);
 
-    assert.equal(first, "/q <waits>1</> · tab <waits>2</> · act <held>26</>/16 · rev 6/12 <problem>!</>");
+    assert.equal(first, "<waits>9</> wait apv 1 act <held>3</>/2 rev 3/12 <problem>!</> q 2");
     assert.equal(event, "<quiet>15:05</> DEMO-118 Faster search: report");
   });
 
-  /** Row 2 must show the most urgent news first, or a stalled run hides behind a question. */
+  /**
+   * Row 2 must show the most urgent news first, or a stalled run hides
+   * behind a wait. Of the waits it shows the one asked last, or a new
+   * wait hides behind an old one.
+   */
   test("drawStrip row 2 shows most urgent news", async () => {
     const sample = JSON.parse(SAMPLE);
+    const untimed = sample.waits.map((wait) => ({ ...wait, asked_at: null }));
+    const askSessionQuestionLast = (wait) => (wait.id === "sq:7" ? { ...wait, asked_at: "2026-12-14T19:00:00Z" } : wait);
     const cases = [
       { id: "problem", reply: { ...sample, problems: ["auto run 7 stalled"] }, second: "! auto run 7 stalled" },
-      { id: "question", reply: sample, second: "DEMO-102 Old logs: delete them each nig~" },
-      { id: "neither", reply: { ...sample, questions: [] }, second: "read 15:06" },
+      { id: "newest of the timed waits", reply: { ...sample, waits: sample.waits.map(askSessionQuestionLast) }, second: "Q3 pr-143-review Title ok?" },
+      { id: "no wait has a time", reply: { ...sample, waits: untimed }, second: "apv A1c57b6 demo #358 merge (3h12m left)" },
+      { id: "no wait", reply: { ...sample, waits: [], waiting_count: 0 }, second: "read 15:06" },
     ];
 
     for (const { id, reply, second } of cases) {
@@ -184,18 +160,21 @@ describe("drawStrip", () => {
     }
   });
 
-  /** A failed `card` call empties the list, so the strip must not say nothing waits. */
-  test("drawStrip shows why questions went unread", async () => {
-    const reply = {
-      ...JSON.parse(SAMPLE),
-      questions: [],
-      problems: ["questions: card: no default vault"],
-    };
-    const state = await readState(JSON.stringify(reply));
+  /** A failed `card` or wait-list read empties the list, so the strip must say why and not count 0 waits. */
+  test("drawStrip shows why waits went unread", async () => {
+    const sample = { ...JSON.parse(SAMPLE), questions: [], waits: [], waiting_count: 0 };
+    const cases = [
+      { problem: "questions: card: no default vault", first: "questions not read: card: no default va~" },
+      { problem: "waits: no run folder", first: "waits not read: no run folder apv 1 act~" },
+    ];
 
-    const [first] = drawStrip(state, 40, paintNothing, cutAscii);
+    for (const { problem, first } of cases) {
+      const state = await readState(JSON.stringify({ ...sample, problems: [problem] }));
 
-    assert.equal(first, "questions not read: card: no default va~");
+      const [row] = drawStrip(state, 40, paintNothing, cutAscii);
+
+      assert.equal(row, first, problem);
+    }
   });
 
   /** After a failed or killed read the user still sees the last counts, how old they are, and why. */
@@ -222,8 +201,96 @@ describe("drawStrip", () => {
 
       const rows = drawStrip(state, 40, paintNothing, cutAscii);
       const event = "15:05 DEMO-118 Faster search: report";
-      assert.deepEqual(rows, ["/q 1 · tab 2 · act 26/16 · rev 6/12 !", second, event, "", "", ""], id);
+      assert.deepEqual(rows, ["9 wait apv 1 act 3/2 rev 3/12 ! q 2", second, event, "", "", ""], id);
     }
+  });
+});
+
+describe("describeStripRow", () => {
+  /** The sample's board with `changes` laid over it, as `describeStripRow` takes it. */
+  async function readBoardWith(changes) {
+    const state = await readState(JSON.stringify({ ...JSON.parse(SAMPLE), ...changes }));
+    return state.last;
+  }
+
+  /**
+   * A cut first row loses the `!` that says a pull request fails and
+   * the ready count, so at a phone's 40 columns the row must fit with
+   * every part shown, even with three-digit counts.
+   */
+  test("describeStripRow fits 40 columns", async () => {
+    const approvals = (count) => Array.from({ length: count }, (_item, at) => ({ ref: `A${at}`, id: `${at}`, summary: "demo merge", session: null, time_left: null }));
+    const twoDigits = {
+      waiting_count: 12, pending_approvals: approvals(10), active: { count: 26, limit: 16, working: 2 },
+      in_review: { count: 12, limit: 12, failing: 1 }, todo: { count: 150, ready: 118, queued: 0, items: [] },
+    };
+    const threeDigits = {
+      waiting_count: 999, pending_approvals: approvals(999), active: { count: 999, limit: 999, working: 2 },
+      in_review: { count: 999, limit: 999, failing: 1 }, todo: { count: 999, ready: 999, queued: 0, items: [] },
+    };
+    const cases = [
+      { id: "two digits", changes: twoDigits, first: "12 wait apv 10 act 26 rev 12 ! q 118" },
+      { id: "three digits", changes: threeDigits, first: "999 wait apv 999 act 999 rev 999 ! q 999" },
+    ];
+
+    for (const { id, changes, first } of cases) {
+      const row = describeStripRow(await readBoardWith(changes), 40, paintNothing);
+
+      assert.equal(row, first, id);
+      assert.ok(row.length <= 40, `${id}: ${row.length} columns`);
+    }
+  });
+
+  /**
+   * The row must give up its least needed words first, ` /q`, then the
+   * dots, then the limits, so a wider screen shows more and the limit
+   * of `act 3/2` stays as long as it can. With no approval waiting the
+   * row has no `apv`, which leaves room for the dots at 40 columns, and
+   * with no failing pull request it has no `!`.
+   */
+  test("describeStripRow shortens to fit width", async () => {
+    const board = await readBoardWith({});
+    const noApproval = await readBoardWith({ pending_approvals: [] });
+    const noFailure = await readBoardWith({ in_review: { count: 3, limit: 12, failing: 0 } });
+    const cases = [
+      { width: 100, row: "9 wait on you (/q) · 1 approval · active 3/2 (1 working) · in review 3/12 (1 PR fails) · 2 ready" },
+      { width: 80, row: "9 wait /q · apv 1 · act 3/2 · rev 3/12 ! · q 2" },
+      { width: 45, row: "9 wait · apv 1 · act 3/2 · rev 3/12 ! · q 2" },
+      { width: 40, row: "9 wait apv 1 act 3/2 rev 3/12 ! q 2" },
+      { width: 34, row: "9 wait apv 1 act 3 rev 3 ! q 2" },
+    ];
+
+    for (const { width, row } of cases) {
+      assert.equal(describeStripRow(board, width, paintNothing), row, `width ${width}`);
+    }
+    assert.equal(describeStripRow(noApproval, 40, paintNothing), "9 wait /q · act 3/2 · rev 3/12 ! · q 2");
+    assert.equal(describeStripRow(noFailure, 45, paintNothing), "9 wait /q · apv 1 · act 3/2 · rev 3/12 · q 2");
+  });
+});
+
+describe("describeWait", () => {
+  /**
+   * A fault's text already names what failed, so its row starts with
+   * `!` and names no session. A question the hub holds back has no
+   * number, and its row must not read `Qnull`.
+   */
+  test("describeWait draws fault and held question", () => {
+    const blank = { id: "", kind: "", number: null, text: "", card: null, session: null, asked_at: null, answer_with: "" };
+    const cases = [
+      { id: "fault", wait: { ...blank, kind: "fault", text: "auto run 7 stalled", session: "auto-hub" }, row: "! auto run 7 stalled" },
+      { id: "held question", wait: { ...blank, kind: "question", text: "Push now?", card: "DEMO-5" }, row: "Q DEMO-5 Push now?" },
+    ];
+
+    for (const { id, wait, row } of cases) {
+      assert.equal(describeWait(wait), row, id);
+    }
+  });
+
+  /** A worker's wait also names its card, but the user answers it in the session's tab, so the row names the session. */
+  test("describeWait names session before card", () => {
+    const wait = { id: "flag:demo-118-impl", kind: "tab", number: null, text: "blocked", card: "DEMO-118", session: "demo-118-impl", asked_at: null, answer_with: "go demo-118-impl" };
+
+    assert.equal(describeWait(wait), "tab demo-118-impl blocked");
   });
 });
 
@@ -246,18 +313,37 @@ describe("readBoard", () => {
   });
 
   /**
-   * A `hub` from before an install lists no waiting sessions. Read as
-   * an empty list, its reply would say no session waits, so the read
-   * must fail and name the missing field.
+   * An older `hub` leaves out the wait list or the cards. Read as
+   * empty, its reply would say nothing waits, so the read must fail
+   * and tell the user to update.
    */
-  test("readBoard rejects reply without waiting sessions", async () => {
-    const { waiting_sessions: _leftOut, ...older } = JSON.parse(SAMPLE);
+  test("readBoard asks to update an older hub", async () => {
+    for (const field of ["waits", "cards"]) {
+      const older = JSON.parse(SAMPLE);
+      delete older[field];
+      const state = makeBoardState(() => {});
+      const exec = makeExecFromRuns([makeExitZeroRun(JSON.stringify(older))]);
+
+      const result = await readBoard(exec, state);
+
+      assert.deepEqual(result, { kind: "failed", reason: `update hub: no field ${field}` }, field);
+    }
+  });
+
+  /**
+   * One wait the hub wrote in a shape regent cannot draw must not stop
+   * the read. The other waits still show, and a problem line says one
+   * was left out.
+   */
+  test("readBoard leaves out an unreadable wait", async () => {
+    const sample = JSON.parse(SAMPLE);
+    const reply = { ...sample, waits: [{ id: "sq:9" }, ...sample.waits] };
     const state = makeBoardState(() => {});
-    const exec = makeExecFromRuns([makeExitZeroRun(JSON.stringify(older))]);
 
-    const result = await readBoard(exec, state);
+    await readBoard(makeExecFromRuns([makeExitZeroRun(JSON.stringify(reply))]), state);
 
-    assert.deepEqual(result, { kind: "failed", reason: "bad reply: no field waiting_sessions" });
+    assert.deepEqual(state.last.waits, sample.waits);
+    assert.deepEqual(state.last.problems, ["reply: left out 1 unreadable waits"]);
   });
 
   /** Two reads at once double the load on card and Herdr, but the asked-for read must still run. */
@@ -289,7 +375,7 @@ describe("listVisibleQuestions", () => {
   test("listVisibleQuestions hides saves until reread", async () => {
     const clock = { now: 1000 };
     const state = makeBoardState(() => {}, () => clock.now);
-    const [question] = JSON.parse(SAMPLE).questions;
+    const [question, other] = JSON.parse(SAMPLE).questions;
     let finishSlowRead;
     const slowRead = new Promise((resolve) => {
       finishSlowRead = resolve;
@@ -301,51 +387,28 @@ describe("listVisibleQuestions", () => {
     hideSaved(state, question);
     finishSlowRead(makeExitZeroRun(SAMPLE));
     await first;
-    assert.deepEqual(listVisibleQuestions(state), []);
+    assert.deepEqual(listVisibleQuestions(state), [other]);
 
     clock.now = 3000;
     await readBoard(exec, state);
-    assert.deepEqual(listVisibleQuestions(state), [question]);
-  });
-});
-
-describe("describeQuestionCount", () => {
-  /** A count of 0 for questions `card` failed to read would tell the user nothing waits. */
-  test("says why when questions went unread", async () => {
-    const reply = { ...JSON.parse(SAMPLE), questions: [], problems: ["questions: card: no default vault"] };
-    const state = await readState(JSON.stringify(reply));
-
-    assert.equal(describeQuestionCount(state), "questions not read: card: no default vault");
-  });
-
-  /** The count line must name /qq, where the question list opens now. */
-  test("names /qq for the waiting questions", async () => {
-    const state = await readState(SAMPLE);
-
-    assert.equal(describeQuestionCount(state), "questions: 1 (/qq)");
-  });
-});
-
-describe("describeWaitingSessions", () => {
-  /** The strip only counts the sessions, so `/qu` must name each one and why it waits, or the user cannot tell which tab to open. */
-  test("names each session with why", async () => {
-    const state = await readState(SAMPLE);
-
-    assert.deepEqual(describeWaitingSessions(state), ["tabs: 2", "  demo-118-impl blocked", "  docs-fix needs you, hand off"]);
+    assert.deepEqual(listVisibleQuestions(state), [question, other]);
   });
 });
 
 describe("showWaitingCount", () => {
   /**
-   * The sidebar count must follow each read's questions, and a read whose
-   * questions failed must not set 0, or the row would hide waiting questions.
+   * The sidebar count must be the length of each read's wait list, the
+   * number `hub waiting` prints. A read whose questions or wait list
+   * failed must set no count, or the row would hide what waits.
    */
-  test("showWaitingCount sets count only from read questions", async () => {
+  test("sets count only from whole reads", async () => {
     const sample = JSON.parse(SAMPLE);
     const failed = { ...sample, questions: [], problems: ["questions: card: no default vault"] };
+    const noWaits = { ...sample, waiting_count: 0, problems: ["waits: session-waits.json: bad JSON"] };
     const cases = [
-      { id: "read", reply: sample, calls: [["hub", ["waiting", "--set-count", String(sample.questions.length)]]] },
+      { id: "read", reply: sample, calls: [["hub", ["waiting", "--set-count", String(sample.waiting_count)]]] },
       { id: "questions-failed", reply: failed, calls: [] },
+      { id: "waits-failed", reply: noWaits, calls: [] },
     ];
 
     for (const { id, reply, calls } of cases) {

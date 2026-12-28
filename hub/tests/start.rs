@@ -149,9 +149,9 @@ fn assert_board_unchanged(test_tools: &TestTools, case_name: &str) {
 
 /// A card that is not ready or whose project has no row is refused
 /// with the first rule it breaks, in the order todo, criteria,
-/// `depends_on`, project. The line tells the user what to fix, and a
-/// refusal that moved the card, left a handoff or started a worker
-/// would make the board show work nobody does.
+/// `depends_on`, paused, project. The line tells the user what to
+/// fix, and a refusal that moved the card, left a handoff or started
+/// a worker would make the board show work nobody does.
 #[test]
 fn run_start_refuses_each_unready_card() {
     struct Case {
@@ -161,6 +161,8 @@ fn run_start_refuses_each_unready_card() {
         first_criterion: &'static str,
         depends_on: &'static [&'static str],
         has_projects_file: bool,
+        /// The handoff the card's pause note names, if any.
+        paused_handoff: Option<&'static str>,
         /// `FILE` stands for the path of the projects file.
         refusal: &'static str,
     }
@@ -172,6 +174,7 @@ fn run_start_refuses_each_unready_card() {
             first_criterion: "",
             depends_on: &["DEMO-2"],
             has_projects_file: false,
+            paused_handoff: None,
             refusal: "DEMO-1 not todo (active): only a todo card starts",
         },
         Case {
@@ -181,6 +184,7 @@ fn run_start_refuses_each_unready_card() {
             first_criterion: "",
             depends_on: &["DEMO-2"],
             has_projects_file: false,
+            paused_handoff: None,
             refusal: "DEMO-1 no criteria: add a checkbox under Acceptance Criteria",
         },
         Case {
@@ -190,7 +194,18 @@ fn run_start_refuses_each_unready_card() {
             first_criterion: "A failed upload retries.",
             depends_on: &["DEMO-3", "DEMO-2"],
             has_projects_file: false,
+            paused_handoff: None,
             refusal: "DEMO-1 waits on DEMO-2: finish DEMO-2 or take it out of depends_on",
+        },
+        Case {
+            name: "paused",
+            project: "Demo",
+            stage: Stage::Todo,
+            first_criterion: "A failed upload retries.",
+            depends_on: &["DEMO-3"],
+            has_projects_file: false,
+            paused_handoff: Some("/h/demo-1.md"),
+            refusal: "DEMO-1 paused; handoff /h/demo-1.md: start it from that handoff with hub launch",
         },
         Case {
             name: "no-project-row",
@@ -199,6 +214,7 @@ fn run_start_refuses_each_unready_card() {
             first_criterion: "A failed upload retries.",
             depends_on: &["DEMO-3"],
             has_projects_file: false,
+            paused_handoff: None,
             refusal: "DEMO-1 project not mapped: add [project.Demo] to FILE",
         },
         Case {
@@ -208,6 +224,7 @@ fn run_start_refuses_each_unready_card() {
             first_criterion: "A failed upload retries.",
             depends_on: &[],
             has_projects_file: true,
+            paused_handoff: None,
             refusal: "DEMO-1 project not mapped: add [project.Demo] to FILE",
         },
         Case {
@@ -217,6 +234,7 @@ fn run_start_refuses_each_unready_card() {
             first_criterion: "A failed upload retries.",
             depends_on: &[],
             has_projects_file: true,
+            paused_handoff: None,
             refusal: "DEMO-1 project not mapped: add [project.\"Dev Env\"] to FILE",
         },
     ];
@@ -234,6 +252,7 @@ fn run_start_refuses_each_unready_card() {
         add_card(&mut test_tools, "DEMO-1", case.stage, facts);
         let note = test_tools.cards.card_notes.get_mut("DEMO-1").unwrap();
         note.project = case.project.to_owned();
+        note.paused_handoff = case.paused_handoff.map(str::to_owned);
         if case.has_projects_file {
             let row = "[project.Other]\nrepo = \"/other/repo\"\n";
             fs::write(&test_tools.projects_file, row).unwrap();

@@ -1,30 +1,57 @@
 /**
- * The `/qr` and `/ql` card lists, one stage at a time. It reads the
- * stage's cards with `card list` and each card's newest next step,
- * holds the vim move, and draws a card's detail. `/qt` reads the todo
- * cards from one `hub board --json --todo` reply and starts one with
- * `hub start`, after a confirm line. It imports nothing from Pi at run
- * time, so `node --test` runs its tests. Start with `readStageCards`,
- * and for `/qt` with `pressTodoKey` and `drawTodoScreen`.
+ * The `/qr` and `/ql` card lists, one stage at a time. It takes the
+ * stage's cards from the last board read, holds the vim move, and
+ * draws a card's detail. `/qt` reads every todo card from one
+ * `hub board --json --todo` reply and starts one with `hub start`,
+ * after a confirm line. It imports nothing from Pi at run time, so
+ * `node --test` runs its tests. Start with `listStageCards`, and for
+ * `/qt` with `pressTodoKey` and `drawTodoScreen`.
  */
-import { type ActResult, type CardRow, type Cut, type Exec, readErrorLine } from "./board.ts";
+import { type ActResult, type Board, type CardRow, type Cut, type Exec, parseBoard, readErrorLine } from "./board.ts";
 import { wrapWords } from "./help.ts";
-import { QUEUE_COLUMNS, isRecord, parseReply, readNextStep } from "./queue.ts";
+import { PHONE_COLUMNS } from "./queue.ts";
 
 /** A card stage a queue screen lists. */
-export type StageName = "active" | "in-review" | "todo";
+export type StageName = "active" | "in-review";
 
-/** One card of a stage, with its newest next step. */
+/** How a problem line of the board reply starts when the hub could not read the cards. */
+const CARDS_PROBLEM = "cards:";
+
+/** A board read has taken up to 63 s; this allows about three times that. */
+const BOARD_TIMEOUT_MS = 180_000;
+
+/** A dry run asks the routing script for the model, which can take a minute. */
+const PREVIEW_TIMEOUT_MS = 120_000;
+
+/** A start writes the handoff, moves the card and opens the worker's tab. */
+const START_TIMEOUT_MS = 180_000;
+
+/** Rows of the todo list, so the key hints stay on a 16-line phone screen. */
+const TODO_ROWS = 3;
+
+/** Short readiness labels for a list row. Any other word shows as hub printed it. */
+const READINESS_LABELS = new Map([
+  ["ready", "rdy"],
+  ["waiting_on", "wait"],
+  ["needs_criteria", "crit"],
+]);
+
+const LIST_HINT = "j/k g/G  Enter details  s start  ?  Esc";
+const DETAIL_HINT = "s start  Esc back";
+const CONFIRM_KEYS = "Enter / Esc";
+const NO_RUN = "no run folder; set HUB_RUN or run hub next --run DIR";
+
+/**
+ * How long the confirm line must show before Enter starts the card,
+ * the wait hub's board uses, so an Enter typed ahead starts nothing.
+ */
+export const CONFIRM_WAIT_MS = 1000;
+
+/** One card of a stage, with its next step in the hub's words, such as `fix_ci (PR #336 fails)`. */
 export interface StageCard {
   key: string;
   title: string;
   next: string;
-}
-
-/** A stage read: the cards in list order, or why none were read. */
-export interface StageRead {
-  cards: StageCard[];
-  error: string | null;
 }
 
 /** A read of the todo cards, as hub's rows in reply order or why none were read. */
@@ -66,73 +93,37 @@ export interface TodoScreen {
 /** What the caller does after a key, which is to keep the screen, close it, or close it and print the help. */
 export type TodoOutcome = "stay" | "close" | "help";
 
-/** Each `card` read takes well under a second; this allows for a slow vault. */
-const READ_TIMEOUT_MS = 30_000;
-
-/** Rows of the todo list, so the key hints stay on a 16-line phone screen. */
-const TODO_ROWS = 3;
-
-/** Short readiness labels for a list row. Any other word shows as hub printed it. */
-const READINESS_LABELS = new Map([
-  ["ready", "rdy"],
-  ["waiting_on", "wait"],
-  ["needs_criteria", "crit"],
-]);
-
-const LIST_HINT = "j/k g/G  Enter details  s start  ?  Esc";
-const DETAIL_HINT = "s start  Esc back";
-const CONFIRM_KEYS = "Enter / Esc";
-const NO_RUN = "no run folder; set HUB_RUN or run hub next --run DIR";
-
 /**
- * How long the confirm line must show before Enter starts the card,
- * the wait hub's board uses, so an Enter typed ahead starts nothing.
+ * Returns the cards of `stage` from the board reply, in reply order,
+ * each with the hub's next step, such as `fix_ci (PR #336 fails)`. It
+ * runs no command, so the screen opens at once.
  */
-export const CONFIRM_WAIT_MS = 1000;
-
-/** A board read has taken up to 63 s; this allows about three times that. */
-const BOARD_TIMEOUT_MS = 180_000;
-
-/** A dry run asks the routing script for the model, which can take a minute. */
-const PREVIEW_TIMEOUT_MS = 120_000;
-
-/** A start writes the handoff, moves the card and opens the worker's tab. */
-const START_TIMEOUT_MS = 180_000;
-
-/**
- * Reads the cards of `stage`, each with its newest next step, in
- * `card list` order. A failed list read gives no cards and the reason.
- */
-export async function readStageCards(exec: Exec, stage: StageName): Promise<StageRead> {
-  const listed = parseReply(await exec("card", ["list", "--stage", stage, "--json"], { timeout: READ_TIMEOUT_MS }));
-  if (!listed.ok || !Array.isArray(listed.value)) {
-    return { cards: [], error: listed.ok ? "no card list" : listed.reason };
-  }
-  const cards = listed.value.flatMap((card) =>
-    isRecord(card) && typeof card.key === "string"
-      ? [{ key: card.key, title: typeof card.title === "string" ? card.title : "" }]
-      : [],
-  );
-  const nextSteps = await Promise.all(cards.map((card) => readNextStep(exec, card.key)));
-  return {
-    cards: cards.map((card, place) => ({ ...card, next: nextSteps[place] ?? "no next step" })),
-    error: null,
-  };
+export function listStageCards(board: Board, stage: StageName): StageCard[] {
+  return board.cards
+    .filter((card) => card.stage === stage)
+    .map((card) => {
+      const next = card.next_detail === null ? card.next : `${card.next} (${card.next_detail})`;
+      return { key: card.key, title: card.title, next };
+    });
 }
 
 /**
  * Reads every todo card from one `hub board --json --todo` reply, in
- * hub's order, which puts ready cards first. A failed or malformed
- * reply gives no cards and the reason.
+ * hub's order, which puts ready cards first. The strip's read lists
+ * only the first 20, so `/qt` cannot use it. A failed or malformed
+ * reply gives no cards and the reason, as does a reply whose `cards:`
+ * problem line says hub could not read the cards.
  */
 export async function readTodoCards(exec: Exec): Promise<TodoRead> {
-  const reply = parseReply(await exec("hub", ["board", "--json", "--todo"], { timeout: BOARD_TIMEOUT_MS }));
-  if (!reply.ok) return { cards: [], error: reply.reason };
-  const rows = isRecord(reply.value) ? reply.value.cards : undefined;
-  if (!Array.isArray(rows)) return { cards: [], error: "bad reply: no field cards" };
-  // Hub builds every row from one type, so one bad row means its version differs.
-  if (!rows.every(isCardRow)) return { cards: [], error: "bad reply: bad field cards" };
-  return { cards: rows.filter((row) => row.stage === "todo"), error: null };
+  const run = await exec("hub", ["board", "--json", "--todo"], { timeout: BOARD_TIMEOUT_MS });
+  if (run.killed) return { cards: [], error: "timed out" };
+  if (run.code !== 0) return { cards: [], error: readErrorLine(run.stderr) ?? `exit ${run.code}` };
+  const board = parseBoard(run.stdout);
+  if (typeof board === "string") return { cards: [], error: board };
+  // Hub sends an empty card list when `card list` fails, which must not read as no todo cards.
+  const cardsProblem = board.problems.find((problem) => problem.startsWith(CARDS_PROBLEM));
+  if (cardsProblem !== undefined) return { cards: [], error: cardsProblem.slice(CARDS_PROBLEM.length).trim() };
+  return { cards: board.cards.filter((card) => card.stage === "todo"), error: null };
 }
 
 /**
@@ -146,10 +137,7 @@ export async function previewStart(key: string, run: string, exec: Exec): Promis
   if (dryRun.code !== 0) {
     return { ok: false, line: readErrorLine(dryRun.stderr) ?? `hub start: exit ${dryRun.code}`, reread: false };
   }
-  const reply = parseReply(dryRun);
-  const value = reply.ok ? reply.value : null;
-  const field = isRecord(value) ? value.model : null;
-  const model = typeof field === "string" ? field : "";
+  const model = readModelField(dryRun.stdout);
   if (model === "") return { ok: false, line: "hub start gave no model", reread: false };
   return { model };
 }
@@ -221,7 +209,7 @@ export async function pressTodoKey(
  * and a criterion wrap at spaces so the user reads all of them.
  */
 export function drawTodoScreen(screen: TodoScreen, width: number, cut: Cut): string[] {
-  const columns = Math.min(width, QUEUE_COLUMNS);
+  const columns = Math.min(width, PHONE_COLUMNS);
   const view = screen.view;
   if (view.kind === "confirm") return drawConfirm(view, columns, cut);
   if (view.kind === "reading") return [...wrapWords(`reading the model for ${view.key}...`, columns, ""), cut("Esc cancel", columns)];
@@ -318,15 +306,29 @@ function describeReadiness(card: CardRow): string {
   return card.readiness;
 }
 
-/** Returns whether `value` has every field of a board card row. */
-function isCardRow(value: unknown): value is CardRow {
-  if (!isRecord(value)) return false;
-  const texts = [value.key, value.project, value.title, value.stage, value.readiness, value.next];
-  const optionalTexts = [value.waiting_on, value.next_detail, value.work_summary];
-  const hasTexts = texts.every((field) => typeof field === "string");
-  const hasOptionalTexts = optionalTexts.every((field) => field === null || typeof field === "string");
-  const hasOwnerFlag = typeof value.needs_owner === "boolean";
-  return hasTexts && hasOptionalTexts && hasOwnerFlag;
+/** Returns the `model` text of the dry run's JSON line, or "" when the line is not JSON or has none. */
+function readModelField(stdout: string): string {
+  let reply: unknown;
+  try {
+    reply = JSON.parse(stdout);
+  } catch {
+    return "";
+  }
+  if (typeof reply !== "object" || reply === null) return "";
+  const fields: Record<string, unknown> = { ...reply };
+  return typeof fields.model === "string" ? fields.model : "";
+}
+
+/**
+ * Returns the line a stage list shows above its cards when they may be
+ * old or not all there, or null when the last read gave them all. It
+ * gives `board not read since 15:06: no vault` after a failed read, and
+ * `cards not read: card: no default vault` from the hub's problem line.
+ */
+export function describeListWarning(board: Board, error: string | null): string | null {
+  if (error !== null) return `board not read since ${board.read_at}: ${error}`;
+  const line = board.problems.find((problem) => problem.startsWith(CARDS_PROBLEM));
+  return line === undefined ? null : `cards not read: ${line.slice(CARDS_PROBLEM.length).trim()}`;
 }
 
 /**
@@ -346,6 +348,6 @@ export function moveStageSelection(index: number, key: string, length: number): 
  * whichever is less, so none wraps on a phone.
  */
 export function drawStageDetail(card: StageCard, stage: StageName, width: number, cut: Cut): string[] {
-  const columns = Math.min(width, QUEUE_COLUMNS);
+  const columns = Math.min(width, PHONE_COLUMNS);
   return [`${card.key} ${card.title}`, `stage: ${stage}`, `next: ${card.next}`].map((line) => cut(line, columns));
 }

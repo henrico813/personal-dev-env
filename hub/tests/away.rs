@@ -100,3 +100,22 @@ fn run_away_and_back_set_hub_row() {
         [(hub_pane.to_owned(), 0), (hub_pane.to_owned(), 0)]
     );
 }
+
+/// The sidebar count is the number of waits `hub waiting` lists. A
+/// count of the card questions alone would drop a blocked pane from
+/// it each time the user leaves or comes back.
+#[test]
+fn run_away_sets_wait_list_count() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![
+        make_agent("kanban-hub-7", AgentStatus::Idle),
+        make_agent("docs-fix", AgentStatus::Blocked),
+    ];
+
+    run_away(&test_tools.tools(), &make_time_1751()).unwrap();
+
+    assert_eq!(
+        *test_tools.herdr.waiting_counts.borrow(),
+        [("w1:kanban-hub-7".to_owned(), 1)]
+    );
+}

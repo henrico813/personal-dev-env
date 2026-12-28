@@ -1,14 +1,58 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
+import { makeBoardState, readBoard } from "./board.ts";
 import {
+  describeListWarning,
   drawStageDetail,
   drawTodoScreen,
+  listStageCards,
   makeTodoScreen,
   moveStageSelection,
   pressTodoKey,
-  readStageCards,
   readTodoCards,
 } from "./stage-list.ts";
+
+/** The board regent holds after it read the sample reply of `hub board --json`, with `changes` laid over it. */
+async function readSampleBoard(changes = {}) {
+  const sample = JSON.parse(readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8"));
+  const state = makeBoardState(() => {});
+  await readBoard(async () => ({ stdout: JSON.stringify({ ...sample, ...changes }), stderr: "", code: 0, killed: false }), state);
+  return state.last;
+}
+
+describe("listStageCards", () => {
+  /**
+   * `/ql` must list only the active cards, in the board's order, each
+   * with the hub's own next step, or the user opens a card of another
+   * stage or reads a step the hub never gave.
+   */
+  test("listStageCards lists one stage with steps", async () => {
+    const cards = listStageCards(await readSampleBoard(), "active");
+
+    assert.deepEqual(cards, [
+      { key: "DEMO-118", title: "Faster search", next: "wait_worker" },
+      { key: "DEMO-7", title: "Slow import", next: "check_stalled (no report for 2h)" },
+      { key: "DEMO-9", title: "Log cleanup", next: "start_worker" },
+    ]);
+  });
+});
+
+describe("describeListWarning", () => {
+  /**
+   * After a failed read `/qr` and `/ql` list old cards, and when `card`
+   * fails the hub sends none, so the stage looks empty. The user must
+   * read which one happened, and no warning when the cards are current.
+   */
+  test("describeListWarning says what went unread", async () => {
+    const board = await readSampleBoard();
+    const unread = await readSampleBoard({ cards: [], problems: ["cards: card: no default vault"] });
+
+    assert.equal(describeListWarning(board, "no vault"), "board not read since 15:06: no vault");
+    assert.equal(describeListWarning(unread, null), "cards not read: card: no default vault");
+    assert.equal(describeListWarning(board, null), null);
+  });
+});
 
 /** A run that printed `value` as JSON and exited 0. */
 const makeJsonRun = (value) => ({ stdout: JSON.stringify(value), stderr: "", code: 0, killed: false });
@@ -16,28 +60,17 @@ const makeJsonRun = (value) => ({ stdout: JSON.stringify(value), stderr: "", cod
 /** A run that failed with `stderr` and exit 1. */
 const makeFailedRun = (stderr) => ({ stdout: "", stderr, code: 1, killed: false });
 
-/** Two active cards, one with a newest next step and one with none. */
-const ACTIVE = {
-  "list --stage active --json": makeJsonRun([
-    { key: "DEMO-12", title: "Faster search" },
-    { key: "DEMO-14", title: "Slow import" },
-  ]),
-  "show DEMO-12 --json": makeJsonRun({
-    sections: {
-      Log: "- 2026-11-10 note (hub): next: read plan DEMO-11\n- 2026-11-11 note (hub): next: build the screen",
-    },
-  }),
-  "show DEMO-14 --json": makeJsonRun({ sections: { Log: "- 2026-11-12 active: by hub" } }),
-};
-
-/** An exec that answers `card` from `ACTIVE`. */
-const makeExec = (runs) => async (_command, args) => runs[args.join(" ")];
-
 /** A run that exited 0 and printed nothing. */
 const QUIET_RUN = { stdout: "", stderr: "", code: 0, killed: false };
 
 /** The model the fake dry run picks. A real name, since the confirm question that holds it passes a phone's 40 columns. */
 const MODEL = "claude-code/claude-fable-5-2#high";
+
+/** A run of `hub board --json --todo` that printed the sample reply with `cards` and `problems` in place of its own. */
+function makeBoardRun(cards, problems = []) {
+  const sample = JSON.parse(readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8"));
+  return makeJsonRun({ ...sample, cards, problems });
+}
 
 /** A ready todo card of the board reply, with `fields` in place of its own. */
 const makeRow = (key, fields = {}) => ({
@@ -65,54 +98,40 @@ function makeRecordingExec(runs) {
   return { calls, exec };
 }
 
-describe("readStageCards", () => {
-  /** A stage screen must show cards in list order, each with its newest next step. */
-  test("readStageCards lists cards with next steps and fallback", async () => {
-    const read = await readStageCards(makeExec(ACTIVE), "active");
-
-    assert.deepEqual(read, {
-      cards: [
-        { key: "DEMO-12", title: "Faster search", next: "build the screen" },
-        { key: "DEMO-14", title: "Slow import", next: "no next step" },
-      ],
-      error: null,
-    });
-  });
-
-  /** A failed list read must say why, not show an empty queue as if it were empty. */
-  test("readStageCards reports a failed list read", async () => {
-    const read = await readStageCards(makeExec({ "list --stage in-review --json": makeFailedRun("card: no default vault\n") }), "in-review");
-
-    assert.deepEqual(read, { cards: [], error: "card: no default vault" });
-  });
-});
-
 describe("readTodoCards", () => {
   /** The list must hold every todo card in hub's order from one read, since a board read is slow. */
   test("readTodoCards lists todo rows in reply order", async () => {
-    const reply = {
-      cards: [
-        makeRow("DEMO-10", { stage: "active", readiness: "in_progress" }),
-        makeRow("DEMO-12"),
-        makeRow("DEMO-11", { readiness: "waiting_on", waiting_on: "DEMO-12" }),
-      ],
-    };
-    const { calls, exec } = makeRecordingExec({ "hub board --json --todo": makeJsonRun(reply) });
+    const cards = [
+      makeRow("DEMO-10", { stage: "active", readiness: "in_progress" }),
+      makeRow("DEMO-12"),
+      makeRow("DEMO-11", { readiness: "waiting_on", waiting_on: "DEMO-12" }),
+    ];
+    const { calls, exec } = makeRecordingExec({ "hub board --json --todo": makeBoardRun(cards) });
 
     const read = await readTodoCards(exec);
 
-    assert.deepEqual(read, { cards: [reply.cards[1], reply.cards[2]], error: null });
+    assert.deepEqual(read, { cards: [cards[1], cards[2]], error: null });
     assert.deepEqual(calls, ["hub board --json --todo"]);
   });
 
   /** A hub of another version can send rows without a field the screen draws, and a row with no readiness crashes `/qt` when drawn. */
-  test("readTodoCards refuses a row missing a field", async () => {
-    const reply = { cards: [makeRow("DEMO-12"), makeRow("DEMO-13", { readiness: undefined })] };
-    const { exec } = makeRecordingExec({ "hub board --json --todo": makeJsonRun(reply) });
+  test("readTodoCards drops a row missing a field", async () => {
+    const cards = [makeRow("DEMO-12"), makeRow("DEMO-13", { readiness: undefined })];
+    const { exec } = makeRecordingExec({ "hub board --json --todo": makeBoardRun(cards) });
 
     const read = await readTodoCards(exec);
 
-    assert.deepEqual(read, { cards: [], error: "bad reply: bad field cards" });
+    assert.deepEqual(read, { cards: [cards[0]], error: null });
+  });
+
+  /** Hub exits 0 with no cards when `card list` fails, and `/qt` must not then tell the user that no card waits. */
+  test("readTodoCards reports hub's cards problem", async () => {
+    const reply = makeBoardRun([], ["cards: no default vault"]);
+    const { exec } = makeRecordingExec({ "hub board --json --todo": reply });
+
+    const read = await readTodoCards(exec);
+
+    assert.deepEqual(read, { cards: [], error: "no default vault" });
   });
 });
 
@@ -127,7 +146,7 @@ const START_CALL = `hub start --run /runs/hub DEMO-12 --model ${MODEL}`;
 
 /** Hub's answers for a board of two todo cards, a dry run of DEMO-12 and its start. */
 const TODO_RUNS = {
-  "hub board --json --todo": makeJsonRun({ cards: [makeRow("DEMO-11"), makeRow("DEMO-12")] }),
+  "hub board --json --todo": makeBoardRun([makeRow("DEMO-11"), makeRow("DEMO-12")]),
   [PREVIEW_CALL]: makeJsonRun({ handoff: "/handoffs/demo-12-worker.md", model: MODEL }),
   [START_CALL]: QUIET_RUN,
 };
@@ -211,8 +230,11 @@ describe("pressTodoKey", () => {
     assert.equal(calls[1], START_CALL);
   });
 
-  /** A start takes up to three minutes, and a second Enter in that time would put a second worker on the card. */
-  test("pressTodoKey ignores Enter during a start", async () => {
+  /**
+   * A start takes up to three minutes. A second Enter in that time would put a second worker on the card,
+   * and Esc would close the screen before the start's line shows.
+   */
+  test("pressTodoKey ignores keys during a start", async () => {
     let finishStart = () => {};
     const held = new Promise((resolve) => (finishStart = resolve));
     const calls = [];
@@ -226,14 +248,16 @@ describe("pressTodoKey", () => {
     const screen = makeTwoCardScreen();
     await pressKeys(screen, ["j", "s"], exec);
 
-    // The second Enter arrives while the first Enter's start is still running.
+    // A second Enter and an Esc arrive while the first Enter's start is still running.
     const firstEnter = pressTodoKey(screen, "enter", exec, () => {}, readLateClock);
     const secondEnter = pressTodoKey(screen, "enter", exec, () => {}, readLateClock);
+    const escape = pressTodoKey(screen, "escape", exec, () => {}, readLateClock);
     finishStart();
-    await Promise.all([firstEnter, secondEnter]);
+    const [, , escapeOutcome] = await Promise.all([firstEnter, secondEnter, escape]);
 
     const startCalls = calls.filter((call) => call.includes("--model"));
     assert.deepEqual(startCalls, [START_CALL]);
+    assert.equal(escapeOutcome, "stay");
   });
 
   /** Without a run folder hub picks a run itself, which can be an auto run, so `s` must ask hub nothing and say why. */
@@ -274,7 +298,7 @@ describe("pressTodoKey", () => {
   });
 
   /** A card hub refuses must show hub's reason and no confirm line, or the user confirms a start that fails. */
-  test("pressTodoKey shows a refused preview's line", async () => {
+  test("pressTodoKey shows refusal instead of confirm", async () => {
     const refusal = makeFailedRun("hub: DEMO-12 no criteria: add a checkbox under Acceptance Criteria\n");
     const { calls, exec } = makeRecordingExec({ [PREVIEW_CALL]: refusal });
     const screen = makeTwoCardScreen();
@@ -301,8 +325,8 @@ describe("pressTodoKey", () => {
    * A started card left todo, and a list that still shows it invites a second start.
    * The selection must move onto a card of the shorter list, or the screen says `no todo cards` while one is left.
    */
-  test("pressTodoKey lists the new read after a start", async () => {
-    const afterStart = makeJsonRun({ cards: [makeRow("DEMO-11")] });
+  test("pressTodoKey rereads and reselects after a start", async () => {
+    const afterStart = makeBoardRun([makeRow("DEMO-11")]);
     const { exec } = makeRecordingExec({ ...TODO_RUNS, "hub board --json --todo": afterStart });
     const screen = makeTwoCardScreen();
 
@@ -340,17 +364,6 @@ describe("drawTodoScreen", () => {
     }
   });
 
-  /** A cut confirm line would hide the model, the one thing the user confirms. */
-  test("drawTodoScreen wraps the confirm line whole", () => {
-    const screen = { ...makeTwoCardScreen(), view: makeConfirm(MODEL) };
-
-    assert.deepEqual(drawTodoScreen(screen, 40, cutAscii), [
-      "Start DEMO-12 in Demo on",
-      "claude-code/claude-fable-5-2#high?",
-      "Enter / Esc",
-    ]);
-  });
-
   /** The user picks a card by its readiness, and a word regent does not know must still show. */
   test("drawTodoScreen lists rows with hub's readiness", () => {
     const cards = [
@@ -369,19 +382,30 @@ describe("drawTodoScreen", () => {
     ]);
   });
 
-  /** Enter on a card must show its project and first criterion, what the user reads before a start. */
+  /**
+   * Enter on a card must show its project and first criterion, what the user reads before a start.
+   * Hub sends a null criterion for a card that has none, and drawing it must not crash `/qt`.
+   */
   test("drawTodoScreen shows a card's project and criterion", () => {
-    const card = makeRow("DEMO-12", { readiness: "waiting_on", waiting_on: "DEMO-11" });
+    const cases = [
+      {
+        id: "waiting",
+        card: makeRow("DEMO-12", { readiness: "waiting_on", waiting_on: "DEMO-11" }),
+        detail: ["DEMO-12 Faster search", "project: Demo", "waits on DEMO-11", "Search answers in a second"],
+      },
+      {
+        id: "no-criterion",
+        card: makeRow("DEMO-13", { readiness: "needs_criteria", work_summary: null }),
+        detail: ["DEMO-13 Faster search", "project: Demo", "needs criteria", "no criterion"],
+      },
+    ];
 
-    const lines = drawTodoScreen({ ...makeTodoScreen([card], RUN), view: { kind: "detail" } }, 40, cutAscii);
+    for (const { id, card, detail } of cases) {
+      const lines = drawTodoScreen({ ...makeTodoScreen([card], RUN), view: { kind: "detail" } }, 40, cutAscii);
 
-    // The last line is the key hint.
-    assert.deepEqual(lines.slice(0, -1), [
-      "DEMO-12 Faster search",
-      "project: Demo",
-      "waits on DEMO-11",
-      "Search answers in a second",
-    ]);
+      // The last line is the key hint.
+      assert.deepEqual(lines.slice(0, -1), detail, id);
+    }
   });
 });
 

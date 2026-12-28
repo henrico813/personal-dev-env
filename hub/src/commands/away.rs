@@ -5,10 +5,9 @@
 
 use jiff::Zoned;
 
-use super::waiting::show_count_and_away_on_hub;
+use super::waiting::{count_waits, show_count_and_away_on_hub};
 use super::{Outcome, picks};
 use crate::shared::away::{self, AwayStart, TimeForm, format_away_time};
-use crate::shared::questions::read_open_questions;
 use crate::shared::{HubError, Tools, facts};
 
 /// Saves that the user is away since `now` and prints
@@ -48,7 +47,7 @@ pub fn run_away(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
             format_away_time(&since, now, TimeForm::Short)
         )],
     };
-    lines.extend(sync_away_on_sidebar(tools, true));
+    lines.extend(sync_away_on_sidebar(tools, now, true));
     Ok(Outcome { lines })
 }
 
@@ -67,17 +66,19 @@ pub fn run_back(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
         return Ok(Outcome::from_line("The user is here."));
     }
     let mut outcome = picks::run_picks(tools)?;
-    outcome.lines.extend(sync_away_on_sidebar(tools, false));
+    outcome
+        .lines
+        .extend(sync_away_on_sidebar(tools, now, false));
     Ok(outcome)
 }
 
-/// Puts the count of open questions and the away state on the first
-/// front hub's row, as `hub waiting` does. Returns the line to print
-/// when that fails.
-fn sync_away_on_sidebar(tools: &Tools<'_>, user_is_away: bool) -> Option<String> {
-    let result = read_open_questions(tools.cards)
-        .map_err(HubError::from)
-        .and_then(|questions| show_count_and_away_on_hub(tools, questions.len(), user_is_away));
-    let error = result.err()?;
-    Some(format!("Sidebar not set: {error}"))
+/// Puts the wait list's count and the away state on the first front
+/// hub's row, as `hub waiting` does. Returns the line to print when
+/// that fails.
+fn sync_away_on_sidebar(tools: &Tools<'_>, now: &Zoned, user_is_away: bool) -> Option<String> {
+    let result = count_waits(tools, now).and_then(|count| {
+        show_count_and_away_on_hub(tools, count, user_is_away).map_err(|error| error.to_string())
+    });
+    let reason = result.err()?;
+    Some(format!("Sidebar not set: {reason}"))
 }

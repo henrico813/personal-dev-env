@@ -1,12 +1,12 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt` and the board
- * strip's legend. Kept apart from `answer-path.ts`, which needs Pi,
- * so plain `node --test` can load them.
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board` and
+ * the board strip's legend. Kept apart from `answer-path.ts`, which
+ * needs Pi, so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
@@ -43,7 +43,7 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list the in-review cards",
     title: "/qr: list the in-review cards",
     rows: [
-      { term: "", text: "Enter shows a card's details and its newest next step. Esc goes back from details, or closes the list." },
+      { term: "", text: "Enter shows a card's details and its next step, in the hub's words. Esc goes back from details, or closes the list. A red line on top says when the list is old or may lack cards, such as board not read since 15:06: no vault." },
       { term: "j k", text: "move through the cards" },
       { term: "g G", text: "first or last card" },
       { term: "Enter", text: "show a card's details" },
@@ -57,7 +57,7 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list the active cards",
     title: "/ql: list the active cards",
     rows: [
-      { term: "", text: "Enter shows a card's details and its newest next step. Esc goes back from details, or closes the list." },
+      { term: "", text: "Enter shows a card's details and its next step, in the hub's words. Esc goes back from details, or closes the list. A red line on top says when the list is old or may lack cards, such as board not read since 15:06: no vault." },
       { term: "j k", text: "move through the cards" },
       { term: "g G", text: "first or last card" },
       { term: "Enter", text: "show a card's details" },
@@ -81,11 +81,19 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
-    command: "qu",
-    usage: "list all that waits on you",
-    title: "/qu: list all that waits on you",
+    command: "board",
+    usage: "show all that waits and every card in work",
+    title: "/board: all that waits, every card in work",
     rows: [
-      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, how many questions wait, and each session that waits in its tab with why. Each line is cut at 40 columns." },
+      { term: "", text: "Prints four blocks from the last board read at once, with no command run. NEEDS YOU lists what waits on you, with reviews as one row, ACTIVE and IN REVIEW each card with its next step, and QUEUE the first ready cards. Each line is cut at 40 columns. /qt, which the last QUEUE row names, lists every todo card. A ref row that counts proposals, with /qg to open them, comes later." },
+      { term: "", text: "A NEEDS YOU row starts with ! for a fault, apv for an approval, Q3 for question 3, tab for a session that waits in its tab, card for a card whose step is yours or rev for reviews. The words below start a card's row." },
+      { term: "wkr", text: "a worker holds the card" },
+      { term: "none", text: "no worker holds it; start one" },
+      { term: "!", text: "on a card, its pull request fails a check" },
+      { term: "ok", text: "its pull request waits for review" },
+      { term: "you", text: "the step is yours; the hub's word for it, such as check_stalled, follows" },
+      { term: "-", text: "the step is an agent's, also in the hub's word" },
+      { term: "rdy", text: "a todo card ready to start" },
     ],
   },
   {
@@ -97,17 +105,18 @@ export const ANSWER_HELP: HelpSection[] = [
   {
     title: "Board strip, row 1:",
     rows: [
-      { term: `/q ${paint("waits", "3")}`, text: "questions that wait on you, the ones /q lists" },
-      { term: `tab ${paint("waits", "2")}`, text: "sessions that wait in their tabs, blocked or marked needs you; /qu names them" },
+      { term: `${paint("waits", "9")} wait /q`, text: "all that waits on you, such as questions, approvals and sessions in their tabs; /board lists each" },
+      { term: "apv 1", text: "approval requests that wait, shown above 0" },
       { term: "act 5/8", text: "ACTIVE: 5 cards, max 8" },
       { term: "rev 6/6", text: "IN REVIEW: 6, max 6" },
       { term: paint("problem", "!"), text: "a pull request fails a check" },
-      { term: "", text: "From 80 columns it uses hub board's words, such as active 5, max 8 and in review 6, max 6, and nothing waits on you when both counts are 0." },
+      { term: "q 12", text: "todo cards ready to start" },
+      { term: "", text: "A row too wide for the screen drops /q, then the dots, then the limits. From 80 columns it uses hub board's words when they fit, such as 2 wait on you (/q) and 12 ready." },
     ],
   },
   {
     title: "Board strip, row 2:",
-    rows: [{ term: "", text: "a failed read or the first problem, in red; else the newest waiting question; else the read time." }],
+    rows: [{ term: "", text: "a failed read or the first problem, in red; else the newest wait, such as tab docs-fix needs the API key; else the read time." }],
   },
   {
     title: "Board strip, rows 3 to 6:",

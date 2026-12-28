@@ -1,23 +1,24 @@
 /**
  * The `/qr` and `/ql` stage screens. The user moves through one
  * stage's cards with vim keys, Enter shows a card's details and
- * Esc closes. `/qt` lists the todo cards and starts one. Start with
+ * Esc closes. `/qt` lists every todo card and starts one. Start with
  * `openStageList` and `openTodoList`.
  */
 import { type ExtensionCommandContext, getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import { Key, decodeKittyPrintable, matchesKey, SelectList, truncateToWidth } from "@earendil-works/pi-tui";
-import type { Exec } from "./board.ts";
+import { type BoardState, type Exec, describeNoBoard } from "./board.ts";
 import { paint } from "./colors.ts";
 import { findHubNextKeep } from "./hub-next.ts";
 import {
   type StageCard,
   type StageName,
+  describeListWarning,
   drawStageDetail,
   drawTodoScreen,
+  listStageCards,
   makeTodoScreen,
   moveStageSelection,
   pressTodoKey,
-  readStageCards,
   readTodoCards,
 } from "./stage-list.ts";
 import { findRunFolder } from "./status-line.ts";
@@ -31,21 +32,24 @@ export interface StageActions {
   showHelp(command: string): void;
 }
 
-/** Lists one stage's cards and shows the picked card's details. */
+/** Lists one stage's cards from the last board read and shows the picked card's details. */
 export async function openStageList(
   ctx: ExtensionCommandContext,
-  exec: Exec,
+  state: BoardState,
   stage: StageName,
   command: string,
   actions: StageActions,
 ): Promise<void> {
-  const { cards, error } = await readStageCards(exec, stage);
-  if (error !== null) {
-    ctx.ui.notify(`cards not read: ${error}`, "info");
+  const board = state.last;
+  if (board === null) {
+    ctx.ui.notify(describeNoBoard(state), "info");
     return;
   }
+  const cards = listStageCards(board, stage);
+  const warning = describeListWarning(board, state.error);
   if (cards.length === 0) {
-    ctx.ui.notify(`no ${describeStage(stage).toLowerCase()} cards`, "info");
+    // An empty list after a failed card read would say no card is in the stage.
+    ctx.ui.notify(warning ?? `no ${describeStage(stage).toLowerCase()} cards`, "info");
     return;
   }
   await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
@@ -65,13 +69,15 @@ export async function openStageList(
     list.onCancel = () => done();
     return {
       render: (width: number): string[] => {
+        const cut = (text: string, columns: number) => truncateToWidth(text, columns, "~");
         if (detail !== null) {
-          const cut = (text: string, columns: number) => truncateToWidth(text, columns, "~");
           return [...drawStageDetail(detail, stage, width, cut), cut(paint("quiet", "Esc back  q close"), width)];
         }
+        const warned = warning === null ? [] : [cut(paint("problem", warning), width)];
         // Plain lines, not a Container of Text parts, so no padding
         // rows push the key hints off a 16-line screen.
         return [
+          ...warned,
           theme.fg("accent", `${describeStage(stage)} (${cards.length})`),
           ...list.render(width),
           paint("quiet", "j/k g/G  Enter details  ?  Esc"),
@@ -103,7 +109,7 @@ export async function openStageList(
 }
 
 /**
- * Opens `/qt`, the todo cards with hub's readiness. The lines and the
+ * Opens `/qt`, every todo card with hub's readiness. The lines and the
  * keys are in stage-list.ts, where tests reach them.
  */
 export async function openTodoList(ctx: ExtensionCommandContext, exec: Exec, actions: StageActions): Promise<void> {
@@ -115,7 +121,7 @@ export async function openTodoList(ctx: ExtensionCommandContext, exec: Exec, act
     return;
   }
   if (cards.length === 0) {
-    ctx.ui.notify(`no ${describeStage("todo").toLowerCase()} cards`, "info");
+    ctx.ui.notify("no todo cards", "info");
     return;
   }
   // Starts go to the run folder the status line shows, since hub's own search can pick an auto run.
@@ -146,6 +152,5 @@ export async function openTodoList(ctx: ExtensionCommandContext, exec: Exec, act
 
 /** The stage's name as a screen heading, such as `In review`. */
 function describeStage(stage: StageName): string {
-  if (stage === "todo") return "Todo";
   return stage === "in-review" ? "In review" : "Active";
 }

@@ -33,7 +33,7 @@ mod listen;
 mod machine;
 mod panels;
 mod pull_requests;
-mod queue;
+pub(crate) mod queue;
 mod seen;
 mod sessions;
 mod since;
@@ -488,8 +488,8 @@ pub fn read_start_model(
 }
 
 /// Returns the one run of `runs` that is not an auto run, or the line
-/// that says why none or several are left. `hub start` also guesses
-/// among resting folders, and the board never does, so a board start
+/// that says why none or several are left. Unlike `hub start` without
+/// `--run`, it never picks among resting folders, so a board start
 /// cannot land in an auto run.
 fn pick_start_run(runs: &[PathBuf]) -> Result<PathBuf, String> {
     let mut own_runs = Vec::new();

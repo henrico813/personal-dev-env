@@ -1035,14 +1035,12 @@ fn board_json_counts_match_board_headings() {
     .lines;
 
     let counts = json!({
-        "waiting_count": reply["waiting_count"],
         "active": reply["active"],
         "in_review": reply["in_review"],
     });
     assert_eq!(
         counts,
         json!({
-            "waiting_count": 3,
             "active": {"count": 2, "limit": 8, "working": 0},
             "in_review": {"count": 1, "limit": 6, "failing": 1},
         })
@@ -1235,7 +1233,8 @@ fn list_card_steps(reply: &Value) -> Value {
 /// A regent installed before this reply listed cards reads only the
 /// fields the reply had then. A field that went missing or changed
 /// its value would blank the phone's strip, so each must match the
-/// reply saved from the hub before the change.
+/// reply saved from the hub before the change. `waiting_count` must
+/// only be there, since it now counts waits where it counted rows.
 #[test]
 fn board_json_keeps_every_field_it_had() {
     let test_tools = make_tools_with_sample_board();
@@ -1245,8 +1244,32 @@ fn board_json_keeps_every_field_it_had() {
     let reply = print_json(&test_tools);
 
     for (field, value) in saved.as_object().unwrap() {
+        if field == "waiting_count" {
+            assert!(reply.get(field).is_some(), "{field}");
+            continue;
+        }
         assert_eq!(reply.get(field), Some(value), "{field}");
     }
+}
+
+/// The sidebar count is `waiting_count`, so it must be the length of
+/// `waits`, or the user counts more lines than the number says. The
+/// sample board waits with one approval and one question, which fill
+/// one row of the board's first group.
+#[test]
+fn board_json_counts_every_wait() {
+    let test_tools = make_tools_with_sample_board();
+
+    let reply = print_json(&test_tools);
+
+    let kinds: Vec<&str> = reply["waits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|wait| wait["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["approval", "question"]);
+    assert_eq!(reply["waiting_count"], 2);
 }
 
 /// The phone and the hub session act on each card's `next` word, so a

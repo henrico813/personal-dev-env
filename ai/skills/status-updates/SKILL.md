@@ -27,7 +27,8 @@ short form in
 [references/waiting-on-you.md](references/waiting-on-you.md), except
 each plain sentence that Question numbers allows, and
 each reply to one is matched to its question as that file says. A
-hub shows the questions on its cards as `herdr-hub` says instead.
+hub shows the questions `hub waiting` prints as `herdr-hub` says
+instead.
 Before you ask or pass on any question, check it as "Check a
 question before you ask it" below says. A question on its own also
 passes the checker in Review before sending. A question names the
@@ -36,8 +37,8 @@ project only when the user may not know which work it is about.
 ## Check a question before you ask it
 
 Check each question you ask, and each one you pass on from
-another session's report, recap or handoff. A hub's questions on
-its cards get these checks too. They add to the rule in
+another session's report, recap or handoff. The questions a hub
+saves for `hub waiting` get these checks too. They add to the rule in
 `ai/AGENTS.md` to decide minor choices yourself.
 
 - Ask only what the user alone can decide. First read the work's
@@ -76,9 +77,12 @@ its cards get these checks too. They add to the rule in
 
 Number questions `Q1` to `Q9`, so each reply key, such as `Q3A`, has
 one digit and is quick to type on a phone. A hub, the session that
-`herdr-hub` runs, numbers no question, since `hub waiting` numbers its
-card questions for every hub on the PC. It asks a question with no
-card in one plain sentence that names the choices, with no number.
+`herdr-hub` runs, numbers no question, since `hub waiting` numbers
+each saved question, for every hub on the PC. It saves a question
+that no card can hold, one about the batch included, as
+`herdr-hub`'s Questions for the user says. So the items below are
+for a session that numbers its own questions. A hub matches a reply
+key against the numbers `hub waiting` prints.
 
 - A batch of questions starts with the first question you ask when
   no earlier question waits on the user. It ends when no question in
@@ -208,8 +212,8 @@ message, fix each miss, and send it only when every check passes:
 5. Every question and approval still waiting is in the update, and
    each question is in the short form and passed "Check a question
    before you ask it". Held questions show only as a count, as
-   Question numbers says. A hub's questions on its cards
-   show as `herdr-hub` says instead.
+   Question numbers says. The questions `hub waiting` prints for a
+   hub show as `herdr-hub` says instead.
 6. You checked every number, and the update names what you did not.
 7. The update repeats no side item that an earlier message raised.
 

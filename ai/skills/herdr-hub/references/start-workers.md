@@ -44,19 +44,16 @@ Decisions before the start, since the handoff copies that section:
   the card.
 
 One todo card is the exception: a card that a handoff paused. Its Log
-holds the note `Paused; handoff <path>`, which `card show <KEY>`
-prints. Look for that note before you start a todo card. Start such
-a card from that handoff with `hub launch`, as Every other worker
-shows, and write no new handoff. `hub start` would write one from the
-card alone and drop what the paused session left.
+holds the note `Paused; handoff <path>`, so `hub start` refuses it and
+names that handoff. Start it as Every other worker says.
 
 ### When it refuses the card
 
 `hub start` exits 3, starts nothing, and prints one line that says
-why, such as `not todo`, `no criteria`, `waits on <KEY>` or
-`project not mapped`. The line also says what would fix it. Criteria,
-`depends_on` and the projects file are the user's, so change none of
-them.
+why, such as `not todo`, `no criteria`, `waits on <KEY>`,
+`paused; handoff <path>` or `project not mapped`. The line also says
+what would fix it. Criteria, `depends_on` and the projects file are
+the user's, so change none of them.
 
 Only a refusal the user must settle becomes a question:
 
@@ -144,16 +141,19 @@ file before you try again. `<model>` is the pick of the
 
 ## Every other worker
 
-These workers start from a handoff written by hand, since `hub start`
-refuses them or cannot write what their handoff holds:
+`hub start` refuses these workers or cannot write what their
+handoff holds, so each starts with `hub launch`:
 
 - Work with no card.
 - A card that is not todo, such as an active card whose worker
   stopped.
 - A successor, whose handoff the worker it replaces writes.
+- A todo card that a handoff paused. Pass the path its `hub start`
+  refusal printed as `<handoff>`, and write no new handoff, since a
+  new one would drop what the paused session left.
 
-Write the handoff as `herdr-handoff` says, with you as its one owner.
-Then run:
+For the other workers, write the handoff as `herdr-handoff` says,
+with you as its one owner. Start each worker with:
 
     hub launch --run "<run folder>" <name> <handoff> --model <model>
 
