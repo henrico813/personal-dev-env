@@ -1074,7 +1074,7 @@ mod tests {
     /// A pause note that outlived a move to active would make `hub start`
     /// refuse a card whose work has resumed.
     #[test]
-    fn parse_card_note_clears_pause_after_active_move() {
+    fn parse_card_note_active_move_clears_pause() {
         let resumed = r#"{
             "sections": {
                 "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 active: by demo-hub"
