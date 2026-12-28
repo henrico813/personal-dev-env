@@ -141,8 +141,8 @@ file before you try again. `<model>` is the pick of the
 
 ## Every other worker
 
-These workers start from a handoff written by hand, since `hub start`
-refuses them or cannot write what their handoff holds:
+`hub start` refuses these workers or cannot write what their
+handoff holds, so each starts with `hub launch`:
 
 - Work with no card.
 - A card that is not todo, such as an active card whose worker
