@@ -11,8 +11,18 @@ import (
 var (
 	// A GitHub pull request URL, maybe followed by a page such as /files.
 	prURLPattern = regexp.MustCompile(`(?i)^(?:https?://)?(?:www\.)?github\.com/([^/` + spaceClass + `]+)/([^/` + spaceClass + `]+)/pull/(\d+)`)
+	// A Log note that gives the user's next step, such as
+	// `- 2026-11-03 note (hub): next: check the screen`.
+	nextNotePattern = regexp.MustCompile(`^- \S+ note \([^)]*\): next: `)
 	// An Acceptance Criteria checkbox that is not ticked.
 	untickedPattern = regexp.MustCompile(`(?m)^[` + spaceClass + `]*(?:[-*+]|\d+[.)]) \[[^xX\]]\] [^` + spaceClass + `]`)
+)
+
+// The fixed parts of the Log note for a card that stays, which reads
+// `note (card merged): URL merged, but the card stays STAGE: REASONS`.
+const (
+	mergeNoteStart = "note (card merged): "
+	mergeNoteStays = " merged, but the card stays "
 )
 
 // Moves a card that links prURL to done when all its PRs merged and its
@@ -51,7 +61,7 @@ func ApplyMerge(projects Projects, c Card, prURL string, readState func(url stri
 		}
 		if len(waits) > 0 {
 			line = c.CardKey + " stays " + current + ": " + strings.Join(waits, ", ")
-			note := "note (card merged): " + prURL + " merged, but the card stays " + current + ": " + strings.Join(waits, ", ")
+			note := mergeNoteStart + prURL + mergeNoteStays + current + ": " + strings.Join(waits, ", ")
 			// A rerun for the same merge must not add the same note again.
 			if log, _ := ReadSection(text, "Log"); strings.HasSuffix(strings.TrimRight(log, " \t\n\r\v\f"), note) {
 				return text, nil
@@ -72,6 +82,32 @@ func ApplyMerge(projects Projects, c Card, prURL string, readState func(url stri
 		return text, nil
 	})
 	return line, err
+}
+
+// Returns why the newest card merged left an open card in its stage, such
+// as "3 unticked in Acceptance Criteria". Returns "" for a card no merge
+// left open, for a done or dropped card, and once a newer `next:` note
+// hands the card to the user.
+func ReadMergeWait(text string) string {
+	if stage := ReadFields(text)["stage"].Text; stage == Done || stage == Dropped {
+		return ""
+	}
+	log, _ := ReadSection(text, "Log")
+	lines := strings.Split(log, "\n")
+	for _, line := range slices.Backward(lines) {
+		if nextNotePattern.MatchString(line) {
+			return ""
+		}
+		_, note, found := strings.Cut(line, mergeNoteStart)
+		if !found {
+			continue
+		}
+		if _, stays, found := strings.Cut(note, mergeNoteStays); found {
+			_, why, _ := strings.Cut(stays, ": ")
+			return strings.TrimSpace(why)
+		}
+	}
+	return ""
 }
 
 // Normalizes a PR URL, so two spellings of it match.

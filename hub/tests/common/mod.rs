@@ -627,6 +627,9 @@ pub struct InMemoryCards {
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
     pub notes_after_write: BTreeMap<String, CardNote>,
+    /// Why a merge left a card open, by card key, as
+    /// `Cards::list_cards` gives it.
+    pub merge_waits: BTreeMap<String, String>,
     /// `None` answers as `CardCli` does without a vault.
     pub board: Option<CardBoardCounts>,
     /// The cards waiting on people outside the team that `read_board`
@@ -702,6 +705,7 @@ impl Cards for InMemoryCards {
                     title: note.title,
                     sessions: note.sessions,
                     open_questions: note.open_questions,
+                    merge_wait: self.merge_waits.get(key).cloned(),
                 }
             })
             .collect())
