@@ -44,19 +44,19 @@ Decisions before the start, since the handoff copies that section:
   the card.
 
 One todo card is the exception: a card that a handoff paused. Its Log
-holds the note `Paused; handoff <path>`, which `card show <KEY>`
-prints. Look for that note before you start a todo card. Start such
-a card from that handoff with `hub launch`, as Every other worker
-shows, and write no new handoff. `hub start` would write one from the
-card alone and drop what the paused session left.
+holds the note `Paused; handoff <path>`, so `hub start` refuses it
+with a line that names that handoff. Start such a card from that
+handoff with `hub launch`, as Every other worker shows, but write no
+new handoff, since a new one would drop what the paused session left.
 
 ### When it refuses the card
 
 `hub start` exits 3, starts nothing, and prints one line that says
-why, such as `not todo`, `no criteria`, `waits on <KEY>` or
-`project not mapped`. The line also says what would fix it. Criteria,
-`depends_on` and the projects file are the user's, so change none of
-them.
+why, such as `not todo`, `no criteria`, `waits on <KEY>`,
+`paused; handoff <path>` or `project not mapped`. The line also says
+what would fix it.
+Criteria, `depends_on` and the projects file are the user's, so
+change none of them.
 
 Only a refusal the user must settle becomes a question:
 

@@ -94,12 +94,13 @@ struct RoutedModel {
 ///
 /// `HubError::NotDone`, before the card moves or a worker starts,
 /// for a card that `card list` lacks and for the first rule the
-/// card breaks, in the order todo, criteria, `depends_on`, project
-/// row. The same error for a key too long for a worker's name and
-/// for a handoff file that holds other text. `HubError::File` for a
-/// projects file, routing script or handoff file that fails. After
-/// the handoff is written, every error of `run_launch`, where a
-/// `HubError::PartlyDone` starts with `wrote PATH for MODEL`.
+/// card breaks, in the order todo, criteria, `depends_on`, paused,
+/// project row. The same error for a key too long for a worker's
+/// name and for a handoff file that holds other text.
+/// `HubError::File` for a projects file, routing script or handoff
+/// file that fails. After the handoff is written, every error of
+/// `run_launch`, where a `HubError::PartlyDone` starts with
+/// `wrote PATH for MODEL`.
 pub fn run_start(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -114,6 +115,14 @@ pub fn run_start(
     if let Some(refusal) = find_broken_rule(&cards, listed) {
         return Err(HubError::NotDone(refusal));
     }
+    let note = tools.cards.read_card(key)?;
+    // A new handoff would drop what the paused session left.
+    if let Some(handoff) = &note.paused_handoff {
+        return Err(HubError::NotDone(format!(
+            "{} paused; handoff {handoff}: start it from that handoff with hub launch",
+            key.as_str()
+        )));
+    }
     let Some(row) = read_project_row(tools.projects_file, &listed.project)? else {
         return Err(HubError::NotDone(format!(
             "{} project not mapped: add [project.{}] to {}",
@@ -126,7 +135,6 @@ pub fn run_start(
     let name: AgentName = format!("{}-{role}", key.to_lowercase())
         .parse()
         .map_err(HubError::NotDone)?;
-    let note = tools.cards.read_card(key)?;
     let text = render_handoff(key, &note, &row, options.role);
     let date = now.strftime("%Y%m%d");
     let file_name = format!("{date}-{}-{role}.md", key.to_lowercase());
@@ -175,7 +183,8 @@ pub fn run_start(
 
 /// Returns the refusal line for the first rule the card breaks, in
 /// the order todo, criteria, `depends_on`, or `None` when it breaks
-/// none. `cards` is every card, done and dropped ones included, which
+/// none. `run_start` checks paused and the project row after it.
+/// `cards` is every card, done and dropped ones included, which
 /// tells an unfinished `depends_on` card from a done one.
 fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String> {
     let key = listed.key.as_str();

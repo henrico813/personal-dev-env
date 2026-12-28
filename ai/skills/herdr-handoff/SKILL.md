@@ -388,6 +388,9 @@ or flags. Do not guess; a wrong flag fails or writes the wrong card.
 
       card note <KEY> "Paused; handoff <handoff path>"
 
+  Keep the words `Paused; handoff` in either note, since `hub start`
+  looks for them.
+
 ## Tell the user
 
 Write the message by the `status-updates` skill. Give:

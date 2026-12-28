@@ -463,6 +463,11 @@ pub struct CardNote {
     /// #498`, which the hub writes when it hands the card to the user
     /// for review.
     pub next_step: Option<String>,
+    /// The path in the newest Log line that holds `paused; handoff
+    /// <path>` in any letter case, such as `- 2026-11-10 todo: by
+    /// worker-1. Paused; handoff /h/demo-1.md`. `None` when there is no
+    /// such line or a later move to `active` resumed the work.
+    pub paused_handoff: Option<String>,
 }
 
 /// One Log line `session: NAME (kind ID)`, a session Herdr showed for
@@ -617,7 +622,8 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
 
 /// Reads `card show --json`, taking criteria from the `- ` lines of Context
 /// and Acceptance Criteria. The Log gives the logged sessions and the
-/// newest `next: ` line, such as `- 2026-11-11 note (hub): next: review PR #498`.
+/// newest `next: ` line, such as `- 2026-11-11 note (hub): next: review PR #498`,
+/// and the pause note's handoff.
 fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
     let card: CardJson = parse_json(text)?;
     let mut criteria = Vec::new();
@@ -632,6 +638,7 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
     }
     let mut logged_sessions = Vec::new();
     let mut next_step = None;
+    let mut paused_handoff = None;
     let log = card.sections.get("Log").map_or("", String::as_str);
     for line in log.lines() {
         let Some((_, words)) = line
@@ -644,6 +651,14 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         let text = words.split_once("): ").map_or(words, |(_, text)| text);
         if let Some(step) = text.strip_prefix("next: ") {
             next_step = Some(step.trim().to_owned());
+        }
+        // A move to active, such as `active: by worker-1`, resumes
+        // paused work.
+        if words.starts_with("active: ") {
+            paused_handoff = None;
+        }
+        if let Some(path) = find_paused_handoff(words) {
+            paused_handoff = Some(path);
         }
         logged_sessions.extend(parse_logged_session(words));
     }
@@ -669,7 +684,20 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         acceptance_criteria: read_section_text(&card.sections, "Acceptance Criteria"),
         decisions: read_section_text(&card.sections, "Decisions"),
         next_step,
+        paused_handoff,
     })
+}
+
+/// Returns the path after `paused; handoff ` in a Log line's words, in
+/// any letter case, such as `/h/demo-1.md` from
+/// `todo: by worker-1. Paused; handoff /h/demo-1.md`.
+fn find_paused_handoff(words: &str) -> Option<String> {
+    const PAUSE_NOTE: &str = "paused; handoff ";
+    // ASCII lowercasing keeps byte offsets, so `start` also indexes `words`.
+    let start = words.to_ascii_lowercase().find(PAUSE_NOTE)? + PAUSE_NOTE.len();
+    let path = words[start..].trim();
+    let has_path = !path.is_empty();
+    has_path.then(|| path.to_owned())
 }
 
 /// Returns the text under the heading `name`, such as `Context`,
@@ -1041,6 +1069,30 @@ mod tests {
             logged,
             [("demo-kb-001-impl", "ses_1"), ("demo-kb-001-fix", "ses_2")]
         );
+    }
+
+    /// `hub start` refuses a card with a pause note and names its
+    /// handoff. A pause note that outlives a move to active blocks
+    /// resumed work, and an older one names a stale handoff.
+    #[test]
+    fn parse_card_note_reads_unresumed_paused_handoff() {
+        let resumed = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 active: by demo-hub"
+            }
+        }"#;
+        let paused_again = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 note (worker-2): Paused; handoff /h/two.md\n- 2026-11-12 draft: by user for the user\n- 2026-11-12 todo: by user for the user"
+            }
+        }"#;
+
+        let resumed_note = parse_card_note(resumed).unwrap();
+        let paused_again_note = parse_card_note(paused_again).unwrap();
+
+        assert_eq!(resumed_note.paused_handoff, None);
+        let newest = paused_again_note.paused_handoff.as_deref();
+        assert_eq!(newest, Some("/h/two.md"));
     }
 
     /// Session lifecycles, the question list and each todo card's

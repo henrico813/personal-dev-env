@@ -831,6 +831,9 @@ first of these lines that fits:
 - `KEY waits on DEP: finish DEP or take it out of depends_on` when
   DEP, an entry of its `depends_on`, is a card that is not done or
   was dropped, or names no card.
+- `KEY paused; handoff PATH: start it from that handoff with hub launch`
+  when the newest `paused; handoff PATH` line in the card's Log, in
+  any letter case, has no later move to `active`.
 - `KEY project not mapped: add [project.NAME] to FILE` when the
   projects file has no row for the card's project.
 - `KEY handoff exists: move PATH away or start with hub launch` when
