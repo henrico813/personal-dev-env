@@ -249,7 +249,8 @@ Each card is an object like this:
       "text": "Which bucket?",
       "lines": ["- A. The old one.", "Recommended: A"]
     }
-  ]
+  ],
+  "merge_wait": ""
 }
 ```
 
@@ -257,6 +258,12 @@ Each card is an object like this:
 each with its Q number, the day it was asked or `null`, the words of
 its first line after the `Q3 asked DATE: ` head, and its later lines
 without their indent.
+
+`merge_wait` says why the newest `card merged` left an open card in
+its stage, such as `"3 unticked in Acceptance Criteria"`. It is `""`
+for a card no merge left open, and for a done or dropped card. A
+`next:` note newer than that merge also makes it `""`, since the note
+hands the card to the user.
 
 | Command | JSON |
 | --- | --- |

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
-use crate::external::cards::CardBoardCounts;
+use crate::external::cards::{CardBoardCounts, CardKey};
 use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
@@ -98,6 +98,8 @@ pub(crate) enum EventKind {
     Listed { state: String, names: Vec<String> },
     /// The minute pass saw NAMES leave the state they were listed in.
     Unlisted { names: Vec<String> },
+    /// `run_next` printed that a merge left `card` open for `why`.
+    MergeWaitTold { card: CardKey, why: String },
     /// `run_handoff` started `new` after `old`, whose tab is `tab`, or
     /// `run_adopt` made `new` take over `old`. `review` is the handoff
     /// for the session review of `old`, which `run_next` with
@@ -218,6 +220,9 @@ pub(crate) struct Memory {
     pub board_known: bool,
     /// The state, `to-close` or `to-park`, each name was last listed in.
     pub listed: BTreeMap<String, String>,
+    /// The reason `run_next` last printed for each card a merge left
+    /// open, so a new reason prints again.
+    pub merge_wait_told: BTreeMap<CardKey, String>,
     /// Timed messages held but whose line has not printed, by ID.
     pub timed_untold: BTreeMap<String, UntoldTimed>,
     /// How many `read` events the log holds, for the minute pass.
@@ -368,6 +373,9 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             EventKind::BoardUnder { .. } => {
                 memory.board_over = false;
                 memory.board_known = true;
+            }
+            EventKind::MergeWaitTold { card, why } => {
+                memory.merge_wait_told.insert(card, why);
             }
             EventKind::TimedHeld { id, file, names } => {
                 let sessions = names.len();
