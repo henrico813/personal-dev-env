@@ -274,10 +274,15 @@ hub has sent its end brief; wait for that brief, then run it again.
    command per rule. A rule that ends at a set time goes in too,
    tagged with the day it ends, such as `(until: 2026-12-19)`, since
    `hub rules` end tags take no time of day. Stop following it at its
-   end time yourself, then add `(ended)` to its line in `common.md`.
-   The model rules go in too, each ending `(until: never)`, so
-   `hub handoff` and `hub next` find your model. Follow none of these
-   rules until `hub rules --run "<run folder>"` prints them as live.
+   end time yourself, then add `(ended)` to the rule's `until` line in
+   `common.md`, the copy the workers read. Its tag ends it in
+   `rules.md`. The model rules go in too, each ending
+   `(until: never)`, so `hub handoff` and `hub next` find your model.
+   Follow none of these rules until `hub rules --run "<run folder>"`
+   prints them as live. When an add exits 3 or 4, the run lacks a
+   rule the user gave for it: write that to the front hub as a
+   blocker, start nothing, and end your turn. When the front hub
+   writes back, run the adds again, as after a restart.
    Never write `rules.md` yourself, and never import rules into this
    folder, since the run gets only the rules the user gave for it.
    After a restart, run the same command again only when a rule that
