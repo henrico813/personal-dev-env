@@ -15,7 +15,9 @@ from pathlib import Path
 # count the same loads.
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills/session-review/scripts"
 sys.path.insert(0, str(SCRIPTS))
-from session_stats import DB, find_skill_loads  # noqa: E402
+from session_stats import find_skill_loads  # noqa: E402
+
+DB = Path.home() / ".local/share/opencode/opencode.db"
 
 # A heredoc body is data, so a push or ">" inside it does not count.
 HEREDOC = re.compile(

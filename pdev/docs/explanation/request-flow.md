@@ -1,5 +1,9 @@
 # How a Request Runs gh Once
 
+This page follows a request of one tool, GitHub, from the agent's
+command to the run. The lock, the runner, the phone question and expiry
+work the same for every registered tool.
+
 Coding agents post to your pull requests: they open them, comment, change
 titles, and merge. A duplicate or unwanted post is visible to everyone and
 has to be cleaned up by hand. Agents also rerun a command to find out what
@@ -25,8 +29,10 @@ One request goes like this:
 2. The guard refuses the write, exits 2, and tells the agent to use
    `pde-gh-write`. Any other command passes through to the real `gh`.
 3. The agent runs the same command through `pde-gh-write`, another name
-   for `pde-gh`. It saves the request in a file and starts the runner, a
-   copy of itself that waits in the background.
+   for `pde-gh`. It has the program the registry names for `github`,
+   which the installer sets to `pde-gh` itself, prepare what you will
+   approve. It saves that in a file and starts the runner,
+   `pde-pr-approve --pde-runner`, which waits in the background.
 4. If the agent runs inside Herdr, `pde-gh-write` starts
    `pde-pr-approve --herdr-notify`, which asks Herdr, through Herdr's
    socket, to open the approval plugin's popup. The popup runs
@@ -37,7 +43,8 @@ One request goes like this:
 6. You answer in the popup, on the phone, or with `pde-pr-approve ID` in
    a terminal. The first answer counts.
 7. After an approval, the agent's waiting command or the runner, whichever
-   gets there first, runs the real `gh` directly, once. After 90 seconds
+   gets there first, starts the registered program once, and it runs the
+   real `gh`. After 90 seconds
    the agent's command stops waiting, and only the runner is left. A
    merge may also run GitHub's merge API for stacks, move the PRs based
    on the merged branch and run `card merged`, all under the same
@@ -51,10 +58,14 @@ One request goes like this:
 two Go programs from `pdev/` into `~/.local/bin`. `pde-gh` is the gh tool,
 linked as `gh`, `pde-gh-guard` and `pde-gh-write`; it picks its mode from
 the name it was started under. `pde-pr-approve` is where you answer, and it
-talks to Herdr and the phone. Each starts the other from its own folder.
+talks to Herdr and the phone. `pde-gh` starts it from its own folder.
 It also installs `moshi-hook`. chezmoi, which
 the installer also runs, places the files that tie the program into your tools:
-the Herdr plugin, and the `prefix+a` inbox key.
+the Herdr plugin, the `prefix+a` inbox key, and
+`~/.config/pde/approval-adapters.d/github.json`, the
+[registry file](../reference/adapter-registry.md) that names `pde-gh` as
+the program that changes GitHub. Without that file `pde-gh-write` files
+no request.
 Herdr loads plugins only into a running server, so a separate script links the
 plugin after each install and, when Herdr is not running, prints how to link it
 later. The terminal and client profiles install none of this, and remove the
@@ -79,18 +90,21 @@ Details the program looks up on GitHub, such as the repository name and the
 PR title shown to you, are not part of the ID. If a lookup fails on a rerun,
 the rerun still finds the same request.
 
-## Why gh Runs Only Once
+## Why a Request Runs Only Once
 
 Only one program at a time can work on a request; the others wait their
 turn. This is called holding the request's lock. Saving a request,
-recording your answer, and running `gh` all happen while holding it, so if
-an agent runs an approved command twice at once, the second run waits and
-then finds that `gh` already ran. The runner follows the same rule, so `gh`
-runs once whether the runner or a rerun gets there first.
+recording your answer, and running the request all happen while holding
+it. If an agent runs an approved command twice at once, the second run
+waits and then finds that the request already ran. The runner follows
+the same rule. So the tool's adapter program runs the request once,
+whether the runner or a rerun gets there first. For GitHub, that
+program runs `gh`.
 
-Before starting `gh`, the program marks the record as running. A record
-found still marked running means that run died partway. It is reported as
-interrupted and never run again, because `gh` may already have posted.
+Before starting the adapter program, pdev marks the record as running. A
+record found still marked running means that run died partway. It is
+reported as interrupted and never run again, because the tool may
+already have changed.
 
 ## Why the Agent's Command Waits Only 90 Seconds
 
@@ -102,22 +116,27 @@ command.
 
 ## The Runner
 
-The runner is a second copy of `pde-gh`, started with the request as
-`pde-gh --pde-runner ID`. It is started apart from the agent's
+The runner is `pde-pr-approve --pde-runner ID`, started with the request.
+It is the same program for every tool. It is started apart from the agent's
 command, so it keeps running when the agent's tool stops that command. It
 checks the record until the request is answered or expires. When the
-request is approved, it runs `gh` the same way the waiting command would,
-holding the lock, in the directory where the request was made. It saves
-what `gh` printed in the record, so the agent's next rerun can print it.
+request is approved, it looks the record's tool up in the registry and
+starts that program the same way the waiting command would, holding the
+lock, in the directory where the request was made. For `github` that
+program is `pde-gh`, which runs `gh`. The runner saves what the program
+reports as the run's output in the record, so the agent's next rerun can
+print it.
 
 ### Which gh the Runner Uses
 
 The runner may be started again later from the popup, a terminal, or the
 phone question. Their `PATH`, the list of folders searched for programs,
 may not include `gh`. So the record keeps the path of the real `gh` found
-when the request was made, and the runner uses that. If that file is gone,
-for example after `gh` was upgraded, the runner leaves the request
-approved. The agent's next rerun then runs it with the `gh` it finds.
+when the request was made. `pde-gh` runs the `gh` on its `PATH`, and the
+saved one when there is none. If neither exists, for example after `gh`
+was upgraded, nothing runs and the request is saved as a failed run that
+changed nothing. The agent's rerun prints why, and a rerun with `--retry`
+asks you again.
 
 ### Replacing a Runner That Died
 
@@ -136,11 +155,11 @@ not stop, and does not wait for it. That program is
 same as the request's lifetime.
 
 When you answer on the phone, it saves your answer if the request is still
-waiting. It never runs `gh`; the runner, the agent's waiting command, or
-its next rerun does that. An answer in the popup or a terminal, or the
-request expiring, ends the phone question. A question `moshi-hook` has
-already sent stays on your phone, though; the next section explains why
-and how the program avoids sending one.
+waiting. It never runs the request; the runner, the agent's waiting
+command, or its next rerun does that. An answer in the popup or a
+terminal, or the request expiring, ends the phone question. A question
+`moshi-hook` has already sent stays on your phone, though; the next
+section explains why and how the program avoids sending one.
 
 ### Why the Phone Waits 30 Seconds
 
@@ -221,12 +240,37 @@ editing the file after you approve cannot change what gets posted. `gh`
 also reads short options joined to their value, such as `-F/path`. The
 program refuses those, so `gh` never reads a body file you did not see.
 
-## Why an Unknown Option Hides the PR Number
+## Why the Approval Names One PR Number
 
-To name the PR, the program picks its number out of the command, and an
-option it does not know might take that number as its value, so it shows
-`merge PR` instead of guessing; the comments on `targetFlags` in
-`internal/approval/request.go` explain the lists it uses.
+`gh` picks the pull request of the checked-out branch when a command
+names none. An approval can come hours after the request, when the agent
+has checked out another branch. So a command must give the pull
+request's number, and one with no number, or with a branch in its
+place, is refused. The refusal names `gh pr view --json number`, which
+prints the number. The card shows the number, and the run uses it.
+
+Two more kinds of command are refused, because the program could not
+name the pull request the command would act on. A pull request URL
+makes `gh` use the URL's repository, even with `--repo`. An option the
+program does not know, before the number, might take that number as its
+value. The comments on `targetFlags` in `internal/ghtool/request.go`
+explain the option lists.
+
+The run also gives `gh` the repository that the card showed, in
+`GH_REPO`, so a remote changed after the approval does not move the
+write. It does not add `--repo` to the command, because `gh` then keeps
+the local branch that `--delete-branch` would delete. A `pr create`
+gets the repository the same way, and still takes its branch from the
+folder when it runs.
+
+## Why the Card Lists the Options
+
+An option can change what a command does. `pr comment --delete-last`
+deletes a comment, and `pr merge --admin` merges past branch protection.
+So the first line of the card lists every option, and the phone shows
+that line whole. The popup's header cuts a long first line short, so
+the rows below the title list the options again. A command with more
+options than the popup's first screen can show is refused.
 
 Exact states, exit codes, files, and limits are in the
 [reference](../reference/requests.md).

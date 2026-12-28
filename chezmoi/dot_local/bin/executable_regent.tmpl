@@ -1,0 +1,50 @@
+{{- /* Renders empty outside full, which alone runs hubs, so chezmoi removes it there. */ -}}
+{{- if has "development" .pde.tiers -}}
+#!/usr/bin/env bash
+# Starts Pi as a hub, with the regent extension that pde-installer
+# copied and the Claude bridge right after it. Pi's own extension search
+# and project files stay off, so neither the packages in Pi's settings
+# nor a repository's .pi folder can change regent's screen or ask a
+# question at start. Herdr's and Moshi's Pi hooks still load when
+# installed, so Herdr sees the hub's state and session, and the phone
+# gets its alerts.
+#
+#   regent                          # Pi's default model
+#   regent --model claude-bridge/claude-sonnet-5-5 --thinking medium
+#   regent --pi-args                # print Pi's arguments, one a line
+#
+# hub handoff runs regent --pi-args for a regent hub, since Herdr can
+# start only the pi program itself.
+set -euo pipefail
+regent="$HOME/.local/share/pde/regent/index.ts"
+bridge="$HOME/.local/share/pde/npm/node_modules/pi-claude-bridge/src/index.ts"
+# Exit 3 tells hub handoff to refuse with this message, since the fix
+# is an install and not a retry.
+for file in "$regent" "$bridge"; do
+	if [[ ! -f "$file" ]]; then
+		echo "regent: $file is missing; run pde-installer install" >&2
+		exit 3
+	fi
+done
+hooks="$HOME/.pi/agent/extensions"
+args=(-ne -na -e "$regent" -e "$bridge")
+for hook in herdr-agent-state.ts moshi-hooks.ts; do
+	if [[ -f "$hooks/$hook" ]]; then
+		args+=(-e "$hooks/$hook")
+	fi
+done
+if [[ "${1-}" == --pi-args ]]; then
+	# Without the hook, a hub that hub handoff starts never reports its
+	# session, so the handoff cannot check it and the hub cannot hand off.
+	if [[ ! -f "$hooks/herdr-agent-state.ts" ]]; then
+		echo "regent: Herdr's Pi hook is missing; run herdr integration install pi" >&2
+		exit 1
+	fi
+	printf '%s\n' "${args[@]}"
+	exit 0
+fi
+# An OpenCode session ID inherited from the shell would make hub take
+# this Pi hub for that OpenCode session.
+unset OPENCODE_SESSION_ID
+exec pi "${args[@]}" "$@"
+{{ end -}}

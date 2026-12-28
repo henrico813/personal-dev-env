@@ -55,7 +55,8 @@ privacy review of it first, as the `pull-request` skill's Guardrail
   --no-edit`, and get a new review.
 - Run the guardrail's term scan too. Skip only its Testing line,
   since a fix has no Testing text.
-- Run `skill-fix sync` only when the review reports zero hits.
+- Run `skill-fix sync` only when the review reports zero hits or
+  the setting in Guardrail 5 skipped it.
 
 When `pr_state` is `merged`, tell the user, and leave the fix branch
 as it is.

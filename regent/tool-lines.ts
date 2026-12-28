@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { paint } from "./colors.ts";
+import { findHubNextKeep, keepHubNext, runsHubNext } from "./hub-next.ts";
 import { summarizeTool } from "./summaries.ts";
 
 export { TOOL_HELP } from "./tool-help.ts";
@@ -37,6 +38,7 @@ export const TOOL_NAMES = Object.keys(FACTORIES) as (keyof typeof FACTORIES)[];
  * Registers each tool in `TOOL_NAMES` with `renderCall` drawing the
  * tool line while it runs and `renderResult` drawing it once it ends,
  * with "failed (exit N)" or, when `expanded`, the tool's text output.
+ * A bash call that runs `hub next` goes to `keepHubNext` instead of bash.
  */
 export function registerToolLines(pi: ExtensionAPI, cwd: string): void {
   for (const name of TOOL_NAMES) {
@@ -48,8 +50,13 @@ export function registerToolLines(pi: ExtensionAPI, cwd: string): void {
       parameters: original.parameters,
       // "self" drops the padded box Pi draws around each call.
       renderShell: "self",
-      execute: (toolCallId, params, signal, onUpdate, ctx) =>
-        original.execute(toolCallId, params, signal, onUpdate, ctx),
+      execute: async (toolCallId, params, signal, onUpdate, ctx) => {
+        // regent runs hub next itself, so the hub's turn can end while it waits.
+        if (name === "bash" && runsHubNext(params.command)) {
+          return keepHubNext(params.command, findHubNextKeep(), ctx.sessionManager.getSessionFile() ?? null);
+        }
+        return original.execute(toolCallId, params, signal, onUpdate, ctx);
+      },
       renderCall(args, _theme, context) {
         // Pi draws the call and then the result on every update. While the
         // tool runs, only this draws the line. Once it ends, renderResult

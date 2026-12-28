@@ -5,6 +5,10 @@ export WORKTRUNK_SYSTEM_CONFIG_PATH="$HOME/.config/pde/worktrunk.toml"
 # such as nvim, look in it. Adding the folder only when missing keeps folders a
 # caller put first, such as a test's fake tools, in front of it.
 (( ${path[(Ie)$HOME/.local/bin]} )) || path=("$HOME/.local/bin" $path)
+# Pi inside Herdr and tmux sees no SSH variables, so it would copy only to this
+# machine's clipboard. This adds a terminal copy (OSC 52), which tmux passes on
+# to each attached terminal, such as a phone over SSH or Mosh.
+export PI_CLIPBOARD_OSC52=1
 {{- if has "development" .pde.tiers }}
 # pde-ssh-agent.service is the one SSH agent. Add keys with ssh-add in a
 # terminal; ssh never asks for a passphrase in a popup.

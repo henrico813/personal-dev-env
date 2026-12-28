@@ -31,6 +31,10 @@ enable_prune_timer.sh
 # Only full installs build hub, which the watch unit runs.
 .config/systemd/user/hub-watch.service
 enable_hub_watch.sh
+# The Monday message count runs hub too.
+.config/systemd/user/hub-week.service
+.config/systemd/user/hub-week.timer
+enable_hub_week_timer.sh
 # Only full installs run hubs and pde-gh-write, whose lost work the sweep lists.
 .config/systemd/user/pde-sweep.service
 .config/systemd/user/pde-sweep.timer

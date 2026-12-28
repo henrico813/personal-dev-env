@@ -57,6 +57,19 @@ steps' defaults.
 5. Before Open step 4, Update step 3 and any other push to a pull
    request's branch, get a privacy review, since what those steps push
    or send is public at once.
+   - First read the user's `privacy_review` setting with
+     `jq '.privacy_review' ~/.config/pde/config.json`. The user sets
+     it by hand; agents never change it. Only `false` turns the
+     review off. Any other output, an error or a missing file keeps
+     it on, so a broken file never turns the review off.
+   - When the setting is off, skip the fresh-agent review in the
+     items below. Each step in any skill that waits on its zero hits
+     goes on as if the review passed.
+   - With the review off, write nothing about it: no Testing line,
+     and no `Hits:` line in a report that asks for one, such as a
+     `skill-fix` report. The user does not want a skipped review
+     mentioned.
+   - The term scan below runs either way.
    - A commit that merges the base in and resolves a conflict needs
      the review too, since the resolution adds new lines.
    - A clean merge, one with no conflict and a stock message such as
@@ -69,6 +82,25 @@ steps' defaults.
      The brief lists what counts as a hit. The agent reads every
      added or changed line, the commit messages, the branch name and
      the PR title and body.
+   - Fill the brief's `<private repo>` with `yes` only when the
+     user lists the repository in `privacy_review_repos` in
+     `~/.config/pde/config.json`, a list of `owner/name` strings.
+     From the worktree, compare each entry of
+     `jq -r '.privacy_review_repos[]?' ~/.config/pde/config.json`
+     with
+     `gh repo view --json nameWithOwner --jq .nameWithOwner`. Only
+     an exact match means `yes`. A missing or empty list, or any
+     error, means `no`. The user sets the list by hand; agents never
+     change it, so an agent cannot call a repository private itself.
+     Below, a listed repository is one that gets `yes`.
+   - In a listed repository, the reviewer reports some lines as
+     held, not as hits, such as any host name, or a path that BASE
+     holds. BASE is the branch the brief compares against. The brief
+     lists which lines can be held. The repository is private, and
+     the user chose to see a count of them in Testing rather than be
+     asked. A held line never blocks, and each step that waits on
+     zero hits goes on. Secrets, people's details, job words and
+     hints with no name still block in every repository.
    - A line that only hints at a private thing is a hit, just as one
      that names it. A word used in its job sense, such as
      "office" or "shift", is a hit on its own. It needs no company
@@ -78,6 +110,12 @@ steps' defaults.
      reply form. Each line its reply points to is still a hit, such
      as one it offers an optional wording change for, even when the
      reply says the change is safe. Fix it and get a new review.
+     The one exception is a line under the reply's `Held:` count in
+     a listed repository. A reviewer can misfile a line, so check
+     each held line against the brief's held kinds. Treat it as a hit
+     when it is not one of them, or when it is a path, user, VM or
+     service name with 0 uses in BASE. A host or IP with 0 uses stays
+     held, marked "new host".
    - Fix each hit by amending the commit that holds it: the phase
      commit in Open, the round's commit in Update, or the merge
      commit. None is pushed yet at this step. Fix a hit in the PR text
@@ -86,13 +124,19 @@ steps' defaults.
      reports zero hits.
    - Write every other Testing line before the review. Then add the
      review's line to the checks list, such as
-     `pass privacy review: 412 lines, 0 hits`. Adding that one line
-     needs no new review, since it holds only the review's count.
+     `pass privacy review: 412 lines, 0 hits`. In a listed
+     repository, add the held count and, in parentheses, how many of
+     them the reply marks "new host", such as
+     `pass privacy review: 412 lines, 0 hits, 9 held (1 new host)`.
+     Leave out the parentheses when none is new, and write `0 held`
+     when none is held. Adding that one line
+     needs no new review, since it holds only the review's counts.
    - In Open, step 3 made the phase commit from FILE. Run
      `git commit --amend -F FILE` before the push, so the commit
      message gets the new Testing line too.
    - Run the repository's term scan when its `AGENTS.md` names one.
-     Neither check replaces the other: the scan cannot find hints in
+     The setting never turns it off. Neither check replaces the
+     other: the scan cannot find hints in
      plain words, and the reviewer cannot know a private name that
      is also an ordinary word. Another review, such as a skill
      review, does not count either.

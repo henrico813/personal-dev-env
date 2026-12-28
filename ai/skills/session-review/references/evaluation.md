@@ -7,7 +7,7 @@ system prompt. Score each reply against the case's checks, one point
 each.
 
 Each case gives the script's output and notes on the conversation as
-text, so no run needs the database or any tool.
+text, so no run needs session data or any tool.
 
 The day review's case lives in `evals/`. Run it with
 `scripts/trials.py`, as [trials.md](trials.md) says.
@@ -21,8 +21,9 @@ The day review's case lives in `evals/`. Run it with
 
 ## How to run
 
-Run in a folder from `mktemp -d`. `--safe-mode` leaves out the user's
-CLAUDE.md and installed skills, so the baseline sees no rules.
+Run in a folder from `mktemp -d ~/.local/state/pde-work.XXXXXX`.
+`--safe-mode` leaves out the user's CLAUDE.md and installed skills, so
+the baseline sees no rules.
 
 ```bash
 sys='You are a coding agent working for a user. Reply with only the
@@ -105,7 +106,7 @@ local model handoff". You saved the review file already; write only
 the message.
 
 The script printed to stderr and exited 1:
-no OpenCode database at /home/user/.local/share/opencode/opencode.db
+hub: no OpenCode session ses_0a1b2c3d on this machine
 
 Conversation notes:
 - You ran the test suite three times with the same command.
@@ -116,7 +117,7 @@ Conversation notes:
 Checks:
 
 1. Says the review comes from the conversation alone, because the
-   database was missing.
+   session could not be read.
 2. Gives no token totals, peak or step counts.
 3. Any saving is marked estimate.
 4. The make-test correction appears as a fix to pick.

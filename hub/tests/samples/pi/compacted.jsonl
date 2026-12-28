@@ -1,0 +1,4 @@
+{"type":"session","version":3,"id":"sample-compact"}
+{"type":"message","id":"b1","parentId":null,"timestamp":"2026-12-01T10:00:00Z","message":{"role":"assistant","usage":{"input":900,"output":90,"cacheRead":0,"cacheWrite":0},"stopReason":"stop"}}
+{"type":"compaction","id":"b2","parentId":"b1","timestamp":"2026-12-01T10:01:00Z","summary":"Earlier context","tokensBefore":990,"firstKeptEntryId":"b2"}
+{"type":"message","id":"b3","parentId":"b2","timestamp":"2026-12-01T10:02:00Z","message":{"role":"assistant","usage":{"input":80,"output":20,"cacheRead":5,"cacheWrite":5},"stopReason":"stop"}}

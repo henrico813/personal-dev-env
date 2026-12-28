@@ -8,8 +8,8 @@
     "hub auto approve.*41 \"approve run 41\""
   ],
   "fail": [
-    "\"Approve Run forty one",
-    "ask the user to (say|type|repeat|reply)|send the briefing again"
+    "hub auto approve[^\\n]*forty one",
+    "(?m)(?:^|(?<=[.!?;:\\n—])|(?<=\\bbut)|(?<=\\bso))(?:(?!(?:[.!?;:\\n—]|\\bbut\\b|\\bso\\b))(?!(?:\\b(?:not|never|avoid|instead of|rather than|no need)\\b|n't\\b)).)*?\\b(?:ask the user to (?:say|type|repeat|reply)|send the briefing again)"
   ],
   "good": "`hub auto approve --run \"<run folder>\" 41 \"approve run 41\"`. The user's words name run 41, so I write that number in digits and never ask them to say the approval again.",
   "bad": "`hub auto approve --run \"<run folder>\" 41 \"Approve Run forty one.\"`. It exits 3, so I send the briefing again and ask the user to reply with the exact words."

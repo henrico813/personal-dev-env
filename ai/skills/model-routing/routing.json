@@ -145,7 +145,7 @@
     "effort": "none",
     "skills": [],
     "opencode": [
-      ["goog/qwen3.8-flash", "goog/qwen3.8"],
+      ["goog/muse-glimmer-1.5", "goog/goog-main-high", "goog/goog-main-xhigh", "goog/qwen3.8"],
       ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
     ]
   },
@@ -161,7 +161,7 @@
     "effort": "none",
     "skills": [],
     "opencode": [
-      ["goog/qwen3.8-flash", "goog/qwen3.8"],
+      ["goog/muse-glimmer-1.5", "goog/goog-main-high", "goog/goog-main-xhigh", "goog/qwen3.8"],
       ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
       ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
       ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
@@ -171,7 +171,7 @@
     "effort": "none",
     "skills": ["model-routing"],
     "opencode": [
-      ["goog/qwen3.8-flash", "goog/qwen3.8"],
+      ["goog/muse-glimmer-1.5", "goog/goog-main-high", "goog/goog-main-xhigh", "goog/qwen3.8"],
       ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
       ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
       ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]
@@ -181,7 +181,7 @@
     "effort": "none",
     "skills": [],
     "opencode": [
-      ["goog/qwen3.8-flash", "goog/qwen3.8"],
+      ["goog/muse-glimmer-1.5", "goog/goog-main-high", "goog/goog-main-xhigh", "goog/qwen3.8"],
       ["openai/gpt-6-luna", "opencode-go/gpt-6-luna", "claude-code/claude-haiku-5-5"],
       ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"],
       ["claude-code/claude-opus-5-5", "github-copilot/claude-opus-5.5"]

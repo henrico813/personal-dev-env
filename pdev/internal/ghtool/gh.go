@@ -24,38 +24,30 @@ type currentPR struct {
 
 // Also returns the PR's current title when pr edit fetched it, so creation
 // needs no second lookup.
-func approvalText(gh string, req approval.Request) (string, string, error) {
+func approvalText(gh string, req Request) (string, string, error) {
 	if req.Operation != "edit" {
-		return approval.RequestText(req, ""), "", nil
-	}
-	if req.TargetUnknown {
-		return approval.RequestText(req, approval.EditHeader+"Cannot show current values: the PR number or branch is unclear.\n"), "", nil
-	}
-	// With no target gh edits the current branch's PR, which is not looked up
-	// here, so no diff is shown.
-	if req.Target == "" {
-		return approval.RequestText(req, ""), "", nil
+		return RequestText(req, ""), "", nil
 	}
 	current, err := fetchCurrent(gh, req)
 	if err != nil {
 		// A fetch failure is shown to the approver instead of blocking the write.
-		return approval.RequestText(req, approval.EditHeader+"Fetch failed: "+err.Error()+"\n"), "", nil
+		return RequestText(req, EditHeader+"Fetch failed: "+err.Error()+"\n"), "", nil
 	}
-	titleDiff, err := approval.FieldDiff("title", req.HasTitle, current.Title, req.Title)
+	titleDiff, err := FieldDiff("title", req.HasTitle, current.Title, req.Title)
 	if err != nil {
 		return "", "", err
 	}
-	bodyDiff, err := approval.FieldDiff("body", req.HasBody, current.Body, req.Body)
+	bodyDiff, err := FieldDiff("body", req.HasBody, current.Body, req.Body)
 	if err != nil {
 		return "", "", err
 	}
-	return approval.RequestText(req, approval.EditHeader+"Title:\n"+titleDiff+"Body:\n"+bodyDiff), current.Title, nil
+	return RequestText(req, EditHeader+"Title:\n"+titleDiff+"Body:\n"+bodyDiff), current.Title, nil
 }
 
 // The caller holds the request lock, so a hung gh must not block other runs.
 var fetchTimeout = 3 * time.Second
 
-func fetchCurrent(gh string, req approval.Request) (currentPR, error) {
+func fetchCurrent(gh string, req Request) (currentPR, error) {
 	args := []string{"pr", "view", req.Target, "--json", "title,body"}
 	if req.Repo != "" {
 		args = append(args, "--repo", req.Repo)
@@ -86,7 +78,7 @@ func fetchCurrent(gh string, req approval.Request) (currentPR, error) {
 // Lets the approver see which PR a comment, merge, or review is for. Empty
 // when the request names its own title or the lookup fails. pr edit reuses
 // the title its review already fetched.
-func currentTitle(gh string, req approval.Request, fetched string) string {
+func currentTitle(gh string, req Request, fetched string) string {
 	if req.HasTitle || req.Target == "" {
 		return ""
 	}
@@ -192,43 +184,20 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func runGH(rec approval.Record, gh string, output io.Writer) int {
-	if gh == "" || !approval.IsExecutable(gh) {
-		// The request stays approved, so rerunning the command runs it.
-		fmt.Fprintf(stderr, "pde-gh-write: cannot find gh to run approved %s; rerun this exact command\n", rec.ID)
-		return 1
-	}
-	rec.State = approval.StateRunning
-	if err := approval.Save(rec); err != nil {
-		return printError(err)
-	}
-	capture := &limitedBuffer{}
-	if len(rec.Args) > 1 && rec.Args[1] == "merge" {
-		rec.Exit = runMerge(rec, gh, capture)
-	} else {
-		rec.Exit = runApproved(rec, gh, capture)
-	}
-	rec.Output = capture.String()
-	rec.State = approval.StateRan
-	if err := approval.Save(rec); err != nil {
-		// The record stays running, so reruns report interrupted and never rerun.
-		fmt.Fprintf(stderr, "pde-gh-write: gh exited %d but the result was not saved: %v\n", rec.Exit, err)
-	}
-	fmt.Fprint(output, rec.Output)
-	return rec.Exit
-}
-
-// Runs the approved command as the agent gave it and returns gh's exit
-// code, or 1 when gh could not start.
-func runApproved(rec approval.Record, gh string, output io.Writer) int {
-	cmd := exec.Command(gh, rec.Args...)
-	cmd.Dir = rec.Directory
+// Runs the approved command as it was saved and returns gh's exit code, or 1
+// when gh could not start. It names the saved repository to gh, the one the
+// card showed, so a remote or a GH_REPO changed after the approval can move
+// the write only when the request saved none.
+func runApproved(approved approvedCommand, gh string, output io.Writer) int {
+	// The repository goes in GH_REPO, since --repo in the arguments would
+	// keep gh from deleting the local branch of a merge or a close.
+	cmd := makeGHCommand(context.Background(), gh, approved.Directory, approved.Repo, approved.Args...)
 	cmd.Stdout, cmd.Stderr = output, output
-	if rec.BodyFile {
-		cmd.Stdin = strings.NewReader(rec.Body)
+	if approved.BodyFile {
+		cmd.Stdin = strings.NewReader(approved.Body)
 	}
 	// Lets this one approved command through the gh guard.
-	cmd.Env = append(os.Environ(), "PDE_GH_WRITE=1")
+	cmd.Env = append(cmd.Env, "PDE_GH_WRITE=1")
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	switch {

@@ -9,8 +9,8 @@ prints the merge commit. With ``--update``, it then runs
 Read ``merge_pull_request`` first.
 
 Example:
-    python3 merge_worker.py 453 /tmp/job 'cd ai && uv run pytest' \
-        --update
+    python3 merge_worker.py 453 ~/.local/state/pde-work.Ab12Cd \
+        'cd ai && uv run pytest' --update
 """
 
 import argparse

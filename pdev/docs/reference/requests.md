@@ -6,12 +6,15 @@
 |---|---|
 | `pde-gh-write pr OPERATION [ARGS]` | Record the request, wait for an answer, run `gh` once |
 | `pde-gh-write --retry pr OPERATION [ARGS]` | The same, but a request whose `gh` run failed is asked again as a new request; any other request is handled as without `--retry` |
-| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no` |
+| `pde-pr-approve REQUEST_ID` | Show a pending request in `less` and ask for `yes` or `no`. The ID has the form in [Request ID](request-command.md#request-id) |
 | `pde-pr-approve --herdr-popup` | Run by Herdr to draw the popup, starting with the request in `PDE_REQUEST_ID` |
 | `pde-pr-approve --herdr-inbox` | Open the popup on the oldest pending request, dismissed or not; with none, on [other machines](#other-herdr-machines) when one is saved; or say why it cannot |
-| `pde-pr-approve --moshi-ask ID` | Not for people: started by `pde-gh-write` to send the phone question and save the answer |
-| `pde-pr-approve --herdr-notify ID` | Not for people: started by `pde-gh-write` to record the agent's Herdr pane and open the popup, or to clear the pane marker of an expired request |
-| `pde-gh --pde-runner ID` | Not for people: started by `pde-gh-write`, or by `pde-pr-approve` when an approval finds the runner dead, to run `gh` once the request is approved |
+| `pde-pr-approve --moshi-ask ID` | Not for people: started by the program that files a request, such as `pde-gh-write`, to send the phone question and save the answer |
+| `pde-pr-approve --herdr-notify ID` | Not for people: started by the same program to record the agent's Herdr pane and open the popup, or to clear the pane marker of an expired request |
+| `pde-pr-approve --pde-runner ID` | Not for people: started by the same program, or by `pde-pr-approve` when an approval finds the runner dead, to run the request with its tool's registered adapter once it is approved |
+| `pde-gh approval-adapter prepare` and `run` | Not for people: started by pdev as the [adapter program](#adapter-program-messages) of `github` |
+
+### What pde-gh-write Accepts
 
 `OPERATION` is one of `create`, `edit`, `comment`, `review`, `merge`, `ready`,
 `close`, or `reopen`. Other operations and `--web` or `-w` are refused.
@@ -22,9 +25,41 @@ posts:
   `-bTEXT`, `-b=TEXT`, or `-db`. Give each option on its own, with a
   space before its value.
 - An argument starting with `-` right after an option that
-  `internal/approval/request.go` does not list for that operation, since
+  `internal/ghtool/request.go` does not list for that operation, since
   `gh` may take it as that option's value.
 - `--` and everything after it.
+
+Refused, because the approval could not name one pull request:
+
+- A command, other than `pr create`, with no pull request number, or
+  with a branch in its place. `gh` would act on the pull request of the
+  branch checked out when it runs. Give the number, which
+  `gh pr view --json number` prints.
+- A pull request URL as the target, for every operation. `gh` takes
+  the repository from the URL, even with `--repo`. Give the number and
+  `--repo OWNER/REPO`.
+- An option that the program does not know, placed before the number,
+  for every operation but `pr create`. `targetFlags` and `valueFlags`
+  in `internal/ghtool/request.go` list the known ones. Give the number
+  right after the operation.
+- An argument that is not an option after `pr create`, such as
+  `pr create 12`. `gh pr create` takes options only.
+
+The first line of the card lists every option of the command after the
+number, such as `comment #12 --delete-last --yes`. It leaves out the
+repository, the title and the body, which have their own lines, and
+shows `empty title` or `empty body` for one the command sets to
+nothing. The phone question shows that line whole. The popup's header
+shows at least 28 characters of it. For a longer line, the rows below
+the title list the options again, and the first starts with `options:`.
+
+Refused, because the popup's first screen could not show every option:
+
+- A command whose options, with `options: ` in front, need more than
+  three rows of 37 characters. Options of up to 102 characters always
+  fit, and up to 104 fit when the rows break between words. A value
+  longer than a row goes on in the next row. Leave out options that
+  repeat a default, or use several commands.
 
 Refused before anyone is asked, when the checkout has a `ci/scan`
 script: a title or body that `ci/scan text` finds private text in, or
@@ -57,11 +92,12 @@ given, moves nothing and skips `card`.
 
 | State | Set by | Meaning |
 |---|---|---|
-| `pending` | `pde-gh-write` | Waiting for an answer |
-| `approved` | An answer | Approved in a terminal, popup, or phone; `gh` has not started |
+| `pending` | The program that files the request, such as `pde-gh-write` | Waiting for an answer |
+| `approved` | An answer | Approved in a terminal, popup, or phone; the run has not started |
 | `declined` | An answer | Declined in a terminal, popup, or phone |
-| `running` | Writer or runner | `gh` started; if found later, that run died |
-| `ran` | Writer or runner | `gh` exited; `exit_code` and `output` hold the result |
+| `running` | Filing program or runner | The run started; if found later, that run died |
+| `ran` | Filing program or runner | The run succeeded, or failed and changed nothing; `exit_code` and `output` hold the result |
+| `interrupted` | Filing program or runner | The run ended without pdev knowing whether the tool changed, such as an adapter program that timed out; it never runs again |
 
 ## pde-gh-write Exit Codes
 
@@ -199,20 +235,31 @@ one as a question. A line whose value is unknown is left out.
 
 | Line | Holds | Source |
 |---|---|---|
-| 1 | What is asked and of which PR: `comment #12`, `merge #185`, or `create PR`; `merge PR` when the number is unclear | The command |
-| 2 | The repository, or `dir: ` and the folder name when `gh` finds none | `--repo`, otherwise `gh repo view` |
+| 1 | What is asked and of what, such as `comment #12`. A card with a `tool` label starts with it, as in `Tracker: comment #12` | The card's `tool`, `action` and `target` |
+| 2 | Where, such as a repository or a project | The card's `where` |
 | 3 | The Herdr workspace and agent title, such as `app / review login fix`; the OpenCode session ID when Herdr does not know the agent | `herdr agent list`, found by `OPENCODE_SESSION_ID`, then `herdr workspace list` |
+| 4 | The subject, such as a title | The card's `subject` |
+
+The tool's adapter program fills the card once, when the request is
+made, and the Herdr lookups run once then too. Without
+`OPENCODE_SESSION_ID`, line 3 is left out and Herdr is not asked.
+
+GitHub's adapter fills its card like this:
+
+| Line | Holds | Source |
+|---|---|---|
+| 1 | `comment #12`, `merge #185`, or `create PR`, then the command's options, as in `merge #185 --squash` | The command |
+| 2 | The repository, or `dir: ` and the folder name when `gh` finds none | `--repo`, otherwise `gh repo view` |
 | 4 | The new title when the request sets one, otherwise the PR's current title | The command, otherwise `gh pr view` |
 
-The lookups run once, when the request is made. Without
-`OPENCODE_SESSION_ID`, line 3 is left out and Herdr is not asked. For
-`pr edit`, the approval text also shows the PR's current title and body
-next to the requested ones.
+For `pr edit`, its approval text also shows the PR's current title and
+body next to the requested ones.
 
 ### Opening the Popup
 
-When `HERDR_ENV` is `1`, `pde-gh-write` starts
-`pde-pr-approve --herdr-notify ID` for a new request, which saves the
+When `HERDR_ENV` is `1`, the program that files a request, such as
+`pde-gh-write`, starts `pde-pr-approve --herdr-notify ID` for a new
+request, which saves the
 agent's pane, workspace and title, then does these steps. Their errors do not stop the request; a popup that
 does not open changes the notification in step 3:
 
@@ -223,10 +270,12 @@ does not open changes the notification in step 3:
    `PDE_REQUEST_ID`. The plugin file tells Herdr the popup's size and to
    run `pde-pr-approve --herdr-popup` in it.
 3. It shows a Herdr notification with a sound, titled
-   `PR approval on HOST`, where `HOST` is this computer's hostname. When
-   the popup opened, the body is `Answer the popup in NAME`, where `NAME`
-   is the label of the workspace Herdr has focused, which is where it
-   draws the popup; `Approval is waiting` when Herdr does not say.
+   `TOOL approval on HOST`, where `TOOL` is the tool name the request's
+   card shows and `HOST` is this computer's hostname. A card with no tool
+   name, such as a pull request write's, is titled `Approval on HOST`.
+   When the popup opened, the body is `Answer the popup in NAME`, where
+   `NAME` is the label of the workspace Herdr has focused, which is where
+   it draws the popup; `Approval is waiting` when Herdr does not say.
    Otherwise the body says why the popup did not open.
 
 If the request is answered before step 2, the marker is removed and no
@@ -306,12 +355,35 @@ every client that opens it, a phone included.
 `pde-pr-approve --moshi-ask` runs:
 
 ```bash
-moshi-hook ask --require-remote --source pde-gh-write --timeout 4h QUESTION
+moshi-hook ask --require-remote --source TOOL --timeout 4h QUESTION
 ```
 
+`TOOL` is the request's registry name, such as `github`. When the
+request's card shows a tool name, `--label NAME` follows `--source TOOL`,
+so the phone shows that name.
+
+`moshi-hook` refuses some names. pdev checks only the first rule below,
+when it reads the registry files, and a file whose tool name breaks it
+fails every lookup; see
+[Adapter registry files](adapter-registry.md#rules). A tool whose names
+break another rule gets no phone question; the popup and the terminal
+still work. A refused name is no decline: `moshi-hook
+ask` exits 2 on such a usage error, and pdev reads only exit 0 as yes
+and exit 1 as no. The request keeps waiting, and the refusal is saved
+in `moshi_error`. The rules:
+
+- `TOOL` must be 1 to 32 lowercase letters, digits, `.`, `_` or `-`,
+  and start with a letter or digit.
+- `TOOL` and `NAME` must not be the name of an agent `moshi-hook` has
+  built in, and `TOOL` must not be a name it keeps for its own
+  commands.
+- `NAME` must not be longer than the label limit of `moshi-hook`,
+  which its refusal prints.
+
 `QUESTION` is `Approve` and the first context line, followed by the other
-context lines, built from the saved record. Only these lines go to Moshi;
-the body and the rest of the command stay on this computer.
+context lines, built from the saved record. pdev sends Moshi only
+`TOOL`, `NAME` and these lines. The card's preview, its full text and
+the payload stay on this computer.
 `--require-remote` means only the phone can answer: `moshi-hook` never
 asks in the terminal instead.
 
@@ -334,49 +406,99 @@ question it already sent, so that card stays on the phone and shows
 
 ## Runner
 
-The runner checks the record once a second until the request is answered or
-expires. The runner's exit code is not read by anything.
+The runner is `pde-pr-approve --pde-runner ID`, the same for every tool.
+It checks the record once a second until the request is answered or
+expires. It then looks the record's `tool` up in the
+[registry](adapter-registry.md) and runs the request with that program.
+The runner's exit code is not read by anything.
 
 When the request expires, the runner ends the phone question and clears
 the sidebar marker before it exits.
 
+## Adapter Program Messages
+
+pdev starts a tool's registered program with `prepare` or `run` as the
+last argument, in the directory of the request. It sends one JSON object
+on standard input and reads one from standard output. Every message and
+reply holds `"protocol": 1`.
+
+| Verb | pdev sends | The program replies |
+|---|---|---|
+| `prepare` | `tool`, `action`, `directory`, `request_id` and `input`, the request as the agent's command filed it | `payload` and `card`, or `refused` with the reason the agent must fix |
+| `run` | `tool`, `action`, `directory`, `request_id` and `payload`, as approved | `exit`, and optionally `output`, `key`, `url`, `verified` and `unchanged` |
+
+`request_id` is the ID the record is saved under, so a program can show
+it in the text the user approves. `prepare` must not change the tool and
+has 15 seconds; `run` has 10 minutes. A program that exits nonzero, runs
+out of time, or replies with more than 1 MiB or with text that is not
+this JSON is an error: a `prepare` then saves nothing, and a `run` is
+saved as `interrupted`.
+
+`pde-gh approval-adapter` is this program for `github`. Its `run`
+replies with a nonzero `exit`, `unchanged` and the reason in `output`,
+and runs nothing, when it finds no `gh`, when the payload is not a
+`gh pr` command, or when `action` is not the payload's `gh` subcommand.
+
 ## Files
 
-Requests are saved in the state directory,
-`${XDG_STATE_HOME:-~/.local/state}/pde/pr-write/`. It is created with mode
+Every request is saved as an approval record in the state directory,
+`${XDG_STATE_HOME:-~/.local/state}/pde/approval/`. It is created with mode
 0700 and the files with 0600.
 
 | File | Purpose |
 |---|---|
-| `ID.json` | The request record |
-| `ID.json.lock` | Lock file; only the program holding it may change the record or run `gh` |
+| `ID.json` | The approval record, one JSON object in the format every tool uses |
+| `ID.json.lock` | Lock file; only the program holding it may change the record or run the request |
 | `.record-*` | Temporary file while a record is saved |
 | `open-popup` | JSON with `pid`, `workspace_id`, and for another tool's popup `name`, of the open PDE popup; removed when it closes. See [Another Tool's Popup](#another-tools-popup) |
 
-Record fields, with those omitted when empty marked as optional:
+Each run of an approved request adds one line to
+`${XDG_STATE_HOME:-~/.local/state}/pde/approval-runs.log`: the request ID,
+the tool name and the time in UTC, such as
+`3f9c... github 2026-12-20T18:04:11Z`. A rerun that prints a saved result
+adds no line. A request ID on two lines ran again, as after expiry or a
+retry, such as `pde-gh-write --retry`. No program trims the log.
+
+The fields of a record, with those omitted when empty marked as
+optional. Every tool's record has them:
 
 | Field | Meaning |
 |---|---|
+| `version` | The file format's version, `1`. A file with a higher version came from a newer pdev, and one with none from an older pdev; neither is answered or run |
 | `id` | Request ID |
-| `args` | Arguments given to `gh`, with a body file changed to `--body-file -` |
-| `title`, `body` | Requested title and body; `body` holds body-file contents |
-| `body_file` | `body` is sent to `gh` on standard input |
-| `approval_text` | What `less` shows the approver |
-| `directory` (optional) | Where the request was made; `gh` runs there |
-| `gh` (optional) | The real `gh` found at creation; the runner uses it |
+| `tool` | The tool the request changes, such as `github` for a pull request write |
+| `action` | The request's subcommand, such as `merge` |
+| `adapter` | The registry's program for the tool when the request was made, such as the path of `pde-gh` for `github`. The request never runs once the registry names another |
+| `payload` | The change the user approves, as the tool's adapter prepared it |
+| `payload_sha256` | SHA-256 of `payload`. A request whose payload no longer matches it never runs |
+| `card` | What the popup, the phone question and the notification draw. `card.full` is what `less` shows the approver |
+| `directory` (optional) | Where the request was made; the run starts there |
 | `created` | Creation time; orders the queue |
 | `updated` | Last save; expiry counts from it |
 | `state` | See [states](#states) |
-| `exit_code` | The exit code pde-gh-write returns for the run |
-| `output` (optional) | Up to 64 KiB of `gh`'s standard output and error |
+| `exit_code` | The exit code of the run |
+| `output` (optional) | Up to 64 KiB of the run's output |
+| `key`, `url` (optional) | What the run made or touched, when the adapter reports it |
+| `verified` (optional) | The adapter read the change back and it matches |
+| `unchanged` (optional) | A failed run changed nothing, so the request may be asked again, as `pde-gh-write --retry` does. GitHub's adapter sets it for every run |
 | `moshi_pid`, `runner_pid` (optional) | Process IDs of the running phone question and runner |
 | `dismissed` (optional) | Dismissed from the popup |
 | `moshi_error` (optional) | Why the last phone question ended without an answer; cleared when a new one starts |
-| `repo` (optional) | `--repo` value, or the repository `gh` found |
-| `pr_title` (optional) | Current PR title, when the request sets none |
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |
+
+The `payload` of a `github` record holds the approved `gh pr` command:
+
+| Field | Meaning |
+|---|---|
+| `args` | Arguments given to `gh`, with a body file changed to `--body-file -` |
+| `title`, `body` | Requested title and body; `body` holds body-file contents |
+| `body_file` | `body` is sent to `gh` on standard input |
+| `approval_text` | The text the approver reads, also saved as `card.full` |
+| `gh` (optional) | The real `gh` found at creation; a run uses it when its own `PATH` holds no `gh` |
+| `repo` (optional) | `--repo` value, or the repository `gh` found. The run names it to `gh` in `GH_REPO` |
+| `pr_title` (optional) | Current PR title, when the request sets none |
 
 ### Another Tool's Popup
 
@@ -411,41 +533,71 @@ approval popups.
 ## Request ID
 
 The ID is the SHA-256 of the JSON array
-`[command, title, body, directory]`:
+`[tool, action, request, directory]`, the same for every tool:
 
-- `command` is `gh` followed by each original argument quoted, as shown to the
-  approver.
-- `title` is the value of `--title`, `-t`, or `--subject`.
-- `body` is the value of `--body` or `-b`, or the contents of the
-  `--body-file` or `-F` file. For `pr close` and `pr reopen`, it is the
-  value of `--comment` or `-c`.
-- `directory` is the working directory of `pde-gh-write`.
+- `tool` is the tool's name in the [registry](adapter-registry.md),
+  `github` for `pde-gh-write`.
+- `action` is the request's action. For `pde-gh-write` it is the
+  `OPERATION`, such as `merge`.
+- `request` is the bytes the filing program hands the adapter's
+  `prepare`, which JSON encodes as base64. `pde-gh-write` sends two
+  fields as JSON, the `filedCommand` in `internal/ghtool/adapter.go`.
+- `directory` is the folder the request was made in. For `pde-gh-write`
+  it is the working directory.
 
-Looked-up values, such as the repository name and the PR title, are never
-part of the ID.
+The two fields are:
+
+- `args`, the arguments given to `gh`, with each body file changed to
+  `--body-file -`.
+- `body`, the contents of the `--body-file` or `-F` file, which `gh`
+  reads on standard input. It is empty without a body file.
+
+GitHub's adapter reads only these two fields, whichever program filed
+them. Its `prepare` builds the approval text, the card and the saved
+command from them:
+
+- The command line shown is `gh` followed by each argument in `args`,
+  quoted, so a body file shows as `-`.
+- The title is the value of `--title`, `-t`, or `--subject`.
+- The body is the value of `--body` or `-b`, or `body` for a body
+  file. For `pr close` and `pr reopen`, it is the value of `--comment`
+  or `-c`.
+
+`prepare` refuses a command that `pde-gh-write` does not
+[accept](#what-pde-gh-write-accepts), a body file given as a path, and
+an `action` that is not the `gh pr` subcommand in `args`. It also runs
+the `ci/scan` check on the title and body.
+
+The adapter is not asked for the ID. Looked-up values, such as the
+repository name and the PR title, are never part of it. The PR number
+is part of it, inside `args`, so a command on two pull requests makes
+two requests. The same `pr create` with the same text, filed from one
+folder on two branches, is one request, and it runs once, for the
+branch checked out when it runs. `--retry`, an
+option of `pde-gh-write`, is left out too, so a rerun without it finds
+the same request.
 
 ## PR Number
 
-The PR number or branch is the first argument that is not an option or an
+The PR number is the first argument that is not an option or an
 option's value. In `gh pr edit --base main 12`, that is `12`. `pr create`
 has no PR number. When an option the program does not know comes before
-the number, the write still works, but:
-
-- The popup and the phone show `merge PR` instead of `merge #12`, and no
-  current PR title.
-- For `pr edit`, the approval screen shows `Cannot show current values: the
-  PR number or branch is unclear.` instead of the old values.
+the number, the command is refused, since that option may take the
+number as its value. A command with no number, with a branch in its
+place or with a URL is refused too.
 
 ## Limits
 
 | Limit | Value |
 |---|---|
-| Wait for an answer | 90 seconds |
+| Wait of `pde-gh-write` for an answer | 90 seconds |
 | Wait before asking the phone, when `HERDR_ENV` is `1` | Until the request is 30 seconds old |
 | Record expiry | 4 hours after the last change; saving `moshi_pid`, `moshi_error`, `runner_pid`, or `dismissed` alone is not a change |
-| Each `gh` and Herdr lookup while creating a request | 3 seconds |
+| Each Herdr lookup while creating a request | 3 seconds |
+| Each `gh repo view` and `gh pr view` lookup by GitHub's adapter while creating a request | 3 seconds |
+| Each stack lookup by GitHub's adapter | 10 seconds |
 | Each other-machine check by the inbox popup | 20 seconds |
 | Runner check interval | 1 second |
 | Popup check that its request still waits | 1 second |
-| Saved `gh` output | 64 KiB |
+| Saved output of a run | 64 KiB |
 | Settle pause after each popup request appears | 600 milliseconds |

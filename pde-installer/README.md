@@ -117,6 +117,9 @@ install.
 Super+q lists the apps and four desktop tools: Wi-Fi (Super+n), Bluetooth
 (Super+b), Displays (Super+p) and Power (Super+x). Wi-Fi and Bluetooth open
 GNOME Settings at that page, and Displays opens Xfce's display settings.
+Typed text that matches no app or tool, such as `xkill`, runs as a command
+when you press Enter. Text that is no command is cleared, and the menu stays
+open.
 
 To leave notifications to dunst, the installer hides xfce4-notifyd's autostart
 entry. That entry applies to every session, so the plain Xubuntu (Xfce) session
@@ -166,3 +169,9 @@ Run `opencode --model <provider/model> ...` to open the TUI on a chosen model;
 `--model` must come before other flags, such as `--auto`. The launcher waits
 up to 15 seconds for the model to appear in `opencode models`, creates a session on it in the current folder, and opens
 that session. The configured default model does not change.
+
+Add `--title "<title>"` to give the new session that title. Like `--model`,
+it must come before other flags, and the two may come in either order. Without
+it, OpenCode makes the title from the first prompt. `hub` passes the Herdr
+agent name and a few words on the work, so a search for the name finds the
+session.

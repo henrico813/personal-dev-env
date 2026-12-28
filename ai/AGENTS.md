@@ -26,6 +26,12 @@
   other commands that need root. Get Python tools with `uvx`, and
   other programs from release archives under `~/.local/share`. When a
   step needs root, give the user one short command to run.
+- Never write to `/tmp`: a restart wipes it, and every agent shares
+  it. Make each scratch folder under `~/.local/state`, such as with
+  `mktemp -d ~/.local/state/pde-work.XXXXXX`. No restart clears it,
+  so delete it when its task ends, unless a later session reads it,
+  as daily-shutdown reads a hub's run folder. A tool's own temp
+  folder, such as pytest's `tmp_path`, may stay in `/tmp`.
 - Print counts and the first few failures, never whole lists such as
   every worktree. Count or filter with `jq` or `awk` first, since every
   later turn re-reads what you print.
@@ -36,6 +42,8 @@
   answer, and offer two or three readings to pick from. A reply key,
   such as `1A`, can too; match it to a question as `status-updates`
   says.
+- A request for research is the exception to the two rules above:
+  never ask about it or its card, as `card-writing` says.
 - Ask the user questions as plain text in your reply, in the short
   form of the `status-updates` skill. Never use a tool that shows the
   user a question with clickable choices, such as `question`; the
@@ -85,6 +93,8 @@
 - When asked to review a session for token use, cost, efficiency,
   skill lessons or local model handoff, or for a day review or what
   a day of sessions cost, load and follow the `session-review` skill.
+- When asked to find, rank or cut tech debt in a repository, or to
+  hunt for dead code, load and follow the `tech-debt` skill.
 - When the user types `conclude-session` or asks to close out or
   wrap up a session, load and follow the `conclude-session` skill.
 - When the user asks to do the shutdown, to close out the day, or
@@ -93,6 +103,9 @@
 - When asked to write a kanban card, review a card's title or
   criteria, or turn dictation into a card, load and follow the
   `card-writing` skill.
+- When the user asks for research, load `card-writing` to make its
+  card before the research starts, beside any skill that does the
+  research, such as `research-codebase`.
 - When writing a status update, progress report, recap, handoff
   message or question to the user, load and follow the
   `status-updates` skill.
@@ -110,6 +123,8 @@
   `skill-development` skill.
 - When the user corrects how you did work under a skill, load and
   follow the `skill-fix` skill.
+- Before naming or renaming a command, subcommand, script, program
+  or package, load and follow the `tool-names` skill.
 - When delegating domain work, include an `Applicable skills:` line in the
   delegation prompt with each skill's exact name. Require the subagent to load
   available skills before working and to report required skills that are
@@ -135,6 +150,8 @@ pattern over the whole file.
   `go-development` skill.
 - When planning changes to, changing, or reviewing Rust code, load and follow
   the `rust-development` skill.
+- When planning changes to, changing, or reviewing Nix code, load and
+  follow the `nix-development` skill.
 - When planning changes to, changing, or reviewing Python code, load and follow
   the `python-development` skill.
 - When planning changes to, changing, or reviewing JavaScript or
@@ -144,9 +161,6 @@ pattern over the whole file.
 
 - When planning changes to, writing, changing, or reviewing source code or
   automated tests, load and follow the `code-documentation` skill.
-- Before naming or renaming a command, script, program or package, load
-  and follow the `code-documentation` skill. Its "Tool names" section
-  says how.
 - During implementation, make supported source-documentation fixes within the
   current task. During review-only work, report findings without editing files.
 - When delegating source or test work, include `code-documentation` in the
@@ -162,8 +176,11 @@ pattern over the whole file.
 - Plans, issues, design docs, and research docs belong in the default
   vault. Find its folder with `nobs vault path` and documents in it with
   `nobs find`.
-- Read `500 Zettelkasten/Projects/AGENTS.md`, relative to the vault
-  root, before writing to the vault.
+- Read `AGENTS.md` in the vault root before you search, read or
+  write any note in the vault. It holds the vault's rules for agents,
+  and a session started outside the vault never loads it. A skill
+  that names the vault note it writes, such as `obsidian-daily-note`,
+  still writes and checks that note as the skill says.
 - Implementation plans are issues, not design docs.
 - Use the project issue naming convention for implementation plans.
 - Never commit vault documents to pull request branches.

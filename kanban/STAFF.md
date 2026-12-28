@@ -110,8 +110,8 @@ rebuilds its picture from five places:
   `herdr agent list`, filtered with `jq`.
 - Unread worker reports, `report-<name>.md` in
   `~/.local/state/pde/handoffs/`.
-- Pending PR writes, in `pde-gh-write`'s files under
-  `~/.local/state/pde/pr-write/`.
+- Pending approval requests, such as `pde-gh-write`'s PR writes,
+  in the files under `~/.local/state/pde/approval/`.
 
 It processes every unread report before it builds the queue, both
 when it wakes and after a restart. For each one, it checks whether
@@ -141,7 +141,7 @@ when it is missing, then renames the report to `report-<name>.read`.
 ## Set for the first week
 ---
 
-- The limits are 8 active cards and 6 in-review cards.
+- The limits are 16 active cards and 12 in-review cards.
   `blocked` has no limit. The user
   revisits them from that week's merges per day and the age of the
   oldest item waiting on the user.

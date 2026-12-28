@@ -2,8 +2,9 @@
 
 The local backend builds repository applications: `planner`, `card`
 (from `kanban/`), `opencode-inline-shim`, `vibe`, `pde-gh` (also linked
-as `gh`, `pde-gh-guard` and `pde-gh-write`), `pde-pr-approve`, `glimmer`,
-`hub`, `skill-lessons`, `skill-fix` and `prs`.
+as `gh`, `pde-gh-guard` and `pde-gh-write`), `pde-pr-approve`,
+`request`, `glimmer`, `hub`, `skill-lessons`, `skill-fix` and
+`prs`.
 `skill-lessons` and `skill-fix` each have a `build.py` that packs the tool into
 one file run by `/usr/bin/python3`. Client builds only these two, and terminal
 builds no local applications. Full also builds `pde-x-watch` from
@@ -12,7 +13,7 @@ linked as `pde-check-branch` and checked with `--help`.
 
 The installer builds `glimmer` from the Rust source in `glimmer/`
 with Cargo and checks it with `help` after activation. It builds
-`hub`, the Rust hub, from `hub-rs/` the same way and checks it
+`hub`, the Rust hub, from `hub/` the same way and checks it
 with `--version`.
 A failed check restores the previous tools through the installer's journal.
 

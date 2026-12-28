@@ -1,8 +1,9 @@
-// Package ghtool is pde-gh, which refuses pull request writes as gh and asks
-// for approval as pde-gh-write; read Main, guardGH and requestWrite first.
+// Package ghtool is pde-gh, which refuses pull request writes as gh, asks for
+// approval as pde-gh-write and is the adapter program a registry file names
+// for "github"; read Main, guardGH, requestWrite and serveAdapter first.
 //
 // It imports no pdev package but approval, and starts pde-pr-approve beside
-// itself for Herdr and the phone.
+// itself for Herdr, the phone and the runner.
 package ghtool
 
 import (
@@ -32,14 +33,16 @@ func Main(args []string) int {
 	case "gh", "pde-gh-guard":
 		return guardGH(args[1:])
 	}
-	// Hidden mode for the detached runner that runnerStart starts.
-	if len(args) > 1 && args[1] == approval.RunnerFlag {
-		if len(args) != 3 {
-			return exitFailed
-		}
-		return runnerMain(args[2])
+	if picksAdapterMode(args) {
+		return serveAdapter(args[2:], os.Stdin, os.Stdout)
 	}
 	return requestWrite(args[1:])
+}
+
+// Reports whether the first argument picks the adapter mode, which pdev
+// starts for a request of the tool this program is registered for.
+func picksAdapterMode(args []string) bool {
+	return len(args) > 1 && args[1] == adapterMode
 }
 
 var (
@@ -52,41 +55,16 @@ func printError(err error) int {
 	return exitFailed
 }
 
-// pde-pr-approve sends the phone question and talks to Herdr. Tests replace
-// this so they never start it.
-var approveProgram = func() (string, error) { return approval.FindSibling("pde-pr-approve") }
+// Returns the path of pde-pr-approve, which sends the phone question, talks to
+// Herdr and runs a request approved late. Tests replace this so they never
+// start it.
+var approveProgram = approval.FindApproveProgram
 
-// Starts pde-pr-approve --moshi-ask ID unless the saved phone question still
-// runs, so reruns never send a second one. Callers hold the request lock, and
-// the returned record carries the saved PID for later saves under it.
-func startMoshi(rec approval.Record) approval.Record {
-	if rec.MoshiPID != 0 && approval.ProcessAlive(rec.MoshiPID) {
-		return rec
-	}
-	path, err := approveProgram()
-	if err != nil {
-		return rec
-	}
-	pid, err := approval.StartDetached(path, "--moshi-ask", rec.ID)
-	if err != nil {
-		return rec
-	}
-	rec.MoshiPID = pid
-	// The new question replaces a failed one, so its reason no longer applies.
-	rec.MoshiError = ""
-	// Reruns check this PID before sending a question. If it cannot be saved,
-	// stop the question, or a rerun would send a second one.
-	if err := approval.SaveKeepingAge(rec); err != nil {
-		approval.StopGroup(pid)
-		rec.MoshiPID = 0
-	}
-	return rec
-}
+// Starts pde-pr-approve as the detached runner of a new request. Tests replace
+// runnerStart so they start none.
+var runnerStart = startApproveRunner
 
-// Starts pde-pr-approve --herdr-notify ID detached, so a slow Herdr cannot
-// delay the wait for an answer.
-func startHerdrNotify(id string) {
-	if path, err := approveProgram(); err == nil {
-		_, _ = approval.StartDetached(path, "--herdr-notify", id)
-	}
+// Callers hold the request lock, because the runner PID is saved into rec.
+func startApproveRunner(rec *approval.Record) {
+	approval.StartRunner(rec, approveProgram())
 }

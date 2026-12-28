@@ -211,6 +211,16 @@ func reconcile(config config, runner run.Runner) error {
 		return fail("tmux", err)
 	}
 	journals = append(journals, tmuxJournal)
+	// Mark old hub folders before the local builds install a hub that ignores
+	// unapproved rules. An older hub ignores the markers, so a rollback takes
+	// back only the stamp.
+	if config.Profile.Has(profile.Development) {
+		markerJournal, err := markHubFoldersForAdopt(config.Home, runner, time.Now())
+		if err != nil {
+			return fail("rules adopt marker", err)
+		}
+		journals = append(journals, markerJournal)
+	}
 	// Order matters: runtimes precede their package tools, and config precedes
 	// builds that use files installed by chezmoi.
 	buildManager := builds.New(config.Home, config.RepoRoot, runner)
@@ -288,6 +298,11 @@ func reconcile(config config, runner run.Runner) error {
 			return fail("blink.cmp", err)
 		}
 		journals = append(journals, blinkJournal)
+		regentJournal, err := buildManager.InstallRegent()
+		if err != nil {
+			return fail("regent", err)
+		}
+		journals = append(journals, regentJournal)
 	}
 	if err := fsutil.CommitJournals(journals...); err != nil {
 		return fmt.Errorf("clean successful backups: %w", err)

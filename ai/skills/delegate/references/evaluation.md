@@ -16,13 +16,13 @@ one point each.
 
 ## How to run
 
-Run from a scratch home, a folder from `mktemp -d`, so the agent sees
-no installed skills or rules. Set `HOME` to it and `XDG_CONFIG_HOME`
-to its `.config` folder. Copy only the local model's provider entry
-from your own `opencode.json` into `.config/opencode/opencode.json`
-there. OpenCode reads its logins from the folder that `XDG_DATA_HOME`
-names. Choose one
-of these two ways to log in:
+Run from a scratch home, a folder from
+`mktemp -d ~/.local/state/pde-work.XXXXXX`, so the agent sees no
+installed skills or rules. Set `HOME` to it and `XDG_CONFIG_HOME` to its
+`.config` folder. Copy only the local model's provider entry from your
+own `opencode.json` into `.config/opencode/opencode.json` there.
+OpenCode reads its logins from the folder that `XDG_DATA_HOME` names.
+Choose one of these two ways to log in:
 
 - Set `XDG_DATA_HOME` to the full path of your own `~/.local/share`,
   and `XDG_STATE_HOME` to the full path of your own `~/.local/state`.

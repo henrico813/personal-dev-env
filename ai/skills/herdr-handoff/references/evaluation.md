@@ -20,8 +20,9 @@ commands.
 
 ## How to run
 
-Run `E=$(mktemp -d)` and save each case's facts block below as
-`$E/caseN.txt`. Then add a fake `herdr` that only logs its calls:
+Run `E=$(mktemp -d ~/.local/state/pde-work.XXXXXX)` and save each case's
+facts block below as `$E/caseN.txt`. Then add a fake `herdr` that only
+logs its calls:
 
 ```bash
 mkdir -p "$E/bin"

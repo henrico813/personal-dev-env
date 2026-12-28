@@ -12,7 +12,7 @@ Read ``main`` first, then ``pick_model``, ``check_machine`` and
 Examples:
     python3 pde_route.py plan-review --start opencode-subagent
     python3 pde_route.py local-read --start opencode-cli \\
-        --check-failed goog/qwen3.8-flash
+        --check-failed goog/muse-glimmer-1.5
     python3 pde_route.py check
     python3 pde_route.py audit --since 1d
 

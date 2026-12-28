@@ -30,7 +30,8 @@ fail and review the final diff.
    `planner check <plan.md> --repo <repo> --json-errors`. Stop on any
    error, as SKILL.md says.
 2. Make the worktree as SKILL.md's Freshness Check says, with
-   `--base <base commit>`, and make a run folder with `mktemp -d`.
+   `--base <base commit>`, and make a run folder with
+   `mktemp -d ~/.local/state/pde-work.XXXXXX`.
    Below, `$D` stands for the run folder and `$W` for the worktree.
    Write their real paths into every file you write for the build.
 3. Write the check command once, from the plan's Automated

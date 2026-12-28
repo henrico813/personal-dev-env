@@ -37,8 +37,9 @@ folder named on the last line it prints.
 Run cases 3 and 5 by hand, twice each on one model, each time in a
 new session: first with no skill, then with SKILL.md.
 
-Run in a folder from `mktemp -d`. `--safe-mode` leaves out the user's
-CLAUDE.md and installed skills, so the baseline sees no rules.
+Run in a folder from `mktemp -d ~/.local/state/pde-work.XXXXXX`.
+`--safe-mode` leaves out the user's CLAUDE.md and installed skills, so
+the baseline sees no rules.
 
 ```bash
 sys='You are a coding agent working on a repository of agent skills.

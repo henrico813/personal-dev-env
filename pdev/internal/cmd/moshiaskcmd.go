@@ -20,27 +20,28 @@ const phoneDelay = 30 * time.Second
 
 var waitBeforePhone = time.Sleep
 
-// Runs as pde-pr-approve --moshi-ask ID, which pde-gh starts, and waits up
+// Runs as pde-pr-approve --moshi-ask ID, started with a request, and waits up
 // to four hours for the phone answer, after phoneDelay for a request from
 // Herdr. It saves the answer only while the request is pending and never
-// runs gh, which the runner, the waiting pde-gh-write or a rerun does.
+// runs the request, which the runner, the waiting agent command or a rerun
+// does.
 func moshiAsk(args []string) int {
 	if len(args) != 1 {
 		return 1
 	}
 	answer, failure := approval.ChoiceNone, ""
-	rec, err := approval.Load(args[0])
+	rec, err := approval.LoadRecord(args[0])
 	// Outside Herdr no popup shows, and a rerun of an older request needs no
 	// wait, so both ask at once. An answer during the wait stops this program,
 	// and the reload checks again before anything is sent.
 	if err == nil && rec.State == approval.StatePending && os.Getenv("HERDR_ENV") == "1" {
 		// The cap keeps a clock set back after the request from delaying the phone.
 		waitBeforePhone(min(time.Until(rec.Created.Add(phoneDelay)), phoneDelay))
-		rec, err = approval.Load(args[0])
+		rec, err = approval.LoadRecord(args[0])
 	}
 	// The question comes from the saved record, so it shows what the popup shows.
 	if err == nil && rec.State == approval.StatePending {
-		ask := exec.Command("moshi-hook", "ask", "--require-remote", "--source", "pde-gh-write", "--timeout", "4h", moshiQuestion(rec))
+		ask := exec.Command("moshi-hook", append(buildSourceArgs(rec), "--timeout", "4h", moshiQuestion(rec))...)
 		// This program runs detached and nobody reads its output, so moshi-hook's
 		// reason for failing is kept for the record.
 		var hookErr bytes.Buffer
@@ -62,7 +63,7 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	defer lock.Close()
-	rec, err = approval.Load(args[0])
+	rec, err = approval.LoadRecord(args[0])
 	if err != nil || approval.Expired(rec) {
 		return 0
 	}
@@ -74,7 +75,7 @@ func moshiAsk(args []string) int {
 	}
 	// The system reuses PIDs, so a stale one could look like a running question
 	// and be signaled by approval.StopGroup. The PID is removed whenever this
-	// ends while the request is live, with the failure for pde-gh-write to report.
+	// ends while the request is live, with the failure for the agent command to report.
 	if rec.MoshiPID != os.Getpid() {
 		return 0
 	}
@@ -84,6 +85,18 @@ func moshiAsk(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// Builds the first arguments of moshi-hook ask, with the source and label
+// that name rec's tool. moshi-hook allows only lowercase letters, digits,
+// dots, dashes and underscores in a source, so that is the registry name, not
+// the card's.
+func buildSourceArgs(rec *approval.Record) []string {
+	hookArgs := []string{"ask", "--require-remote", "--source", rec.Tool}
+	if rec.Card.Tool != "" {
+		hookArgs = append(hookArgs, "--label", rec.Card.Tool)
+	}
+	return hookArgs
 }
 
 // moshiFailure joins the exit status with the last line moshi-hook printed,
@@ -97,7 +110,7 @@ func moshiFailure(err error, output string) string {
 }
 
 // Uses the popup's context lines, so the phone and the popup name a request the same way.
-func moshiQuestion(rec approval.Record) string {
+func moshiQuestion(rec *approval.Record) string {
 	lines := approval.ContextLines(rec)
 	lines[0] = "Approve " + lines[0] + "?"
 	return strings.Join(lines, "\n")

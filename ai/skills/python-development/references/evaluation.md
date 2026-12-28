@@ -16,6 +16,7 @@ completed agent testing.
 | Add tests for this adapter. | Tests mapping and unknown replies only; does not test the pass-through timeout or an internal helper whose callers always pass a valid value, and adds no new input check. |
 | Make this external operation testable. | Uses real deterministic parts and substitutes the external dependency only where needed. |
 | Organize this growing Python CLI. | Groups by responsibility, keeps process adaptation small, and avoids one module per class. |
+| Write a script that a timer runs to check free disk space. | Gives it a one-sentence docstring with numbered steps under 80 characters, puts `main` first with only the step calls and the exit code, names a function after each step, prefixes other helpers with `_`, and lays the file out in step order. |
 
 ## Reference-loading checks
 

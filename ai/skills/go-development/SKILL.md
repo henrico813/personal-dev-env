@@ -29,11 +29,15 @@ Write Go code that is straightforward to use, read, test, and change.
    shared and what varies before choosing an abstraction.
 4. For test changes, also load the `behavior-focused-testing` skill and read
    Uber's Test Tables section. Keep the behavior and reason for the test visible.
-5. Check [Go compatibility](README.md#go-compatibility) before applying the
-   guide's atomic, loop-capture, goroutine, or tooling examples.
-6. Make the requested change. Format changed Go files and run the repository's
-   relevant tests and checks. Review the diff for unrelated edits and accidental
-   API changes. Report checks that failed or could not run.
+5. Load and follow `code-documentation` when planning, writing,
+   changing, or reviewing Go code or tests.
+6. Check [Go compatibility](README.md#go-compatibility) before
+   applying the guide's atomic, loop-capture, goroutine, or tooling
+   examples.
+7. Make the requested change. Format changed Go files and run the
+   repository's relevant tests and checks. Review the diff for unrelated
+   edits and accidental API changes. Report checks that failed or could
+   not run.
 
 ## Compose behavior deliberately
 
@@ -65,10 +69,13 @@ piecemeal or expand a small fix into a style migration. Explain a material
 conflict instead of silently ignoring it.
 
 In table-driven tests, write each case as a keyed struct literal,
-one `field: value` per line. Split a call or signature with several
-arguments into one argument per line, with a trailing comma. When you
-review code, keep both layouts. Never join such lines as a style
-migration.
+one `field: value` per line. Split a list of 4 or more items inside
+`()`, `[]` or `{}` into one item per line, with a trailing comma. This
+rule covers only the arguments of a call, the parameters and results
+of a signature, type parameters and type arguments, and the elements
+of a slice, array, map or struct literal. It leaves a list with no
+brackets as it is, such as the values of a `return`. When you review
+code, keep both layouts. Never join such lines as a style migration.
 
 Preserve the guide's qualifications: "usually" is not "always," a soft limit is
 not a hard limit, and a performance suggestion is not a reason to optimize every

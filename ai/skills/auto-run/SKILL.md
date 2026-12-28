@@ -50,8 +50,11 @@ The user's rules for every run:
   waits for the user's plan review before build. That file is the
   user's rules file in the front hub's run folder, which no pull
   request shows. Approving the run does not approve that plan. The
-  auto hub's `common.md`, the rules file for workers, is not in any
-  repository, so no plan changes it and none waits for it.
+  front hub alone changes that file, with `hub rules add`, `change`,
+  `end` and `import`, and the change lands only when the user
+  approves it. The auto hub's `common.md`, the rules file for
+  workers, is not in any repository, so no plan changes it and none
+  waits for it.
 - In a T1 run, the worker builds every other plan. Each card ends at
   an open pull request, or at a question that parks it; while the
   user is away, its request waits in `requests.sh`. In a T2 or T3
@@ -64,10 +67,9 @@ The user's rules for every run:
   `active` and `in-review`.
 - The run ends when every card on the list has stopped.
 - Nothing merges without the user's explicit yes.
-- Agents and scripts make each scratch folder under `~/.local/state`,
-  such as with `mktemp -d ~/.local/state/pde-work.XXXXXX`. They never
-  make one in `/tmp`, which every agent shares. A tool's own temp
-  folder, such as pytest's `tmp_path`, may stay in `/tmp`.
+- Agents and scripts make each scratch folder with
+  `mktemp -d ~/.local/state/pde-work.XXXXXX`, never in `/tmp`, as
+  `ai/AGENTS.md` says.
 
 ## Before the run (front hub)
 
@@ -123,13 +125,15 @@ The user's rules for every run:
    again, so the card is listed, sorted, written to `run.md` and
    checked. When you do not release it, name it and say why in the Left
    out line of the briefing you send in step 6.
-6. Find out when the user is away, and each of the user's rules that
-   ends at a set time, such as a model limit until a quota resets.
-   Ask the user when you do not know. Then send the briefing, by
+6. Find out each of the user's rules that ends at a set time, such as
+   a model limit until a quota resets. Ask the user when you do not
+   know. When the user says they are away, save it with `hub away`,
+   as herdr-hub's [away.md](../herdr-hub/references/away.md) says.
+   Never write that they are away, or when they will be back, in a
+   file or with `hub note`. Then send the briefing, by
    `status-updates`, as that turn's only message:
 
-       Auto run 2: 3 cards run without you while you are away,
-       until 07:00 on 12 Nov.
+       Auto run 2: 3 cards run without you.
        1. demo, DEMO-007: failed uploads retry by themselves.
        2. demo, DEMO-011: the rest of the sync roadmap, 4 pull
           requests in one stack.
@@ -141,10 +145,12 @@ The user's rules for every run:
        waits for your plan review; every other card ends at a pull
        request for your review, or at a question for you.
        Pull requests: while you are away, workers queue each
-       request. When you are back, tell me, and the auto hub files
-       them. Approve each request in Herdr or Moshi, where each
-       names the pull request it opens. A request expires four
-       hours after it is filed, and the auto hub files it again.
+       request. Tell me when you go away and when you are back. When
+       you are back, the auto hub files them. Approve each request
+       in Herdr or Moshi, where each names the pull request it
+       opens. While you are here, each request comes to you at
+       once. A request expires four hours after it is filed, and the
+       auto hub files it again.
        Merges wait for your yes after you review.
        Watch: say "status update" at any time. The end brief comes
        when every card has stopped.
@@ -189,12 +195,14 @@ The user's rules for every run:
 
 Once `approved.md` exists, start the auto hub, agent `auto-hub-<N>`,
 by `herdr-handoff`, in its own workspace labeled `auto run <N>`, on
-the hub model your `rules.md` names. Skip `hub launch`, since the
-auto hub owes only its end brief and must get no report prods. Its
-handoff says only: load `auto-run` and `herdr-hub`; you are the auto
-hub of run N; the run folder; the front hub's name and run folder;
-when the user's away window ends; each rule that ends at a set time,
-with its end time; and any other rule the user gave for this run.
+the model of the last live `--model '...'` rule that
+`hub rules --run "<your run folder>"` prints. Skip `hub launch`,
+since the auto hub owes only its end brief and must get no report
+prods. Its handoff says only: load `auto-run` and `herdr-hub`; you
+are the auto hub of run N; the run folder; the front hub's name and
+run folder; each rule that ends at a set time, with its end time;
+your live `--model` rule and any live `--regent-model` rule; and
+any other rule the user gave for this run.
 
 ## During the run (front hub)
 
@@ -208,8 +216,9 @@ or after the end brief, record it as `herdr-hub`'s Questions for the
 user says, and send the answer to the auto hub with `hub send` in
 place of the card's worker. When a pull request that changes a skill
 merges during the run, send the auto hub its name the same way, since
-running sessions keep the old text. When the user says they are back,
-send the auto hub that the away window ended.
+running sessions keep the old text. When the user says they go away or
+are back, save it with `hub away` or `hub back`, as herdr-hub's away.md
+says. When they are back, send the auto hub that the user is back.
 
 The auto hub writes to your run folder only its end brief, as
 `report-auto-hub-<N>.md`, a note that it filed the queued requests
@@ -254,13 +263,35 @@ hub has sent its end brief; wait for that brief, then run it again.
    workers, write a blocker to the front hub and end your turn.
 3. Copy [references/worker-limits.md](references/worker-limits.md)
    to `<run folder>/common.md`, and fill in each `<...>`: your name,
-   the run folder, the run tier from `approved.md`, the away window,
-   each rule that ends at a set time as one line ending in
+   the run folder, the run tier from `approved.md`, each rule that
+   ends at a set time as one line ending in
    `until <YYYY-MM-DD HH:MM>`, the models that answered, and the
    user's style rules, such as comment length or call layout, from
    your notes and from rules files such as `AGENTS.md`. It is the
-   run's one rules file. Every handoff points to it and copies none
+   workers' one rules file. Every handoff points to it and copies none
    of its rules.
+   Your own rules reach your `rules.md` only through `hub rules add`,
+   `change` and `end`, as `herdr-hub`'s hub-rules.md says. Add each
+   rule your handoff gives for this run, with its end tag, one
+   command per rule. A rule that ends at a set time goes in too,
+   tagged with the day it ends, such as `(until: 2026-12-19)`, since
+   `hub rules` end tags take no time of day. Stop following it at its
+   end time yourself, then add `(ended)` to the rule's `until` line in
+   `common.md`, the copy the workers read. Its tag ends it in
+   `rules.md`. The model rules go in too, each ending
+   `(until: never)`, so `hub handoff` and `hub next` find your model.
+   Follow none of these rules until `hub rules --run "<run folder>"`
+   prints them as live. When an add exits 3 or 4, the run lacks a
+   rule the user gave for it: write that to the front hub as a
+   blocker, start nothing, and end your turn. When the front hub
+   writes back, run the adds again, as after a restart.
+   Never write `rules.md` yourself, and never import rules into this
+   folder, since the run gets only the rules the user gave for it.
+   After a restart, run the same command again only when a rule that
+   has not ended is missing from the live rules `hub rules` prints.
+   Write no line on whether the user is away: each
+   session reads that on the first line of `hub status`, as
+   common.md's The run says.
    Also make the two files every worker appends to: an empty
    `<run folder>/requests.log`, and `<run folder>/requests.sh` with
    the line `# The auto hub runs this when the user is back.` Write
@@ -302,8 +333,7 @@ hub has sent its end brief; wait for that brief, then run it again.
 7. Watch the run. Start `hub next` as `herdr-hub`'s Wake on news
    says, with `--timeout` set to the seconds until the nearest of
    these times:
-   - an `until` time in common.md that has not ended, the away
-     line's included
+   - an `until` time in common.md that has not ended
    - four hours after the newest line for a PR folder in
      `<run folder>/requests.log`, when its pull request is not open
    - 30 minutes after a running worker's status file last changed
@@ -321,7 +351,8 @@ hub has sent its end brief; wait for that brief, then run it again.
    stays in `requests.sh` after its request is approved, and
    rerunning the file is safe, since ship.sh skips approved and
    declined requests. So when the front hub says the user is back,
-   and each time a request expires after that, run
+   and each time a request expires while the first line of
+   `hub status` says `user here`, run
    `bash <run folder>/requests.sh` yourself. Then write the front hub
    a note that the requests are filed, so the user only approves each
    popup. Never ask anyone to have the user run it, since running it
@@ -355,11 +386,9 @@ hub has sent its end brief; wait for that brief, then run it again.
      records it, as Plans that wait says.
 9. After each report, run `hub auto now --run "<run folder>"` so
    `brief-now.md` stays current. When the front hub says a skill
-   changed, tell each running worker to load it again. When the front
-   hub says the user is back, mark the away window `(ended)` and tell
-   each running worker. When finding why something failed takes more
-   than two commands, hand the search to a subagent and read only its
-   report.
+   changed, tell each running worker to load it again. When finding
+   why something failed takes more than two commands, hand the search
+   to a subagent and read only its report.
 10. When every card has stopped, write the end brief by
     `status-updates` and send it to the front hub with
     `hub report`, as step 1 says. It holds, from the

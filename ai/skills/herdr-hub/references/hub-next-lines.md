@@ -14,21 +14,42 @@ does not list, or when a session runs on another machine.
   `hub at` has reached its time and is held for N sessions. `<path>` is
   the `--file` given to `hub at`. A session that is gone or turns it
   down gets its own `not sent` or `unsure` line.
-- `board over its limit: active N of 8, in-review N of 6`: the cards
+- `board over its limit: active N of 16, in-review N of 12`: the cards
   now in active or in-review passed that stage's limit. Tell the
   user at once, with the board line, and propose cards to pause as
   SKILL.md's Cards says. Start no todo card until both counts are
   back within their limits or the user says to go on.
-- `old send file: <path>`: the Python hub left this send file in the
-  run folder, and `hub status` lists it too. Send again any message
-  in it that still matters, with `hub send`, then delete the file.
+- `card open after merge <KEY>: <why>`: a pull request of card
+  `<KEY>` merged, and `card merged` left the card in its stage.
+  `<why>` lists what holds it, joined by commas, such as
+  `2 unticked in Acceptance Criteria` or `<URL> is open` for another
+  pull request of the card. For an open pull request, do nothing,
+  since its merge runs `card merged` again. For unticked criteria,
+  read the merged pull request, the card's `criterion N:` notes with
+  `card show KEY`, and the worker's last report when this run folder
+  has it. Tick each criterion that one of them shows was checked, as
+  [tick-criteria.md](tick-criteria.md) says. Then run
+  `card merged <URL>` again, with the URL from the card's newest
+  `card merged` Log note. It moves the card to `done` once no box is
+  unticked. When a criterion needs the user, or nothing shows it was
+  checked, leave it unticked. Move the card to `in-review` when it is
+  in another stage, and add a `next:` note that names the criterion,
+  as SKILL.md's Cards says, so the user sees it on the review list.
+  The line prints again for a card that is still open:
+  - when its `<why>` changes;
+  - once in each new hub run.
+  A `next:` note newer than the merge stops it until another merge
+  leaves the card open.
 - `no hub handoff for <old> -> hub adopt <old>`: an older hub of this
-  run is still open, and no `hub handoff` started you from it. Run
-  `hub adopt --run "<run folder>" <old>`. It writes the old hub's
-  review handoff. Once the old hub is idle, `hub next` lists it as
-  `to-close`, and `hub clean` closes its tab. In an auto run,
-  the front hub also adopts the run's auto hub once the run is over,
-  as the `auto-run` skill says.
+  run is still open, and no `hub handoff` started you from it. Run `hub
+  adopt --run "<run folder>" <old>`. It writes the old hub's review
+  handoff. When the `hub` command cannot read the old hub's session,
+  such as a Claude Code session, it prints `no session review: hub
+  cannot read this hub's session` and writes none, so that hub gets no
+  review. Once the old hub is idle, `hub next` lists it as `to-close`,
+  and `hub clean` closes its tab. In an auto run, the front hub also
+  adopts the run's auto hub once the run is over, as the `auto-run`
+  skill says.
 - `no report from <name> after a prod`: the watch prodded `<name>`
   once for a report it owes, and it sat idle 10 more minutes without
   it. The watch prods it no more for that report, and `hub next`
@@ -47,6 +68,13 @@ does not list, or when a session runs on another machine.
   `auto-run` gives as a timer. Start it again and tell the user nothing.
 - `replaced by a newer hub next`: start nothing, since a newer
   `hub next` runs.
+- `hub next stopped with no news after 3 restarts in a minute
+  (<reason>); check hub status, then run hub next again`: only a
+  regent hub gets it. Regent restarted a `hub next` that ended with no
+  news 3 times in a minute, then gave up. `<reason>` is the last line
+  of the last run's error output, and the line has no `(<reason>)`
+  when that run printed none. Start `hub next` again once. If it stops
+  again, tell the user.
 
 ## Sessions on another machine
 

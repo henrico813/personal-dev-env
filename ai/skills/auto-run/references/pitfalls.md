@@ -5,10 +5,12 @@ Each entry says what happens and what to do.
 **Two agents work the same PR.** After your session restarts, an
 agent you started may run twice. One finds plan files it did not make
 and stops, or both write. Before starting a planner, check the vault
-for plan files made in the last hour, and check your session's child
-agents in OpenCode's database
-(`~/.local/share/opencode/opencode.db`, table `session`, by
-`parent_id`). Let the one that is further along finish.
+for plan files made in the last hour, and list your session's child
+agents with `hub transcript`:
+
+    hub transcript | jq -c '.subagents[] | {id, title}'
+
+Let the one that is further along finish.
 
 **Agents share a scratch folder.** An agent that runs
 `rm -rf /tmp/<name>` can delete another agent's work, and one that

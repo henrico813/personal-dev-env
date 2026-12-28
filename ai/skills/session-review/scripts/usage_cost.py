@@ -1,14 +1,12 @@
-"""Add up the list-price cost of model steps from any session source.
+"""Add up the list-price cost of model steps from any agent program.
 
-A source, such as ``OpenCodeSource`` in ``opencode_source.py``, reads
-its own records into ``Usage`` rows and looks up prices. The functions
-here only add up those rows, so a new source, such as another coding
-agent's session files, needs no change to them. Read ``describe_cost``
-first.
+``session_source.py`` reads every program's steps into ``Usage`` rows,
+and a price list, such as ``ListPrices`` in ``prices.py``, looks up
+prices. The functions here only add up those rows. Read
+``describe_cost`` first.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Protocol
 
 # Token kinds in the cost line, in print order. Rates use the same keys.
@@ -30,31 +28,23 @@ class Usage:
     title: str = ""
 
 
-class UsageSource(Protocol):
-    """Where model steps and their prices come from, such as OpenCode."""
+class PriceList(Protocol):
+    """Where model prices come from, such as ``ListPrices``."""
 
     def find_rates(self, provider: str, model: str) -> dict[str, float] | None:
         """Return dollars per million tokens keyed by ``TOKEN_KINDS``.
 
-        Returns None when the source knows no price for the model.
+        Returns None when the list has no price for the model.
         """
         ...
 
-    def list_subagent_usage(self, session: str) -> list[Usage]:
-        """Return the model steps of a session's direct subagents."""
-        ...
 
-    def list_day_usage(self, start: datetime, end: datetime) -> list[Usage]:
-        """Return every model step created from ``start`` up to ``end``."""
-        ...
-
-
-def describe_cost(usages: list[Usage], source: UsageSource) -> str:
+def describe_cost(usages: list[Usage], prices: PriceList) -> str:
     """Sum the list-price dollars of model steps by token kind.
 
     Args:
         usages: The model steps to price.
-        source: Where each step's prices come from.
+        prices: Where each step's prices come from.
 
     Returns:
         A line such as ``list-price cost $6.25 (cache write $6.25, cache
@@ -66,7 +56,7 @@ def describe_cost(usages: list[Usage], source: UsageSource) -> str:
     totals = dict.fromkeys(TOKEN_KINDS, 0.0)
     unpriced: dict[str, int] = {}
     for usage in usages:
-        dollars = calculate_step_cost(usage, source)
+        dollars = calculate_step_cost(usage, prices)
         if dollars is None:
             name = f"{usage.provider}/{usage.model}"
             unpriced[name] = unpriced.get(name, 0) + sum(
@@ -85,7 +75,7 @@ def describe_cost(usages: list[Usage], source: UsageSource) -> str:
 
 
 def calculate_step_cost(
-    usage: Usage, source: UsageSource
+    usage: Usage, prices: PriceList
 ) -> dict[str, float] | None:
     """Return one step's list-price dollars by token kind.
 
@@ -93,12 +83,12 @@ def calculate_step_cost(
 
     Args:
         usage: One model step.
-        source: Where the step's prices come from.
+        prices: Where the step's prices come from.
 
     Returns:
         Dollars keyed by ``TOKEN_KINDS``, or None when unpriced.
     """
-    rates = source.find_rates(usage.provider, usage.model)
+    rates = prices.find_rates(usage.provider, usage.model)
     if rates is None:
         return None
     return {
@@ -107,19 +97,19 @@ def calculate_step_cost(
     }
 
 
-def describe_rates(provider: str, model: str, source: UsageSource) -> str:
+def describe_rates(provider: str, model: str, prices: PriceList) -> str:
     """Describe a model's prices, to turn token savings into dollars.
 
     Args:
         provider: Provider ID, such as ``claude-code``.
         model: Model ID, such as ``claude-opus-5-5``.
-        source: Where the prices come from.
+        prices: Where the prices come from.
 
     Returns:
         A line such as ``rates per M tokens for claude-code/opus: input
         $5, output $25, cache read $0.5, cache write $6.25``.
     """
-    rates = source.find_rates(provider, model)
+    rates = prices.find_rates(provider, model)
     if rates is None:
         return f"rates unknown for {provider}/{model}"
     return (

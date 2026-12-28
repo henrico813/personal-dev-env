@@ -28,8 +28,8 @@ var KindMeanings = map[string]string{
 
 // The most cards active and in-review may hold.
 const (
-	ActiveLimit = 8
-	ReviewLimit = 6
+	ActiveLimit = 16
+	ReviewLimit = 12
 )
 
 // One allowed move and who may make it, "staff" or "user".

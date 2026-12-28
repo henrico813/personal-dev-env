@@ -46,6 +46,22 @@ if b and c:
 raise ValueError("pass a, or b and c")
 ```
 
+Name each part of a long condition, in tests too. A long condition is an
+`if`, `while` or ternary condition that joins two or more parts with
+`&&`, `||`, `and` or `or`. Before the condition, name each call,
+comparison or computation in it, as a local value or a small function,
+even `err != nil`, `firstErr == nil` or `len(got) != 1`. Each part left
+is then a plain name, a field or the negation of one, so the condition
+reads as a sentence. A local value runs once, before the condition, so
+make a part a small function when it must not run early, as `p.x > 3`
+waits for `p != nil`, or must run on each pass of a `while`:
+
+```go
+failed := err != nil
+isFirstFailure := firstErr == nil
+if failed && isFirstFailure {
+```
+
 When a comment spends most of its words on how the code works, rather
 than why it exists or what can go wrong, simplify the code instead.
 Split it, name its steps, or move setup into named helpers. Long tests
@@ -261,25 +277,8 @@ Avoid function names that differ by one letter, like `check_comment`
 beside `check_comments`; readers confuse them. The exception is a
 plural that only runs the singular on each item.
 
-## Tool names
-
-These rules cover each command, script, program, package and
-subcommand that the change adds or renames. A new user meets a tool
-by its name first, often in a list of other tools, and has not read
-the project's docs.
-
-- Before you pick a name, say the tool's job in one plain English
-  sentence, such as "it checks that each quote is in its file". Take
-  the name from that sentence's verb and object: `check-quotes`. When
-  the job has more than one verb, use the one a user runs the tool
-  for.
-- Use whole words a new user would say aloud. Avoid short forms only
-  the team knows, such as `kb` for kanban board.
-- Leave out the project's own name or prefix, such as `acme-` in
-  `acme-sync`. It tells a new user nothing about the job, and it ties
-  a tool to one project when the tool could serve others. Keep a
-  prefix the platform requires, such as `git-` for a Git subcommand,
-  since Git finds the subcommand by that prefix.
+A command, subcommand, script, program or installable package is a
+tool, not a function. Name it as the `tool-names` skill says.
 
 ## Tests
 
@@ -455,6 +454,8 @@ Before declaring source or test work complete, check:
 
 - each check and branch reads one way from its names and shape, and
   no comment explains how code works that a clearer shape could show
+- each long condition, in tests too, holds only plain names, fields
+  and their negations, with each call and comparison named first
 - changed documentation is still accurate
 - important behavior does not require unnecessary tracing
 - new prose does not merely repeat the code
@@ -465,8 +466,6 @@ Before declaring source or test work complete, check:
 - the amount of documentation fits the code's complexity and risk
 - each public name you add or review says what it does when read as
   its caller writes it
-- each tool name you add says its job in whole words, without the
-  project's own name or prefix
 - each function name you add starts with a verb, in every language;
   `check-comments` reports no failures, and each reported name is
   renamed or listed in your final message

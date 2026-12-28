@@ -16,12 +16,16 @@ screen shows the questions, or when you write a question for `hub ask`.
 - [What hub ask refuses](#what-hub-ask-refuses)
 
 `hub brief`'s first line is
-`board active A of 8, in-review R of 6; K questions`.
+`board active A of 16, in-review R of 12; K questions`.
 When cards are blocked, a `blocked W, oldest D days`
-line follows. Then it prints one line per pull request approval
-that waits on the user, read fresh from the request files, with its
-reference, time before it expires, repository, number and action,
-such as `approval A0016cd 1h12m left personal-dev-env #515 merge`.
+line follows. Then it prints one line per approval request of any
+tool that waits on the user, read fresh from the request files, with
+its reference, time before it expires, and what it changes,
+such as `approval A0016cd 1h12m left merge #515, demo/app`.
+It leaves out a request in state `needs a newer hub` or
+`unknown version`. A line such as `requests: 2 files need a newer hub`
+counts the first kind changed in the last four hours. Tell the user
+to update `hub`.
 `hub requests` lists the same reference. Then come
 `reviews.md` and every open question of each todo, active,
 in-review or blocked card, each starting
@@ -120,6 +124,14 @@ questions.
   answered. `hub brief`, `card show` and
   `card edit` show the card number instead, the number the card gave
   the question.
+- When a session waits in its tab, a `blocked` session or one marked
+  "needs you", the output goes on after the questions with an empty
+  line, a heading such as `2 sessions wait in their tabs:`, and one
+  `- NAME: WHY` line for each such session. These lines add to what
+  you tell the user each `flagged` session waits on, and do not
+  replace it. With no open question they follow
+  `No question waits on you.` When a `Sessions could not be read:`
+  line stands in their place, paste it as it is.
 - The echo line of `hub answer Q2` names the question it recorded,
   so show that line to the user.
 - SKILL.md's "Questions for the user" says when `hub answer` takes a
@@ -134,7 +146,7 @@ questions.
   or its question changed, run `hub waiting` and ask which question
   the reply answers, as the last item here says.
 - `hub waiting` also shows the count on your sidebar row, such as
-  `hub free, 2 for you`.
+  `hub free, 2 for you`. The count covers questions only.
 - Check your own text with the `status-updates` checker before you
   add the output, since its form is not the checker's.
 - Ask about a reply, such as which question it answers, in one plain
@@ -152,7 +164,9 @@ there repeats the screen, so:
 
 - Still run `hub waiting --run "<run folder>"` right before each
   message, even if you ran it a turn ago, since it sets the count on
-  your sidebar row. Do not paste its output.
+  your sidebar row. Do not paste its output, the session lines
+  included, since the strip's `tab N` counts those sessions and
+  regent's `/qu` list names each one.
 - Leave the questions out of your text. When a message to the user
   needs one, name it by its quoted title and card key, such as
   "'Tent size: two people or four?' on DEMO-77". Never use a `Q`

@@ -75,6 +75,12 @@ herdr agent prompt design-process "<prompt>" --wait \
 The handoff named no model, so the new session ran the default model
 from `~/.config/opencode/opencode.json`.
 
+The start passed no title either, so OpenCode made one from the
+first prompt. The Start the session section asks for a title, the
+agent's name and then a few words on the work. This start would
+pass it as
+`-- --title 'design-process fix the design process' --auto`.
+
 ## The message to the user
 
 ```text

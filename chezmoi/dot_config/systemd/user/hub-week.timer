@@ -1,0 +1,10 @@
+[Unit]
+Description=Send last week's message count every Monday morning
+
+[Timer]
+OnCalendar=Mon *-*-* 09:00
+# A run missed while powered off happens when the timer next starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

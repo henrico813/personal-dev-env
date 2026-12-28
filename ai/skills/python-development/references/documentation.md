@@ -75,6 +75,9 @@ offset it from the first method.
 A script docstring should work as its usage message and document the program,
 command syntax, environment variables, and files. It may be extensive and
 should both guide a new user and summarize every option and argument.
+A one-off, CI or sysadmin script gets the docstring that the "Scripts"
+section of [SKILL.md](../SKILL.md#11-scripts) describes instead. Its
+options and their help text go in its `argparse` parser.
 
 A module docstring should generally list exported classes, exceptions,
 functions, and other objects with one-line summaries. A package docstring should

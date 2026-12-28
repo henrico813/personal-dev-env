@@ -337,7 +337,7 @@ func TestFailedToolCheckRestoresEveryTool(t *testing.T) {
 		},
 		{
 			tool:   "hub",
-			source: "hub-rs",
+			source: "hub",
 		},
 	}
 	for _, tt := range tests {
@@ -457,7 +457,7 @@ func newCommittedManager(t *testing.T) (manager Manager, repoRoot, logPath strin
 func writeBuildSources(t *testing.T, repoRoot string) {
 	t.Helper()
 	for _, source := range []string{
-		"planner", "kanban", "nvim-plugins/opencode-inline.nvim", "vibe", "pdev", "glimmer", "hub-rs", "prs",
+		"planner", "kanban", "nvim-plugins/opencode-inline.nvim", "vibe", "pdev", "glimmer", "hub", "prs",
 	} {
 		writeBuildFile(t, filepath.Join(repoRoot, source, "input.txt"), source+" source\n", 0o644)
 	}
@@ -626,6 +626,52 @@ func TestInstallPluginSurvivesSourceRemoval(t *testing.T) {
 	}
 	destination := filepath.Join(home, ".config", "nvim", "pack", "plugins", "start", name)
 	assertBuildFile(t, filepath.Join(destination, "lua", "init.lua"), "return {}\n")
+}
+
+// The installed regent copy remains after the checkout is removed, so
+// a running regent hub keeps its extension while the checkout changes.
+func TestInstallRegentSurvivesCheckoutRemoval(t *testing.T) {
+	home := t.TempDir()
+	repoRoot := t.TempDir()
+	writeBuildFile(t, filepath.Join(repoRoot, "regent", "index.ts"), "export default {}\n", 0o644)
+	manager := New(home, repoRoot, run.Runner{})
+	journal, err := manager.InstallRegent()
+	if err != nil {
+		t.Fatalf("InstallRegent() error = %v", err)
+	}
+	if err := fsutil.CommitJournals(journal); err != nil {
+		t.Fatalf("CommitJournals() error = %v", err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(repoRoot, "regent")); err != nil {
+		t.Fatal(err)
+	}
+
+	assertBuildFile(t, filepath.Join(home, ".local", "share", "pde", "regent", "index.ts"), "export default {}\n")
+}
+
+// A second install from an unchanged checkout records no changes, so a
+// routine install does not swap the copy under a running regent hub.
+func TestInstallRegentSkipsUnchangedSource(t *testing.T) {
+	home := t.TempDir()
+	repoRoot := t.TempDir()
+	writeBuildFile(t, filepath.Join(repoRoot, "regent", "index.ts"), "export default {}\n", 0o644)
+	manager := New(home, repoRoot, run.Runner{})
+
+	journal, err := manager.InstallRegent()
+	if err != nil {
+		t.Fatalf("first InstallRegent() error = %v", err)
+	}
+	if err := fsutil.CommitJournals(journal); err != nil {
+		t.Fatalf("CommitJournals() error = %v", err)
+	}
+	journal, err = manager.InstallRegent()
+	if err != nil {
+		t.Fatalf("second InstallRegent() error = %v", err)
+	}
+	if len(journal.Changes) != 0 {
+		t.Fatalf("unchanged InstallRegent() changes = %d, want 0", len(journal.Changes))
+	}
 }
 
 // Invalid plugin names are rejected before source paths are used.
@@ -812,6 +858,7 @@ func assertBuildOutputs(t *testing.T, home string) {
 		"vibe":                 "cargo",
 		"pde-gh":               "go",
 		"pde-pr-approve":       "go",
+		"request":              "go",
 		"glimmer":              "cargo",
 		"hub":                  "cargo",
 		"skill-lessons":        "python",

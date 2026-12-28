@@ -8,32 +8,48 @@ if [ ! -x "$binary" ]; then
 fi
 
 # `opencode --model provider/model[#variant] ...` opens the TUI on that model,
-# which OpenCode's TUI cannot do itself. Herdr handoffs rely on this.
-if [ "${1:-}" = --model ] && [ $# -ge 2 ]; then
-    model="$2"
+# and `--title TITLE` gives the new session that title. Both come before any
+# other argument, in either order. OpenCode's TUI can do neither itself, and
+# Herdr handoffs rely on both.
+model=""
+title=""
+while [ $# -ge 2 ]; do
+    case "$1" in
+        --model) model="$2" ;;
+        --title) title="$2" ;;
+        *) break ;;
+    esac
     shift 2
+done
+if [ -n "$model" ] || [ -n "$title" ]; then
     model_ref="${model%%#*}"
     variant=""
     case "$model" in
         *#*) variant="${model#*#}" ;;
     esac
-    # OpenCode lists no models for a folder until that folder finishes loading,
-    # which takes a few seconds.
-    tries=0
-    until "$binary" models 2>/dev/null | grep -Fqx -- "$model_ref"; do
-        tries=$((tries + 1))
-        if [ "$tries" -ge 15 ]; then
-            printf '%s\n' "PDE OpenCode launcher: $model_ref is not in 'opencode models'. Close names:" >&2
-            "$binary" models 2>/dev/null | grep -F -- "${model_ref##*/}" | head -n 5 >&2
-            exit 2
-        fi
-        sleep 1
-    done
+    if [ -n "$model" ]; then
+        # OpenCode lists no models for a folder until that folder finishes
+        # loading, which takes a few seconds.
+        tries=0
+        until "$binary" models 2>/dev/null | grep -Fqx -- "$model_ref"; do
+            tries=$((tries + 1))
+            if [ "$tries" -ge 15 ]; then
+                printf '%s\n' "PDE OpenCode launcher: $model_ref is not in 'opencode models'. Close names:" >&2
+                "$binary" models 2>/dev/null | grep -F -- "${model_ref##*/}" | head -n 5 >&2
+                exit 2
+            fi
+            sleep 1
+        done
+    fi
+    # A session with no model opens on OpenCode's default model, and one with
+    # no title gets its title from the first prompt.
     body=$(jq -cn --arg provider "${model_ref%%/*}" --arg id "${model_ref#*/}" \
-        --arg variant "$variant" --arg directory "$(pwd)" \
-        '{model: ({providerID: $provider, id: $id} + (if $variant == "" then {} else {variant: $variant} end)), location: {directory: $directory}}')
+        --arg variant "$variant" --arg title "$title" --arg directory "$(pwd)" \
+        '(if $id == "" then {} else {model: ({providerID: $provider, id: $id} + (if $variant == "" then {} else {variant: $variant} end))} end)
+        + {location: {directory: $directory}}
+        + (if $title == "" then {} else {title: $title} end)')
     session=$("$binary" api post /api/session --data "$body" | jq -er .data.id) || {
-        printf '%s\n' "PDE OpenCode launcher: could not create a session on $model." >&2
+        printf '%s\n' "PDE OpenCode launcher: could not create a session${model:+ on $model}." >&2
         exit 1
     }
     set -- --session "$session" "$@"

@@ -1,69 +1,63 @@
 // Replaces secret values in every finished tool result before OpenCode saves
 // it or sends it to the model, so `cat .env` or `docker inspect` cannot leak.
-const MARK = "[redacted]";
+// The rules are regent/secret-rules.js, which chezmoi installs beside plugins/
+// so OpenCode does not load it as a plugin.
 
-// Key names such as jwt_secret_key, GITEA_TOKEN, DB_PASS or apiKey.
-const SECRET_NAME = /(?:secret|token|passw(?:or)?d|passphrase|pass(?![a-z])|pwd|jwt|salt|api[_-]?key|private[_-]?key|access[_-]?key|credential|[_.-]key)/i;
-const ASSIGNMENT = /(?<![\w.-])([\w.-]+)(["']?[ \t]*[:=][ \t]*["']?)([^\s"',;}\]]+)/g;
-const AUTH_HEADER = /\b((?:Bearer|Basic)[ \t]+)([\w.~+/-]{8,}=*)/gi;
-const URL_PASSWORD = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)([^\s/@]+)(@)/gi;
-const PRIVATE_KEY = /(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----)/g;
+const WITHHELD =
+  "[tool output withheld: ~/.config/opencode/pde-secret-rules.js is missing or broken; run pde-installer install]";
 
-// Placeholders, templates and paths, such as ${DB_PASSWORD}, %s, {file:...} or /run/secrets/db.
-function isReference(value) {
-  return /^[$%{<~/.[`]/.test(value);
+// OpenCode reads these fields, such as `content[].type: "text"`, to decide how
+// to store a result; withholding them makes it report "Tool result missing".
+// Only short one-word values, such as "completed" or "image/png", are kept.
+const KEPT_KEYS = new Set(["type", "status", "mimeType"]);
+const KEPT_VALUE = /^[\w./+-]{1,32}$/;
+
+function isKeptField(key, value) {
+  return KEPT_KEYS.has(key) && typeof value === "string" && KEPT_VALUE.test(value);
 }
 
-// Skip code syntax and plain names, such as cfg.Token or GITHUB_TOKEN, so agents can still edit around them.
-function looksSecret(value) {
-  if (value.length < 8 || isReference(value)) return false;
-  // Counts and IDs, such as a max_tokens of 1234567890.
-  if (/^\d+$/.test(value)) return false;
-  if (/[()[\]<>?]/.test(value) || /^[\p{L}\p{M}_.!-]+$/u.test(value)) return false;
-  // Versions, such as ^3.893.0 in a lockfile.
-  if (/^[\^~<>=]*\d+(\.\d+)+[\w.+-]*$/.test(value)) return false;
-  return !/^https?:\/\/[^@\s]*$/.test(value);
-}
-
-function redactAssignments(text) {
-  let output = "";
-  let cursor = 0;
-  ASSIGNMENT.lastIndex = 0;
-  let match;
-  while ((match = ASSIGNMENT.exec(text)) !== null) {
-    const [assignment, key, separator, value] = match;
-    if (!SECRET_NAME.test(key) || !looksSecret(value)) {
-      ASSIGNMENT.lastIndex = match.index + key.length;
-      continue;
-    }
-    output += text.slice(cursor, match.index) + key + separator + MARK;
-    cursor = match.index + assignment.length;
-  }
-  return output ? output + text.slice(cursor) : text;
-}
-
-function redactText(text) {
-  return redactAssignments(text.replace(PRIVATE_KEY, `$1\n${MARK}\n$2`))
-    .replace(AUTH_HEADER, `$1${MARK}`)
-    .replace(URL_PASSWORD, (match, head, password, at) => (isReference(password) ? match : head + MARK + at));
-}
-
-// Only strings, arrays and plain objects change; images and class instances stay.
-function redactValue(value) {
-  if (typeof value === "string") return value.startsWith("data:") ? value : redactText(value);
-  if (Array.isArray(value)) return value.map(redactValue);
-  if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactValue(item)]));
+// Swaps every other string in a tool result for the WITHHELD notice.
+function withholdValue(value) {
+  if (typeof value === "string") return WITHHELD;
+  if (Array.isArray(value)) return value.map(withholdValue);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, isKeptField(key, item) ? item : withholdValue(item)]),
+    );
   }
   return value;
+}
+
+// Without working rules nothing can be masked, so every result is withheld
+// rather than passed through.
+async function loadMasker() {
+  try {
+    const { maskValue } = await import("../pde-secret-rules.js");
+    if (typeof maskValue === "function") return maskValue;
+    console.error("pde.secret-redaction: pde-secret-rules.js has no maskValue; withholding all tool output");
+  } catch (error) {
+    console.error(`pde.secret-redaction: cannot load pde-secret-rules.js; withholding all tool output: ${error}`);
+  }
+  return withholdValue;
+}
+
+// A rules bug that throws must not let the raw result through.
+function maskOrWithhold(mask, value) {
+  try {
+    return mask(value);
+  } catch (error) {
+    console.error(`pde.secret-redaction: masking failed; withholding this tool output: ${error}`);
+    return withholdValue(value);
+  }
 }
 
 export default {
   id: "pde.secret-redaction",
   async setup(ctx) {
+    const mask = await loadMasker();
     await ctx.tool.hook("execute.after", (event) => {
       // OpenCode error events carry no command output; see tool.ts lines 131-149.
-      if (event.status === "completed") event.result = redactValue(event.result);
+      if (event.status === "completed") event.result = maskOrWithhold(mask, event.result);
     });
   },
 };

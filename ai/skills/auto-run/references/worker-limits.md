@@ -1,7 +1,7 @@
 # Rules for an auto run
 
 The auto hub copies this file to the run folder as `common.md`, and
-fills in each `<...>`. It is the run's one rules file. Every worker's
+fills in each `<...>`. It is the workers' one rules file. Every worker's
 handoff and every planner's and reviewer's brief points to it, and
 none copies its rules. Planners and reviewers follow The run and
 Every agent; workers follow the whole file.
@@ -18,20 +18,22 @@ Every agent; workers follow the whole file.
 - Run tier: `<run tier>`. pr-loop.md's Plans that wait says which
   plans stop before build in it, for the user's plan review or for a
   question to the hub.
-- The user is away until `<YYYY-MM-DD HH:MM>`.
+- Whether the user is away: run
+  `hub status --run "<run folder>" | head -n 1`. Its line holds
+  `user here` or `user away`, the one state `hub` saves for every
+  run, as herdr-hub's away.md says. Never write that state in this
+  file.
 - `<rule>` until `<YYYY-MM-DD HH:MM>`, one line for each of the
   user's rules that ends at a set time.
 - Models that answered the auto hub: `<models>`.
 
 A rule with an `until` time holds until that time passes or the hub
-says it ended. The hub then adds `(ended)` to its line. The away line
-is one of these rules: it also ends when the user tells the hub they
-are back.
+says it ended. The hub then adds `(ended)` to its line.
 
 ## Every agent
 
 - Decide minor things yourself and say so. Never ask the user, even
-  after the away line in The run ends.
+  when `hub status` says `user here`.
 - Work only in folders you make with
   `mktemp -d ~/.local/state/pde-work.XXXXXX`, except that you write
   your full report to the file your brief names. Never make a folder

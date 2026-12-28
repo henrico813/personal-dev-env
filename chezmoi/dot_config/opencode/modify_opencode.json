@@ -166,6 +166,7 @@ printf '%s\n' "$input" | jq \
     # A decrypted sops file printed by an agent lands in the session database and
     # at the model provider, so refuse it; pde-sops-peek shows what agents need.
     # OpenCode applies the last matching rule, so these go after every existing rule.
+    # regent/secret-masking.ts keeps the same list in DECRYPT_COMMANDS; change both.
     | (["*sops *-d *", "*sops *decrypt*", "*sops *exec-*"]
         | map({action: "shell", resource: ., effect: "deny"})) as $sopsDeny
     | .permissions = (((.permissions // []) - $sopsDeny) + $sopsDeny)
