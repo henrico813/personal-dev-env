@@ -3613,7 +3613,15 @@ class TestMerged:
         """
         write_card(projects, KEY, "active", "- [ ] Tested.", prs=(MERGED_PR,))
         run_card("merged", MERGED_PR)
-        run_card("edit", KEY, "Acceptance Criteria", "1", "--tick", "--by", "tester")
+        run_card(
+            "edit",
+            KEY,
+            "Acceptance Criteria",
+            "1",
+            "--tick",
+            "--by",
+            "tester",
+        )
         run_card("merged", MERGED_PR)
 
         result = run_card("list", "--json")
