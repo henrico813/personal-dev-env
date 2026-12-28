@@ -260,6 +260,28 @@ describe("pressTodoKey", () => {
     assert.equal(escapeOutcome, "stay");
   });
 
+  /** Esc pressed alone while a start runs must keep `/qt` open, or the start's line, which says whether a worker came, never shows. */
+  test("pressTodoKey keeps the screen on Esc while starting", async () => {
+    let finishStart = () => {};
+    const held = new Promise((resolve) => (finishStart = resolve));
+    // The start call does not answer until `finishStart` runs.
+    const exec = async (command, args) => {
+      const call = [command, ...args].join(" ");
+      if (call === START_CALL) await held;
+      return TODO_RUNS[call];
+    };
+    const screen = makeTwoCardScreen();
+    await pressKeys(screen, ["j", "s"], exec);
+
+    // Esc is the only key that arrives while the start runs.
+    const enter = pressTodoKey(screen, "enter", exec, () => {}, readLateClock);
+    const escapeOutcome = await pressTodoKey(screen, "escape", exec, () => {}, readLateClock);
+    finishStart();
+    await enter;
+
+    assert.equal(escapeOutcome, "stay");
+  });
+
   /** Without a run folder hub picks a run itself, which can be an auto run, so `s` must ask hub nothing and say why. */
   test("pressTodoKey refuses a start without a run", async () => {
     const { calls, exec } = makeRecordingExec(TODO_RUNS);
@@ -295,6 +317,27 @@ describe("pressTodoKey", () => {
     await reading;
 
     assert.deepEqual(screen.view, { kind: "list" });
+  });
+
+  /** After `s`, Esc, `j` and `s`, the first card's late model must not open its confirm line, or Enter starts a card the user moved away from. */
+  test("pressTodoKey drops the first card's late reply", async () => {
+    const answers = [];
+    // Each dry run waits until the test answers it.
+    const exec = () => new Promise((resolve) => answers.push(resolve));
+    const screen = makeTwoCardScreen();
+
+    // s reads DEMO-11's model, then Esc, j and s read DEMO-12's, so both reads run at once.
+    const firstRead = pressTodoKey(screen, "s", exec, () => {});
+    await pressTodoKey(screen, "escape", exec, () => {});
+    await pressTodoKey(screen, "j", exec, () => {});
+    const secondRead = pressTodoKey(screen, "s", exec, () => {});
+    answers[0](makeJsonRun({ model: "model-for-demo-11" }));
+    await firstRead;
+    const viewAfterLateReply = screen.view;
+    answers[1](makeJsonRun({ model: MODEL }));
+    await secondRead;
+
+    assert.deepEqual(viewAfterLateReply, { kind: "reading", key: "DEMO-12" });
   });
 
   /** A card hub refuses must show hub's reason and no confirm line, or the user confirms a start that fails. */

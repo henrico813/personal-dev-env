@@ -17,7 +17,7 @@ export type StageName = "active" | "in-review";
 /** How a problem line of the board reply starts when the hub could not read the cards. */
 const CARDS_PROBLEM = "cards:";
 
-/** A board read has taken up to 63 s; this allows about three times that. */
+/** Board reads have taken up to 63 s. */
 const BOARD_TIMEOUT_MS = 180_000;
 
 /** A dry run asks the routing script for the model, which can take a minute. */
@@ -54,13 +54,13 @@ export interface StageCard {
   next: string;
 }
 
-/** A read of the todo cards, as hub's rows in reply order or why none were read. */
+/** The todo cards in hub's order, or why none were read. */
 export interface TodoRead {
   cards: CardRow[];
   error: string | null;
 }
 
-/** The confirm line's card, project and model. Enter starts exactly these, in the run the model was read in. */
+/** The confirm line's card, project and model. Enter starts these, in the run the model was read in. */
 export interface TodoConfirm {
   kind: "confirm";
   key: string;
@@ -71,7 +71,7 @@ export interface TodoConfirm {
   shownAt: number;
 }
 
-/** What `/qt` shows, one of the list, a card's detail, the wait for the model, the confirm line and a running start. */
+/** The views of `/qt`: the list, a card's detail, the wait for the model, the confirm line and a running start. */
 export type TodoView =
   | { kind: "list" }
   | { kind: "detail" }
@@ -90,7 +90,7 @@ export interface TodoScreen {
   run: string | null;
 }
 
-/** What the caller does after a key, which is to keep the screen, close it, or close it and print the help. */
+/** Whether a key keeps the screen, closes it, or closes it and prints the help. */
 export type TodoOutcome = "stay" | "close" | "help";
 
 /**
@@ -109,10 +109,10 @@ export function listStageCards(board: Board, stage: StageName): StageCard[] {
 
 /**
  * Reads every todo card from one `hub board --json --todo` reply, in
- * hub's order, which puts ready cards first. The strip's read lists
- * only the first 20, so `/qt` cannot use it. A failed or malformed
- * reply gives no cards and the reason, as does a reply whose `cards:`
- * problem line says hub could not read the cards.
+ * hub's order. The strip's read lists only the first 20, so `/qt`
+ * cannot use it. A failed or malformed reply gives no cards and the
+ * reason, as does a reply whose `cards:` problem line says hub could
+ * not read the cards.
  */
 export async function readTodoCards(exec: Exec): Promise<TodoRead> {
   const run = await exec("hub", ["board", "--json", "--todo"], { timeout: BOARD_TIMEOUT_MS });

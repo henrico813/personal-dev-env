@@ -131,8 +131,10 @@ export async function openTodoList(ctx: ExtensionCommandContext, exec: Exec, act
     render: (width: number): string[] => {
       const cut = (text: string, columns: number) => truncateToWidth(text, columns, "~");
       const lines = drawTodoScreen(screen, width, cut);
-      // The last of several lines is the key hint, and the list's first line is its heading.
-      const hint = lines.length > 1 ? [paint("quiet", lines.pop() ?? "")] : [];
+      // The last of several lines is the key hint, except while a start runs, and the list's first line is its heading.
+      const hasSeveralLines = lines.length > 1;
+      const isStarting = screen.view.kind === "starting";
+      const hint = hasSeveralLines && !isStarting ? [paint("quiet", lines.pop() ?? "")] : [];
       const heading = screen.view.kind === "list" ? [theme.fg("accent", lines.shift() ?? "")] : [];
       return [...heading, ...lines, ...hint];
     },

@@ -1472,8 +1472,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   elements as one JSON line. Both draw a new board, starting on
   the first screen, at `--size`, default 40x16.
 - `--json` prints one read as one JSON line, for the Pi hub's
-  board strip, answer screen, `/board`, `/qr` and `/ql`. It holds
-  `read_at`,
+  board strip, answer screen, `/board`, `/qr`, `/ql` and `/qt`.
+  It holds `read_at`,
   `waits`, the wait list `hub waiting` prints, each wait with its
   `id`, `kind`, `number`, `text`, `card`, `session`, `asked_at` and
   `answer_with`, which is a command or key, or for a card the step's
