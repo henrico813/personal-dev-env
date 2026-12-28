@@ -33,7 +33,7 @@ mod listen;
 mod machine;
 mod panels;
 mod pull_requests;
-mod queue;
+pub(crate) mod queue;
 mod seen;
 mod sessions;
 mod since;

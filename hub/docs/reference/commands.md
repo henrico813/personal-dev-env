@@ -315,7 +315,8 @@ is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
 `board: REASON`. Then come one line per pending pde-gh-write request,
 oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
 then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request past pde-gh-write's
+`Nothing waits on the user.` It reads no session wait, which only
+`hub waiting` prints. A pending request past pde-gh-write's
 four-hour expiry does not show. A question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
@@ -346,29 +347,66 @@ Blocked (no action needed)
 
 ### waiting
 
-`hub waiting [--run DIR] [--set-count N]` prints every open question for the user,
-who reads it at the end of every hub message. An open question is an
+`hub waiting [--run DIR] [--json] [--set-count N]` prints everything
+that waits on the user, each wait once. The user reads it at the end
+of every hub message. It prints the wait list that `hub board --json`
+gives as `waits`. The first line counts the waits by kind, as in
+`5 wait on you: 1 approval, 2 questions, 2 tabs.`, and it counts held
+questions too. With no wait it reads `Nothing waits on you.` The waits
+follow in the list's order. Faults come first, then approvals, then
+every wait older than a day, the oldest first. The rest follow by
+kind, which is questions, tabs, cards and reviews, the oldest first
+within a kind.
+
+A question prints as a block. An open question is an
 item under Open Questions on a todo, active, in-review or blocked
-card; draft, done and dropped cards are never listed. The first line
-is `2 questions wait on you.`, counting held questions too, then each
-question in order of its question number. New questions take numbers oldest first, by the day
-asked, then card key and card number, with undated items last.
+card; draft, done and dropped cards are never listed. A session
+question, which `hub ask --session` saved for a session, is open
+until `hub answer` ends it. New questions take numbers oldest first, by the day
+asked, then card key and card number, with undated items last. New
+session questions come after them, in the order they were saved.
 Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
 `undated` in place of `asked DATE`, then its lines as `hub ask` saved
-them, and a `Reply like `Q3A`.` line, with the first question's
-number, ends the list. With no open question,
-`No question waits on you.` takes the list's place.
+them. A `Reply like `Q3A`.` line, with the first question's
+number, follows the last wait. A session question names its session in place
+of KEY, as in `**Q4. TITLE (docs-fix, asked 2026-12-24)**`, or
+`(docs-fix, session gone, asked 2026-12-24)` once its session is
+gone.
 
-After the questions, and after the pick count and the `You are away`
-line when they print, it names each session that waits in its tab, one that is
-blocked or carries the "needs you" mark. It prints an empty
-line, `2 sessions wait in their tabs:` or `1 session waits in its
-tab:`, then a `- NAME: WHY` line for each, by name. WHY is `blocked`
-or `needs you` alone, while the board and regent's `/qu` can say more,
-such as `needs you, hand off`. When Herdr cannot list the sessions, one
-`Sessions could not be read:` line stands in their place. The question
-numbers, the `Reply like` line and the sidebar count cover questions
-only.
+Every other wait prints as one line:
+
+- A fault, such as `!   hub watcher stopped (hub watch start)`, with
+  the command that fixes it in the brackets.
+- An approval, such as `apv A1c57b6 pde #165 merge (3h12m left) /q`.
+- A session that waits in its tab, such as
+  `tab docs-fix: review the plan (go docs-fix, 3h)`. A flag wait
+  shows the reason `hub flag --why` saved and how long ago, as `3h`,
+  `40m` or `2d`. A blocked session with no flag wait shows the newest
+  line of its pane, or `blocked, waits for you in its tab` when that
+  cannot be read. A session whose card has an open question has no
+  line, since the question covers it.
+- A card whose next step is the user's, such as a stalled one, as
+  `card DEMO-12: TITLE (DETAIL)`.
+- A pull request to review, such as `rev DEMO-12 review PR #498`.
+
+A flag wait saved more than a day ago starts with `! `. A gone session's line
+ends `(session gone)` in place of `(go NAME)`. A session is gone when
+Herdr lists no session of that name and none is parked under it. When
+Herdr cannot list the sessions, a session counts as gone only if the
+last mark pass saved it as gone. A session whose
+parked record cannot be opened does not count as gone either; one
+whose record does not parse does. A flag wait stays listed after its
+tab closes, until `hub unflag` ends it.
+
+Session waits are read from
+`~/.local/state/pde/hub/session-waits.json`, one file for every hub
+on this PC, so a wait that one hub saved prints in the next.
+
+When the board cannot be read, as when Herdr cannot list the
+sessions, the list holds only the questions and the saved session
+waits. One `Sessions could not be read:` line then follows the
+`You are away` line. The question numbers and the `Reply like` line
+cover questions only, and the sidebar count covers every wait.
 
 - The number is a question number, Q1 to Q9, kept in
   `~/.local/state/pde/questions.json`, so every hub on this PC shows
@@ -376,9 +414,11 @@ only.
   question waits, so a reply to an older message still names one
   question. `--run` is accepted and not used.
 - Past Q9, a `Held: N questions, shown once Q1 to Q9 are answered.`
-  line above `Reply like` counts the rest.
+  line above `Reply like` counts the rest. A held session question
+  has no number to answer by, so a line under it gives its wait ID,
+  as `- sq:12 (docs-fix) TITLE`, for `hub answer --wait`.
 - A pick, an item with a `Pick:` line right under its title, goes on
-  without the user, so it is not listed. One line after the questions
+  without the user, so it is not listed. One line after the waits
   counts the picks, such as `2 picks went ahead without you.`, and
   `hub picks` lists them.
 - A held pick is a pick whose card item has a `Held:` line of its own,
@@ -390,18 +430,25 @@ only.
 - When `questions.json` cannot be locked, read or written, it prints
   only `Question numbers could not be saved: REASON`.
 - It labels the front hub's sidebar row `hub busy, N for you` or
-  `hub free, N for you`, where N counts held questions too, or plain
+  `hub free, N for you`, where N is the first line's number, or plain
   `hub busy` and `hub free` when nothing waits. When that fails, a last line starts
   `Sidebar count not set:`.
 - While the user is away, the row reads `hub free, away, 2 for you`,
-  and a line after the questions and the picks line reads
+  and a line after the waits and the picks line reads
   `You are away since 17:51. Say "back" when you are back.`
 - When `card` cannot list the questions, it prints only
   `Questions could not be read: REASON` and changes nothing.
+- When `session-waits.json` cannot be read, it prints only
+  `Session waits could not be read: REASON` and gives no question
+  numbers.
 - With `--set-count N` it labels only the sidebar row, with N and,
   while the user is away, the word `away`. It reads
   no card, gives no question numbers and prints nothing, or one
   `Sidebar count not set:` line. regent runs it after each board read.
+- With `--json` it prints the same list as one JSON line,
+  `{"waiting_count":N,"waits":[...]}`, with the fields that
+  `hub board --json` gives each wait. It gives the question numbers
+  and sets the sidebar count as it does without `--json`.
 
 ### ask
 
@@ -424,6 +471,16 @@ run. A run is live while Herdr lists its hub, and its cards stand
 under `## Run` in its `approved.md`. Without `--pick`, while the user
 is away, a second line reads `The user is away: this question waits.
 Use --pick to build on the recommended choice.`
+
+`hub ask --session NAME FILE` saves the question in FILE as a session
+question of the session NAME, for a question no card can hold. FILE
+has the same form as for a card. Prints
+`NAME asks 'TITLE' (wait sq:7)`, where `sq:7` is the wait's ID. The
+question is kept in `~/.local/state/pde/hub/session-waits.json`, and
+`hub waiting` lists it in every hub on this PC until `hub answer`
+ends it. It then sets the marks as `hub flag` does, so a worker that
+asks is marked "needs you" until its question ends. When that fails,
+a last line starts `Marks not synced:` and the command still exits 0.
 
 - Exits 3 with `the question must start with a ## title line`, with
   `question 'TITLE': PROBLEMS` when FILE lacks the question, two or
@@ -448,6 +505,17 @@ Use --pick to build on the recommended choice.`
   folder or a run's `approved.md` cannot be read. A run whose
   `events.jsonl` cannot be read counts as not live. Neither exit
   writes to the card.
+- With `--session`, FILE is checked as for a card, and no stage is
+  checked. A FILE that lacks a part exits 3 with
+  `question lacks choices or a recommendation: PROBLEMS`, which
+  names each missing part as for a card. Exits 3 with
+  `no such session: NAME` when Herdr lists no session NAME, and with
+  `NAME already asks 'TITLE' as sq:7` when the session has an open
+  question with the same title. Exits 2 with `--pick`, and with
+  `hub ask takes KEY FILE, or --session NAME FILE` when a KEY is
+  given too. Exits 1 when Herdr cannot list its sessions, or when
+  `session-waits.json` cannot be read or written. A file that cannot
+  be read is never replaced. None saves a question.
 
 ### answer
 
@@ -458,7 +526,12 @@ does, and prints the echo, such as
 A bare choice label, such as `A`, shows with its choice's text.
 
 - Exits 3, changing nothing, when no question holds that number, or
-  its card no longer has it open under the title the user saw.
+  its card or `session-waits.json` no longer has it open under the
+  title the user saw.
+- When Q2 is a session question, it ends the wait as
+  `hub answer --wait` does, and the echo names the session in place
+  of a card, such as
+  `Q2 (docs-fix) Deploy tonight? -> A: Deploy from the branch.`
 
 `hub answer P2 ANSWER` does the same for pick number P2 from
 `hub picks`. When the item is a pick, the echo of a Q or P answer
@@ -490,6 +563,32 @@ removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
   `card edit KEY "Open Questions" Q4 --remove` with its number in
   place of `Q4`. Never run `hub answer` for it again, since that adds
   a second answer.
+
+`hub answer --wait ID ANSWER` answers the session question with the
+wait ID that `hub ask --session` printed, such as `sq:7`. It adds the
+answer to the log `session-waits-log.jsonl`, beside
+`session-waits.json`, and then removes the wait, so no answer is lost
+when the second step fails. Prints
+`sq:7 (docs-fix) Deploy tonight? -> A`.
+`hub answer --wait ID --drop REASON` ends the question with no
+answer, logs REASON, and prints the same line ending
+`dropped: REASON` in place of `-> A`.
+
+- It needs no Herdr to end the question, so it works once the
+  session is gone. It sends the session nothing. It then sets the
+  marks as `hub flag` does, so the session's mark goes when nothing
+  else of it waits. When that fails, a last line starts
+  `Marks not synced:` and the command still exits 0.
+- Exits 3, changing nothing, with
+  `ID is not a session question; end a flag with hub unflag <name> --why`
+  for an ID that does not start with `sq:`, with
+  `no session question ID waits; run hub waiting for the open ones`
+  when no wait has the ID, and with
+  `the answer must be one line of text` or
+  `the drop reason must be one line of text` when it is blank or has
+  a line break.
+- Exits 2 with `hub answer --wait ID takes ANSWER, or --drop REASON`
+  when both or neither is given.
 
 ### picks
 
@@ -985,7 +1084,12 @@ added no workers, is watched only after `hub adopt NAME`. When the
 worker sits idle 10 more minutes without the report, the hub's next
 `next` prints
 `no report from NAME after a prod`. It also prods a worker whose wait
-ended. It marks an added blocked worker "needs you". When a report
+ended. It marks an added blocked worker "needs you". Each minute it
+also sets the mark of every worker on this PC, as `hub flag` does.
+So the mark of a worker that is not blocked and has no saved wait is
+gone within two minutes. Its first such pass on a PC saves a flag wait with the text
+`flagged before 1.0, no reason saved` for each session marked by hand
+before waits were saved, and clears no mark before that. When a report
 waits 10 minutes with no `next` line, the hub's next `next` prints
 `missed report NAME`. When the
 run's hub is gone, it notifies the phone instead, for reports from
@@ -1356,8 +1460,13 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   elements as one JSON line. Both draw a new board, starting on
   the first screen, at `--size`, default 40x16.
 - `--json` prints one read as one JSON line, for the Pi hub's
-  board strip and answer screen. It holds `read_at`,
-  `waiting_count`, which the strip does not show,
+  board strip, answer screen, `/board`, `/qr` and `/ql`. It holds
+  `read_at`,
+  `waits`, the wait list `hub waiting` prints, each wait with its
+  `id`, `kind`, `number`, `text`, `card`, `session`, `asked_at` and
+  `answer_with`, which is a command or key, or for a card the step's
+  detail, `waiting_count`, the list's length and the strip's first
+  number,
   `waiting_sessions` with the `name` and `why` of each session that
   waits in its tab, each waiting question split into `text`,
   `choices`, `recommended`, `recommended_why` and `if_no_reply`,
@@ -1460,11 +1569,46 @@ The steps of an auto run, in order. Each takes `--run DIR`.
 
 ## Commands for the user's screen
 
-- `hub flag NAME` marks NAME's pane "needs you" and prints
-  `flagged NAME`. `hub unflag NAME` clears it and prints
-  `unflagged NAME`. Without `--machine`, each then sets the agent
-  list as `hub restore-sidebar` does, and adds
-  `could not set the go to list: REASON` when that fails.
+- `hub flag [NAME] --why "TEXT"` saves a flag wait for the session
+  NAME with the one line TEXT, which says what the session waits
+  for, then marks its pane "needs you" and prints `flagged NAME`.
+  With no NAME it flags the session it runs in. The wait is kept in
+  `~/.local/state/pde/hub/session-waits.json` under the ID
+  `flag:NAME`, and `hub waiting` prints it in every hub on this PC.
+  A second flag for one session replaces the text, and the log
+  `session-waits-log.jsonl` beside the file keeps the old one.
+- `hub unflag NAME --why "REASON"` ends the flag wait, logs REASON,
+  clears the mark and prints `unflagged NAME`. It ends no session
+  question. For a session that is gone it ends the wait and adds
+  `NAME is gone, so no mark was cleared`. A mark with no saved wait
+  is cleared as well.
+- Both exit 3, changing nothing, with `flag needs --why` or
+  `unflag needs --why` when `--why` is missing or blank, and with
+  `--why must be one line` when it has a line break. Both exit 1
+  when `session-waits.json` cannot be read or written, and a file
+  that cannot be read is never replaced. When the wait was saved and
+  the mark of a hub's row then failed, or the wait was ended and the
+  clear of `hub unflag` itself failed, the reason starts
+  `hub: saved the wait flag:NAME, but` or
+  `hub: ended the wait flag:NAME, but`. With `--machine` no wait is
+  saved, so a failed mark is Herdr's own error.
+- For a worker on this PC, each then sets the mark of every worker
+  on this PC: a blocked session and one with a saved wait are marked,
+  and any other mark is cleared. So `hub unflag` leaves the mark of a
+  session that is blocked or still asks a question. When that fails,
+  the wait stays saved or ended, a last line starts
+  `Marks not synced:` and the command exits 0, since `hub watch` sets
+  the marks again each minute. A hub's own row is marked and cleared
+  only by these two commands.
+- Without `--machine`, each then sets the agent list as
+  `hub restore-sidebar` does, except `hub unflag` for a session that
+  is gone, and adds
+  `could not set the go to list: REASON` when that fails. With
+  `--machine`, `hub flag` needs a NAME, exiting 3 with
+  `hub flag --machine needs a session name` without one. It sets
+  the mark, saves no wait and adds
+  `no wait saved, since the session is on another machine`, and
+  `hub unflag` only clears the mark.
 - `hub alive SESSION` prints an OpenCode session's activity, such as
   `42 messages, newest 14:05:09, last tool bash, working`. The last
   word is `working`, `finished` or `stopped`. Exits 1 with

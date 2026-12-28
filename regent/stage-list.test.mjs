@@ -1,49 +1,47 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { drawStageDetail, moveStageSelection, readStageCards } from "./stage-list.ts";
+import { makeBoardState, readBoard } from "./board.ts";
+import { describeListWarning, drawStageDetail, listStageCards, moveStageSelection } from "./stage-list.ts";
 
-/** A run that printed `value` as JSON and exited 0. */
-const makeJsonRun = (value) => ({ stdout: JSON.stringify(value), stderr: "", code: 0, killed: false });
+/** The board regent holds after it read the sample reply of `hub board --json`, with `changes` laid over it. */
+async function readSampleBoard(changes = {}) {
+  const sample = JSON.parse(readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8"));
+  const state = makeBoardState(() => {});
+  await readBoard(async () => ({ stdout: JSON.stringify({ ...sample, ...changes }), stderr: "", code: 0, killed: false }), state);
+  return state.last;
+}
 
-/** A run that failed with `stderr` and exit 1. */
-const makeFailedRun = (stderr) => ({ stdout: "", stderr, code: 1, killed: false });
+describe("listStageCards", () => {
+  /**
+   * `/ql` must list only the active cards, in the board's order, each
+   * with the hub's own next step, or the user opens a card of another
+   * stage or reads a step the hub never gave.
+   */
+  test("listStageCards lists one stage with steps", async () => {
+    const cards = listStageCards(await readSampleBoard(), "active");
 
-/** Two active cards, one with a newest next step and one with none. */
-const ACTIVE = {
-  "list --stage active --json": makeJsonRun([
-    { key: "DEMO-12", title: "Faster search" },
-    { key: "DEMO-14", title: "Slow import" },
-  ]),
-  "show DEMO-12 --json": makeJsonRun({
-    sections: {
-      Log: "- 2026-11-10 note (hub): next: read plan DEMO-11\n- 2026-11-11 note (hub): next: build the screen",
-    },
-  }),
-  "show DEMO-14 --json": makeJsonRun({ sections: { Log: "- 2026-11-12 active: by hub" } }),
-};
-
-/** An exec that answers `card` from `ACTIVE`. */
-const makeExec = (runs) => async (_command, args) => runs[args.join(" ")];
-
-describe("readStageCards", () => {
-  /** A stage screen must show cards in list order, each with its newest next step. */
-  test("readStageCards lists cards with next steps and fallback", async () => {
-    const read = await readStageCards(makeExec(ACTIVE), "active");
-
-    assert.deepEqual(read, {
-      cards: [
-        { key: "DEMO-12", title: "Faster search", next: "build the screen" },
-        { key: "DEMO-14", title: "Slow import", next: "no next step" },
-      ],
-      error: null,
-    });
+    assert.deepEqual(cards, [
+      { key: "DEMO-118", title: "Faster search", next: "wait_worker" },
+      { key: "DEMO-7", title: "Slow import", next: "check_stalled (no report for 2h)" },
+      { key: "DEMO-9", title: "Log cleanup", next: "start_worker" },
+    ]);
   });
+});
 
-  /** A failed list read must say why, not show an empty queue as if it were empty. */
-  test("readStageCards reports a failed list read", async () => {
-    const read = await readStageCards(makeExec({ "list --stage in-review --json": makeFailedRun("card: no default vault\n") }), "in-review");
+describe("describeListWarning", () => {
+  /**
+   * After a failed read `/qr` and `/ql` list old cards, and when `card`
+   * fails the hub sends none, so the stage looks empty. The user must
+   * read which one happened, and no warning when the cards are current.
+   */
+  test("describeListWarning says what went unread", async () => {
+    const board = await readSampleBoard();
+    const unread = await readSampleBoard({ cards: [], problems: ["cards: card: no default vault"] });
 
-    assert.deepEqual(read, { cards: [], error: "card: no default vault" });
+    assert.equal(describeListWarning(board, "no vault"), "board not read since 15:06: no vault");
+    assert.equal(describeListWarning(unread, null), "cards not read: card: no default vault");
+    assert.equal(describeListWarning(board, null), null);
   });
 });
 

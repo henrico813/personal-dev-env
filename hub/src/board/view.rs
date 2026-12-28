@@ -1519,6 +1519,7 @@ pub(super) mod tests {
             pull_requests: None,
             board: None,
             approvals: Vec::new(),
+            waits: Vec::new(),
         }
     }
 

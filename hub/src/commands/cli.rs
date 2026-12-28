@@ -2,12 +2,13 @@
 //! first.
 
 use std::error::Error as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
+use super::ask::WaitReply;
 use super::handoff::Harness;
 use super::start::Role;
 use crate::board::ScreenSize;
@@ -320,10 +321,11 @@ pub enum Command {
     /// cards in full, each with a question number Q1 to Q9 that every
     /// hub on this PC shares. A number stays with its question until no
     /// numbered question waits; past Q9, a Held line counts the rest.
-    /// It also shows the count on the hub's sidebar row. After the
-    /// questions it names each session that waits in its own tab,
-    /// blocked or marked "needs you", with why. The hub ends every
-    /// message to the user with this output.
+    /// The first line counts everything that waits on the user, and
+    /// one line each names a hub fault, a pending approval, a session
+    /// that waits in its tab, a stalled card and a pull request to
+    /// review. The hub's sidebar row shows the same count. The hub
+    /// ends every message to the user with this output.
     #[command(after_help = "Example: hub waiting")]
     Waiting {
         #[command(flatten)]
@@ -332,6 +334,9 @@ pub enum Command {
         /// away, the word "away". regent runs it after each board read.
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
+        /// Print the count and the wait list as one line of JSON
+        #[arg(long, conflicts_with = "set_count")]
+        json: bool,
     },
     /// Print only the live rules
     ///
@@ -363,13 +368,18 @@ a merge, a done card, or never
     /// is not todo, active, in-review or blocked. With --pick the item
     /// is a pick, so only hub picks lists it. The Recommended line must
     /// then start with a choice's label, followed by a comma, period,
-    /// colon, ) or nothing.
+    /// colon, ) or nothing. With --session NAME FILE, for a
+    /// question no card can hold, it saves the question for that
+    /// session and prints its wait ID, such as sq:7.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
-        /// The card's key, such as DEMO-KB-007
-        key: CardKey,
-        /// The question file
-        file: PathBuf,
+        /// KEY FILE, or FILE with --session
+        #[arg(num_args = 1..=2, required = true, value_name = "VALUES")]
+        values: Vec<String>,
+        /// The session that asks a question
+        /// no card can hold
+        #[arg(long, value_name = "NAME", conflicts_with = "pick")]
+        session: Option<AgentName>,
         /// Go on with the recommended choice until the user answers. While
         /// the user is here, it works only for a card on a live auto run's list
         #[arg(long)]
@@ -381,12 +391,23 @@ a merge, a done card, or never
     /// the question's title and the answer. With P2 ANSWER, does the
     /// same for pick number P2 and says whether the answer is the pick.
     /// With KEY Q3 ANSWER, moves the card's own question Q3 to its
-    /// Decisions. Run it when the user answers.
+    /// Decisions. With --wait ID ANSWER, logs the answer to a
+    /// session question and ends its wait. With --wait ID --drop
+    /// REASON, ends it with no answer. Run it when the user answers.
     #[command(after_help = "Example: hub answer Q2 \"A\"")]
     Answer {
-        /// Q2 ANSWER, P2 ANSWER, or KEY Q3 ANSWER
-        #[arg(num_args = 2..=3, required = true, value_name = "VALUES")]
+        /// Q2 ANSWER, P2 ANSWER, KEY Q3 ANSWER,
+        /// or ANSWER with --wait
+        #[arg(num_args = 1..=3, value_name = "VALUES")]
         values: Vec<String>,
+        /// A session question's wait ID,
+        /// such as sq:7
+        #[arg(long, value_name = "ID")]
+        wait: Option<String>,
+        /// End the --wait question with no
+        /// answer, for this reason
+        #[arg(long, value_name = "REASON", requires = "wait")]
+        drop: Option<String>,
     },
     /// List, add and change picks
     ///
@@ -632,23 +653,36 @@ a merge, a done card, or never
     },
     /// Mark a pane "needs you"
     ///
-    /// Shows "needs you" in the sidebar in place of the session's
-    /// state. Run it when a session waits on the user. A blocked
-    /// session's mark clears once it works again. It works with
-    /// --machine.
-    #[command(after_help = "Example: hub flag docs-fix")]
+    /// Saves why the session waits on the user, so hub waiting
+    /// prints it in any hub, and shows "needs you" in the sidebar
+    /// in place of the session's state. Run it when a session waits
+    /// for something no card holds. It refuses without --why. A
+    /// second flag replaces the reason. The wait and its mark stay
+    /// until hub unflag ends the wait, also after the session works
+    /// again. With --machine it needs a name and only sets the mark.
+    #[command(after_help = "Example: hub flag docs-fix \\\n  --why \"review the plan\"")]
     Flag {
-        /// The session's agent name
-        name: AgentName,
+        /// The session's agent name, or none
+        /// for the session that runs this
+        name: Option<AgentName>,
+        /// One line on what the session waits for
+        #[arg(long)]
+        why: Option<String>,
     },
     /// Clear the "needs you" mark
     ///
-    /// Removes the mark that hub flag set. Run it when you send the
-    /// session the user's answer. It works with --machine.
-    #[command(after_help = "Example: hub unflag docs-fix")]
+    /// Ends the wait that hub flag saved, logs the reason, and
+    /// removes the mark. Run it when you send the session the
+    /// user's answer. It refuses without --why, and ends no
+    /// question. It works for a session that is gone. With
+    /// --machine it only removes the mark.
+    #[command(after_help = "Example: hub unflag docs-fix \\\n  --why \"answered\"")]
     Unflag {
         /// The session's agent name
         name: AgentName,
+        /// One line on why the wait ended
+        #[arg(long)]
+        why: Option<String>,
     },
     /// Is an OpenCode session alive
     ///
@@ -1095,6 +1129,57 @@ pub fn read_answer_values(values: &[String]) -> Result<(AnswerTarget, &str), Hub
     }
 }
 
+/// Where `hub ask` saves a question.
+#[derive(Debug)]
+pub enum AskTarget<'a> {
+    /// A card's Open Questions.
+    Card(CardKey),
+    /// The session waits file, as a question of this session.
+    Session(&'a AgentName),
+}
+
+/// Splits `hub ask`'s values, `KEY FILE`, or `FILE` with `--session`,
+/// into where the question goes and the question file.
+///
+/// # Errors
+///
+/// `HubError::Usage` for a bad card key, a key with `--session`, or
+/// a file with neither.
+pub fn read_ask_values<'a>(
+    values: &'a [String],
+    session: Option<&'a AgentName>,
+) -> Result<(AskTarget<'a>, &'a Path), HubError> {
+    match (values, session) {
+        ([key, file], None) => {
+            let key = key.parse().map_err(HubError::Usage)?;
+            Ok((AskTarget::Card(key), Path::new(file)))
+        }
+        ([file], Some(name)) => Ok((AskTarget::Session(name), Path::new(file))),
+        _ => Err(HubError::Usage(
+            "hub ask takes KEY FILE, or --session NAME FILE".to_owned(),
+        )),
+    }
+}
+
+/// Reads the reply `hub answer --wait` takes, which is `ANSWER` or
+/// `--drop REASON`, never both.
+///
+/// # Errors
+///
+/// `HubError::Usage` for both, neither, or more than one value.
+pub fn read_wait_reply(
+    values: &[String],
+    drop_reason: Option<&str>,
+) -> Result<WaitReply, HubError> {
+    match (values, drop_reason) {
+        ([answer], None) => Ok(WaitReply::Answer(answer.clone())),
+        ([], Some(reason)) => Ok(WaitReply::Drop(reason.to_owned())),
+        _ => Err(HubError::Usage(
+            "hub answer --wait ID takes ANSWER, or --drop REASON".to_owned(),
+        )),
+    }
+}
+
 /// Tells whether a command works with `--machine`, which only
 /// `status`, `send`, `flag` and `unflag` do. The rest read this
 /// machine's files and database, or its own Herdr sidebar.
@@ -1279,6 +1364,40 @@ mod tests {
         );
     }
 
+    /// A worker runs `hub ask KEY FILE`, and a hub runs
+    /// `hub ask --session NAME FILE`. Reading one form as the other, or
+    /// the two values in the wrong order, files the question in the
+    /// wrong place.
+    #[test]
+    fn read_ask_values_tells_forms_apart() {
+        let card = ["DEMO-KB-007".to_owned(), "card.md".to_owned()];
+        let session = ["session.md".to_owned()];
+        let key: CardKey = "DEMO-KB-007".parse().unwrap();
+        let name: AgentName = "docs-fix".parse().unwrap();
+
+        let (card_target, card_file) = read_ask_values(&card, None).unwrap();
+        let (session_target, session_file) = read_ask_values(&session, Some(&name)).unwrap();
+
+        assert!(matches!(card_target, AskTarget::Card(found) if found == key));
+        assert_eq!(card_file, Path::new("card.md"));
+        assert!(
+            matches!(session_target, AskTarget::Session(found) if found.as_str() == "docs-fix")
+        );
+        assert_eq!(session_file, Path::new("session.md"));
+    }
+
+    /// `hub answer --wait` logs an answer and a drop under different
+    /// words. Reading one as the other tells the session its question
+    /// was dropped when the user answered it.
+    #[test]
+    fn read_wait_reply_tells_answer_from_drop() {
+        let answer = read_wait_reply(&["A".to_owned()], None).unwrap();
+        let dropped = read_wait_reply(&[], Some("moot")).unwrap();
+
+        assert!(matches!(answer, WaitReply::Answer(text) if text == "A"));
+        assert!(matches!(dropped, WaitReply::Drop(reason) if reason == "moot"));
+    }
+
     /// A hub passes the day a question was asked, or a time `hub
     /// typed` printed, to `--since`. Refusing either form, or reading a
     /// date and time as the date alone, shows the wrong messages.
@@ -1328,8 +1447,22 @@ mod tests {
                 },
                 true,
             ),
-            ("flag", Command::Flag { name: name.clone() }, true),
-            ("unflag", Command::Unflag { name: name.clone() }, true),
+            (
+                "flag",
+                Command::Flag {
+                    name: Some(name.clone()),
+                    why: None,
+                },
+                true,
+            ),
+            (
+                "unflag",
+                Command::Unflag {
+                    name: name.clone(),
+                    why: None,
+                },
+                true,
+            ),
             (
                 "alive",
                 Command::Alive {

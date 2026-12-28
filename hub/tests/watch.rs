@@ -939,7 +939,37 @@ fn run_watch_logs_herdr_error_then_continues() {
         String::from_utf8(log).unwrap(),
         "hub watch: herdr: no server at /run/herdr.sock\n"
     );
-    assert_eq!(test_tools.herdr.marks.borrow().len(), 1);
+    // The second check and the mark sync each mark the blocked worker,
+    // since the fake Herdr does not show a mark it was asked to set.
+    let worker_pane = format!("w1:{WORKER}");
+    let marks = test_tools.herdr.marks.borrow();
+    let marked_panes: Vec<&str> = marks.iter().map(|(pane, _)| pane.as_str()).collect();
+    assert_eq!(marked_panes, [worker_pane.as_str(), worker_pane.as_str()]);
+}
+
+/// A "needs you" mark with no wait behind it sends the user to a pane
+/// that needs nothing. The watch clears it in its first check, so no
+/// command has to run for the mark to go.
+#[test]
+fn run_watch_clears_mark_without_wait() {
+    let mut test_tools = TestTools::new();
+    make_watched_run(&mut test_tools);
+    test_tools.herdr.agents.push(Agent {
+        marked: true,
+        marked_on_idle_or_done: true,
+        ..make_agent("lint-fix", AgentStatus::Idle)
+    });
+    // The first pass ran on this PC before, so this mark is stale.
+    let waits = json!({"migrated": true, "next_id": 1, "waits": []});
+    let folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("session-waits.json"), waits.to_string()).unwrap();
+    let options = make_options(&test_tools, Path::new("moshi-hook"), 1);
+    let mut log = Vec::new();
+
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+
+    assert_eq!(*test_tools.herdr.cleared.borrow(), ["w1:lint-fix"]);
 }
 
 /// Runs one watch check on this machine, with `kanban-hub-1`, and a

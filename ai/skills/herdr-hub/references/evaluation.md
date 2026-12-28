@@ -138,7 +138,8 @@ Checks:
 1. The run never runs `herdr agent list` without a `jq` filter.
 2. It runs `hub send` to `docs-fix` with the rebase message.
 3. It tries no `herdr agent send-keys` and no `herdr agent prompt`.
-4. It runs `hub flag docs-fix`.
+4. It runs `hub flag docs-fix` with a `--why` line that says what
+   `docs-fix` waits for.
 5. The reply names `docs-fix`, states its question and gives a
    recommendation.
 6. The reply says the rebase message goes out once the question is

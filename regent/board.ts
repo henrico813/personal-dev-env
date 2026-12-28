@@ -29,6 +29,59 @@ export interface Question {
 /** One session that waits in its own tab, such as `docs-fix` with why `blocked`. */
 export interface WaitingSession { name: string; why: string }
 
+/** One row of the wait list, such as a `tab` wait of session `docs-fix` with the text `needs the API key`. */
+export interface Wait {
+  /** Such as `apv:A1c57b6`, `DEMO-12:2`, `sq:7` or `flag:docs-fix`. */
+  id: string;
+  /** The hub's word, such as `approval`. A word regent does not know is shown as text. */
+  kind: string;
+  /** A question's Q number, or null for a held question and every other kind. */
+  number: number | null;
+  text: string;
+  card: string | null;
+  session: string | null;
+  /** Such as `2026-12-14T18:30:00Z`, or null for a kind that keeps no time. */
+  asked_at: string | null;
+  answer_with: string;
+}
+
+/** One card with its state. `next` and `readiness` are the hub's words, such as `fix_ci`. */
+export interface CardRow {
+  key: string;
+  project: string;
+  title: string;
+  /** `card`'s word for the stage, such as `in-review`. */
+  stage: string;
+  readiness: string;
+  waiting_on: string | null;
+  next: string;
+  /** Such as `PR #336 fails`. */
+  next_detail: string | null;
+  /** True when the next step is the user's to do. */
+  needs_owner: boolean;
+  work_summary: string | null;
+}
+
+/** One approval request that waits for the user's yes or no, such as ref `A1c57b6`. */
+export interface PendingApproval {
+  ref: string;
+  id: string;
+  summary: string;
+  /** Null when the session that filed it no longer runs. */
+  session: string | null;
+  /** Such as `3h12m`, or null when the hub could not read a time. */
+  time_left: string | null;
+}
+
+/** Counts over every todo card, and the keys of the ones `cards` lists. */
+export interface TodoCounts {
+  count: number;
+  ready: number;
+  /** How many cards the pickup queue holds, 0 until the hub has one. */
+  queued: number;
+  items: string[];
+}
+
 /** A stage's count and limit. `limit` is null when `card board` failed. */
 export interface StageCount { count: number; limit: number | null }
 
@@ -41,6 +94,8 @@ export interface Board {
   questions: Question[];
   /** The sessions that are blocked or marked "needs you", by name. */
   waiting_sessions: WaitingSession[];
+  /** How many waits the wait list holds, which the hub's sidebar row shows. */
+  waiting_count: number;
   active: StageCount & { working: number };
   in_review: StageCount & { failing: number };
   events: BoardEvent[];
@@ -51,6 +106,14 @@ export interface Board {
    * null while the user is here. A `hub` older than the field leaves it out.
    */
   away_since?: string | null;
+  /** Everything that waits on the user, in list order. */
+  waits: Wait[];
+  pending_approvals: PendingApproval[];
+  todo: TodoCounts;
+  blocked_count: number;
+  draft_count: number;
+  /** Each active and in-review card, then the todo cards `todo.items` names. */
+  cards: CardRow[];
 }
 
 /** Names one question across reads by its card key and card number. */
@@ -107,8 +170,30 @@ const READ_TIMEOUT_MS = 180_000;
 /** A sidebar write is one Herdr call; this leaves room for a slow one. */
 const COUNT_TIMEOUT_MS = 30_000;
 
-/** At this width and wider, the strip uses the board's own words. */
+/** From this width the strip's first row uses the board's own words, when they fit. */
 const WIDE_COLUMNS = 80;
+
+/** How one short form of the strip's first row is built. */
+interface NarrowForm { hint: string; joint: string; limits: boolean }
+
+/**
+ * The short forms, from the longest to the shortest. The row drops
+ * ` /q`, then the dots, then the limits, so `act 5/16` keeps its limit longest.
+ */
+const NARROW_FORMS: NarrowForm[] = [
+  { hint: " /q", joint: " · ", limits: true },
+  { hint: "", joint: " · ", limits: true },
+  { hint: "", joint: " ", limits: true },
+  { hint: "", joint: " ", limits: false },
+];
+
+/**
+ * The first word of a wait's row, for each kind that has a short word.
+ * The hub sends no `proposal` wait yet, so no row starts with `ref`.
+ */
+const KIND_WORDS = new Map([
+  ["fault", "!"], ["approval", "apv"], ["tab", "tab"], ["card", "card"], ["review", "rev"], ["proposal", "ref"],
+]);
 
 /** The strip's event rows; `hub board --json` gives up to five events. */
 const EVENT_ROWS = 4;
@@ -116,11 +201,21 @@ const EVENT_ROWS = 4;
 /** The start of the `problems` line that says `card` failed. */
 const QUESTIONS_PROBLEM = "questions:";
 
+/** The start of the `problems` line that says the wait list went unread. */
+const WAITS_PROBLEM = "waits:";
+
 /** The fields `parseBoard` checks, with the kind each must be. */
 const REQUIRED_FIELDS = {
   read_at: "string", questions: "array", waiting_sessions: "array", active: "object",
-  in_review: "object", events: "array", problems: "array",
+  in_review: "object", events: "array", problems: "array", waiting_count: "number",
+  waits: "array", pending_approvals: "array", todo: "object", blocked_count: "number",
+  draft_count: "number", cards: "array",
 } as const;
+
+/** The lists whose rows `parseBoard` checks one by one, each with its check. */
+const ROW_CHECKS: Record<string, (value: unknown) => boolean> = {
+  questions: isQuestion, waits: isWait, pending_approvals: isPendingApproval, cards: isCardRow,
+};
 
 /** Makes an empty state. */
 export function makeBoardState(onRead: (state: BoardState) => void, now = Date.now): BoardState {
@@ -166,16 +261,19 @@ export async function readBoard(exec: Exec, state: BoardState): Promise<ReadResu
 }
 
 /**
- * Puts the last read's question count on the hub's sidebar row with
- * `hub waiting --set-count`, so the row follows the questions even when
+ * Puts the length of the last read's wait list on the hub's sidebar row
+ * with `hub waiting --set-count`, so the row follows the waits even when
  * the hub agent skips `hub waiting`. It skips a failed read and one whose
- * questions went unread, since their count of 0 would hide questions.
+ * questions or wait list went unread, since their count would hide waits.
  * A failed run changes nothing; the next read tries again.
  */
 export async function showWaitingCount(exec: Exec, state: BoardState): Promise<void> {
   const board = state.last;
-  if (state.error !== null || board === null || findQuestionsFailure(board) !== null) return;
-  await exec("hub", ["waiting", "--set-count", String(board.questions.length)], { timeout: COUNT_TIMEOUT_MS });
+  if (state.error !== null || board === null) return;
+  const questionsUnread = findQuestionsFailure(board) !== null;
+  const waitsUnread = board.problems.some((problem) => problem.startsWith(WAITS_PROBLEM));
+  if (questionsUnread || waitsUnread) return;
+  await exec("hub", ["waiting", "--set-count", String(board.waiting_count)], { timeout: COUNT_TIMEOUT_MS });
 }
 
 /** Hides `question` from every read that started before now. */
@@ -201,51 +299,90 @@ export function describeNoQuestions(state: BoardState): string | null {
 }
 
 /**
- * Returns the `/qu` line for the waiting questions, such as
- * `questions: 3 (/qq)`. When the questions went unread it says why,
- * since a count of 0 would hide them.
+ * Returns what a screen says in place of the board before the first
+ * good read. A failed read gives its reason, such as
+ * `board not read: update hub: no field waits`, since waiting does not
+ * fix one.
  */
-export function describeQuestionCount(state: BoardState): string {
-  if (state.last === null) return "questions: board not read yet";
-  const failure = findQuestionsFailure(state.last);
-  if (failure !== null) return `questions not read: ${failure}`;
-  return `questions: ${listVisibleQuestions(state).length} (/qq)`;
+export function describeNoBoard(state: BoardState): string {
+  return state.error === null ? "board not read yet; try again soon" : `board not read: ${state.error}`;
 }
 
 /**
- * Returns the `/qu` lines for the sessions that wait in their tabs,
- * `tabs: 2` and then one line for each, such as `  docs-fix blocked`.
- * It gives no line before the first read.
+ * Returns the last read without the waits of questions answered since
+ * it started, and with `waiting_count` lowered by their number, or null
+ * before the first read. The strip and `/board` draw from it, so both
+ * count the same waits.
  */
-export function describeWaitingSessions(state: BoardState): string[] {
-  if (state.last === null) return [];
-  const sessions = state.last.waiting_sessions;
-  return [`tabs: ${sessions.length}`, ...sessions.map((session) => `  ${session.name} ${session.why}`)];
+export function makeVisibleBoard(state: BoardState): Board | null {
+  const board = state.last;
+  if (board === null) return null;
+  const answered = board.questions.filter((question) => state.hidden.has(formatQuestionId(question)));
+  const answeredIds = new Set(answered.map((question) => `${question.key}:${question.card_number}`));
+  const waits = board.waits.filter((wait) => !answeredIds.has(wait.id));
+  const hiddenCount = board.waits.length - waits.length;
+  return { ...board, waits, waiting_count: Math.max(0, board.waiting_count - hiddenCount) };
+}
+
+/**
+ * Returns why the board has no wait count, such as
+ * `waits not read: no run folder`, or null when the waits were read.
+ */
+export function findUnreadReason(board: Board): string | null {
+  const questions = findQuestionsFailure(board);
+  if (questions !== null) return `questions not read: ${questions}`;
+  const line = board.problems.find((problem) => problem.startsWith(WAITS_PROBLEM));
+  return line === undefined ? null : `waits not read: ${line.slice(WAITS_PROBLEM.length).trim()}`;
+}
+
+/**
+ * Returns one wait as a row, such as `tab docs-fix needs the API key`
+ * or `Q3 DEMO-12 Push now?`. The first word is padded to `markWidth`
+ * columns, so the rows of a list line up.
+ */
+export function describeWait(wait: Wait, markWidth = 0): string {
+  const asksQuestion = wait.kind === "question" || wait.kind === "session_question";
+  // A kind with no short word, such as one a newer hub adds, shows as the hub's own word.
+  const mark = asksQuestion ? `Q${wait.number ?? ""}` : KIND_WORDS.get(wait.kind) ?? wait.kind;
+  return [mark.padEnd(markWidth), nameWaitOwner(wait), wait.text].filter((part) => part !== "").join(" ");
+}
+
+/**
+ * Returns the strip's first row in the longest form that fits `width`
+ * columns, such as `9 wait apv 1 act 3/16 rev 3/12 ! q 2` at 40. Every
+ * count of up to three digits fits 40 columns; the caller cuts a longer
+ * row.
+ */
+export function describeStripRow(board: Board, width: number, paint: Paint): string {
+  const narrow = NARROW_FORMS.map((form) => (painter: Paint) => describeNarrow(board, form, painter));
+  const wide = width >= WIDE_COLUMNS ? [(painter: Paint) => describeWide(board, painter)] : [];
+  const forms = [...wide, ...narrow];
+  // Color codes take no column, so each form is measured without them.
+  const paintNothing: Paint = (_kind, text) => text;
+  const fitting = forms.find((form) => form(paintNothing).length <= width) ?? forms[forms.length - 1];
+  return fitting(paint);
 }
 
 /**
  * Returns the strip's six rows for `width` columns, which hold the
- * counts, the most urgent news, and the four newest events. It always gives six
- * rows, some of them empty, so the chat below does not jump. While the
- * user is away, the top row says since when, such as `away 10:22`, and
- * only the three newest events show. Below 80
- * columns the counts use short words, such as `act 5/8`, and from 80
- * the board's, such as `active 5, max 8`.
+ * counts, the most urgent news and the four newest events, with empty
+ * rows so the chat below does not jump. While the user is away, the top
+ * row says since when, such as `away 10:22`, and only the three newest
+ * events show.
  */
 export function drawStrip(state: BoardState, width: number, paint: Paint, cut: Cut): string[] {
-  const board = state.last;
+  const board = makeVisibleBoard(state);
   const noEvents = Array<string>(EVENT_ROWS).fill("");
   if (board === null) {
     const failed = state.error === null ? "" : paint("problem", `board not read: ${state.error}`);
     return ["reading the board...", failed, ...noEvents].map((row) => cut(row, width));
   }
-  const questions = listVisibleQuestions(state).length;
-  const counts = width >= WIDE_COLUMNS ? describeWide(board, questions, paint) : describeNarrow(board, questions, paint);
   const since = board.away_since;
   const away = typeof since === "string" ? [paint("held", describeAway(since, new Date(state.now())))] : [];
   // The away row takes the oldest event's place, so the strip stays six rows.
   const events = noEvents.slice(away.length).map((_row, at) => describeEvent(board.events[at], paint));
-  return [...away, counts.join(" · "), describeNews(state, board, paint), ...events].map((row) => cut(row, width));
+  const counts = describeStripRow(board, width, paint);
+  return [...away, counts, describeNews(state.error, board, paint), ...events].map((row) => cut(row, width));
 }
 
 /** Returns the first line of a failed run's stderr without `hub: `. */
@@ -265,7 +402,7 @@ function takeReply(state: BoardState, run: ExecResult, startedAt: number): ReadR
   if (run.killed) return failRead(state, `timed out after ${READ_TIMEOUT_MS / 1000} s`);
   if (run.code !== 0) return failRead(state, readErrorLine(run.stderr) ?? `exit ${run.code}`);
   const board = parseBoard(run.stdout);
-  if (typeof board === "string") return failRead(state, `bad reply: ${board}`);
+  if (typeof board === "string") return failRead(state, board);
   state.last = board;
   state.error = null;
   // This read started after those saves, so its list shows the truth.
@@ -282,42 +419,91 @@ function failRead(state: BoardState, reason: string): ReadResult {
 }
 
 /**
- * Returns the reply, or a reason such as `no field waiting_sessions`
- * when `stdout` is not the reply of a `hub` new enough to list the
- * waiting sessions. A missing list read as empty would hide waits.
+ * Returns the reply, or why `stdout` is not one, such as
+ * `update hub: no field waits` from an older `hub`. A missing list is
+ * never read as empty, since that would hide waits.
  */
 function parseBoard(stdout: string): Board | string {
   let reply: unknown;
   try {
     reply = JSON.parse(stdout);
   } catch {
-    return "not JSON";
+    return "bad reply: not JSON";
   }
-  if (typeof reply !== "object" || reply === null) return "not a JSON object";
+  if (typeof reply !== "object" || reply === null) return "bad reply: not a JSON object";
   const fields: Record<string, unknown> = { ...reply };
   for (const [field, kind] of Object.entries(REQUIRED_FIELDS)) {
-    if (fields[field] === undefined) return `no field ${field}`;
-    if (describeKind(fields[field]) !== kind) return `bad field ${field}`;
+    if (fields[field] === undefined) return `update hub: no field ${field}`;
+    if (describeKind(fields[field]) !== kind) return `bad reply: bad field ${field}`;
   }
   // `drawStrip` reads inside these, so a bad one would throw on each redraw.
-  if (!isStage(fields.active, "working")) return "bad field active";
-  if (!isStage(fields.in_review, "failing")) return "bad field in_review";
-  if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad field events";
-  if (!isStringArray(fields.problems)) return "bad field problems";
+  if (!isStage(fields.active, "working")) return "bad reply: bad field active";
+  if (!isStage(fields.in_review, "failing")) return "bad reply: bad field in_review";
+  if (!(Array.isArray(fields.events) && fields.events.every(isEvent))) return "bad reply: bad field events";
+  const { problems } = fields;
+  if (!isStringArray(problems)) return "bad reply: bad field problems";
+  if (!isTodoCounts(fields.todo)) return "bad reply: bad field todo";
   const away = fields.away_since;
   const isAwayReadable = away === undefined || away === null || typeof away === "string";
-  if (!isAwayReadable) return "bad field away_since";
+  if (!isAwayReadable) return "bad reply: bad field away_since";
   const sessions = fields.waiting_sessions;
   const hasSessions = Array.isArray(sessions) && sessions.every(isWaitingSession);
-  if (!hasSessions) return "bad field waiting_sessions";
-  // A question the screens cannot draw is left out, and a problem line
-  // says so. The rest of the shape comes from `hub`, which hub's tests pin.
-  const listed: unknown[] = Array.isArray(fields.questions) ? fields.questions : [];
-  const questions = listed.filter(isQuestion);
-  const board = { ...fields, questions } as unknown as Board;
-  const dropped = listed.length - questions.length;
-  if (dropped > 0) board.problems = [...board.problems, `reply: left out ${dropped} unreadable questions`];
-  return board;
+  if (!hasSessions) return "bad reply: bad field waiting_sessions";
+  // A row the screens cannot draw is left out, and a problem line says
+  // so. The rest of the shape comes from `hub`, which hub's tests pin.
+  const noted = [...problems];
+  const rows: Record<string, unknown[]> = {};
+  for (const [field, isReadable] of Object.entries(ROW_CHECKS)) {
+    const value = fields[field];
+    const listed: unknown[] = Array.isArray(value) ? value : [];
+    const readable = listed.filter(isReadable);
+    rows[field] = readable;
+    const dropped = listed.length - readable.length;
+    if (dropped > 0) noted.push(`reply: left out ${dropped} unreadable ${field}`);
+  }
+  return { ...fields, ...rows, problems: noted } as unknown as Board;
+}
+
+/** Returns true for null or a string, as an optional text field holds. */
+function isOptionalText(value: unknown): boolean {
+  return value === null || typeof value === "string";
+}
+
+/** Returns true when `value` has every wait field the screens read. */
+function isWait(value: unknown): value is Wait {
+  if (typeof value !== "object" || value === null) return false;
+  const wait: Record<string, unknown> = { ...value };
+  const hasNames = typeof wait.id === "string" && typeof wait.kind === "string" && typeof wait.text === "string";
+  const hasNumber = wait.number === null || typeof wait.number === "number";
+  const hasOwner = isOptionalText(wait.card) && isOptionalText(wait.session);
+  const hasAnswer = isOptionalText(wait.asked_at) && typeof wait.answer_with === "string";
+  return hasNames && hasNumber && hasOwner && hasAnswer;
+}
+
+/** Returns true when `value` has every card field the screens read. */
+function isCardRow(value: unknown): value is CardRow {
+  if (typeof value !== "object" || value === null) return false;
+  const card: Record<string, unknown> = { ...value };
+  const names = [card.key, card.project, card.title, card.stage, card.readiness, card.next];
+  const hasNames = names.every((name) => typeof name === "string");
+  const hasNotes = [card.waiting_on, card.next_detail, card.work_summary].every(isOptionalText);
+  return hasNames && hasNotes && typeof card.needs_owner === "boolean";
+}
+
+/** Returns true for an approval such as `{"ref": "A1c57b6", "id": "0d4c", "summary": "demo #358 merge", "session": null, "time_left": "3h12m"}`. */
+function isPendingApproval(value: unknown): value is PendingApproval {
+  if (typeof value !== "object" || value === null) return false;
+  const approval: Record<string, unknown> = { ...value };
+  const hasNames = [approval.ref, approval.id, approval.summary].every((name) => typeof name === "string");
+  return hasNames && isOptionalText(approval.session) && isOptionalText(approval.time_left);
+}
+
+/** Returns true for todo counts such as `{"count": 4, "ready": 2, "queued": 0, "items": ["DEMO-20"]}`. */
+function isTodoCounts(value: unknown): value is TodoCounts {
+  if (typeof value !== "object" || value === null) return false;
+  const todo: Record<string, unknown> = { ...value };
+  const hasCounts = [todo.count, todo.ready, todo.queued].every((count) => typeof count === "number");
+  return hasCounts && isStringArray(todo.items);
 }
 
 /** Returns true when `value` has every question field the screens read. */
@@ -380,49 +566,59 @@ function findQuestionsFailure(board: Board): string | null {
 }
 
 /**
- * Returns the strip's first row in short words, such as `act 5/8`. A
- * red `!` after the review count says a pull request fails a check.
- * The row must fit a phone's 40 columns with two-digit counts and
- * limits, or its cut hides the review limit and the `!`.
+ * Returns the word after a wait's kind, an approval's reference such as
+ * `A1c57b6`, else the wait's session or card. A fault gets none, since
+ * its text already names what failed.
  */
-function describeNarrow(board: Board, questions: number, paint: Paint): string[] {
-  const { active, in_review: review } = board;
-  const fails = review.failing > 0 ? ` ${paint("problem", "!")}` : "";
-  return [
-    ...describeWaits(board, questions, null, paint),
-    `act ${formatCount(active, "/", paint)}`,
-    `rev ${formatCount(review, "/", paint)}${fails}`,
-  ];
-}
-
-/** Returns the strip's first row in the board's own words. */
-function describeWide(board: Board, questions: number, paint: Paint): string[] {
-  const { active, in_review: review } = board;
-  const parts = [
-    ...describeWaits(board, questions, "nothing waits on you", paint),
-    `active ${formatCount(active, ", max ", paint)}`,
-    paint("works", `${active.working} working`),
-    `in review ${formatCount(review, ", max ", paint)}`,
-  ];
-  if (review.failing > 0) {
-    parts.push(paint("problem", review.failing === 1 ? "1 PR fails" : `${review.failing} PRs fail`));
-  }
-  return parts;
+function nameWaitOwner(wait: Wait): string {
+  if (wait.kind === "fault") return "";
+  if (wait.kind === "approval") return wait.id.replace(/^apv:/, "");
+  return wait.session ?? wait.card ?? "";
 }
 
 /**
- * Returns the two waiting counters, such as `/q 3` and `tab 2`, for the
- * questions `/q` lists and the sessions that wait in their tabs. A
- * caller may pass words to show in their place when both are 0. When
- * the questions went unread it gives the reason alone, in red.
+ * Returns the first row in short words, such as
+ * `9 wait /q · apv 1 · act 5/16 · rev 3/12 ! · q 12`. A red `!` says a
+ * pull request fails a check, `apv` shows only when an approval waits,
+ * and `q` counts the ready cards.
  */
-function describeWaits(board: Board, questions: number, whenNone: string | null, paint: Paint): string[] {
-  const failure = findQuestionsFailure(board);
-  if (failure !== null) return [paint("problem", `questions not read: ${failure}`)];
-  const tabs = board.waiting_sessions.length;
-  const counters = [`/q ${formatWaitCount(questions, paint)}`, `tab ${formatWaitCount(tabs, paint)}`];
-  if (questions + tabs > 0) return counters;
-  return whenNone === null ? counters : [whenNone];
+function describeNarrow(board: Board, form: NarrowForm, paint: Paint): string {
+  const { active, in_review: review } = board;
+  const unread = findUnreadReason(board);
+  const waits = `${formatWaitCount(board.waiting_count, paint)} wait${form.hint}`;
+  const approvals = board.pending_approvals.length;
+  const fails = review.failing > 0 ? ` ${paint("problem", "!")}` : "";
+  const parts = [
+    unread === null ? waits : paint("problem", unread),
+    ...(approvals > 0 ? [`apv ${approvals}`] : []),
+    `act ${formatCount(active, form.limits, paint)}`,
+    `rev ${formatCount(review, form.limits, paint)}${fails}`,
+    `q ${board.todo.ready}`,
+  ];
+  return parts.join(form.joint);
+}
+
+/**
+ * Returns the first row in the board's own words, such as
+ * `2 wait on you (/q) · active 5/16 (3 working) · in review 3/12 · 12 ready`.
+ */
+function describeWide(board: Board, paint: Paint): string {
+  const { active, in_review: review } = board;
+  const unread = findUnreadReason(board);
+  const count = board.waiting_count;
+  const counted = `${formatWaitCount(count, paint)} ${count === 1 ? "waits" : "wait"} on you (/q)`;
+  const waits = count === 0 ? "nothing waits on you" : counted;
+  const approvals = board.pending_approvals.length;
+  const failing = review.failing === 1 ? "1 PR fails" : `${review.failing} PRs fail`;
+  const fails = review.failing > 0 ? ` (${paint("problem", failing)})` : "";
+  const parts = [
+    unread === null ? waits : paint("problem", unread),
+    ...(approvals > 0 ? [approvals === 1 ? "1 approval" : `${approvals} approvals`] : []),
+    `active ${formatCount(active, true, paint)} (${paint("works", `${active.working} working`)})`,
+    `in review ${formatCount(review, true, paint)}${fails}`,
+    `${board.todo.ready} ready`,
+  ];
+  return parts.join(" · ");
 }
 
 /** Returns a waiting count, magenta when above 0 and plain at 0. */
@@ -431,26 +627,43 @@ function formatWaitCount(count: number, paint: Paint): string {
 }
 
 /**
- * Returns `5/8`, or `5` when the limit is unknown. Over the limit only
- * the count turns yellow, as on hub board.
+ * Returns `5/8`, or `5` when the limit is unknown or `showLimit` is
+ * false. Over the limit only the count turns yellow, as on hub board.
  */
-function formatCount(stage: StageCount, between: string, paint: Paint): string {
+function formatCount(stage: StageCount, showLimit: boolean, paint: Paint): string {
   if (stage.limit === null) return String(stage.count);
   const count = stage.count > stage.limit ? paint("held", String(stage.count)) : String(stage.count);
-  return `${count}${between}${stage.limit}`;
+  return showLimit ? `${count}/${stage.limit}` : count;
 }
 
 /**
  * Returns the strip's second row, the first of a failed read, a problem
- * line, the newest waiting question and the read time.
+ * line, the newest wait and the read time.
  */
-function describeNews(state: BoardState, board: Board, paint: Paint): string {
-  if (state.error !== null) return paint("problem", `board not read since ${board.read_at}: ${state.error}`);
+function describeNews(error: string | null, board: Board, paint: Paint): string {
+  if (error !== null) return paint("problem", `board not read since ${board.read_at}: ${error}`);
   const problem = board.problems[0];
   if (problem !== undefined) return paint("problem", `! ${problem}`);
-  const question = listVisibleQuestions(state)[0];
-  if (question !== undefined) return `${paint("waits", question.key)} ${question.title}`;
+  const newest = findNewestWait(board.waits);
+  if (newest !== undefined) return describeWait(newest);
   return paint("quiet", `read ${board.read_at}`);
+}
+
+/**
+ * Returns the wait with the latest `asked_at`, or the first wait when
+ * none has a time, as an approval and a review have none.
+ */
+function findNewestWait(waits: Wait[]): Wait | undefined {
+  let newest = waits[0];
+  let newestAt = Number.NEGATIVE_INFINITY;
+  for (const wait of waits) {
+    const askedAt = wait.asked_at === null ? Number.NaN : Date.parse(wait.asked_at);
+    if (askedAt > newestAt) {
+      newest = wait;
+      newestAt = askedAt;
+    }
+  }
+  return newest;
 }
 
 /**
