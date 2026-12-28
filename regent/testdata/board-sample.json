@@ -2,7 +2,7 @@
   "read_at": "15:06",
   "waiting_count": 9,
   "waits": [
-    {"id": "apv:A1c57b6", "kind": "approval", "number": null, "text": "demo #358 merge (3h12m left)", "card": null, "session": "demo-12-impl", "asked_at": null, "answer_with": "/qa"},
+    {"id": "apv:A1c57b6", "kind": "approval", "number": null, "text": "demo #358 merge (3h12m left)", "card": null, "session": "demo-12-impl", "asked_at": null, "answer_with": "/q"},
     {"id": "DEMO-102:1", "kind": "question", "number": 1, "text": "Old logs: delete them each night?", "card": "DEMO-102", "session": null, "asked_at": "2026-12-03T00:00:00Z", "answer_with": "/q"},
     {"id": "DEMO-31:3", "kind": "question", "number": 2, "text": "Push now?", "card": "DEMO-31", "session": null, "asked_at": "2026-12-14T00:00:00Z", "answer_with": "/q"},
     {"id": "sq:7", "kind": "session_question", "number": 3, "text": "Title ok?", "card": null, "session": "pr-143-review", "asked_at": "2026-12-14T18:00:00Z", "answer_with": "/q"},
