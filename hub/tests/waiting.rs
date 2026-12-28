@@ -455,7 +455,7 @@ fn run_waiting_prints_stopped_watcher_fault() {
 
 /// A request that waits for the user's yes expires when it is not
 /// seen. Its line must give the reference, the pull request and the
-/// time left, then `/qa`, the command that shows it.
+/// time left, then `/q`, the command that shows it.
 #[test]
 fn run_waiting_prints_pending_approval_line() {
     let mut test_tools = TestTools::new();
@@ -479,7 +479,7 @@ fn run_waiting_prints_pending_approval_line() {
     // The time left counts down from the real clock, so it is not compared.
     let line = &outcome.lines[1];
     let names_the_request = line.starts_with("apv Aaa0001 app #20 merge (");
-    let ends_with_command = line.ends_with(" left) /qa");
+    let ends_with_command = line.ends_with(" left) /q");
     assert!(names_the_request && ends_with_command, "{line}");
     assert_eq!(outcome.lines.len(), 2);
 }
