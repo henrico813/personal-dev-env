@@ -13,8 +13,8 @@ use hub::watch::wait::{WaitRequest, run_wait};
 use serde_json::{Value, json};
 
 use common::{
-    OpenCodeRow, TestTools, make_agent, make_opencode_session, make_refusal, make_time,
-    read_events, write_opencode_db, write_opencode_session,
+    OpenCodeRow, TestTools, approve_rules, make_agent, make_opencode_session, make_refusal,
+    make_time, read_events, write_opencode_db, write_opencode_session,
 };
 
 /// Runs one `run_next` check and returns its line.
@@ -108,11 +108,9 @@ fn add_due_review(test_tools: &mut TestTools) -> PathBuf {
         .push(make_agent("kanban-hub-2", AgentStatus::Working));
     test_tools.own_pane = Some("w1:kanban-hub-2".to_owned());
     let run_path = test_tools.run_path();
-    fs::write(
-        run_path.join("rules.md"),
-        "- start hubs with `--model 'claude-code/claude-opus-5-5#medium'`.\n",
-    )
-    .unwrap();
+    let model_rule = "- start hubs with `--model 'claude-code/claude-opus-5-5#medium'`.";
+    fs::write(run_path.join("rules.md"), format!("{model_rule}\n")).unwrap();
+    approve_rules(&run_path, &[model_rule]);
     let review = test_tools
         .state_folder()
         .join("handoffs/20261111-kanban-hub-1-review.md");
@@ -844,7 +842,7 @@ fn run_next_names_rules_path_without_model() {
 
     let failed = check_once_starting_reviews(&test_tools);
 
-    let reason = format!("{} has no --model '...' line", rules.display());
+    let reason = format!("{} has no live --model '...' rule", rules.display());
     assert!(failed.contains(&reason), "{failed}");
 }
 

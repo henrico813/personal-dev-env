@@ -2,6 +2,10 @@
 //! hold, and `hub rules prune`, which moves ended rules to
 //! `rules-archive.md`. A rule is a `- ` line, and a tag at its end,
 //! such as `(until: never)`, says when it ends. A rule with no tag stays live.
+//! Only a rule the user approved is live. A rule with no hash in
+//! `rules-approved.json` prints under `Unapproved`, after the other lines,
+//! until `hub rules import` with no RUN asks about it. Through the date in
+//! `rules-adopt-pending`, such rules stay live instead.
 //!
 //! The `change` module runs `hub rules add`, `change` and `end`, which ask
 //! the user before a rule changes. The `adapter` module runs `hub approval`,
@@ -13,8 +17,8 @@ mod change;
 mod import;
 
 use std::collections::BTreeSet;
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::LazyLock;
 
@@ -46,6 +50,9 @@ const APPROVED_FILE: &str = "rules-approved.json";
 /// Holds each `add`, `change`, `end` and `import` ask whose last answer has
 /// not been read, so a rerun of the same command reads that answer.
 const WAITING_FILE: &str = "rules-waiting.json";
+/// The installer's marker in each hub folder that existed before rules
+/// needed the user's yes. Through its date, rules with no hash stay live.
+const ADOPT_MARKER_FILE: &str = "rules-adopt-pending";
 /// The files a rules command or `hub approval` reads or writes. A link in
 /// place of one would take a read or a write out of the run folder.
 const RULES_FILES: [&str; 5] = [
@@ -68,23 +75,49 @@ static PR_END: LazyLock<Regex> =
 /// A card end, such as `card DEMO-KB-007 done`.
 static CARD_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^card (\S+) done$").unwrap());
 
+/// The `rules-adopt-pending` file. Through its date, rules without a
+/// hash in `rules-approved.json` stay live, so an old folder keeps its
+/// rules until the user approves them.
+#[derive(serde::Deserialize)]
+struct AdoptMarker {
+    until: Date,
+}
+
 /// The lines of `rules.md` once each rule's end is checked.
 #[derive(Default)]
 pub(crate) struct SortedRules {
     /// Every line but the ended rules, in file order.
     pub(crate) kept: Vec<String>,
     pub(crate) ended: Vec<String>,
-    /// How many kept lines are rules.
+    /// How many kept lines are live rules, which are the approved ones.
+    /// Through the date in `rules-adopt-pending`, rules with no hash
+    /// count as live too, and `unapproved` is empty.
     pub(crate) live_count: usize,
+    /// Kept rule lines the user has not approved, printed under
+    /// `Unapproved` and not live. Empty through the marker's date.
+    pub(crate) unapproved: Vec<String>,
     /// One line per rule whose end could not be checked. Each such
     /// rule stays live, so a failed check never hides a rule.
     pub(crate) warnings: Vec<String>,
 }
 
-/// Prints the kept lines of `rules.md`, a count line, then a warning
-/// per rule it could not check. Each live rule gets its number, counted
-/// from 1 in file order, in place of its `- `. With `prune`, it moves the ended
-/// rules to `rules-archive.md` and prints how many it moved, then the warnings.
+impl SortedRules {
+    /// Returns the kept rules that are live, in file order. A live
+    /// rule is a `- ` line that is not in `unapproved`.
+    pub(crate) fn list_live_rules(&self) -> impl Iterator<Item = &str> {
+        self.kept
+            .iter()
+            .filter(|line| line.starts_with(RULE_START) && !self.unapproved.contains(line))
+            .map(String::as_str)
+    }
+}
+
+/// Prints the kept lines of `rules.md` except the unapproved rules.
+/// Then it prints `Unapproved` with those rules, a count line, then a
+/// warning per rule it could not check. Each live rule gets its number,
+/// counted from 1 in file order, in place of its `- `. With `prune`, it
+/// moves the ended rules to `rules-archive.md` and prints how many it
+/// moved, then the warnings.
 pub fn run_rules(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -94,8 +127,7 @@ pub fn run_rules(
     let _lock = prune
         .then(|| take_file_lock(&run.path().join(RULES_LOCK)))
         .transpose()?;
-    let text = run.read_optional_file("rules.md")?;
-    let sorted = sort_rules(&text, tools, today);
+    let sorted = read_sorted_rules(run, tools, today)?;
     let mut lines = Vec::new();
     if prune {
         // The hashes are read first, so a damaged file stops prune before
@@ -114,6 +146,9 @@ pub fn run_rules(
     } else {
         let mut number = 0;
         for line in &sorted.kept {
+            if sorted.unapproved.contains(line) {
+                continue;
+            }
             match line.strip_prefix(RULE_START) {
                 Some(text) => {
                     number += 1;
@@ -121,6 +156,10 @@ pub fn run_rules(
                 }
                 None => lines.push(line.clone()),
             }
+        }
+        if !sorted.unapproved.is_empty() {
+            lines.push("Unapproved".to_owned());
+            lines.extend(sorted.unapproved.iter().cloned());
         }
         lines.push(format!(
             "{} live rules, {} ended",
@@ -161,6 +200,75 @@ pub(crate) fn sort_rules(text: &str, tools: &Tools<'_>, today: Date) -> SortedRu
         }
     }
     sorted
+}
+
+/// Splits `rules.md` into kept lines and ended rules, then lists each kept
+/// rule the user has not approved in `unapproved`. Through the date in
+/// `rules-adopt-pending`, such rules stay live instead, and `unapproved`
+/// stays empty. `live_count` counts only live rules.
+///
+/// # Errors
+/// `HubError::File` when `rules.md` or `rules-adopt-pending` cannot be
+/// read or parsed, and `HubError::Usage` when `rules-approved.json` is
+/// damaged.
+pub(crate) fn read_sorted_rules(
+    run: &RunFolder,
+    tools: &Tools<'_>,
+    today: Date,
+) -> Result<SortedRules, HubError> {
+    let mut sorted = sort_rules(&run.read_optional_file("rules.md")?, tools, today);
+    let approved = read_approved_hashes(run)?;
+    let unapproved: Vec<String> = sorted
+        .kept
+        .iter()
+        .filter(|line| line.starts_with(RULE_START) && !approved.contains(&hash_line(line)))
+        .cloned()
+        .collect();
+    if unapproved.is_empty() {
+        return Ok(sorted);
+    }
+    match read_adopt_marker(run)? {
+        Some(marker) if today <= marker.until => {
+            sorted.warnings.push(format!(
+                "{} unapproved rules stay live through {}; run hub rules import",
+                unapproved.len(),
+                marker.until
+            ));
+            return Ok(sorted);
+        }
+        Some(marker) => sorted.warnings.push(format!(
+            "unapproved rules stopped counting after {}; run hub rules import",
+            marker.until
+        )),
+        None => {}
+    }
+    sorted.live_count = sorted.live_count.saturating_sub(unapproved.len());
+    sorted.unapproved = unapproved;
+    Ok(sorted)
+}
+
+/// Reads `rules-adopt-pending`, where a missing file means no marker.
+///
+/// # Errors
+/// `HubError::File` when the file cannot be read or parsed.
+fn read_adopt_marker(run: &RunFolder) -> Result<Option<AdoptMarker>, HubError> {
+    let Some(text) = run.read_file_if_exists(ADOPT_MARKER_FILE)? else {
+        return Ok(None);
+    };
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|source| HubError::File {
+            path: run.path().join(ADOPT_MARKER_FILE),
+            source: source.into(),
+        })
+}
+
+/// Removes `rules-adopt-pending`, where a missing file is no error.
+fn remove_adopt_marker(run: &RunFolder) -> io::Result<()> {
+    match fs::remove_file(run.path().join(ADOPT_MARKER_FILE)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
 }
 
 /// Returns whether the end in a rule's tag has come. A date end keeps

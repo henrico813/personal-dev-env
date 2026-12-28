@@ -27,7 +27,7 @@ use super::adapter::{
     replace_refused_characters,
 };
 use super::import::find_unapproved_rules;
-use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, sort_rules};
+use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, read_sorted_rules};
 use crate::commands::Outcome;
 use crate::external::requests::REQUEST_EXPIRY;
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
@@ -350,6 +350,23 @@ fn make_new_ask(
         ));
     }
     let mut lines = build_ask_lines(tools, run, change, now.date())?;
+    if matches!(change, RuleChange::Import) && lines.adopt.is_empty() {
+        let text = run.read_optional_file("rules.md")?;
+        let all_lines = RuleLines {
+            adopt: text
+                .lines()
+                .filter(|line| line.starts_with(RULE_START))
+                .map(str::to_owned)
+                .collect(),
+            ..RuleLines::default()
+        };
+        check_line_forms(&all_lines).map_err(HubError::Usage)?;
+        return Err(HubError::Usage(
+            "every rule in rules.md has the user's approval, so there is nothing \
+             to ask. Run hub rules to read the rules."
+                .to_owned(),
+        ));
+    }
     lines.ask = Some(make_ask_token());
     let action = change.to_approval_action();
     check_before_asking(tools, run, action, &lines, now.date()).map_err(HubError::Usage)?;
@@ -401,13 +418,6 @@ fn build_ask_lines(
         }
         RuleChange::Import => {
             lines.adopt = find_unapproved_rules(run)?;
-            if lines.adopt.is_empty() {
-                return Err(HubError::Usage(
-                    "every rule in rules.md has the user's approval, so there is nothing \
-                     to ask. Run hub rules to read the rules."
-                        .to_owned(),
-                ));
-            }
         }
     }
     Ok(lines)
@@ -435,24 +445,24 @@ fn strip_rule_start(line: &str) -> &str {
 }
 
 /// Returns the line of the live rule that `hub rules` prints with `number`.
+/// Numbers count live rules only, the approved ones, in file order.
+/// Unapproved rules print under `Unapproved` with no number, so they
+/// take no number here.
 fn find_live_rule(
     tools: &Tools<'_>,
     run: &RunFolder,
     number: usize,
     today: Date,
 ) -> Result<String, HubError> {
-    let sorted = sort_rules(&run.read_optional_file("rules.md")?, tools, today);
-    let mut live_rules = sorted
-        .kept
-        .into_iter()
-        .filter(|line| line.starts_with(RULE_START));
+    let sorted = read_sorted_rules(run, tools, today)?;
+    let mut live_rules = sorted.list_live_rules();
     let found = number
         .checked_sub(1)
         .and_then(|index| live_rules.nth(index));
-    found.ok_or_else(|| {
+    found.map(str::to_owned).ok_or_else(|| {
         HubError::Usage(format!(
             "no live rule {number}. hub rules lists {} live rules, numbered from 1. \
-             Run hub rules to read the numbers.",
+                 Run hub rules to read the numbers.",
             sorted.live_count
         ))
     })
@@ -480,7 +490,7 @@ fn check_before_asking(
         .read_optional_file("rules.md")
         .map_err(|error| error.to_string())?;
     for line in &lines.add {
-        check_rule_is_new(tools, &text, line, today)?;
+        check_rule_is_new(tools, run, &text, line, today)?;
     }
     check_lists_fit_action(action, lines)?;
     check_line_forms(lines)?;
@@ -488,20 +498,24 @@ fn check_before_asking(
 }
 
 /// Refuses to add a line that `rules.md` holds, and says whether that rule
-/// is live or ended, since the next step differs.
-fn check_rule_is_new(tools: &Tools<'_>, text: &str, line: &str, today: Date) -> Result<(), String> {
+/// is live or ended, since the next step differs. A live rule is an
+/// approved one, as `hub rules` numbers them.
+fn check_rule_is_new(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    text: &str,
+    line: &str,
+    today: Date,
+) -> Result<(), String> {
     if count_line_copies(text, line) == 0 {
         return Ok(());
     }
     let rule = replace_refused_characters(strip_rule_start(line));
-    let sorted = sort_rules(text, tools, today);
-    let live_rules = sorted
-        .kept
-        .iter()
-        .filter(|kept| kept.starts_with(RULE_START));
-    let live_number = live_rules
+    let sorted = read_sorted_rules(run, tools, today).map_err(|error| error.to_string())?;
+    let live_number = sorted
+        .list_live_rules()
         .zip(1..)
-        .find_map(|(kept, number): (_, usize)| (kept == line).then_some(number));
+        .find_map(|(kept, number)| (kept == line).then_some(number));
     Err(match live_number {
         Some(number) => format!(
             "rules.md already holds '{rule}' as live rule {number}, so there is nothing \
