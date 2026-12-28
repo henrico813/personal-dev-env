@@ -10,15 +10,17 @@ import type { HelpSection } from "./help.ts";
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
-    usage: "answer questions, one a screen",
-    title: "/q: answer waiting questions, one a screen",
+    usage: "go through all that waits, one a screen",
+    title: "/q: all that waits on you, one a screen",
     rows: [
-      { term: "", text: "Pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept." },
+      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval." },
       { term: "a b c", text: "pick that choice" },
       { term: "1 2 3", text: "pick by place, so 2 picks b" },
       { term: "Enter", text: "pick the (rec) choice, or save a pick" },
       { term: "t", text: "type an answer" },
-      { term: "n p", text: "next or previous question" },
+      { term: "g", text: "go to the session's tab, with hub go" },
+      { term: "x", text: "end a flag wait; Enter runs hub unflag, Esc keeps it" },
+      { term: "n p", text: "next or previous wait" },
       { term: "Up Down", text: "scroll the question" },
       { term: "r", text: "read the board again" },
       { term: "?", text: "close, and print this help" },

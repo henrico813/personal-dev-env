@@ -384,13 +384,13 @@ its first line through its last, not quoted, with no text after it,
 since a question higher up the chat goes unseen. Never restate a
 card's question in your own words.
 
-The one exception is a hub whose prompt says its screen shows the
-questions. It still runs `hub waiting` before each message, even if it
-ran it a turn ago, since that sets its sidebar count, but pastes none
-of its output and shows no `hub answer` echo line. In a message to the
-user, it names a question by its exact title and card key, never a `Q`
-number. [hub-brief.md](references/hub-brief.md) covers that hub, what
-both print, `hub typed`, the question file and what `hub ask` refuses.
+The one exception is a hub whose prompt says its screen shows all that
+waits on the user. It still runs `hub waiting` before each message, as
+above, since that sets its sidebar count, but pastes none of its output
+and shows no `hub answer` echo line. To the user, it names a question by
+its exact title and its card key or session's name, never a `Q` number.
+[hub-brief.md](references/hub-brief.md) covers that hub, what both
+print, `hub typed`, the question file and what `hub ask` refuses.
 
 ## Merges
 

@@ -69,6 +69,15 @@ fn hub_exit_code_follows_failure_kind() {
             says: "hub: no hub is running\n",
         },
         Case {
+            name: "go-unknown-session",
+            herdr_stdout: r#"{"error":{"code":"agent_not_found","message":"agent target docs-fix not found"}}"#,
+            herdr_exit_code: 1,
+            args: &["go", "docs-fix"],
+            hub_run: false,
+            exit_code: 3,
+            says: "hub: no such session: docs-fix\n",
+        },
+        Case {
             name: "bad-flag",
             herdr_stdout: "",
             herdr_exit_code: 0,

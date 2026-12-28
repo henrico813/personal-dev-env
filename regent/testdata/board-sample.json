@@ -36,6 +36,14 @@
       "if_no_reply": "wait for tonight.", "asked_on": "2026-12-14"
     }
   ],
+  "session_questions": [
+    {
+      "id": "sq:7", "session": "pr-143-review", "title": "Title ok?",
+      "text": ["The pull request title is: Show every wait in one list."],
+      "choices": [{"label": "A", "text": "keep it"}, {"label": "B", "text": "shorten it"}],
+      "recommended": "A", "recommended_why": "it names the change", "if_no_reply": null
+    }
+  ],
   "waiting_sessions": [
     {"name": "infra-notes", "why": "blocked"},
     {"name": "docs-fix", "why": "needs you, hand off"}

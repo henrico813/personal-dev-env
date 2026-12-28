@@ -80,7 +80,7 @@ one used last.
   unflag   Clear the \"needs you\" mark
   alive    Is an OpenCode session alive
   requests Approval requests and state
-  go       Show the next hub
+  go       Show a tab or the next hub
   gather   Put hubs at the sidebar top
   desk     Make the user's desk
   restore-sidebar Put back hubs and desk
@@ -679,13 +679,17 @@ a merge, a done card, or never
         #[arg(long)]
         json: bool,
     },
-    /// Show the next hub
+    /// Show a tab or the next hub
     ///
-    /// Shows the hub after the one you look at, in sidebar order,
-    /// wrapping to the first. A hub is an agent whose name ends in
-    /// -hub-N. In Herdr, the prefix key then shift+h runs it.
-    #[command(after_help = "Example: hub go")]
-    Go,
+    /// With a name, shows that session's tab. With none, shows the hub
+    /// after the one you look at, in sidebar order, wrapping to the
+    /// first. A hub is an agent whose name ends in -hub-N. In Herdr,
+    /// the prefix key then shift+h runs `hub go`.
+    #[command(after_help = "Example: hub go docs-fix")]
+    Go {
+        /// The session to show, or none for the next hub
+        name: Option<AgentName>,
+    },
     /// Put hubs at the sidebar top
     ///
     /// Moves every hub's workspace on this machine to the top of the
@@ -984,7 +988,7 @@ impl Command {
             Command::Unflag { .. } => "unflag",
             Command::Alive { .. } => "alive",
             Command::Requests { .. } => "requests",
-            Command::Go => "go",
+            Command::Go { .. } => "go",
             Command::Gather => "gather",
             Command::Desk { .. } => "desk",
             Command::RestoreSidebar { .. } => "restore-sidebar",
@@ -1187,7 +1191,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Auto { .. }
         | Command::Alive { .. }
         | Command::Requests { .. }
-        | Command::Go
+        | Command::Go { .. }
         | Command::Gather
         | Command::Desk { .. }
         | Command::RestoreSidebar { .. }
@@ -1455,7 +1459,7 @@ mod tests {
                 },
                 false,
             ),
-            ("go", Command::Go, false),
+            ("go", Command::Go { name: None }, false),
             ("gather", Command::Gather, false),
             ("desk", Command::Desk { step: None }, false),
         ];

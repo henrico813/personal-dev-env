@@ -1,29 +1,46 @@
 /**
- * The /q answer screen. It shows one waiting question at a time, labels
- * each choice with the key that picks it, and asks for a confirm before
- * it saves. It replaces the input box through `ctx.ui.custom()` until
- * the user closes it. Start with `openAnswerScreen`.
+ * The /q screen. It shows one wait of the wait list at a time. On a
+ * card or session question it labels each choice with the key that
+ * picks it and asks for a confirm before it saves. On any other wait it
+ * shows the wait and the key or command that acts on it, such as `g`
+ * for a session's tab. It replaces the input box through
+ * `ctx.ui.custom()` until the user closes it. Start with
+ * `openAnswerScreen`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, decodeKittyPrintable, Input, Key, matchesKey } from "@earendil-works/pi-tui";
 import { Text, type TUI, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { ANSWER_MESSAGE_TYPE, type AnswerDetails, findChoiceByKey } from "./answers.ts";
-import type { PickedAnswer, SaveOutcome } from "./answers.ts";
-import { type BoardState, describeNoQuestions, listVisibleQuestions, type Question } from "./board.ts";
+import { ANSWER_MESSAGE_TYPE, type ActResult, type AnswerDetails, drawWait, END_REASON, findChoiceByKey, findFlagSession } from "./answers.ts";
+import { listWaitScreens, type PickedAnswer, type SaveOutcome, type WaitScreen } from "./answers.ts";
+import { type BoardState, describeNoBoard, findUnreadReason, isWaitHidden, type Question } from "./board.ts";
+import type { SessionQuestion, Wait } from "./board.ts";
 import { type ColorKind, paint } from "./colors.ts";
 
 /** What the screens ask of the rest of the extension. */
 export interface AnswerActions {
   /** Saves the answer, sends the answer message, and asks for a read. */
   saveAndTellHub(question: Question, pick: PickedAnswer): Promise<SaveOutcome>;
+  /** Saves a session question's answer with `hub answer --wait`, sends the answer message, and asks for a read. */
+  saveSessionAndTellHub(question: SessionQuestion, pick: PickedAnswer): Promise<SaveOutcome>;
+  /** Runs the hub command of `key` on `wait`, hides a wait it ended, and asks for a read when the result says so. */
+  runWaitKey(wait: Wait, key: string): Promise<ActResult>;
   /** Asks for a board read now. */
   readBoardNow(): void;
   /** Prints a command's help into the chat, such as `q` for `/q --help`. */
   showHelp(command: string): void;
 }
 
-/** Where the screen is in one question's answer. */
-type Mode = "choices" | "typing" | "confirm" | "saving";
+/** A card or session question's screen, which takes choices. */
+type QuestionScreen = Exclude<WaitScreen, { kind: "other" }>;
+
+/** The screen of a wait that is not a question, which takes `g` or `x`. */
+type OtherScreen = Extract<WaitScreen, { kind: "other" }>;
+
+/**
+ * Where the screen is in one wait. `ending` shows the `hub unflag`
+ * line that `x` runs on Enter, and `saving` waits for a hub command.
+ */
+type Mode = "choices" | "typing" | "confirm" | "ending" | "saving";
 
 /**
  * Rows of question text shown at once. With the arrow row below them, a
@@ -32,23 +49,30 @@ type Mode = "choices" | "typing" | "confirm" | "saving";
 const TEXT_ROWS = 3;
 
 /**
- * Opens the answer screen on the newest question, or shows a notice
- * when the board is not read yet or no question waits. Resolves when
- * the screen closes.
+ * Opens the screen on the first wait of the wait list, or shows a notice
+ * when the board is not read yet or nothing waits. When the questions or
+ * the wait list went unread, the first screen's last row says why.
+ * Resolves when the screen closes.
  */
 export async function openAnswerScreen(
   ctx: ExtensionCommandContext,
   state: BoardState,
   actions: AnswerActions,
 ): Promise<void> {
-  const notice = describeNoQuestions(state);
-  if (notice !== null) {
-    ctx.ui.notify(notice, "info");
+  const board = state.last;
+  if (board === null) {
+    ctx.ui.notify(describeNoBoard(state), "info");
+    return;
+  }
+  const listScreens = (): WaitScreen[] => listWaitScreens(state.last ?? board, (wait) => isWaitHidden(state, wait));
+  const unread = findUnreadReason(board);
+  if (listScreens().length === 0) {
+    ctx.ui.notify(unread ?? NOTHING_WAITS, "info");
     return;
   }
   const closing = await ctx.ui.custom<string | null>((tui, theme, _keybindings, done) => {
-    const listQuestions = (): Question[] => listVisibleQuestions(state);
-    const screen = new AnswerScreen(listQuestions, actions, tui, theme, done);
+    const screen = new AnswerScreen(listScreens, actions, tui, theme, done);
+    if (unread !== null) screen.showProblem(unread);
     state.screen = screen;
     return screen;
   });
@@ -67,10 +91,13 @@ export function registerAnswerLine(pi: ExtensionAPI): void {
   });
 }
 
+/** What `/q` says when the wait list is empty, the words of `hub waiting`. */
+const NOTHING_WAITS = "Nothing waits on you";
+
 /** The component `ctx.ui.custom()` shows for /q. */
 class AnswerScreen implements Component, Focusable {
-  private questions: Question[];
-  private readonly listQuestions: () => Question[];
+  private screens: WaitScreen[];
+  private readonly listScreens: () => WaitScreen[];
   private readonly actions: AnswerActions;
   private readonly tui: TUI;
   private readonly theme: Theme;
@@ -87,9 +114,9 @@ class AnswerScreen implements Component, Focusable {
   private hasFocus = false;
   private closed = false;
 
-  constructor(listQuestions: () => Question[], actions: AnswerActions, tui: TUI, theme: Theme, done: (closing: string | null) => void) {
-    this.listQuestions = listQuestions;
-    this.questions = listQuestions();
+  constructor(listScreens: () => WaitScreen[], actions: AnswerActions, tui: TUI, theme: Theme, done: (closing: string | null) => void) {
+    this.listScreens = listScreens;
+    this.screens = listScreens();
     this.actions = actions;
     this.tui = tui;
     this.theme = theme;
@@ -113,12 +140,19 @@ class AnswerScreen implements Component, Focusable {
     this.input.focused = value;
   }
 
+  /** Shows `text` in red on the last row until the next key. */
+  showProblem(text: string): void {
+    this.setStatus(text, "problem");
+  }
+
   /** Returns the screen's rows, each no wider than `width`. */
   render(width: number): string[] {
-    const question = this.questions[this.index];
-    if (question === undefined) return [];
+    const screen = this.screens[this.index];
+    if (screen === undefined) return [];
+    if (screen.kind === "other") return this.drawOtherWait(screen, width);
+    const question = screen.question;
     const rows = [
-      this.drawHeading(question, width),
+      this.drawHeading(screen, width),
       ...this.drawTitle(question, width),
       ...this.drawText(question, width),
     ];
@@ -136,12 +170,15 @@ class AnswerScreen implements Component, Focusable {
   }
 
   /**
-   * Handles one key. A letter or digit picks, Enter picks the recommended
-   * choice or saves a pick, t types, n and p move, and Esc goes back.
+   * Handles one key. On a question a letter or digit picks, Enter picks
+   * the recommended choice or saves a pick, and t types. On another
+   * wait g goes to its tab and x ends it after Enter. n and p move, and
+   * Esc goes back.
    */
   handleInput(data: string): void {
     if (this.mode === "typing") this.input.handleInput(data);
     else if (this.mode === "confirm") this.handleConfirmKey(data);
+    else if (this.mode === "ending") this.handleEndKey(data);
     else if (this.mode === "choices") this.handleChoiceKey(data);
     this.tui.requestRender();
   }
@@ -151,49 +188,72 @@ class AnswerScreen implements Component, Focusable {
   }
 
   /**
-   * Takes the questions of the newest read. The place stays on the same
-   * question. When that question is gone, someone answered it
-   * elsewhere, and the screen says so.
+   * Takes the waits of the newest read. The place stays on the same
+   * wait. When that wait is gone, it was answered or ended elsewhere,
+   * and the screen says so.
    */
   refresh(): void {
-    // Swapping the list during a save could show the wrong question,
-    // so `savePick` refreshes when it ends.
+    // Swapping the list during a save could show the wrong wait,
+    // so `savePick` and `runKey` refresh when they end.
     if (this.mode === "saving") return;
-    const current = this.questions[this.index];
-    const questions = this.listQuestions();
-    this.questions = questions;
-    const kept = questions.findIndex(
-      (question) => question.key === current?.key && question.card_number === current.card_number,
-    );
+    const current = this.screens[this.index];
+    const screens = this.listScreens();
+    this.screens = screens;
+    const kept = screens.findIndex((screen) => screen.wait.id === current?.wait.id);
     if (kept >= 0) {
       this.index = kept;
     } else if (current !== undefined) {
-      this.showQuestion(Math.min(this.index, questions.length - 1));
-      this.setStatus(`'${current.title}' was answered elsewhere`, "quiet");
+      this.showWait(Math.min(this.index, screens.length - 1));
+      this.setStatus(`'${describeScreen(current)}' no longer waits`, "quiet");
     }
     // The last row's message, such as a save's note, goes out as the closing notice.
-    if (questions.length === 0) this.closeOnce(this.status === "" ? "No questions wait" : this.status);
+    if (screens.length === 0) this.closeOnce(this.status === "" ? NOTHING_WAITS : this.status);
     this.tui.requestRender();
   }
 
-  /** Draws the card key and title, cut with `~`, and the place, such as `1 of 24`. */
-  private drawHeading(question: Question, width: number): string {
-    const place = `${this.index + 1} of ${this.questions.length}`;
+  /**
+   * Draws a wait that is not a question. Its last row is the keys, a
+   * status, `Working...` while a command runs, or in `ending` mode the
+   * `hub unflag` line with `Enter / Esc` under it.
+   */
+  private drawOtherWait(screen: OtherScreen, width: number): string[] {
+    const place = { index: this.index, total: this.screens.length };
+    // `drawWait` ends with the keys row, which the mode or a status replaces.
+    const rows = drawWait(screen, place, width, new Date());
+    const keys = rows.pop() ?? "";
+    const flagged = findFlagSession(screen.wait);
+    if (this.mode === "ending" && flagged !== null) {
+      const command = `hub unflag ${flagged} --why "${END_REASON}"`;
+      return [...rows, ...wrapTextWithAnsi(command, width), "Enter / Esc"];
+    }
+    const hasStatus = this.mode !== "saving" && this.status !== "";
+    const last = this.mode === "saving" ? "Working..." : hasStatus ? this.status : keys;
+    return [...rows, ...wrapTextWithAnsi(paint(hasStatus ? this.statusKind : "quiet", last), width)];
+  }
+
+  /**
+   * Draws the card key and title or the session's name, then `· held`
+   * for a held question, cut with `~`, and the place, such as `1 of 24`.
+   */
+  private drawHeading(screen: QuestionScreen, width: number): string {
+    const place = `${this.index + 1} of ${this.screens.length}`;
     const room = Math.max(0, width - place.length - 2);
-    const card = truncateToWidth(`${question.key} ${question.card_title}`, room, "~");
+    const isHeld = screen.wait.number === null;
+    const asker = screen.kind === "question" ? `${screen.question.key} ${screen.question.card_title}` : screen.question.session;
+    const card = truncateToWidth(isHeld ? `${asker} · held` : asker, room, "~");
     const gap = " ".repeat(Math.max(1, width - visibleWidth(card) - place.length));
     return truncateToWidth(card + gap + place, width);
   }
 
   /** Draws the title in bold on at most two rows, cut with `~`. */
-  private drawTitle(question: Question, width: number): string[] {
+  private drawTitle(question: Question | SessionQuestion, width: number): string[] {
     const [first = "", ...rest] = wrapTextWithAnsi(question.title, width);
     const rows = rest.length === 0 ? [first] : [first, truncateToWidth(rest.join(" "), width, "~")];
     return rows.map((row) => this.theme.bold(row));
   }
 
   /** Draws the rows of question text that fit, and an arrow when more follows. */
-  private drawText(question: Question, width: number): string[] {
+  private drawText(question: Question | SessionQuestion, width: number): string[] {
     const why = [question.recommended, question.recommended_why].filter(Boolean).join(", ");
     const paragraphs = why === "" ? question.text : [...question.text, `Recommended: ${why}`];
     const lines = paragraphs.flatMap((paragraph) => wrapTextWithAnsi(paragraph, width));
@@ -204,7 +264,7 @@ class AnswerScreen implements Component, Focusable {
   }
 
   /** Returns the last row, which says what to press now. */
-  private describeKeys(question: Question): string {
+  private describeKeys(question: Question | SessionQuestion): string {
     if (this.mode === "saving") return "Saving...";
     if (this.status !== "") return this.status;
     if (this.mode === "typing") return "Enter next  Esc back";
@@ -218,24 +278,53 @@ class AnswerScreen implements Component, Focusable {
     return `${labels}${rec}  n p  t type  ?  Esc`;
   }
 
-  /** Picks a choice, starts typing, moves, or closes. */
+  /** Picks a choice, starts typing, runs `g` or `x`, moves, or closes. */
   private handleChoiceKey(data: string): void {
-    const question = this.questions[this.index];
-    if (question === undefined) return;
+    const screen = this.screens[this.index];
+    if (screen === undefined) return;
     this.setStatus("", "quiet");
     const key = readPrintableKey(data);
+    const question = screen.kind === "other" ? null : screen.question;
+    const isQuestion = question !== null;
+    const hasKey = key !== null;
     // A choice label wins over the keys below, so a choice N stays pickable.
-    const choice = key === null ? null : findChoiceByKey(question, key);
+    const choice = isQuestion && hasKey ? findChoiceByKey(question, key) : null;
     if (choice !== null) return this.choosePick({ kind: "choice", choice });
-    if (matchesKey(data, Key.enter)) return this.chooseRecommended(question);
+    if (screen.kind === "other") {
+      const handled = this.handleWaitKey(screen, key);
+      if (handled) return;
+    }
+    const isEnter = matchesKey(data, Key.enter);
+    if (isEnter && isQuestion) return this.chooseRecommended(question);
     if (matchesKey(data, Key.escape)) return this.closeOnce(null);
     if (matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
     else if (matchesKey(data, Key.down)) this.scroll += 1;
-    else if (key === "n" || matchesKey(data, Key.right)) this.showQuestion(this.index + 1);
-    else if (key === "p" || matchesKey(data, Key.left)) this.showQuestion(this.index - 1);
-    else if (key === "t") this.startTyping();
+    else if (key === "n" || matchesKey(data, Key.right)) this.showWait(this.index + 1);
+    else if (key === "p" || matchesKey(data, Key.left)) this.showWait(this.index - 1);
+    else if (key === "t" && isQuestion) this.startTyping();
     else if (key === "r") this.actions.readBoardNow();
     else if (key === "?") this.closeWithHelp();
+  }
+
+  /**
+   * Runs `g`, and shows the `hub unflag` line for `x` on a flag wait.
+   * Returns false for any other key, so the shared keys run.
+   */
+  private handleWaitKey(screen: OtherScreen, key: string | null): boolean {
+    if (key === "x" && findFlagSession(screen.wait) !== null) {
+      this.mode = "ending";
+      return true;
+    }
+    if (key !== "g") return false;
+    void this.runKey(screen, "g");
+    return true;
+  }
+
+  /** Ends the wait on Enter, or goes back on Esc. */
+  private handleEndKey(data: string): void {
+    const screen = this.screens[this.index];
+    if (matchesKey(data, Key.enter) && screen?.kind === "other") void this.runKey(screen, "x");
+    else if (matchesKey(data, Key.escape)) this.mode = "choices";
   }
 
   /** Saves on Enter, or drops the pick on Esc. */
@@ -260,7 +349,7 @@ class AnswerScreen implements Component, Focusable {
     this.done(closing);
   }
 
-  private chooseRecommended(question: Question): void {
+  private chooseRecommended(question: Question | SessionQuestion): void {
     const choice = question.choices.find((option) => option.label === question.recommended);
     if (choice === undefined) this.setStatus("no recommended choice; press a letter", "quiet");
     else this.choosePick({ kind: "choice", choice });
@@ -282,9 +371,9 @@ class AnswerScreen implements Component, Focusable {
     this.mode = "typing";
   }
 
-  /** Moves to the question at `index`, if there is one, with no pick. */
-  private showQuestion(index: number): void {
-    if (index < 0 || index >= this.questions.length) return;
+  /** Moves to the wait at `index`, if there is one, with no pick. */
+  private showWait(index: number): void {
+    if (index < 0 || index >= this.screens.length) return;
     this.index = index;
     this.scroll = 0;
     this.pick = null;
@@ -292,17 +381,21 @@ class AnswerScreen implements Component, Focusable {
   }
 
   /**
-   * Saves the pick once. A saved question leaves the screen; a kept one
-   * stays with the reason on the last row.
+   * Saves the pick once, with `hub answer --wait` for a session question.
+   * A saved question leaves the screen; a kept one stays with the reason
+   * on the last row.
    */
   private async savePick(): Promise<void> {
-    const question = this.questions[this.index];
+    const screen = this.screens[this.index];
     const pick = this.pick;
-    if (question === undefined || pick === null) return;
+    if (screen === undefined || screen.kind === "other" || pick === null) return;
     this.mode = "saving";
     this.tui.requestRender();
     try {
-      this.showOutcome(question, await this.actions.saveAndTellHub(question, pick));
+      const outcome = screen.kind === "question"
+        ? await this.actions.saveAndTellHub(screen.question, pick)
+        : await this.actions.saveSessionAndTellHub(screen.question, pick);
+      this.showOutcome(screen, outcome);
     } catch (error) {
       this.setStatus(`save failed: ${String(error)}; press r`, "problem");
     } finally {
@@ -314,16 +407,47 @@ class AnswerScreen implements Component, Focusable {
   }
 
   /** Drops a saved question from the list, or says why it was kept. */
-  private showOutcome(question: Question, outcome: SaveOutcome): void {
+  private showOutcome(screen: QuestionScreen, outcome: SaveOutcome): void {
     if (outcome.kind === "kept") {
       this.setStatus(`not saved: ${outcome.reason}; press r`, "problem");
       return;
     }
-    this.questions = this.questions.filter((other) => other !== question);
-    this.index = Math.min(this.index, Math.max(0, this.questions.length - 1));
-    this.scroll = 0;
+    this.dropScreen(screen);
     this.setStatus(outcome.kind === "saved-with-note" ? outcome.note : "", "held");
   }
+
+  /**
+   * Runs the hub command of `g` or `x` once. A wait it ended leaves the
+   * screen; the command's first line or its error shows on the last row.
+   */
+  private async runKey(screen: OtherScreen, key: string): Promise<void> {
+    this.mode = "saving";
+    this.tui.requestRender();
+    try {
+      const result = await this.actions.runWaitKey(screen.wait, key);
+      const ended = result.ok && result.reread;
+      if (ended) this.dropScreen(screen);
+      this.setStatus(result.line, result.ok ? "quiet" : "problem");
+    } catch (error) {
+      this.setStatus(`${key} failed: ${String(error)}; press r`, "problem");
+    } finally {
+      // A screen left in "saving" ignores every key, Esc included.
+      this.mode = "choices";
+      this.refresh();
+    }
+  }
+
+  /** Takes `screen` off the list and keeps the place on the next wait. */
+  private dropScreen(screen: WaitScreen): void {
+    this.screens = this.screens.filter((other) => other !== screen);
+    this.index = Math.min(this.index, Math.max(0, this.screens.length - 1));
+    this.scroll = 0;
+  }
+}
+
+/** Returns the words that name a wait in a status line, a question's title or the wait's text. */
+function describeScreen(screen: WaitScreen): string {
+  return screen.kind === "other" ? screen.wait.text : screen.question.title;
 }
 
 /** Returns the printable character a key sends, such as `a`, or null. */

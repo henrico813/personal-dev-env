@@ -1006,6 +1006,26 @@ result it sends the phone one notification, titled
 the reason. The same result again sends nothing, even after a restart,
 since the watch keeps the last result in `hub/update-seen.json`.
 
+While the user is away, the watch also reads the wait list once a
+minute, as `hub waiting` lists it. When waits came in since its last
+look, it sends the phone one notification, titled `1 new wait` or
+`3 new waits`, whose text names the first five as session or card
+and text, such as `docs-fix needs the API key`, then `+2 more`.
+`hub/wait-notices.json` keeps each sent wait by its ID and asked
+time, so each wait is sent once, even after a restart. A wait that
+leaves the list and comes back, such as a card that stalls again, is
+sent again, since the file drops each wait a whole read no longer
+lists. A session flagged again gets a new asked time, so it is sent
+again too. A read that could not list every wait sends and drops
+nothing that minute. When the file is missing, and at the start of
+each away period, the watch saves the waits listed then as sent and
+sends nothing, so a wait filed in the minute before `hub away` never
+reaches the phone. A file that does not parse stops these
+notifications, and the watch logs `wait notice not sent` with the
+parse error. To recover, delete
+`~/.local/state/pde/hub/wait-notices.json`; the next check saves the
+waits listed then and sends nothing.
+
 The watch also does what `hub restore-sidebar` does in each check.
 Every 5 minutes it sets the missing `go_to` tags and the desk row on
 each saved machine too, for a machine whose Herdr runs without the
@@ -1363,6 +1383,9 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   `waiting_sessions` with the `name` and `why` of each session that
   waits in its tab, each waiting question split into `text`,
   `choices`, `recommended`, `recommended_why` and `if_no_reply`,
+  `session_questions`, each question saved with `hub ask --session`,
+  oldest first, with its `id`, `session` and `title` and the same
+  split parts,
   the ACTIVE and IN REVIEW counts with their limits, the five
   newest SINCE YOU LEFT rows over all events, `problems`, and
   `away_since`, the time the user went away as `away.json` saves it,
@@ -1511,9 +1534,11 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   neither shape exits 2 with
   `hub knows no program whose session IDs look like SESSION`.
 - `hub go` shows the next hub in the sidebar and prints
-  `showing NAME`. `hub gather` moves the hubs' workspaces, and the
-  desk, to the top of the sidebar, sets Herdr's agent list as
-  `hub restore-sidebar` does, and prints
+  `showing NAME`. `hub go NAME` shows the tab of the session NAME
+  instead, as regent's `/q` does on `g`, and exits 3 with
+  `no such session: NAME` when Herdr has none. `hub gather` moves
+  the hubs' workspaces, and the desk, to the top of the sidebar,
+  sets Herdr's agent list as `hub restore-sidebar` does, and prints
   `at the top: IDS` with the workspace IDs. Both exit 3 with
   `no hub is running`.
 - `hub desk` makes the `desk` workspace when it is missing, with

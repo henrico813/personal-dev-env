@@ -26,8 +26,8 @@ use crate::shared::questions::{OpenQuestion, split_open_items};
 use crate::shared::request_match::is_request_from;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::waits::{
-    Fault, Wait, WaitFacts, list_wait_numbers, list_waits, read_pane_lines, read_session_waits,
-    set_gone_sessions,
+    Fault, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers, list_waits,
+    read_pane_lines, read_session_waits, set_gone_sessions,
 };
 use crate::shared::{HubError, Tools, events, facts, format_span};
 use crate::watch::{self, stall};
@@ -110,6 +110,10 @@ pub(crate) struct BoardReading {
     /// `list_waits` gives it. A read saved before this field holds none.
     #[serde(default)]
     pub waits: Vec<Wait>,
+    /// The saved session questions the wait list was read from, oldest
+    /// first, so the board reply can give their choices.
+    #[serde(default)]
+    pub session_questions: Vec<SessionWait>,
 }
 
 /// One card and the sessions that work on it.
@@ -326,6 +330,7 @@ pub(crate) fn read_reading_with_cards(
             board,
             approvals: list_approvals(&pending, &agents, now.timestamp()),
             waits: Vec::new(),
+            session_questions: Vec::new(),
         };
         return Ok(add_wait_list(tools, reading, &agents, now.timestamp()));
     };
@@ -453,40 +458,45 @@ pub(crate) fn read_reading_with_cards(
         board,
         approvals: list_approvals(&pending, &agents, now.timestamp()),
         waits: Vec::new(),
+        session_questions: Vec::new(),
     };
     Ok(add_wait_list(tools, reading, &agents, now.timestamp()))
 }
 
-/// Returns `reading` with its wait list filled. When a file the list
-/// needs cannot be read, the list stays empty and a problem line says
-/// why, since a list that left waits out would give a wrong count.
+/// Returns `reading` with its wait list and session questions filled.
+/// When a file the list needs cannot be read, both stay empty and a
+/// problem line says why, since a list that left waits out would give
+/// a wrong count.
 fn add_wait_list(
     tools: &Tools<'_>,
     mut reading: BoardReading,
     agents: &[Agent],
     now: Timestamp,
 ) -> BoardReading {
-    match list_board_waits(tools, &reading, agents, now) {
-        Ok(waits) => reading.waits = waits,
+    match list_board_waits_and_questions(tools, &reading, agents, now) {
+        Ok((waits, session_questions)) => {
+            reading.waits = waits;
+            reading.session_questions = session_questions;
+        }
         Err(error) => reading.problems.push(format!("waits: {error}")),
     }
     reading
 }
 
-/// Returns the wait list of `reading`, with the saved session waits
-/// and each blocked pane's newest line, which it reads here. It reads
-/// the Q numbers `hub waiting` saved and gives no new one.
+/// Returns the wait list of `reading` and the saved session questions.
+/// It reads the saved session waits and each blocked pane's newest line
+/// here, and the Q numbers `hub waiting` saved, giving no new one.
 ///
 /// # Errors
 ///
 /// `HubError::File` when the session waits or the Q numbers cannot be
 /// read.
-fn list_board_waits(
+fn list_board_waits_and_questions(
     tools: &Tools<'_>,
     reading: &BoardReading,
     agents: &[Agent],
     now: Timestamp,
-) -> Result<Vec<Wait>, HubError> {
+) -> Result<(Vec<Wait>, Vec<SessionWait>), HubError> {
     let mut session_waits = read_session_waits(tools.state_folder)?.waits;
     set_gone_sessions(tools, &mut session_waits, Some(agents));
     let batch = read_batch(tools.state_folder, NumberFile::Questions)?;
@@ -505,7 +515,7 @@ fn list_board_waits(
         })
         .into_iter()
         .collect();
-    Ok(list_waits(&WaitFacts {
+    let waits = list_waits(&WaitFacts {
         cards: &reading.cards,
         questions: &reading.questions,
         approvals: &reading.approvals,
@@ -515,7 +525,9 @@ fn list_board_waits(
         pane_lines: &pane_lines,
         numbers: &numbers,
         now,
-    }))
+    });
+    session_waits.retain(|wait| wait.kind == SessionWaitKind::Question);
+    Ok((waits, session_waits))
 }
 
 /// What the board read gathered about the cards' sessions, pull

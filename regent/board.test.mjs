@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { describeStripRow, describeWait, drawStrip, hideSaved, listVisibleQuestions, makeBoardState, readBoard, showWaitingCount } from "./board.ts";
+import { describeStripRow, describeWait, drawStrip, hideSaved, hideWait, listVisibleQuestions, makeBoardState, makeVisibleBoard, readBoard, showWaitingCount } from "./board.ts";
 
 /** The sample `hub board --json` reply, with every kind of wait but a fault. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
@@ -392,6 +392,26 @@ describe("listVisibleQuestions", () => {
     clock.now = 3000;
     await readBoard(exec, state);
     assert.deepEqual(listVisibleQuestions(state), [question, other]);
+  });
+});
+
+describe("hideWait", () => {
+  /** A wait ended in `/q` must leave the strip's count at once, and come back only if a later read still lists it. */
+  test("hideWait hides a wait until next read", async () => {
+    const clock = { now: 1000 };
+    const state = makeBoardState(() => {}, () => clock.now);
+    const exec = makeExecFromRuns([makeExitZeroRun(SAMPLE), makeExitZeroRun(SAMPLE)]);
+    await readBoard(exec, state);
+
+    clock.now = 2000;
+    hideWait(state, "flag:docs-fix");
+    const hidden = makeVisibleBoard(state);
+    assert.equal(hidden.waiting_count, 8);
+    assert.equal(hidden.waits.some((wait) => wait.id === "flag:docs-fix"), false);
+
+    clock.now = 3000;
+    await readBoard(exec, state);
+    assert.equal(makeVisibleBoard(state).waiting_count, 9);
   });
 });
 

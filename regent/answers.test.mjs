@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { findChoiceByKey, formatAnswerMessage, PROMPT_LINE, saveAnswer } from "./answers.ts";
+import { actOnWait, drawWait, findChoiceByKey, formatAnswerMessage, listWaitScreens, PROMPT_LINE, saveAnswer, saveSessionAnswer } from "./answers.ts";
 
 /** The sample's question, DEMO-102 Q1, with choices A and B. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
 const QUESTION = JSON.parse(SAMPLE).questions[0];
+
+/** The sample reply, whose nine waits hold every kind `/q` draws. */
+const BOARD = JSON.parse(SAMPLE);
+
+/** Returns the sample wait with `id`, such as the flag wait `flag:docs-fix`. */
+const findWait = (id) => BOARD.waits.find((wait) => wait.id === id);
+
+/** A flag wait whose session is gone, as the hub lists it. */
+const GONE_FLAG = { ...findWait("flag:docs-fix"), answer_with: "hub unflag docs-fix --why" };
+
+/** Noon on 2026-12-14 in the PC's zone, the day the sample's waits were asked. */
+const NOON = new Date(2026, 11, 14, 12, 0);
 
 /** The answer message's details for choice B of the sample question. */
 const DETAILS = {
@@ -115,6 +127,156 @@ describe("formatAnswerMessage", () => {
 
       assert.equal(lines[0], lead, id);
       assert.equal(lines.includes(`Note: ${note}`), note !== null, id);
+    }
+  });
+
+  /** The hub agent relays a session answer to the session, so the text must name it and the wait, not a card. */
+  test("formatAnswerMessage names session and wait", () => {
+    const details = { key: "pr-143-review", title: "Title ok?", label: "A", text: "keep it", note: null, wait: "sq:7" };
+
+    const text = formatAnswerMessage(details);
+
+    assert.match(text, /^Session: pr-143-review$/m);
+    assert.match(text, /^Wait: sq:7$/m);
+    assert.doesNotMatch(text, /^Card:/m);
+  });
+});
+
+describe("saveSessionAnswer", () => {
+  /** `hub answer KEY Qn` cannot find a session question, so only `--wait` with the wait ID saves it. */
+  test("saveSessionAnswer answers through hub answer --wait", async () => {
+    const question = BOARD.session_questions[0];
+    const typed = { kind: "typed", text: "-1 day" };
+    const calls = [];
+    const exec = async (command, args) => {
+      calls.push([command, ...args]);
+      return makeAnswerRun({});
+    };
+
+    const outcome = await saveSessionAnswer(exec, question, typed);
+
+    assert.equal(outcome.kind, "saved");
+    assert.deepEqual(calls, [["hub", "answer", "--wait", "sq:7", "--", "-1 day"]]);
+  });
+});
+
+describe("listWaitScreens", () => {
+  /** `/q` must reach every wait `hub waiting` lists; a skipped wait is what the user never sees. */
+  test("listWaitScreens keeps every wait and joins questions", () => {
+    const screens = listWaitScreens(BOARD, () => false);
+    const withoutRows = listWaitScreens({ ...BOARD, questions: [] }, () => false);
+
+    assert.deepEqual(screens.map((screen) => [screen.wait.id, screen.kind]), [
+      ["apv:A1c57b6", "other"],
+      ["DEMO-102:1", "question"],
+      ["DEMO-31:3", "question"],
+      ["sq:7", "session_question"],
+      ["flag:docs-fix", "other"],
+      ["blocked:p3:12", "other"],
+      ["card:DEMO-7", "other"],
+      ["review:DEMO-14", "other"],
+      ["review:DEMO-15", "other"],
+    ]);
+    assert.equal(withoutRows.find((screen) => screen.wait.id === "DEMO-102:1")?.kind, "other");
+  });
+});
+
+describe("drawWait", () => {
+  /** Returns the `/q` screen of `wait` alone, as `listWaitScreens` makes it from the sample. */
+  const makeScreen = (wait) => listWaitScreens({ ...BOARD, waits: [wait] }, () => false)[0];
+
+  /** A session wait had no screen with its text before; this is a flag wait's screen at 40 columns. */
+  test("drawWait shows session wait and keys", () => {
+    const wait = { ...findWait("flag:docs-fix"), asked_at: new Date(2026, 11, 14, 10, 2).toISOString() };
+
+    const rows = drawWait(makeScreen(wait), { index: 4, total: 9 }, 40, NOON);
+
+    assert.deepEqual(rows, ["5 of 9 · tab · asked 10:02", "docs-fix", "needs the API key", "", "g go to tab   x end wait   n/p"]);
+  });
+
+  /** A time alone would read as today, so a wait asked on an earlier day must show its date. */
+  test("drawWait shows date of earlier day", () => {
+    const wait = { ...findWait("flag:docs-fix"), asked_at: new Date(2026, 11, 13, 10, 2).toISOString() };
+
+    const rows = drawWait(makeScreen(wait), { index: 0, total: 1 }, 40, NOON);
+
+    assert.equal(rows[0], "1 of 1 · tab · asked 2026-12-13");
+  });
+
+  /** `pde-pr-approve` takes the approval's ID, such as `0d4c1c57b6`, not the short ref the wait ID carries. */
+  test("drawWait names approval by its ID", () => {
+    const rows = drawWait(makeScreen(findWait("apv:A1c57b6")), { index: 0, total: 1 }, 40, NOON);
+
+    assert.ok(rows.includes("pde-pr-approve 0d4c1c57b6"), rows.join("\n"));
+  });
+
+  /**
+   * `x` on a blocked pane would end nothing, and `g` on a gone session
+   * has no tab to show, so the keys row offers only what the wait allows
+   * and a gone session says so.
+   */
+  test("drawWait shows keys and gone session", () => {
+    const cases = [
+      { id: "flag wait", wait: findWait("flag:docs-fix"), keys: "g go to tab   x end wait   n/p" },
+      { id: "blocked pane", wait: findWait("blocked:p3:12"), keys: "g go to tab   n/p" },
+      { id: "gone session", wait: GONE_FLAG, keys: "x end wait   n/p", gone: true },
+      { id: "review", wait: findWait("review:DEMO-14"), keys: "n/p" },
+    ];
+
+    for (const { id, wait, keys, gone = false } of cases) {
+      const rows = drawWait(makeScreen(wait), { index: 0, total: 1 }, 40, NOON);
+
+      assert.equal(rows.at(-1), keys, id);
+      assert.equal(rows.includes("session gone"), gone, id);
+    }
+  });
+
+  /** Pi stops on a row wider than the screen, and the phone has 40 columns. */
+  test("drawWait rows fit 40 columns", () => {
+    const longName = "a-session-name-longer-than-the-phone-screen";
+    const long = {
+      ...findWait("flag:docs-fix"),
+      id: `flag:${longName}`,
+      session: longName,
+      text: "see https://example.com/a/very/long/path/that/never/breaks/at/a/space",
+      answer_with: `go ${longName}`,
+    };
+    const screens = [...listWaitScreens(BOARD, () => false), makeScreen(long)];
+
+    for (const screen of screens.filter((each) => each.kind === "other")) {
+      for (const row of drawWait(screen, { index: 9, total: 10 }, 40, NOON)) {
+        assert.ok(row.length <= 40, `wider than 40 in ${screen.wait.id}: ${row}`);
+      }
+    }
+  });
+});
+
+describe("actOnWait", () => {
+  /** A key must run the hub command it stands for, and a key the wait does not offer must run nothing. */
+  test("actOnWait runs only keys the wait offers", async () => {
+    const cases = [
+      { id: "g on a flag wait", wait: findWait("flag:docs-fix"), key: "g", calls: [["hub", "go", "docs-fix"]] },
+      {
+        id: "x on a flag wait",
+        wait: findWait("flag:docs-fix"),
+        key: "x",
+        calls: [["hub", "unflag", "docs-fix", "--why", "ended by the user"]],
+      },
+      { id: "x on a blocked pane", wait: findWait("blocked:p3:12"), key: "x", calls: [] },
+      { id: "g on a gone session", wait: GONE_FLAG, key: "g", calls: [] },
+    ];
+
+    for (const { id, wait, key, calls } of cases) {
+      const made = [];
+      const exec = async (command, args) => {
+        made.push([command, ...args]);
+        return makeAnswerRun({ stdout: "done\n" });
+      };
+
+      const result = await actOnWait(wait, key, exec);
+
+      assert.deepEqual(made, calls, id);
+      assert.equal(result.ok, calls.length > 0, id);
     }
   });
 });

@@ -462,7 +462,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             alive::run_alive(&tools, &session, &now)
         }
         Command::Requests { json } => requests::run_requests(&tools, *json, now.timestamp()),
-        Command::Go => sidebar::run_go(&tools),
+        Command::Go { name } => sidebar::run_go(&tools, name.as_ref()),
         Command::Gather => sidebar::run_gather(&tools),
         Command::Desk { step } => match step {
             None => sidebar::run_desk(&tools, &home),
