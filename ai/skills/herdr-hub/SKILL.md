@@ -386,12 +386,10 @@ names, not quoted, with no text after it, since a question higher up the
 chat goes unseen. Never restate a card's question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
-questions. It still runs `hub waiting` before each message, even if it
-ran it a turn ago, since that sets its sidebar count, but pastes none
-of its output and shows no `hub answer` echo line. In a message to the
-user, it names a question by its exact title and card key, never a `Q`
-number. [hub-brief.md](references/hub-brief.md) covers that hub, what
-both print, `hub typed`, the question file and what `hub ask` refuses.
+questions. It follows "A screen that shows the questions" in
+[hub-brief.md](references/hub-brief.md) instead. That file also covers
+what both print, `hub typed`, the question file and what `hub ask`
+refuses.
 
 ## Merges
 
@@ -488,8 +486,9 @@ regent hub also reads regent-hub.md's Hand off first.
 - Follow the user's word at once, except the first rule above. Add
   it with `hub rules add`, tagged `(until: never)`, or with its end
   for a rule about this run only, such as the order two pull requests
-  merge in. For other rules, offer once to fix the skill's text. A
-  worker writes it, as [skill-fix](../skill-fix/SKILL.md) step 3 says.
+  merge in. When a never-ending rule holds in later runs, offer once
+  to fix the skill's text. A worker writes it, as
+  [skill-fix](../skill-fix/SKILL.md) step 3 says.
 - During an auto run, answer "status update" with the output of
   `hub auto now --run "<auto run folder>"`, word for word, then your
   own news. The `auto-run` skill covers the rest of the run.
