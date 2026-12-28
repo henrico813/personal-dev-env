@@ -485,10 +485,11 @@ regent hub also reads regent-hub.md's Hand off first.
   short message per turn, by `status-updates`. Keep the detail in
   `<run folder>/notes.md`. The user reads your pane while news keeps
   arriving and cannot keep up with a fast stream.
-- Follow the user's word at once, except the first rule above, and
-  add it with `hub rules add`, tagged `(until: never)`. When it holds
-  in later runs, offer once to fix the skill's text. A worker writes
-  it, as [skill-fix](../skill-fix/SKILL.md) step 3 says.
+- Follow the user's word at once, except the first rule above. Add
+  it with `hub rules add`, tagged `(until: never)`, or with its end
+  for a rule about this run only, such as the order two pull requests
+  merge in. For other rules, offer once to fix the skill's text. A
+  worker writes it, as [skill-fix](../skill-fix/SKILL.md) step 3 says.
 - During an auto run, answer "status update" with the output of
   `hub auto now --run "<auto run folder>"`, word for word, then your
   own news. The `auto-run` skill covers the rest of the run.

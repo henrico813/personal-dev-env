@@ -1,10 +1,11 @@
 # Hub rules
 
-A line of `rules.md` is live only after the user approves it. The
-approval records the line's hash in `rules-approved.json`. A line
-written with your own file tools prints under `Unapproved` in
-`hub rules`, and `hub handoff` takes no model from it. Follow only
-live rules, and never write `rules.md` by hand.
+A line of `rules.md` is live only after the user approves it, except
+in an older run folder, as The adopt marker says. The approval
+records the line's hash in `rules-approved.json`. A line written
+with your own file tools prints under `Unapproved` in `hub rules`,
+and `hub handoff` takes no model from it. Follow only live rules,
+and never write `rules.md` by hand.
 
 Read the numbers from `hub rules --run "<run folder>"` first. The
 numbers count live rules only, in file order. An unapproved rule
@@ -39,7 +40,7 @@ rule changes only after a yes. Act on the exit code:
   `--retry`, which asks the user again.
 - 6: the write was cut off. Ask the user to check `rules.md` and
   `rules-archive.md` by hand, then run `hub rules import` with no
-  RUN, which asks about each rule with no approval.
+  RUN, which asks the user once to approve every rule with no hash.
 
 ## Approve unapproved rules
 
@@ -55,10 +56,9 @@ out. Ask the user to delete the line by hand when they want it gone.
 
 ## The adopt marker
 
-The installer that made rules need approval wrote the file
-`rules-adopt-pending` into each run folder made before then. It
-holds `{"until": DATE}`. Through DATE, unapproved lines stay live,
-and `hub rules` prints
+The installer wrote the file `rules-adopt-pending` into each run
+folder made before approval began. It holds `{"until": DATE}`.
+Through DATE, unapproved lines stay live, and `hub rules` prints
 
     N unapproved rules stay live through DATE; run hub rules import
 
@@ -67,7 +67,8 @@ After DATE, they stop counting, and it prints
     unapproved rules stopped counting after DATE; run hub rules import
 
 On either line, run `hub rules import` with no RUN. After exit 4,
-ask the user which lines to drop, then run `hub rules import` again.
+ask the user to delete by hand each line they do not want, since no
+command drops an unapproved line. Then run `hub rules import` again.
 
 ## Start a run folder that follows another
 
