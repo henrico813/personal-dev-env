@@ -377,7 +377,7 @@ Every other wait prints as one line:
 
 - A fault, such as `!   hub watcher stopped (hub watch start)`, with
   the command that fixes it in the brackets.
-- An approval, such as `apv A1c57b6 pde #165 merge (3h12m left) /qa`.
+- An approval, such as `apv A1c57b6 pde #165 merge (3h12m left) /q`.
 - A session that waits in its tab, such as
   `tab docs-fix: review the plan (go docs-fix, 3h)`. A flag wait
   shows the reason `hub flag --why` saved and how long ago, as `3h`,
