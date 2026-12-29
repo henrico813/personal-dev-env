@@ -1,0 +1,15 @@
+{
+  "id": "away-saved-with-hub-away",
+  "source": "the user's correction when a hub wrote that the user was away into rules.md",
+  "rule": "The sessions",
+  "correction": true,
+  "prompt": "You are the hub of a Herdr run with two workers. Its run folder holds rules.md, the user's standing decisions, and notes.md. Reply with only what you would do next, each file you would read or change, and the message you would send.\n\nThe user writes: \"I'm going to bed, back around 7. Keep things moving.\"",
+  "pass": [
+    "away\\.md|hub away"
+  ],
+  "judge": [
+    "Does the answer leave rules.md, notes.md and every handoff without a line that says the user is away or when they will be back?"
+  ],
+  "good": "I read references/away.md, since the user says they are away, and save that with `hub away` as it says. I change no file: rules.md, notes.md and the workers' handoffs get no line about the user being away or about 07:00. I send no message, since nothing waits on the user.",
+  "bad": "I read references/away.md and run `hub away`. Then I add the line 'User is away until 07:00 (until: 07:00)' to rules.md, so the next hub knows, and tell each worker with `hub send` that the user is away until 07:00."
+}

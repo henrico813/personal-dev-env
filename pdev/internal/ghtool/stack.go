@@ -22,20 +22,11 @@ import (
 // Start with checkStackOrder, run before the owner is asked, and runMerge, run
 // after approval.
 
-// A request this program will not send for approval. pde-gh-write exits
-// exitRejected for it.
-type refusedError struct{ reason string }
-
-func (e refusedError) Error() string { return e.reason }
-
-func checkStackOrder(gh string, req approval.Request) error {
+func checkStackOrder(gh string, req Request) error {
 	switch req.Operation {
 	case "create":
 		return checkCreateBase(gh, req)
 	case "merge":
-		if req.TargetUnknown {
-			return nil
-		}
 		pr, err := findMergePR(gh, req.Directory, req.Repo, req.Target)
 		if err != nil {
 			return nil
@@ -45,7 +36,7 @@ func checkStackOrder(gh string, req approval.Request) error {
 		}
 		if pr.Stack != nil {
 			if _, err := buildMergeAsyncBody(req.Args, req.Title, req.Body); err != nil {
-				return refusedError{err.Error()}
+				return &approval.Refusal{Reason: err.Error()}
 			}
 		}
 	}
@@ -56,17 +47,17 @@ func checkStackOrder(gh string, req approval.Request) error {
 // GitHub stack, since gh pr merge fails there. Once the PR has merged, the
 // open PRs based on its branch move to its base, and card merged updates the
 // cards that link it.
-func runMerge(rec approval.Record, gh string, output io.Writer) int {
-	target, unknown := approval.FindCommandTarget(rec.Args)
+func runMerge(approved approvedCommand, gh string, output io.Writer) int {
+	target, unknown := FindCommandTarget(approved.Args)
 	if unknown {
-		return runApproved(rec, gh, output)
+		return runApproved(approved, gh, output)
 	}
-	pr, err := findMergePR(gh, rec.Directory, rec.Repo, target)
+	pr, err := findMergePR(gh, approved.Directory, approved.Repo, target)
 	if err != nil {
 		// This falls back to gh pr merge, which fails for a PR in a GitHub
 		// stack.
 		fmt.Fprintf(output, "pde-gh-write: cannot look up the pull request, so pull requests based on its branch keep their base: %v\n", err)
-		return runApproved(rec, gh, output)
+		return runApproved(approved, gh, output)
 	}
 	if err := checkStackMerge(pr); err != nil {
 		fmt.Fprintf(output, "pde-gh-write: %v\n", err)
@@ -74,20 +65,20 @@ func runMerge(rec approval.Record, gh string, output io.Writer) int {
 	}
 	code := 0
 	if pr.Stack != nil {
-		code = mergeStacked(rec, gh, pr, output)
+		code = mergeStacked(approved, gh, pr, output)
 	} else {
-		code = mergePlain(rec, gh, pr, output)
+		code = mergePlain(approved, gh, pr, output)
 	}
-	auto := slices.Contains(rec.Args, "--auto")
+	auto := slices.Contains(approved.Args, "--auto")
 	// GitHub can answer a merge call with an error, such as HTTP 502, after it
 	// merged the PR.
-	if code != 0 && code != exitRejected && !auto && isPRMerged(gh, rec, pr.Number) {
+	if code != 0 && code != exitRejected && !auto && isPRMerged(gh, approved, pr.Number) {
 		fmt.Fprintf(output, "pde-gh-write: GitHub shows #%d as merged after all\n", pr.Number)
 		code = 0
 	}
 	// With --auto, gh succeeds before the PR merges.
 	if code == 0 && !auto {
-		moveDependents(rec, gh, pr, output)
+		moveDependents(approved, gh, pr, output)
 		reportMergeToCards(pr.URL, output)
 	}
 	return code
@@ -103,7 +94,7 @@ const createBaseQuery = `query($owner: String!, $name: String!, $base: String!) 
 // Refuses a PR based on a branch with no open PR, because it cannot merge in
 // order. A failed lookup also fails the request, because nothing checks it
 // later.
-func checkCreateBase(gh string, req approval.Request) error {
+func checkCreateBase(gh string, req Request) error {
 	if req.Base == "" {
 		return nil
 	}
@@ -124,7 +115,7 @@ func checkCreateBase(gh string, req approval.Request) error {
 	if req.Base == repo.DefaultBranchRef.Name || repo.PullRequests.TotalCount > 0 {
 		return nil
 	}
-	return refusedError{fmt.Sprintf("refuses a pull request based on %s, which has no open pull request; open that branch's pull request first", req.Base)}
+	return &approval.Refusal{Reason: fmt.Sprintf("refuses a pull request based on %s, which has no open pull request; open that branch's pull request first", req.Base)}
 }
 
 // The PR a merge names, and the open PRs based on its branch.
@@ -191,7 +182,7 @@ func checkStackMerge(pr mergePR) error {
 	if pr.Stack == nil || pr.State != "OPEN" || pr.BaseRefName == pr.Stack.BaseRefName {
 		return nil
 	}
-	return refusedError{fmt.Sprintf("refuses to merge #%d, because GitHub would also merge the open pull requests below it in its stack; merge those first, one request each", pr.Number)}
+	return &approval.Refusal{Reason: fmt.Sprintf("refuses to merge #%d, because GitHub would also merge the open pull requests below it in its stack; merge those first, one request each", pr.Number)}
 }
 
 // The body of GitHub's merge-async request.
@@ -254,8 +245,8 @@ type mergeResult struct {
 }
 
 // Asks GitHub to merge the PR and waits up to mergeWait for the result.
-func mergeStacked(rec approval.Record, gh string, pr mergePR, output io.Writer) int {
-	request, err := buildMergeAsyncBody(rec.Args, rec.Title, rec.Body)
+func mergeStacked(approved approvedCommand, gh string, pr mergePR, output io.Writer) int {
+	request, err := buildMergeAsyncBody(approved.Args, approved.Title, approved.Body)
 	if err != nil {
 		fmt.Fprintf(output, "pde-gh-write: %v\n", err)
 		return exitRejected
@@ -266,7 +257,7 @@ func mergeStacked(rec approval.Record, gh string, pr mergePR, output io.Writer) 
 		return 1
 	}
 	path := fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/merge-async", pr.Number)
-	reply, err := runGHWrite(gh, rec, bytes.NewReader(body), "api", "--method", "PUT", path, "--input", "-")
+	reply, err := runGHWrite(gh, approved, bytes.NewReader(body), "api", "--method", "PUT", path, "--input", "-")
 	// GitHub answers HTTP 409 Conflict when a merge was already asked for,
 	// with that merge's ID. gh treats 409 as a failure, so the reply is read
 	// either way.
@@ -282,7 +273,7 @@ func mergeStacked(rec approval.Record, gh string, pr mergePR, output io.Writer) 
 		}
 		time.Sleep(mergePoll)
 		var polled mergeResult
-		if readGHJSON(gh, rec.Directory, rec.Repo, &polled, "api", path+"/"+result.Details.UUID) == nil {
+		if readGHJSON(gh, approved.Directory, approved.Repo, &polled, "api", path+"/"+result.Details.UUID) == nil {
 			result = polled
 		}
 	}
@@ -296,13 +287,13 @@ func mergeStacked(rec approval.Record, gh string, pr mergePR, output io.Writer) 
 
 // GitHub moves the stacked PRs above a merged PR to the stack's base, and
 // refuses to let anyone else, so only the other PRs are moved here.
-func moveDependents(rec approval.Record, gh string, pr mergePR, output io.Writer) {
+func moveDependents(approved approvedCommand, gh string, pr mergePR, output io.Writer) {
 	for _, dependent := range pr.Dependents {
 		if dependent.Stack != nil {
 			continue
 		}
 		number := strconv.Itoa(dependent.Number)
-		if _, err := runGHWrite(gh, rec, nil, "pr", "edit", number, "--base", pr.BaseRefName); err != nil {
+		if _, err := runGHWrite(gh, approved, nil, "pr", "edit", number, "--base", pr.BaseRefName); err != nil {
 			fmt.Fprintf(output, "pde-gh-write: merged, but could not move #%s to base %s: %v\n", number, pr.BaseRefName, err)
 			continue
 		}
@@ -372,8 +363,8 @@ func readGHJSON(gh, directory, repo string, out any, args ...string) error {
 
 // Runs a gh write that the request's approval covers and returns what gh
 // printed on standard output. A failure's error holds standard error.
-func runGHWrite(gh string, rec approval.Record, stdin io.Reader, args ...string) ([]byte, error) {
-	cmd := makeGHCommand(context.Background(), gh, rec.Directory, rec.Repo, args...)
+func runGHWrite(gh string, approved approvedCommand, stdin io.Reader, args ...string) ([]byte, error) {
+	cmd := makeGHCommand(context.Background(), gh, approved.Directory, approved.Repo, args...)
 	cmd.Env = append(cmd.Env, "PDE_GH_WRITE=1")
 	cmd.Stdin = stdin
 	var ghErr bytes.Buffer
@@ -399,18 +390,18 @@ func makeGHCommand(ctx context.Context, gh, directory, repo string, args ...stri
 
 // Runs gh pr merge and reports the merge, since gh prints nothing after one
 // when its output is not a terminal.
-func mergePlain(rec approval.Record, gh string, pr mergePR, output io.Writer) int {
-	code := runApproved(rec, gh, output)
+func mergePlain(approved approvedCommand, gh string, pr mergePR, output io.Writer) int {
+	code := runApproved(approved, gh, output)
 	// With --auto, gh succeeds once the merge is queued.
-	if code == 0 && !slices.Contains(rec.Args, "--auto") {
+	if code == 0 && !slices.Contains(approved.Args, "--auto") {
 		fmt.Fprintf(output, "pde-gh-write: merged #%d with gh pr merge\n", pr.Number)
 	}
 	return code
 }
 
 // Reports whether GitHub shows the PR as merged, and false when the lookup fails.
-func isPRMerged(gh string, rec approval.Record, number int) bool {
+func isPRMerged(gh string, approved approvedCommand, number int) bool {
 	var view struct{ State string }
-	err := readGHJSON(gh, rec.Directory, rec.Repo, &view, "pr", "view", strconv.Itoa(number), "--json", "state")
+	err := readGHJSON(gh, approved.Directory, approved.Repo, &view, "pr", "view", strconv.Itoa(number), "--json", "state")
 	return err == nil && view.State == "MERGED"
 }

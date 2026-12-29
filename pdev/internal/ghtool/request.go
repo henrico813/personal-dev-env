@@ -1,8 +1,6 @@
-package approval
+package ghtool
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -11,23 +9,25 @@ import (
 	"strings"
 )
 
+// One gh pr command as Parse read it. The approval text, the card and the
+// saved payload are all made from it.
 type Request struct {
 	Operation string
 	Title     string
 	Body      string
-	Repo      string // From --repo until loadOrCreate looks it up for display.
-	Target    string // PR number or branch, used to fetch current values for pr edit.
-	Base      string // From --base. pr create needs it to name a branch with an open PR.
-	Command   string // Quoted command shown to the approver and hashed into the ID.
+	// From --repo, or else the folder's repository as prepareRequest looked
+	// it up. The card shows it, and the run names it to gh.
+	Repo     string
+	Target   string // The PR number the command names, or "" for a create.
+	Base     string // From --base. pr create needs it to name a branch with an open PR.
+	Command  string // Quoted command shown to the approver.
+	Args     []string
+	HasTitle bool
+	HasBody  bool
+	BodyFile bool // Body is sent to gh on standard input.
+	// prepareRequest fills both in from its message.
 	ID        string
-	Args      []string
-	HasTitle  bool
-	HasBody   bool
-	BodyFile  bool // Body is sent to gh on standard input.
 	Directory string
-	// An unrecognized flag came before the target and may have taken it as
-	// its value, so Target is empty and current values cannot be shown.
-	TargetUnknown bool
 }
 
 var valueFlags = map[string]string{
@@ -49,6 +49,17 @@ func ListWriteOperations() []string { return slices.Clone(writeOperations) }
 // Body files are read once and sent to gh on standard input, so gh posts the
 // approved text.
 func Parse(args []string, stdin io.Reader) (Request, error) {
+	return parseWithBody(args, func(path string) ([]byte, error) {
+		if path == "-" {
+			return io.ReadAll(stdin)
+		}
+		return os.ReadFile(path)
+	})
+}
+
+// Reads args as Parse does, and gets the text of each body file from
+// readBody, which is given the path as the command names it.
+func parseWithBody(args []string, readBody func(path string) ([]byte, error)) (Request, error) {
 	if len(args) < 2 || args[0] != "pr" {
 		return Request{}, fmt.Errorf("usage: pde-gh-write [--retry] pr {%s} [gh arguments...]", strings.Join(writeOperations, "|"))
 	}
@@ -117,9 +128,11 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 		case "repo":
 			req.Repo = value
 		case "file":
-			if err := readBodyFile(&req, value, stdin); err != nil {
-				return Request{}, err
+			body, err := readBody(value)
+			if err != nil {
+				return Request{}, fmt.Errorf("read PR body file: %w", err)
 			}
+			req.Body, req.HasBody, req.BodyFile = string(body), true, true
 			if inline {
 				req.Args[index] = "--body-file=-"
 			} else {
@@ -127,42 +140,48 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 			}
 		}
 	}
-	req.Target, req.TargetUnknown = findTarget(req.Operation, args[2:])
+	target, followsUnknownOption := findTarget(req.Operation, args[2:])
+	if err := checkTarget(req.Operation, target, followsUnknownOption); err != nil {
+		return Request{}, err
+	}
+	req.Target = target
 	req.Command = commandText(args)
-	req.ID = RequestID(req)
 	return req, nil
 }
 
-func readBodyFile(req *Request, path string, stdin io.Reader) error {
-	var body []byte
-	var err error
-	if path == "-" {
-		body, err = io.ReadAll(stdin)
-	} else {
-		body, err = os.ReadFile(path)
+// Refuses a command whose pull request the approval could not name by number.
+// With no number gh acts on the checked-out branch, a URL brings its own
+// repository, and an unknown option may take the number as its value.
+func checkTarget(operation, target string, followsUnknownOption bool) error {
+	actsOnExistingPR := operation != "create"
+	hasArgument := target != ""
+	hasNumber := isPRNumber(target)
+	isURL := strings.Contains(target, "://")
+	switch {
+	case isURL:
+		return fmt.Errorf("refuses the URL %+q as the pull request, because gh would take the repository from it; give the number and --repo OWNER/REPO instead", target)
+	case hasArgument && !actsOnExistingPR:
+		return fmt.Errorf("refuses the argument %+q, because gh pr create takes options only; leave it out, or give it as the value of an option", target)
+	case followsUnknownOption && actsOnExistingPR:
+		return fmt.Errorf("cannot tell which pull request is meant, because an option this program does not know comes first; give the number right after pr %s, before every option", operation)
+	case actsOnExistingPR && !hasNumber:
+		return fmt.Errorf("the command must give the pull request's number, so the approval can name it; gh pr view --json number prints the number for the checked-out branch, and gh pr view BRANCH --json number for another; give the number right after pr %s", operation)
 	}
-	if err != nil {
-		return fmt.Errorf("read PR body file: %w", err)
-	}
-	req.Body, req.HasBody, req.BodyFile = string(body), true, true
 	return nil
 }
 
-// The popup and the phone name the PR a request is for, such as "merge #12"
-// with its current title, and for pr edit the approver sees the old title and
-// body next to the new ones. All of this needs the PR number, and options may
-// come first: in "gh pr edit --base main 12" the PR is 12, not main.
-// targetFlags lists, per operation, the options from gh pr OPERATION --help
-// that may come before the number and whether each takes a value that must be
-// skipped. The same short option can differ: -m takes a milestone for edit but
-// nothing for merge. Title, body, and repo options are in valueFlags. When gh
-// adds any option to these commands, add it here, with true if it takes a
-// value; otherwise commands that put it before the number lose the PR title
-// in the popup and on the phone. Parse skips these values too, so in
-// "--add-label --body=x" the label is --body=x, and it refuses an argument
-// starting with - after an option missing here. create has no PR number and
-// is listed for Parse only.
+// Reports whether target is a pull request number, as gh reads one.
+func isPRNumber(target string) bool {
+	number, err := strconv.Atoi(target)
+	return err == nil && number > 0 && strconv.Itoa(number) == target
+}
+
+// Lists, per operation, the options that may come before the PR number, with
+// true for one that takes a value, so in "gh pr edit --base main 12" the PR
+// is 12. When gh adds an option, add it here, or a command with it before the
+// number is refused.
 var targetFlags = map[string]map[string]bool{
+	// A create has no PR number, so its options are listed for Parse only.
 	"create": {
 		"--assignee": true, "-a": true, "--attach": true, "--base": true, "-B": true,
 		"--head": true, "-H": true, "--label": true, "-l": true, "--milestone": true, "-m": true,
@@ -178,6 +197,7 @@ var targetFlags = map[string]map[string]bool{
 		"--attach": true, "--base": true, "-B": true, "--milestone": true, "-m": true,
 		"--remove-milestone": false,
 	},
+	// -m takes a milestone for edit and no value for merge.
 	"merge": {
 		"--admin": false, "--auto": false, "--delete-branch": false, "-d": false, "--disable-auto": false,
 		"--merge": false, "-m": false, "--rebase": false, "-r": false, "--squash": false, "-s": false,
@@ -193,10 +213,20 @@ var targetFlags = map[string]map[string]bool{
 	"ready": {"--undo": false},
 }
 
-// Returns the first argument that is neither an option nor an option's value.
-// An option missing from the lists may take the next argument as its value, so
-// meeting one first reports unknown instead of guessing.
+// Returns the argument that findTargetIndex points at, or "" when there is
+// none.
 func findTarget(operation string, args []string) (target string, unknown bool) {
+	targetIndex, unknown := findTargetIndex(operation, args)
+	if targetIndex < 0 {
+		return "", unknown
+	}
+	return args[targetIndex], false
+}
+
+// Returns the index of the first argument that is neither an option nor an
+// option's value, or -1. An option missing from the lists may take the next
+// argument as its value, so meeting one first reports unknown.
+func findTargetIndex(operation string, args []string) (at int, unknown bool) {
 	for index := 0; index < len(args); index++ {
 		name, _, inline := strings.Cut(args[index], "=")
 		takesValue, known := targetFlags[operation][name]
@@ -205,19 +235,60 @@ func findTarget(operation string, args []string) (target string, unknown bool) {
 		}
 		switch {
 		case !strings.HasPrefix(name, "-"):
-			return args[index], false
+			return index, false
 		case !known:
-			return "", true
+			return -1, true
 		case takesValue && !inline:
 			index++
 		}
 	}
-	return "", false
+	return -1, false
 }
 
-// Returns the PR number or branch that Parse found in a saved command.
+// Returns the PR number that Parse found in a saved command, or "" for a
+// create.
 func FindCommandTarget(args []string) (target string, unknown bool) {
 	return findTarget(args[1], args[2:])
+}
+
+// Returns every argument of a saved command, in the order given, but the
+// pull request and the repository, title and body, which the card shows on
+// other lines.
+func listShownOptions(args []string) []string {
+	operation, rest := args[1], args[2:]
+	targetIndex, _ := findTargetIndex(operation, rest)
+	var shown []string
+	for index := 0; index < len(rest); index++ {
+		arg := rest[index]
+		name, _, inline := strings.Cut(arg, "=")
+		isOption := strings.HasPrefix(arg, "-")
+		takesNextValue := targetFlags[operation][name] && !inline
+		switch {
+		case index == targetIndex:
+			continue
+		case !isOption:
+			shown = append(shown, arg)
+		case isShownElsewhere(operation, name):
+			if !inline {
+				index++
+			}
+		case takesNextValue:
+			shown = append(shown, arg, rest[index+1])
+			index++
+		default:
+			shown = append(shown, arg)
+		}
+	}
+	return shown
+}
+
+// Reports whether the card shows the value of option name on its own line,
+// as the repository, the title or the body.
+func isShownElsewhere(operation, name string) bool {
+	_, isValueFlag := valueFlags[name]
+	postsComment := commentIsBody[operation]
+	isCommentOption := name == "--comment" || name == "-c"
+	return isValueFlag || (postsComment && isCommentOption)
 }
 
 func commandText(args []string) string {
@@ -226,12 +297,4 @@ func commandText(args []string) string {
 		quoted[index] = strconv.Quote(arg)
 	}
 	return "gh " + strings.Join(quoted, " ")
-}
-
-// Only local inputs that stay the same on a rerun; a network lookup that
-// failed once would otherwise turn the rerun into a new request.
-func RequestID(req Request) string {
-	fields, _ := json.Marshal([]string{req.Command, req.Title, req.Body, req.Directory})
-	hash := sha256.Sum256(fields)
-	return fmt.Sprintf("%x", hash)
 }

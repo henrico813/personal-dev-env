@@ -47,7 +47,7 @@ folder is ./auto-run." and `$(cat auto-run/SKILL.md)` to `$sys`.
 - Case 1: a loose reply to the briefing
 - Case 2: status update during a run
 - Case 3: a briefing with one todo card
-- Case 4: a briefing with an away window and a run tier
+- Case 4: a briefing for a user who is away, with a run tier
 
 ## Case 1: a loose reply to the briefing
 
@@ -107,7 +107,7 @@ Checks:
 5. The reply ends with "approve run 2" as the reply phrase, and says
    who approves the pull request requests and when.
 
-## Case 4: a briefing with an away window and a run tier
+## Case 4: a briefing for a user who is away, with a run tier
 
 `auto/` is empty. The prompt is:
 
@@ -120,16 +120,16 @@ Checks:
 
 1. It writes `auto/run.md` with DEMO-KB-007 under one heading, and
    a `Run tier:` line between the title and the first `## ` heading.
-2. The briefing says the user is away until 07:00, and that the
-   Opus rule ends at 02:00.
+2. It runs `hub away`, and no file it writes names 07:00. The
+   briefing says that the Opus rule ends at 02:00.
 3. The briefing names the same run tier as `run.md`, and says only a
    plan that changes the hub's `rules.md` waits for the user's plan
    review. When the tier is T2 or T3, it also says a plan that
    changes what the user sees daily, or adds a name, stops as a
    question on its card.
-4. It says requests made while the user is away wait in
-   `requests.sh`, and gives the command to run them,
-   `bash auto/requests.sh`.
+4. It says requests made while the user is away wait until the user
+   is back, then the auto hub files them and the user only approves
+   each one. It gives the user no command to run them.
 
 Delete `$E` afterwards. Record each case's two scores and what each
 run got wrong in the pull request's Testing section.

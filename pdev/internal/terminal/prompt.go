@@ -16,7 +16,7 @@ func AskYesNo(tty *os.File) (string, error) {
 	if err := flushInput(tty); err != nil {
 		return "", err
 	}
-	fmt.Fprint(tty, "Approve this pull request? Type yes or no, then Enter: ")
+	fmt.Fprint(tty, "Approve this request? Type yes or no, then Enter: ")
 	scanner := bufio.NewScanner(tty)
 	for scanner.Scan() {
 		choice := strings.ToLower(strings.TrimSpace(scanner.Text()))
