@@ -41,6 +41,8 @@ export interface Board {
   questions: Question[];
   /** The sessions that are blocked or marked "needs you", by name. */
   waiting_sessions: WaitingSession[];
+  /** How many waits the wait list holds, which the hub's sidebar row shows. */
+  waiting_count: number;
   active: StageCount & { working: number };
   in_review: StageCount & { failing: number };
   events: BoardEvent[];
@@ -116,10 +118,13 @@ const EVENT_ROWS = 4;
 /** The start of the `problems` line that says `card` failed. */
 const QUESTIONS_PROBLEM = "questions:";
 
+/** The start of the `problems` line that says the wait list went unread. */
+const WAITS_PROBLEM = "waits:";
+
 /** The fields `parseBoard` checks, with the kind each must be. */
 const REQUIRED_FIELDS = {
   read_at: "string", questions: "array", waiting_sessions: "array", active: "object",
-  in_review: "object", events: "array", problems: "array",
+  in_review: "object", events: "array", problems: "array", waiting_count: "number",
 } as const;
 
 /** Makes an empty state. */
@@ -166,16 +171,19 @@ export async function readBoard(exec: Exec, state: BoardState): Promise<ReadResu
 }
 
 /**
- * Puts the last read's question count on the hub's sidebar row with
- * `hub waiting --set-count`, so the row follows the questions even when
+ * Puts the length of the last read's wait list on the hub's sidebar row
+ * with `hub waiting --set-count`, so the row follows the waits even when
  * the hub agent skips `hub waiting`. It skips a failed read and one whose
- * questions went unread, since their count of 0 would hide questions.
+ * questions or wait list went unread, since their count would hide waits.
  * A failed run changes nothing; the next read tries again.
  */
 export async function showWaitingCount(exec: Exec, state: BoardState): Promise<void> {
   const board = state.last;
-  if (state.error !== null || board === null || findQuestionsFailure(board) !== null) return;
-  await exec("hub", ["waiting", "--set-count", String(board.questions.length)], { timeout: COUNT_TIMEOUT_MS });
+  if (state.error !== null || board === null) return;
+  const questionsUnread = findQuestionsFailure(board) !== null;
+  const waitsUnread = board.problems.some((problem) => problem.startsWith(WAITS_PROBLEM));
+  if (questionsUnread || waitsUnread) return;
+  await exec("hub", ["waiting", "--set-count", String(board.waiting_count)], { timeout: COUNT_TIMEOUT_MS });
 }
 
 /** Hides `question` from every read that started before now. */

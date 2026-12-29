@@ -18,7 +18,7 @@ use crate::shared::questions::{
 };
 use crate::shared::waits::{
     SessionWait, SessionWaitKind, WaitEnd, close_session_wait, read_session_waits,
-    save_session_wait,
+    save_session_wait, sync_marks_or_warn,
 };
 use crate::shared::{AgentName, HubError, Tools, away, facts};
 
@@ -148,10 +148,12 @@ pub fn run_ask_session(
         gone: false,
     };
     let id = save_session_wait(tools.state_folder, wait)?;
-    Ok(Outcome::from_line(format!(
-        "{} asks '{}' (wait {id})",
-        agent.name, question[0]
-    )))
+    let mut outcome =
+        Outcome::from_line(format!("{} asks '{}' (wait {id})", agent.name, question[0]));
+    outcome
+        .lines
+        .extend(sync_marks_or_warn(tools, now.timestamp()));
+    Ok(outcome)
 }
 
 /// Returns the session `name` as Herdr lists it.
@@ -199,10 +201,11 @@ pub fn run_answer_wait(
         WaitReply::Answer(answer) => format!("-> {}", answer.trim()),
         WaitReply::Drop(reason) => format!("dropped: {}", reason.trim()),
     };
-    Ok(Outcome::from_line(format!(
-        "{id} ({}) {} {reply}",
-        wait.session, wait.text
-    )))
+    let mut outcome = Outcome::from_line(format!("{id} ({}) {} {reply}", wait.session, wait.text));
+    outcome
+        .lines
+        .extend(sync_marks_or_warn(tools, now.timestamp()));
+    Ok(outcome)
 }
 
 /// Ends the session question with `id` and returns its record. The
@@ -377,12 +380,16 @@ pub fn run_answer_number(
             let wait = find_numbered_session_question(tools, &id, wait_id, &entry.title)?;
             let reply = WaitReply::Answer(answer.to_owned());
             close_session_question(tools, wait_id, &reply, now)?;
-            return Ok(Outcome::from_line(format!(
+            let mut outcome = Outcome::from_line(format!(
                 "Q{number} ({}) {} -> {}",
                 wait.session,
                 wait.text,
                 find_choice(&wait.list_question_lines(), answer)
-            )));
+            ));
+            outcome
+                .lines
+                .extend(sync_marks_or_warn(tools, now.timestamp()));
+            return Ok(outcome);
         }
     };
     let item = find_numbered_item(tools, &id, key, card_number, &entry.title)?;

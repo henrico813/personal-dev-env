@@ -5,15 +5,17 @@ use std::path::Path;
 
 use hub::commands::ask::run_ask_session;
 use hub::commands::flag::run_flag;
-use hub::commands::waiting::{run_set_count, run_waiting};
+use hub::commands::waiting::{run_set_count, run_waiting, run_waiting_json};
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError};
 use hub::shared::AgentName;
+use jiff::Timestamp;
 use jiff::civil::date;
+use serde_json::{Value, json};
 
 use common::{
-    InMemoryCards, InMemoryHerdr, QUESTION, TestTools, make_agent, make_time_1830,
-    read_saved_waits, run_hub_next,
+    InMemoryCards, InMemoryHerdr, ListedFacts, QUESTION, TestTools, make_agent, make_time,
+    make_time_1830, read_saved_waits, run_hub_next,
 };
 
 /// Adds the idle session `docs-fix` and saves `QUESTION` as
@@ -108,7 +110,7 @@ fn run_waiting_prints_every_question_oldest_first() {
     assert_eq!(
         outcome.lines,
         [
-            "4 questions wait on you.",
+            "4 wait on you: 4 questions.",
             "",
             "**Q1. Deploy tonight (DEMO-KB-009, asked 2026-11-21)**",
             "- A. Yes.",
@@ -168,10 +170,10 @@ fn run_waiting_skips_draft_done_dropped_cards() {
     );
 }
 
-/// The user glances at the sidebar to see whether questions wait, so
-/// the hub's row carries the count of card and session questions, and
-/// a worker's row does not. Once questions are answered, the row must
-/// drop its old count.
+/// The user glances at the sidebar to see whether anything waits, so
+/// the hub's row carries the count of every wait, card and session
+/// questions among them, and a worker's row does not. Once questions
+/// are answered, the row must drop its old count.
 #[test]
 fn run_waiting_shows_count_on_hub_row() {
     let mut test_tools = TestTools::new();
@@ -191,7 +193,9 @@ fn run_waiting_shows_count_on_hub_row() {
     ask_session_question(&mut test_tools);
 
     run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+    // Both cards go too, since a card whose note is gone is itself a wait.
     test_tools.cards.card_notes.clear();
+    test_tools.cards.stages.clear();
     run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     assert_eq!(
@@ -281,6 +285,15 @@ fn find_title_lines(lines: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// Returns the `tab` lines of `hub waiting`'s output.
+fn find_tab_lines(lines: &[String]) -> Vec<&str> {
+    lines
+        .iter()
+        .filter(|line| line.starts_with("tab "))
+        .map(String::as_str)
+        .collect()
+}
+
 /// The user may reply to an older message, so an answered question's
 /// number must not go to a new question while others in its batch
 /// still wait. Once none waits, numbering starts again at Q1, so keys
@@ -329,45 +342,280 @@ fn run_waiting_holds_questions_past_q9() {
 
     let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
-    assert_eq!(outcome.lines[0], "10 questions wait on you.");
+    assert_eq!(outcome.lines[0], "10 wait on you: 10 questions.");
     assert_eq!(
         outcome.lines[outcome.lines.len() - 2],
         "Held: 1 question, shown once Q1 to Q9 are answered."
     );
 }
 
-/// The hub ends each message with this output, so a session that waits
-/// in its tab must show there, or the user sees only a count of it. The
-/// session lines come after the questions, and with no question open
-/// they still show, or the user reads that nothing waits. A session at
-/// work does not wait.
+/// The user reads one count and acts on each line under it. A wait
+/// of any kind left out of the first line or the sidebar count hides
+/// there, and a line printed twice makes the count look wrong.
 #[test]
-fn run_waiting_names_tab_waits_after_questions() {
+fn run_waiting_counts_every_wait_kind() {
     let mut test_tools = TestTools::new();
     test_tools.herdr.agents = vec![
-        Agent {
-            marked: true,
-            ..make_agent("docs-fix", AgentStatus::Idle)
-        },
+        make_agent("kanban-hub-7", AgentStatus::Idle),
         make_agent("build-fix", AgentStatus::Blocked),
-        make_agent("demo-impl", AgentStatus::Working),
     ];
-    let session_lines = [
-        "",
-        "2 sessions wait in their tabs:",
-        "- build-fix: blocked",
-        "- docs-fix: needs you",
-    ];
-
-    let alone = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+    set_session_flag(&mut test_tools, None);
     let cards = &mut test_tools.cards;
     add_question_card(cards, "DEMO-KB-001", Stage::Active, "Deploy", Some(21));
-    let after_question = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+    let three_hours_later = make_time("2026-12-14T21:30:00+00:00[+00:00]");
 
-    assert_eq!(alone.lines[0], "No question waits on you.");
-    assert_eq!(alone.lines[1..], session_lines);
-    assert_eq!(after_question.lines[6], "Reply like `Q1A`.");
-    assert_eq!(after_question.lines[7..], session_lines);
+    let outcome = run_waiting(&test_tools.tools(), &three_hours_later).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "3 wait on you: 1 question, 2 tabs.",
+            "",
+            "**Q1. Deploy (DEMO-KB-001, asked 2026-11-21)**",
+            "- A. Yes.",
+            "- B. No.",
+            "tab docs-fix: needs the API key (go docs-fix, 3h)",
+            "tab build-fix: blocked, waits for you in its tab (go build-fix)",
+            "",
+            "Reply like `Q1A`.",
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.waiting_counts.borrow(),
+        [("w1:kanban-hub-7".to_owned(), 3)]
+    );
+}
+
+/// A "needs you" mark alone is no wait, since nothing saved says
+/// what the session waits on. A line for it would give the user a
+/// tab to open and no cause.
+#[test]
+fn run_waiting_skips_mark_without_wait() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![Agent {
+        marked: true,
+        ..make_agent("docs-fix", AgentStatus::Idle)
+    }];
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(outcome.lines, ["Nothing waits on you."]);
+}
+
+/// A blocked pane asks its question on its own screen. Its newest
+/// line tells the user what it asks before they open the tab, where
+/// the fixed words alone would say only that it waits.
+#[test]
+fn run_waiting_prints_blocked_panes_newest_line() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![make_agent("build-fix", AgentStatus::Blocked)];
+    let screen = "Edit config.toml\n  Allow this edit? (y/n)  \n\n";
+    test_tools
+        .herdr
+        .screens
+        .insert("build-fix".to_owned(), screen.to_owned());
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        find_tab_lines(&outcome.lines),
+        ["tab build-fix: Allow this edit? (y/n) (go build-fix)"]
+    );
+}
+
+/// The run folder of the hub `auto-hub-3` in the runs folder, with
+/// that hub's session in Herdr and no watcher running.
+fn add_hub_without_watcher(test_tools: &mut TestTools) {
+    let run = test_tools.path().join("herdr-hub.auto");
+    fs::create_dir(&run).unwrap();
+    let started = r#"{"at":"2026-11-12T08:00:00Z","event":"watch_started","hub":"auto-hub-3"}"#;
+    fs::write(run.join("events.jsonl"), format!("{started}\n")).unwrap();
+    let hub = make_agent("auto-hub-3", AgentStatus::Idle);
+    test_tools.herdr.agents.push(hub);
+}
+
+/// With no watcher, no report reaches the user, and only this line
+/// says so. It must lead the list and name the command that starts
+/// the watcher, or the user reads a calm list while nothing is watched.
+#[test]
+fn run_waiting_prints_stopped_watcher_fault() {
+    let mut test_tools = TestTools::new();
+    add_hub_without_watcher(&mut test_tools);
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "1 wait on you: 1 fault.",
+            "!   hub watcher stopped (hub watch start)",
+        ]
+    );
+}
+
+/// A request that waits for the user's yes expires when it is not
+/// seen. Its line must give the reference, the pull request and the
+/// time left, then `/q`, the command that shows it.
+#[test]
+fn run_waiting_prints_pending_approval_line() {
+    let mut test_tools = TestTools::new();
+    let worker = make_agent("demo-impl", AgentStatus::Idle);
+    let request = json!({
+        "id": "aa0001",
+        "version": 1,
+        "state": "pending",
+        "card": {"action": "merge", "target": "#20", "where": "demo/app"},
+        "updated": Timestamp::now().to_string(),
+        "pane_id": worker.pane_id,
+    });
+    test_tools.herdr.agents.push(worker);
+    let requests = test_tools.state_folder().join("approval");
+    fs::create_dir(&requests).unwrap();
+    fs::write(requests.join("aa0001.json"), request.to_string()).unwrap();
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(outcome.lines[0], "1 wait on you: 1 approval.");
+    // The time left counts down from the real clock, so it is not compared.
+    let line = &outcome.lines[1];
+    let names_the_request = line.starts_with("apv Aaa0001 merge #20, demo/app (");
+    let ends_with_command = line.ends_with(" left) /q");
+    assert!(names_the_request && ends_with_command, "{line}");
+    assert_eq!(outcome.lines.len(), 2);
+}
+
+/// A card that depends on a dropped card never starts until the user
+/// looks, and no session asks about it. Its line must give the card,
+/// its title and the reason, or the card waits for good unseen.
+#[test]
+fn run_waiting_prints_card_wait_line() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    cards
+        .stages
+        .insert("DEMO-KB-001".to_owned(), Stage::Dropped);
+    cards.stages.insert("DEMO-KB-002".to_owned(), Stage::Todo);
+    let note = CardNote {
+        title: "Retry failed uploads".to_owned(),
+        ..CardNote::default()
+    };
+    cards.card_notes.insert("DEMO-KB-002".to_owned(), note);
+    let depends_on_dropped = ListedFacts {
+        first_criterion: "A failed upload retries".to_owned(),
+        depends_on: vec!["DEMO-KB-001".to_owned()],
+    };
+    cards
+        .listed_facts
+        .insert("DEMO-KB-002".to_owned(), depends_on_dropped);
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "1 wait on you: 1 card.",
+            "card DEMO-KB-002: Retry failed uploads (depends on dropped card DEMO-KB-001)",
+        ]
+    );
+}
+
+/// A pull request whose checks pass waits only for the user's review.
+/// Its line must name the card and the pull request, or the card sits
+/// in review with nothing that tells the user it is their turn.
+#[test]
+fn run_waiting_prints_review_line() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    cards
+        .stages
+        .insert("DEMO-KB-002".to_owned(), Stage::InReview);
+    let note = CardNote {
+        title: "Retry failed uploads".to_owned(),
+        prs: vec!["https://github.com/demo/app/pull/2".to_owned()],
+        ..CardNote::default()
+    };
+    cards.card_notes.insert("DEMO-KB-002".to_owned(), note);
+    // The open pull requests the board reads, with one passing check on #2.
+    let pull_requests = json!({"pullRequests": [{
+        "number": 2,
+        "title": "Demo change",
+        "repository": {"nameWithOwner": "demo/app"},
+        "statusCheckRollup": [
+            {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"}
+        ],
+    }]});
+    fs::create_dir_all(test_tools.pr_list.parent().unwrap()).unwrap();
+    fs::write(&test_tools.pr_list, pull_requests.to_string()).unwrap();
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["1 wait on you: 1 review.", "rev DEMO-KB-002 review PR #2"]
+    );
+}
+
+/// A wait the user has left for more than a day is the one most
+/// likely forgotten. Its line must start with `! ` and give its age
+/// in days, or it looks like one asked this morning.
+#[test]
+fn run_waiting_marks_wait_older_than_day() {
+    let mut test_tools = TestTools::new();
+    set_session_flag(&mut test_tools, None);
+    let two_days_later = make_time("2026-12-16T19:00:00+00:00[+00:00]");
+
+    let outcome = run_waiting(&test_tools.tools(), &two_days_later).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "1 wait on you: 1 tab.",
+            "! tab docs-fix: needs the API key (go docs-fix, 2d)",
+        ]
+    );
+}
+
+/// A program reads `hub waiting --json` in place of the printed list.
+/// Its count must be the length of its list, and a question must
+/// carry the Q number the printed list gives it, or a caller counts
+/// or answers something else than the user sees.
+#[test]
+fn run_waiting_json_prints_the_wait_list() {
+    let mut test_tools = TestTools::new();
+    set_session_flag(&mut test_tools, None);
+    let cards = &mut test_tools.cards;
+    add_question_card(cards, "DEMO-KB-001", Stage::Active, "Deploy", Some(21));
+
+    let outcome = run_waiting_json(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(outcome.lines.len(), 1);
+    let reply: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    assert_eq!(reply["waiting_count"], 2);
+    assert_eq!(
+        reply["waits"],
+        json!([
+            {
+                "id": "DEMO-KB-001:1",
+                "kind": "question",
+                "number": 1,
+                "text": "Deploy",
+                "card": "DEMO-KB-001",
+                "session": null,
+                "asked_at": "2026-11-21T00:00:00Z",
+                "answer_with": "/q",
+            },
+            {
+                "id": "flag:docs-fix",
+                "kind": "tab",
+                "number": null,
+                "text": "needs the API key",
+                "card": null,
+                "session": "docs-fix",
+                "asked_at": "2026-12-14T18:30:00Z",
+                "answer_with": "go docs-fix",
+            },
+        ])
+    );
 }
 
 /// A pick goes on without the user, so `hub waiting` only counts it.
@@ -410,7 +658,7 @@ fn run_waiting_counts_picks_lists_held_pick() {
     assert_eq!(
         outcome.lines,
         [
-            "1 question waits on you.",
+            "1 wait on you: 1 question.",
             "",
             "**Q1. Drop the old page (DEMO-KB-008, asked 2026-11-25)**",
             "Went ahead on A. Waits for you: data-shape.",
@@ -432,12 +680,12 @@ fn run_waiting_says_away_and_labels_row() {
         (
             "away.json",
             vec![
-                "No question waits on you.",
+                "Nothing waits on you.",
                 "You are away since 17:51. Say \"back\" when you are back.",
             ],
             vec!["w1:kanban-hub-7"],
         ),
-        ("away-here.json", vec!["No question waits on you."], vec![]),
+        ("away-here.json", vec!["Nothing waits on you."], vec![]),
     ];
 
     for (sample, expected_lines, expected_away_panes) in cases {
@@ -471,7 +719,7 @@ fn run_waiting_numbers_both_question_kinds() {
     assert_eq!(
         outcome.lines,
         [
-            "2 questions wait on you.",
+            "2 wait on you: 2 questions.",
             "",
             "**Q1. Pick a name (DEMO-KB-001, asked 2026-11-21)**",
             "- A. Yes.",
@@ -505,7 +753,7 @@ fn run_waiting_lists_held_session_question_id() {
     let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
     let last_lines = &outcome.lines[outcome.lines.len() - 3..];
-    assert_eq!(outcome.lines[0], "10 questions wait on you.");
+    assert_eq!(outcome.lines[0], "10 wait on you: 10 questions.");
     assert_eq!(
         last_lines,
         [
@@ -533,8 +781,8 @@ fn run_waiting_keeps_gone_sessions_wait() {
         ["**Q1. Deploy tonight? (docs-fix, session gone, asked 2026-12-14)**"]
     );
     assert_eq!(
-        outcome.lines.last().unwrap(),
-        "tab docs-fix: needs the API key (session gone)"
+        find_tab_lines(&outcome.lines),
+        ["tab docs-fix: needs the API key (session gone)"]
     );
     assert_eq!(read_saved_waits(test_tools.state_folder()).len(), 2);
 }
@@ -556,7 +804,7 @@ fn run_waiting_shows_parked_session_not_gone() {
 
     assert_eq!(
         outcome.lines.last().unwrap(),
-        "tab docs-fix: needs the API key (go docs-fix)"
+        "tab docs-fix: needs the API key (go docs-fix, 0m)"
     );
 }
 
@@ -576,7 +824,7 @@ fn run_waiting_keeps_session_with_unopened_record() {
 
     assert_eq!(
         outcome.lines.last().unwrap(),
-        "tab docs-fix: needs the API key (go docs-fix)"
+        "tab docs-fix: needs the API key (go docs-fix, 0m)"
     );
 }
 
@@ -595,8 +843,8 @@ fn run_waiting_lists_flagged_session_once() {
     assert_eq!(
         outcome.lines,
         [
-            "No question waits on you.",
-            "tab docs-fix: needs the API key (go docs-fix)"
+            "1 wait on you: 1 tab.",
+            "tab docs-fix: needs the API key (go docs-fix, 0m)"
         ]
     );
 }
@@ -617,11 +865,12 @@ fn run_waiting_lists_flag_wait_without_herdr() {
 
     let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
 
-    assert_eq!(outcome.lines[0], "No question waits on you.");
+    assert_eq!(outcome.lines[0], "1 wait on you: 1 tab.");
     assert_eq!(
         outcome.lines[1],
-        "tab docs-fix: needs the API key (go docs-fix)"
+        "tab docs-fix: needs the API key (go docs-fix, 0m)"
     );
+    assert!(outcome.lines[2].starts_with("Sessions could not be read: "));
 }
 
 /// A reply key from an older message names a number the user saw.

@@ -388,10 +388,10 @@ rule for later work with `hub rules add`. Bring the user approvals, pull
 requests and news with `hub brief --run "<run folder>"`. Run
 `hub waiting --run "<run folder>"` right before each message to the
 user, after any `hub ask` or `hub answer`, even if you ran it earlier.
-End your reply to the user with its output, word for word through its
-last `Reply like` line and the flag wait and session lines hub-brief.md
-names, not quoted, with no text after it, since a question higher up the
-chat goes unseen. Never restate a card's question in your own words.
+End your reply to the user with its whole output, word for word from
+its first line through its last, not quoted, with no text after it,
+since a question higher up the chat goes unseen. Never restate a
+card's question in your own words.
 
 The one exception is a hub whose prompt says its screen shows the
 questions. It follows "A screen that shows the questions" in

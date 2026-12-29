@@ -24,6 +24,7 @@ pub(crate) fn make_agent(name: &str, status: AgentStatus) -> Agent {
         workspace_id: "w1".to_owned(),
         focused: false,
         marked: false,
+        marked_on_idle_or_done: false,
         state_seq: 1,
         folders: Vec::new(),
         machine: None,

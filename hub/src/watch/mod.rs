@@ -53,6 +53,7 @@ use crate::shared::messages::{self, Delivery, MessageCounts, Target};
 use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
 use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in, list_run_folders};
+use crate::shared::waits::sync_marks_now;
 use crate::shared::{HubError, Tools};
 use crate::shared::{facts, hub_names};
 use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
@@ -81,6 +82,9 @@ const REMOTE_RESTORE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// How often the watch starts the jobs that are due.
 const JOBS_EVERY: Duration = Duration::from_secs(60);
+/// How often the watch sets and clears the "needs you" marks, so a
+/// mark with no wait behind it is gone within two minutes.
+const MARKS_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the phone hears again of a stall that lasts.
 const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
@@ -226,13 +230,15 @@ struct RunWorkers {
 /// Takes the watch lock, then runs `check_once` and passes on the last
 /// update's result every `poll`. Each check also sets this machine's
 /// sidebar rows again, and fills in those of saved machines in the
-/// first check and every `REMOTE_RESTORE_EVERY` after. It removes old
-/// job runs once at start, and starts the due jobs in the first check
-/// and every `JOBS_EVERY` after. A second watch, such as one systemd
-/// started while `restart_stopped_watch` started another, waits here
-/// and takes over if the first ends. Each failure goes to `log` once
-/// while it lasts, and the next check runs, so a Herdr or file failure
-/// never ends the watch.
+/// first check and every `REMOTE_RESTORE_EVERY` after. It sets and
+/// clears the "needs you" marks from the wait list in the first check
+/// and every `MARKS_EVERY` after. It removes old job runs once at
+/// start, and starts the due jobs in the first check and every
+/// `JOBS_EVERY` after. A second watch, such as one systemd started
+/// while `restart_stopped_watch` started another, waits here and takes
+/// over if the first ends. Each failure goes to `log` once while it
+/// lasts, and the next check runs, so a Herdr or file failure never
+/// ends the watch.
 ///
 /// # Errors
 ///
@@ -258,6 +264,9 @@ pub fn run_watch(
     if let Err(error) = jobs::prune_old_runs(&options.jobs.folder, Timestamp::now()) {
         let _ = writeln!(log, "hub watch: {error}");
     }
+    let mut last_marks_sync: Option<Instant> = None;
+    // Kept until the next sync, so a failure that lasts is logged once.
+    let mut marks_failure: Option<String> = None;
     let mut last_jobs_check: Option<Instant> = None;
     let mut job_failures = Vec::new();
     let mut jobs_memory = JobsMemory::default();
@@ -276,6 +285,13 @@ pub fn run_watch(
             last_remote_restore = Some(Instant::now());
         }
         failures.extend(remote_failures.iter().cloned());
+        if last_marks_sync.is_none_or(|synced| synced.elapsed() >= MARKS_EVERY) {
+            marks_failure = sync_marks_now(tools, now.timestamp())
+                .err()
+                .map(|error| format!("marks not synced: {error}"));
+            last_marks_sync = Some(Instant::now());
+        }
+        failures.extend(marks_failure.iter().cloned());
         if last_jobs_check.is_none_or(|checked| checked.elapsed() >= JOBS_EVERY) {
             // Read the time again, since the check and the sidebar
             // restore may have taken seconds since `now`.
@@ -961,6 +977,22 @@ fn find_watched_runs(
     }
     runs.sort_by(|left, right| left.run.path().cmp(right.run.path()));
     Ok(runs)
+}
+
+/// Returns the name each run in `runs_folder` gives its hub. A hub
+/// that `hub watch start` named need not end in `-hub-N`.
+///
+/// # Errors
+///
+/// `HubError::File` when the folder or a run's log cannot be read.
+pub(crate) fn list_run_hubs(runs_folder: &Path) -> Result<BTreeSet<String>, HubError> {
+    let mut hubs = BTreeSet::new();
+    for run in list_run_folders(runs_folder)? {
+        if let Some(hub) = load_watch_memory(&run)?.hub {
+            hubs.insert(hub);
+        }
+    }
+    Ok(hubs)
 }
 
 /// Tells whether Herdr shows the agent idle or done.

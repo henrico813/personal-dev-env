@@ -332,10 +332,11 @@ pub enum Command {
     /// cards in full, each with a question number Q1 to Q9 that every
     /// hub on this PC shares. A number stays with its question until no
     /// numbered question waits; past Q9, a Held line counts the rest.
-    /// It also shows the count on the hub's sidebar row. After the
-    /// questions it names each session that waits in its own tab,
-    /// blocked or marked "needs you", with why. The hub ends every
-    /// message to the user with this output.
+    /// The first line counts everything that waits on the user, and
+    /// one line each names a hub fault, a pending approval, a session
+    /// that waits in its tab, a stalled card and a pull request to
+    /// review. The hub's sidebar row shows the same count. The hub
+    /// ends every message to the user with this output.
     #[command(after_help = "Example: hub waiting")]
     Waiting {
         #[command(flatten)]
@@ -344,6 +345,9 @@ pub enum Command {
         /// away, the word "away". regent runs it after each board read.
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
+        /// Print the count and the wait list as one line of JSON
+        #[arg(long, conflicts_with = "set_count")]
+        json: bool,
     },
     /// List or change the rules
     ///
@@ -672,9 +676,9 @@ a merge, a done card, or never
     /// prints it in any hub, and shows "needs you" in the sidebar
     /// in place of the session's state. Run it when a session waits
     /// for something no card holds. It refuses without --why. A
-    /// second flag replaces the reason. A blocked session's mark
-    /// clears once it works again. With --machine it needs a name
-    /// and only sets the mark.
+    /// second flag replaces the reason. The wait and its mark stay
+    /// until hub unflag ends the wait, also after the session works
+    /// again. With --machine it needs a name and only sets the mark.
     #[command(after_help = "Example: hub flag docs-fix \\\n  --why \"review the plan\"")]
     Flag {
         /// The session's agent name, or none
