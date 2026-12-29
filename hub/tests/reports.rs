@@ -386,6 +386,36 @@ fn run_report_records_header_fields() {
     }
 }
 
+/// A sample report file the user can open must produce exactly the
+/// event its sample file holds, so a header field lost on the way
+/// fails here. The sample keeps `follow_up_notes` out of the event,
+/// since they are checked and not recorded.
+#[test]
+fn run_report_matches_sample_event() {
+    let test_tools = make_worker_tools();
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/samples");
+    let text = fs::read_to_string(samples.join("report-with-header.md")).unwrap();
+    let expected: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(samples.join("report-with-header.event.json")).unwrap(),
+    )
+    .unwrap();
+
+    // The run folder is outside any worktree, so `files` is empty,
+    // `tree_hash` is absent and `dirty` is false. The fixed time
+    // makes `at` the same on every run.
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &make_report_request(&text, &test_tools.run_path()),
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let events = read_events(&test_tools.run_path());
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0], expected);
+}
+
 /// The hub trusts the event to say what a worker changed, so the files
 /// and tree hash must be git's, never the header's. A rename is listed
 /// under both names.

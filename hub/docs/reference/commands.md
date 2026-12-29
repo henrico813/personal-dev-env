@@ -137,6 +137,14 @@ The default branch is the remote's `HEAD`, else local `main`, else
 `files` is then empty and `dirty` is false, and neither says anything
 about the worktree.
 
+A complete example is in `hub/tests/samples/report-with-header.md`,
+with the event it produces in
+`hub/tests/samples/report-with-header.event.json`:
+
+```json
+{"at":"2026-12-14T18:30:00Z","event":"report_recorded","name":"docs-fix","status":"completed","summary":"Fixed the report header check","checks":[{"cmd":"make check","exit":0}],"review":{"verdict":"approved","commit":"1a2b3c4","p0":0,"p1":1},"files":[],"dirty":false}
+```
+
 - Prints `report NAME written, N lines`.
 - Exits 3 with `report header: FIELD: PROBLEM` for a header that
   fails its checks, such as an unknown `status` word, and writes
