@@ -1,0 +1,4 @@
+{{- /* Renders empty without the development tier, which installs hub, so chezmoi removes the file there. Only the full profile has that tier. */ -}}
+{{- if has "development" .pde.tiers -}}
+{"tool": "hub-rules", "program": "{{ .chezmoi.destDir }}/.local/bin/hub", "args": ["approval"]}
+{{ end -}}

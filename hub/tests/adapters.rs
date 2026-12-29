@@ -938,7 +938,8 @@ mod requests {
     use std::fs;
 
     use hub::external::requests::RequestFolder;
-    use serde_json::json;
+    use jiff::{SignedDuration, Timestamp};
+    use serde_json::{Value, json};
 
     use super::common::TempFolder;
 
@@ -952,23 +953,23 @@ mod requests {
         let write = |name: &str, text: String| fs::write(folder.path().join(name), text).unwrap();
         write(
             "a.json",
-            json!({"state": "pending", "pane_id": "w1:p7"}).to_string(),
+            json!({"version": 1, "state": "pending", "pane_id": "w1:p7"}).to_string(),
         );
         write(
             "b.json",
-            json!({"state": "running", "session_id": "ses_b"}).to_string(),
+            json!({"version": 1, "state": "running", "session_id": "ses_b"}).to_string(),
         );
         write(
             "c.json",
-            json!({"state": "ran", "pane_id": "w1:p8"}).to_string(),
+            json!({"version": 1, "state": "ran", "pane_id": "w1:p8"}).to_string(),
         );
         write(
             "f.json",
-            json!({"state": "approved", "pane_id": "w1:p6"}).to_string(),
+            json!({"version": 1, "state": "approved", "pane_id": "w1:p6"}).to_string(),
         );
         write(
             "d.json",
-            json!({"state": "declined", "pane_id": "w1:p9"}).to_string(),
+            json!({"version": 1, "state": "declined", "pane_id": "w1:p9"}).to_string(),
         );
         write("e.json", "{cut off".to_owned());
         write("notes.txt", "not a request".to_owned());
@@ -992,6 +993,78 @@ mod requests {
             ]
         );
         assert_eq!(open.bad_files, 1);
+    }
+
+    /// Only a file of a larger whole version shows `needs a newer hub`
+    /// and may be open, and only while it is young. Any other untrusted
+    /// version shows `unknown version`, and none is open. Otherwise the
+    /// hub tells the user an approval waits when none does, or to
+    /// update `hub` when that would not help.
+    #[test]
+    fn list_saved_requests_classifies_untrusted_versions() {
+        struct Case {
+            id: &'static str,
+            file: Value,
+            state: &'static str,
+            may_be_open: bool,
+        }
+        let old = (Timestamp::now() - SignedDuration::from_hours(5)).to_string();
+        let cases = [
+            Case {
+                id: "version-2",
+                file: json!({"version": 2, "state": "pending"}),
+                state: "needs a newer hub",
+                may_be_open: true,
+            },
+            Case {
+                id: "version-2-old",
+                file: json!({"version": 2, "state": "pending", "updated": old}),
+                state: "needs a newer hub",
+                may_be_open: false,
+            },
+            Case {
+                id: "version-2-other-state",
+                file: json!({"version": 2, "state": {"name": "pending"}}),
+                state: "needs a newer hub",
+                may_be_open: true,
+            },
+            Case {
+                id: "version-0",
+                file: json!({"version": 0, "state": "pending"}),
+                state: "unknown version",
+                may_be_open: false,
+            },
+            Case {
+                id: "version-text",
+                file: json!({"version": "2", "state": "pending"}),
+                state: "unknown version",
+                may_be_open: false,
+            },
+            Case {
+                id: "no-version",
+                file: json!({"state": "pending"}),
+                state: "unknown version",
+                may_be_open: false,
+            },
+        ];
+        let folder = TempFolder::new();
+        for case in &cases {
+            let path = folder.path().join(format!("{}.json", case.id));
+            fs::write(path, case.file.to_string()).unwrap();
+        }
+
+        let saved = RequestFolder::new(folder.path().to_owned())
+            .list_saved_requests(Timestamp::now())
+            .unwrap();
+
+        assert_eq!(saved.bad_files, 0);
+        for case in &cases {
+            let request = saved.requests.iter().find(|request| request.id == case.id);
+            let request = request.unwrap_or_else(|| panic!("{} is missing", case.id));
+            assert_eq!(request.state, case.state, "{}", case.id);
+            assert_eq!(request.may_be_open, case.may_be_open, "{}", case.id);
+            assert!(!request.is_open, "{}", case.id);
+        }
     }
 }
 

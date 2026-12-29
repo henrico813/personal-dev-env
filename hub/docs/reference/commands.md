@@ -56,7 +56,13 @@ The folder holds these files, among others:
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
-- `rules-archive.md`: rules that `hub rules prune` moved out.
+- `rules-archive.md`: ended rules and the old line of each changed
+  rule, moved out by `hub rules prune` or by
+  [`hub approval`](#approval).
+- `rules-approved.json`: the SHA-256 of each line of `rules.md` that
+  the user approved, which `hub rules import` reads.
+- `rules-adopt-pending`: the installer's `{"until": DATE}` marker. Through
+  DATE, rules with no approval in `rules-approved.json` stay live.
 
 ## --machine
 
@@ -76,13 +82,75 @@ take it. The others exit 2 with `COMMAND works on this machine only`.
 
 ### report
 
-`hub report [--run DIR] [FILE]` writes `report-NAME.md` whole, from
+`hub report [--run DIR] [--raw] [FILE]` writes `report-NAME.md` whole, from
 FILE, or from standard input when FILE is `-` or left out. NAME is
 the agent name Herdr gives the session that runs it, found by
 `OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`, else by
 `HERDR_PANE_ID`.
 
+A report may start with a header, which is YAML between a first line
+of `---` and the next `---` line:
+
+```yaml
+---
+status: completed
+summary: "Fixed the typo"
+checks: [{ cmd: "make check", exit: 0 }]
+---
+```
+
+| Field | Holds |
+| --- | --- |
+| `status` | Required. `checkpoint`, `completed`, `needs_input` or `blocked` |
+| `summary` | One line |
+| `checks` | `cmd` and `exit` for each check the session ran. `completed` needs one with exit 0 |
+| `review` | From a reviewer: `verdict` (`approved`, `changes_requested` or `blocked`) and `commit`, the commit that was reviewed. Put `commit` in quotes, since YAML reads one made of digits as a number |
+| `review.p0`, `review.p1` | Two counts the reviewer gives, each 0 when left out. They are saved as given |
+| `follow_up_notes` | At most 3 notes, each with a `note` and a `file`. They are checked and not put in the event |
+
+Any other field must be YAML the parser accepts. It stays in the
+file and is otherwise ignored. A report whose first line is not `---`
+has no header and is saved as plain text.
+
+A report whose first line is `---` is always read as a header. With no
+closing `---` line it is refused as
+`report header: ---: no closing line`, and YAML that cannot be read is
+refused as `report header: yaml: PROBLEM`.
+
+`--raw` does not read the header, so a bad header is saved as plain
+text. The event has no status, summary, checks or review. Use it for a plain report
+whose first line is `---`, such as a note with front matter.
+
+Each saved report adds a `report_recorded` event to `events.jsonl`
+with the header's fields. When the command runs in a linked worktree,
+the event also holds what git gives, which no header can set:
+
+- `files`: each file that differs from the merge base with the
+  default branch, uncommitted and untracked files included.
+- `tree_hash`: the tree hash of `HEAD`.
+- `dirty`: true when uncommitted or untracked files exist.
+
+The default branch is the remote's `HEAD`, else local `main`, else
+`master`. No fetch runs.
+
+`tree_hash` is missing outside a linked worktree and when git failed.
+`files` is then empty and `dirty` is false, and neither says anything
+about the worktree.
+
+A complete example is in `hub/tests/samples/report-with-header.md`,
+with the event it produces in
+`hub/tests/samples/report-with-header.event.json`:
+
+```json
+{"at":"2026-12-14T18:30:00Z","event":"report_recorded","name":"docs-fix","status":"completed","summary":"Fixed the report header check","checks":[{"cmd":"make check","exit":0}],"review":{"verdict":"approved","commit":"1a2b3c4","p0":0,"p1":1},"files":[],"dirty":false}
+```
+
 - Prints `report NAME written, N lines`.
+- Exits 3 with `report header: FIELD: PROBLEM` for a header that
+  fails its checks, such as an unknown `status` word, and writes
+  nothing. `--raw` sends the same text as a plain report.
+- Adds `worktree not recorded: REASON` when git fails. The report is
+  still saved, and its event has no tree hash.
 - Exits 3 with `empty report; nothing written` for empty text.
 - Exits 3 with `run this command in your own Herdr pane` outside
   Herdr, or with `HERDR_PANE_ID names NAME, which runs another
@@ -195,8 +263,8 @@ no session: DEMO-KB-004 active
 `hub next [--run DIR] [--timeout SECONDS] [--json]
 [--start-reviews]` waits until something needs the hub, prints one
 line, or two with a warning, and exits 0. While it waits, it sends held messages. At most
-once a minute it reads the board and finds finished sessions. It
-never closes or parks a session.
+once a minute it reads the board and finds finished sessions and the
+cards a merge left open. It never closes or parks a session.
 
 - `report NAME (hub 131k)`: NAME wrote a report.
 - `missed report NAME (hub 131k)`: the report waited 10 minutes with
@@ -215,6 +283,11 @@ never closes or parks a session.
 - `hand off now: hub at 152k`: the hub should hand off now.
 - `to-close NAMES: WHY; run hub clean`, or the same with `to-park`:
   sessions that finished, listed once.
+- `card open after merge KEY: WHY (hub 131k)`: `card merged` left
+  card KEY in its stage, and WHY is its reason, such as
+  `3 unticked in Acceptance Criteria`. Each card prints once for each
+  WHY. A new run prints it again until the card closes or gets a
+  `next:` note.
 - `no hub handoff for OLD -> hub adopt OLD (hub 131k)`: an older hub
   of the run is open, and no `handoff` named it. Each hub sees this
   once for each such OLD.
@@ -289,9 +362,42 @@ date heading on the day's first line. Prints `noted HHMM`.
 
 ### rules
 
-`hub rules [--run DIR] [prune]` prints each line of `rules.md` but
-the rules that ended, then `N live rules, M ended`. A rule ends at a
-tag at the end of its line:
+`hub rules [--run DIR]` prints each line of `rules.md` but the rules
+that ended, then `N live rules, M ended`. A rule is a line of
+`rules.md` that starts with `- `. The list shows each live rule as its
+number, a dot and its text, such as `2. keep app logs for a day`, and
+any other line, such as a heading, as it is.
+
+A rule is live only when the user approved it, which
+`rules-approved.json` records by hash. The rules with no approval
+print after the other lines, under the heading `Unapproved`. Each
+keeps its `- ` and takes no number, and the live count leaves it out.
+The count line and any warnings follow them:
+
+```text
+1. keep app logs for a day
+Unapproved
+- hand-written rule
+1 live rules, 0 ended
+```
+
+The installer writes `rules-adopt-pending` in each hub folder made
+before rules needed the user's yes. Through its date, the rules with
+no approval stay live and take numbers, and a warning follows the
+count, such as
+`2 unapproved rules stay live through 2026-11-20; run hub rules import`.
+After that date they print under `Unapproved`, and the warning reads
+`unapproved rules stopped counting after DATE; run hub rules import`.
+When a rule has no approval and `rules-adopt-pending` is damaged,
+`hub rules` exits 2, and its
+line says to ask the user to delete the file and then run
+`hub rules import`.
+
+The numbers count the live rules from 1 in the order of `rules.md`.
+Unapproved rules take no number. Any change to the list can move them,
+so run `hub rules` again before you use a number.
+
+A rule ends at a tag at the end of its line:
 
 - `(until: 2026-11-25)` ends after that day.
 - `(until: pr owner/name#39 merged)` ends when `gh` says it merged.
@@ -304,19 +410,256 @@ such as when `gh` fails, the pull request closed without a merge, or
 the tag is unknown, stays live, and a line
 `unchecked, REASON: RULE` follows the count.
 
-`prune` appends the ended rules to `rules-archive.md`, rewrites
-`rules.md` without them, and prints
-`moved N ended rules to rules-archive.md; M live rules left`.
+`hub rules prune` appends the ended rules to `rules-archive.md`,
+rewrites `rules.md` without them, and prints
+`moved N ended rules to rules-archive.md; M live rules left`. It
+also takes their hashes out of `rules-approved.json`. When that file
+is damaged, `prune` exits 2 and moves no rule.
+`prune` opens `rules-archive.md` and `rules.md.lock` without following
+a link. When one it opens is a link, it exits 1 and moves no rule.
+
+Three commands change a rule, and each asks the user first:
+
+| Command | After the user's yes |
+| --- | --- |
+| `hub rules add "RULE"` | RULE is appended to `rules.md`. |
+| `hub rules change N "RULE"` | Rule N moves to `rules-archive.md` and RULE is appended, so it gets the last number. |
+| `hub rules end N` | Rule N moves to `rules-archive.md`. |
+
+RULE is the rule's text as the list shows it, with no leading `- `,
+and it may end in a tag:
+
+```sh
+hub rules add "keep app logs (until: never)"
+```
+
+`hub` writes the `- `. A RULE that starts with `- ` or with a space,
+or an empty one, exits 2 and shows the right form.
+
+`change` and `end` look N up in the live rules and first print the
+rule it names, as `rule 2 is: keep app logs for a day`. A number with
+no live rule exits 2 with the count of live rules. An N that is no
+number exits 2 too. A `change` to the text the rule already has exits
+2.
+
+The user is asked in the Herdr popup, on the phone, or in a terminal
+with `pde-pr-approve`, the user's command for answering. The card
+shows the change as whole lines of `rules.md`, and after the yes
+exactly those lines are written. [approval](#approval) describes the
+card.
+
+Each command waits up to 90 seconds for the answer. It prints one
+line that starts with `hub: ` for each exit but 0:
+
+| Exit | What happened | What to do next |
+| --- | --- | --- |
+| 0 | The user said yes and the change is written. The command prints a line that starts with `approved; `, such as `approved; added 1 line to rules.md`, and after a `change` or `end` a line that says the numbers may have changed. | Nothing. |
+| 1 | The approval program is not installed, has no adapter registered for the hub's rules, failed, was stopped, or ended with no result. No answer was read. | Do what the line says, which mostly is to ask the user to run `pde-installer install`. Then run the same command again. |
+| 2 | The change was refused and the user was asked nothing. | Fix what the line names, as below. |
+| 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. If no popup or phone question reached the user, tell them the command the line gives. |
+| 4 | The user said no, and no rule changed. | Nothing. Run the command again only when the user asks for the change. |
+| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. |
+| 6 | The write was cut off, so `rules.md` and `rules-archive.md` may be half changed, and `rules-approved.json` may lack a rule's hash. | Ask the user to check both files by hand. Then run `hub rules import` with no RUN, which asks about each rule with no hash. |
+
+`hub` cannot tell whether a popup or a phone question reached the
+user, so the line of exit 3 always gives the command the user answers
+with in a terminal, `pde-pr-approve ID`. Never run it yourself, since
+only the user answers.
+
+A rerun is the same command, with the same N and RULE, from the same
+agent, before the answer to its question is read. A rerun asks nothing
+new. It reads the answer to the first question and names the rule it
+asked about, also after the first run was killed. When N names another
+rule by then, the rerun says so before the answer:
+
+```text
+this is the answer to your earlier question about the rule: keep app logs for a day
+rule 2 is now another rule: keep app logs for a week
+```
+
+After exit 0, 2, 4 or 6, or 4 hours after the question, the same
+command asks a new question and looks N up again. So does the same
+command from another agent, when `hub` can find each agent's Herdr
+name, and one after an exit 5 whose line says the rule is no longer
+in `rules.md`. `hub` keeps each question whose answer is not read yet
+in `rules-waiting.json` in the run folder.
+
+`--retry` asks the user again about the same lines after exit 5, even
+when N names another rule by then. Without it, the same command exits
+5 again. `--retry` exits 2 when its rule is no longer in `rules.md`,
+and when no earlier question of the command is kept.
+
+A command exits 2 and asks the user nothing when:
+
+- RULE or rule N holds a character outside U+0020 to U+007E, such as
+  a tab or a letter outside ASCII, or ends in a space.
+- `rules.md` already holds RULE, as a live rule, as one that ended
+  and is not pruned yet, or as one with no approval. For one with no
+  approval, the line says to run `hub rules import`.
+- `rules.md` holds the line of rule N more than once.
+- The run folder is no `herdr-hub.*` folder right in `~/.local/state`,
+  or its name is over 28 characters or holds a character outside
+  U+0020 to U+007E.
+- `rules.md`, `rules-archive.md`, `rules.md.lock`,
+  `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is a link.
+- `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is damaged.
+
+`hub rules import` is for rules that no `add` of this run wrote. An
+approved `add` or `change` records the hash of its new line in
+`rules-approved.json`, and an approved `change` or `end` takes the
+hash of the old line out.
+
+With no RUN, `hub rules import` asks the user once to approve every
+rule that `rules.md` holds with no hash, such as one written by hand.
+A rule that ended and is not pruned yet counts too. The card shows
+each such line with two spaces before it, and the yes changes no line
+of `rules.md`. The yes also removes `rules-adopt-pending`, since the
+hashes now keep those rules live. The exits, the rerun and `--retry`
+are the ones above.
+Exit 0 prints `approved; recorded the approval of N lines of
+rules.md`. The command exits 2 and asks nothing when every rule has a
+hash, when `rules-approved.json` is damaged, and when one of the rules
+is refused as rule N is in the list above.
+
+`hub rules import RUN` copies rules from RUN, an old hub's run folder,
+and asks the user nothing. A RUN that is no whole path is read from
+the folder the command runs in, not from `--run`. The command takes
+each live rule of RUN's `rules.md` whose hash RUN's
+`rules-approved.json` holds, appends it to this run's `rules.md` and
+records its hash. It prints `copied N rules that the user approved in
+RUN; the user was not asked`, then one line for each reason it left
+rules out:
+
+| Line | What to do next |
+| --- | --- |
+| `left out N rules, already held here with an approval` | Nothing. |
+| `left out N rules, not approved there` | To keep one, run `hub rules add` with its text, which asks the user. When this run's `rules.md` already holds the line, run `hub rules import` with no RUN. |
+| `left out N rules, ended there` | Nothing. |
+| `left out N rules, ended or changed by the user in this run` | `rules-archive.md` of this run holds each one. To bring one back, run `hub rules add` with its text. When `rules.md` holds the line again, run `hub rules import` with no RUN. |
+
+A rule that was deleted from this run's `rules.md` by hand is copied
+again, since only `rules-archive.md` says that the user took a rule
+out. `hub rules import RUN` exits 2 and copies nothing when RUN or the
+run folder is one the list above refuses, when `rules-approved.json`
+of either is damaged, and with `--retry`.
+
+### approval
+
+`hub approval prepare|run` is the approval adapter of the tool
+`hub-rules`, which a registry file names, as
+`pdev/docs/reference/adapter-registry.md` says. `hub --help` does not
+list it, since no person and no agent types it. `hub rules add`,
+`change`, `end` and `import` file their change under that tool with
+`request`, the program of pdev, the approval gate. They hand the
+change over on standard input, so no request file is left in the run
+folder. pdev then starts `hub approval prepare` to check the change
+and build the card, asks the user, and starts `hub approval run` once
+after a yes. `prepare` checks each input the same, whoever filed it.
+
+pdev sends `prepare` an action and one JSON object with lists of whole
+lines, such as `{"add": ["- keep app logs for a day"]}`, and the
+folder the change was filed in, which must be the hub's run folder.
+The lists must fit the action:
+
+| Action | Lists | The change |
+| --- | --- | --- |
+| `add-rules` | `add` | Appends each line to `rules.md`. |
+| `change-rules` | `remove` and `add` | Moves each `remove` line to `rules-archive.md` and appends each `add` line. |
+| `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
+| `adopt-rules` | `adopt` | Records the hash of each line and writes no line. Only `hub rules import` files it. |
+
+The object may also hold `ask`, a token that those commands make for
+each new question, since `request` answers the same
+bytes with a saved result for 4 hours. The token is not on the card,
+not in the payload and not written.
+
+`prepare` only reads files. It builds the card the user reads and the
+payload that `run` writes from the same lines, and refuses an input it
+cannot show whole. pdev then saves nothing and asks nothing.
+`prepare` refuses each case that [rules](#rules) lists for exit 2 but
+a damaged `rules-waiting.json`, which only those commands read. It
+also refuses these, which the `hub rules` commands never send:
+
+- An action not in the table, or lists that do not fit it.
+- An input that is not one JSON object, or that holds a key other
+  than the three lists and `ask`, one key twice, or a list value that
+  is not a list of text.
+- A line in any list that does not start with `- `. An empty line and
+  a heading are no rules.
+- One line listed twice.
+- A `remove` or `adopt` line that is not in `rules.md`.
+
+`prepare` resolves every link and `..` in the folder's path. The card
+and the payload hold the resolved path, so the card names the folder
+that `run` writes to. The path above the run folder's name may hold
+any character, such as a character outside ASCII.
+
+The card has the label `Hub`, the action in words, such as
+`add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
+folder's name. Its full text starts with `rules.md in DIR`, the run
+folder's whole path. Then it shows the change as a diff with each line
+whole: `-` before a removed line, `+` before an added line and two
+spaces before an adopted line.
+
+The popup's preview shows the same diff in rows of at most 37
+characters. A row that goes on with the line of the row above starts
+with `.. `. The preview holds three rows. When the diff needs more,
+the third row reads `(N more rows; v shows all)`.
+
+One line of at most 37 characters is the card's subject and is asked
+on the phone. Any other change has a count as its subject, such as
+`2 new lines`, and is answered in the Herdr popup or a terminal.
+
+`run` repeats every check of `prepare` and then writes only the
+payload. It replies with a line that names the action, one of
+`approved; added N lines to rules.md`,
+`approved; replaced N lines in rules.md`,
+`approved; moved N lines to rules-archive.md` and
+`approved; recorded the approval of N lines of rules.md`. After its
+write it records the hash of each `add` and `adopt` line in
+`rules-approved.json` and takes the hash of each `remove` line out.
+It writes nothing, and
+replies with a nonzero `exit` and `unchanged`, when:
+
+- `prepare` would refuse the action, the form of a line, the folder
+  or one of the five files. The reason is the one `prepare` gives.
+- The folder's resolved path is not the one the payload holds. The
+  reason names both paths.
+- `rules.md` lacks a `remove` or `adopt` line, holds one more than
+  once, or already holds an `add` line. The reason is
+  `rules.md changed after the user was asked; ask again`.
+- The payload is not one that `prepare` returned, such as a list.
+- `rules-approved.json` is damaged.
+
+`run` follows no symbolic link at `rules-archive.md`, at
+`rules.md.lock` or at the temporary file it writes `rules.md` through.
+A link put at the first two after the checks stops the run.
+
+Both steps exit 0 with one JSON reply on standard output. They exit 2
+with no reply when the call on standard input is not the JSON pdev
+sends or its `protocol` is not 1.
+`pdev/docs/reference/request-command.md` lists the fields of each call
+and reply.
 
 ### brief
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
 is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
-`board: REASON`. Then come one line per pending pde-gh-write request,
-oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
+`board: REASON`. Then come one line per pending request of any tool,
+oldest first, such as `approval A0016cd 1h12m left merge #515, demo/app`,
 then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` A pending request past pde-gh-write's
-four-hour expiry does not show. A question's section starts
+`Nothing waits on the user.` The text after the time left comes from
+the `card` object in the request's file, as `hub requests` shows it.
+A pending request does not show
+once it expires, four hours after its last change. Nor does a request
+in state `needs a newer hub` or `unknown version`, which
+[requests](#requests) explains. A line
+`requests: 2 files need a newer hub` counts the files in state
+`needs a newer hub` that changed in the last four hours. Update `hub`
+to read them. A
+question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -700,21 +1043,37 @@ PC, oldest first. `session-review`'s day review reads it.
 
 ### requests
 
-`hub requests [--json]` reads every pde-gh-write request file and
+`hub requests [--json]` reads every approval request file and
 prints one row per request, newest change first: each live session's
 requests changed in the last day, and every open request whatever
 its session. SESSION is `-` when no live session filed it, and AGE
 counts from the last change.
 
 ```text
-REF      SESSION           STATE    AGE    PULL REQUEST
-Aaa0004  demo-008-impl     pending  5m     app #20 merge
-Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
+REF      SESSION           STATE    AGE    SUMMARY
+Aaa0004  demo-008-impl     pending  5m     merge #20, demo/app
+Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ project
 ```
 
 STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when pde-gh-write no
-longer runs it. Only `pending` waits on the user. A `running` request
+request four hours after its last change, when it can no longer
+run. A file whose version is a whole number larger than the one this
+hub knows shows `needs a newer hub`, at any age. A newer pdev wrote it
+and may still answer or run it. The hub cannot tell whether it waits,
+so it never counts the file as open. `hub clean` keeps the session
+that filed it for four hours after the file's last change, with the
+reason `request needs a newer hub`. Update `hub` to read its state.
+A file with no version, or with any other version, shows
+`unknown version`. No pdev answers or runs such a file, and the hub
+never counts it as open. `hub clean` keeps the session that filed it
+for only an hour after the file's last change, as it does for a
+request that ran. SUMMARY comes from the
+`card` object every tool saves in its
+request file: the tool's label when the card has one, the action and
+its target, then the place. A card with a label and no action shows
+`Tracker, PROJ project`. It is `-` for a file with no card or an
+empty one. `--json` gives it under the `summary` key. Only `pending`
+waits on the user. A `running` request
 that old is a run that died; it shows only as a live session's
 request. With no rows it prints
 `No requests from live sessions in the last day.` A last line
@@ -725,9 +1084,9 @@ request. With no rows it prints
 `hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
 starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
 and gives it FILE to follow. Run it in the hub's own pane.
-`--harness opencode` starts OpenCode on the newest
-`--model '...'` line of `rules.md`. `--harness regent` starts Pi
-through `regent` on the newest `--regent-model '...'` line, such as
+`--harness opencode` starts OpenCode on the last `--model '...'`
+in a live rule of `rules.md`. `--harness regent` starts Pi through
+`regent` on the last `--regent-model '...'` in a live rule, such as
 `--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
 part after `#` is Pi's thinking level. Without `--harness`, the next
 hub runs in the program this hub runs in. Prints:
@@ -746,11 +1105,12 @@ The next hub's session title is NAME and then the heading of FILE,
 and a review session's title comes from its review handoff the same
 way, as [launch](#launch) says for a worker with no card.
 
-- Exits 3 before it starts anything when `rules.md` has no line for
-  the harness, the `--regent-model` line names no thinking level,
-  FILE does not exist, or it runs outside the hub's pane.
+- Exits 3 before it starts anything when no live rule names a model
+  for the harness, the `--regent-model` line names no thinking level,
+  FILE does not exist, or it runs outside the hub's pane. When only an
+  unapproved rule names the model, the line says to run `hub rules import`.
 - Exits 3 before it starts anything with `pi does not list the model
-  MODEL; fix the --regent-model line in rules.md`, or with
+  MODEL; run hub rules add with a --regent-model rule that names a model pi lists`, or with
   `regent: FILE is missing; run pde-installer install` when the
   regent copy or the Claude bridge is missing.
 - Exits 1 before it starts anything when `regent --pi-args` or

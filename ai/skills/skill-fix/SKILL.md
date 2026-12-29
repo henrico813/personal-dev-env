@@ -143,6 +143,8 @@ agent, unless the linking skill names someone else.
    - `<BASE>`, used by items 1 and 2, and `<PR message file>`, used
      by item 4: leave both empty, since you replace or skip those
      items.
+   - `<private repo>`: `no`. With no BASE, the reviewer cannot check
+     which names the base already holds.
 
    Skip three steps of the guardrail: its Testing line, its amend
    step and its term scan. The first two change a pull request's
