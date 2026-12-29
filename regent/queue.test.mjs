@@ -12,8 +12,8 @@ const makeFailedRun = (stderr) => ({ stdout: "", stderr, code: 1, killed: false 
 const REQUESTS = makeJsonRun({
   problems: [],
   requests: [
-    { ref: "A1c57b6", pull_request: "demo #358 merge", state: "pending" },
-    { ref: "A4e72dc", pull_request: "personal-dev-env #134 edit", state: "ran" },
+    { ref: "A1c57b6", summary: "merge #358, owner/demo", state: "pending" },
+    { ref: "A4e72dc", summary: "Tracker: close issue #12, PROJ project", state: "ran" },
   ],
 });
 
@@ -45,7 +45,7 @@ describe("readQueue", () => {
 
     assert.deepEqual(lines, [
       "approvals: 1",
-      "  A1c57b6 demo #358 merge",
+      "  A1c57b6 merge #358, owner/demo",
       "in review: 2",
       "  DEMO-12 review PR #498",
       "  DEMO-14 no next step",

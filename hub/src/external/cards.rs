@@ -414,6 +414,10 @@ pub struct ListedCard {
     /// The `depends_on` keys as the card gives them, such as `DEMO-1`.
     /// A key may name no card, so each stays text until it is looked up.
     pub depends_on: Vec<String>,
+    /// Why the newest `card merged` left this open card in its stage,
+    /// such as `3 unticked in Acceptance Criteria`. `None` for a card
+    /// no merge left open.
+    pub merge_wait: Option<String>,
 }
 
 /// One Open Questions item, as `card` numbers and dates it.
@@ -595,6 +599,8 @@ struct CardJson {
     has_criteria: bool,
     first_criterion: String,
     depends_on: Vec<String>,
+    /// Empty for a card no merge left open.
+    merge_wait: String,
     sections: BTreeMap<String, String>,
 }
 
@@ -615,6 +621,7 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
                 has_criteria: card.has_criteria,
                 first_criterion: card.first_criterion,
                 depends_on: card.depends_on,
+                merge_wait: Some(card.merge_wait).filter(|why| !why.is_empty()),
             })
         })
         .collect())
@@ -1152,7 +1159,28 @@ mod tests {
                 has_criteria: true,
                 first_criterion: "The docs build".to_owned(),
                 depends_on: vec!["DEMO-KB-002".to_owned()],
+                merge_wait: None,
             }]
         );
+    }
+
+    /// `run_next` tells the hub that a merge left a card open from this
+    /// field. `card` writes it empty for every other card, and an empty
+    /// reason read as a wait would print a line for each card on the
+    /// board.
+    #[test]
+    fn parse_card_list_reads_merge_wait() {
+        let card_list = r#"[
+            {"key": "DEMO-KB-004", "stage": "active", "merge_wait": "2 unticked in Acceptance Criteria"},
+            {"key": "DEMO-KB-007", "stage": "active", "merge_wait": ""}
+        ]"#;
+
+        let cards = parse_card_list(card_list).unwrap();
+
+        let waits: Vec<Option<&str>> = cards
+            .iter()
+            .map(|card| card.merge_wait.as_deref())
+            .collect();
+        assert_eq!(waits, [Some("2 unticked in Acceptance Criteria"), None]);
     }
 }

@@ -18,12 +18,12 @@ import (
 // ignored; this test checks that the queue applies the pause and the reset
 // to every request, not only the first.
 func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
-	master, layout := queueTwoMerges(t)
+	master, layout := queueTwoRequests(t)
 	press := fmt.Sprintf("\x1b[<0;10;%dM", layout.ApproveTop)
 	// Run the queue in the background; approvePopup returns once no
 	// undismissed request is left.
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 
 	// The first popup settles too; wait for the redraw that clears its notice.
 	approvaltest.ReadUntil(t, master, "Typed:")
@@ -36,8 +36,12 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	// clears it, so the taps below land after the pause.
 	approvaltest.ReadUntil(t, master, terminal.SettleNotice)
 	approvaltest.ShownBeforeAnswer(t, master, "Typed:", done)
-	if second, err := approval.Load("second"); err != nil || second.State != approval.StatePending {
-		t.Fatalf("second request = %#v, %v; want pending", second, err)
+	second, err := approval.LoadRecord(approvaltest.MakeRecordID("second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.State != approval.StatePending {
+		t.Fatalf("second request = %#v; want pending", second)
 	}
 	// The first request's confirmed selection must not carry over, so one tap
 	// only selects.
@@ -50,21 +54,30 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a tap after the settle time was ignored")
 	}
-	if second, err := approval.Load("second"); err != nil || second.State != approval.StateApproved {
-		t.Fatalf("second request = %#v, %v; want approved", second, err)
+	second, err = approval.LoadRecord(approvaltest.MakeRecordID("second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.State != approval.StateApproved {
+		t.Fatalf("second request = %#v; want approved", second)
 	}
 }
 
-// queueTwoMerges saves two pending merges, oldest first, and points the popup
-// at a new pseudo-terminal. It returns the terminal's master side and the
+// Saves two pending requests, oldest first, and points the popup at a new
+// pseudo-terminal. It returns the terminal's master side and the
 // first request's button layout.
-func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
+func queueTwoRequests(t *testing.T) (*os.File, terminal.Layout) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Now()
-	for i, id := range []string{"first", "second"} {
-		rec := approval.Record{ID: id, Args: []string{"pr", "merge", fmt.Sprint(i + 1)}, State: approval.StatePending, Created: now.Add(time.Duration(i) * time.Second)}
-		if err := approval.Save(rec); err != nil {
+	for i, name := range []string{"first", "second"} {
+		rec := buildTrackerRecord(name, approval.StatePending)
+		rec.Created = now.Add(time.Duration(i) * time.Second)
+		rec.Workspace = "app"
+		rec.SessionTitle = "fix login"
+		rec.Card.Action = "merge"
+		rec.Card.Target = "#" + fmt.Sprint(i+1)
+		if err := rec.SaveChange(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -72,7 +85,14 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 	approvaltest.SetPopupSize(t, tty, 37, 14)
 	approvaltest.Replace(t, &popupIn, approvaltest.PopupTerminal(t, tty))
 	approvaltest.Replace(t, &popupOut, tty)
-	_, layout := terminal.PopupScreen(terminal.View{Rec: approval.Record{Args: []string{"pr", "merge", "1"}}, Queue: "1 of 2"}, 37, 14)
+	_, layout := terminal.PopupScreen(
+		terminal.View{
+			Request: &approval.Record{Card: approval.Card{Action: "merge", Target: "#1"}},
+			Queue:   "1 of 2",
+		},
+		37,
+		14,
+	)
 	return master, layout
 }
 
@@ -81,15 +101,16 @@ func queueTwoMerges(t *testing.T) (*os.File, terminal.Layout) {
 // and could not say where the open one was. The popup must save its
 // workspace while it is open, and only then, or the inbox cannot lead the
 // user to it.
-func TestPopupRecordsItsWorkspaceWhileOpen(t *testing.T) {
-	master, _ := queueTwoMerges(t)
+func TestPopupShowsAskerAndSavesWorkspace(t *testing.T) {
+	master, _ := queueTwoRequests(t)
 	// Herdr passes the workspace only in the plugin context, as in this
 	// trimmed copy from a real popup.
 	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"workspace_id":"w1G","workspace_label":"home-docs-stash","tab_id":"w1G:t1","focused_pane_id":"w1G:p1","invocation_source":"api","correlation_id":"plugin-pane"}`)
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 
-	// The popup saves its workspace before it draws.
+	// The popup saves its workspace before it draws, and it shows who asked.
+	approvaltest.ReadUntil(t, master, "app / fix login")
 	approvaltest.ReadUntil(t, master, "Typed:")
 	open, openErr := approval.LoadPopup()
 	// g closes the popup at once.
@@ -113,7 +134,8 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The request was last changed an hour ago.
 	saved := time.Now().Add(-time.Hour).Round(0)
-	rec := approval.Record{ID: "dismissed", State: approval.StatePending, Updated: saved}
+	rec := buildTrackerRecord("dismissed", approval.StatePending)
+	rec.Updated = saved
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -136,14 +158,14 @@ func TestDismissedRequestStaysHidden(t *testing.T) {
 // The popup must move to the next waiting request, and its first key must
 // reach that request.
 func TestPopupMovesOnKeepingNextKey(t *testing.T) {
-	master, _ := queueTwoMerges(t)
+	master, _ := queueTwoRequests(t)
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 	approvaltest.ReadUntil(t, master, "1 of 2")
 
 	// A phone answer comes after many checks, so let the first check pass.
 	time.Sleep(1500 * time.Millisecond)
-	answerElsewhere(t, "first", approval.StateApproved)
+	answerElsewhere(t, approvaltest.MakeRecordID("first"), approval.StateApproved)
 	approvaltest.ShownBeforeAnswer(t, master, "1 of 1", done)
 	// Let the first popup's reader pass its 100 ms wait, so a read it left
 	// behind would take the key below.
@@ -152,7 +174,7 @@ func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 	approvaltest.WriteTerminal(t, master, "q")
 	code := approvaltest.Receive(t, done)
 
-	second, err := approval.Load("second")
+	second, err := approval.LoadRecord(approvaltest.MakeRecordID("second"))
 	if code != 0 || err != nil || !second.Dismissed {
 		t.Fatalf("exit %d, second = %#v, %v; want exit 0 and second dismissed", code, second, err)
 	}
@@ -161,14 +183,14 @@ func TestPopupMovesOnKeepingNextKey(t *testing.T) {
 // With no other request waiting, the popup must close once its request
 // expires. Moving on must not dismiss or answer that request.
 func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
-	master, _ := queueTwoMerges(t)
-	answerElsewhere(t, "second", approval.StateDeclined)
+	master, _ := queueTwoRequests(t)
+	answerElsewhere(t, approvaltest.MakeRecordID("second"), approval.StateDeclined)
 	done := make(chan int, 1)
-	go func() { done <- approvePopup("first") }()
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
 	approvaltest.ReadUntil(t, master, "Typed:")
 
 	// The first request was last changed five hours ago, past its expiry.
-	first, err := approval.Load("first")
+	first, err := approval.LoadRecord(approvaltest.MakeRecordID("first"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +205,7 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 		t.Fatal("the popup stayed open on an expired request")
 	}
 
-	first, err = approval.Load("first")
+	first, err = approval.LoadRecord(approvaltest.MakeRecordID("first"))
 	if code != 0 || err != nil || first.State != approval.StatePending || first.Dismissed {
 		t.Fatalf("exit %d, first = %#v, %v; want exit 0 and first pending, not dismissed", code, first, err)
 	}
@@ -192,12 +214,12 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 // Saves state on request id, as an answer on the phone or in a terminal does.
 func answerElsewhere(t *testing.T, id, state string) {
 	t.Helper()
-	rec, err := approval.Load(id)
+	rec, err := approval.LoadRecord(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec.State = state
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 }

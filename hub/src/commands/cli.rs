@@ -2,13 +2,15 @@
 //! first.
 
 use std::error::Error as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
+use super::ask::WaitReply;
 use super::handoff::Harness;
+use super::rules::AdapterStep;
 use super::start::Role;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
@@ -59,7 +61,7 @@ one used last.
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
-  rules*   Print only the live rules
+  rules*   List or change the rules
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -250,10 +252,20 @@ pub enum Command {
     /// reads half of it. NAME is your agent name, which hub asks Herdr
     /// for. FILE or standard input gives the text, and hub next tells
     /// the hub. Empty text writes nothing.
+    ///
+    /// A report may start with a header, YAML between two --- lines,
+    /// that gives its status, summary, checks and review. A header that
+    /// fails its checks is refused with the field's name, and nothing
+    /// is written. In a linked worktree, hub also records the changed
+    /// files and the tree hash that git gives.
     #[command(after_help = "Example: hub report /tmp/report.md")]
     Report {
         #[command(flatten)]
         run: RunArg,
+        /// Do not read the header, so a bad header is saved as plain text
+        /// and no status is recorded
+        #[arg(long)]
+        raw: bool,
         /// The report file, or - for standard input
         // `None` reads standard input too.
         file: Option<PathBuf>,
@@ -333,13 +345,15 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
     },
-    /// Print only the live rules
+    /// List or change the rules
     ///
-    /// Prints each rules.md line whose end has not come, then a count.
-    /// A rule ends at the tag at its line's end, as below. A rule with
-    /// no tag, or whose end cannot be checked, stays. prune moves ended
-    /// rules to rules-archive.md.
-    #[command(after_help = "Example: hub rules prune
+    /// Alone, prints each live rule whose end has not come with its
+    /// number, then the rules the user has not approved, after the
+    /// others, under Unapproved, then a count of the live rules.
+    /// add, change, end and import with no RUN ask the user first.
+    /// A rule ends at the tag at its end, as below. A rule with no
+    /// tag, or whose end cannot be checked, stays.
+    #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
 a merge, a done card, or never
@@ -348,11 +362,17 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules {
-        #[command(flatten)]
-        run: RunArg,
-        /// prune, to move ended rules to rules-archive.md
-        action: Option<RulesAction>,
+        /// The hub's run folder
+        #[arg(long, value_name = "DIR", global = true)]
+        run: Option<PathBuf>,
+        #[command(subcommand)]
+        command: Option<RulesCommand>,
     },
+    // `request`, pdev's approval program, runs this command once to
+    // check a proposed change to `rules.md`, and again to write it after the
+    // user approves. A person never types it, so help hides it.
+    #[command(hide = true)]
+    Approval { step: AdapterStep },
     /// Put a question on a card
     ///
     /// Adds the question in FILE to the card's Open Questions, where
@@ -363,13 +383,18 @@ a merge, a done card, or never
     /// is not todo, active, in-review or blocked. With --pick the item
     /// is a pick, so only hub picks lists it. The Recommended line must
     /// then start with a choice's label, followed by a comma, period,
-    /// colon, ) or nothing.
+    /// colon, ) or nothing. With --session NAME FILE, for a
+    /// question no card can hold, it saves the question for that
+    /// session and prints its wait ID, such as sq:7.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
-        /// The card's key, such as DEMO-KB-007
-        key: CardKey,
-        /// The question file
-        file: PathBuf,
+        /// KEY FILE, or FILE with --session
+        #[arg(num_args = 1..=2, required = true, value_name = "VALUES")]
+        values: Vec<String>,
+        /// The session that asks a question
+        /// no card can hold
+        #[arg(long, value_name = "NAME", conflicts_with = "pick")]
+        session: Option<AgentName>,
         /// Go on with the recommended choice until the user answers. While
         /// the user is here, it works only for a card on a live auto run's list
         #[arg(long)]
@@ -381,12 +406,23 @@ a merge, a done card, or never
     /// the question's title and the answer. With P2 ANSWER, does the
     /// same for pick number P2 and says whether the answer is the pick.
     /// With KEY Q3 ANSWER, moves the card's own question Q3 to its
-    /// Decisions. Run it when the user answers.
+    /// Decisions. With --wait ID ANSWER, logs the answer to a
+    /// session question and ends its wait. With --wait ID --drop
+    /// REASON, ends it with no answer. Run it when the user answers.
     #[command(after_help = "Example: hub answer Q2 \"A\"")]
     Answer {
-        /// Q2 ANSWER, P2 ANSWER, or KEY Q3 ANSWER
-        #[arg(num_args = 2..=3, required = true, value_name = "VALUES")]
+        /// Q2 ANSWER, P2 ANSWER, KEY Q3 ANSWER,
+        /// or ANSWER with --wait
+        #[arg(num_args = 1..=3, value_name = "VALUES")]
         values: Vec<String>,
+        /// A session question's wait ID,
+        /// such as sq:7
+        #[arg(long, value_name = "ID")]
+        wait: Option<String>,
+        /// End the --wait question with no
+        /// answer, for this reason
+        #[arg(long, value_name = "REASON", requires = "wait")]
+        drop: Option<String>,
     },
     /// List, add and change picks
     ///
@@ -632,23 +668,36 @@ a merge, a done card, or never
     },
     /// Mark a pane "needs you"
     ///
-    /// Shows "needs you" in the sidebar in place of the session's
-    /// state. Run it when a session waits on the user. A blocked
-    /// session's mark clears once it works again. It works with
-    /// --machine.
-    #[command(after_help = "Example: hub flag docs-fix")]
+    /// Saves why the session waits on the user, so hub waiting
+    /// prints it in any hub, and shows "needs you" in the sidebar
+    /// in place of the session's state. Run it when a session waits
+    /// for something no card holds. It refuses without --why. A
+    /// second flag replaces the reason. A blocked session's mark
+    /// clears once it works again. With --machine it needs a name
+    /// and only sets the mark.
+    #[command(after_help = "Example: hub flag docs-fix \\\n  --why \"review the plan\"")]
     Flag {
-        /// The session's agent name
-        name: AgentName,
+        /// The session's agent name, or none
+        /// for the session that runs this
+        name: Option<AgentName>,
+        /// One line on what the session waits for
+        #[arg(long)]
+        why: Option<String>,
     },
     /// Clear the "needs you" mark
     ///
-    /// Removes the mark that hub flag set. Run it when you send the
-    /// session the user's answer. It works with --machine.
-    #[command(after_help = "Example: hub unflag docs-fix")]
+    /// Ends the wait that hub flag saved, logs the reason, and
+    /// removes the mark. Run it when you send the session the
+    /// user's answer. It refuses without --why, and ends no
+    /// question. It works for a session that is gone. With
+    /// --machine it only removes the mark.
+    #[command(after_help = "Example: hub unflag docs-fix \\\n  --why \"answered\"")]
     Unflag {
         /// The session's agent name
         name: AgentName,
+        /// One line on why the wait ended
+        #[arg(long)]
+        why: Option<String>,
     },
     /// Is an OpenCode session alive
     ///
@@ -664,11 +713,12 @@ a merge, a done card, or never
     },
     /// Approval requests and state
     ///
-    /// Reads the pde-gh-write request files and prints each live
+    /// Reads the approval request files and prints each live
     /// session's requests from the last day, and every open request,
-    /// with its state, one of pending, approved, running, declined, ran or
-    /// expired. Only pending waits on the user. Run it before you tell
-    /// the user an approval waits.
+    /// with its state, one of pending, approved, running, declined, ran,
+    /// interrupted, expired, needs a newer hub or unknown version. Only
+    /// pending waits on the user. Run it before you tell the user an
+    /// approval waits.
     #[command(after_help = "Example: hub requests --json")]
     Requests {
         /// Print the same facts as JSON
@@ -774,10 +824,96 @@ a merge, a done card, or never
     },
 }
 
-/// What `hub rules` does besides printing.
-#[derive(Clone, Copy, clap::ValueEnum)]
-pub enum RulesAction {
+/// Reads the N of `hub rules change N` and `end N`.
+fn parse_rule_number(text: &str) -> Result<usize, String> {
+    text.parse().map_err(|_| {
+        format!(
+            "'{text}' is not a rule's number. N is a number from the list that hub rules \
+             prints. Run hub rules to read the numbers."
+        )
+    })
+}
+
+#[derive(clap::Subcommand)]
+pub enum RulesCommand {
+    /// Move ended rules to rules-archive.md
     Prune,
+    /// Ask the user to add a rule
+    ///
+    /// Asks the user in the Herdr popup or on the phone, and writes
+    /// the rule after a yes. Exit 3 means no answer yet; run the same
+    /// command again later. Any other exit above 0 prints what to do.
+    #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
+
+RULE is the rule's text with no
+leading dash. It may end in a tag,
+as hub rules --help shows.")]
+    Add {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's text
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to replace rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes takes that rule out and adds
+    /// RULE at the end of the list. Exit 3 means no answer yet; run
+    /// the same command again later. Any other exit above 0 prints
+    /// what to do.
+    #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
+    Change {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
+        /// The new text, with no leading dash
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to end rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes moves it to rules-archive.md.
+    /// Exit 3 means no answer yet; run the same command again later.
+    /// Any other exit above 0 prints what to do.
+    #[command(after_help = "Example: hub rules end 2")]
+    End {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
+    },
+    /// Copy old rules, or approve hand-written
+    ///
+    /// With RUN, copies each live rule the user approved in that old
+    /// run folder into this run, asks nothing, and prints how many it
+    /// copied and why it left the others out. With no RUN, asks the
+    /// user once to approve each rule that rules.md holds with no
+    /// approval, such as one written by hand. Exit 3 means no answer
+    /// yet; run the same command again later. Any other exit above 0
+    /// prints what to do.
+    #[command(
+        after_help = "Example: hub rules import \\\n  ~/.local/state/herdr-hub.c1a
+
+A RUN that is no whole path is read
+from the folder this command runs in,
+not from --run."
+    )]
+    Import {
+        /// Ask again after exit 5
+        #[arg(long, conflicts_with = "from")]
+        retry: bool,
+        /// An old hub's run folder to copy from
+        #[arg(value_name = "RUN")]
+        from: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Subcommand)]
@@ -960,6 +1096,7 @@ impl Command {
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
             Command::Rules { .. } => "rules",
+            Command::Approval { .. } => "approval",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
@@ -1095,6 +1232,57 @@ pub fn read_answer_values(values: &[String]) -> Result<(AnswerTarget, &str), Hub
     }
 }
 
+/// Where `hub ask` saves a question.
+#[derive(Debug)]
+pub enum AskTarget<'a> {
+    /// A card's Open Questions.
+    Card(CardKey),
+    /// The session waits file, as a question of this session.
+    Session(&'a AgentName),
+}
+
+/// Splits `hub ask`'s values, `KEY FILE`, or `FILE` with `--session`,
+/// into where the question goes and the question file.
+///
+/// # Errors
+///
+/// `HubError::Usage` for a bad card key, a key with `--session`, or
+/// a file with neither.
+pub fn read_ask_values<'a>(
+    values: &'a [String],
+    session: Option<&'a AgentName>,
+) -> Result<(AskTarget<'a>, &'a Path), HubError> {
+    match (values, session) {
+        ([key, file], None) => {
+            let key = key.parse().map_err(HubError::Usage)?;
+            Ok((AskTarget::Card(key), Path::new(file)))
+        }
+        ([file], Some(name)) => Ok((AskTarget::Session(name), Path::new(file))),
+        _ => Err(HubError::Usage(
+            "hub ask takes KEY FILE, or --session NAME FILE".to_owned(),
+        )),
+    }
+}
+
+/// Reads the reply `hub answer --wait` takes, which is `ANSWER` or
+/// `--drop REASON`, never both.
+///
+/// # Errors
+///
+/// `HubError::Usage` for both, neither, or more than one value.
+pub fn read_wait_reply(
+    values: &[String],
+    drop_reason: Option<&str>,
+) -> Result<WaitReply, HubError> {
+    match (values, drop_reason) {
+        ([answer], None) => Ok(WaitReply::Answer(answer.clone())),
+        ([], Some(reason)) => Ok(WaitReply::Drop(reason.to_owned())),
+        _ => Err(HubError::Usage(
+            "hub answer --wait ID takes ANSWER, or --drop REASON".to_owned(),
+        )),
+    }
+}
+
 /// Tells whether a command works with `--machine`, which only
 /// `status`, `send`, `flag` and `unflag` do. The rest read this
 /// machine's files and database, or its own Herdr sidebar.
@@ -1115,6 +1303,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Brief { .. }
         | Command::Waiting { .. }
         | Command::Rules { .. }
+        | Command::Approval { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }
@@ -1148,7 +1337,7 @@ mod tests {
 
     use super::*;
 
-    /// Each command and `hub auto` step needs a paragraph for its
+    /// Each visible command and `hub auto` step needs a paragraph for its
     /// `--help` and an example of itself. Without them the user guesses
     /// from a one-line summary. An example copied from another command
     /// would show the wrong usage.
@@ -1160,6 +1349,7 @@ mod tests {
         let picks = hub.find_subcommand("picks").unwrap();
         let commands = hub
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(|command| (format!("hub {}", command.get_name()), command))
             .chain(
                 auto.get_subcommands()
@@ -1227,12 +1417,14 @@ mod tests {
 
     /// `hub --help` prints a command list written by hand, which once
     /// kept `board` as "check the mouse in a pane" long after it became
-    /// the phone board. Each line must match its command's first help
-    /// line, and carry `*` exactly when the command takes `--run`.
+    /// the phone board. Each visible command's line must match the first
+    /// line of that command's help, and carry `*` exactly when the command
+    /// takes `--run`.
     #[test]
     fn hub_help_list_matches_each_command() {
         let expected: Vec<(String, String)> = Cli::command()
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(|command| {
                 let takes_run = command.get_arguments().any(|arg| arg.get_id() == "run");
                 let mark = if takes_run { "*" } else { "" };
@@ -1277,6 +1469,40 @@ mod tests {
             read_answer_values(&card).unwrap(),
             (AnswerTarget::CardItem(key, 3), "A")
         );
+    }
+
+    /// A worker runs `hub ask KEY FILE`, and a hub runs
+    /// `hub ask --session NAME FILE`. Reading one form as the other, or
+    /// the two values in the wrong order, files the question in the
+    /// wrong place.
+    #[test]
+    fn read_ask_values_tells_forms_apart() {
+        let card = ["DEMO-KB-007".to_owned(), "card.md".to_owned()];
+        let session = ["session.md".to_owned()];
+        let key: CardKey = "DEMO-KB-007".parse().unwrap();
+        let name: AgentName = "docs-fix".parse().unwrap();
+
+        let (card_target, card_file) = read_ask_values(&card, None).unwrap();
+        let (session_target, session_file) = read_ask_values(&session, Some(&name)).unwrap();
+
+        assert!(matches!(card_target, AskTarget::Card(found) if found == key));
+        assert_eq!(card_file, Path::new("card.md"));
+        assert!(
+            matches!(session_target, AskTarget::Session(found) if found.as_str() == "docs-fix")
+        );
+        assert_eq!(session_file, Path::new("session.md"));
+    }
+
+    /// `hub answer --wait` logs an answer and a drop under different
+    /// words. Reading one as the other tells the session its question
+    /// was dropped when the user answered it.
+    #[test]
+    fn read_wait_reply_tells_answer_from_drop() {
+        let answer = read_wait_reply(&["A".to_owned()], None).unwrap();
+        let dropped = read_wait_reply(&[], Some("moot")).unwrap();
+
+        assert!(matches!(answer, WaitReply::Answer(text) if text == "A"));
+        assert!(matches!(dropped, WaitReply::Drop(reason) if reason == "moot"));
     }
 
     /// A hub passes the day a question was asked, or a time `hub
@@ -1328,8 +1554,22 @@ mod tests {
                 },
                 true,
             ),
-            ("flag", Command::Flag { name: name.clone() }, true),
-            ("unflag", Command::Unflag { name: name.clone() }, true),
+            (
+                "flag",
+                Command::Flag {
+                    name: Some(name.clone()),
+                    why: None,
+                },
+                true,
+            ),
+            (
+                "unflag",
+                Command::Unflag {
+                    name: name.clone(),
+                    why: None,
+                },
+                true,
+            ),
             (
                 "alive",
                 Command::Alive {

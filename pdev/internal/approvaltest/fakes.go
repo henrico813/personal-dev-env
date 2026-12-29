@@ -1,6 +1,8 @@
 package approvaltest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,13 @@ func WriteScript(t *testing.T, dir, name, body string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// Returns a request ID of the form approval builds, the hash of name, so a
+// test can name its requests in plain words.
+func MakeRecordID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:])
 }
 
 // FakeGH puts a fake gh on PATH that runs steps in order, and returns its
@@ -75,6 +84,27 @@ func FakeCard(t *testing.T, script string) (log string) {
 func FakeMoshiHook(t *testing.T, script string) (log string) {
 	t.Helper()
 	_, log = fake(t, "moshi-hook", script)
+	return log
+}
+
+// Registers a fake adapter program for tool under a new
+// XDG_CONFIG_HOME and returns its call log. The program adds its verb, prepare
+// or run, to the log, then runs script with $log set, as FakeGH does.
+func FakeAdapter(t *testing.T, tool, script string) (log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, tool+".log")
+	program := WriteScript(t, dir, tool+"-adapter", "log='"+log+"'\necho \"$1\" >> \"$log\"\n"+script)
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	registry := filepath.Join(config, "pde", "approval-adapters.d")
+	if err := os.MkdirAll(registry, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entry := `{"tool": "` + tool + `", "program": "` + program + `"}`
+	if err := os.WriteFile(filepath.Join(registry, tool+".json"), []byte(entry), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return log
 }
 

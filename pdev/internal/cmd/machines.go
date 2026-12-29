@@ -45,7 +45,7 @@ func savedMachines() []savedMachine {
 // Returns one line for each enabled saved Herdr machine, checked at once,
 // with the workspaces where requests wait indented below it. It only reads
 // Herdr's pane and workspace lists there, and requests are still answered
-// on the machine that runs gh.
+// on the machine they were made on.
 func otherMachineLines() []string {
 	machines := savedMachines()
 	results := make([][]string, len(machines))

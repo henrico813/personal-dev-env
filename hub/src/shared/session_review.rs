@@ -77,7 +77,7 @@ pub(crate) fn start_due_review(
         events::append_event(run, &started)?;
         return Ok(None);
     }
-    let start = match start_review(tools, run, own_pane, &reviewer, review, cwd) {
+    let start = match start_review(tools, run, own_pane, &reviewer, review, cwd, now.date()) {
         Ok(()) => ReviewStart::Started {
             old: old.clone(),
             reviewer,
@@ -92,8 +92,8 @@ pub(crate) fn start_due_review(
 }
 
 /// Starts `reviewer` in a new tab of the hub's own workspace, on the
-/// `rules.md` model at `REVIEW_EFFORT`, and gives it the `review`
-/// handoff.
+/// model of the live `--model` rule at `REVIEW_EFFORT`, and gives it the
+/// `review` handoff.
 fn start_review(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -101,8 +101,9 @@ fn start_review(
     reviewer: &str,
     review: &Path,
     cwd: &Path,
+    today: Date,
 ) -> Result<(), HubError> {
-    let rules_model = run.read_rules_model()?;
+    let rules_model = run.read_rules_model(tools, today)?;
     let (base, _) = split_model_effort(&rules_model);
     let request = StartRequest {
         role: Role::Worker,

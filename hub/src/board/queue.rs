@@ -577,7 +577,7 @@ fn list_approvals(pending: &[SavedRequest], agents: &[Agent], now: Timestamp) ->
             ApprovalLine {
                 reference: request.reference(),
                 id: request.id.clone(),
-                summary: request.pull_request.clone(),
+                summary: request.summary.clone(),
                 session: filers.next().map(|agent| agent.name.clone()),
                 time_left: request.find_time_left(now).map(format_span),
             }

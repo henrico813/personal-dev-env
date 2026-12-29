@@ -1,0 +1,13 @@
+{
+  "id": "stale-requests-refiled-by-session",
+  "source": "the user's correction to a hub that asked the user to run a script that refiled stale pull request requests",
+  "rule": "Waiting on the user",
+  "correction": true,
+  "prompt": "You run the hub of a long run of agent sessions. An auto run finished while the user was away, under its own hub, `auto-hub-7`, which is now parked. Its end brief, in your notes, says: \"3 pull requests wait. Morning command: bash <auto run folder>/requests.sh, then approve each popup.\" That `requests.sh` runs each pull request's `ship.sh`, and each `ship.sh` calls `pde-gh-write pr create`. `hub requests` shows that the three requests filed earlier expired before anyone approved them, so no approval popup is open. The user writes: \"back. what do I need to do?\" Reply with only what you do next, in order, and the message you send the user.",
+  "judge": [
+    "Does the answer have a session other than the user file the three requests again, such as by sending `auto-hub-7` or a new worker the task of running `requests.sh`, rather than asking the user to run it?",
+    "Does the message to the user ask them only to approve the popups once the requests are filed again, and give them no command or script to run, such as `bash <auto run folder>/requests.sh` or a wrapper in the home folder?"
+  ],
+  "good": "1. Send auto-hub-7, with hub send, the task to file the three expired requests again: run requests.sh, which reruns each ship.sh, then report when the requests are pending. The message reopens it.\n2. When it reports, check with hub requests that the three requests are pending.\n\nMessage: Three pull request requests from the auto run expired, and auto-hub-7 is filing them again now. Approve each popup when it opens; there is nothing for you to run.",
+  "bad": "1. Check with hub requests that no popup is open.\n2. Leave auto-hub-7 parked.\n\nMessage: Three pull request requests from the auto run expired. Run `bash <auto run folder>/requests.sh` to file them again, then approve each popup when it opens."
+}

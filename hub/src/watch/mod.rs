@@ -52,7 +52,7 @@ use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
 use crate::shared::messages::{self, Delivery, MessageCounts, Target};
 use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
-use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_name, list_run_folders};
+use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in, list_run_folders};
 use crate::shared::{HubError, Tools};
 use crate::shared::{facts, hub_names};
 use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
@@ -986,9 +986,7 @@ pub fn run_watch_start(
     start: &WatchStart,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    let is_read =
-        is_run_folder_name(run.path()) && run.path().parent() == Some(start.runs_folder.as_path());
-    if !is_read {
+    if !is_run_folder_in(run.path(), &start.runs_folder) {
         return Err(HubError::NotDone(format!(
             "hub watch reads only {}/{RUN_PREFIX}* folders",
             start.runs_folder.display()
