@@ -35,8 +35,8 @@ func TestHerdrPopupUsesSocketRequest(t *testing.T) {
 	// notifyRequest opens the popup only for a request still waiting, so save
 	// one.
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{ID: "request-id", State: approval.StatePending}
-	if err := approval.Save(rec); err != nil {
+	rec := buildTrackerRecord("request-id", approval.StatePending)
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// Accept one request and reply, as Herdr does, so sendHerdr returns.
@@ -65,7 +65,8 @@ func TestHerdrPopupUsesSocketRequest(t *testing.T) {
 		t.Fatalf("request = %#v", message)
 	}
 	env, ok := params["env"].(map[string]any)
-	if !ok || env["PDE_REQUEST_ID"] != "request-id" {
+	namesRequest := env["PDE_REQUEST_ID"] == approvaltest.MakeRecordID("request-id")
+	if !ok || !namesRequest {
 		t.Fatalf("env = %#v", params["env"])
 	}
 }
@@ -81,8 +82,9 @@ func TestNotificationNamesComputerAndPopupWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{ID: "request-id", State: approval.StatePending, Workspace: "agent-work"}
-	if err := approval.Save(rec); err != nil {
+	rec := buildTrackerRecord("request-id", approval.StatePending)
+	rec.Workspace = "agent-app"
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// Herdr's socket opens the popup.
@@ -107,7 +109,7 @@ func TestNotificationNamesComputerAndPopupWorkspace(t *testing.T) {
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"
 case "$1 $2" in
 "status server") echo socket: $HERDR_TEST_SOCKET ;;
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"agent-work","focused":false},{"workspace_id":"w3","label":"review","focused":true}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"agent-app","focused":false},{"workspace_id":"w3","label":"review","focused":true}]}}' ;;
 esac`)
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("HERDR_TEST_SOCKET", socket)
@@ -115,9 +117,24 @@ esac`)
 	notifyRequest(rec)
 
 	calls, _ := os.ReadFile(log)
-	want := "notification show PR approval on " + host + " --body Answer the popup in review"
+	want := "notification show Approval on " + host + " --body Answer the popup in review"
 	if !strings.Contains(string(calls), want) {
 		t.Fatalf("notification is not %q: %q", want, calls)
+	}
+}
+
+// Every tool's requests reach the same Herdr client. The title must name the
+// tool, or the user cannot tell one tool's request from another's.
+func TestNotificationTitleNamesToolAndComputer(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := notificationTitle(approval.Card{Tool: "Tracker"})
+
+	if want := "Tracker approval on " + host; got != want {
+		t.Fatalf("notificationTitle() = %q, want %q", got, want)
 	}
 }
 
@@ -144,7 +161,7 @@ func TestInboxMovesToOpenPopup(t *testing.T) {
 			if !strings.Contains(calls, "workspace focus w1G") {
 				t.Errorf("did not move to w1G: %q", calls)
 			}
-			if !strings.Contains(calls, "notification show PR approval --body "+tt.wantBody) {
+			if !strings.Contains(calls, "notification show Approval --body "+tt.wantBody) {
 				t.Errorf("notification does not say %q: %q", tt.wantBody, calls)
 			}
 		})
@@ -165,7 +182,7 @@ func TestKilledPopupFileIsIgnored(t *testing.T) {
 	if strings.Contains(calls, "workspace focus w1G") {
 		t.Errorf("moved to the killed popup's workspace: %q", calls)
 	}
-	if !strings.Contains(calls, "notification show PR approval --body "+wantBody) {
+	if !strings.Contains(calls, "notification show Approval --body "+wantBody) {
 		t.Errorf("notification does not say %q: %q", wantBody, calls)
 	}
 }
@@ -178,11 +195,11 @@ func openInboxWhileHerdrRefuses(t *testing.T, popup string) (code int, calls str
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	discardStderr(t)
-	if err := approval.Save(approval.Record{ID: "waiting", State: approval.StatePending}); err != nil {
+	if err := buildTrackerRecord("waiting", approval.StatePending).SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// Other tools write this JSON, so a renamed key or moved file must fail.
-	popupFile := filepath.Join(state, "pde", "pr-write", "open-popup")
+	popupFile := filepath.Join(state, "pde", "approval", "open-popup")
 	if err := os.WriteFile(popupFile, []byte(popup), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -228,14 +245,14 @@ func TestInboxPopupChecksOtherMachines(t *testing.T) {
 		waiting bool
 		wantEnv map[string]any
 	}{
-		{"request here", true, map[string]any{"PDE_REQUEST_ID": "waiting"}},
+		{"request here", true, map[string]any{"PDE_REQUEST_ID": approvaltest.MakeRecordID("waiting")}},
 		{"none here", false, map[string]any{"PDE_CHECK_MACHINES": "1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			if tt.waiting {
-				if err := approval.Save(approval.Record{ID: "waiting", State: approval.StatePending}); err != nil {
+				if err := buildTrackerRecord("waiting", approval.StatePending).SaveChange(); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -281,13 +298,35 @@ esac`)
 	}
 }
 
+// With nothing waiting here and no other machine saved, Ctrl+b a must still
+// show a notification, or the key seems to do nothing. Its title names no
+// tool, since the inbox serves the requests of every tool.
+func TestInboxNotifiesWhenNothingWaits(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// The fake herdr lists no saved machine and logs every call.
+	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
+
+	code := openInbox()
+
+	calls, _ := os.ReadFile(log)
+	want := "notification show Approval --body No approvals waiting\n"
+	if code != 0 {
+		t.Errorf("exit = %d, want 0", code)
+	}
+	if !strings.Contains(string(calls), want) {
+		t.Errorf("herdr calls = %q, want %q", calls, want)
+	}
+}
+
 // Herdr runs Ctrl+b a with its server's PATH. On a computer whose Herdr
 // started without ~/.local/bin on PATH, the inbox could not find herdr and
 // showed nothing, so a dismissed request could not be reopened. The inbox
 // must use the herdr installed beside it.
 func TestInboxFindsHerdrBesideItself(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if err := approval.Save(approval.Record{ID: "dismissed", State: approval.StatePending, Dismissed: true}); err != nil {
+	rec := buildTrackerRecord("dismissed", approval.StatePending)
+	rec.Dismissed = true
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	// A Unix socket stands in for Herdr's and accepts the popup.
@@ -334,15 +373,17 @@ func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr logs each call, so the test can see marker changes.
 	log := approvaltest.FakeHerdr(t, `echo "$*" >> "$log"`)
-	for _, id := range []string{"first", "second"} {
-		if err := approval.Save(approval.Record{ID: id, State: approval.StatePending, PaneID: "w1:p2"}); err != nil {
+	for _, name := range []string{"first", "second"} {
+		rec := buildTrackerRecord(name, approval.StatePending)
+		rec.PaneID = "w1:p2"
+		if err := rec.SaveChange(); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	saveAnswer("first", approval.ChoiceNo)
+	saveAnswer(approvaltest.MakeRecordID("first"), approval.ChoiceNo)
 	afterFirst, _ := os.ReadFile(log)
-	saveAnswer("second", approval.ChoiceNo)
+	saveAnswer(approvaltest.MakeRecordID("second"), approval.ChoiceNo)
 	afterSecond, _ := os.ReadFile(log)
 
 	if len(afterFirst) != 0 {

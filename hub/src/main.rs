@@ -13,13 +13,14 @@ use hub::board::{self, Hubs};
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
-    self, AnswerTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction, RulesAction,
-    RunArg, WatchStep,
+    self, AnswerTarget, AskTarget, AutoRunArg, AutoStep, Cli, Command, DeskStep, PicksAction,
+    RulesCommand, RunArg, WatchStep,
 };
 use hub::commands::handoff::HandoffRequest;
 use hub::commands::launch::{LaunchMode, LaunchRequest};
 use hub::commands::next::NextOptions;
-use hub::commands::reports::{CardChoice, ReadRequest};
+use hub::commands::reports::{CardChoice, ReadRequest, ReportRequest};
+use hub::commands::rules::RuleChange;
 use hub::commands::send::SendRequest;
 use hub::commands::{
     Outcome, alive, ask, at, auto, away, brief, clean, flag, handoff, launch, next, picks, reports,
@@ -112,7 +113,9 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         reopen_poll: REOPEN_POLL,
     };
     let tools = owned_tools.lend();
-    let hub_run = env::var_os("HUB_RUN");
+    // An empty `HUB_RUN` counts as not set, so no wait saves an empty
+    // run folder.
+    let hub_run = env::var_os("HUB_RUN").filter(|run| !run.is_empty());
     let find_run =
         |run: &RunArg| find_run_folder(run.run.as_deref(), hub_run.as_deref(), Some(&local_state));
     let find_auto_run =
@@ -264,13 +267,26 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             };
             reports::run_read(&tools, &run, &request, &now)
         }
-        Command::Report { run, file } => {
+        Command::Report { run, raw, file } => {
             let run = find_run(run)?;
-            let text = read_report_text(file.as_deref())?;
-            let mut outcome = reports::run_report(&tools, &run, &text)?;
-            outcome
-                .lines
-                .extend(restart_watch(&run, tools.state_folder));
+            let request = ReportRequest {
+                text: read_report_text(file.as_deref())?,
+                raw: *raw,
+                // A folder that is gone, such as a removed worktree,
+                // must not stop a report. It then records no worktree.
+                folder: read_current_folder().unwrap_or_default(),
+            };
+            let reported = reports::run_report(&tools, &run, &request, &now);
+            // The report file exists when only its event failed, and
+            // the hub learns of a report from the watch.
+            let is_written = matches!(reported, Ok(_) | Err(HubError::PartlyDone { .. }));
+            let watch_line = if is_written {
+                restart_watch(&run, tools.state_folder)
+            } else {
+                None
+            };
+            let mut outcome = reported?;
+            outcome.lines.extend(watch_line);
             Ok(outcome)
         }
         Command::Note { run, text } => reports::run_note(&find_run(run)?, text, &now),
@@ -284,22 +300,82 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             run: _,
             set_count: Some(count),
         } => waiting::run_set_count(&tools, *count),
-        Command::Rules { run, action } => rules::run_rules(
-            &tools,
-            &find_run(run)?,
-            now.date(),
-            matches!(action, Some(RulesAction::Prune)),
-        ),
-        Command::Ask { key, file, pick } => {
+        Command::Rules { run, command } => {
+            let run = find_run(&RunArg { run: run.clone() })?;
+            let (change, retry) = match command {
+                None => return rules::run_rules(&tools, &run, now.date(), false),
+                Some(RulesCommand::Prune) => {
+                    return rules::run_rules(&tools, &run, now.date(), true);
+                }
+                Some(RulesCommand::Add { retry, rule }) => {
+                    (RuleChange::Add { rule: rule.clone() }, *retry)
+                }
+                Some(RulesCommand::Change {
+                    retry,
+                    number,
+                    rule,
+                }) => {
+                    let change = RuleChange::Change {
+                        number: *number,
+                        rule: rule.clone(),
+                    };
+                    (change, *retry)
+                }
+                Some(RulesCommand::End { retry, number }) => {
+                    (RuleChange::End { number: *number }, *retry)
+                }
+                Some(RulesCommand::Import {
+                    from: Some(old), ..
+                }) => return rules::copy_approved_rules(&tools, old, &run, now.date()),
+                Some(RulesCommand::Import { retry, from: None }) => (RuleChange::Import, *retry),
+            };
+            // pdev's `request` asks the user and runs `hub approval` after a yes.
+            rules::run_rule_change(&tools, &run, &change, retry, Path::new("request"), &now)
+        }
+        Command::Approval { step } => {
+            let mut call = String::new();
+            io::stdin()
+                .read_to_string(&mut call)
+                .map_err(|source| HubError::File {
+                    path: PathBuf::from("standard input"),
+                    source,
+                })?;
+            rules::run_approval_adapter(*step, &call, &local_state)
+        }
+        Command::Ask {
+            values,
+            session,
+            pick,
+        } => {
+            let (target, file) = cli::read_ask_values(values, session.as_ref())?;
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
-                path: file.clone(),
+                path: file.to_path_buf(),
                 source,
             })?;
-            ask::run_ask(&tools, key, &text, *pick)
+            match target {
+                AskTarget::Card(key) => ask::run_ask(&tools, &key, &text, *pick),
+                AskTarget::Session(name) => ask::run_ask_session(
+                    &tools,
+                    name,
+                    &text,
+                    hub_run.as_deref().map(Path::new),
+                    &now,
+                ),
+            }
         }
-        Command::Answer { values } => match cli::read_answer_values(values)? {
+        Command::Answer {
+            values,
+            wait: Some(id),
+            drop: reason,
+        } => {
+            let answer = cli::read_wait_reply(values, reason.as_deref())?;
+            ask::run_answer_wait(&tools, id, answer, &now)
+        }
+        Command::Answer {
+            values, wait: None, ..
+        } => match cli::read_answer_values(values)? {
             (AnswerTarget::Question(number), answer) => {
-                ask::run_answer_number(&tools, number, answer)
+                ask::run_answer_number(&tools, number, answer, &now)
             }
             (AnswerTarget::Pick(number), answer) => ask::run_answer_pick(&tools, number, answer),
             (AnswerTarget::CardItem(key, number), answer) => {
@@ -394,8 +470,23 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             }
             AutoStep::Now { run } => auto::run_auto_now(&tools, &find_auto_run(run)?, &now),
         },
-        Command::Flag { name } => flag::run_flag(&tools, name, cli.machine.is_none()),
-        Command::Unflag { name } => flag::run_unflag(&tools, name, cli.machine.is_none()),
+        // A missing `--why` goes on as an empty reason, which the
+        // command refuses in its own words and with exit code 3.
+        Command::Flag { name, why } => flag::run_flag(
+            &tools,
+            name.as_ref(),
+            why.as_deref().unwrap_or_default(),
+            cli.machine.is_none(),
+            hub_run.as_deref().map(Path::new),
+            &now,
+        ),
+        Command::Unflag { name, why } => flag::run_unflag(
+            &tools,
+            name,
+            why.as_deref().unwrap_or_default(),
+            cli.machine.is_none(),
+            &now,
+        ),
         Command::Typed { since } => typed::run_typed(&tools, *since, now.time_zone()),
         Command::Week { send: to_phone } => {
             let notifier = to_phone.then_some(Path::new("moshi-hook"));
@@ -477,14 +568,14 @@ fn find_job_paths(home: &Path, state_folder: &Path) -> JobPaths {
     }
 }
 
-/// Returns the folder pde-gh-write writes its requests to. Like
-/// pde-gh-write, it uses `XDG_STATE_HOME` when that is set and not
-/// empty, else `~/.local/state`.
+/// Returns the folder that holds every tool's approval requests. Like
+/// the programs that save them, it uses `XDG_STATE_HOME` when that is
+/// set and not empty, else `~/.local/state`.
 fn find_request_folder(home: &Path) -> PathBuf {
     let state_home = env::var_os("XDG_STATE_HOME")
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".local/state"), PathBuf::from);
-    state_home.join("pde/pr-write")
+    state_home.join("pde/approval")
 }
 
 /// Returns the list the `prs` tool caches. Like Go's

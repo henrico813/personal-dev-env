@@ -60,6 +60,7 @@ pub(crate) fn make_facts(name: &str) -> SessionFacts {
         messages: MessageCounts::default(),
         unsaved: Unsaved::Clean,
         approval_pending: false,
+        request_needs_newer_hub: false,
         filed_request_recently: false,
         wait_open: false,
         handed_off: false,

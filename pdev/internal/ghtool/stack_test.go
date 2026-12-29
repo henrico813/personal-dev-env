@@ -19,7 +19,7 @@ import (
 func fakeStackGH(t *testing.T, prView, graphql, mergeStep, result string, steps ...string) (calls string) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	approvaltest.Replace(t, &mergePoll, 10*time.Millisecond)
+	t.Setenv(mergePollEnv, "10ms")
 	approvaltest.Replace(t, &answerTimeout, 0)
 	discardStderr(t)
 	_, calls = approvaltest.FakeGH(t, append(steps, `case "$*" in
@@ -70,7 +70,8 @@ func TestMergeRefusesMidStackPR(t *testing.T) {
 // failed. The merge must go to merge-async with the approved method and commit
 // title.
 func TestStackedMergeUsesMergeAsyncAPI(t *testing.T) {
-	calls := fakeStackGH(t, lowestView, lowestGraphQL, pendingMerge, mergedResult)
+	logsLookups := `case "$*" in "pr view"*) echo "$*" >> "$log" ;; esac`
+	calls := fakeStackGH(t, lowestView, lowestGraphQL, pendingMerge, mergedResult, logsLookups)
 	args := []string{"pr", "merge", "502", "--squash", "--subject", "Part 1 (#502)"}
 	requestAndAnswer(t, args, approval.StateApproved)
 
@@ -88,8 +89,13 @@ func TestStackedMergeUsesMergeAsyncAPI(t *testing.T) {
 	if !reflect.DeepEqual(sent, want) {
 		t.Errorf("merge-async body = %v, want %v", sent, want)
 	}
-	if log := readCalls(t, calls); strings.Contains(log, "pr merge") {
+	log := readCalls(t, calls)
+	if strings.Contains(log, "pr merge") {
 		t.Errorf("gh pr merge ran:\n%s", log)
+	}
+	// merge-async gets the number that the lookup returns, not the approved one.
+	if lookups := strings.Count(log, "pr view "); lookups != strings.Count(log, "pr view 502 ") {
+		t.Errorf("gh looked up a pull request other than the approved #502:\n%s", log)
 	}
 }
 
@@ -145,7 +151,7 @@ func TestMergeStackedFailureReportedWithoutMoves(t *testing.T) {
 
 			code := requestWrite(args)
 
-			rec, err := approval.Load(id)
+			rec, err := approval.LoadRecord(id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -272,10 +278,13 @@ func TestMergePlainReportsMergeUnlessAuto(t *testing.T) {
 
 			requestWrite(tc.args)
 
-			rec, err := approval.Load(id)
+			rec, err := approval.LoadRecord(id)
+			if err != nil {
+				t.Fatal(err)
+			}
 			merged := strings.Contains(rec.Output, "pde-gh-write: merged #502")
-			if err != nil || merged != tc.merged {
-				t.Errorf("output %q (%v), want merged line %v", rec.Output, err, tc.merged)
+			if merged != tc.merged {
+				t.Errorf("output %q, want merged line %v", rec.Output, tc.merged)
 			}
 		})
 	}
@@ -355,7 +364,7 @@ func TestMergeOnlyWarnsWhenCardFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeStackGH(t, lowestView, plainGraphQL, "", "")
 			approvaltest.FakeCard(t, tc.card)
-			approvaltest.Replace(t, &cardTimeout, tc.timeout)
+			t.Setenv(cardTimeoutEnv, tc.timeout.String())
 			args := []string{"pr", "merge", "502", "--squash"}
 			id := requestAndAnswer(t, args, approval.StateApproved)
 
@@ -363,7 +372,7 @@ func TestMergeOnlyWarnsWhenCardFails(t *testing.T) {
 			code := requestWrite(args)
 			took := time.Since(start)
 
-			rec, err := approval.Load(id)
+			rec, err := approval.LoadRecord(id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -393,7 +402,7 @@ func TestMergeFindsCardBesideProgram(t *testing.T) {
 	bin := t.TempDir()
 	cardCalls := filepath.Join(bin, "card.log")
 	card := approvaltest.WriteScript(t, bin, "card", `echo "$* PATH=$PATH" >> '`+cardCalls+`'`)
-	approvaltest.Replace(t, &cardProgram, func() (string, error) { return card, nil })
+	t.Setenv(cardProgramEnv, card)
 	args := []string{"pr", "merge", "502", "--squash"}
 	requestAndAnswer(t, args, approval.StateApproved)
 	t.Setenv("PATH", filepath.Dir(ghCalls))

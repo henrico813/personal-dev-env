@@ -230,7 +230,7 @@ fn decide_readiness(listed: &ListedCard, dependency: &Dependency) -> Readiness {
 /// stall, in that order, which all come before the stage's own step.
 fn find_step_before_stage(facts: &CardFacts<'_>) -> Option<(NextStep, Option<String>)> {
     if let Some(request) = facts.requests.first() {
-        return Some((NextStep::ApproveRequest, Some(request.pull_request.clone())));
+        return Some((NextStep::ApproveRequest, Some(request.summary.clone())));
     }
     // A draft card's questions wait until the card is released. A pick
     // is an item whose work went on with one choice, so it does not wait.
@@ -328,7 +328,7 @@ mod tests {
     use super::*;
 
     use crate::external::cards::OpenItem;
-    use crate::external::requests::PrRequest;
+    use crate::external::requests::RequestSource;
 
     /// One card's facts, owned, so a test changes only what its rule
     /// reads. `DEMO-1` is done, `DEMO-2` is not done and `DEMO-3` is
@@ -358,6 +358,7 @@ mod tests {
                     has_criteria: true,
                     first_criterion: "The list shows ready cards".to_owned(),
                     depends_on: Vec::new(),
+                    merge_wait: None,
                 },
                 note: None,
                 note_read_failed: false,
@@ -429,9 +430,10 @@ mod tests {
             id: "0016cd".to_owned(),
             state: "pending".to_owned(),
             is_open: true,
+            may_be_open: true,
             changed: None,
-            pull_request: "app #7 merge".to_owned(),
-            source: PrRequest {
+            summary: "app #7 merge".to_owned(),
+            source: RequestSource {
                 pane_id: None,
                 session_id: None,
             },

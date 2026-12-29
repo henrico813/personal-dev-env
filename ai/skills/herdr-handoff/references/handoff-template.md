@@ -126,7 +126,11 @@ instead, as Coordination says.
   sees the pane. It sends a pull request edit request only after the
   hub tells it the user reviewed that pull request, and a merge request
   only after the hub tells it the user asked to merge it, as
-  `ai/AGENTS.md` says. When its
+  `ai/AGENTS.md` says. When the work has a card, it reads
+  `~/.agents/skills/herdr-hub/references/tick-criteria.md` before it
+  starts, and ticks each criterion it checks as that page says. It
+  reads that one page by path, since it does not load `herdr-hub`.
+  When its
   card reaches the `done` or `dropped` stage, or once it has written a
   handoff that pauses the card, it checks that it holds nothing unsaved,
   such as uncommitted files or an unpushed branch, or, for a pause, that

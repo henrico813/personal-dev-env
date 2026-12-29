@@ -33,7 +33,8 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
             )));
         }
     };
-    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Picks, &picks) {
+    // A pick is always a card's item, so no session question gets a P number.
+    let batch = match give_and_save_numbers(tools.state_folder, NumberFile::Picks, &picks, &[]) {
         Ok(batch) => batch,
         Err(error) => {
             return Ok(Outcome::from_line(format!(
@@ -43,7 +44,7 @@ pub fn run_picks(tools: &Tools<'_>) -> Result<Outcome, HubError> {
     };
     let mut shown: Vec<(u8, &OpenQuestion)> = picks
         .iter()
-        .filter_map(|pick| Some((batch.find_question(pick)?.number, pick)))
+        .filter_map(|pick| Some((batch.find_card_question(pick)?.number, pick)))
         .collect();
     shown.sort_by_key(|(number, _)| *number);
     let lines = format_picks(&shown, picks.len() - shown.len());

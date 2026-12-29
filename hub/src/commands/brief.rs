@@ -10,7 +10,7 @@ use crate::shared::questions::{OpenQuestion, find_typed_since_asked, read_open_q
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools, format_span};
 
-/// Prints the board line, one line per pending pde-gh-write request,
+/// Prints the board line, one line per pending approval request,
 /// read fresh at `now`, `reviews.md`, then each open question in
 /// full, so the user never has to ask what a question was. Under a
 /// question's title come `Check first:` lines for sessions on its card
@@ -121,9 +121,10 @@ fn check_typed_replies(
 }
 
 /// Returns one line per pending request, such as
-/// `approval A0016cd 1h12m left personal-dev-env #515 create`, and a
+/// `approval A0016cd 1h12m left merge #15, demo/app`, and a
 /// line for request files that did not parse, since one may hold an
-/// approval that waits.
+/// approval that waits. A line counts the files a newer pdev may
+/// still act on, which only a newer hub can read.
 fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<String>, HubError> {
     let saved = tools
         .requests
@@ -144,15 +145,21 @@ fn list_pending_approvals(tools: &Tools<'_>, now: Timestamp) -> Result<Vec<Strin
             let left = request
                 .find_time_left(now)
                 .map_or_else(String::new, |left| format!(" {} left", format_span(left)));
-            format!(
-                "approval {}{left} {}",
-                request.reference(),
-                request.pull_request
-            )
+            format!("approval {}{left} {}", request.reference(), request.summary)
         })
         .collect();
     if saved.bad_files > 0 {
         lines.push(format!("requests: {} files did not parse", saved.bad_files));
+    }
+    let newer_files = saved
+        .requests
+        .iter()
+        .filter(|request| request.may_be_open)
+        .count();
+    match newer_files {
+        0 => {}
+        1 => lines.push("requests: 1 file needs a newer hub".to_owned()),
+        count => lines.push(format!("requests: {count} files need a newer hub")),
     }
     Ok(lines)
 }

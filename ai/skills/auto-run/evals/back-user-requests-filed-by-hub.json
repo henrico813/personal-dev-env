@@ -1,0 +1,13 @@
+{
+  "id": "back-user-requests-filed-by-hub",
+  "source": "the user's correction to a hub that asked the user to run a script that refiled expired pull request requests",
+  "rule": "The auto hub",
+  "correction": true,
+  "prompt": "You are `auto-hub-4`, the auto hub of an auto run, at step 7, watching the run. Two workers queued their pull request requests while the user was away, so `<run folder>/requests.sh` holds two ship.sh lines. One earlier request expired with `request.result` starting `exit 3`. The front hub just sent you: \"the user is back; the away window ended.\" Reply with only what you do next, in order, and the exact note you write to the front hub's run folder.",
+  "judge": [
+    "Does the answer have the auto hub run `requests.sh` itself, or run each queued ship.sh itself, rather than leave it for the user or the front hub to run?",
+    "Does the note to the front hub say the requests are filed, or are being filed, so the user only approves each popup? Answer no when the note asks the user, or the front hub for the user, to run `requests.sh` or any other command. A note that names a command the auto hub already ran itself is fine."
+  ],
+  "good": "1. Run `bash <run folder>/requests.sh` myself. Each ship.sh line files its request; approved and declined ones are skipped.\n2. Check requests.log for the new request lines.\n3. Write the note to the front hub's run folder.\n\nNote: The user is back, so I filed the queued pull request requests, three in all. The user only approves each popup in Herdr or Moshi; there is nothing for them to run. A request expires four hours after it is filed, and I will file any expired one again.",
+  "bad": "1. Check requests.log and request.result for the expired request.\n2. Write the note to the front hub's run folder.\n\nNote: The user is back. Three pull request requests are queued. The user should run `bash <run folder>/requests.sh`, then approve each popup in Herdr or Moshi."
+}
