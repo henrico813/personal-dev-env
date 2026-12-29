@@ -1478,13 +1478,15 @@ record, adds the session to its card and closes its tab. Prints
 ### board
 
 `hub board` opens on its first screen, sized for a 40x16 phone
-screen. A red `!` row names each fault on top, then four blocks
-follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE and IN REVIEW. Each
-block's heading ends in the key of its page, such as `[3]`. Below
-100 columns the blocks stack and show 3, 1, 2 and 0 rows; from 100
-columns WAITING ON YOU and SINCE YOU LEFT sit left of ACTIVE and
-IN REVIEW, and show 6, 7, 2 and 6 rows. A block with more rows ends
-in a dim fold row that sums up the rest, such as
+screen. A red `!` row names each fault on top, then five blocks
+follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE, IN REVIEW and QUEUE.
+Each block's heading ends in the key of its page, such as `[3]`.
+Below 100 columns the blocks stack and show 3, 1, 2, 0 and 0 rows;
+from 100 columns WAITING ON YOU and SINCE YOU LEFT sit left of
+ACTIVE, IN REVIEW and QUEUE, and show 6, 7, 2, 6 and 0 rows. When
+the other blocks are full, a 40x16 screen has no row left for the
+QUEUE heading, and moving the choice down scrolls to it. A block
+with more rows ends in a dim fold row that sums up the rest, such as
 `+ run 24 hub and 2 old questions`, `+ 1 report`,
 `+ 3 more, 1 at work` or `+ 2 more`. WAITING ON YOU's fold row names
 an auto run's hub by its run, and calls a question not asked today
@@ -1530,6 +1532,9 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - IN REVIEW counts the cards in review the same way, then the pull
   requests with a failed check, such as `13, max 12 · 1 PR fails`.
   Below 100 columns it shows only its heading.
+- QUEUE shows only its heading, with how many cards are todo and how
+  many of those are ready to start, such as `118 todo · 12 ready`.
+  Page 6's project filter does not change the two counts.
 - A row starts with its status word: `you` waits on the user, `run`
   a worker is at work on it, `idle` it has a worker and none is at
   work, `none` it has no worker and `rev` to review. Page 5's pull
@@ -1545,15 +1550,16 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   session have no card field, so the board takes the card key from
   the first word that holds the key of a card on the board, such as
   `DEMO-KB-001` from the session name `demo-kb-001-build`.
-- Keys 1 to 5 open the pages, each under a breadcrumb such as
+- Keys 1 to 6 open the pages, each under a breadcrumb such as
   `< 3 ACTIVE`: 1 WAITING ON YOU, 2 SINCE YOU LEFT, 3 ACTIVE,
-  4 SESSIONS AND MACHINE and 5 IN REVIEW AND PULL REQUESTS. Tab steps
-  through the pages and back to the first screen. A tap on the
+  4 SESSIONS AND MACHINE, 5 IN REVIEW AND PULL REQUESTS and 6 QUEUE.
+  Tab steps through pages 1 to 5 and back to the first screen, and
+  leaves page 6 out. A tap on the
   breadcrumb, Esc or q goes back, and the first screen chooses again
   the row it had. ? opens the help of the first screen or of the open
   page. r reads again, and q quits from the first screen. Ctrl-C
   quits from anywhere. The board also reads again every 10 seconds.
-- The first screen picks rows as pages 1, 3 and 5 do: j, k, the
+- The first screen picks rows as pages 1, 3, 5 and 6 do: j, k, the
   up and down arrows, the page keys or the wheel move the choice,
   drawn reversed across the row, and Enter, space or a tap acts on
   it. From 100 columns, h, l or the left and right arrows move the
@@ -1572,8 +1578,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - Below 100 columns the first screen's bottom line reads
   `4 sessions and machine` with `? help` at its right end. From 100
   columns it lists each page's key, help and quit:
-  `1 waiting  2 since  3 active  4 sessions and machine  5 review  ? help  q quit`.
-  On pages 1 to 5 the bottom line reads `esc back  ? help` and the
+  `1 waiting  2 since  3 active  4 sessions and machine  5 review  6 queue  ? help  q quit`.
+  On pages 1 to 6 the bottom line reads `esc back  ? help` and the
   status. On a details page and a help page it reads
   `tap or q to go back`.
 - `NO_COLOR` turns colors off. Each color means one thing: cyan at
@@ -1585,7 +1591,7 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   marks, event times and the Idle and Draft counts are dim. Group
   names are bold in the default color, and their counts take the
   color. Page 4's session rows keep the default color.
-- Pages 1, 3 and 5 list cards by group. An open group shows four
+- Pages 1, 3, 5 and 6 list cards by group. An open group shows four
   rows, six in WAITING ON YOU and IN REVIEW, then `+ N more`. Page 1
   has no group heading. A tap on a heading folds or opens it, and a
   tap on a row opens its details. j, k, the arrow and page keys or
@@ -1604,11 +1610,13 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   events, one line each with its time and word, such as
   `   10:40 report`, and the row then ends in its event count. Another
   tap hides them. j, k, the page keys or the wheel scroll the page.
-- Page 3 lists WORKING, NO WORKER, IDLE, BLOCKED, UP NEXT and DRAFT,
-  and its breadcrumb carries the ACTIVE counts. BLOCKED and DRAFT
-  start folded, and BLOCKED shows only when it holds a card. IDLE is
-  folded below 100 columns and open from 100, and a tap folds or
-  opens it until the width crosses 100 again.
+- Page 3 lists WORKING, NO WORKER, IDLE and BLOCKED, and its
+  breadcrumb carries the ACTIVE counts. BLOCKED starts folded and
+  shows only when it holds a card. IDLE is folded below 100 columns
+  and open from 100, and a tap folds or opens it until the width
+  crosses 100 again. The todo and draft cards are on page 6, so
+  page 3 has no `group:todo`, `more:todo`, `group:draft` or
+  `more:draft`.
 - Page 4 shows the faults as red `!` rows, or a green
   `hub watcher ok` row when there is none. Then come the file-watch
   slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`)
@@ -1646,6 +1654,28 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   PULL REQUESTS. The IN REVIEW heading adds its limit,
   such as `, max 12`, and the OTHER PULL REQUESTS heading its failing
   count, such as ` · 1 failing`.
+- Page 6 lists the todo and draft cards in three groups. READY holds
+  the todo cards that can start. WAITING ON DEP holds the todo cards
+  held back by a card in `depends_on`, each with a line below such
+  as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no
+  acceptance criteria, then the draft cards, and starts folded. A
+  row starts with `you` when its card's next step is the user's.
+  f shows one project at a time, each project with a todo or draft
+  card in turn, then all again. A card with no project shows only
+  under `all`. o switches the sort between `in-progress first`, the
+  order `card list` gives, and `needs-you first`, which puts the
+  `you` rows on top of each group. The top line names both, such as
+  `< 6 QUEUE  all  in-progress first` or
+  `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project
+  name with `~`. f and o do nothing on the other pages and on the
+  first screen, and a new board starts on `all` and
+  `in-progress first`. The element ids are `group:ready`,
+  `group:waiting-on-dep` and `group:draft` on the headings,
+  `more:ready`, `more:waiting-on-dep` and `more:draft` on the
+  `+ N more` rows, and `card:KEY` on a card's row, such as
+  `card:DEMO-KB-007`. The filter and the sort have no element. Read
+  them from `lines[0]`, the top line in the JSON that `--dump` and
+  `--send` print.
 - A card's details page lists its open questions under the title,
   and each worker's status line with its age, such as
   `api-build 12m ago: tests pass`. It prints the step that `--json`
@@ -1743,12 +1773,14 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - The first screen's element ids are `status`, `fault:N`, and for
   each block `block:SLUG` on its heading, `SLUG:N` on its rows and
   `more:SLUG` on its fold row, where SLUG is `waiting`, `since`,
-  `active` or `review`. The chosen row is `chosen`, and a tap on a
-  row does what Enter on it does. The bottom line holds `open:SLUG`,
-  with `machine` for page 4, and `help`. A row the fold row sums up
-  comes hidden, with its page's key as the step that shows it, such
-  as `press 3`. A row scrolled off comes hidden with `press pageup` or
-  `press pagedown`, as on the list pages.
+  `active`, `review` or `queue`. The QUEUE block has only
+  `block:queue`, since it has no rows and no fold row. The chosen row
+  is `chosen`, and a tap on a row does what Enter on it does. The
+  bottom line holds `open:SLUG`, with `machine` for page 4, and
+  `help`. A row the fold row sums up comes hidden, with its page's
+  key as the step that shows it, such as `press 3`. A row scrolled
+  off comes hidden with `press pageup` or `press pagedown`, as on the
+  list pages.
 - `--listen` shows the live board and also takes steps from
   `board.sock` in `~/.local/state/pde/hub`. From another
   terminal, `hub board --send 'STEP'` does one step on it and

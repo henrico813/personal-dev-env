@@ -1,10 +1,11 @@
 //! Runs `hub board`, a full-screen view of the user's cards,
 //! sessions and machine gauges, sized for a phone first. It opens on a
 //! first screen of what waits on the user, what happened since the
-//! last visit, what is at work and what is in review. Read `run_board`
-//! and `print_board` first, `control.rs` for the JSON that agents read,
-//! `board_json.rs` for the one read `--json` prints, and `listen.rs`
-//! for the socket an agent drives the live board through.
+//! last visit, what is at work, what is in review and how many todo
+//! cards can start. Read `run_board` and `print_board` first,
+//! `control.rs` for the JSON that agents read, `board_json.rs` for the
+//! one read `--json` prints, and `listen.rs` for the socket an agent
+//! drives the live board through.
 //!
 //! Only the live board saves when the user last used it, in `seen.rs`.
 //! `--print`, `--dump`, `--control` and `--json` read that time but
