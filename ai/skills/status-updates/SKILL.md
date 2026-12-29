@@ -43,8 +43,9 @@ saves for `hub waiting` get these checks too. They add to the rule in
 
 - Ask only what the user alone can decide. First read the work's
   plan, its card's Decisions section, the repository's `AGENTS.md`
-  and the user's standing decisions, such as a hub run's
-  `rules.md`. When one of them answers the question, follow it and
+  and the user's standing decisions, such as the live rules
+  `hub rules` prints for a hub run. When one of them answers the
+  question, follow it and
   ask nothing, since following a decision the user made is not
   answering for them. Quote the line you followed in your report.
 - Ask no question about a research card or its research, and pass

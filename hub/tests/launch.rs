@@ -188,6 +188,7 @@ fn run_launch_prompts_and_records_worker() {
     let events = read_events(&test_tools.run_path());
     assert_eq!(events[0]["event"], "worker_added");
     assert_eq!(events[0]["name"], "demo-kb-007-impl");
+    assert_eq!(events[0]["source"], "launch");
 }
 
 /// A worker's session title is its agent name, then its card's title,

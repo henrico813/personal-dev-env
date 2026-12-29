@@ -10,7 +10,7 @@ use super::{Outcome, sidebar};
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
 use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, opencode};
-use crate::shared::events::{self, Event, EventKind};
+use crate::shared::events::{self, Event, EventKind, StartSource};
 use crate::shared::parking::find_card_workspace;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::session_start::{
@@ -73,6 +73,19 @@ pub fn run_launch(
     run: &RunFolder,
     request: &LaunchRequest,
     now: &Zoned,
+) -> Result<Outcome, HubError> {
+    launch_with_source(tools, run, request, now, StartSource::Launch)
+}
+
+/// Does the work of `run_launch` and writes `source` into the
+/// `worker_added` line, so the log tells a worker that `hub start`
+/// started from one that `hub launch` started.
+pub(crate) fn launch_with_source(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    request: &LaunchRequest,
+    now: &Zoned,
+    source: StartSource,
 ) -> Result<Outcome, HubError> {
     let name = request.name.as_str();
     if !request.handoff.is_file() {
@@ -166,6 +179,7 @@ pub fn run_launch(
             name: name.to_owned(),
             after: caller.as_ref().map(|caller| caller.name.clone()),
             owed_from: None,
+            source,
         },
     };
     events::append_event(run, &added).map_err(|error| make_partly_done_error(&done, error))?;

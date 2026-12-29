@@ -254,7 +254,8 @@ Each card is an object like this:
   "has_criteria": true,
   "first_criterion": "A failed upload retries.",
   "depends_on": ["DEMO-12"],
-  "criteria_sha256": "5e1f…"
+  "criteria_sha256": "5e1f…",
+  "merge_wait": ""
 }
 ```
 
@@ -279,6 +280,12 @@ section's start or end. `card` ends a section at the next line that
 starts with `# ` or `## `, even inside a code block, so these facts
 leave out the text after such a line. Every card object carries
 these four fields, in `card list`, `card show` and `card board`.
+
+`merge_wait` says why the newest `card merged` left an open card in
+its stage, such as `"3 unticked in Acceptance Criteria"`. It is `""`
+for a card no merge left open, and for a done or dropped card. A
+`next:` note newer than that merge also makes it `""`, since the note
+hands the card to the user.
 
 | Command | JSON |
 | --- | --- |

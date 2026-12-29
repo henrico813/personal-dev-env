@@ -22,6 +22,7 @@ pub mod requests;
 pub mod rules;
 pub mod send;
 pub mod sidebar;
+pub mod start;
 pub mod status;
 pub mod transcript;
 pub mod typed;

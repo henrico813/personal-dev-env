@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func setupFlow(t *testing.T, tail string) flowEnv {
 
 // newRequest runs pde-gh-write with args, as an agent does, and returns the
 // request it leaves waiting. It fails unless that is the only one waiting.
-func newRequest(t *testing.T, args []string) approval.Record {
+func newRequest(t *testing.T, args []string) *approval.Record {
 	t.Helper()
 	// Nobody answers, so the wait is 0 for the rest of the test.
 	approvaltest.Replace(t, &answerTimeout, 0)
@@ -57,7 +58,7 @@ func requestAndAnswer(t *testing.T, args []string, state string) string {
 	t.Helper()
 	rec := newRequest(t, args)
 	rec.State = state
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	return rec.ID
@@ -147,12 +148,13 @@ func TestPostsApprovedTextAfterFileChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The runner runs an approval that came after the agent stopped waiting.
-	code := runnerMain(id)
+	// A rerun would read the rewritten file and file a new request, so the
+	// approved one is run by its ID, as the runner does.
+	code := reportOrRunOutput(id, findGitHubAdapter(t), io.Discard)
 
 	posted, err := os.ReadFile(env.calls + ".body")
 	if code != 0 || err != nil || string(posted) != "approved text" {
-		t.Fatalf("runner returned %d and gh read %q (%v), want the approved text", code, posted, err)
+		t.Fatalf("run returned %d and gh read %q (%v), want the approved text", code, posted, err)
 	}
 }
 
@@ -389,18 +391,7 @@ func TestRerunSurvivesFailedRepoLookup(t *testing.T) {
 // must be refused before anyone is asked, with only the scan's place shown.
 func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 	env := setupFlow(t, "")
-	repo := t.TempDir()
-	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v %s", err, out)
-	}
-	// This stand-in for ci/scan refuses any text with "hint" in it.
-	scan := "if grep -q hint; then echo 'private-term text:3'; exit 1; fi\n"
-	if err := os.MkdirAll(filepath.Join(repo, "ci"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "ci", "scan"), []byte(scan), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	repo := initScannedCheckout(t)
 	chdir(t, repo)
 
 	code := requestWrite([]string{"pr", "create", "--title", "Add a setting", "--body", "a hint of it"})
@@ -411,6 +402,24 @@ func TestRequestRefusesTextFailingCheckoutScan(t *testing.T) {
 	if out := env.output.String(); !strings.Contains(out, "private-term text:3") || strings.Contains(out, "hint") {
 		t.Errorf("output = %q, want the scan's place and not the text", out)
 	}
+}
+
+// Makes a git checkout whose ci/scan refuses any text with "hint" in it, and
+// returns its folder.
+func initScannedCheckout(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	scan := "if grep -q hint; then echo 'private-term text:3'; exit 1; fi\n"
+	if err := os.MkdirAll(filepath.Join(repo, "ci"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "ci", "scan"), []byte(scan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo
 }
 
 func chdir(t *testing.T, dir string) {
@@ -430,10 +439,45 @@ func chdir(t *testing.T, dir string) {
 func installFakeApproveProgram(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	// A start that outlived the test could write its line while dir is removed.
+	waitForProgramsAtCleanup(t)
 	log := filepath.Join(dir, "log")
 	fake := approvaltest.WriteScript(t, dir, "pde-pr-approve", `echo "$*" >> '`+log+`'`)
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	return log
+}
+
+// Makes the test's cleanup wait for every program started after this call,
+// detached ones too. Call it after t.TempDir, so the wait ends before the temp
+// folders are removed.
+func waitForProgramsAtCleanup(t *testing.T) {
+	t.Helper()
+	ends := make([]int, 2)
+	// syscall.Pipe leaves its ends open in the programs the test starts, so
+	// each one holds the write end until it exits.
+	if err := syscall.Pipe(ends); err != nil {
+		t.Fatal(err)
+	}
+	readEnd, writeEnd := ends[0], ends[1]
+	syscall.CloseOnExec(readEnd)
+	// Only a read end that does not block can take the deadline below.
+	if err := syscall.SetNonblock(readEnd, true); err != nil {
+		t.Fatal(err)
+	}
+	programsEnded := os.NewFile(uintptr(readEnd), "started programs")
+	t.Cleanup(func() {
+		defer programsEnded.Close()
+		_ = syscall.Close(writeEnd)
+		limit := 10 * time.Second
+		if err := programsEnded.SetReadDeadline(time.Now().Add(limit)); err != nil {
+			t.Error(err)
+			return
+		}
+		// The read ends once no program holds the write end.
+		if _, err := io.Copy(io.Discard, programsEnded); err != nil {
+			t.Errorf("a program the test started still ran after %v: %v", limit, err)
+		}
+	})
 }
 
 // Waits until the log at path holds line, since the programs that write it

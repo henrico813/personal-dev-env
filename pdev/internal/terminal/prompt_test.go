@@ -46,6 +46,7 @@ func TestPromptNeedsDeliberateAnswer(t *testing.T) {
 	}
 }
 
+// Blocks until the prompt has printed its question mark.
 func waitForQuestion(t *testing.T, master *os.File) {
 	t.Helper()
 	asked := make(chan struct{})
@@ -64,4 +65,19 @@ func waitForQuestion(t *testing.T, master *os.File) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("prompt never asked")
 	}
+}
+
+// The terminal answers a request of any tool, so its question must name no
+// tool's kind of request. A question that names one kind reads as a different
+// request from the one shown above it.
+func TestAskYesNoNamesNoTool(t *testing.T) {
+	master, terminal := approvaltest.OpenPTY(t)
+
+	answered := make(chan string, 1)
+	go func() { choice, _ := AskYesNo(terminal); answered <- choice }()
+
+	approvaltest.ReadUntil(t, master, "Approve this request?")
+	// Answer, so the prompt returns before the test ends.
+	approvaltest.WriteTerminal(t, master, "no\n")
+	approvaltest.Receive(t, answered)
 }

@@ -92,9 +92,10 @@ fn find_event_run(event: &AwayEvent) -> Option<u64> {
 }
 
 /// Returns an event's word, `report`, `new worker` or `finished`, from
-/// the lines `away::read_events`, `hub launch` and the parking of a
-/// worker write. Any other event, such as a `closed` line or the hub's
-/// own note, gives its own text, since its source names no word.
+/// the lines `away::read_events`, `hub launch`, `hub start` and the
+/// parking of a worker write. Any other event, such as a `closed` line
+/// or the hub's own note, gives its own text, since its source names no
+/// word.
 pub(super) fn describe_event(event: &AwayEvent) -> &str {
     let text = event.text.as_str();
     if text.ends_with(" reported") {

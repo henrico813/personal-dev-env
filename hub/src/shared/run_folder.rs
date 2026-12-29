@@ -5,15 +5,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
+use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::{AgentName, HubError};
+use super::{AgentName, HubError, Tools};
+use crate::commands::rules;
+use crate::external::cards::CardKey;
 
 /// The model in `rules.md`, written as `--model '<provider>/<model>#<effort>'`.
 static RULES_MODEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"--model '([^']+)'").unwrap());
@@ -62,6 +66,19 @@ pub(crate) struct MinuteMark {
     pub read_count: usize,
     /// The `to-close` and `to-park` sessions the pass found.
     pub finished: Vec<FinishedSession>,
+    /// The open cards a merge left in their stage, as the pass found
+    /// them. A mark written before this field existed has none.
+    #[serde(default)]
+    pub merge_waits: Vec<MergeWait>,
+}
+
+/// An open card that `card merged` left in its stage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MergeWait {
+    pub card: CardKey,
+    /// What holds the card, as `card merged` logged it, such as
+    /// `3 unticked in Acceptance Criteria`.
+    pub why: String,
 }
 
 /// A session the minute pass found `to-close` or `to-park`.
@@ -176,7 +193,7 @@ impl RunFolder {
     }
 
     /// Returns each NAME from the `- HHMM started NAME (PANE) from HANDOFF`
-    /// lines that `run_launch` adds to `notes.md`.
+    /// lines that `run_launch` and `run_start` add to `notes.md`.
     pub(crate) fn list_started_names(&self) -> Result<BTreeSet<String>, HubError> {
         let notes = self.read_optional_file("notes.md")?;
         let names = notes
@@ -305,36 +322,64 @@ impl RunFolder {
         Ok(stamp)
     }
 
-    /// Returns the model of the last `--model '...'` line in
-    /// `rules.md`.
+    /// Returns the model of the last `--model '...'` in a live rule of
+    /// `rules.md`, or an error when no live rule names one. A line the
+    /// user never approved counts only through the date in the
+    /// `rules-adopt-pending` file.
     ///
     /// # Errors
     ///
-    /// `HubError::NotDone` naming the file's full path when `rules.md`
-    /// is missing or has no such line, and `HubError::File` when it
-    /// cannot be read.
-    pub(crate) fn read_rules_model(&self) -> Result<String, HubError> {
-        self.read_last_rules_value(&RULES_MODEL, "--model")
+    /// `HubError::NotDone` naming the file's full path when no live
+    /// rule names the model, and saying to run `hub rules import` when
+    /// an unapproved rule does. `HubError::File` when `rules.md`,
+    /// `rules-approved.json` or `rules-adopt-pending` cannot be read.
+    pub(crate) fn read_rules_model(
+        &self,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<String, HubError> {
+        self.find_model_in_live_rules(&RULES_MODEL, tools, today, "--model")
     }
 
-    /// Returns the model of the last `--regent-model '...'` line in
-    /// `rules.md`, with the errors of `read_rules_model`.
-    pub(crate) fn read_rules_regent_model(&self) -> Result<String, HubError> {
-        self.read_last_rules_value(&RULES_REGENT_MODEL, "--regent-model")
+    /// Returns the model of the last `--regent-model '...'` in a live
+    /// rule of `rules.md`, with the errors of `read_rules_model`.
+    pub(crate) fn read_rules_regent_model(
+        &self,
+        tools: &Tools<'_>,
+        today: Date,
+    ) -> Result<String, HubError> {
+        self.find_model_in_live_rules(&RULES_REGENT_MODEL, tools, today, "--regent-model")
     }
 
-    /// Returns the quoted value of the last line of `rules.md` that
-    /// `pattern` matches, or an error that names the file's full path
-    /// and `flag`.
-    fn read_last_rules_value(&self, pattern: &Regex, flag: &str) -> Result<String, HubError> {
-        let rules = self.read_optional_file("rules.md")?;
-        let Some(last) = pattern.captures_iter(&rules).last() else {
+    /// Returns the model in the last live rule that names one, or an
+    /// error naming the file's full path and `flag`. The model is the
+    /// text the pattern's first group captures.
+    fn find_model_in_live_rules(
+        &self,
+        pattern: &Regex,
+        tools: &Tools<'_>,
+        today: Date,
+        flag: &str,
+    ) -> Result<String, HubError> {
+        let sorted = rules::read_sorted_rules(self, tools, today)?;
+        if let Some(last) = sorted
+            .list_live_rules()
+            .flat_map(|line| pattern.captures_iter(line))
+            .last()
+        {
+            return Ok(last[1].to_owned());
+        }
+        let rules = self.path.join("rules.md");
+        if sorted.unapproved.iter().any(|line| pattern.is_match(line)) {
             return Err(HubError::NotDone(format!(
-                "{} has no {flag} '...' line",
-                self.path.join("rules.md").display()
+                "{} has a {flag} '...' line the user has not approved; run hub rules import",
+                rules.display()
             )));
-        };
-        Ok(last[1].to_owned())
+        }
+        Err(HubError::NotDone(format!(
+            "{} has no live {flag} '...' rule",
+            rules.display()
+        )))
     }
 
     /// Tells whether this folder holds an auto run the user approved.
@@ -461,12 +506,14 @@ pub(crate) fn split_model_effort(value: &str) -> (&str, Option<&str>) {
 }
 
 /// Waits for the lock on the file at `path`, making the file when it
-/// is missing, and holds it.
+/// is missing, and holds it. It never follows a link at `path`, so it
+/// makes no lock file outside the folder.
 pub(crate) fn take_file_lock(path: &Path) -> Result<FileLock, HubError> {
     let locked = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(path)
         .and_then(|file| file.lock().map(|()| file));
     match locked {
@@ -519,18 +566,50 @@ pub(crate) fn is_file_locked(path: &Path) -> Result<bool, HubError> {
 }
 
 /// Replaces a file through a temporary file and a rename, so a reader
-/// never sees half of it.
+/// never sees half of it. It follows no symbolic link at the temporary
+/// file's path.
 pub(crate) fn write_file_whole(path: &Path, text: &str) -> Result<(), HubError> {
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     // The dot keeps the temporary file out of `list_reports`.
     let temporary = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    let written = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path));
-    if let Err(source) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(HubError::File {
-            path: path.to_owned(),
+    // An error of the first two steps names the temporary file, since that
+    // is the path something blocks.
+    let made = remove_leftover_file(&temporary)
+        .and_then(|()| create_new_file(&temporary))
+        .map_err(|source| HubError::File {
+            path: temporary.clone(),
             source,
         });
+    let written = made.and_then(|mut file| {
+        file.write_all(text.as_bytes())
+            .and_then(|()| fs::rename(&temporary, path))
+            .map_err(|source| HubError::File {
+                path: path.to_owned(),
+                source,
+            })
+    });
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
     }
-    Ok(())
+    written
+}
+
+/// Removes what an earlier write left at `path`, which may be a link. A
+/// removal takes the link away and leaves its target alone.
+fn remove_leftover_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Makes the file at `path` and fails when anything is there, a link
+/// included. So a link put there after `remove_leftover_file` stops the
+/// write.
+fn create_new_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
 }

@@ -4,8 +4,8 @@ Read this when you need to know what `hub watch` does, such as why a
 worker got a reminder or why `hub next` printed `missed report`.
 
 The watch runs outside every chat and never types into your pane. A
-worker that `hub launch` or `hub adopt` recorded owes a report from its
-start and from each message you send it. The watch prods such a worker
+worker that `hub start`, `hub launch` or `hub adopt` recorded owes a
+report from its start and from each message you send it. The watch prods such a worker
 once per report it owes, after 10 idle minutes: it types a reminder into
 the worker's own pane. It marks a blocked worker "needs you". Each
 minute it also marks each session on this PC, other than a hub, that

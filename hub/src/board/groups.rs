@@ -1,7 +1,7 @@
 //! Sorts a `BoardReading` into the board's groups, such as one for cards
 //! needing the user's review, and writes each item's words and its
-//! details page without drawing them. Read `build_groups` and
-//! `describe_item` first.
+//! details page without drawing them. Read `build_groups`,
+//! `build_queue_groups` and `describe_item` first.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use ratatui::style::Color;
 
-use super::card_state::CardState;
+use super::card_state::{CardState, Readiness};
 use super::pull_requests::{CheckResult, PullRequestLine};
 use super::queue::{BoardReading, CardLine, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
@@ -31,7 +31,12 @@ pub(super) enum Group {
     /// Open pull requests no IN REVIEW item shows.
     OtherPrs,
     Blocked,
-    Todo,
+    /// Todo cards that can start now.
+    Ready,
+    /// Todo cards that a card in `depends_on` holds back.
+    WaitingOnDep,
+    /// Cards in the draft stage, and todo cards with no criteria or no
+    /// state.
     Draft,
 }
 
@@ -64,7 +69,8 @@ impl Group {
             Group::InReview => "IN REVIEW",
             Group::OtherPrs => "OTHER PULL REQUESTS",
             Group::Blocked => "BLOCKED",
-            Group::Todo => "UP NEXT",
+            Group::Ready => "READY",
+            Group::WaitingOnDep => "WAITING ON DEP",
             Group::Draft => "DRAFT",
         }
     }
@@ -80,7 +86,8 @@ impl Group {
             Group::InReview => "in-review",
             Group::OtherPrs => "other-prs",
             Group::Blocked => "blocked",
-            Group::Todo => "todo",
+            Group::Ready => "ready",
+            Group::WaitingOnDep => "waiting-on-dep",
             Group::Draft => "draft",
         }
     }
@@ -95,7 +102,9 @@ impl Group {
             Group::Working => Color::Cyan,
             Group::InReview => Color::Green,
             Group::NoWorker | Group::Blocked => Color::Yellow,
-            Group::Idle | Group::OtherPrs | Group::Todo | Group::Draft => Color::Reset,
+            Group::Idle | Group::OtherPrs | Group::Ready | Group::WaitingOnDep | Group::Draft => {
+                Color::Reset
+            }
         }
     }
 }
@@ -179,7 +188,8 @@ impl Target {
     }
 }
 
-/// Returns every group with its items. The Blocked group shows only
+/// Returns the groups of pages 1, 3 and 5 with their items, and
+/// `build_queue_groups` returns page 6's. The Blocked group shows only
 /// when it holds a card, since most boards have none.
 pub(super) fn build_groups(queue: &BoardReading) -> Vec<(Group, Vec<Item>)> {
     let list_cards_at = |stage: Stage| -> Vec<Item> {
@@ -209,14 +219,171 @@ pub(super) fn build_groups(queue: &BoardReading) -> Vec<(Group, Vec<Item>)> {
         (Group::Idle, idle),
         (Group::InReview, in_review),
         (Group::OtherPrs, other_prs),
-        (Group::Todo, list_cards_at(Stage::Todo)),
-        (Group::Draft, list_cards_at(Stage::Draft)),
     ];
     let blocked = list_cards_at(Stage::Blocked);
     if !blocked.is_empty() {
         groups.push((Group::Blocked, blocked));
     }
     groups
+}
+
+/// The order page 6 lists each group's cards in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Sort {
+    /// The order `card list` gives, with DRAFT's todo cards before its
+    /// draft cards.
+    #[default]
+    InProgressFirst,
+    /// The cards whose next step is the user's come first in each group.
+    NeedsYouFirst,
+}
+
+impl Sort {
+    /// Returns the sort's name on page 6's top line.
+    pub(super) fn as_words(self) -> &'static str {
+        match self {
+            Sort::InProgressFirst => "in-progress first",
+            Sort::NeedsYouFirst => "needs-you first",
+        }
+    }
+}
+
+/// The project filter and the sort the user chose with `f` and `o`.
+/// The board holds one, and only `build_queue_groups` applies it.
+#[derive(Debug, Default)]
+pub(super) struct FilterAndSort {
+    /// The one project whose cards show, or `None` for all.
+    pub project: Option<String>,
+    pub sort: Sort,
+}
+
+impl FilterAndSort {
+    /// Moves the filter one stop on, from all to each project
+    /// `list_queue_projects` names and back to all. When the filter's
+    /// project has lost its last card, the filter moves to the first
+    /// project that sorts after it.
+    pub(super) fn show_next_project(&mut self, queue: &BoardReading) {
+        let projects = list_queue_projects(queue);
+        let next = match &self.project {
+            None => projects.first().copied(),
+            Some(current) => {
+                let current_key = build_project_sort_key(current);
+                projects
+                    .iter()
+                    .copied()
+                    .find(|project| build_project_sort_key(project) > current_key)
+            }
+        };
+        self.project = next.map(str::to_owned);
+    }
+
+    /// Switches between the two sorts.
+    pub(super) fn toggle_sort(&mut self) {
+        self.sort = match self.sort {
+            Sort::InProgressFirst => Sort::NeedsYouFirst,
+            Sort::NeedsYouFirst => Sort::InProgressFirst,
+        };
+    }
+}
+
+/// Returns page 6's groups, READY, WAITING ON DEP and DRAFT, with only
+/// the cards of `shown.project`, in `shown.sort` order.
+pub(super) fn build_queue_groups(
+    queue: &BoardReading,
+    shown: &FilterAndSort,
+) -> Vec<(Group, Vec<Item>)> {
+    [Group::Ready, Group::WaitingOnDep, Group::Draft]
+        .into_iter()
+        .map(|group| (group, list_queue_items(queue, shown, group)))
+        .collect()
+}
+
+/// Returns the queue group a card lists under, or `None` for a card
+/// that is neither todo nor draft. A todo card with no criteria, or
+/// with no state in a read an older hub saved, lists under DRAFT.
+pub(super) fn pick_queue_group(card: &CardLine) -> Option<Group> {
+    let readiness = card.state.as_ref().map(|state| &state.readiness);
+    match (card.stage, readiness) {
+        (Stage::Todo, Some(Readiness::Ready)) => Some(Group::Ready),
+        (Stage::Todo, Some(Readiness::WaitingOn(_))) => Some(Group::WaitingOnDep),
+        (Stage::Todo | Stage::Draft, _) => Some(Group::Draft),
+        _ => None,
+    }
+}
+
+/// Returns `group`'s items, with DRAFT's todo cards before its draft
+/// cards. Under `Sort::NeedsYouFirst` the cards that wait on the user
+/// come first.
+fn list_queue_items(queue: &BoardReading, shown: &FilterAndSort, group: Group) -> Vec<Item> {
+    let mut cards: Vec<(usize, &CardLine)> = queue
+        .cards
+        .iter()
+        .enumerate()
+        .filter(|(_, card)| pick_queue_group(card) == Some(group))
+        .filter(|(_, card)| {
+            let project = shown.project.as_ref();
+            project.is_none_or(|project| card.project == *project)
+        })
+        .collect();
+    // The sort is stable, so cards that tie keep the read's order.
+    cards.sort_by_key(|(_, card)| {
+        let is_owner_first = shown.sort == Sort::NeedsYouFirst;
+        let waits_on_user = is_waiting_on_user(card);
+        let comes_after_owner_cards = is_owner_first && !waits_on_user;
+        (comes_after_owner_cards, card.stage == Stage::Draft)
+    });
+    cards
+        .into_iter()
+        .map(|(index, card)| build_queue_item(index, card, &queue.sessions))
+        .collect()
+}
+
+/// Returns a queue card's item. It starts with `you` when the card's
+/// next step is the user's, and a card that waits on another has a
+/// line below it, such as `waits on DEMO-KB-010`.
+fn build_queue_item(index: usize, card: &CardLine, sessions: &[SessionRow]) -> Item {
+    let item = build_card_item(index, card, sessions);
+    let status = if is_waiting_on_user(card) {
+        Status::You
+    } else {
+        item.status
+    };
+    let detail = match card.state.as_ref().map(|state| &state.readiness) {
+        Some(Readiness::WaitingOn(entry)) => Some(format!("waits on {entry}")),
+        _ => None,
+    };
+    Item {
+        status,
+        detail,
+        ..item
+    }
+}
+
+/// Returns whether the card's next step is the user's. A card with no
+/// state, from a read an older hub saved, counts as not waiting.
+fn is_waiting_on_user(card: &CardLine) -> bool {
+    card.state.as_ref().is_some_and(|state| state.needs_owner)
+}
+
+/// Returns each project that has a todo or draft card, once, sorted
+/// without regard to case. A card with no project adds none.
+fn list_queue_projects(queue: &BoardReading) -> Vec<&str> {
+    let mut projects: Vec<&str> = queue
+        .cards
+        .iter()
+        .filter(|card| pick_queue_group(card).is_some())
+        .map(|card| card.project.as_str())
+        .filter(|project| !project.is_empty())
+        .collect();
+    projects.sort_by_key(|&project| build_project_sort_key(project));
+    projects.dedup();
+    projects
+}
+
+/// Returns the key projects sort by, so `apps` comes before `Demo`.
+/// The name itself orders two that differ only in case.
+fn build_project_sort_key(project: &str) -> (String, &str) {
+    (project.to_lowercase(), project)
 }
 
 /// Returns the WAITING ON YOU items, one per card, where the card's
@@ -659,7 +826,7 @@ mod tests {
 
     use jiff::civil::date;
 
-    use crate::board::card_state::{NextStep, Readiness};
+    use crate::board::card_state::NextStep;
     use crate::board::queue::{SessionLine, WorkerStatus};
     use crate::board::view::tests::make_sample_reading;
     use crate::shared::questions::OpenQuestion;
@@ -790,6 +957,79 @@ mod tests {
             "next: pick_up",
         ];
         assert_eq!(lines, expected);
+    }
+
+    /// A todo or draft card of project Demo with `readiness`, or with
+    /// no state when it is `None`, as a read an older hub saved has.
+    fn make_queue_card(key: &str, stage: Stage, readiness: Option<Readiness>) -> CardLine {
+        CardLine {
+            key: key.parse().unwrap(),
+            stage,
+            project: "Demo".to_owned(),
+            title: "Sort ready cards".to_owned(),
+            workers: Vec::new(),
+            state: readiness.map(|readiness| CardState {
+                readiness,
+                next: NextStep::PickUp,
+                next_detail: None,
+                needs_owner: false,
+                work_summary: None,
+            }),
+        }
+    }
+
+    /// Each todo and draft card must list under one of page 6's groups,
+    /// by its readiness. A todo card with no criteria that fell out of
+    /// all three would leave the board, and a waiting card under READY
+    /// would be started too early.
+    #[test]
+    fn build_queue_groups_splits_todo_by_readiness() {
+        let waiting_on = |key: &str| Some(Readiness::WaitingOn(key.to_owned()));
+        let mut queue = make_sample_reading();
+        queue.cards = vec![
+            make_queue_card("DEMO-KB-020", Stage::Todo, Some(Readiness::Ready)),
+            make_queue_card("DEMO-KB-021", Stage::Todo, waiting_on("DEMO-KB-001")),
+            make_queue_card("DEMO-KB-022", Stage::Todo, waiting_on("DEMO-KB-900")),
+            make_queue_card("DEMO-KB-023", Stage::Todo, Some(Readiness::NeedsCriteria)),
+            make_queue_card("DEMO-KB-024", Stage::Todo, None),
+            make_queue_card("OPS-KB-001", Stage::Draft, Some(Readiness::NeedsCriteria)),
+            make_queue_card("DEMO-KB-001", Stage::Active, Some(Readiness::InProgress)),
+        ];
+
+        let groups = build_queue_groups(&queue, &FilterAndSort::default());
+
+        let listed: Vec<(Group, Vec<&str>)> = groups
+            .iter()
+            .map(|(group, items)| (*group, items.iter().map(|item| item.id.as_str()).collect()))
+            .collect();
+        let expected = [
+            (Group::Ready, vec!["DEMO-KB-020"]),
+            (Group::WaitingOnDep, vec!["DEMO-KB-021", "DEMO-KB-022"]),
+            (
+                Group::Draft,
+                vec!["DEMO-KB-023", "DEMO-KB-024", "OPS-KB-001"],
+            ),
+        ];
+        assert_eq!(listed, expected);
+    }
+
+    /// DRAFT starts folded and shows four rows, so a todo card with no
+    /// criteria listed after many draft cards would be buried. It must
+    /// come before them, whatever order the read has.
+    #[test]
+    fn build_queue_groups_lists_todo_before_drafts() {
+        let mut queue = make_sample_reading();
+        queue.cards = vec![
+            make_queue_card("OPS-KB-001", Stage::Draft, Some(Readiness::NeedsCriteria)),
+            make_queue_card("DEMO-KB-023", Stage::Todo, Some(Readiness::NeedsCriteria)),
+        ];
+
+        let groups = build_queue_groups(&queue, &FilterAndSort::default());
+
+        let (group, items) = &groups[2];
+        let drafts: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(*group, Group::Draft);
+        assert_eq!(drafts, ["DEMO-KB-023", "OPS-KB-001"]);
     }
 
     /// An agent's question often starts with its card key already, such
