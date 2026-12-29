@@ -407,6 +407,10 @@ pub struct ListedCard {
     pub sessions: Vec<String>,
     /// The Open Questions items, in note order.
     pub open_questions: Vec<OpenItem>,
+    /// Why the newest `card merged` left this open card in its stage,
+    /// such as `3 unticked in Acceptance Criteria`. `None` for a card
+    /// no merge left open.
+    pub merge_wait: Option<String>,
 }
 
 /// One Open Questions item, as `card` numbers and dates it.
@@ -573,6 +577,8 @@ struct CardJson {
     /// Entries such as `opencode ses_0a1b2c3d4e5f`, with the ID last.
     sessions: Vec<String>,
     open_questions: Vec<OpenItem>,
+    /// Empty for a card no merge left open.
+    merge_wait: String,
     sections: BTreeMap<String, String>,
 }
 
@@ -590,6 +596,7 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
                 title: card.title,
                 sessions: read_session_ids(&card.sessions),
                 open_questions: card.open_questions,
+                merge_wait: Some(card.merge_wait).filter(|why| !why.is_empty()),
             })
         })
         .collect())
@@ -1055,7 +1062,28 @@ mod tests {
                         lines: Vec::new(),
                     },
                 ],
+                merge_wait: None,
             }]
         );
+    }
+
+    /// `run_next` tells the hub that a merge left a card open from this
+    /// field. `card` writes it empty for every other card, and an empty
+    /// reason read as a wait would print a line for each card on the
+    /// board.
+    #[test]
+    fn parse_card_list_reads_merge_wait() {
+        let card_list = r#"[
+            {"key": "DEMO-KB-004", "stage": "active", "merge_wait": "2 unticked in Acceptance Criteria"},
+            {"key": "DEMO-KB-007", "stage": "active", "merge_wait": ""}
+        ]"#;
+
+        let cards = parse_card_list(card_list).unwrap();
+
+        let waits: Vec<Option<&str>> = cards
+            .iter()
+            .map(|card| card.merge_wait.as_deref())
+            .collect();
+        assert_eq!(waits, [Some("2 unticked in Acceptance Criteria"), None]);
     }
 }

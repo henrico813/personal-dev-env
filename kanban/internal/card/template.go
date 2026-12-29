@@ -108,6 +108,10 @@ func renderCard(cardKey, title, project, kind, today, stage, logText string, sec
 	}
 	lines := []string{"---"}
 	for _, name := range Fields {
+		// A new card depends on nothing, so it gets no depends_on line.
+		if name == "depends_on" {
+			continue
+		}
 		items, isList := values[name]
 		switch {
 		case !isList:

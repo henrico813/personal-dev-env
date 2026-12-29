@@ -29,6 +29,17 @@ func SetField(text, name string, value FieldValue) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
+// Removes one frontmatter field with its list items and keeps every other
+// line. A card without the field comes back unchanged.
+func RemoveField(text, name string) string {
+	lines := strings.Split(text, "\n")
+	start, stop, ok := findField(lines, findFrontmatterEnd(lines), name)
+	if !ok {
+		return text
+	}
+	return strings.Join(slices.Delete(lines, start, stop), "\n")
+}
+
 // Replaces the first "# " heading with the card key and title, or adds a
 // heading after the frontmatter when the card has none.
 func SetTitle(text, cardKey, title string) string {
