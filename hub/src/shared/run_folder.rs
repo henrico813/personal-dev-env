@@ -193,7 +193,7 @@ impl RunFolder {
     }
 
     /// Returns each NAME from the `- HHMM started NAME (PANE) from HANDOFF`
-    /// lines that `run_launch` adds to `notes.md`.
+    /// lines that `run_launch` and `run_start` add to `notes.md`.
     pub(crate) fn list_started_names(&self) -> Result<BTreeSet<String>, HubError> {
         let notes = self.read_optional_file("notes.md")?;
         let names = notes

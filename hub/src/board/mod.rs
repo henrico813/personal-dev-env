@@ -24,7 +24,7 @@
 
 mod away;
 mod board_json;
-mod card_state;
+pub(crate) mod card_state;
 mod control;
 mod draw;
 mod elements;

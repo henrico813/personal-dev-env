@@ -320,10 +320,10 @@ pub fn run_watch(
 /// lists Herdr's agents once and reads each run, passing on missed
 /// reports. In each run whose hub runs, it prods workers whose wait
 /// ended. Then it checks each worker in the run that claims it, the
-/// last run whose `hub launch` or `hub adopt` added it. It marks a
-/// claimed blocked worker "needs you" and prods a claimed idle one that
-/// owes a report, but only while the claiming run's hub runs. A wait
-/// open in any run keeps a worker from that prod. Last, it
+/// last run whose `hub start`, `hub launch` or `hub adopt` added it.
+/// It marks a claimed blocked worker "needs you" and prods a claimed
+/// idle one that owes a report, but only while the claiming run's hub
+/// runs. A wait open in any run keeps a worker from that prod. Last, it
 /// asks idle sessions past the handoff point to hand off, whether or
 /// not a run claims them, but only when every run log was read.
 /// Returns each failure, most of them led by their run folder, so one
@@ -628,10 +628,11 @@ fn count_held(held: &BTreeMap<String, MessageCounts>, name: &str) -> usize {
 }
 
 /// Returns when the report NAME owes the run became due, or `None` when
-/// it owes none. A report becomes due when `hub launch` or `hub adopt`
-/// adds the worker, and again when a message reaches it. A report
-/// written since then pays it, as does one an adopted worker wrote
-/// before the adopt. A name the run never added owes none.
+/// it owes none. A report becomes due when `hub start`, `hub launch`
+/// or `hub adopt` adds the worker, and again when a message reaches
+/// it. A report written since then pays it, as does one an adopted
+/// worker wrote before the adopt. A name the run never added owes
+/// none.
 fn find_owed_since(
     run: &RunFolder,
     memory: &Memory,

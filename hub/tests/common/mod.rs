@@ -26,9 +26,9 @@ use hub::external::programs::{
     SessionStep, SessionTimes, StartRequest, Transcript, UserMessage,
 };
 use hub::external::requests::RequestFolder;
-use hub::shared::Tools;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
+use hub::shared::{RouteScript, Tools};
 use jiff::{Timestamp, Zoned};
 use rusqlite::Connection;
 use serde_json::Value;
@@ -920,10 +920,12 @@ impl Program for InMemoryProgram {
 /// `~/.local/state`. The folder holds the run folder `run`; the state
 /// folder `state`, with its request folder `approval` and parked folder
 /// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
-/// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
-/// `prs` tool's list `prs/list.json`. The request and parked folders,
-/// the commands, the sessions folder and the list do not exist until a
-/// test writes them. A test that uses
+/// `pi` commands and `pi-sessions` folder of the Pi adapter; the
+/// `prs` tool's list `prs/list.json`; and the routing script `route`
+/// and the projects file `hub-projects.toml` that `run_start` reads.
+/// The request and parked folders, the commands, the sessions folder,
+/// the list, the routing script and the projects file do not exist
+/// until a test writes them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
 /// holds the process lock, so a second one would wait for it forever.
 pub struct TestTools {
@@ -935,6 +937,11 @@ pub struct TestTools {
     /// The own session, as its program's variable gives it.
     pub own_session: Option<SessionRef>,
     pub pr_list: PathBuf,
+    /// Where a test writes its `[project.NAME]` rows.
+    pub projects_file: PathBuf,
+    /// Runs the script `route` with `sh`, which a test writes with
+    /// `write_script("route", ...)`.
+    pub route_script: RouteScript,
     opencode: OpenCodeProgram,
     pi: PiProgram,
     requests: RequestFolder,
@@ -957,6 +964,11 @@ impl TestTools {
             own_pane: None,
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
+            projects_file: folder.path().join("hub-projects.toml"),
+            route_script: RouteScript {
+                program: PathBuf::from("sh"),
+                script: folder.path().join("route"),
+            },
             opencode: OpenCodeProgram::new(folder.path().join("opencode.db")),
             pi: PiProgram::new(
                 folder.path().join("regent"),
@@ -984,6 +996,8 @@ impl TestTools {
             state_folder: &self.state_folder,
             runs_folder: self.folder.path(),
             pr_list: &self.pr_list,
+            projects_file: &self.projects_file,
+            route_script: &self.route_script,
             reopen_poll: Duration::ZERO,
         }
     }

@@ -452,6 +452,13 @@ pub struct CardNote {
     pub open_questions: Vec<OpenItem>,
     /// The bullets of Context and Acceptance Criteria, in note order.
     pub criteria: Vec<String>,
+    /// The text under the Context heading, without the `---` line
+    /// each section starts with.
+    pub context: String,
+    /// The text under the Acceptance Criteria heading.
+    pub acceptance_criteria: String,
+    /// The text under the Decisions heading.
+    pub decisions: String,
     /// The front matter's plan notes, such as `DEMO-12 Retry uploads`.
     pub plans: Vec<String>,
     /// The front matter's pull request links.
@@ -460,6 +467,11 @@ pub struct CardNote {
     /// #498`, which the hub writes when it hands the card to the user
     /// for review.
     pub next_step: Option<String>,
+    /// The path in the newest Log line that holds `paused; handoff
+    /// <path>` in any letter case, such as `- 2026-11-10 todo: by
+    /// worker-1. Paused; handoff /h/demo-1.md`. `None` when there is no
+    /// such line or a later move to `active` resumed the work.
+    pub paused_handoff: Option<String>,
 }
 
 /// One Log line `session: NAME (kind ID)`, a session Herdr showed for
@@ -618,6 +630,7 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
 /// Reads `card show --json`, taking criteria from the `- ` lines of Context
 /// and Acceptance Criteria. The Log gives the logged sessions and the
 /// newest `next: ` line, such as `- 2026-11-11 note (hub): next: review PR #498`.
+/// The Log also gives the handoff of an unresumed pause note.
 fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
     let card: CardJson = parse_json(text)?;
     let mut criteria = Vec::new();
@@ -632,6 +645,7 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
     }
     let mut logged_sessions = Vec::new();
     let mut next_step = None;
+    let mut paused_handoff = None;
     let log = card.sections.get("Log").map_or("", String::as_str);
     for line in log.lines() {
         let Some((_, words)) = line
@@ -644,6 +658,14 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         let text = words.split_once("): ").map_or(words, |(_, text)| text);
         if let Some(step) = text.strip_prefix("next: ") {
             next_step = Some(step.trim().to_owned());
+        }
+        // A move to active, such as `active: by worker-1`, resumes
+        // paused work.
+        if words.starts_with("active: ") {
+            paused_handoff = None;
+        }
+        if let Some(path) = find_paused_handoff(words) {
+            paused_handoff = Some(path);
         }
         logged_sessions.extend(parse_logged_session(words));
     }
@@ -665,8 +687,31 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         open_questions: card.open_questions,
         logged_sessions,
         criteria,
+        context: read_section_text(&card.sections, "Context"),
+        acceptance_criteria: read_section_text(&card.sections, "Acceptance Criteria"),
+        decisions: read_section_text(&card.sections, "Decisions"),
         next_step,
+        paused_handoff,
     })
+}
+
+/// Returns the path after `paused; handoff ` in a Log line's words, in
+/// any letter case, such as `/h/demo-1.md` from
+/// `todo: by worker-1. Paused; handoff /h/demo-1.md`.
+fn find_paused_handoff(words: &str) -> Option<String> {
+    const PAUSE_NOTE: &str = "paused; handoff ";
+    // ASCII lowercasing keeps byte offsets, so `start` also indexes `words`.
+    let start = words.to_ascii_lowercase().find(PAUSE_NOTE)? + PAUSE_NOTE.len();
+    let path = words[start..].trim();
+    let has_path = !path.is_empty();
+    has_path.then(|| path.to_owned())
+}
+
+/// Returns the text under the heading `name`, such as `Context`,
+/// without the `---` line a card's section starts with.
+fn read_section_text(sections: &BTreeMap<String, String>, name: &str) -> String {
+    let text = sections.get(name).map_or("", String::as_str).trim();
+    text.strip_prefix("---").unwrap_or(text).trim().to_owned()
 }
 
 /// Reads JSON that `card` printed, or fails with the reason.
@@ -951,10 +996,11 @@ mod tests {
     }
 
     /// The AI model sorts cards ready to start from `run_auto_todo`'s
-    /// text alone. A title, project or criterion read wrong, or a Log
-    /// line read as a criterion, sorts the card on wrong facts.
+    /// text, and `run_start` copies a card's sections into its worker's
+    /// handoff. A title, project, criterion or section read wrong, or a
+    /// Log line read as a criterion, gives both wrong facts.
     #[test]
-    fn parse_card_note_reads_title_project_criteria() {
+    fn parse_card_note_reads_title_project_sections() {
         let card_show = r#"{
             "key": "DEMO-KB-001",
             "title": "Retry failed uploads",
@@ -963,6 +1009,7 @@ mod tests {
             "sections": {
                 "Context": "---\n\n- Uploads fail on a slow link.",
                 "Acceptance Criteria": "---\n\n- [ ] A failed upload retries.",
+                "Decisions": "---\n\n- Retry three times.",
                 "Log": "---\n\n- 2026-11-10 todo: by the user"
             }
         }"#;
@@ -979,6 +1026,9 @@ mod tests {
                     "- Uploads fail on a slow link.".to_owned(),
                     "- [ ] A failed upload retries.".to_owned(),
                 ],
+                context: "- Uploads fail on a slow link.".to_owned(),
+                acceptance_criteria: "- [ ] A failed upload retries.".to_owned(),
+                decisions: "- Retry three times.".to_owned(),
                 ..CardNote::default()
             }
         );
@@ -1026,6 +1076,36 @@ mod tests {
             logged,
             [("demo-kb-001-impl", "ses_1"), ("demo-kb-001-fix", "ses_2")]
         );
+    }
+
+    /// A pause note that outlived a move to active would make `hub start`
+    /// refuse a card whose work has resumed.
+    #[test]
+    fn parse_card_note_active_move_clears_pause() {
+        let resumed = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 active: by demo-hub"
+            }
+        }"#;
+
+        let note = parse_card_note(resumed).unwrap();
+
+        assert_eq!(note.paused_handoff, None);
+    }
+
+    /// `hub start` must name the newest pause note's handoff in any letter
+    /// case, or the hub resumes the card from a stale handoff.
+    #[test]
+    fn parse_card_note_uses_newest_pause_note() {
+        let paused_again = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 note (worker-2): Paused; handoff /h/two.md\n- 2026-11-12 draft: by user for the user\n- 2026-11-12 todo: by user for the user"
+            }
+        }"#;
+
+        let note = parse_card_note(paused_again).unwrap();
+
+        assert_eq!(note.paused_handoff.as_deref(), Some("/h/two.md"));
     }
 
     /// Session lifecycles, the question list and each todo card's

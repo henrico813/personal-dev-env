@@ -399,6 +399,7 @@ fn add_worker(run: &RunFolder, name: &str, now: &Zoned) -> Result<Outcome, HubEr
             name: name.to_owned(),
             after: None,
             owed_from: reported.and_then(|time| Timestamp::try_from(time).ok()),
+            source: events::StartSource::Launch,
         },
     };
     events::append_event(run, &added)?;

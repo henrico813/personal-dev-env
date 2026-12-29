@@ -101,9 +101,9 @@ and name the handoff in a note:
 card note PDEV-416 --by user "paused; handoff ~/.local/state/pde/handoffs/20261106-pdev-416-impl.md"
 ```
 
-A paused `todo` card starts again like any todo card, from its
-handoff. A paused `in-review` card starts again once you answer: it
-moves back to `active`, and a new session starts from its handoff.
+A paused `todo` card starts again from its handoff; under a hub, with
+`hub launch`. A paused `in-review` card starts again once you answer:
+it moves back to `active`, and a new session starts from its handoff.
 
 ## Check
 ---

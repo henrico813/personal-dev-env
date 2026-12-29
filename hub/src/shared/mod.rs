@@ -202,6 +202,14 @@ impl AgentName {
     }
 }
 
+/// The command that prints a job kind's model, `PROGRAM SCRIPT KIND
+/// --start opencode-cli`. Outside tests it is `python3` and
+/// `model-routing`'s `pde_route.py`.
+pub struct RouteScript {
+    pub program: PathBuf,
+    pub script: PathBuf,
+}
+
 /// The external systems one command may call, built once by `main`.
 /// Tests build the doubles first and lend them here, so they can read
 /// what each double recorded after the call.
@@ -229,6 +237,11 @@ pub struct Tools<'a> {
     /// The `prs` tool's list of open pull requests,
     /// `~/.cache/prs/list.json`.
     pub pr_list: &'a Path,
+    /// The user's file of project rows, `~/.config/pde/hub-projects.toml`,
+    /// which `run_start` only reads.
+    pub projects_file: &'a Path,
+    /// The routing script that `run_start` asks for a worker's model.
+    pub route_script: &'a RouteScript,
     /// The wait between reads of a reopened agent's session ID, one
     /// second outside tests. Herdr learns the ID only after OpenCode
     /// starts.
@@ -251,6 +264,8 @@ pub struct OwnedTools {
     pub state_folder: PathBuf,
     pub runs_folder: PathBuf,
     pub pr_list: PathBuf,
+    pub projects_file: PathBuf,
+    pub route_script: RouteScript,
     pub reopen_poll: Duration,
 }
 
@@ -269,6 +284,8 @@ impl OwnedTools {
             state_folder: &self.state_folder,
             runs_folder: &self.runs_folder,
             pr_list: &self.pr_list,
+            projects_file: &self.projects_file,
+            route_script: &self.route_script,
             reopen_poll: self.reopen_poll,
         }
     }

@@ -150,17 +150,22 @@ pub(crate) enum EventKind {
     },
     /// A parked NAME started again in a new tab.
     Reopened { name: String, session: String },
-    /// `run_launch` started the worker NAME, or `run_adopt` took it on,
-    /// so the watch watches it and it owes a report. `after` is the
-    /// worker that started NAME as its successor, which the watch then
-    /// stops watching. `owed_from` is the newest report an adopted
-    /// worker wrote before the adopt, which still counts.
+    /// `run_launch` or `run_start` started the worker NAME, or
+    /// `run_adopt` took it on, so the watch watches it and it owes a
+    /// report. `after` is the worker that started NAME as its
+    /// successor, which the watch then stops watching. `owed_from` is
+    /// the newest report an adopted worker wrote before the adopt,
+    /// which still counts.
     WorkerAdded {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owed_from: Option<Timestamp>,
+        /// What started the worker. A line written before this field
+        /// existed has none and reads as `launch`.
+        #[serde(default)]
+        source: StartSource,
     },
     /// The watch prodded NAME once for the report it owes since
     /// `since`, and NAME sat idle 10 more minutes without it. The next
@@ -259,6 +264,19 @@ pub(crate) enum Via {
     Inbox,
 }
 
+/// What started a worker, written in snake case, such as `start`.
+/// `hub launch` and `hub adopt` write `launch`, `hub start` writes
+/// `start`, and no command writes `queue` yet, which is for the
+/// pickup queue.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StartSource {
+    #[default]
+    Launch,
+    Start,
+    Queue,
+}
+
 /// A held timed message whose line `run_next` has not printed.
 #[derive(Debug)]
 pub(crate) struct UntoldTimed {
@@ -352,7 +370,8 @@ fn keep_later_times(times: &mut BTreeMap<String, Timestamp>, other: BTreeMap<Str
     }
 }
 
-/// A worker that `run_launch` or `run_adopt` added to the run.
+/// A worker that `run_launch`, `run_start` or `run_adopt` added to
+/// the run.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AddedWorker {
     /// When the run added it.
@@ -495,6 +514,7 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 name,
                 after,
                 owed_from,
+                ..
             } => {
                 if let Some(after) = after {
                     memory.workers.remove(&after);
