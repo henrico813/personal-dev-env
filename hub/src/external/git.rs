@@ -235,7 +235,9 @@ fn parse_worktree_list(text: &str) -> Vec<(PathBuf, String)> {
 fn parse_name_status(text: &str) -> Vec<ChangedFile> {
     let parts: Vec<&str> = split_nul_list(text).collect();
     parts
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .filter_map(|pair| {
             let change = pair[0].chars().next()?;
             Some(ChangedFile {
