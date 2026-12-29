@@ -1,11 +1,12 @@
-//! Draws the first screen, which the board opens on. Its four blocks
+//! Draws the first screen, which the board opens on. Its five blocks
 //! say what waits on the user, what happened since the last visit,
-//! what is at work and what is in review. Fault rows come first. Each
-//! block shows a fixed number of rows, then a fold row that sums up
-//! the rest. Below 100 columns the blocks are stacked; from 100 on,
-//! WAITING ON YOU and SINCE YOU LEFT sit left of ACTIVE and IN REVIEW.
+//! what is at work, what is in review and how many todo cards can
+//! start. Fault rows come first. Each block shows a fixed number of
+//! rows, then a fold row that sums up the rest. Below 100 columns the
+//! blocks are stacked; from 100 on, WAITING ON YOU and SINCE YOU LEFT
+//! sit left of ACTIVE, IN REVIEW and QUEUE.
 //! The drawn rows are the board's list lines, so keys, taps and the
-//! chosen row work as on pages 1, 3 and 5. Read `draw_glance`,
+//! chosen row work as on pages 1, 3, 5 and 6. Read `draw_glance`,
 //! `list_glance_lines` and `build_glance_elements` first.
 
 use jiff::{SignedDuration, Timestamp};
@@ -18,12 +19,13 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use super::away;
 use super::draw;
 use super::elements::{Action, Element, HiddenBy, Kind, Place, build_text_element};
-use super::groups::{Group, Item, Status, Target};
+use super::groups::{Group, Item, Status, Target, pick_queue_group};
 use super::panels::{Panel, WIDE_COLUMNS};
 use super::queue::{BoardReading, CardLine, NO_HUB};
 use super::sessions::fit;
 use super::since::{self, CardEvents};
 use super::view::Line;
+use crate::external::cards::Stage;
 use crate::shared::format_span;
 use crate::shared::hub_names;
 
@@ -39,12 +41,13 @@ const PHONE_HINT: &str = "4 sessions and machine";
 const HELP_HINT: &str = "? help";
 
 /// The bottom line's parts from 100 columns on, each with its tap.
-const WIDE_HINT: [(&str, Action); 7] = [
+const WIDE_HINT: [(&str, Action); 8] = [
     ("1 waiting", Action::Open(Panel::Waiting)),
     ("2 since", Action::Open(Panel::Since)),
     ("3 active", Action::Open(Panel::Active)),
     ("4 sessions and machine", Action::Open(Panel::Machine)),
     ("5 review", Action::Open(Panel::Review)),
+    ("6 queue", Action::Open(Panel::Queue)),
     (HELP_HINT, Action::Help),
     ("q quit", Action::None),
 ];
@@ -326,9 +329,9 @@ fn split_glance(area: Rect) -> Parts {
 
 /// Returns the lines of each of `columns`, top to bottom, the rows that
 /// fold rows sum up included. One column holds the fault rows and the
-/// four blocks; two hold the fault rows, WAITING ON YOU and SINCE YOU
-/// LEFT on the left, ACTIVE and IN REVIEW on the right. Each drawn
-/// line that can be chosen gets its `place`, left column first.
+/// five blocks; two hold the fault rows, WAITING ON YOU and SINCE YOU
+/// LEFT on the left, ACTIVE, IN REVIEW and QUEUE on the right. Each
+/// drawn line that can be chosen gets its `place`, left column first.
 fn list_column_lines(glance: &Glance<'_>, columns: &[Rect]) -> Vec<Vec<GlanceLine>> {
     let mut lines = build_column_lines(glance, columns);
     let choosable = lines
@@ -362,11 +365,14 @@ fn build_column_lines(glance: &Glance<'_>, columns: &[Rect]) -> Vec<Vec<GlanceLi
     if !is_wide {
         left.extend(build_block(Panel::Active, glance, false, width(0)));
         left.extend(build_block(Panel::Review, glance, false, width(0)));
+        left.extend(build_block(Panel::Queue, glance, false, width(0)));
         return vec![left];
     }
     let mut right = build_block(Panel::Active, glance, true, width(1));
     right.push(blank());
     right.extend(build_block(Panel::Review, glance, true, width(1)));
+    right.push(blank());
+    right.extend(build_block(Panel::Queue, glance, true, width(1)));
     vec![left, right]
 }
 
@@ -393,14 +399,15 @@ fn list_fault_lines(glance: &Glance<'_>, width: usize) -> Vec<GlanceLine> {
 }
 
 /// Returns how many rows `panel`'s block shows before its fold row.
-/// Below 100 columns the counts fit the four blocks in 40 by 16, and
-/// IN REVIEW shows only its heading.
+/// Below 100 columns the counts fit WAITING ON YOU to IN REVIEW in 40
+/// by 16, and IN REVIEW shows only its heading, as QUEUE does at every
+/// width.
 fn count_shown_rows(panel: Panel, is_wide: bool) -> usize {
     match (panel, is_wide) {
         (Panel::Waiting, false) => 3,
         (Panel::Since, false) => 1,
         (Panel::Active, _) => 2,
-        (Panel::Review, false) | (Panel::Machine, _) => 0,
+        (Panel::Review, false) | (Panel::Machine | Panel::Queue, _) => 0,
         (Panel::Waiting | Panel::Review, true) => 6,
         (Panel::Since, true) => 7,
     }
@@ -505,6 +512,7 @@ fn format_heading_line(panel: Panel, glance: &Glance<'_>, width: usize) -> TextL
                 draw::format_active_spans(glance.groups, queue.board.as_ref(), glance.color)
             }
             Panel::Review => draw::format_review_spans(glance.groups, Some(queue), glance.color),
+            Panel::Queue => vec![Span::raw(format_queue_counts(queue))],
             Panel::Machine => Vec::new(),
         };
     }
@@ -517,6 +525,22 @@ fn format_heading_line(panel: Panel, glance: &Glance<'_>, width: usize) -> TextL
     spans.push(Span::raw(" ".repeat(gap)));
     spans.push(Span::styled(key, draw::pick_dim_style()));
     TextLine::from(spans)
+}
+
+/// Returns the QUEUE heading's counts, such as `118 todo · 12 ready`.
+/// They count every card of the read, whatever page 6's filter shows.
+fn format_queue_counts(queue: &BoardReading) -> String {
+    let todo = queue
+        .cards
+        .iter()
+        .filter(|card| card.stage == Stage::Todo)
+        .count();
+    let ready = queue
+        .cards
+        .iter()
+        .filter(|card| pick_queue_group(card) == Some(Group::Ready))
+        .count();
+    format!("{todo} todo · {ready} ready")
 }
 
 /// Returns every row of `panel`'s block, and the words of its fold row
@@ -584,7 +608,7 @@ fn list_block_rows(
                 .collect();
             (rows, vec![Span::styled(format!("{hidden} more"), dim)], "")
         }
-        Panel::Machine => (Vec::new(), Vec::new(), ""),
+        Panel::Machine | Panel::Queue => (Vec::new(), Vec::new(), ""),
     };
     if rows.is_empty() && shown > 0 {
         return (vec![dim_row(empty)], fold_parts);
@@ -633,7 +657,7 @@ fn list_detail_lines(
                 })
                 .collect()
         }
-        Panel::Since | Panel::Review | Panel::Machine => Vec::new(),
+        Panel::Since | Panel::Review | Panel::Machine | Panel::Queue => Vec::new(),
     }
 }
 
@@ -644,7 +668,7 @@ pub(super) fn list_block_groups(panel: Panel) -> &'static [Group] {
         Panel::Waiting => &[Group::NeedsYou],
         Panel::Active => &[Group::Working, Group::NoWorker, Group::Idle],
         Panel::Review => &[Group::InReview],
-        Panel::Since | Panel::Machine => &[],
+        Panel::Since | Panel::Machine | Panel::Queue => &[],
     }
 }
 

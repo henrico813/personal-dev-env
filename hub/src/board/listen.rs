@@ -253,7 +253,7 @@ mod tests {
         let (_listener, steps) = StepListener::start(&temp.path).unwrap();
         let mut board = make_active_board();
         let state_folder = temp.path.clone();
-        let agent = thread::spawn(move || send_step(&state_folder, "tap card:OPS-KB-001"));
+        let agent = thread::spawn(move || send_step(&state_folder, "tap card:DEMO-KB-002"));
 
         let sent = steps.recv_timeout(Duration::from_secs(5)).unwrap();
         let (_, reply) = answer_sent_step(&mut board, &sent.text, |_, _| Ok(true)).unwrap();
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(error.exit_code(), 2);
         assert_eq!(
             error.to_string(),
-            "card:OPS-KB-001 is hidden by fold; send tap group:draft first"
+            "card:DEMO-KB-002 is hidden by fold; send tap group:idle first"
         );
     }
 
