@@ -125,7 +125,8 @@ same command and `--session <agent>`.
   card, and close it once it reports. Then move its card back to
   `todo`, or note a card in `in-review`, naming the handoff, as
   herdr-handoff's Record the handoff on its card shows. A paused
-  `todo` card starts again like any todo card, from its handoff. A
+  `todo` card starts again from its handoff with `hub launch`, as A
+  todo card of [start-workers.md](start-workers.md) says. A
   paused `in-review` card starts again once the user answers: move it
   to `active` with `--user` and start a session from its handoff. The
   card's `sessions` list keeps the old session for the user to reopen.

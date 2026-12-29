@@ -1,11 +1,17 @@
 //! Finds a card's linked worktrees and what unsaved work they hold.
 //! No fetch runs, so a branch pushed from elsewhere looks unpushed and
 //! its session stays.
+//!
+//! `list_changed_files` and `read_tree_hash_and_dirty_flag` say what a
+//! worktree holds when a worker reports, so no report has to be
+//! trusted for it.
 
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use serde::{Deserialize, Serialize};
 
 use super::cards::CardKey;
 
@@ -29,14 +35,23 @@ pub enum Unsaved {
 #[derive(Debug)]
 pub enum GitError {
     NotInstalled,
-    /// git exited nonzero, with its standard error.
+    /// git exited nonzero, or gave no answer the hub can use.
     Failed {
         folder: PathBuf,
         message: String,
     },
 }
 
-/// Writes git's own message and the folder it ran in.
+/// One file that differs from the merge base. `change` is git's
+/// letter for how, such as `A` for added, `M` for modified and `D`
+/// for deleted.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ChangedFile {
+    pub path: PathBuf,
+    pub change: char,
+}
+
+/// Writes the failure's message, with the folder when git ran.
 impl fmt::Display for GitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -95,6 +110,71 @@ pub fn check_unsaved(worktree: &Path) -> Result<Unsaved, GitError> {
     Ok(Unsaved::Clean)
 }
 
+/// Returns the ref the merge base is taken against, the first remote
+/// `HEAD` by name, else local `main`, else `master`. Reads local refs
+/// only.
+pub(crate) fn find_default_branch(worktree: &Path) -> Result<String, GitError> {
+    let refs = run_git(
+        worktree,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/remotes/*/HEAD",
+            "refs/heads/main",
+            "refs/heads/master",
+        ],
+    )?;
+    // git sorts the names, so `main` comes before `master`.
+    let remote_head = refs.lines().find(|name| name.starts_with("refs/remotes/"));
+    let default_branch = remote_head.or_else(|| refs.lines().next());
+    match default_branch {
+        Some(name) => Ok(name.to_owned()),
+        None => Err(GitError::Failed {
+            folder: worktree.to_owned(),
+            message: "no default branch, since no remote HEAD, main or master exists".to_owned(),
+        }),
+    }
+}
+
+/// Returns each file changed since the merge base, with how it
+/// changed, in path order. Uncommitted and untracked files count.
+pub(crate) fn list_changed_files(
+    worktree: &Path,
+    base_ref: &str,
+) -> Result<Vec<ChangedFile>, GitError> {
+    let merge_base = run_git(worktree, &["merge-base", base_ref, "HEAD"])?;
+    // Comparing the merge base with the worktree's files, not with
+    // `HEAD`, covers committed, staged and unstaged changes in one list.
+    let diff_args = [
+        "diff",
+        "--name-status",
+        "--no-renames",
+        "-z",
+        merge_base.as_str(),
+    ];
+    let tracked = run_git(worktree, &diff_args)?;
+    let untracked_args = ["ls-files", "--others", "--exclude-standard", "-z"];
+    let untracked = run_git(worktree, &untracked_args)?;
+    let mut files = parse_name_status(&tracked);
+    files.extend(split_nul_list(&untracked).map(|path| ChangedFile {
+        path: PathBuf::from(path),
+        change: 'A',
+    }));
+    files.sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(files)
+}
+
+/// Returns the tree hash of `HEAD`, and whether uncommitted or
+/// untracked files exist.
+pub(crate) fn read_tree_hash_and_dirty_flag(worktree: &Path) -> Result<(String, bool), GitError> {
+    let tree_hash = run_git(worktree, &["rev-parse", "HEAD^{tree}"])?;
+    // The same call `check_unsaved` makes, so both agree on what is
+    // uncommitted.
+    let status_args = ["status", "--porcelain", "--untracked-files=normal"];
+    let dirty = !run_git(worktree, &status_args)?.is_empty();
+    Ok((tree_hash, dirty))
+}
+
 /// Tells whether a folder or one of its parents holds `.git`.
 fn is_in_repository(folder: &Path) -> bool {
     folder.ancestors().any(|path| path.join(".git").exists())
@@ -148,6 +228,29 @@ fn parse_worktree_list(text: &str) -> Vec<(PathBuf, String)> {
             worktree.map(|worktree| (worktree, branch))
         })
         .collect()
+}
+
+/// Returns the files of `git diff --name-status -z`, which prints each
+/// letter and then its path, both ended by a NUL byte.
+fn parse_name_status(text: &str) -> Vec<ChangedFile> {
+    let parts: Vec<&str> = split_nul_list(text).collect();
+    parts
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .filter_map(|pair| {
+            let change = pair[0].chars().next()?;
+            Some(ChangedFile {
+                path: PathBuf::from(pair[1]),
+                change,
+            })
+        })
+        .collect()
+}
+
+/// Splits git's `-z` output, where a NUL byte ends each item.
+fn split_nul_list(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\0').filter(|item| !item.is_empty())
 }
 
 #[cfg(test)]

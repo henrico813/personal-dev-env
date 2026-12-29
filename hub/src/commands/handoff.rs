@@ -35,11 +35,13 @@ const REPLY_TIME_LIMIT: Duration = Duration::from_secs(120);
 /// The program `hub handoff` starts the next hub in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Harness {
-    /// Runs the next hub in OpenCode, on the --model '...' line of rules.md
+    /// Runs the next hub in OpenCode, on the last --model '...' in a live
+    /// rule of rules.md, one that hub rules counts
     #[value(name = "opencode")]
     OpenCode,
-    /// Runs the next hub in Pi with the regent extension, on the
-    /// --regent-model '...' line of rules.md
+    /// Runs the next hub in Pi with the regent extension, on the last
+    /// --regent-model '...' in a live rule of rules.md, one that hub
+    /// rules counts
     Regent,
 }
 
@@ -54,7 +56,8 @@ pub struct HandoffRequest {
 }
 
 /// Starts the next hub in the program `--harness` picks, on the model
-/// `rules.md` names for that program, with `HUB_RUN` set. Then it
+/// a live rule of `rules.md` names for that program, with `HUB_RUN` set.
+/// Then it
 /// records the handoff and reads back its first reply's effort. The
 /// next hub's session title is its name and then the handoff's
 /// heading, which `read_handoff_topic` reads.
@@ -110,7 +113,7 @@ pub fn run_handoff(
     };
     let harness = request.harness.unwrap_or(default_harness);
     let title = make_session_title(name.as_str(), &read_handoff_topic(handoff));
-    let (new_program, start) = choose_hub_program(tools, run, harness, title)?;
+    let (new_program, start) = choose_hub_program(tools, run, harness, now.date(), title)?;
     let model = &start.model;
     let handoff = std::path::absolute(handoff).map_err(|source| HubError::File {
         path: handoff.to_owned(),
@@ -196,8 +199,9 @@ pub fn run_handoff(
     if let Some(warning) = gather_warning {
         lines.push(warning);
     }
-    let rules_text = run.read_optional_file("rules.md").map_err(started_but)?;
-    let live_count = rules::sort_rules(&rules_text, tools, now.date()).live_count;
+    let live_count = rules::read_sorted_rules(run, tools, now.date())
+        .map_err(started_but)?
+        .live_count;
     if live_count > LIVE_RULE_LIMIT {
         lines.push(format!(
             "warning: {live_count} live rules, over {LIVE_RULE_LIMIT}; \
@@ -208,25 +212,29 @@ pub fn run_handoff(
 }
 
 /// Returns the program the next hub runs in for `harness`, and its
-/// start under `title` on the model `rules.md` names for it, such as
-/// `claude-bridge/claude-sonnet-5-5#medium` for regent. The program
-/// checks the model here, so a refusal comes before anything starts.
+/// start under `title` on the model a live rule of `rules.md` names
+/// for it, such as `claude-bridge/claude-sonnet-5-5#medium` for
+/// regent. The program checks the model here, so a refusal comes
+/// before anything starts.
 ///
 /// # Errors
 ///
-/// `HubError::NotDone` when `rules.md` has no line for `harness`, or
-/// when the regent model names no thinking level. `HubError::Program`
-/// when the program refuses the model or cannot list its models.
+/// `HubError::NotDone` when `rules.md` has no live rule for `harness`,
+/// or when the regent model names no thinking level.
+/// `HubError::File` when `rules-approved.json` or
+/// `rules-adopt-pending` cannot be read. `HubError::Program` when
+/// the program refuses the model or cannot list its models.
 fn choose_hub_program(
     tools: &Tools<'_>,
     run: &RunFolder,
     harness: Harness,
+    today: Date,
     title: String,
 ) -> Result<(ProgramName, StartRequest), HubError> {
     let (program, model) = match harness {
-        Harness::OpenCode => (opencode::PROGRAM, run.read_rules_model()?),
+        Harness::OpenCode => (opencode::PROGRAM, run.read_rules_model(tools, today)?),
         Harness::Regent => {
-            let model = run.read_rules_regent_model()?;
+            let model = run.read_rules_regent_model(tools, today)?;
             // Pi always records a thinking level, so a model without one
             // would fail the effort check after the hub started.
             let (_, level) = split_model_effort(&model);
@@ -391,6 +399,7 @@ fn add_worker(run: &RunFolder, name: &str, now: &Zoned) -> Result<Outcome, HubEr
             name: name.to_owned(),
             after: None,
             owed_from: reported.and_then(|time| Timestamp::try_from(time).ok()),
+            source: events::StartSource::Launch,
         },
     };
     events::append_event(run, &added)?;

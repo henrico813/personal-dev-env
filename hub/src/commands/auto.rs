@@ -453,6 +453,7 @@ mod tests {
             has_criteria: false,
             first_criterion: String::new(),
             depends_on: Vec::new(),
+            merge_wait: None,
         })
         .collect();
 

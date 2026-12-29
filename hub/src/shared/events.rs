@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use super::HubError;
 use super::messages::MessageId;
 use super::run_folder::RunFolder;
-use crate::external::cards::CardBoardCounts;
+use crate::external::cards::{CardBoardCounts, CardKey};
+use crate::external::git::ChangedFile;
 use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
@@ -98,6 +99,8 @@ pub(crate) enum EventKind {
     Listed { state: String, names: Vec<String> },
     /// The minute pass saw NAMES leave the state they were listed in.
     Unlisted { names: Vec<String> },
+    /// `run_next` printed that a merge left `card` open for `why`.
+    MergeWaitTold { card: CardKey, why: String },
     /// `run_handoff` started `new` after `old`, whose tab is `tab`, or
     /// `run_adopt` made `new` take over `old`. `review` is the handoff
     /// for the session review of `old`, which `run_next` with
@@ -147,17 +150,22 @@ pub(crate) enum EventKind {
     },
     /// A parked NAME started again in a new tab.
     Reopened { name: String, session: String },
-    /// `run_launch` started the worker NAME, or `run_adopt` took it on,
-    /// so the watch watches it and it owes a report. `after` is the
-    /// worker that started NAME as its successor, which the watch then
-    /// stops watching. `owed_from` is the newest report an adopted
-    /// worker wrote before the adopt, which still counts.
+    /// `run_launch` or `run_start` started the worker NAME, or
+    /// `run_adopt` took it on, so the watch watches it and it owes a
+    /// report. `after` is the worker that started NAME as its
+    /// successor, which the watch then stops watching. `owed_from` is
+    /// the newest report an adopted worker wrote before the adopt,
+    /// which still counts.
     WorkerAdded {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owed_from: Option<Timestamp>,
+        /// What started the worker. A line written before this field
+        /// existed has none and reads as `launch`.
+        #[serde(default)]
+        source: StartSource,
     },
     /// The watch prodded NAME once for the report it owes since
     /// `since`, and NAME sat idle 10 more minutes without it. The next
@@ -179,6 +187,72 @@ pub(crate) enum EventKind {
     },
     /// `run_next` printed the line for the timed message `id`.
     TimedTold { id: String },
+    /// `run_report` saved NAME's report, with the fields of its header
+    /// when it has one. `files`, `tree_hash` and `dirty` come from git,
+    /// never from the header, and `tree_hash` is missing outside a
+    /// linked worktree and when git failed.
+    ReportRecorded {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<ReportStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        #[serde(default)]
+        checks: Vec<CheckRun>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<ReportReview>,
+        #[serde(default)]
+        files: Vec<ChangedFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree_hash: Option<String>,
+        /// Without a `tree_hash`, `files` is empty and `dirty` is
+        /// false, and neither says anything about the worktree.
+        #[serde(default)]
+        dirty: bool,
+    },
+}
+
+/// The result a session gives in its report's header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReportStatus {
+    /// Work goes on.
+    Checkpoint,
+    Completed,
+    /// The session waits for an answer.
+    NeedsInput,
+    Blocked,
+}
+
+/// One check a session ran, with the exit code it reports.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct CheckRun {
+    pub cmd: String,
+    pub exit: i32,
+}
+
+/// A reviewer's verdict in a report's header.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ReportReview {
+    pub verdict: ReviewVerdict,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The reviewer's count named `p0`, 0 when left out. It is saved
+    /// as given, and nothing here gives it a meaning.
+    #[serde(default)]
+    pub p0: u32,
+    /// The reviewer's count named `p1`, saved as `p0` is.
+    #[serde(default)]
+    pub p1: u32,
+}
+
+/// What a reviewer decided.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReviewVerdict {
+    Approved,
+    ChangesRequested,
+    Blocked,
 }
 
 /// Which command delivered a message.
@@ -188,6 +262,19 @@ pub(crate) enum Via {
     Send,
     Next,
     Inbox,
+}
+
+/// What started a worker, written in snake case, such as `start`.
+/// `hub launch` and `hub adopt` write `launch`, `hub start` writes
+/// `start`, and no command writes `queue` yet, which is for the
+/// pickup queue.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StartSource {
+    #[default]
+    Launch,
+    Start,
+    Queue,
 }
 
 /// A held timed message whose line `run_next` has not printed.
@@ -218,6 +305,9 @@ pub(crate) struct Memory {
     pub board_known: bool,
     /// The state, `to-close` or `to-park`, each name was last listed in.
     pub listed: BTreeMap<String, String>,
+    /// The reason `run_next` last printed for each card a merge left
+    /// open, so a new reason prints again.
+    pub merge_wait_told: BTreeMap<CardKey, String>,
     /// Timed messages held but whose line has not printed, by ID.
     pub timed_untold: BTreeMap<String, UntoldTimed>,
     /// How many `read` events the log holds, for the minute pass.
@@ -280,7 +370,8 @@ fn keep_later_times(times: &mut BTreeMap<String, Timestamp>, other: BTreeMap<Str
     }
 }
 
-/// A worker that `run_launch` or `run_adopt` added to the run.
+/// A worker that `run_launch`, `run_start` or `run_adopt` added to
+/// the run.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AddedWorker {
     /// When the run added it.
@@ -369,6 +460,9 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 memory.board_over = false;
                 memory.board_known = true;
             }
+            EventKind::MergeWaitTold { card, why } => {
+                memory.merge_wait_told.insert(card, why);
+            }
             EventKind::TimedHeld { id, file, names } => {
                 let sessions = names.len();
                 memory
@@ -420,6 +514,7 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 name,
                 after,
                 owed_from,
+                ..
             } => {
                 if let Some(after) = after {
                     memory.workers.remove(&after);
@@ -442,7 +537,8 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             | EventKind::Moved { .. }
             | EventKind::Parked { .. }
             | EventKind::Reopened { .. }
-            | EventKind::Closed { .. } => {}
+            | EventKind::Closed { .. }
+            | EventKind::ReportRecorded { .. } => {}
         }
     }
     memory

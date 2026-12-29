@@ -13,22 +13,29 @@ import (
 )
 
 // With several sessions asking at once, the first lines are how a person
-// tells requests apart. The phone used to ask "Approve gh pr merge in
-// current repository (185)?" while the popup showed the command, so the two
-// named a request differently and neither said which agent asked. Both now
-// start with the same context lines, at the top of the popup.
+// tells requests apart. The phone and the popup must start with the same
+// context lines, or the two name one request differently.
 func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{ID: "ctx", State: approval.StatePending, Args: []string{"pr", "merge", "185"}, Repo: "owner/repo",
-		Workspace: "pdev-release", SessionTitle: "OC | release", Title: "Ship it"}
+	rec := buildTrackerRecord("ctx", approval.StatePending)
+	rec.Workspace = "pdev-release"
+	rec.SessionTitle = "OC | release"
+	rec.Card.Action = "merge"
+	rec.Card.Target = "#185"
+	rec.Card.Where = "owner/repo"
+	rec.Card.Subject = "Ship it"
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
 	// The fake moshi-hook saves the question it was asked, which comes after
-	// "ask --require-remote --source pde-gh-write --timeout 4h", and declines.
+	// "ask --require-remote --source tracker --timeout 4h", and declines.
 	asked := approvaltest.FakeMoshiHook(t, `printf '%s' "$7" > "$log"; exit 1`)
 
-	lines, _ := terminal.PopupScreen(terminal.View{Rec: rec, Queue: "1 of 2"}, 37, 14)
+	lines, _ := terminal.PopupScreen(
+		terminal.View{Request: rec, Queue: "1 of 2"},
+		37,
+		14,
+	)
 	moshiAsk([]string{rec.ID})
 
 	sent, err := os.ReadFile(asked)
@@ -51,11 +58,10 @@ func TestPopupAndPhoneShowSameContext(t *testing.T) {
 	}
 }
 
-// With several sessions asking at once, the approver tells requests apart
-// by repository, Herdr workspace, session, and PR title, so the Herdr
-// notification pde-gh starts for a new request must record the agent. Before this, the popup led with the request ID and the
-// phone said only "current repository", so the Herdr workspace and agent
-// title are what now tell the approver which of several agents asked.
+// With several sessions asking at once, the approver tells requests apart by
+// Herdr workspace and session, beside what each tool's card shows, such as a
+// repository and a title. The Herdr notification started for a new request
+// must record the agent, or the approver cannot tell which agent asked.
 func TestRequestRecordsHerdrAgentContext(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr lists one agent for session ses_1 and its workspace, and
@@ -68,11 +74,13 @@ func TestRequestRecordsHerdrAgentContext(t *testing.T) {
 esac`)
 	// HERDR_ENV turns the Herdr calls on.
 	t.Setenv("HERDR_ENV", "1")
-	saveRequest(t, approval.Record{ID: "ctx", State: approval.StatePending, SessionID: "ses_1"})
+	rec := buildTrackerRecord("ctx", approval.StatePending)
+	rec.SessionID = "ses_1"
+	saveRequest(t, rec)
 
-	notifyHerdr("ctx")
+	notifyHerdr(approvaltest.MakeRecordID("ctx"))
 
-	got, err := approval.Load("ctx")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("ctx"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,11 +90,10 @@ esac`)
 	waitForFile(t, done)
 }
 
-// OpenCode runs every agent's tools under one shared server, so a
-// subagent's shell inherits the server's HERDR_PANE_ID: the pane the server
-// started in, which belongs to another agent. Using that pane once labeled a
-// merge request with another workspace's agent, and the owner declined it as
-// suspicious. A subagent Herdr does not list must show its session ID instead.
+// OpenCode runs every agent's tools under one shared server, so a subagent's
+// shell inherits HERDR_PANE_ID, the pane of the agent that started the server.
+// Using that pane once labeled a request with another workspace's agent, so a
+// subagent Herdr does not list must show its session ID instead.
 func TestSubagentRequestNeverNamesServerPane(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	// The fake herdr lists only the main agent that started the server, in
@@ -102,11 +109,16 @@ esac`)
 	t.Setenv("HERDR_ENV", "1")
 	// Inherited from the shared server, not set for this agent.
 	t.Setenv("HERDR_PANE_ID", "w1:p2")
-	saveRequest(t, approval.Record{ID: "sub", State: approval.StatePending, SessionID: "ses_subagent", Repo: "owner/repo", Args: []string{"pr", "merge", "185"}})
+	rec := buildTrackerRecord("sub", approval.StatePending)
+	rec.SessionID = "ses_subagent"
+	rec.Card.Action = "merge"
+	rec.Card.Target = "#185"
+	rec.Card.Where = "owner/repo"
+	saveRequest(t, rec)
 
-	notifyHerdr("sub")
+	notifyHerdr(approvaltest.MakeRecordID("sub"))
 
-	got, err := approval.Load("sub")
+	got, err := approval.LoadRecord(approvaltest.MakeRecordID("sub"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,15 +127,19 @@ esac`)
 	if got.PaneID != "" || got.Workspace != "" || got.SessionTitle != "" {
 		t.Fatalf("context = %#v", got)
 	}
-	if lines := approval.ContextLines(got); len(lines) < 3 || lines[2] != "ses_subagent" {
+	lines := approval.ContextLines(got)
+	if len(lines) < 3 {
+		t.Fatalf("context lines = %q, want at least 3", lines)
+	}
+	if lines[2] != "ses_subagent" {
 		t.Fatalf("context lines = %q", lines)
 	}
 }
 
-// Saves rec as the request pde-gh would leave waiting.
-func saveRequest(t *testing.T, rec approval.Record) {
+// Saves rec as a request left waiting by the program that filed it.
+func saveRequest(t *testing.T, rec *approval.Record) {
 	t.Helper()
-	if err := approval.Save(rec); err != nil {
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -159,13 +175,15 @@ func TestMarkerClearedWhenAnswerArrivesFirst(t *testing.T) {
 "notification show") touch '`+done+`' ;;
 esac`)
 	t.Setenv("HERDR_ENV", "1")
-	saveRequest(t, approval.Record{ID: "race", State: approval.StatePending, SessionID: "ses_1"})
+	rec := buildTrackerRecord("race", approval.StatePending)
+	rec.SessionID = "ses_1"
+	saveRequest(t, rec)
 
 	// Start the notification, and approve the request while it waits on the
 	// gate.
-	go notifyHerdr("race")
+	go notifyHerdr(approvaltest.MakeRecordID("race"))
 	waitForFile(t, waiting)
-	if code := saveAnswer("race", approval.ChoiceYes); code != 0 {
+	if code := saveAnswer(approvaltest.MakeRecordID("race"), approval.ChoiceYes); code != 0 {
 		t.Fatalf("saveAnswer returned %d", code)
 	}
 	// Release the notification and wait for it to finish.

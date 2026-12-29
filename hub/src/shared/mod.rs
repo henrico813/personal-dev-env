@@ -90,11 +90,14 @@ pub enum HubError {
     /// `archived report-docs-fix.2214.read`. It exits with the failed
     /// step's code.
     PartlyDone { done: String, error: Box<HubError> },
+    /// The approval program gave no written yes. hub prints `next_step`,
+    /// which says what the caller does now, and exits with `code`.
+    Exited { code: u8, next_step: String },
 }
 
 impl HubError {
     /// Returns 1 for an external failure, 2 for wrong usage and 3 for
-    /// work not done.
+    /// work not done. For `Exited`, returns its `code`.
     pub fn exit_code(&self) -> u8 {
         match self {
             HubError::Program(ProgramError::NotSupported { .. } | ProgramError::Refused(_)) => 3,
@@ -107,6 +110,7 @@ impl HubError {
             HubError::Usage(_) => 2,
             HubError::NotDone(_) => 3,
             HubError::PartlyDone { error, .. } => error.exit_code(),
+            HubError::Exited { code, .. } => *code,
         }
     }
 }
@@ -126,6 +130,7 @@ impl fmt::Display for HubError {
             HubError::Program(error) => write!(formatter, "{error}"),
             HubError::File { path, source } => write!(formatter, "{}: {source}", path.display()),
             HubError::PartlyDone { done, error } => write!(formatter, "{done}, but {error}"),
+            HubError::Exited { next_step, .. } => write!(formatter, "{next_step}"),
         }
     }
 }
@@ -142,7 +147,8 @@ impl std::error::Error for HubError {
             HubError::Usage(_)
             | HubError::NotDone(_)
             | HubError::NotSent { .. }
-            | HubError::Unsure { .. } => None,
+            | HubError::Unsure { .. }
+            | HubError::Exited { .. } => None,
         }
     }
 }
@@ -196,6 +202,14 @@ impl AgentName {
     }
 }
 
+/// The command that prints a job kind's model, `PROGRAM SCRIPT KIND
+/// --start opencode-cli`. Outside tests it is `python3` and
+/// `model-routing`'s `pde_route.py`.
+pub struct RouteScript {
+    pub program: PathBuf,
+    pub script: PathBuf,
+}
+
 /// The external systems one command may call, built once by `main`.
 /// Tests build the doubles first and lend them here, so they can read
 /// what each double recorded after the call.
@@ -223,6 +237,11 @@ pub struct Tools<'a> {
     /// The `prs` tool's list of open pull requests,
     /// `~/.cache/prs/list.json`.
     pub pr_list: &'a Path,
+    /// The user's file of project rows, `~/.config/pde/hub-projects.toml`,
+    /// which `run_start` only reads.
+    pub projects_file: &'a Path,
+    /// The routing script that `run_start` asks for a worker's model.
+    pub route_script: &'a RouteScript,
     /// The wait between reads of a reopened agent's session ID, one
     /// second outside tests. Herdr learns the ID only after OpenCode
     /// starts.
@@ -245,6 +264,8 @@ pub struct OwnedTools {
     pub state_folder: PathBuf,
     pub runs_folder: PathBuf,
     pub pr_list: PathBuf,
+    pub projects_file: PathBuf,
+    pub route_script: RouteScript,
     pub reopen_poll: Duration,
 }
 
@@ -263,6 +284,8 @@ impl OwnedTools {
             state_folder: &self.state_folder,
             runs_folder: &self.runs_folder,
             pr_list: &self.pr_list,
+            projects_file: &self.projects_file,
+            route_script: &self.route_script,
             reopen_poll: self.reopen_poll,
         }
     }

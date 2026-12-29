@@ -43,13 +43,13 @@ func (e *herdrError) Error() string {
 // popup and a notification when the agent runs inside Herdr. Errors are not
 // returned; when the popup does not open, the notification says why. The
 // request can be answered on the phone or in a terminal instead.
-func notifyRequest(rec approval.Record) {
+func notifyRequest(rec *approval.Record) {
 	if os.Getenv("HERDR_ENV") != "1" {
 		return
 	}
 	_ = reportMarker(rec.PaneID, true)
 	// An answer can arrive, and clear the marker, before it was set.
-	if current, err := approval.Load(rec.ID); err != nil || current.State != approval.StatePending {
+	if !isStillPending(rec.ID) {
 		clearRecordMarker(rec)
 		return
 	}
@@ -63,7 +63,16 @@ func notifyRequest(rec approval.Record) {
 		// which need not be the agent's.
 		body = "Answer the popup in " + workspace
 	}
-	_ = exec.Command(herdrPath(), "notification", "show", notificationTitle(), "--body", body, "--sound", "request").Run()
+	_ = exec.Command(
+		herdrPath(),
+		"notification",
+		"show",
+		notificationTitle(rec.Card),
+		"--body",
+		body,
+		"--sound",
+		"request",
+	).Run()
 }
 
 // Tests replace this to put a fake herdr beside the program.
@@ -87,13 +96,18 @@ func herdrPath() string {
 
 // A Herdr client attached to several computers shows each one's
 // notifications without saying which computer sent it, and the popup is
-// drawn only when that computer is selected.
-func notificationTitle() string {
+// drawn only when that computer is selected. A card with no tool name
+// gets the title "Approval on HOST".
+func notificationTitle(c approval.Card) string {
+	title := "Approval"
+	if c.Tool != "" {
+		title = c.Tool + " approval"
+	}
 	host, err := os.Hostname()
 	if err != nil || host == "" {
-		return "PR approval"
+		return title
 	}
-	return "PR approval on " + host
+	return title + " on " + host
 }
 
 // Turns a popup that did not open into a notification body.
@@ -141,12 +155,21 @@ func openPopup(id string, env map[string]string) error {
 	}})
 }
 
+// Reports whether request id can be loaded and still waits for an answer.
+func isStillPending(id string) bool {
+	current, err := approval.LoadRecord(id)
+	if err != nil {
+		return false
+	}
+	return current.State == approval.StatePending
+}
+
 // Requests share one marker per pane. The sidebar title stays while another
 // undismissed request from that pane waits. The token stays while any request
 // from it is pending, dismissed or not, because the inbox lists dismissed
 // requests and other machines count the token. Callers save rec's new state
 // first.
-func clearRecordMarker(rec approval.Record) {
+func clearRecordMarker(rec *approval.Record) {
 	if rec.PaneID == "" {
 		return
 	}
@@ -335,7 +358,7 @@ func sendHerdr(socket string, request herdrRequest) error {
 	return nil
 }
 
-func focusRequest(rec approval.Record) {
+func focusRequest(rec *approval.Record) {
 	pane := findAgent(rec.SessionID).Pane
 	if pane == "" {
 		pane = rec.PaneID
@@ -345,15 +368,15 @@ func focusRequest(rec approval.Record) {
 	}
 }
 
-// Runs as pde-pr-approve --herdr-notify ID, which pde-gh starts for a new,
-// rerun dismissed or expired request. It saves which agent asked a pending
+// Runs as pde-pr-approve --herdr-notify ID, started for a new, rerun
+// dismissed or expired request. It saves which agent asked a pending
 // request and opens the popup, or clears the pane marker of any other.
 func notifyHerdr(id string) int {
 	lockFile, err := approval.Lock(id)
 	if err != nil {
 		return exitFailed
 	}
-	rec, err := approval.Load(id)
+	rec, err := approval.LoadRecord(id)
 	if err != nil {
 		lockFile.Close()
 		return exitFailed
@@ -363,9 +386,11 @@ func notifyHerdr(id string) int {
 	// answer. A rerun finds the context already saved.
 	if pending && rec.PaneID == "" {
 		rec.PaneID, rec.Workspace, rec.SessionTitle = agentContext(rec.SessionID)
-		if rec.PaneID != "" && approval.SaveKeepingAge(rec) != nil {
-			lockFile.Close()
-			return exitFailed
+		if rec.PaneID != "" {
+			if err := approval.SaveKeepingAge(rec); err != nil {
+				lockFile.Close()
+				return exitFailed
+			}
 		}
 	}
 	// Herdr can be slow, so the lock is not held while it is asked.
