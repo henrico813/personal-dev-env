@@ -2,6 +2,15 @@
 
 - New to the hub? Start with the tutorial,
   [Your first hub session](tutorials/first-session.md).
+- To learn what a hub feature is for and why it exists, read the
+  explanation pages:
+  [Card state and next step](explanation/card-state.md),
+  [The queue page of the board](explanation/board-queue-page.md),
+  [Starting a card with hub start](explanation/start-a-card.md),
+  [The wait list and the marks](explanation/wait-list.md),
+  [Starting a card from the phone](explanation/start-from-the-phone.md),
+  [The board on the phone](explanation/board-on-phone.md) and
+  [Every wait in the question screen](explanation/question-screen.md).
 - If you are an agent working as a worker or a hub, read
   [Steps for an agent](how-to/agent-steps.md).
 - To look up a command, flag, exit code or output line, read

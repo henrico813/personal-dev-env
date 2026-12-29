@@ -450,6 +450,9 @@ mod tests {
             title: String::new(),
             sessions: Vec::new(),
             open_questions: Vec::new(),
+            has_criteria: false,
+            first_criterion: String::new(),
+            depends_on: Vec::new(),
             merge_wait: None,
         })
         .collect();

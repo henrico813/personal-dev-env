@@ -1639,19 +1639,22 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   `+ 2 pass, no card: #48 #52`. The pull requests come only from the
   `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card
   only when the card's `prs:` link names the same repository and
-  number. The read gets a card's note only when a session, a parked
-  record or a report names the card. So a card that none of them
-  names shows no pull request line, and its pull request is listed
-  under OTHER PULL REQUESTS. The IN REVIEW heading adds its limit,
+  number. The read gets the note of every active and in-review
+  card, so each in-review card whose link names an open pull
+  request shows its line. A card whose note cannot be read shows no
+  pull request line, and its pull request is listed under OTHER
+  PULL REQUESTS. The IN REVIEW heading adds its limit,
   such as `, max 12`, and the OTHER PULL REQUESTS heading its failing
   count, such as ` · 1 failing`.
 - A card's details page lists its open questions under the title,
   and each worker's status line with its age, such as
-  `api-build 12m ago: tests pass`. A waiting session's page adds its
-  own status line. A question's page shows `KEY Q3, asked DATE` and
-  how many days ago it was asked. A details page scrolls with j, k,
-  the page keys or the wheel, and any tap, Enter, space, q or Esc
-  goes back.
+  `api-build 12m ago: tests pass`. It prints the step that `--json`
+  gives as `next`, such as `next: review_pr (PR #498)`, or
+  `next: pick_up` when the step has no detail. A waiting session's
+  page adds its own status line. A question's page shows
+  `KEY Q3, asked DATE` and how many days ago it was asked. A details
+  page scrolls with j, k, the page keys or the wheel, and any tap,
+  Enter, space, q or Esc goes back.
 - c, from the first screen or any page, lists the SAFE TO CLOSE
   sessions, each marked `close` or `park`, and ends in `+ N more`
   when they do not fit. The list does not change while it is
@@ -1692,6 +1695,51 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   questions or cards still exits 0, with a `questions:` or
   `cards:` line in `problems`. When `card board` fails, both
   limits are null. It draws nothing, so it takes no `--size`.
+- `--json` also lists the cards. `cards` holds each active and
+  in-review card, then the first 20 todo cards, ready ones first,
+  each with `key`, `project`, `title`, `stage`, `readiness`,
+  `waiting_on`, `next`, `next_detail`, `needs_owner` and
+  `work_summary`. `stage` is `card`'s word, such as `in-review`
+  with a hyphen. `readiness` is one of `ready`, `waiting_on`,
+  `needs_criteria`, `in_progress`, `in_review` and
+  `blocked_external`. `waiting_on` is the key or text of
+  `depends_on` that the card waits on, and null unless `readiness`
+  is `waiting_on`. `work_summary` is a worker's status line, else
+  a todo card's first criterion, else null.
+- `next` is the card's next step, worked out on each read, as one
+  of `approve_request`, `answer_question`, `check_stalled`,
+  `resolve_conflict`, `reapprove_card`, `review_refinement`,
+  `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`,
+  `start_worker`, `pick_up`, `wait_card`, `add_criteria` and
+  `wait_external`. No read gives `resolve_conflict`,
+  `reapprove_card`, `review_refinement` or `rebase_pr` yet. A
+  reader that meets a word it does not know shows it as text.
+  `needs_owner` is true when the step is the user's. `next_detail`
+  says what the step is about, such as `PR #336 fails` or
+  `waits on DEMO-1`, or is null. For `review_pr` with no open
+  pull request it is the hub's own `next:` note, which is free
+  text.
+- `todo` holds `count`, `ready`, `queued`, which is 0 until a
+  pickup queue exists, and `items`, the keys of the listed todo
+  cards. `count` and `ready` cover every todo card, while `items`
+  holds at most 20 keys. `ready` counts the cards whose
+  `readiness` is `ready`. `blocked_count` and `draft_count` count
+  the blocked and the draft cards, which `cards` does not list. A
+  todo card's facts come from `card list`, so the read adds no
+  `card show` for one. It still reads the note of a todo card that
+  a session, a parked record or a report names.
+- `pending_approvals` lists each pending request with `ref`,
+  `id`, `summary`, `session` and `time_left`. `ref` is the short
+  name `hub requests` prints, such as `A0016cd`, and `summary` is
+  the repository with the action, such as `app #20 merge`.
+  `session` is the name of the running session that filed the
+  request, or null when no running session did. `time_left` is
+  how long until the request expires, such as `3h12m`, or null
+  when the hub cannot read when the request last changed.
+- `--todo`, with `--json`, lists every todo card in `cards` and
+  `todo.items`, not only the first 20. It fails without `--json`,
+  and with `--print`, `--dump`, `--control`, `--listen` or
+  `--send`.
 - The first screen's element ids are `status`, `fault:N`, and for
   each block `block:SLUG` on its heading, `SLUG:N` on its rows and
   `more:SLUG` on its fold row, where SLUG is `waiting`, `since`,

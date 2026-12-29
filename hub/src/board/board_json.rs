@@ -2,7 +2,8 @@
 //! hub's board strip and answer screen show. Read `print_board_json`
 //! first, which reads through `read_board_reading` and takes each
 //! count from the code that draws the board's headings, so the JSON
-//! and the board never disagree.
+//! and the board never disagree. Each card's next step comes from the
+//! state the read worked out, as the card details page prints it.
 
 use std::cmp::Reverse;
 use std::io;
@@ -11,12 +12,14 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde::Serialize;
 
+use super::card_state::{CardState, Readiness};
 use super::control::wrap_output_error;
 use super::draw::{count_active, count_failing_prs, count_in_review};
 use super::groups::{self, Group};
-use super::queue::{BoardReading, Hubs, read_board_reading};
+use super::queue::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
 use super::since;
 use crate::commands::Outcome;
+use crate::external::cards::Stage;
 use crate::shared::away::{self, SavedTime};
 use crate::shared::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
@@ -25,6 +28,9 @@ use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
 const EVENT_COUNT: usize = 5;
+
+/// How many todo cards the reply lists unless `--todo` asks for all.
+const TODO_LIMIT: usize = 20;
 
 /// The whole reply, printed as one JSON object on one line.
 #[derive(Debug, Serialize)]
@@ -54,6 +60,68 @@ struct BoardJson {
     /// The `since` of `away.json` as saved, such as
     /// `2026-12-14T17:51:00+00:00`, or `null` while the user is here.
     away_since: Option<SavedTime>,
+    /// Every approval request that waits for the user's yes or no.
+    pending_approvals: Vec<ApprovalJson>,
+    todo: TodoJson,
+    blocked_count: usize,
+    draft_count: usize,
+    /// Each active and in-review card, then the todo cards that
+    /// `todo.items` names, in that order.
+    cards: Vec<CardJson>,
+}
+
+/// One pending approval request, such as ref `A0016cd` with summary
+/// `app #20 merge`. It copies `ApprovalLine` only to print `reference`
+/// as `ref`.
+#[derive(Debug, Serialize)]
+struct ApprovalJson {
+    /// The short name `hub requests` prints for it.
+    #[serde(rename = "ref")]
+    reference: String,
+    id: String,
+    summary: String,
+    /// `None` when the session that filed it no longer runs.
+    session: Option<String>,
+    /// Such as `3h12m`, or `None` when no time of the request's last
+    /// change can be read.
+    time_left: Option<String>,
+}
+
+/// Counts over every todo card, and the keys of the ones `cards`
+/// lists.
+#[derive(Debug, Serialize)]
+struct TodoJson {
+    count: usize,
+    /// How many have the readiness `ready`, which means criteria and
+    /// no open `depends_on`. An open question does not lower it.
+    ready: usize,
+    /// How many the user put in the pickup queue. No queue exists yet,
+    /// so it is always 0.
+    queued: usize,
+    /// Ready cards first, then the others, each in `card list` order.
+    items: Vec<String>,
+}
+
+/// One card's state, such as readiness `in_review` with next
+/// `fix_ci` and detail `PR #336 fails`.
+#[derive(Debug, Serialize)]
+struct CardJson {
+    key: String,
+    project: String,
+    title: String,
+    /// `card`'s word for the stage, such as `in-review`.
+    stage: &'static str,
+    /// One of the fixed words `Readiness::as_word` gives.
+    readiness: &'static str,
+    /// The key or text of `depends_on` that this card waits on, only
+    /// with readiness `waiting_on`.
+    waiting_on: Option<String>,
+    /// One of the fixed words `NextStep::as_word` gives.
+    next: &'static str,
+    next_detail: Option<String>,
+    /// True when the next step is the user's to do.
+    needs_owner: bool,
+    work_summary: Option<String>,
 }
 
 /// One waiting question.
@@ -112,6 +180,8 @@ struct EventJson {
 }
 
 /// Reads the board once and returns the trimmed read as one JSON line.
+/// It lists the first `TODO_LIMIT` todo cards, or all of them when
+/// `every_todo` is set.
 ///
 /// # Errors
 ///
@@ -123,16 +193,22 @@ pub fn print_board_json(
     tools: &Tools<'_>,
     hubs: &Hubs,
     time_zone: &TimeZone,
+    every_todo: bool,
 ) -> Result<Outcome, HubError> {
     let queue = read_board_reading(tools, hubs, time_zone)?;
     let away_since = away::read_away(tools.state_folder).state.since;
-    let line = serde_json::to_string(&build_board_json(&queue, away_since))
-        .map_err(|error| wrap_output_error(io::Error::from(error)))?;
+    let reply = build_board_json(&queue, away_since, every_todo);
+    let line =
+        serde_json::to_string(&reply).map_err(|error| wrap_output_error(io::Error::from(error)))?;
     Ok(Outcome::from_line(line))
 }
 
 /// Returns the trimmed read of `queue`.
-fn build_board_json(queue: &BoardReading, away_since: Option<SavedTime>) -> BoardJson {
+fn build_board_json(
+    queue: &BoardReading,
+    away_since: Option<SavedTime>,
+    every_todo: bool,
+) -> BoardJson {
     let groups = groups::build_groups(queue);
     let waiting_count = groups
         .iter()
@@ -158,6 +234,18 @@ fn build_board_json(queue: &BoardReading, away_since: Option<SavedTime>) -> Boar
             }
         })
         .collect();
+    let (todo, todo_cards) = list_todo_cards(&queue.cards, every_todo);
+    let in_work = queue
+        .cards
+        .iter()
+        .filter(|card| matches!(card.stage, Stage::Active | Stage::InReview));
+    let count_stage = |stage: Stage| {
+        queue
+            .cards
+            .iter()
+            .filter(|card| card.stage == stage)
+            .count()
+    };
     BoardJson {
         read_at: queue.read_at.clone(),
         waiting_count,
@@ -186,7 +274,76 @@ fn build_board_json(queue: &BoardReading, away_since: Option<SavedTime>) -> Boar
         events,
         problems: queue.problems.clone(),
         away_since,
+        pending_approvals: queue.approvals.iter().map(build_approval).collect(),
+        todo,
+        blocked_count: count_stage(Stage::Blocked),
+        draft_count: count_stage(Stage::Draft),
+        cards: in_work.chain(todo_cards).filter_map(build_card).collect(),
     }
+}
+
+/// Returns the todo counts and the todo cards the reply lists, ready
+/// cards first. It lists `TODO_LIMIT` of them unless `every_todo` is
+/// set, while the counts cover them all.
+fn list_todo_cards(cards: &[CardLine], every_todo: bool) -> (TodoJson, Vec<&CardLine>) {
+    let is_ready = |card: &&CardLine| {
+        matches!(
+            &card.state,
+            Some(CardState {
+                readiness: Readiness::Ready,
+                ..
+            })
+        )
+    };
+    let todo_cards = cards.iter().filter(|card| card.stage == Stage::Todo);
+    let (ready, others): (Vec<&CardLine>, Vec<&CardLine>) = todo_cards.partition(is_ready);
+    let count = ready.len() + others.len();
+    let ready_count = ready.len();
+    let limit = if every_todo { count } else { TODO_LIMIT };
+    let listed: Vec<&CardLine> = ready.into_iter().chain(others).take(limit).collect();
+    let todo = TodoJson {
+        count,
+        ready: ready_count,
+        queued: 0,
+        items: listed
+            .iter()
+            .map(|card| card.key.as_str().to_owned())
+            .collect(),
+    };
+    (todo, listed)
+}
+
+/// Returns one pending request as the reply prints it.
+fn build_approval(approval: &ApprovalLine) -> ApprovalJson {
+    ApprovalJson {
+        reference: approval.reference.clone(),
+        id: approval.id.clone(),
+        summary: approval.summary.clone(),
+        session: approval.session.clone(),
+        time_left: approval.time_left.clone(),
+    }
+}
+
+/// Returns one card with its state in the reply's fixed words, or
+/// `None` for a card without a state, which a fresh read never holds.
+fn build_card(card: &CardLine) -> Option<CardJson> {
+    let state = card.state.as_ref()?;
+    let waiting_on = match &state.readiness {
+        Readiness::WaitingOn(key) => Some(key.clone()),
+        _ => None,
+    };
+    Some(CardJson {
+        key: card.key.as_str().to_owned(),
+        project: card.project.clone(),
+        title: card.title.clone(),
+        stage: card.stage.as_str(),
+        readiness: state.readiness.as_word(),
+        waiting_on,
+        next: state.next.as_word(),
+        next_detail: state.next_detail.clone(),
+        needs_owner: state.needs_owner,
+        work_summary: state.work_summary.clone(),
+    })
 }
 
 /// Returns one question with its lines split into parts and its card's

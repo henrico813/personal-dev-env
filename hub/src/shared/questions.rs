@@ -10,7 +10,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
-use crate::external::cards::{CardError, CardKey, Cards, Stage};
+use crate::external::cards::{CardError, CardKey, Cards, ListedCard, Stage};
 use crate::external::programs::{Program, ProgramError};
 use crate::shared::typed::is_typed_by_user;
 
@@ -156,15 +156,21 @@ pub(crate) struct ItemsByState {
 /// The `card` failure, so no caller shows a partial list as all that
 /// waits.
 pub(crate) fn read_open_items(cards: &dyn Cards) -> Result<ItemsByState, CardError> {
+    Ok(split_open_items(&cards.list_cards()?))
+}
+
+/// Splits the Open Questions items of `listed`, as `read_open_items`
+/// does, for a caller that already ran `card list`.
+pub(crate) fn split_open_items(listed: &[ListedCard]) -> ItemsByState {
     let mut items = ItemsByState {
         questions: Vec::new(),
         picks: Vec::new(),
     };
-    for card in cards.list_cards()? {
+    for card in listed {
         if !LISTED_STAGES.contains(&card.stage) {
             continue;
         }
-        for item in card.open_questions {
+        for item in &card.open_questions {
             let list = if read_item_state(&item.lines).waits() {
                 &mut items.questions
             } else {
@@ -174,8 +180,8 @@ pub(crate) fn read_open_items(cards: &dyn Cards) -> Result<ItemsByState, CardErr
                 key: card.key.clone(),
                 project: card.project.clone(),
                 number: item.number,
-                title: item.text,
-                lines: item.lines,
+                title: item.text.clone(),
+                lines: item.lines.clone(),
                 sessions: card.sessions.clone(),
                 asked_on: item.asked,
             });
@@ -183,7 +189,7 @@ pub(crate) fn read_open_items(cards: &dyn Cards) -> Result<ItemsByState, CardErr
     }
     sort_oldest_first(&mut items.questions);
     sort_oldest_first(&mut items.picks);
-    Ok(items)
+    items
 }
 
 /// Returns the items of `read_open_items` that wait on the user, so a
