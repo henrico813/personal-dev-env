@@ -1,8 +1,9 @@
 /**
  * The `/qu` queue, everything that waits on the user in one list. It
  * holds the approval requests that wait, each in-review card's next
- * step, and how many card questions wait. It imports nothing from Pi at
- * run time, so `node --test` runs its tests. Start with `readQueue`.
+ * step, how many card questions wait, and the sessions that wait in
+ * their tabs. It imports nothing from Pi at run time, so `node --test`
+ * runs its tests. Start with `readQueue`.
  */
 import { type Cut, type Exec, type ExecResult, readErrorLine } from "./board.ts";
 
@@ -14,13 +15,14 @@ const READ_TIMEOUT_MS = 30_000;
 
 /**
  * Reads the approvals and in-review cards, and returns the queue's
- * lines, uncut, ending with `questions`, the line `describeQuestionCount`
- * gives. A failed read gives a line that says why, and the other parts
- * still show.
+ * lines, uncut, ending with the lines the caller passes. Those are the
+ * line `describeQuestionCount` gives, then the lines
+ * `describeWaitingSessions` gives. A failed read gives a line that says
+ * why, and the other parts still show.
  */
-export async function readQueue(exec: Exec, questions: string): Promise<string[]> {
+export async function readQueue(exec: Exec, waits: string[]): Promise<string[]> {
   const [approvals, reviews] = await Promise.all([readApprovals(exec), readReviews(exec)]);
-  return [...approvals, ...reviews, questions];
+  return [...approvals, ...reviews, ...waits];
 }
 
 /** Cuts each line to `width` or 40 columns, whichever is less, so none wraps. */
@@ -29,15 +31,20 @@ export function drawQueue(lines: string[], width: number, cut: Cut): string[] {
   return lines.map((line) => cut(line, columns));
 }
 
-/** Returns the pending requests of `hub requests --json`, such as `  A1c57b6 demo #358 merge`. */
+/** Returns the pending requests of `hub requests --json`, such as `  A1c57b6 merge #358, owner/demo`. */
 async function readApprovals(exec: Exec): Promise<string[]> {
   const reply = parseReply(await exec("hub", ["requests", "--json"], { timeout: READ_TIMEOUT_MS }));
   const requests: unknown = reply.ok && isRecord(reply.value) ? reply.value.requests : undefined;
   if (!Array.isArray(requests)) return [`approvals not read: ${reply.ok ? "no requests list" : reply.reason}`];
-  const pending = requests.flatMap((request) =>
-    isRecord(request) && request.state === "pending" ? [`  ${String(request.ref)} ${String(request.pull_request)}`] : [],
-  );
+  const pending = requests.flatMap(describePendingRequest);
   return [`approvals: ${pending.length}`, ...pending];
+}
+
+/** Returns the line of a request that waits on the user, or no line for any other entry. */
+function describePendingRequest(request: unknown): string[] {
+  if (!isRecord(request)) return [];
+  if (request.state !== "pending") return [];
+  return [`  ${String(request.ref)} ${String(request.summary)}`];
 }
 
 /** Returns each in-review card with its next step, such as `  DEMO-12 review PR #498`. */

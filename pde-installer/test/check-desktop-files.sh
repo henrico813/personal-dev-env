@@ -22,3 +22,19 @@ while IFS= read -r -d '' script; do
 done < <(find "$SOURCE/dot_config/pde-desktop" "$SOURCE/dot_config/i3" "$SOURCE/dot_config/polybar" \
 	-type f -name 'executable_*' -print0)
 shellcheck "${scripts[@]}"
+
+# rofi passes text typed in the Super+q menu that matches no row to
+# desktop-menu.sh as ROFI_RETV 2, and the script runs it. The typed command
+# writes to a pipe and blocks there until this check reads it. The script
+# must return while the command still runs, or rofi would wait for it, so
+# a time limit fails a script that waits.
+mkfifo "$home/typed-command-ran"
+if ! ROFI_RETV=2 timeout 5 bash "$SOURCE/dot_config/i3/scripts/executable_desktop-menu.sh" \
+	"echo ran > '$home/typed-command-ran'" >/dev/null; then
+	echo "desktop-menu.sh failed or waited for a typed command" >&2
+	exit 1
+fi
+if ! timeout 5 cat "$home/typed-command-ran" >/dev/null; then
+	echo "desktop-menu.sh did not run a typed command" >&2
+	exit 1
+fi

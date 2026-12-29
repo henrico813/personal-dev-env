@@ -115,6 +115,7 @@ Vibe binaries plus repo-managed AI config.
 | Screen check | `ai/skills/screen-check/` | `~/.agents/skills/screen-check/` | Agents run a changed TUI or CLI on a hidden phone-size screen and check it |
 | Model routing | `ai/skills/model-routing/` | `~/.agents/skills/model-routing/` | Shared table of job kinds and their models, the script that picks and logs each agent's model, and how local jobs are checked |
 | Code documentation | `ai/skills/code-documentation/` | `~/.agents/skills/code-documentation/` | Proportional source and test explanations |
+| Tool names | `ai/skills/tool-names/` | `~/.agents/skills/tool-names/` | Names for new commands, scripts and programs in whole words, with no dash inside a name |
 | Plain direct English | `ai/skills/plain-direct-english/` | `~/.agents/skills/plain-direct-english/` | Clear sentences in comments, docs and other prose, and breakdowns of hard ones |
 | Status updates | `ai/skills/status-updates/` | `~/.agents/skills/status-updates/` | Status updates, recaps and questions a new reader understands on a phone |
 | Skill fix skill | `ai/skills/skill-fix/` | `~/.agents/skills/skill-fix/` | Writes your corrections into a skill's text as commits you review in one fix pull request per PC |
@@ -139,11 +140,11 @@ Vibe binaries plus repo-managed AI config.
 | Moshi Hook | `pde-installer/internal/direct/` | `~/.local/bin/moshi-hook`, `~/.local/bin/moshi` | Mobile coding-agent hook daemon |
 | Herdr | `pde-installer/internal/direct/` | `~/.local/bin/herdr` | Agent-aware terminal workspace |
 | nobs | `pde-installer/internal/direct/` | `~/.local/bin/nobs` | Finds, reads and syncs vault notes; run `nobs vault set` once per vault |
-| PR write approval | `pdev/`, `chezmoi/` | `~/.local/bin/{pde-gh,pde-gh-write,pde-pr-approve,gh}`, `~/.local/share/pde/herdr-plugins/pde-approval/` (full only) | Agents write to pull requests only after you approve; see the [approval docs](pdev/docs/README.md) |
+| Change approval | `pdev/`, `chezmoi/` | `~/.local/bin/{pde-gh,pde-gh-write,pde-pr-approve,request,gh}`, `~/.local/share/pde/herdr-plugins/pde-approval/` (full only) | Agents change a registered tool, such as a pull request on GitHub, only after you approve; `request` asks for any registered tool; see the [approval docs](pdev/docs/README.md) |
 | Comment review | `glimmer/`, `chezmoi/` | `~/.local/bin/glimmer`, `~/.local/share/pde/herdr-plugins/glimmer/` (full only) | Decide on an AI's Go, Python and Rust comments one per phone screen with Ctrl+b e, and keep agents from changing the ones you approved; run `glimmer help` for its commands |
 | Skill lessons | `skill-lessons/` | `~/.local/bin/skill-lessons` (client and full) | Shows the lessons saved before `skill-fix` in the installed copy of a skill; see the [skill-lessons README](skill-lessons/README.md) |
 | Skill fix | `skill-fix/` | `~/.local/bin/skill-fix` (client and full) | Commits a fix to a skill's text in a separate worktree, then pushes it to one fix pull request per PC |
-| Hub | `hub-rs/`, `chezmoi/` | `~/.local/bin/hub`, `~/.local/share/pde/herdr-plugins/pde-hub/` (full only) | Shows, messages, parks and tidies the Herdr sessions a hub session runs, and puts the hubs and the desk back in Herdr's agent list after a restart; see the [hub README](hub-rs/README.md) |
+| Hub | `hub/`, `chezmoi/` | `~/.local/bin/hub`, `~/.local/share/pde/herdr-plugins/pde-hub/` (full only) | Shows, messages, parks and tidies the Herdr sessions a hub session runs, and puts the hubs and the desk back in Herdr's agent list after a restart; see the [hub README](hub/README.md) |
 | Card | `kanban/` | `~/.local/bin/card` (full only) | Keeps kanban cards as notes in the Obsidian vault; run `card --help` for its commands, or see the [card docs](kanban/docs/README.md) |
 | Desktop slowdown guard | `chezmoi/`, `pdev/` | `~/.config/picom/picom.conf` and `~/.xinputrc` (i3), `~/.local/bin/pde-x-watch` (full only), `~/.config/autostart/pde-x-watch.desktop` (full with i3) | picom composites on the GPU, the i3 session starts no ibus, and a desktop notice names an X client that leaks windows or a busy Xorg; see [the how-to](pdev/docs/how-to/answer-an-x-watch-warning.md) |
 | prs | `prs/` | `~/.local/bin/prs` (full only) | Reads your open pull requests on a phone; see [GitHub Pull Request Reviews](chezmoi/README.md#github-pull-request-reviews) |

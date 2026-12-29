@@ -34,6 +34,7 @@ named vault. The shape of the key and the file name comes from the
 | `card new PROJECT TITLE [--kind K] [--user] [--why TEXT]` | Makes a card in `draft` and prints its name. Refuses a title that breaks a [title rule](#title-rules). |
 | `card new PROJECT --from FILE [--user] [--why TEXT]` | Makes a card in `draft` with the title, kind and section text from FILE, laid out as `card new --help` shows. FILE may fill the Appendix with `### Agent Notes on SECTION` parts, but not Notes, the user's own text. Refuses any other heading, a repeated heading, and text before the first heading, so no line is lost. |
 | `card new PROJECT TITLE --adopt STAGE --user [--why TEXT] [--session [AGENT]]` | Makes a card straight in `active`, `in-review` or `blocked`, for work already under way. `blocked` needs `--why`. `--session` also records the agent's session, as `card link --session` does, but skips its check for a session on another card. |
+| `card research PROJECT (TITLE \| --from FILE) [--why TEXT] [--session [AGENT]]` | Makes a `research` card straight in `active`, for research the user asked for, and prints its name. Fixes a title that breaks a [title rule](#title-rules) instead of refusing it. FILE takes the `card new --from` layout, and its kind is always research. `--session` records the agent's session, as with `--adopt`. |
 | `card list [--stage S] [--project P] [--kind K] [--tabs \| --json]` | Prints one line per card: card key, stage, kind and title, in stage order. A long line is cut to 60 characters. With `--tabs`, each line holds the card key, stage, kind, project folder and whole title, split by tabs, for scripts such as `dream`. With `--json`, see [JSON output](#json-output). |
 | `card board [--json]` | Prints the count per stage, active and in-review each against its limit, and the in-review cards by `stage_date`, oldest first. When a card is blocked, it also prints their count and the oldest wait, and lists them, longest wait first, with days waited and the reason. See [Board](#board). |
 | `card show KEY [--section S] [--json]` | Prints the whole card, or one section with its items numbered from 1. S is any `##` heading of the card in any case, such as `"open questions"`. A section from [Sections](#sections) that the card lacks prints its heading alone. |
@@ -49,12 +50,13 @@ named vault. The shape of the key and the file name comes from the
 | `card edit KEY SECTION N --tick` or `--untick` | Ticks or unticks item N's checkbox and keeps its words. Refuses an item with no checkbox or a box already in that state. Logs the item's words. |
 | `card set KEY title VALUE` | Changes the title heading and renames the file. Refuses a title that breaks a [title rule](#title-rules). |
 | `card set KEY kind VALUE` | Changes the kind. |
+| `card set KEY --depends-on KEYS` | Replaces `depends_on` with KEYS, the cards KEY waits for. KEYS is a list of card keys split by commas or spaces, such as `DEMO-1,DEMO-2`. `card set` writes each key in upper case and keeps a repeated key once. An empty KEYS removes the field. `card set` does not look the keys up; `card check` reports a key that names no card and a card that depends on itself. |
 | `card link KEY PLAN` | Adds `[[PLAN]]` to `plans`. |
 | `card link KEY URL` | Adds a pull request URL to `prs`. |
 | `card link KEY --session [AGENT]` | Adds a Herdr agent's session to `sessions` and logs it. Without AGENT, it uses the agent in the current pane. Refuses a session already on another card, unless this card holds it too. A session that serves a second card, such as a merge worker's, logs its work there with `card note KEY2 TEXT` instead. |
 | `card merged URL` | Moves each open card whose `prs` holds URL to `done`, or logs why it stays. See [Moves](#moves). |
 | `card delete KEY --user` | Deletes the note. Use `dropped` instead to keep a record. |
-| `card check [--json]` | Lists cards with a broken layout, an unknown stage or kind, a key two cards share, a note with a card name and a `stage` field but no `type`, a session two cards share, or an open card whose title breaks a [title rule](#title-rules). Exits 1 when it finds one. |
+| `card check [--json]` | Lists cards with a broken layout, an unknown stage or kind, a key two cards share, a note with a card name and a `stage` field but no `type`, a session two cards share, a `depends_on` key that names no card, a card whose `depends_on` keys lead back to itself, or an open card whose title breaks a [title rule](#title-rules). Exits 1 when it finds one. |
 | `card name RULE VALUE...` | Prints the name a naming rule makes. The VALUEs fill the rule's fields in order, and the last field takes the rest: `card name branch feat retry uploads` prints `feat/retry-uploads`. Refuses a name the rule would not read back, such as one with an unknown branch type. Needs no vault. |
 | `card template` | Prints the Obsidian template, `001.09 Zettel-Kanban.md`. |
 
@@ -64,9 +66,14 @@ types, so an agent passes it only when the user said so.
 An **item** of a section is a line that is not blank or indented,
 with the indented lines right after it. `card edit` refuses an item
 that changed since `card` read the card, so a hand edit is never
-replaced by mistake. Replacing or ticking changes only the item's
-first line; `--remove` also removes its indented lines. `card edit`
-takes no Log items, though each edit adds a note line to the Log.
+replaced by mistake. Replacing or ticking keeps the item's indented
+lines; `--remove` removes the item with them. A TEXT of two or more
+lines puts its later lines right under the first, above the item's own
+indented lines. Each later line must start with two spaces and hold
+text, since a blank or unindented line would end the item. `card edit` refuses a TEXT that
+breaks this rule, or whose first line is blank, and leaves the card
+unchanged. `card edit` takes no Log items, though each edit adds a
+note line to the Log.
 
 `new`, `move`, `edit` and plain notes need an author for the Log.
 `--by NAME` gives one; otherwise `card` uses the name of the Herdr
@@ -113,6 +120,7 @@ agent's kind and session id from `herdr agent get AGENT`, such as
 | any but `done` -> `dropped` | user | |
 | `dropped` -> `draft` | user | |
 | new card -> `active` or `in-review` | user, by adoption | |
+| new `research` card -> `active` | staff, with `card research` | |
 | new card -> `blocked` | user, by adoption | `--why` naming who it waits on |
 
 "user" moves need `--user`. "staff" moves are the staff agent's,
@@ -171,6 +179,10 @@ card: title refused:
   T2 label: "Board:"
 Write it as a commit title of at most 50 characters, such as "Retry failed uploads".
 ```
+
+`card research` fixes such a title instead: it drops refused
+characters, splits a key such as `GPT-4` into `GPT 4`, starts the
+title with a capital, and cuts it at a word to 50 characters.
 
 When a title passes, `card new` and `card set` print only the card's
 name. `card check` lists every broken rule of each card not in `done`
@@ -238,7 +250,12 @@ Each card is an object like this:
       "text": "Which bucket?",
       "lines": ["- A. The old one.", "Recommended: A"]
     }
-  ]
+  ],
+  "has_criteria": true,
+  "first_criterion": "A failed upload retries.",
+  "depends_on": ["DEMO-12"],
+  "criteria_sha256": "5e1f…",
+  "merge_wait": ""
 }
 ```
 
@@ -246,6 +263,29 @@ Each card is an object like this:
 each with its Q number, the day it was asked or `null`, the words of
 its first line after the `Q3 asked DATE: ` head, and its later lines
 without their indent.
+
+`has_criteria` is true when Acceptance Criteria has at least one
+checkbox with words, ticked or not, which is what the move from
+`draft` to `todo` asks for. A card adopted into `active` and then
+moved back to `todo` can have none. `first_criterion` is the first
+such checkbox's words, or empty. `depends_on` lists the card keys in
+the card's `depends_on` frontmatter field, and is `[]` on a card
+without it. `criteria_sha256` is the SHA-256, as 64 lower-case hex
+characters, of `## Context`, the Context text,
+`## Acceptance Criteria` and the Acceptance Criteria text, each on
+its own lines and each text without the blank lines around it. It
+changes when the words of either section change, a ticked box
+included. It never changes with the Log or with a blank line at a
+section's start or end. `card` ends a section at the next line that
+starts with `# ` or `## `, even inside a code block, so these facts
+leave out the text after such a line. Every card object carries
+these four fields, in `card list`, `card show` and `card board`.
+
+`merge_wait` says why the newest `card merged` left an open card in
+its stage, such as `"3 unticked in Acceptance Criteria"`. It is `""`
+for a card no merge left open, and for a done or dropped card. A
+`next:` note newer than that merge also makes it `""`, since the note
+hands the card to the user.
 
 | Command | JSON |
 | --- | --- |
@@ -304,6 +344,7 @@ topics:
 | `plans` | Links to plan notes, added by `card link`. |
 | `prs` | Pull request URLs, added by `card link`. |
 | `sessions` | The agent sessions that worked on the card, as `KIND SESSION_ID`, added by `--session`. |
+| `depends_on` | The keys of the cards that must be done before this one starts, written by `card set KEY --depends-on KEYS`. `card` only stores and checks the keys. List items must be indented, as Obsidian and `card` write them; `card` reads no item that starts at the line's first column. Only a card that waits for another has this field, so the sample above leaves it out. |
 | `topics` | A link to the project, and any other topics. |
 
 The key has no field. `card` reads it from the file name, and the
@@ -375,6 +416,7 @@ Appendix.
 | --- | --- |
 | `card new` | `draft: by NAME [for the user][. WHY]` |
 | `card new --adopt` | `STAGE: adopted by NAME for the user[. WHY]` |
+| `card research` | `active: research card by NAME[. WHY]` |
 | `card move` | `STAGE: by NAME [for the user][. WHY]` |
 | `card note` | `note (NAME): TEXT` |
 | `card merged` | `STAGE: by card merged for the user[. URL merged]` |

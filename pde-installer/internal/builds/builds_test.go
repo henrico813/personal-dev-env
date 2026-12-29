@@ -337,7 +337,7 @@ func TestFailedToolCheckRestoresEveryTool(t *testing.T) {
 		},
 		{
 			tool:   "hub",
-			source: "hub-rs",
+			source: "hub",
 		},
 	}
 	for _, tt := range tests {
@@ -457,7 +457,7 @@ func newCommittedManager(t *testing.T) (manager Manager, repoRoot, logPath strin
 func writeBuildSources(t *testing.T, repoRoot string) {
 	t.Helper()
 	for _, source := range []string{
-		"planner", "kanban", "nvim-plugins/opencode-inline.nvim", "vibe", "pdev", "glimmer", "hub-rs", "prs",
+		"planner", "kanban", "nvim-plugins/opencode-inline.nvim", "vibe", "pdev", "glimmer", "hub", "prs",
 	} {
 		writeBuildFile(t, filepath.Join(repoRoot, source, "input.txt"), source+" source\n", 0o644)
 	}
@@ -858,6 +858,7 @@ func assertBuildOutputs(t *testing.T, home string) {
 		"vibe":                 "cargo",
 		"pde-gh":               "go",
 		"pde-pr-approve":       "go",
+		"request":              "go",
 		"glimmer":              "cargo",
 		"hub":                  "cargo",
 		"skill-lessons":        "python",

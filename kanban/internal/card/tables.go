@@ -68,7 +68,8 @@ var ChainStages = []string{Draft, Todo, Active, InReview}
 // The stages only the user may start a card in, with card new --adopt.
 var AdoptStages = []string{Active, InReview, Blocked}
 
-// The frontmatter fields in the order card writes them.
+// The frontmatter fields in the order card writes them. A new card has
+// no depends_on field.
 var Fields = []string{
 	"tags",
 	"type",
@@ -81,6 +82,7 @@ var Fields = []string{
 	"plans",
 	"prs",
 	"sessions",
+	"depends_on",
 	"topics",
 }
 

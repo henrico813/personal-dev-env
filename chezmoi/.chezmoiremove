@@ -8,6 +8,7 @@
 .local/bin/pde-gh-guard
 .local/bin/pde-gh-write
 .local/bin/pde-pr-approve
+.local/bin/request
 .local/bin/prs
 .local/bin/pde-x-watch
 .local/bin/card
@@ -48,6 +49,7 @@
 .agents/skills/skill-development
 .agents/skills/skill-lessons
 .agents/skills/tech-debt
+.agents/skills/tool-names
 .agents/skills/typescript-development
 .config/opencode/commands/cleanup_plan.md
 .config/opencode/commands/create_plan.md

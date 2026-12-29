@@ -17,6 +17,7 @@ import {
   type Exec,
   hideSaved,
   describeQuestionCount,
+  describeWaitingSessions,
   makeBoardState,
   readBoard,
   showWaitingCount,
@@ -135,7 +136,8 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     description: "List all that waits on you",
     handler: async (args) => {
       if (isHelpRequest(args)) return showHelp(pi, "qu");
-      pi.appendEntry(QUEUE_ENTRY, { lines: await readQueue(exec, describeQuestionCount(state)) });
+      const waits = [describeQuestionCount(state), ...describeWaitingSessions(state)];
+      pi.appendEntry(QUEUE_ENTRY, { lines: await readQueue(exec, waits) });
     },
   });
   registerAnswerLine(pi);

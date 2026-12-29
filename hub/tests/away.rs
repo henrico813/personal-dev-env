@@ -1,0 +1,102 @@
+//! Tests `hub away` and `hub back` with the away files in
+//! `tests/samples`. The samples pin down the format of `away.json`, which
+//! the pde-away plugin for OpenCode reads too.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use hub::commands::away::{run_away, run_back};
+use hub::external::herdr::AgentStatus;
+use jiff::Zoned;
+use serde_json::Value;
+
+use common::{TestTools, make_agent, make_time, make_time_1830};
+
+/// The clock when the user goes away in the samples.
+fn make_time_1751() -> Zoned {
+    make_time("2026-12-14T17:51:00+00:00[+00:00]")
+}
+
+/// The test's `away.json`, in its own state folder.
+fn build_away_path(test_tools: &TestTools) -> PathBuf {
+    test_tools.state_folder().join("away.json")
+}
+
+/// Reads a JSON file, such as the test's `away.json`.
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The saved file must equal the sample, since the pde-away plugin
+/// reads that format. A changed field name would leave the plugin
+/// blind to the state.
+#[test]
+fn run_away_saves_state_matching_sample() {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("kanban-hub-308", AgentStatus::Working));
+    test_tools.own_pane = Some("w1:kanban-hub-308".to_owned());
+    test_tools.save_away_sample("away-here.json");
+
+    let outcome = run_away(&test_tools.tools(), &make_time_1751()).unwrap();
+
+    assert_eq!(outcome.lines, ["Away since 17:51."]);
+    let sample: Value = serde_json::from_str(include_str!("samples/away.json")).unwrap();
+    assert_eq!(read_json(&build_away_path(&test_tools)), sample);
+}
+
+/// A hub that forgot it ran `hub away`, as after its context was
+/// summarized, must not move the start of the period.
+#[test]
+fn run_away_twice_keeps_first_since() {
+    let test_tools = TestTools::new();
+    test_tools.save_away_sample("away.json");
+    let before = fs::read(build_away_path(&test_tools)).unwrap();
+
+    let outcome = run_away(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(outcome.lines, ["Already away since 17:51."]);
+    assert_eq!(fs::read(build_away_path(&test_tools)).unwrap(), before);
+}
+
+/// On return the user reads the picks that went ahead without them,
+/// and the newest ended period must stand first.
+#[test]
+fn run_back_ends_period_and_prints_picks() {
+    let test_tools = TestTools::new();
+    test_tools.save_away_sample("away.json");
+
+    let outcome = run_back(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(outcome.lines, ["No pick went ahead without you."]);
+    let saved = read_json(&build_away_path(&test_tools));
+    assert_eq!(saved["since"], Value::Null);
+    assert_eq!(saved["periods"][0]["from"], "2026-12-14T17:51:00+00:00");
+    assert_eq!(saved["periods"][0]["to"], "2026-12-14T18:30:00+00:00");
+    assert_eq!(saved["periods"][1]["from"], "2026-12-13T12:10:00+00:00");
+}
+
+/// The first front hub's row is where the user sees that they are
+/// away, so `hub away` must put the word `away` there and `hub back`
+/// take it off.
+#[test]
+fn run_away_and_back_set_hub_row() {
+    let mut test_tools = TestTools::new();
+    test_tools.herdr.agents = vec![make_agent("kanban-hub-7", AgentStatus::Idle)];
+
+    run_away(&test_tools.tools(), &make_time_1751()).unwrap();
+    let away_panes_after_away = test_tools.herdr.away_panes.borrow().clone();
+    run_back(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    let hub_pane = "w1:kanban-hub-7";
+    assert_eq!(away_panes_after_away, [hub_pane]);
+    assert_eq!(*test_tools.herdr.away_panes.borrow(), [hub_pane]);
+    assert_eq!(
+        *test_tools.herdr.waiting_counts.borrow(),
+        [(hub_pane.to_owned(), 0), (hub_pane.to_owned(), 0)]
+    );
+}

@@ -18,8 +18,8 @@ export const ANSWER_HELP: HelpSection[] = [
       { term: "1 2 3", text: "pick by place, so 2 picks b" },
       { term: "Enter", text: "pick the (rec) choice, or save a pick" },
       { term: "t", text: "type an answer" },
-      { term: "n p", text: "next or previous question" },
-      { term: "Up Down", text: "scroll the question" },
+      { term: "h l", text: "previous or next question; Left and Right do too" },
+      { term: "j k", text: "scroll the question; Up and Down do too" },
       { term: "r", text: "read the board again" },
       { term: "?", text: "close, and print this help" },
       { term: "Esc", text: "go back, or close" },
@@ -71,17 +71,24 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list all that waits on you",
     title: "/qu: list all that waits on you",
     rows: [
-      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, and how many questions wait. Each line is cut at 40 columns." },
+      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, how many questions wait, and each session that waits in its tab with why. Each line is cut at 40 columns." },
+    ],
+  },
+  {
+    title: "Board strip, away row:",
+    rows: [
+      { term: paint("held", "away 10:22"), text: "on top after hub away, with the date when it began on an earlier day; the rows below move down one and the oldest event hides until hub back" },
     ],
   },
   {
     title: "Board strip, row 1:",
     rows: [
-      { term: `${paint("waits", "3")} wait on you`, text: "WAITING ON YOU: cards with a question or a worker that waits on you" },
+      { term: `/q ${paint("waits", "3")}`, text: "questions that wait on you, the ones /q lists" },
+      { term: `tab ${paint("waits", "2")}`, text: "sessions that wait in their tabs, blocked or marked needs you; /qu names them" },
       { term: "act 5/8", text: "ACTIVE: 5 cards, max 8" },
       { term: "rev 6/6", text: "IN REVIEW: 6, max 6" },
       { term: paint("problem", "!"), text: "a pull request fails a check" },
-      { term: "", text: "From 80 columns it uses hub board's words, such as active 5, max 8 and in review 6, max 6." },
+      { term: "", text: "From 80 columns it uses hub board's words, such as active 5, max 8 and in review 6, max 6, and nothing waits on you when both counts are 0." },
     ],
   },
   {

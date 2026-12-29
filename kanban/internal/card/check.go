@@ -50,6 +50,58 @@ func FindIssues(rules NameRules, c Card) []string {
 	return issues
 }
 
+// Lists, in card order, each depends_on key that names no card and each
+// card that depends on itself, directly or through other cards. Each line
+// starts with its card's key, and a card on a loop gets one line, which
+// names the cards the loop passes through.
+func CheckDependsOn(all []Card) []string {
+	dependsOn := map[string][]string{}
+	for _, c := range all {
+		dependsOn[c.CardKey] = ReadFields(c.Text)["depends_on"].AsList()
+	}
+	problems := []string{}
+	for _, c := range all {
+		for _, key := range dependsOn[c.CardKey] {
+			if _, found := dependsOn[key]; !found {
+				problems = append(problems, c.CardKey+" depends on unknown card "+key)
+			}
+		}
+		if path, loops := findPathBack(dependsOn, c.CardKey); loops {
+			problem := c.CardKey + " depends on itself"
+			if len(path) > 0 {
+				problem += " through " + strings.Join(path, ", ")
+			}
+			problems = append(problems, problem)
+		}
+	}
+	return problems
+}
+
+// Follows depends_on keys from one card and reports whether a chain leads
+// back to it. The list holds the other cards on the first such chain.
+func findPathBack(dependsOn map[string][]string, start string) ([]string, bool) {
+	// A card already walked is skipped. Without this the walk never ends
+	// on a loop that does not pass through the start card.
+	visited := map[string]bool{}
+	var walk func(key string) ([]string, bool)
+	walk = func(key string) ([]string, bool) {
+		for _, next := range dependsOn[key] {
+			if next == start {
+				return []string{}, true
+			}
+			if visited[next] {
+				continue
+			}
+			visited[next] = true
+			if path, found := walk(next); found {
+				return append([]string{next}, path...), true
+			}
+		}
+		return nil, false
+	}
+	return walk(start)
+}
+
 // Runs the title rules T1 to T4 and returns each one the title breaks.
 // Card refuses a title with any finding.
 func CheckTitle(rules NameRules, title string) []TitleFinding {
@@ -92,6 +144,44 @@ func CheckTitle(rules NameRules, title string) []TitleFinding {
 	return findings
 }
 
+// Returns title changed to pass CheckTitle, for card research, which must
+// not stop to ask about a title. "fix GPT-4 [notes]." becomes "Fix GPT 4
+// notes", and a long title is cut at a word.
+func FixTitle(rules NameRules, title string) string {
+	words := strings.Fields(badNameChars.ReplaceAllString(title, ""))
+	keys := findTitleKeys(rules, strings.Join(words, " "))
+	for index, word := range words {
+		// A word read as a key is often a version, such as GPT-4, so it
+		// keeps its parts.
+		if slices.Contains(keys, strings.Trim(word, titleKeyTrim)) {
+			words[index] = strings.ReplaceAll(word, "-", " ")
+		}
+	}
+	fixed := strings.TrimRight(cutAtWord(strings.Join(words, " "), TitleLimit), " .,;-")
+	if fixed == "" {
+		return ""
+	}
+	first, size := utf8.DecodeRuneInString(fixed)
+	return string(unicode.ToUpper(first)) + fixed[size:]
+}
+
+// Cuts text to at most limit characters, at the last space that fits.
+// Looking one character past the limit keeps a word that ends right at it.
+func cutAtWord(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	cut := string(runes[:limit+1])
+	if space := strings.LastIndex(cut, " "); space > 0 {
+		return cut[:space]
+	}
+	return string(runes[:limit])
+}
+
+// The punctuation around a title word that findTitleKeys ignores.
+const titleKeyTrim = ".,:;!?()\"'"
+
 // Lists the title's words that read as a card key or a plan key, in any
 // case, such as DEMO-001.
 func findTitleKeys(rules NameRules, title string) []string {
@@ -99,7 +189,7 @@ func findTitleKeys(rules NameRules, title string) []string {
 	planFile, _ := rules.FindNameRule("plan_file")
 	keys := []string{}
 	for _, word := range strings.Fields(title) {
-		word = strings.Trim(word, ".,:;!?()\"'")
+		word = strings.Trim(word, titleKeyTrim)
 		// plan_file reads a whole file name, so the word gets its suffix.
 		if matchesWholeIgnoringCase(cardKey, word) || matchesWholeIgnoringCase(planFile, word+".md") {
 			keys = append(keys, word)

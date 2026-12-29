@@ -9,6 +9,17 @@ it speaks to the new session as "you". One exception: leave `<file>`
 in the `hub report` bullet as it is. The new session puts its report
 file there each time.
 
+`hub start` writes a todo card's handoff from its own text, in
+`hub/src/commands/start.rs`. Four of that text's five Coordination
+bullets reword rules below: report only to the hub; use no
+question tool, with who a message comes from and what to report
+from the pane; send edit and merge requests only after the hub
+says so; and never close your own tab, with the unsaved check.
+The fifth is its own: the worker files a wait with `hub ask` or
+`hub flag` before it goes idle on something only the user can
+settle. It leaves out the rest, the long-job `hub wait` included.
+When you change one of those rules here, change it there too.
+
 ## Contents
 
 The outline's parts, in order: the title and opening lines, The
@@ -126,7 +137,11 @@ instead, as Coordination says.
   sees the pane. It sends a pull request edit request only after the
   hub tells it the user reviewed that pull request, and a merge request
   only after the hub tells it the user asked to merge it, as
-  `ai/AGENTS.md` says. When its
+  `ai/AGENTS.md` says. When the work has a card, it reads
+  `~/.agents/skills/herdr-hub/references/tick-criteria.md` before it
+  starts, and ticks each criterion it checks as that page says. It
+  reads that one page by path, since it does not load `herdr-hub`.
+  When its
   card reaches the `done` or `dropped` stage, or once it has written a
   handoff that pauses the card, it checks that it holds nothing unsaved,
   such as uncommitted files or an unpushed branch, or, for a pause, that

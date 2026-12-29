@@ -715,6 +715,19 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 			// pde-pr-approve has no side-effect-free help mode either.
 		},
 		{
+			name:   "request",
+			source: filepath.Join(m.RepoRoot, "pdev"),
+			output: filepath.Join(stageRoot, "request"),
+			command: run.Command{
+				Name: goBinary,
+				Args: []string{
+					"build", "-mod=readonly", "-o", filepath.Join(stageRoot, "request"), "./cmd/request",
+				},
+				Dir: filepath.Join(m.RepoRoot, "pdev"), Env: environment,
+			},
+			// The request program has no help mode, so it has no verifyArg.
+		},
+		{
 			name:   "glimmer",
 			source: filepath.Join(m.RepoRoot, "glimmer"),
 			output: filepath.Join(stageRoot, "glimmer-target", "release", "glimmer"),
@@ -729,7 +742,7 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 		},
 		{
 			name:   "hub",
-			source: filepath.Join(m.RepoRoot, "hub-rs"),
+			source: filepath.Join(m.RepoRoot, "hub"),
 			output: filepath.Join(stageRoot, "hub-target", "release", "hub"),
 			command: run.Command{
 				Name: cargo,
@@ -737,7 +750,7 @@ func (m Manager) listBuildSpecs(selected profile.Profile, stageRoot string) []bu
 					"build", "--locked", "--release", "--bin", "hub",
 					"--target-dir", filepath.Join(stageRoot, "hub-target"),
 				},
-				Dir: filepath.Join(m.RepoRoot, "hub-rs"), Env: environment,
+				Dir: filepath.Join(m.RepoRoot, "hub"), Env: environment,
 			},
 			verifyArg: "--version",
 		},

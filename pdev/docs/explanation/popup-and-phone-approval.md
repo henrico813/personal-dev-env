@@ -1,48 +1,54 @@
 # Why Popup and Phone Answers Are Safe
 
-When an agent asks to post to a pull request, two quick ways to answer
-appear on their own: a small approval window, the popup, in Herdr, the
-terminal program the agents run in; and a yes-or-no question on your phone
-through the Moshi app. Both are easy to answer by accident: a phone tap
-can land on the wrong spot, and keys typed for an agent can land in the
-popup. This page explains what keeps an answer from counting unless you
-meant it. The keys, sizes, and limits themselves are in the
-[reference](../reference/requests.md#herdr-popup).
+When an agent asks to change a tool, such as to post to a pull request,
+two quick ways to answer appear on their own: a small approval window,
+the popup, in Herdr, the terminal program the agents run in; and a
+yes-or-no question on your phone through the Moshi app. Both are easy to
+answer by accident: a phone tap can land on the wrong spot, and keys
+typed for an agent can land in the popup. This page explains what keeps
+an answer from counting unless you meant it. The keys, sizes, and limits
+themselves are in the [reference](../reference/requests.md#herdr-popup).
 
 ## What Approval Protects Against
 
-Approval stops an agent from changing a pull request by mistake: the
-wrong PR, a draft comment, or text you would not have sent. You see the
-full command, and the title and body it gives on the command line or in
-a body file. A body file is read before you answer, and an approved
-command runs once. Text `gh` finds by itself is not shown, such as
+Approval stops an agent from changing a tool by mistake: the wrong
+target, a draft, or text you would not have sent. You see what the
+tool's adapter program prepared for the request, and an approved request
+runs once.
+
+Each adapter decides what it shows. For a pull request write filed with
+`pde-gh-write`, you see the full command, and the title and body it
+gives on the command line or in a body file. A body file is read before
+you answer, and the command shows it as `--body-file -`. Text `gh`
+finds by itself is not shown, such as
 commit messages from `--fill`, `--fill-first`, or `--fill-verbose`,
 input saved by `--recover`, a `--template` file, files uploaded with
 `--attach`, and what `$GH_EDITOR` or `$EDITOR` writes for
 `pr comment --editor` when there is no terminal.
 
-It does not stop a program that sets out to get around it while running
-as your user. That program can run the real `gh` itself, or edit a saved
-request in the state directory (see
-[Files](../reference/requests.md#files)) to approve it or change its text.
-The guard and `pde-gh-write` steer agents that follow the rules; they
-are not a lock. Keeping out such a program needs a separate barrier, such
-as running the agent as another user or without your GitHub login.
+Approval does not stop a program that sets out to get around it while
+running as your user. That program can change the tool itself, such as
+by running the real `gh`. It can also edit a saved request in the state
+directory (see [Files](../reference/requests.md#files)) to approve it or
+change its text. Approval steers agents that follow the rules, as the
+guard and `pde-gh-write` do for GitHub; it is not a lock. Keeping out
+such a program needs a separate barrier, such as running the agent as
+another user or without your login to the tool.
 
 ## The First Answer Wins
 
 You can answer in the popup, on the phone, or with `pde-pr-approve ID` in
 a terminal. Each one saves your answer only if the request is still
 waiting. It checks while holding the request's lock (see
-[Why gh runs only once](request-flow.md#why-gh-runs-only-once)), so two
-answers cannot both be saved. The popup checks each second that its
-request still waits. Once the request is answered elsewhere or expires,
-the popup moves to the oldest request still waiting, or closes when none
-waits. A phone question already sent stays on the phone. An answer from
-that question, or from a popup that has not moved on yet, finds the
-request already answered or expired and changes nothing. So a tap on an
-old popup cannot undo an approval after `gh` may have posted, and an old
-phone question cannot approve a request you declined.
+[Why a request runs only once](request-flow.md#why-a-request-runs-only-once)),
+so two answers cannot both be saved. The popup checks each second that
+its request still waits. Once the request is answered elsewhere or
+expires, the popup moves to the oldest request still waiting, or closes
+when none waits. A phone question already sent stays on the phone. An
+answer from that question, or from a popup that has not moved on yet,
+finds the request already answered or expired and changes nothing. So a
+tap on an old popup cannot undo an approval after the change may have
+run, and an old phone question cannot approve a request you declined.
 
 ## Why One Tap Does Not Answer
 
@@ -77,11 +83,11 @@ easy. In live use, accidental taps decided two requests.
   stray key.
 - **Keys typed while `v` shows the full request are thrown away** when
   `less` closes, so a `yes` typed into its search does not answer.
-- **Agent text cannot change the screen.** The agent writes the title and
-  body. Characters that tell a terminal to clear the screen or move the
-  cursor are shown as plain text instead, so the clear-screen code
-  `ESC [2J` appears as `^[[2J`. Otherwise an agent could draw a different
-  request over the real one.
+- **Agent text cannot change the screen.** The agent writes much of
+  what a request shows, such as a title and a body. Characters that tell
+  a terminal to clear the screen or move the cursor are shown as plain
+  text instead, so the clear-screen code `ESC [2J` appears as `^[[2J`.
+  Otherwise an agent could draw a different request over the real one.
 
 ## Why the Popup Shows What It Shows
 
@@ -89,13 +95,14 @@ You may run several agents at once, and they can ask within seconds of
 each other, so each request starts with lines that say what is asked and
 which agent asked. A line that cannot be found is left out rather than
 guessed, so a folder is never mistaken for a repository. At Herdr's popup
-size of 37 columns by 14 rows, the popup looks like this:
+size of 37 columns by 14 rows, a request to comment on a pull request
+looks like this:
 
 ```
 comment #12                    1 of 2  <- what is asked; queue position
-octo/app                               <- repository
+octo/app                               <- where, here a repository
 app / review login fix                 <- Herdr workspace / agent's title
-Fix login timeout                      <- the PR's title
+Fix login timeout                      <- the subject
 Looks good. One question:              <- the comment, as much as fits
 should the timeout be 30s?
 The old value was 10s.
@@ -109,12 +116,13 @@ v: full; g: focus; q: dismiss
 ```
 
 The buttons are two rows tall here, which leaves six rows below the first
-line for the context lines and the start of the text that will be posted.
+line for the context lines and the start of the change's text.
 With three-row buttons only three rows were left, which the context lines
 alone filled. The typed keys and the notices share one line to save
 another row; when both do not fit, the notice wins, because it says what
-the next tap or Enter will do. For a `pr edit` that renames the PR and
-changes its body, the text rows show the changed lines first, then the new
+the next tap or Enter will do. The tool's adapter program fills the
+text rows. For a `pde-gh-write pr edit` that renames the pull request
+and changes its body, they show the changed lines first, then the new
 body:
 
 ```
@@ -147,7 +155,7 @@ its OpenCode session, and Herdr does not list every session, never a
 subagent's. `HERDR_PANE_ID` cannot fill the gap. OpenCode runs every
 agent's tools under one shared server, so each tool inherits the pane
 that server started in, usually another agent's. Using it once put
-another workspace's agent on a merge request. Without a pane, the
+another workspace's agent on a request. Without a pane, the
 request shows its session ID and sets no marker: an unknown agent is
 better than a wrong one.
 
@@ -205,5 +213,5 @@ each saved machine's panes through Herdr's own `herdr --machine`
 connection and says where requests wait. It looks for a pane token, not
 the `Approval waiting` title, because Herdr lists only the newest title
 any program set. It never answers there: an answer is saved only on the
-machine that runs `gh`, by its own popup or terminal, so no second way
-to approve exists for an agent to copy.
+machine that runs the request, by its own popup or terminal, so no
+second way to approve exists for an agent to copy.

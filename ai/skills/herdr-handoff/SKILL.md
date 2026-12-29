@@ -45,9 +45,8 @@ on request; here that means when the user or `hub watch` asks.
 `hub watch`, run on each PC outside every chat, types an ask into
 your idle pane once your context passes 150k tokens, if you run in
 OpenCode and are not a hub. It asks again at each 20k more, in case
-you missed one, and marks your pane "needs you" from 190k. Hand off
-at once with no yes, as each turn past the limit costs more and the
-user may not be watching:
+you missed one. Hand off at once with no yes, as each turn past the
+limit costs more and the user may not be watching:
 
 1. Write the handoff file as Write the handoff file says.
 2. Name the new session after yours: raise the last number of your
@@ -118,6 +117,15 @@ the handoff file through Tell the user:
 
 ## Write the handoff file
 
+Write no handoff file for a todo card that a hub starts, since
+`hub start` writes it from the card, as The sessions of
+[herdr-hub](../herdr-hub/SKILL.md) says. To read the handoff such a
+card would get, run `hub start <KEY> --dry-run`, which starts
+nothing. Write every other handoff by hand, as the steps below say.
+`herdr-hub`'s
+[start-workers.md](../herdr-hub/references/start-workers.md) lists
+them, and says when a dry run prints no handoff.
+
 1. Save it as `~/.local/state/pde/handoffs/<date>-<slug>.md`, such as
    `20261101-design-process.md`. Get the date with `date +%Y%m%d`.
    Never put it in the repository, a pull request or the vault.
@@ -135,10 +143,17 @@ the handoff file through Tell the user:
 4. Copy each question waiting on the user into every handoff, word
    for word as it was first asked, with where the user may answer
    it. The user knows a question by those words, and new words read
-   as a new question. Do not copy a question asked on a card with
-   `hub ask`, since the new session reads it from the card. Before
-   you copy a question, check it as the items below say, so the
-   handoff carries no question the user already settled:
+   as a new question. Do not copy a wait saved with `hub flag --why`,
+   or a question saved with `hub ask`, since the new session reads a
+   card's question from the card, and `hub waiting` lists the others
+   in its hub. A hub copies no question at all, as
+   `references/hand-off-hub.md` of the `herdr-hub` skill says, since
+   `hub waiting` still lists each saved one in the new hub. A session
+   that works for a hub does not copy the words of a question its hub
+   holds: its handoff names that question by its title, and says the
+   hub holds it and sends the answer. Before you copy a question,
+   check it as the items below say, so the handoff carries no
+   question the user already settled:
    - Check each place the user may have answered it: your chat, each
      session pane where the question says the user may answer, and
      the card's Decisions. When you are a hub or work for one, also
@@ -228,9 +243,10 @@ the handoff file through Tell the user:
 
 ## Start the session
 
-When a hub runs, a worker that reports to it starts with `hub launch`
-instead, as The sessions of [herdr-hub](../herdr-hub/SKILL.md) and
-Hand off when hub watch asks say.
+When a hub runs, a worker that reports to it starts with `hub start`
+or `hub launch` instead, as The sessions of
+[herdr-hub](../herdr-hub/SKILL.md) and Hand off when hub watch asks
+say.
 
 1. Check that you run inside Herdr with `test "${HERDR_ENV:-}" = 1`.
    If it fails, run no `herdr` command, not even `--help`. Tell the
@@ -289,6 +305,36 @@ Hand off when hub watch asks say.
    the launcher prints close names and exits, so the start fails. Read
    those names with `herdr pane read <pane>`. Without `--model`,
    OpenCode uses the `model` set in `~/.config/opencode/opencode.json`.
+
+   Give the session a title, so the user finds it by typing the
+   agent's name into the program's session search. Without one, the
+   program makes a title from the first prompt, and a search for the
+   name finds nothing. The title is the name and then a few words on
+   the work, as in `docs-p2 approvals file`. Take the words from the
+   start of the work's card title. Without a card, take them from the
+   handoff's heading, less a leading `Handoff:`, or say the job in
+   your own words when the file has no heading. Write the title in
+   single quotes, and leave apostrophes, quote marks and backticks
+   out of its words. An apostrophe would end the single quotes, and
+   inside double quotes your shell would run any command between
+   backticks. Pass the title after `--`, by the agent's own flag:
+
+   - OpenCode: `--title '<title>'` before `--auto`, as in
+     `-- --model <provider>/<model> --title '<title>' --auto`. PDE's
+     `opencode` launcher reads `--title` only before OpenCode's own
+     flags, and makes the session with that title.
+   - Pi: `--name '<title>'`, as in `-- --name '<title>'`.
+   - Claude Code: `-n '<title>'`, as in `-- -n '<title>'`.
+   - The `agy` kind has no such flag. After the start and before
+     step 5, send the title as a prompt of its own:
+
+         herdr agent prompt <name> '/rename <title>'
+
+   - Any other kind: the flag that its program's `--help` gives for
+     a session's name. When it has none, give no title.
+
+   A session that `hub` starts, such as with `hub launch`, gets its
+   title from `hub`.
 5. Send a short prompt that points to the file, such as "Read the
    handoff at <path> and follow it. Load each skill it names when it
    says. Start by <step>. Do not edit <file> yet." Keep the brief in the
@@ -349,6 +395,9 @@ or flags. Do not guess; a wrong flag fails or writes the wrong card.
 
       card note <KEY> "Paused; handoff <handoff path>"
 
+  Keep the words `Paused; handoff` in either note, since `hub start`
+  looks for them.
+
 ## Tell the user
 
 Write the message by the `status-updates` skill. Give:
@@ -370,9 +419,11 @@ or revising this skill.
 
 ## Final checks
 
+- You wrote no handoff file by hand for a todo card that a hub
+  starts.
 - A local job passed `model-routing`'s check, or you reported it as
-  that skill says. Of the checks below, only the first two
-  and the `--auto` check apply to it.
+  that skill says. Of the checks below, only the first two, and
+  the `--auto` and title checks, apply to it.
 - The handoff file is outside the repository, any pull request and
   the vault.
 - It holds no secret.
@@ -380,6 +431,10 @@ or revising this skill.
 - It names which session owns each file, branch and worktree.
 - It lists the exact files the new session may read and may edit.
 - An OpenCode session started with `--auto` in `.result.argv`.
+- A session you started with `herdr agent start` has a title that
+  begins with its agent name. Its title flag is in `.result.argv`,
+  or for `agy` you sent `/rename`. A kind with no way to take a
+  title needs none.
 - It names the new session's report file, unless this session keeps
   nothing and no hub runs.
 - The new agent was seen `working`, or `idle` or `done` after

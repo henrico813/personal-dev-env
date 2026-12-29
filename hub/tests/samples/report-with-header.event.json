@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-14T18:30:00Z",
+  "event": "report_recorded",
+  "name": "docs-fix",
+  "status": "completed",
+  "summary": "Fixed the report header check",
+  "checks": [
+    {
+      "cmd": "make check",
+      "exit": 0
+    }
+  ],
+  "review": {
+    "verdict": "approved",
+    "commit": "1a2b3c4",
+    "p0": 0,
+    "p1": 1
+  },
+  "files": [],
+  "dirty": false
+}

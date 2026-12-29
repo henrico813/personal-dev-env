@@ -1,0 +1,23 @@
+# hub documentation
+
+- New to the hub? Start with the tutorial,
+  [Your first hub session](tutorials/first-session.md).
+- To learn what a hub feature is for and why it exists, read the
+  explanation pages:
+  [Card state and next step](explanation/card-state.md),
+  [The queue page of the board](explanation/board-queue-page.md),
+  [Starting a card with hub start](explanation/start-a-card.md),
+  [The wait list and the marks](explanation/wait-list.md),
+  [Starting a card from the phone](explanation/start-from-the-phone.md),
+  [The board on the phone](explanation/board-on-phone.md) and
+  [Every wait in the question screen](explanation/question-screen.md).
+- If you are an agent working as a worker or a hub, read
+  [Steps for an agent](how-to/agent-steps.md).
+- To look up a command, flag, exit code or output line, read
+  [hub commands](reference/commands.md).
+- To learn what a saved wait is and why `hub` keeps one, read
+  [Saved waits](explanation/saved-waits.md).
+- To learn what a report header is for and why `hub` records git facts
+  with it, read [Report results](explanation/report-results.md).
+- If you used the Python hub, read
+  [What changed from the Python hub](explanation/python-hub.md).

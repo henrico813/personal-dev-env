@@ -12,8 +12,8 @@ const makeFailedRun = (stderr) => ({ stdout: "", stderr, code: 1, killed: false 
 const REQUESTS = makeJsonRun({
   problems: [],
   requests: [
-    { ref: "A1c57b6", pull_request: "demo #358 merge", state: "pending" },
-    { ref: "A4e72dc", pull_request: "personal-dev-env #134 edit", state: "ran" },
+    { ref: "A1c57b6", summary: "merge #358, owner/demo", state: "pending" },
+    { ref: "A4e72dc", summary: "Tracker: close issue #12, PROJ project", state: "ran" },
   ],
 });
 
@@ -35,23 +35,29 @@ const makeExec = (requests) => async (command, args) => (command === "hub" ? req
 const cutAscii = (text, width) => (text.length <= width ? text : `${text.slice(0, width - 1)}~`);
 
 describe("readQueue", () => {
-  /** The user must see only approvals still waiting, and each review card's newest step. */
-  test("lists pending approvals, newest next steps, question count", async () => {
-    const lines = await readQueue(makeExec(REQUESTS), "questions: 3 (/ql)");
+  /**
+   * The user must see only approvals still waiting, and each review
+   * card's newest step. The caller's wait lines must end the list, in
+   * the order given.
+   */
+  test("lists pending approvals, newest next steps, waits", async () => {
+    const lines = await readQueue(makeExec(REQUESTS), ["questions: 3 (/ql)", "tabs: 1", "  docs-fix blocked"]);
 
     assert.deepEqual(lines, [
       "approvals: 1",
-      "  A1c57b6 demo #358 merge",
+      "  A1c57b6 merge #358, owner/demo",
       "in review: 2",
       "  DEMO-12 review PR #498",
       "  DEMO-14 no next step",
       "questions: 3 (/ql)",
+      "tabs: 1",
+      "  docs-fix blocked",
     ]);
   });
 
   /** One failed read must not hide the rest of the queue. */
   test("keeps other parts when requests fail", async () => {
-    const lines = await readQueue(makeExec(makeFailedRun("hub: no run folder\n")), "questions: 3 (/ql)");
+    const lines = await readQueue(makeExec(makeFailedRun("hub: no run folder\n")), ["questions: 3 (/ql)"]);
 
     assert.deepEqual(lines, [
       "approvals not read: no run folder",

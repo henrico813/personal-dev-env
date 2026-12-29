@@ -43,7 +43,9 @@ Follow the repository's documented style first. Otherwise use these defaults.
    tracker references, unexplained project terms, and AI attribution.
    Never name a private machine, private projects, private
    vaults, personal information or secrets, here or in a branch name;
-   describe the change in general terms.
+   describe the change in general terms. The one exception: in a
+   repository the user lists as private, a name may stay when the
+   `pull-request` privacy review reports its line as held.
 7. Follow [plain-direct-english](../plain-direct-english/SKILL.md) and
    review all text for AI slop: would a new reader
    understand every term, does each sentence say something specific, are the

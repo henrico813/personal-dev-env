@@ -1,0 +1,31 @@
+{
+  "active": {
+    "count": 2,
+    "limit": null,
+    "working": 0
+  },
+  "away_since": null,
+  "events": [],
+  "in_review": {
+    "count": 1,
+    "failing": 1,
+    "limit": null
+  },
+  "problems": [],
+  "questions": [
+    {
+      "asked_on": "2026-11-24",
+      "card_number": 1,
+      "card_title": "Keep the log folder small",
+      "choices": [],
+      "if_no_reply": null,
+      "key": "DEMO-KB-001",
+      "recommended": null,
+      "recommended_why": "",
+      "text": [],
+      "title": "Question 1?"
+    }
+  ],
+  "waiting_count": 1,
+  "waiting_sessions": []
+}
