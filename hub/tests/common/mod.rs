@@ -634,6 +634,9 @@ pub struct InMemoryCards {
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
     pub notes_after_write: BTreeMap<String, CardNote>,
+    /// Why a merge left a card open, by card key, as
+    /// `Cards::list_cards` gives it.
+    pub merge_waits: BTreeMap<String, String>,
     /// `None` answers as `CardCli` does without a vault.
     pub board: Option<CardBoardCounts>,
     /// The cards waiting on people outside the team that `read_board`
@@ -723,6 +726,7 @@ impl Cards for InMemoryCards {
                     has_criteria: !facts.first_criterion.is_empty(),
                     first_criterion: facts.first_criterion,
                     depends_on: facts.depends_on,
+                    merge_wait: self.merge_waits.get(key).cloned(),
                 }
             })
             .collect())
@@ -914,7 +918,7 @@ impl Program for InMemoryProgram {
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
-/// folder `state`, with its request folder `pr-write` and parked folder
+/// folder `state`, with its request folder `approval` and parked folder
 /// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
 /// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
 /// `prs` tool's list `prs/list.json`. The request and parked folders,
@@ -959,7 +963,7 @@ impl TestTools {
                 folder.path().join("pi"),
                 folder.path().join("pi-sessions"),
             ),
-            requests: RequestFolder::new(state_folder.join("pr-write")),
+            requests: RequestFolder::new(state_folder.join("approval")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
             folder,
@@ -1187,6 +1191,37 @@ pub fn read_events(run_path: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// A question file that passes the checks of `hub ask`, titled
+/// `Deploy tonight?`.
+pub const QUESTION: &str = "## Deploy tonight?\n\
+                            \n\
+                            Deploy the new model tonight?\n\
+                            \n\
+                            - A. Deploy from the branch.\n\
+                            - B. Wait until you return.\n\
+                            \n\
+                            Recommended: A, since you test in the morning.\n\
+                            If no reply: B.\n";
+
+/// Returns the records of the session waits file in `state_folder`,
+/// oldest first, or none when no wait was ever saved.
+pub fn read_saved_waits(state_folder: &Path) -> Vec<Value> {
+    let Ok(text) = fs::read_to_string(state_folder.join("hub/session-waits.json")) else {
+        return Vec::new();
+    };
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file["waits"].as_array().unwrap().clone()
+}
+
+/// Returns each line of the wait log in `state_folder` as JSON.
+pub fn read_wait_log(state_folder: &Path) -> Vec<Value> {
+    let log = fs::read_to_string(state_folder.join("hub/session-waits-log.jsonl"));
+    log.unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 /// Runs one `hub next` check in the run folder `herdr-hub.<word>` of
 /// the runs folder, as the hub whose session is `session_id`.
 pub fn run_hub_next(test_tools: &mut TestTools, word: &str, session_id: &str) -> RunFolder {
@@ -1367,4 +1402,30 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
         &["push", "origin", "feat/demo-kb-001-fix"],
     );
     main
+}
+
+/// Records the approval of `lines`, as `hub approval` does after the
+/// user says yes. Each line must already be in the folder's
+/// `rules.md`. The hashes merge with the ones the folder already holds.
+pub fn approve_rules(folder: &Path, lines: &[&str]) {
+    use sha2::{Digest, Sha256};
+    let path = folder.join("rules-approved.json");
+    let mut approved: Vec<String> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    for line in lines {
+        let hash = Sha256::digest(line.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if !approved.contains(&hash) {
+            approved.push(hash);
+        }
+    }
+    fs::write(
+        &path,
+        format!("{}\n", serde_json::to_string(&approved).unwrap()),
+    )
+    .unwrap();
 }

@@ -172,6 +172,15 @@ pub(crate) fn is_run_folder_name(path: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with(RUN_PREFIX))
 }
 
+/// Tells whether `path` is a `herdr-hub.*` folder right in `runs_folder`,
+/// where hubs make their run folders. It compares the paths as given, so a
+/// caller that resolves links resolves both.
+pub(crate) fn is_run_folder_in(path: &Path, runs_folder: &Path) -> bool {
+    let has_run_name = is_run_folder_name(path);
+    let is_in_runs_folder = path.parent() == Some(runs_folder);
+    has_run_name && is_in_runs_folder
+}
+
 /// Returns when the run's `events.jsonl` last changed, or `None` when
 /// the run has none.
 fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {

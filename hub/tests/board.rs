@@ -1163,15 +1163,15 @@ fn make_tools_with_sample_board() -> TestTools {
     let worker = make_agent("demo-kb-007-impl", AgentStatus::Idle);
     let request = json!({
         "id": "aa0001",
+        "version": 1,
         "state": "pending",
-        "repo": "demo/app",
-        "args": ["pr", "merge", "20"],
+        "card": {"action": "merge", "target": "#20", "where": "demo/app"},
         "updated": Timestamp::now().to_string(),
         "pane_id": worker.pane_id,
     });
     let other_worker = make_agent("demo-kb-001-impl", AgentStatus::Idle);
     test_tools.herdr.agents.extend([worker, other_worker]);
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     fs::write(requests.join("aa0001.json"), request.to_string()).unwrap();
     save_pull_requests(&test_tools, &[(2, "FAILURE")]);
@@ -1258,7 +1258,7 @@ fn board_json_gives_each_card_its_step() {
                 "DEMO-KB-007",
                 "in_progress",
                 "approve_request",
-                "app #20 merge",
+                "merge #20, demo/app",
                 true
             ],
             ["DEMO-KB-003", "ready", "pick_up", null, false],
@@ -1312,7 +1312,7 @@ fn board_json_lists_pending_approvals() {
     let approval = &approvals[0];
     assert_eq!(
         json!([approval["ref"], approval["summary"], approval["session"]]),
-        json!(["Aaa0001", "app #20 merge", "demo-kb-007-impl"])
+        json!(["Aaa0001", "merge #20, demo/app", "demo-kb-007-impl"])
     );
     assert!(approval["time_left"].is_string(), "{approval}");
 }
@@ -1383,7 +1383,7 @@ fn board_json_gives_steps_with_no_hub() {
 #[test]
 fn board_json_hubless_reports_bad_request_file() {
     let test_tools = TestTools::new();
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     fs::write(requests.join("aa0001.json"), "{ cut short").unwrap();
     let no_hub = Hubs::Live(test_tools.path().to_owned());

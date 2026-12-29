@@ -1,8 +1,8 @@
 /**
  * The /q answer screen. It shows one waiting question at a time, labels
  * each choice with the key that picks it, and asks for a confirm before
- * it saves. It replaces the input box through `ctx.ui.custom()` until
- * the user closes it. Start with `openAnswerScreen`.
+ * it saves. It covers the whole terminal, as the tree screen does, so a
+ * phone shows the whole question. Start with `openAnswerScreen`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, decodeKittyPrintable, Input, Key, matchesKey } from "@earendil-works/pi-tui";
@@ -10,6 +10,7 @@ import { Text, type TUI, truncateToWidth, visibleWidth, wrapTextWithAnsi } from 
 import { ANSWER_MESSAGE_TYPE, type AnswerDetails, findChoiceByKey } from "./answers.ts";
 import type { PickedAnswer, SaveOutcome } from "./answers.ts";
 import { type BoardState, describeNoQuestions, listVisibleQuestions, type Question } from "./board.ts";
+import { layOutAnswer } from "./answer-layout.ts";
 import { type ColorKind, paint } from "./colors.ts";
 
 /** What the screens ask of the rest of the extension. */
@@ -24,12 +25,6 @@ export interface AnswerActions {
 
 /** Where the screen is in one question's answer. */
 type Mode = "choices" | "typing" | "confirm" | "saving";
-
-/**
- * Rows of question text shown at once. With the arrow row below them, a
- * two-row title and four one-row choices, the screen takes 13 rows.
- */
-const TEXT_ROWS = 3;
 
 /**
  * Opens the answer screen on the newest question, or shows a notice
@@ -51,6 +46,9 @@ export async function openAnswerScreen(
     const screen = new AnswerScreen(listQuestions, actions, tui, theme, done);
     state.screen = screen;
     return screen;
+  }, {
+    overlay: true,
+    overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
   });
   state.screen = null;
   if (closing !== null) ctx.ui.notify(closing, "info");
@@ -117,11 +115,20 @@ class AnswerScreen implements Component, Focusable {
   render(width: number): string[] {
     const question = this.questions[this.index];
     if (question === undefined) return [];
-    const rows = [
-      this.drawHeading(question, width),
-      ...this.drawTitle(question, width),
-      ...this.drawText(question, width),
-    ];
+    // Read on each draw, since the phone's keyboard changes the row count while the screen is open.
+    const screenRows = this.tui.terminal.rows;
+    const top = [this.drawHeading(question, width), ...this.drawTitle(question, width)];
+    const text = this.wrapText(question, width);
+    const scrolls = text.length > screenRows - top.length - this.drawBottom(question, width, false).length;
+    const bottom = this.drawBottom(question, width, scrolls);
+    const layout = layOutAnswer({ top, text, bottom }, this.scroll, screenRows);
+    this.scroll = layout.scroll;
+    return layout.rows;
+  }
+
+  /** Draws the choices, If no reply, the text box when typing, and the keys row. */
+  private drawBottom(question: Question, width: number, scrolls: boolean): string[] {
+    const rows: string[] = [];
     for (const choice of question.choices) {
       const rec = choice.label === question.recommended ? " (rec)" : "";
       rows.push(...wrapIndented(choice.label.toLowerCase(), choice.text + rec, width));
@@ -131,13 +138,13 @@ class AnswerScreen implements Component, Focusable {
     }
     if (this.mode === "typing") rows.push(...this.input.render(width));
     const kind = this.mode !== "saving" && this.status !== "" ? this.statusKind : "quiet";
-    rows.push(...wrapTextWithAnsi(paint(kind, this.describeKeys(question)), width));
+    rows.push(...wrapTextWithAnsi(paint(kind, this.describeKeys(question, scrolls)), width));
     return rows;
   }
 
   /**
    * Handles one key. A letter or digit picks, Enter picks the recommended
-   * choice or saves a pick, t types, n and p move, and Esc goes back.
+   * choice or saves a pick, j and k scroll, h and l move, t types, and Esc goes back.
    */
   handleInput(data: string): void {
     if (this.mode === "typing") this.input.handleInput(data);
@@ -185,26 +192,20 @@ class AnswerScreen implements Component, Focusable {
     return truncateToWidth(card + gap + place, width);
   }
 
-  /** Draws the title in bold on at most two rows, cut with `~`. */
+  /** Draws the whole title in bold. */
   private drawTitle(question: Question, width: number): string[] {
-    const [first = "", ...rest] = wrapTextWithAnsi(question.title, width);
-    const rows = rest.length === 0 ? [first] : [first, truncateToWidth(rest.join(" "), width, "~")];
-    return rows.map((row) => this.theme.bold(row));
+    return wrapTextWithAnsi(question.title, width).map((row) => this.theme.bold(row));
   }
 
-  /** Draws the rows of question text that fit, and an arrow when more follows. */
-  private drawText(question: Question, width: number): string[] {
+  /** Wraps the question's paragraphs and its Recommended line, which scroll. */
+  private wrapText(question: Question, width: number): string[] {
     const why = [question.recommended, question.recommended_why].filter(Boolean).join(", ");
     const paragraphs = why === "" ? question.text : [...question.text, `Recommended: ${why}`];
-    const lines = paragraphs.flatMap((paragraph) => wrapTextWithAnsi(paragraph, width));
-    this.scroll = Math.min(this.scroll, Math.max(0, lines.length - TEXT_ROWS));
-    const shown = lines.slice(this.scroll, this.scroll + TEXT_ROWS);
-    if (this.scroll + TEXT_ROWS < lines.length) shown.push(" ".repeat(Math.max(0, width - 1)) + "↓");
-    return shown;
+    return paragraphs.flatMap((paragraph) => wrapTextWithAnsi(paragraph, width));
   }
 
-  /** Returns the last row, which says what to press now. */
-  private describeKeys(question: Question): string {
+  /** Returns the last row, which says what to press now; `scrolls` adds the scroll keys. */
+  private describeKeys(question: Question, scrolls: boolean): string {
     if (this.mode === "saving") return "Saving...";
     if (this.status !== "") return this.status;
     if (this.mode === "typing") return "Enter next  Esc back";
@@ -214,8 +215,9 @@ class AnswerScreen implements Component, Focusable {
     }
     const labels = question.choices.map((choice) => choice.label.toLowerCase()).join(" ");
     const rec = question.recommended === null ? "" : "  Enter rec";
-    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  n p  t type  ?  Esc`.
-    return `${labels}${rec}  n p  t type  ?  Esc`;
+    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  hl  t type  ?  Esc`; the scroll keys `jk` may wrap it.
+    const scroll = scrolls ? "jk " : "";
+    return `${labels}${rec}  ${scroll}hl  t type  ?  Esc`;
   }
 
   /** Picks a choice, starts typing, moves, or closes. */
@@ -229,10 +231,10 @@ class AnswerScreen implements Component, Focusable {
     if (choice !== null) return this.choosePick({ kind: "choice", choice });
     if (matchesKey(data, Key.enter)) return this.chooseRecommended(question);
     if (matchesKey(data, Key.escape)) return this.closeOnce(null);
-    if (matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
-    else if (matchesKey(data, Key.down)) this.scroll += 1;
-    else if (key === "n" || matchesKey(data, Key.right)) this.showQuestion(this.index + 1);
-    else if (key === "p" || matchesKey(data, Key.left)) this.showQuestion(this.index - 1);
+    if (key === "k" || matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
+    else if (key === "j" || matchesKey(data, Key.down)) this.scroll += 1;
+    else if (key === "l" || matchesKey(data, Key.right)) this.showQuestion(this.index + 1);
+    else if (key === "h" || matchesKey(data, Key.left)) this.showQuestion(this.index - 1);
     else if (key === "t") this.startTyping();
     else if (key === "r") this.actions.readBoardNow();
     else if (key === "?") this.closeWithHelp();

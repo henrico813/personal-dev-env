@@ -14,8 +14,8 @@ The user answers on a phone. Every question to the user, from any
 agent, takes this form, in an update or on its own. Three cases skip
 it: each plain sentence that SKILL.md's "Question numbers" allows,
 a list where the user picks any number of items, as the last item
-below says, and a hub's questions on its cards, which the hub shows
-as `herdr-hub` says. The form:
+below says, and the questions `hub waiting` prints, which a hub
+shows as `herdr-hub` says. The form:
 
 ```markdown
 **Q7. Lessons rework: how the repeat search survives squash merges**
@@ -60,6 +60,10 @@ Reply like `Q7A Q8-1`.
   number, such as "On Q8:".
 - Send the questions as plain Markdown, never in a code block, since
   the checker skips code blocks.
+- The two items after this one are for a session that numbers its
+  own questions. A hub matches a reply key against the numbers
+  `hub waiting` prints, and saves a question about a reply as the
+  `herdr-hub` skill's Questions for the user says.
 - Match each reply to a question in the open batch by its number,
   with or without the `Q`, so `7A` answers `Q7`. Ask which question a
   key answers when its number names no question that still waits,

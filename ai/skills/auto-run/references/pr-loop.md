@@ -201,9 +201,10 @@ script-checked jobs to the local model says.
    line changed `$D/FILE`, so get a new privacy review, with
    `"$REMOTE/$BR"` as BASE, and update its line in Testing.
    Then file the request:
-   - While the user is away, as common.md's The run says, do not
-     rerun ship.sh. Add its line to the run's `requests.sh`, which
-     the user runs when back, and set NEXT to
+   - Read whether the user is away with the command in common.md's
+     The run. While it says `user away`, or prints neither state, do
+     not rerun ship.sh. Add ship.sh's line to the run's `requests.sh`,
+     which the auto hub runs when the user is back, and set NEXT to
      `queued in requests.sh`. The auto hub made that file; only
      append to it. This snippet adds the line only when that file
      does not hold it yet:
@@ -222,7 +223,7 @@ script-checked jobs to the local model says.
      before you add a child's line, add its parent's line the same
      way when the parent is yours, its `request.result` starts with
      `exit 3` and its line is not there yet.
-   - When the user is around, rerun ship.sh now. When the parent is
+   - When it says `user here`, rerun ship.sh now. When the parent is
      another worker's pull request that is not open yet, first wait
      for it with build.md's Wait for a parent to open. Then read the
      last line of `<run folder>/requests.log`; when it was filed less
@@ -266,7 +267,8 @@ always runs first.
 
 In any run, a plan that changes the front hub's `rules.md` waits for
 the user's plan review before build, since no pull request shows that
-file. Report it to the hub as a question with the plan's path, and
+file. The worker never writes that file. Report it to the hub as a
+question with the plan's path, and
 park that pull request and its children; keep building other stacks.
 To park a pull request is to stop it and its children until the hub
 sends the answer, with NEXT set to `parked until the hub answers`.
@@ -469,10 +471,16 @@ the change and adds the result to Testing and `tested`. Last, it gets
 a new privacy review with the same BASE and runs
 `bash <PR folder>/ship.sh`.
 
+When your work is a card, read `herdr-hub`'s
+[tick-criteria.md](../../herdr-hub/references/tick-criteria.md)
+now, and tick each Acceptance Criteria box you checked as it says,
+before the report below. Read only that page of `herdr-hub`, since
+the rest of that skill is for hubs.
+
 Then report finished work to the hub, with, for each pull request:
 what it does, its tier and changed lines, its stack, the worst bugs
 the reviews caught, its request's state and when it was filed,
 whether a comment review waits, its summary when it has one,
 each choice you made in place of a question in a T1 run, and the
-checks run and not run. Add your own slips and work left for
-later.
+checks run and not run. Add each card criterion you left unticked,
+with why, your own slips and work left for later.
