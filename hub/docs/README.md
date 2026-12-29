@@ -8,5 +8,7 @@
   [hub commands](reference/commands.md).
 - To learn what a saved wait is and why `hub` keeps one, read
   [Saved waits](explanation/saved-waits.md).
+- To learn what a report header is for and why `hub` records git facts
+  with it, read [Report results](explanation/report-results.md).
 - If you used the Python hub, read
   [What changed from the Python hub](explanation/python-hub.md).
