@@ -1174,7 +1174,7 @@ fn run_watch_wake_waits_for_absent_owner() {
 /// the same name earlier must then get none of its lines, and the log
 /// must say why the lines wait.
 #[test]
-fn run_watch_wake_holds_lines_while_log_unreadable() {
+fn watch_wake_holds_lines_while_log_unreadable() {
     let mut test_tools = TestTools::new();
     let run = make_run_with_card_worker(&mut test_tools);
     let other = add_run_with_older_claim(&mut test_tools);
