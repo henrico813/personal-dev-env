@@ -191,7 +191,7 @@ describe("drawWait", () => {
 
     const rows = drawWait(makeScreen(wait), { index: 4, total: 9 }, 40, NOON);
 
-    assert.deepEqual(rows, ["5 of 9 · tab · asked 10:02", "docs-fix", "needs the API key", "", "g go to tab   x end wait   n/p"]);
+    assert.deepEqual(rows, ["5 of 9 · tab · asked 10:02", "docs-fix", "needs the API key", "", "g go to tab   x end wait   h l"]);
   });
 
   /** A time alone would read as today, so a wait asked on an earlier day must show its date. */
@@ -217,10 +217,10 @@ describe("drawWait", () => {
    */
   test("drawWait shows keys and gone session", () => {
     const cases = [
-      { id: "flag wait", wait: findWait("flag:docs-fix"), keys: "g go to tab   x end wait   n/p" },
-      { id: "blocked pane", wait: findWait("blocked:p3:12"), keys: "g go to tab   n/p" },
-      { id: "gone session", wait: GONE_FLAG, keys: "x end wait   n/p", gone: true },
-      { id: "review", wait: findWait("review:DEMO-14"), keys: "n/p" },
+      { id: "flag wait", wait: findWait("flag:docs-fix"), keys: "g go to tab   x end wait   h l" },
+      { id: "blocked pane", wait: findWait("blocked:p3:12"), keys: "g go to tab   h l" },
+      { id: "gone session", wait: GONE_FLAG, keys: "x end wait   h l", gone: true },
+      { id: "review", wait: findWait("review:DEMO-14"), keys: "h l" },
     ];
 
     for (const { id, wait, keys, gone = false } of cases) {

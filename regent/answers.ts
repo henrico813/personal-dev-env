@@ -222,7 +222,7 @@ export function findFlagSession(wait: Wait): string | null {
  *     approve the proposed PR text for
  *     #160 in its pane
  *
- *     g go to tab   x end wait   n/p
+ *     g go to tab   x end wait   h l
  */
 export function drawWait(screen: WaitScreen, place: { index: number; total: number }, width: number, now: Date): string[] {
   const { wait } = screen;
@@ -305,11 +305,11 @@ function findWaitDetail(board: Board, wait: Wait): string | null {
   return isNewDetail ? `${wait.answer_with}; ${nextStep}` : wait.answer_with;
 }
 
-/** Returns the keys row, such as `g go to tab   x end wait   n/p`. */
+/** Returns the keys row, such as `g go to tab   x end wait   h l`. */
 function describeWaitKeys(wait: Wait): string {
   const go = findGoTarget(wait) === null ? [] : ["g go to tab"];
   const end = findFlagSession(wait) === null ? [] : ["x end wait"];
-  return [...go, ...end, "n/p"].join("   ");
+  return [...go, ...end, "h l"].join("   ");
 }
 
 /**
