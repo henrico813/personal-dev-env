@@ -5,22 +5,22 @@ min_herdr_version = "0.9.1"
 platforms = ["linux"]
 
 # A Herdr restart drops the go_to tags, the desk row and the agent filter.
-# hub restore-sidebar sets them again. hub calls herdr, and a Herdr server
+# hub restore sets them again. hub calls herdr, and a Herdr server
 # started outside a login shell may not have ~/.local/bin on PATH.
 [[startup]]
-command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore-sidebar --start-board"]
+command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore --start-board"]
 
 # Resumed sessions come back a few seconds after the startup hook.
 [[events]]
 on = "pane.agent_detected"
-command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore-sidebar"]
+command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore"]
 
 # A pane moved into or out of the desk, or a moved desk tab, changes the
 # desk's rows.
 [[events]]
 on = "pane.moved"
-command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore-sidebar"]
+command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore"]
 
 [[events]]
 on = "tab.moved"
-command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore-sidebar"]
+command = ["/bin/sh", "-c", "PATH=\"{{ .chezmoi.destDir }}/.local/bin:$PATH\" exec hub restore"]

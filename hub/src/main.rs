@@ -542,9 +542,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             Some(DeskStep::Rm { name }) => sidebar::run_desk_rm(&tools, name),
             Some(DeskStep::Move { name, place }) => sidebar::run_desk_move(&tools, name, *place),
         },
-        Command::RestoreSidebar { start_board } => {
-            sidebar::run_restore_sidebar(&tools, *start_board)
-        }
+        Command::Restore { start_board } => sidebar::run_restore(&tools, *start_board),
         Command::Board {
             print,
             dump,

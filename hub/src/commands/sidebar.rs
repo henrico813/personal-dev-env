@@ -1,4 +1,4 @@
-//! Runs `hub go`, `hub gather`, `hub desk` and `hub restore-sidebar`,
+//! Runs `hub go`, `hub gather`, `hub desk` and `hub restore`,
 //! which find the hubs and the desk in Herdr's sidebar. A hub is an
 //! agent whose name ends in `-hub-<n>`, other than a session review,
 //! whose name starts with `review-`. The desk is the user's own
@@ -196,7 +196,7 @@ pub fn run_desk_move(
 /// restart dropped it. With `start_board`, it also types `hub board`
 /// into the desk's board pane when that pane's shell runs nothing, as
 /// in a desk Herdr just restored.
-pub fn run_restore_sidebar(tools: &Tools<'_>, start_board: bool) -> Result<Outcome, HubError> {
+pub fn run_restore(tools: &Tools<'_>, start_board: bool) -> Result<Outcome, HubError> {
     let synced = sync_go_to_list(tools)?;
     let mut changed = synced.changed;
     if synced.board_shown {

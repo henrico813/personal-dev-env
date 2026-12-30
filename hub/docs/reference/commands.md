@@ -1493,7 +1493,7 @@ parse error. To recover, delete
 `~/.local/state/pde/hub/wait-notices.json`; the next check saves the
 waits listed then and sends nothing.
 
-The watch also does what `hub restore-sidebar` does in each check.
+The watch also does what `hub restore` does in each check.
 Every 5 minutes it sets the missing `go_to` tags and the desk row on
 each saved machine too, for a machine whose Herdr runs without the
 `pde.hub` plugin, and clears none there. The user's Herdr lists those
@@ -2029,7 +2029,7 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   the marks again each minute. A hub's own row is marked and cleared
   only by these two commands.
 - Without `--machine`, each then sets the agent list as
-  `hub restore-sidebar` does, except `hub unflag` for a session that
+  `hub restore` does, except `hub unflag` for a session that
   is gone, and adds
   `could not set the go to list: REASON` when that fails. With
   `--machine`, `hub flag` needs a NAME, exiting 3 with
@@ -2050,7 +2050,7 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   instead, as regent's `/q` does on `g`, and exits 3 with
   `no such session: NAME` when Herdr has none. `hub gather` moves
   the hubs' workspaces, and the desk, to the top of the sidebar,
-  sets Herdr's agent list as `hub restore-sidebar` does, and prints
+  sets Herdr's agent list as `hub restore` does, and prints
   `at the top: IDS` with the workspace IDs. Both exit 3 with
   `no hub is running`.
 - `hub desk` makes the `desk` workspace when it is missing, with
@@ -2065,7 +2065,7 @@ The steps of an auto run, in order. Each takes `--run DIR`.
   `no desk is open; hub desk makes one`, and `rm` and `move` with
   `NAME is not on the desk`. `move` exits 2 with
   `the place must be 1 to COUNT`.
-- `hub restore-sidebar [--start-board]` sets the agent list, headed
+- `hub restore [--start-board]` sets the agent list, headed
   `go to`, on this machine: the front hubs, the desk's board and
   agents in tab order, then only the sessions that wait on the user.
   Each run folder without `approved.md` gives one front hub: the live
