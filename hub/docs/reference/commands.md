@@ -1047,7 +1047,9 @@ the network drive. The watch log then says
 killed scan. A later check reaps it, and the next scan starts after
 that.
 
-With no running hub, a scan reads no board. The watch empties
+With no running hub, a scan reads no board, only the cards that the
+names of local sessions and saved waits give, such as `DEMO-12` for
+`demo-12-impl`, and hands nothing. The watch empties
 `wake.log` in its folder before it starts each scan, so the file holds
 only the last scan's output. A Herdr or board read failure leaves one line in
 `wake.log`. The error of a scan that exits 1 goes there too, and
@@ -1129,6 +1131,32 @@ alerts on it. To recover, delete
 `~/.local/state/pde/hub/wakeups.json`. The next scan
 then hands each failing pull request and needed rebase once more,
 forgets the requests that waited and hands no freed slot.
+
+Each scan that reads every run's log also writes the wakeups that no
+running hub could take, one per card, whole to
+`~/.local/state/pde/hub/wake-faults.json`. A scan
+with no running hub saves nothing in `wakeups.json`, so a hub that
+starts later still gets each wakeup.
+
+Once a minute the watch also looks for faults and writes them whole to
+`~/.local/state/pde/hub/faults.json`, even when it finds none. The
+board and `hub waiting` show the file's faults while the file is under
+3 minutes old. An older or missing file while a hub runs shows only
+`hub watcher stopped`. The faults are:
+
+- `NAME is not listening, N reports unread`, when a hub's run holds a
+  report unread for 10 minutes, no `hub next` waits in that run and the
+  hub's pane is idle, done or blocked. A hub at work in a long turn
+  gives no fault. Answer it by going to the hub's tab.
+- `N tabs belong to no live hub`, the count of tabs that hold a
+  session of a run whose hub ended. `hub clean --orphans --dry-run`
+  lists them.
+- `CARD PR #N fails, no hub to fix it`, and the same with
+  `request REF STATE` or `needs a rebase`, when a wakeup of a card
+  with a session has no running hub to take it. The watch adds these
+  from `wake-faults.json` while it is under 15 minutes old. With no
+  hub, a finished request counts only when a scan with a hub saw it
+  waiting. Answer it with `hub status`.
 
 The watch also does what `hub restore` does in each check.
 Every 5 minutes it sets the missing `go_to` tags and the desk row on
@@ -1248,9 +1276,18 @@ With `--open-runs` it prints each run folder, then that run's lines:
 | `skipped DIR: hub NAME belongs to a newer run` | Another run folder named the same hub later. |
 | `skipped DIR: auto run under way` | DIR is an auto run, a run folder with `approved.md`, whose auto hub has not written its end brief, `report-auto-hub-N.md`. |
 
+With `--orphans` it prints each run folder whose hub ended, then that run's lines:
+
+| Line | When |
+| --- | --- |
+| `no ended run` | No run whose hub ended holds a session to clean. |
+| `skipped DIR: why` | The run folder's log cannot be read. The sessions only it names stay, and the other runs are still cleaned. |
+| `skipped DIR: auto run under way` | As with `--open-runs`. |
+
 | Exit | When |
 | --- | --- |
-| The failed run's exit code | With `--open-runs`, a run failed. The command exits after the other runs' lines. |
+| The failed run's exit code | With `--open-runs` or `--orphans`, a run failed. The command exits after the other runs' lines. |
+| 1 | With `--orphans`, `session-waits.json` cannot be read. No tab closes. |
 
 ### park
 
@@ -1285,7 +1322,7 @@ With `--open-runs` it prints each run folder, then that run's lines:
 | Part | What it shows |
 | --- | --- |
 | Top line | How long the user was away, then the board's status, such as `away 1h29m · read 10:42 0.6s`. A new board draws the saved read at once, with `saved HH:MM · reading` on top, until its own first read lands. |
-| `!` row, in red | One fault each, on top. A fault is `hub watcher stopped` while a hub runs and no `hub watch` does, `auto run N stalled since ...` for a run approved in the last 24 hours that has stalled, as `hub watch` tells the phone, or a source the read could not get. |
+| `!` row, in red | One fault each, on top. A fault is `hub watcher stopped` while a hub runs and no `hub watch` does, a fault that `hub watch` saved, such as `kanban-hub-1 is not listening, 2 reports unread`, `40 tabs belong to no live hub` or `DEMO-12 PR #336 fails, no hub to fix it`, `auto run N stalled since ...` for a run approved in the last 24 hours that has stalled, as `hub watch` tells the phone, or a source the read could not get. |
 | Block | Five blocks follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE, IN REVIEW and QUEUE. Each block's heading ends in the key of its page, such as `[3]`. |
 | Fold row, dim | A block with more rows ends in one that sums up the rest, such as `+ run 24 hub and 2 old questions`, `+ 1 report`, `+ 3 more, 1 at work` or `+ 2 more`. WAITING ON YOU's fold row names an auto run's hub by its run, and calls a question not asked today old. |
 | Dim line below a row | From 100 columns each WAITING ON YOU row has one with its question or why its tab waits. Each ACTIVE row has one with its card's newest event since your visit, such as `19:43: new worker`. A row with neither has no such line. |

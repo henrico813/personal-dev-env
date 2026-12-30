@@ -3,6 +3,7 @@
 //! than one file share.
 
 mod background;
+mod faults;
 mod jobs;
 
 use std::fs::{self, File, OpenOptions};

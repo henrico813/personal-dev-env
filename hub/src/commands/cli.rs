@@ -515,6 +515,9 @@ a merge, a done card, or never
     /// again once the user leaves.
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
+    /// --orphans cleans the sessions of each run whose hub ended.
+    /// Every form keeps a session with a saved wait, even when its pane
+    /// shows no mark.
     ///
     /// In a workspace that closes with an auto hub, each agent is
     /// judged by its own state, and a tab of shells that run nothing
@@ -958,6 +961,7 @@ mod tests {
                     run: RunArg { run: None },
                     dry_run: false,
                     open_runs: false,
+                    orphans: false,
                 }),
                 false,
             ),

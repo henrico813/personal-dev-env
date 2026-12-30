@@ -177,6 +177,7 @@ src/
 ├── watch/
 │   ├── background.rs            Starts a program that outlives the command that started it.
 │   ├── events.rs                Keeps what the watch did in the run's `events.jsonl`.
+│   ├── faults.rs                Finds the hub's own faults and keeps them in `faults.json`.
 │   ├── handoff_asks.rs          Asks each idle session past the handoff point to hand off.
 │   ├── jobs.rs                  Runs the jobs of the job file on their schedules.
 │   ├── mod.rs                   Does the work of `hub watch`.

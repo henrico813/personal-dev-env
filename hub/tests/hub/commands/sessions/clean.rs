@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use hub::external::cards::{CardNote, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Pane, Workspace};
-use hub::sessions::closing::{run_clean, run_clean_open_runs};
+use hub::sessions::closing::{run_clean, run_clean_open_runs, run_clean_orphans};
 use hub::shared::{HubError, Outcome};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
@@ -220,6 +220,229 @@ fn run_clean_open_runs_skips_ended_hubs() {
     assert_eq!(
         *test_tools.herdr.closed_tabs.borrow(),
         ["w1:t-demo-kb-001-impl"]
+    );
+}
+
+/// Makes two finished workers on done cards and returns the folder of
+/// the ended run. `demo-kb-001-impl` reported to the run of the open
+/// hub `kanban-hub-1`, and `demo-kb-002-impl` to a run whose hub
+/// `kanban-hub-2` ended.
+fn make_open_and_ended_runs(test_tools: &mut TestTools) -> PathBuf {
+    add_finished_worker(test_tools, "demo-kb-001-impl", "DEMO-KB-001", Stage::Done);
+    add_finished_worker(test_tools, "demo-kb-002-impl", "DEMO-KB-002", Stage::Done);
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("kanban-hub-1", AgentStatus::Idle));
+    make_hub_run(test_tools, "open", "kanban-hub-1", "demo-kb-001-impl");
+    make_hub_run(test_tools, "ended", "kanban-hub-2", "demo-kb-002-impl")
+}
+
+/// Writes `session-waits.json` with one flag on `session` that the
+/// user has not answered. The session's pane carries no mark.
+fn write_saved_wait(test_tools: &TestTools, session: &str) {
+    let wait = json!({
+        "id": format!("flag:{session}"),
+        "kind": "flag",
+        "session": session,
+        "pane_id": format!("w1:p-{session}"),
+        "text": "read the review",
+        "asked_at": "2026-11-11T18:00:00Z",
+        "by": "kanban-hub-2",
+        "run": null,
+        "gone": false,
+    });
+    let file = json!({"migrated": true, "next_id": 1, "waits": [wait]});
+    let folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("session-waits.json"), file.to_string()).unwrap();
+}
+
+/// `--orphans` closes the finished tabs of a run whose hub ended, which
+/// no other clean reaches.
+#[test]
+fn run_clean_orphans_closes_ended_runs_tabs() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            format!("{}:", ended_run.display()),
+            "  closed demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
+    );
+}
+
+/// A session that a run with an open hub also names must stay, or a
+/// hub that moved to a new run folder would lose its workers' tabs.
+#[test]
+fn run_clean_orphans_keeps_live_run_sessions() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    // The open hub's worker reported to the ended run too, as after its
+    // hub moved to a new run folder.
+    let archive = "report-demo-kb-001-impl.2214.read";
+    let open_run = test_tools.path().join("herdr-hub.open");
+    fs::copy(open_run.join(archive), ended_run.join(archive)).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
+    );
+}
+
+/// A `session-waits.json` that cannot be read may hold a wait of any
+/// session, so `--orphans` must stop before it closes a tab.
+#[test]
+fn run_clean_orphans_fails_on_damaged_waits() {
+    let mut test_tools = TestTools::new();
+    make_open_and_ended_runs(&mut test_tools);
+    let folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("session-waits.json"), "{").unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let result = run_clean_orphans(&test_tools.tools(), false, &now);
+
+    assert!(matches!(result, Err(HubError::File { .. })), "{result:?}");
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// A `session-waits.json` that cannot be read may hold a wait of any
+/// session, so a plain clean must keep every session until it is
+/// fixed. Closing one would leave the user a wait with no session.
+#[test]
+fn run_clean_keeps_sessions_when_waits_damaged() {
+    let mut test_tools = TestTools::new();
+    add_finished_worker(
+        &mut test_tools,
+        "demo-kb-001-impl",
+        "DEMO-KB-001",
+        Stage::Done,
+    );
+    let folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("session-waits.json"), "{").unwrap();
+
+    let outcome = clean(&test_tools, false);
+
+    assert_eq!(outcome.lines, ["nothing to close"]);
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// A session with a saved flag or question stays until the user
+/// answers it, even when its pane shows no mark. A closed tab would
+/// leave the user a wait with no session to answer.
+#[test]
+fn run_clean_orphans_keeps_saved_wait_session() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    write_saved_wait(&test_tools, "demo-kb-002-impl");
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            format!("{}:", ended_run.display()),
+            "  nothing to close".to_owned(),
+        ]
+    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// `hub watch start` may give a hub any name, not only `<word>-hub-N`,
+/// and an ended run can hold that hub's report. `--orphans` must keep
+/// its tab, or it would close the hub of a live run.
+#[test]
+fn run_clean_orphans_keeps_hub_with_any_name() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    // The live run's hub `desk` has a plain name, and the ended run
+    // holds its read report.
+    let folder = test_tools.path().to_owned();
+    test_tools.herdr.agents.push(Agent {
+        session_id: Some("ses_desk".to_owned()),
+        folders: vec![folder],
+        ..make_agent("desk", AgentStatus::Idle)
+    });
+    let desk_run = test_tools.path().join("herdr-hub.desk");
+    fs::create_dir(&desk_run).unwrap();
+    let started = json!({"at": "2026-11-11T08:00:00Z", "event": "watch_started", "hub": "desk"});
+    fs::write(desk_run.join("events.jsonl"), format!("{started}\n")).unwrap();
+    fs::write(ended_run.join("report-desk.2214.read"), "PR opened.\n").unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
+    );
+}
+
+/// The dry run is how the user reads the list before any tab closes,
+/// so it must name the tab the real run would close and close none.
+#[test]
+fn clean_orphans_dry_run_changes_nothing() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+
+    let lines = run_hub(
+        &make_invocation(&test_tools),
+        &["clean", "--orphans", "--dry-run"],
+    )
+    .unwrap();
+
+    assert_eq!(
+        lines,
+        [
+            format!("{}:", ended_run.display()),
+            "  would close demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
+        ]
+    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// One run folder whose log cannot be read, such as one still being
+/// made, must not stop `--orphans` from closing the other ended runs'
+/// tabs. Its `skipped` line tells the user which folder was left out.
+#[test]
+fn run_clean_orphans_skips_unreadable_run_log() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    // A folder in place of the log fails every read of it.
+    let broken_run = test_tools.path().join("herdr-hub.broken");
+    fs::create_dir_all(broken_run.join("events.jsonl")).unwrap();
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    let (first, rest) = outcome.lines.split_first().unwrap();
+    let skipped = format!("skipped {}: ", broken_run.display());
+    assert!(first.starts_with(&skipped), "{first}");
+    assert_eq!(
+        rest,
+        [
+            format!("{}:", ended_run.display()),
+            "  closed demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
     );
 }
 

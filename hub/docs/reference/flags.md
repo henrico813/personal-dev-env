@@ -362,6 +362,7 @@ Close and park finished tabs
 - `--run <DIR>`: The hub's run folder
 - `--dry-run`: Print what it would do, and change nothing
 - `--open-runs`: Clean each run whose hub is open
+- `--orphans`: Clean the tabs of runs whose hub ended
 
 ## hub park
 
