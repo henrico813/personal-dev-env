@@ -109,11 +109,18 @@ pub(crate) fn launch_with_source(
     // that `card list` gives makes it a card session.
     let named_key = CardKey::find_in_name(name);
     let listed_card = match &named_key {
-        Some(key) => tools
-            .cards
-            .list_cards()?
-            .into_iter()
-            .find(|card| card.key == *key),
+        Some(key) => {
+            let list = tools.cards.list_cards_and_skipped()?;
+            // Started as a session with no card, the worker would leave
+            // its card unmoved, so a skipped card stops the launch.
+            if let Some(note) = list.skipped.iter().find(|note| note.key == *key) {
+                return Err(HubError::NotDone(format!(
+                    "card skipped {}, which gave no answer; launch again later",
+                    note.path
+                )));
+            }
+            list.cards.into_iter().find(|card| card.key == *key)
+        }
         None => None,
     };
     let topic = match &listed_card {
