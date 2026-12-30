@@ -3,8 +3,9 @@
  * card or session question it labels each choice with the key that
  * picks it and asks for a confirm before it saves. On any other wait it
  * shows the wait and the key or command that acts on it, such as `g`
- * for a session's tab. It replaces the input box through
- * `ctx.ui.custom()` until the user closes it. Start with
+ * for a session's tab. It covers the whole terminal, as the tree screen
+ * does, so a phone shows the whole question. It replaces the input box
+ * through `ctx.ui.custom()` until the user closes it. Start with
  * `openAnswerScreen`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
@@ -14,6 +15,7 @@ import { ANSWER_MESSAGE_TYPE, type ActResult, type AnswerDetails, drawWait, END_
 import { listWaitScreens, type PickedAnswer, type SaveOutcome, type WaitScreen } from "./answers.ts";
 import { type BoardState, describeNoBoard, findUnreadReason, isWaitHidden, type Question } from "./board.ts";
 import type { SessionQuestion, Wait } from "./board.ts";
+import { layOutAnswer } from "./answer-layout.ts";
 import { type ColorKind, paint } from "./colors.ts";
 
 /** What the screens ask of the rest of the extension. */
@@ -43,12 +45,6 @@ type OtherScreen = Extract<WaitScreen, { kind: "other" }>;
 type Mode = "choices" | "typing" | "confirm" | "ending" | "saving";
 
 /**
- * Rows of question text shown at once. With the arrow row below them, a
- * two-row title and four one-row choices, the screen takes 13 rows.
- */
-const TEXT_ROWS = 3;
-
-/**
  * Opens the screen on the first wait of the wait list, or shows a notice
  * when the board is not read yet or nothing waits. When the questions or
  * the wait list went unread, the first screen's last row says why.
@@ -75,6 +71,9 @@ export async function openAnswerScreen(
     if (unread !== null) screen.showProblem(unread);
     state.screen = screen;
     return screen;
+  }, {
+    overlay: true,
+    overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
   });
   state.screen = null;
   if (closing !== null) ctx.ui.notify(closing, "info");
@@ -151,11 +150,20 @@ class AnswerScreen implements Component, Focusable {
     if (screen === undefined) return [];
     if (screen.kind === "other") return this.drawOtherWait(screen, width);
     const question = screen.question;
-    const rows = [
-      this.drawHeading(screen, width),
-      ...this.drawTitle(question, width),
-      ...this.drawText(question, width),
-    ];
+    // Read on each draw, since the phone's keyboard changes the row count while the screen is open.
+    const screenRows = this.tui.terminal.rows;
+    const top = [this.drawHeading(screen, width), ...this.drawTitle(question, width)];
+    const text = this.wrapText(question, width);
+    const scrolls = text.length > screenRows - top.length - this.drawBottom(question, width, false).length;
+    const bottom = this.drawBottom(question, width, scrolls);
+    const layout = layOutAnswer({ top, text, bottom }, this.scroll, screenRows);
+    this.scroll = layout.scroll;
+    return layout.rows;
+  }
+
+  /** Draws the choices, If no reply, the text box when typing, and the keys row. */
+  private drawBottom(question: Question | SessionQuestion, width: number, scrolls: boolean): string[] {
+    const rows: string[] = [];
     for (const choice of question.choices) {
       const rec = choice.label === question.recommended ? " (rec)" : "";
       rows.push(...wrapIndented(choice.label.toLowerCase(), choice.text + rec, width));
@@ -165,15 +173,15 @@ class AnswerScreen implements Component, Focusable {
     }
     if (this.mode === "typing") rows.push(...this.input.render(width));
     const kind = this.mode !== "saving" && this.status !== "" ? this.statusKind : "quiet";
-    rows.push(...wrapTextWithAnsi(paint(kind, this.describeKeys(question)), width));
+    rows.push(...wrapTextWithAnsi(paint(kind, this.describeKeys(question, scrolls)), width));
     return rows;
   }
 
   /**
    * Handles one key. On a question a letter or digit picks, Enter picks
-   * the recommended choice or saves a pick, and t types. On another
-   * wait g goes to its tab and x ends it after Enter. n and p move, and
-   * Esc goes back.
+   * the recommended choice or saves a pick, j and k scroll, and t types.
+   * On another wait g goes to its tab and x ends it after Enter. h and l
+   * move, and Esc goes back.
    */
   handleInput(data: string): void {
     if (this.mode === "typing") this.input.handleInput(data);
@@ -245,26 +253,20 @@ class AnswerScreen implements Component, Focusable {
     return truncateToWidth(card + gap + place, width);
   }
 
-  /** Draws the title in bold on at most two rows, cut with `~`. */
+  /** Draws the whole title in bold. */
   private drawTitle(question: Question | SessionQuestion, width: number): string[] {
-    const [first = "", ...rest] = wrapTextWithAnsi(question.title, width);
-    const rows = rest.length === 0 ? [first] : [first, truncateToWidth(rest.join(" "), width, "~")];
-    return rows.map((row) => this.theme.bold(row));
+    return wrapTextWithAnsi(question.title, width).map((row) => this.theme.bold(row));
   }
 
-  /** Draws the rows of question text that fit, and an arrow when more follows. */
-  private drawText(question: Question | SessionQuestion, width: number): string[] {
+  /** Wraps the question's paragraphs and its Recommended line, which scroll. */
+  private wrapText(question: Question | SessionQuestion, width: number): string[] {
     const why = [question.recommended, question.recommended_why].filter(Boolean).join(", ");
     const paragraphs = why === "" ? question.text : [...question.text, `Recommended: ${why}`];
-    const lines = paragraphs.flatMap((paragraph) => wrapTextWithAnsi(paragraph, width));
-    this.scroll = Math.min(this.scroll, Math.max(0, lines.length - TEXT_ROWS));
-    const shown = lines.slice(this.scroll, this.scroll + TEXT_ROWS);
-    if (this.scroll + TEXT_ROWS < lines.length) shown.push(" ".repeat(Math.max(0, width - 1)) + "↓");
-    return shown;
+    return paragraphs.flatMap((paragraph) => wrapTextWithAnsi(paragraph, width));
   }
 
-  /** Returns the last row, which says what to press now. */
-  private describeKeys(question: Question | SessionQuestion): string {
+  /** Returns the last row, which says what to press now; `scrolls` adds the scroll keys. */
+  private describeKeys(question: Question | SessionQuestion, scrolls: boolean): string {
     if (this.mode === "saving") return "Saving...";
     if (this.status !== "") return this.status;
     if (this.mode === "typing") return "Enter next  Esc back";
@@ -274,8 +276,9 @@ class AnswerScreen implements Component, Focusable {
     }
     const labels = question.choices.map((choice) => choice.label.toLowerCase()).join(" ");
     const rec = question.recommended === null ? "" : "  Enter rec";
-    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  n p  t type  ?  Esc`.
-    return `${labels}${rec}  n p  t type  ?  Esc`;
+    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  hl  t type  ?  Esc`; the scroll keys `jk` may wrap it.
+    const scroll = scrolls ? "jk " : "";
+    return `${labels}${rec}  ${scroll}hl  t type  ?  Esc`;
   }
 
   /** Picks a choice, starts typing, runs `g` or `x`, moves, or closes. */
@@ -297,10 +300,10 @@ class AnswerScreen implements Component, Focusable {
     const isEnter = matchesKey(data, Key.enter);
     if (isEnter && isQuestion) return this.chooseRecommended(question);
     if (matchesKey(data, Key.escape)) return this.closeOnce(null);
-    if (matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
-    else if (matchesKey(data, Key.down)) this.scroll += 1;
-    else if (key === "n" || matchesKey(data, Key.right)) this.showWait(this.index + 1);
-    else if (key === "p" || matchesKey(data, Key.left)) this.showWait(this.index - 1);
+    if (key === "k" || matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
+    else if (key === "j" || matchesKey(data, Key.down)) this.scroll += 1;
+    else if (key === "l" || matchesKey(data, Key.right)) this.showWait(this.index + 1);
+    else if (key === "h" || matchesKey(data, Key.left)) this.showWait(this.index - 1);
     else if (key === "t" && isQuestion) this.startTyping();
     else if (key === "r") this.actions.readBoardNow();
     else if (key === "?") this.closeWithHelp();

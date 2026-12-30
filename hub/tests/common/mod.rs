@@ -26,9 +26,9 @@ use hub::external::programs::{
     SessionStep, SessionTimes, StartRequest, Transcript, UserMessage,
 };
 use hub::external::requests::RequestFolder;
-use hub::shared::Tools;
 use hub::shared::parking::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
+use hub::shared::{RouteScript, Tools};
 use jiff::{Timestamp, Zoned};
 use rusqlite::Connection;
 use serde_json::Value;
@@ -642,6 +642,9 @@ pub struct InMemoryCards {
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
     pub notes_after_write: BTreeMap<String, CardNote>,
+    /// Why a merge left a card open, by card key, as
+    /// `Cards::list_cards` gives it.
+    pub merge_waits: BTreeMap<String, String>,
     /// `None` answers as `CardCli` does without a vault.
     pub board: Option<CardBoardCounts>,
     /// The cards waiting on people outside the team that `read_board`
@@ -731,6 +734,7 @@ impl Cards for InMemoryCards {
                     has_criteria: !facts.first_criterion.is_empty(),
                     first_criterion: facts.first_criterion,
                     depends_on: facts.depends_on,
+                    merge_wait: self.merge_waits.get(key).cloned(),
                 }
             })
             .collect())
@@ -922,12 +926,14 @@ impl Program for InMemoryProgram {
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
-/// folder `state`, with its request folder `pr-write` and parked folder
+/// folder `state`, with its request folder `approval` and parked folder
 /// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
-/// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
-/// `prs` tool's list `prs/list.json`. The request and parked folders,
-/// the commands, the sessions folder and the list do not exist until a
-/// test writes them. A test that uses
+/// `pi` commands and `pi-sessions` folder of the Pi adapter; the
+/// `prs` tool's list `prs/list.json`; and the routing script `route`
+/// and the projects file `hub-projects.toml` that `run_start` reads.
+/// The request and parked folders, the commands, the sessions folder,
+/// the list, the routing script and the projects file do not exist
+/// until a test writes them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
 /// holds the process lock, so a second one would wait for it forever.
 pub struct TestTools {
@@ -939,6 +945,11 @@ pub struct TestTools {
     /// The own session, as its program's variable gives it.
     pub own_session: Option<SessionRef>,
     pub pr_list: PathBuf,
+    /// Where a test writes its `[project.NAME]` rows.
+    pub projects_file: PathBuf,
+    /// Runs the script `route` with `sh`, which a test writes with
+    /// `write_script("route", ...)`.
+    pub route_script: RouteScript,
     opencode: OpenCodeProgram,
     pi: PiProgram,
     requests: RequestFolder,
@@ -961,13 +972,18 @@ impl TestTools {
             own_pane: None,
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
+            projects_file: folder.path().join("hub-projects.toml"),
+            route_script: RouteScript {
+                program: PathBuf::from("sh"),
+                script: folder.path().join("route"),
+            },
             opencode: OpenCodeProgram::new(folder.path().join("opencode.db")),
             pi: PiProgram::new(
                 folder.path().join("regent"),
                 folder.path().join("pi"),
                 folder.path().join("pi-sessions"),
             ),
-            requests: RequestFolder::new(state_folder.join("pr-write")),
+            requests: RequestFolder::new(state_folder.join("approval")),
             parked: ParkedFolder::new(state_folder.join("hub/parked")),
             state_folder,
             folder,
@@ -988,6 +1004,8 @@ impl TestTools {
             state_folder: &self.state_folder,
             runs_folder: self.folder.path(),
             pr_list: &self.pr_list,
+            projects_file: &self.projects_file,
+            route_script: &self.route_script,
             reopen_poll: Duration::ZERO,
         }
     }
@@ -1418,4 +1436,30 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
         &["push", "origin", "feat/demo-kb-001-fix"],
     );
     main
+}
+
+/// Records the approval of `lines`, as `hub approval` does after the
+/// user says yes. Each line must already be in the folder's
+/// `rules.md`. The hashes merge with the ones the folder already holds.
+pub fn approve_rules(folder: &Path, lines: &[&str]) {
+    use sha2::{Digest, Sha256};
+    let path = folder.join("rules-approved.json");
+    let mut approved: Vec<String> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    for line in lines {
+        let hash = Sha256::digest(line.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        if !approved.contains(&hash) {
+            approved.push(hash);
+        }
+    }
+    fs::write(
+        &path,
+        format!("{}\n", serde_json::to_string(&approved).unwrap()),
+    )
+    .unwrap();
 }

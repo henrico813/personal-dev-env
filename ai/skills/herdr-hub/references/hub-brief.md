@@ -18,10 +18,14 @@ screen shows the questions, or when you write a question for `hub ask`.
 `hub brief`'s first line is
 `board active A of 16, in-review R of 12; K questions`.
 When cards are blocked, a `blocked W, oldest D days`
-line follows. Then it prints one line per pull request approval
-that waits on the user, read fresh from the request files, with its
-reference, time before it expires, repository, number and action,
-such as `approval A0016cd 1h12m left personal-dev-env #515 merge`.
+line follows. Then it prints one line per approval request of any
+tool that waits on the user, read fresh from the request files, with
+its reference, time before it expires, and what it changes,
+such as `approval A0016cd 1h12m left merge #515, demo/app`.
+It leaves out a request in state `needs a newer hub` or
+`unknown version`. A line such as `requests: 2 files need a newer hub`
+counts the first kind changed in the last four hours. Tell the user
+to update `hub`.
 `hub requests` lists the same reference. Then come
 `reviews.md` and every open question of each todo, active,
 in-review or blocked card, each starting

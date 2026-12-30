@@ -10,6 +10,8 @@ use jiff::civil::{Date, DateTime, Time};
 
 use super::ask::WaitReply;
 use super::handoff::Harness;
+use super::rules::AdapterStep;
+use super::start::Role;
 use crate::board::ScreenSize;
 use crate::external::cards::CardKey;
 use crate::external::programs::ProgramName;
@@ -59,7 +61,7 @@ one used last.
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
-  rules*   Print only the live rules
+  rules*   List or change the rules
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -70,6 +72,7 @@ one used last.
   transcript Print a session as JSON
   usage    Print a day's model steps
   handoff* Start the next hub
+  start*   Put a worker on a todo card
   launch*  Start a worker from a handoff
   adopt*   Take on an old hub or worker
   clean*   Close and park finished tabs
@@ -249,10 +252,20 @@ pub enum Command {
     /// reads half of it. NAME is your agent name, which hub asks Herdr
     /// for. FILE or standard input gives the text, and hub next tells
     /// the hub. Empty text writes nothing.
+    ///
+    /// A report may start with a header, YAML between two --- lines,
+    /// that gives its status, summary, checks and review. A header that
+    /// fails its checks is refused with the field's name, and nothing
+    /// is written. In a linked worktree, hub also records the changed
+    /// files and the tree hash that git gives.
     #[command(after_help = "Example: hub report /tmp/report.md")]
     Report {
         #[command(flatten)]
         run: RunArg,
+        /// Do not read the header, so a bad header is saved as plain text
+        /// and no status is recorded
+        #[arg(long)]
+        raw: bool,
         /// The report file, or - for standard input
         // `None` reads standard input too.
         file: Option<PathBuf>,
@@ -336,13 +349,15 @@ pub enum Command {
         #[arg(long, conflicts_with = "set_count")]
         json: bool,
     },
-    /// Print only the live rules
+    /// List or change the rules
     ///
-    /// Prints each rules.md line whose end has not come, then a count.
-    /// A rule ends at the tag at its line's end, as below. A rule with
-    /// no tag, or whose end cannot be checked, stays. prune moves ended
-    /// rules to rules-archive.md.
-    #[command(after_help = "Example: hub rules prune
+    /// Alone, prints each live rule whose end has not come with its
+    /// number, then the rules the user has not approved, after the
+    /// others, under Unapproved, then a count of the live rules.
+    /// add, change, end and import with no RUN ask the user first.
+    /// A rule ends at the tag at its end, as below. A rule with no
+    /// tag, or whose end cannot be checked, stays.
+    #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
 a merge, a done card, or never
@@ -351,11 +366,17 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules {
-        #[command(flatten)]
-        run: RunArg,
-        /// prune, to move ended rules to rules-archive.md
-        action: Option<RulesAction>,
+        /// The hub's run folder
+        #[arg(long, value_name = "DIR", global = true)]
+        run: Option<PathBuf>,
+        #[command(subcommand)]
+        command: Option<RulesCommand>,
     },
+    // `request`, pdev's approval program, runs this command once to
+    // check a proposed change to `rules.md`, and again to write it after the
+    // user approves. A person never types it, so help hides it.
+    #[command(hide = true)]
+    Approval { step: AdapterStep },
     /// Put a question on a card
     ///
     /// Adds the question in FILE to the card's Open Questions, where
@@ -511,13 +532,41 @@ a merge, a done card, or never
         #[arg(long, value_enum)]
         harness: Option<Harness>,
     },
+    /// Put a worker on a todo card
+    ///
+    /// Writes the card's handoff from its Context, criteria and
+    /// Decisions, picks the model, moves the card to active and starts
+    /// its worker, as hub launch does. It refuses a card that is not
+    /// todo, has no criteria, waits on another card, or whose project
+    /// has no row in hub-projects.toml. Run it to start a todo card.
+    #[command(after_help = "Example: hub start DEMO-KB-007 --dry-run")]
+    Start {
+        #[command(flatten)]
+        run: RunArg,
+        /// The todo card's key, such as DEMO-KB-007
+        key: CardKey,
+        /// What the worker does with the card
+        #[arg(long, value_enum, default_value = "impl")]
+        role: Role,
+        /// The worker's model and effort; the default asks the
+        /// routing script
+        #[arg(long)]
+        model: Option<String>,
+        /// Print the handoff and start nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// With --dry-run, print the handoff's path and the model
+        #[arg(long, requires = "dry_run")]
+        json: bool,
+    },
     /// Start a worker from a handoff
     ///
     /// Starts a worker in a new tab or workspace, gives it the handoff
     /// file, and records the start on its card and in notes.md. A card
     /// key at the start of NAME makes it that card's worker, and a
-    /// todo card moves to active first. Run it to start each worker.
-    /// A worker passes --successor to start its own next session.
+    /// todo card moves to active first. Run it to start a worker from
+    /// a handoff that is already written. A worker passes --successor
+    /// to start its own next session.
     #[command(
         after_help = "Example: hub launch demo-kb-007-impl \\\n  /tmp/impl.md \\\n  --model anthropic/claude-sonnet-5#high"
     )]
@@ -668,11 +717,12 @@ a merge, a done card, or never
     },
     /// Approval requests and state
     ///
-    /// Reads the pde-gh-write request files and prints each live
+    /// Reads the approval request files and prints each live
     /// session's requests from the last day, and every open request,
-    /// with its state, one of pending, approved, running, declined, ran or
-    /// expired. Only pending waits on the user. Run it before you tell
-    /// the user an approval waits.
+    /// with its state, one of pending, approved, running, declined, ran,
+    /// interrupted, expired, needs a newer hub or unknown version. Only
+    /// pending waits on the user. Run it before you tell the user an
+    /// approval waits.
     #[command(after_help = "Example: hub requests --json")]
     Requests {
         /// Print the same facts as JSON
@@ -782,10 +832,96 @@ a merge, a done card, or never
     },
 }
 
-/// What `hub rules` does besides printing.
-#[derive(Clone, Copy, clap::ValueEnum)]
-pub enum RulesAction {
+/// Reads the N of `hub rules change N` and `end N`.
+fn parse_rule_number(text: &str) -> Result<usize, String> {
+    text.parse().map_err(|_| {
+        format!(
+            "'{text}' is not a rule's number. N is a number from the list that hub rules \
+             prints. Run hub rules to read the numbers."
+        )
+    })
+}
+
+#[derive(clap::Subcommand)]
+pub enum RulesCommand {
+    /// Move ended rules to rules-archive.md
     Prune,
+    /// Ask the user to add a rule
+    ///
+    /// Asks the user in the Herdr popup or on the phone, and writes
+    /// the rule after a yes. Exit 3 means no answer yet; run the same
+    /// command again later. Any other exit above 0 prints what to do.
+    #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
+
+RULE is the rule's text with no
+leading dash. It may end in a tag,
+as hub rules --help shows.")]
+    Add {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's text
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to replace rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes takes that rule out and adds
+    /// RULE at the end of the list. Exit 3 means no answer yet; run
+    /// the same command again later. Any other exit above 0 prints
+    /// what to do.
+    #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
+    Change {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
+        /// The new text, with no leading dash
+        #[arg(value_name = "RULE", allow_hyphen_values = true)]
+        rule: String,
+    },
+    /// Ask the user to end rule N
+    ///
+    /// N is the rule's number in hub rules. Prints the rule it names,
+    /// asks the user, and after a yes moves it to rules-archive.md.
+    /// Exit 3 means no answer yet; run the same command again later.
+    /// Any other exit above 0 prints what to do.
+    #[command(after_help = "Example: hub rules end 2")]
+    End {
+        /// Ask again after exit 5
+        #[arg(long)]
+        retry: bool,
+        /// The rule's number in hub rules
+        #[arg(value_name = "N", value_parser = parse_rule_number)]
+        number: usize,
+    },
+    /// Copy old rules, or approve hand-written
+    ///
+    /// With RUN, copies each live rule the user approved in that old
+    /// run folder into this run, asks nothing, and prints how many it
+    /// copied and why it left the others out. With no RUN, asks the
+    /// user once to approve each rule that rules.md holds with no
+    /// approval, such as one written by hand. Exit 3 means no answer
+    /// yet; run the same command again later. Any other exit above 0
+    /// prints what to do.
+    #[command(
+        after_help = "Example: hub rules import \\\n  ~/.local/state/herdr-hub.c1a
+
+A RUN that is no whole path is read
+from the folder this command runs in,
+not from --run."
+    )]
+    Import {
+        /// Ask again after exit 5
+        #[arg(long, conflicts_with = "from")]
+        retry: bool,
+        /// An old hub's run folder to copy from
+        #[arg(value_name = "RUN")]
+        from: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Subcommand)]
@@ -968,6 +1104,7 @@ impl Command {
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
             Command::Rules { .. } => "rules",
+            Command::Approval { .. } => "approval",
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
@@ -978,6 +1115,7 @@ impl Command {
             Command::Transcript { .. } => "transcript",
             Command::Usage { .. } => "usage",
             Command::Handoff { .. } => "handoff",
+            Command::Start { .. } => "start",
             Command::Launch { .. } => "launch",
             Command::Adopt { .. } => "adopt",
             Command::Clean { .. } => "clean",
@@ -1173,6 +1311,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Brief { .. }
         | Command::Waiting { .. }
         | Command::Rules { .. }
+        | Command::Approval { .. }
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }
@@ -1183,6 +1322,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Transcript { .. }
         | Command::Usage { .. }
         | Command::Handoff { .. }
+        | Command::Start { .. }
         | Command::Launch { .. }
         | Command::Adopt { .. }
         | Command::Clean { .. }
@@ -1205,7 +1345,7 @@ mod tests {
 
     use super::*;
 
-    /// Each command and `hub auto` step needs a paragraph for its
+    /// Each visible command and `hub auto` step needs a paragraph for its
     /// `--help` and an example of itself. Without them the user guesses
     /// from a one-line summary. An example copied from another command
     /// would show the wrong usage.
@@ -1217,6 +1357,7 @@ mod tests {
         let picks = hub.find_subcommand("picks").unwrap();
         let commands = hub
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(|command| (format!("hub {}", command.get_name()), command))
             .chain(
                 auto.get_subcommands()
@@ -1284,12 +1425,14 @@ mod tests {
 
     /// `hub --help` prints a command list written by hand, which once
     /// kept `board` as "check the mouse in a pane" long after it became
-    /// the phone board. Each line must match its command's first help
-    /// line, and carry `*` exactly when the command takes `--run`.
+    /// the phone board. Each visible command's line must match the first
+    /// line of that command's help, and carry `*` exactly when the command
+    /// takes `--run`.
     #[test]
     fn hub_help_list_matches_each_command() {
         let expected: Vec<(String, String)> = Cli::command()
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(|command| {
                 let takes_run = command.get_arguments().any(|arg| arg.get_id() == "run");
                 let mark = if takes_run { "*" } else { "" };

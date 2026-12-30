@@ -15,7 +15,7 @@ func approve(args []string) int {
 		fmt.Fprintln(stderr, "usage: pde-pr-approve REQUEST_ID")
 		return exitRejected
 	}
-	rec, err := approval.Load(args[0])
+	rec, err := approval.LoadRecord(args[0])
 	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
 		fmt.Fprintf(stderr, "pde-pr-approve: no pending request %s\n", args[0])
 		return exitFailed
@@ -27,7 +27,7 @@ func approve(args []string) int {
 		return exitFailed
 	}
 	defer tty.Close()
-	if err := terminal.ShowPager(tty, rec.ApprovalText); err != nil {
+	if err := terminal.ShowPager(tty, rec.Card.Full); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: less failed: %v\n", err)
 		return exitFailed
 	}

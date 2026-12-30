@@ -2,6 +2,7 @@ package ghtool
 
 import (
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -20,14 +21,20 @@ func TestMoshiRerunKeepsLiveAsk(t *testing.T) {
 	fake := approvaltest.WriteScript(t, t.TempDir(), "ask", "sleep 30")
 	// The fake question program just sleeps, standing in for a phone question
 	// still waiting for an answer.
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	discardStderr(t)
 	// Create the request, which starts the first question.
-	req := approval.Request{ID: "live", Args: []string{"pr", "comment", "12"}}
-	if _, err := loadOrCreate(req, "", false); err != nil {
+	rec := buildGitHubRecord(t, approval.Record{
+		ID:    approvaltest.MakeRecordID("live"),
+		State: approval.StatePending,
+	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
-	first, err := approval.Load(req.ID)
+	if err := startWaitingPrograms(rec.ID); err != nil {
+		t.Fatal(err)
+	}
+	first, err := approval.LoadRecord(rec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,16 +45,22 @@ func TestMoshiRerunKeepsLiveAsk(t *testing.T) {
 	}
 
 	// Rerun the same request while the first question is still running.
-	state, err := loadOrCreate(req, "", false)
+	err = startWaitingPrograms(rec.ID)
 
-	if err != nil || state != approval.StatePending {
-		t.Fatalf("rerun state %q, err %v", state, err)
+	if err != nil {
+		t.Fatalf("rerun err %v", err)
 	}
-	second, err := approval.Load(req.ID)
+	second, err := approval.LoadRecord(rec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.MoshiPID == 0 || second.MoshiPID != first.MoshiPID || !approval.ProcessAlive(first.MoshiPID) {
+	if second.State != approval.StatePending {
+		t.Fatalf("rerun state %q", second.State)
+	}
+	startedQuestion := first.MoshiPID != 0
+	keptQuestion := second.MoshiPID == first.MoshiPID
+	questionRuns := approval.ProcessAlive(first.MoshiPID)
+	if !startedQuestion || !keptQuestion || !questionRuns {
 		t.Fatalf("PIDs %d and %d", first.MoshiPID, second.MoshiPID)
 	}
 }
@@ -63,31 +76,44 @@ func TestMoshiRerunRestartsDeadAsk(t *testing.T) {
 	// The fake question program just sleeps, standing in for a new question
 	// waiting for an answer.
 	fake := approvaltest.WriteScript(t, t.TempDir(), "ask", "sleep 30")
-	approvaltest.Replace(t, &approveProgram, func() (string, error) { return fake, nil })
+	approvaltest.Replace(t, &approveProgram, func() string { return fake })
 	// The saved PID belongs to a process that has already exited, and the
 	// request was made three hours ago.
 	saved := time.Now().Add(-3 * time.Hour).Round(0)
-	// It failed, so the record holds its reason.
-	rec := approval.Record{ID: "dead", MoshiPID: deadPID(t), MoshiError: "exit status 4", State: approval.StatePending, Updated: saved}
+	// It failed, so the record holds its reason. The live runner PID makes
+	// this a rerun, which prints no message for a new request.
+	rec := buildGitHubRecord(t, approval.Record{
+		ID:         approvaltest.MakeRecordID("dead"),
+		MoshiPID:   deadPID(t),
+		MoshiError: "exit status 4",
+		RunnerPID:  os.Getpid(),
+		State:      approval.StatePending,
+		Updated:    saved,
+	}, approvedCommand{Args: []string{"pr", "comment", "12"}})
 	if err := approval.Write(rec); err != nil {
 		t.Fatal(err)
 	}
 
-	state, err := loadOrCreate(approval.Request{ID: rec.ID, Args: []string{"pr", "comment", "12"}}, "", false)
+	err := startWaitingPrograms(rec.ID)
 
-	if err != nil || state != approval.StatePending {
-		t.Fatalf("rerun state %q, err %v", state, err)
+	if err != nil {
+		t.Fatalf("rerun err %v", err)
 	}
-	got, err := approval.Load(rec.ID)
+	got, err := approval.LoadRecord(rec.ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got.State != approval.StatePending {
+		t.Fatalf("rerun state %q", got.State)
 	}
 	// Stop the new question's process group at the end; it would otherwise
 	// sleep for 30 seconds.
 	if got.MoshiPID != 0 {
 		t.Cleanup(func() { _ = syscall.Kill(-got.MoshiPID, syscall.SIGKILL) })
 	}
-	if got.MoshiPID == rec.MoshiPID || !approval.ProcessAlive(got.MoshiPID) {
+	replacedQuestion := got.MoshiPID != rec.MoshiPID
+	questionRuns := approval.ProcessAlive(got.MoshiPID)
+	if !replacedQuestion || !questionRuns {
 		t.Fatalf("record %#v", got)
 	}
 	if !got.Updated.Equal(saved) {
@@ -114,14 +140,20 @@ func deadPID(t *testing.T) int {
 // the user to answer on a phone that was never asked.
 func TestReportOrRunNamesFailedPhone(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	rec := approval.Record{ID: "unpaired", State: approval.StatePending, MoshiError: "exit status 4: moshi-hook: not paired"}
-	if err := approval.Save(rec); err != nil {
+	rec := &approval.Record{
+		Version:    approval.RecordVersion,
+		ID:         approvaltest.MakeRecordID("unpaired"),
+		Tool:       toolName,
+		State:      approval.StatePending,
+		MoshiError: "exit status 4: moshi-hook: not paired",
+	}
+	if err := rec.SaveChange(); err != nil {
 		t.Fatal(err)
 	}
 	var messages strings.Builder
 	approvaltest.Replace[io.Writer](t, &stderr, &messages)
 
-	reportOrRun(rec.ID, "")
+	reportOrRun(rec.ID, findGitHubAdapter(t))
 
 	for _, want := range []string{"phone question failed", "not paired", "moshi-hook status"} {
 		if !strings.Contains(messages.String(), want) {

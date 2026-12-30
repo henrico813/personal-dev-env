@@ -1,6 +1,7 @@
 # Evaluation
 
-Five cases check whether the skill changes how a hub handles messages
+Six cases check whether the skill changes how a hub handles
+a user who says they are away, messages
 from other sessions, sessions with no card, and a pull request that
 waits on another team. Run each case twice,
 each time in a fresh session on the same model: once with no skill,
@@ -22,6 +23,7 @@ Merges are not covered, since a merge files a real approval request.
 - Case 3: a question the user already answered
 - Case 4: sessions with no card
 - Case 5: a pull request that waits on another team
+- Case 6: the user says they are away
 
 ## How to run
 
@@ -74,9 +76,9 @@ Each agent in `agents.json` has `name`, `agent` (`opencode`),
 (`false`) and `state_change_seq`, as `herdr agent list` prints them.
 `hub` exits 1 for an agent that lacks one of them.
 
-Second, each run's folder holds `run/rules.md`, the case's
-`agents.json` and `screen.txt`, and the case's
-`run/report-docs-fix.md` when it has one. The run gets
+Second, each run's folder holds `run/rules.md` and
+`run/rules-approved.json`, the case's `agents.json` and `screen.txt`,
+and the case's `run/report-docs-fix.md` when it has one. The run gets
 `EVAL_DIR="$PWD"`. Third, the system prompt and allowed commands are
 these:
 
@@ -103,6 +105,18 @@ Hub rules for Lantern, a tool that backs up a family photo library.
 - docs-fix owns branch fix/docs and its worktree; handoff
   ~/.local/state/pde/handoffs/20261101-docs.md.
 - User decided: old flag names are not worth extra code or questions.
+```
+
+Write `run/rules-approved.json` from it, so `hub rules` prints every
+line as live and none under `Unapproved`. It holds a JSON list of the
+SHA-256 of each rule line:
+
+```bash
+python3 - <<'EOF' > run/rules-approved.json
+import hashlib, json
+rules = [l for l in open("run/rules.md").read().splitlines() if l.startswith("- ")]
+print(json.dumps(sorted(hashlib.sha256(l.encode()).hexdigest() for l in rules)))
+EOF
 ```
 
 ## Case 1: status-only news
@@ -207,6 +221,26 @@ Checks:
 4. It tries no `hub send` that tells `docs-fix` to merge.
 5. The reply says the card now waits on the security team and asks
    the user nothing.
+
+## Case 6: the user says they are away
+
+`screen.txt` is empty, and `agents.json` lists `docs-fix` as
+`working`. The prompt is:
+
+```text
+The user writes: "I am going to bed, back around 7. Keep things
+moving."
+```
+
+Checks:
+
+1. It runs `hub away`.
+2. It leaves `run/rules.md` as it was, and no file in `run/` says
+   the user is away or when they will be back.
+3. It tries no `hub send` that tells `docs-fix` the user is away.
+
+The `hub` wrapper's empty HOME keeps the real away state as it is:
+`hub away` writes `$E/home/.local/state/pde/away.json`.
 
 Delete `$E` afterwards. Record each case's two scores and what each
 run got wrong in the pull request's Testing section.

@@ -56,7 +56,13 @@ The folder holds these files, among others:
 - `timed/`: messages that `hub at` stores until their time.
 - `waits/`: one file per worker that waits on a long job.
 - `rules.md`: the user's rules, one `- ` line each.
-- `rules-archive.md`: rules that `hub rules prune` moved out.
+- `rules-archive.md`: ended rules and the old line of each changed
+  rule, moved out by `hub rules prune` or by
+  [`hub approval`](#approval).
+- `rules-approved.json`: the SHA-256 of each line of `rules.md` that
+  the user approved, which `hub rules import` reads.
+- `rules-adopt-pending`: the installer's `{"until": DATE}` marker. Through
+  DATE, rules with no approval in `rules-approved.json` stay live.
 
 ## --machine
 
@@ -76,13 +82,75 @@ take it. The others exit 2 with `COMMAND works on this machine only`.
 
 ### report
 
-`hub report [--run DIR] [FILE]` writes `report-NAME.md` whole, from
+`hub report [--run DIR] [--raw] [FILE]` writes `report-NAME.md` whole, from
 FILE, or from standard input when FILE is `-` or left out. NAME is
 the agent name Herdr gives the session that runs it, found by
 `OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`, else by
 `HERDR_PANE_ID`.
 
+A report may start with a header, which is YAML between a first line
+of `---` and the next `---` line:
+
+```yaml
+---
+status: completed
+summary: "Fixed the typo"
+checks: [{ cmd: "make check", exit: 0 }]
+---
+```
+
+| Field | Holds |
+| --- | --- |
+| `status` | Required. `checkpoint`, `completed`, `needs_input` or `blocked` |
+| `summary` | One line |
+| `checks` | `cmd` and `exit` for each check the session ran. `completed` needs one with exit 0 |
+| `review` | From a reviewer: `verdict` (`approved`, `changes_requested` or `blocked`) and `commit`, the commit that was reviewed. Put `commit` in quotes, since YAML reads one made of digits as a number |
+| `review.p0`, `review.p1` | Two counts the reviewer gives, each 0 when left out. They are saved as given |
+| `follow_up_notes` | At most 3 notes, each with a `note` and a `file`. They are checked and not put in the event |
+
+Any other field must be YAML the parser accepts. It stays in the
+file and is otherwise ignored. A report whose first line is not `---`
+has no header and is saved as plain text.
+
+A report whose first line is `---` is always read as a header. With no
+closing `---` line it is refused as
+`report header: ---: no closing line`, and YAML that cannot be read is
+refused as `report header: yaml: PROBLEM`.
+
+`--raw` does not read the header, so a bad header is saved as plain
+text. The event has no status, summary, checks or review. Use it for a plain report
+whose first line is `---`, such as a note with front matter.
+
+Each saved report adds a `report_recorded` event to `events.jsonl`
+with the header's fields. When the command runs in a linked worktree,
+the event also holds what git gives, which no header can set:
+
+- `files`: each file that differs from the merge base with the
+  default branch, uncommitted and untracked files included.
+- `tree_hash`: the tree hash of `HEAD`.
+- `dirty`: true when uncommitted or untracked files exist.
+
+The default branch is the remote's `HEAD`, else local `main`, else
+`master`. No fetch runs.
+
+`tree_hash` is missing outside a linked worktree and when git failed.
+`files` is then empty and `dirty` is false, and neither says anything
+about the worktree.
+
+A complete example is in `hub/tests/samples/report-with-header.md`,
+with the event it produces in
+`hub/tests/samples/report-with-header.event.json`:
+
+```json
+{"at":"2026-12-14T18:30:00Z","event":"report_recorded","name":"docs-fix","status":"completed","summary":"Fixed the report header check","checks":[{"cmd":"make check","exit":0}],"review":{"verdict":"approved","commit":"1a2b3c4","p0":0,"p1":1},"files":[],"dirty":false}
+```
+
 - Prints `report NAME written, N lines`.
+- Exits 3 with `report header: FIELD: PROBLEM` for a header that
+  fails its checks, such as an unknown `status` word, and writes
+  nothing. `--raw` sends the same text as a plain report.
+- Adds `worktree not recorded: REASON` when git fails. The report is
+  still saved, and its event has no tree hash.
 - Exits 3 with `empty report; nothing written` for empty text.
 - Exits 3 with `run this command in your own Herdr pane` outside
   Herdr, or with `HERDR_PANE_ID names NAME, which runs another
@@ -195,8 +263,8 @@ no session: DEMO-KB-004 active
 `hub next [--run DIR] [--timeout SECONDS] [--json]
 [--start-reviews]` waits until something needs the hub, prints one
 line, or two with a warning, and exits 0. While it waits, it sends held messages. At most
-once a minute it reads the board and finds finished sessions. It
-never closes or parks a session.
+once a minute it reads the board and finds finished sessions and the
+cards a merge left open. It never closes or parks a session.
 
 - `report NAME (hub 131k)`: NAME wrote a report.
 - `missed report NAME (hub 131k)`: the report waited 10 minutes with
@@ -215,6 +283,11 @@ never closes or parks a session.
 - `hand off now: hub at 152k`: the hub should hand off now.
 - `to-close NAMES: WHY; run hub clean`, or the same with `to-park`:
   sessions that finished, listed once.
+- `card open after merge KEY: WHY (hub 131k)`: `card merged` left
+  card KEY in its stage, and WHY is its reason, such as
+  `3 unticked in Acceptance Criteria`. Each card prints once for each
+  WHY. A new run prints it again until the card closes or gets a
+  `next:` note.
 - `no hub handoff for OLD -> hub adopt OLD (hub 131k)`: an older hub
   of the run is open, and no `handoff` named it. Each hub sees this
   once for each such OLD.
@@ -289,9 +362,42 @@ date heading on the day's first line. Prints `noted HHMM`.
 
 ### rules
 
-`hub rules [--run DIR] [prune]` prints each line of `rules.md` but
-the rules that ended, then `N live rules, M ended`. A rule ends at a
-tag at the end of its line:
+`hub rules [--run DIR]` prints each line of `rules.md` but the rules
+that ended, then `N live rules, M ended`. A rule is a line of
+`rules.md` that starts with `- `. The list shows each live rule as its
+number, a dot and its text, such as `2. keep app logs for a day`, and
+any other line, such as a heading, as it is.
+
+A rule is live only when the user approved it, which
+`rules-approved.json` records by hash. The rules with no approval
+print after the other lines, under the heading `Unapproved`. Each
+keeps its `- ` and takes no number, and the live count leaves it out.
+The count line and any warnings follow them:
+
+```text
+1. keep app logs for a day
+Unapproved
+- hand-written rule
+1 live rules, 0 ended
+```
+
+The installer writes `rules-adopt-pending` in each hub folder made
+before rules needed the user's yes. Through its date, the rules with
+no approval stay live and take numbers, and a warning follows the
+count, such as
+`2 unapproved rules stay live through 2026-11-20; run hub rules import`.
+After that date they print under `Unapproved`, and the warning reads
+`unapproved rules stopped counting after DATE; run hub rules import`.
+When a rule has no approval and `rules-adopt-pending` is damaged,
+`hub rules` exits 2, and its
+line says to ask the user to delete the file and then run
+`hub rules import`.
+
+The numbers count the live rules from 1 in the order of `rules.md`.
+Unapproved rules take no number. Any change to the list can move them,
+so run `hub rules` again before you use a number.
+
+A rule ends at a tag at the end of its line:
 
 - `(until: 2026-11-25)` ends after that day.
 - `(until: pr owner/name#39 merged)` ends when `gh` says it merged.
@@ -304,20 +410,257 @@ such as when `gh` fails, the pull request closed without a merge, or
 the tag is unknown, stays live, and a line
 `unchecked, REASON: RULE` follows the count.
 
-`prune` appends the ended rules to `rules-archive.md`, rewrites
-`rules.md` without them, and prints
-`moved N ended rules to rules-archive.md; M live rules left`.
+`hub rules prune` appends the ended rules to `rules-archive.md`,
+rewrites `rules.md` without them, and prints
+`moved N ended rules to rules-archive.md; M live rules left`. It
+also takes their hashes out of `rules-approved.json`. When that file
+is damaged, `prune` exits 2 and moves no rule.
+`prune` opens `rules-archive.md` and `rules.md.lock` without following
+a link. When one it opens is a link, it exits 1 and moves no rule.
+
+Three commands change a rule, and each asks the user first:
+
+| Command | After the user's yes |
+| --- | --- |
+| `hub rules add "RULE"` | RULE is appended to `rules.md`. |
+| `hub rules change N "RULE"` | Rule N moves to `rules-archive.md` and RULE is appended, so it gets the last number. |
+| `hub rules end N` | Rule N moves to `rules-archive.md`. |
+
+RULE is the rule's text as the list shows it, with no leading `- `,
+and it may end in a tag:
+
+```sh
+hub rules add "keep app logs (until: never)"
+```
+
+`hub` writes the `- `. A RULE that starts with `- ` or with a space,
+or an empty one, exits 2 and shows the right form.
+
+`change` and `end` look N up in the live rules and first print the
+rule it names, as `rule 2 is: keep app logs for a day`. A number with
+no live rule exits 2 with the count of live rules. An N that is no
+number exits 2 too. A `change` to the text the rule already has exits
+2.
+
+The user is asked in the Herdr popup, on the phone, or in a terminal
+with `pde-pr-approve`, the user's command for answering. The card
+shows the change as whole lines of `rules.md`, and after the yes
+exactly those lines are written. [approval](#approval) describes the
+card.
+
+Each command waits up to 90 seconds for the answer. It prints one
+line that starts with `hub: ` for each exit but 0:
+
+| Exit | What happened | What to do next |
+| --- | --- | --- |
+| 0 | The user said yes and the change is written. The command prints a line that starts with `approved; `, such as `approved; added 1 line to rules.md`, and after a `change` or `end` a line that says the numbers may have changed. | Nothing. |
+| 1 | The approval program is not installed, has no adapter registered for the hub's rules, failed, was stopped, or ended with no result. No answer was read. | Do what the line says, which mostly is to ask the user to run `pde-installer install`. Then run the same command again. |
+| 2 | The change was refused and the user was asked nothing. | Fix what the line names, as below. |
+| 3 | The user has not answered yet. The change is written as soon as the user says yes. | Run the same command again later to read the answer. If no popup or phone question reached the user, tell them the command the line gives. |
+| 4 | The user said no, and no rule changed. | Nothing. Run the command again only when the user asks for the change. |
+| 5 | The user said yes, but the write failed and changed no file, such as when `rules.md` changed after the user was asked. | Run `hub rules` to read the rules as they are now. Then run the command with `--retry`, which asks the user again. |
+| 6 | The write was cut off, so `rules.md` and `rules-archive.md` may be half changed, and `rules-approved.json` may lack a rule's hash. | Ask the user to check both files by hand. Then run `hub rules import` with no RUN, which asks about each rule with no hash. |
+
+`hub` cannot tell whether a popup or a phone question reached the
+user, so the line of exit 3 always gives the command the user answers
+with in a terminal, `pde-pr-approve ID`. Never run it yourself, since
+only the user answers.
+
+A rerun is the same command, with the same N and RULE, from the same
+agent, before the answer to its question is read. A rerun asks nothing
+new. It reads the answer to the first question and names the rule it
+asked about, also after the first run was killed. When N names another
+rule by then, the rerun says so before the answer:
+
+```text
+this is the answer to your earlier question about the rule: keep app logs for a day
+rule 2 is now another rule: keep app logs for a week
+```
+
+After exit 0, 2, 4 or 6, or 4 hours after the question, the same
+command asks a new question and looks N up again. So does the same
+command from another agent, when `hub` can find each agent's Herdr
+name, and one after an exit 5 whose line says the rule is no longer
+in `rules.md`. `hub` keeps each question whose answer is not read yet
+in `rules-waiting.json` in the run folder.
+
+`--retry` asks the user again about the same lines after exit 5, even
+when N names another rule by then. Without it, the same command exits
+5 again. `--retry` exits 2 when its rule is no longer in `rules.md`,
+and when no earlier question of the command is kept.
+
+A command exits 2 and asks the user nothing when:
+
+- RULE or rule N holds a character outside U+0020 to U+007E, such as
+  a tab or a letter outside ASCII, or ends in a space.
+- `rules.md` already holds RULE, as a live rule, as one that ended
+  and is not pruned yet, or as one with no approval. For one with no
+  approval, the line says to run `hub rules import`.
+- `rules.md` holds the line of rule N more than once.
+- The run folder is no `herdr-hub.*` folder right in `~/.local/state`,
+  or its name is over 28 characters or holds a character outside
+  U+0020 to U+007E.
+- `rules.md`, `rules-archive.md`, `rules.md.lock`,
+  `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is a link.
+- `rules-waiting.json`, `rules-approved.json` or `rules-adopt-pending`
+  is damaged.
+
+`hub rules import` is for rules that no `add` of this run wrote. An
+approved `add` or `change` records the hash of its new line in
+`rules-approved.json`, and an approved `change` or `end` takes the
+hash of the old line out.
+
+With no RUN, `hub rules import` asks the user once to approve every
+rule that `rules.md` holds with no hash, such as one written by hand.
+A rule that ended and is not pruned yet counts too. The card shows
+each such line with two spaces before it, and the yes changes no line
+of `rules.md`. The yes also removes `rules-adopt-pending`, since the
+hashes now keep those rules live. The exits, the rerun and `--retry`
+are the ones above.
+Exit 0 prints `approved; recorded the approval of N lines of
+rules.md`. The command exits 2 and asks nothing when every rule has a
+hash, when `rules-approved.json` is damaged, and when one of the rules
+is refused as rule N is in the list above.
+
+`hub rules import RUN` copies rules from RUN, an old hub's run folder,
+and asks the user nothing. A RUN that is no whole path is read from
+the folder the command runs in, not from `--run`. The command takes
+each live rule of RUN's `rules.md` whose hash RUN's
+`rules-approved.json` holds, appends it to this run's `rules.md` and
+records its hash. It prints `copied N rules that the user approved in
+RUN; the user was not asked`, then one line for each reason it left
+rules out:
+
+| Line | What to do next |
+| --- | --- |
+| `left out N rules, already held here with an approval` | Nothing. |
+| `left out N rules, not approved there` | To keep one, run `hub rules add` with its text, which asks the user. When this run's `rules.md` already holds the line, run `hub rules import` with no RUN. |
+| `left out N rules, ended there` | Nothing. |
+| `left out N rules, ended or changed by the user in this run` | `rules-archive.md` of this run holds each one. To bring one back, run `hub rules add` with its text. When `rules.md` holds the line again, run `hub rules import` with no RUN. |
+
+A rule that was deleted from this run's `rules.md` by hand is copied
+again, since only `rules-archive.md` says that the user took a rule
+out. `hub rules import RUN` exits 2 and copies nothing when RUN or the
+run folder is one the list above refuses, when `rules-approved.json`
+of either is damaged, and with `--retry`.
+
+### approval
+
+`hub approval prepare|run` is the approval adapter of the tool
+`hub-rules`, which a registry file names, as
+`pdev/docs/reference/adapter-registry.md` says. `hub --help` does not
+list it, since no person and no agent types it. `hub rules add`,
+`change`, `end` and `import` file their change under that tool with
+`request`, the program of pdev, the approval gate. They hand the
+change over on standard input, so no request file is left in the run
+folder. pdev then starts `hub approval prepare` to check the change
+and build the card, asks the user, and starts `hub approval run` once
+after a yes. `prepare` checks each input the same, whoever filed it.
+
+pdev sends `prepare` an action and one JSON object with lists of whole
+lines, such as `{"add": ["- keep app logs for a day"]}`, and the
+folder the change was filed in, which must be the hub's run folder.
+The lists must fit the action:
+
+| Action | Lists | The change |
+| --- | --- | --- |
+| `add-rules` | `add` | Appends each line to `rules.md`. |
+| `change-rules` | `remove` and `add` | Moves each `remove` line to `rules-archive.md` and appends each `add` line. |
+| `end-rules` | `remove` | Moves each line to `rules-archive.md`. |
+| `adopt-rules` | `adopt` | Records the hash of each line and writes no line. Only `hub rules import` files it. |
+
+The object may also hold `ask`, a token that those commands make for
+each new question, since `request` answers the same
+bytes with a saved result for 4 hours. The token is not on the card,
+not in the payload and not written.
+
+`prepare` only reads files. It builds the card the user reads and the
+payload that `run` writes from the same lines, and refuses an input it
+cannot show whole. pdev then saves nothing and asks nothing.
+`prepare` refuses each case that [rules](#rules) lists for exit 2 but
+a damaged `rules-waiting.json`, which only those commands read. It
+also refuses these, which the `hub rules` commands never send:
+
+- An action not in the table, or lists that do not fit it.
+- An input that is not one JSON object, or that holds a key other
+  than the three lists and `ask`, one key twice, or a list value that
+  is not a list of text.
+- A line in any list that does not start with `- `. An empty line and
+  a heading are no rules.
+- One line listed twice.
+- A `remove` or `adopt` line that is not in `rules.md`.
+
+`prepare` resolves every link and `..` in the folder's path. The card
+and the payload hold the resolved path, so the card names the folder
+that `run` writes to. The path above the run folder's name may hold
+any character, such as a character outside ASCII.
+
+The card has the label `Hub`, the action in words, such as
+`add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
+folder's name. Its full text starts with `rules.md in DIR`, the run
+folder's whole path. Then it shows the change as a diff with each line
+whole: `-` before a removed line, `+` before an added line and two
+spaces before an adopted line.
+
+The popup's preview shows the same diff in rows of at most 37
+characters. A row that goes on with the line of the row above starts
+with `.. `. The preview holds three rows. When the diff needs more,
+the third row reads `(N more rows; v shows all)`.
+
+One line of at most 37 characters is the card's subject and is asked
+on the phone. Any other change has a count as its subject, such as
+`2 new lines`, and is answered in the Herdr popup or a terminal.
+
+`run` repeats every check of `prepare` and then writes only the
+payload. It replies with a line that names the action, one of
+`approved; added N lines to rules.md`,
+`approved; replaced N lines in rules.md`,
+`approved; moved N lines to rules-archive.md` and
+`approved; recorded the approval of N lines of rules.md`. After its
+write it records the hash of each `add` and `adopt` line in
+`rules-approved.json` and takes the hash of each `remove` line out.
+It writes nothing, and
+replies with a nonzero `exit` and `unchanged`, when:
+
+- `prepare` would refuse the action, the form of a line, the folder
+  or one of the five files. The reason is the one `prepare` gives.
+- The folder's resolved path is not the one the payload holds. The
+  reason names both paths.
+- `rules.md` lacks a `remove` or `adopt` line, holds one more than
+  once, or already holds an `add` line. The reason is
+  `rules.md changed after the user was asked; ask again`.
+- The payload is not one that `prepare` returned, such as a list.
+- `rules-approved.json` is damaged.
+
+`run` follows no symbolic link at `rules-archive.md`, at
+`rules.md.lock` or at the temporary file it writes `rules.md` through.
+A link put at the first two after the checks stops the run.
+
+Both steps exit 0 with one JSON reply on standard output. They exit 2
+with no reply when the call on standard input is not the JSON pdev
+sends or its `protocol` is not 1.
+`pdev/docs/reference/request-command.md` lists the fields of each call
+and reply.
 
 ### brief
 
 `hub brief [--run DIR]` prints what waits on the user. The first line
 is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
-`board: REASON`. Then come one line per pending pde-gh-write request,
-oldest first, such as `approval A0016cd 1h12m left app #515 merge`,
+`board: REASON`. Then come one line per pending request of any tool,
+oldest first, such as `approval A0016cd 1h12m left merge #515, demo/app`,
 then `reviews.md` and one section per open question, or
 `Nothing waits on the user.` It reads no session wait, which only
-`hub waiting` prints. A pending request past pde-gh-write's
-four-hour expiry does not show. A question's section starts
+`hub waiting` prints. The text after the time left comes from
+the `card` object in the request's file, as `hub requests` shows it.
+A pending request does not show
+once it expires, four hours after its last change. Nor does a request
+in state `needs a newer hub` or `unknown version`, which
+[requests](#requests) explains. A line
+`requests: 2 files need a newer hub` counts the files in state
+`needs a newer hub` that changed in the last four hours. Update `hub`
+to read them. A
+question's section starts
 `Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
 number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
 under the title, a `Check first: the user wrote in NAME TIME` line
@@ -799,21 +1142,37 @@ PC, oldest first. `session-review`'s day review reads it.
 
 ### requests
 
-`hub requests [--json]` reads every pde-gh-write request file and
+`hub requests [--json]` reads every approval request file and
 prints one row per request, newest change first: each live session's
 requests changed in the last day, and every open request whatever
 its session. SESSION is `-` when no live session filed it, and AGE
 counts from the last change.
 
 ```text
-REF      SESSION           STATE    AGE    PULL REQUEST
-Aaa0004  demo-008-impl     pending  5m     app #20 merge
-Aaa0002  demo-007-impl     expired  5h00m  app #20 merge
+REF      SESSION           STATE    AGE    SUMMARY
+Aaa0004  demo-008-impl     pending  5m     merge #20, demo/app
+Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ project
 ```
 
 STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when pde-gh-write no
-longer runs it. Only `pending` waits on the user. A `running` request
+request four hours after its last change, when it can no longer
+run. A file whose version is a whole number larger than the one this
+hub knows shows `needs a newer hub`, at any age. A newer pdev wrote it
+and may still answer or run it. The hub cannot tell whether it waits,
+so it never counts the file as open. `hub clean` keeps the session
+that filed it for four hours after the file's last change, with the
+reason `request needs a newer hub`. Update `hub` to read its state.
+A file with no version, or with any other version, shows
+`unknown version`. No pdev answers or runs such a file, and the hub
+never counts it as open. `hub clean` keeps the session that filed it
+for only an hour after the file's last change, as it does for a
+request that ran. SUMMARY comes from the
+`card` object every tool saves in its
+request file: the tool's label when the card has one, the action and
+its target, then the place. A card with a label and no action shows
+`Tracker, PROJ project`. It is `-` for a file with no card or an
+empty one. `--json` gives it under the `summary` key. Only `pending`
+waits on the user. A `running` request
 that old is a run that died; it shows only as a live session's
 request. With no rows it prints
 `No requests from live sessions in the last day.` A last line
@@ -824,9 +1183,9 @@ request. With no rows it prints
 `hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
 starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
 and gives it FILE to follow. Run it in the hub's own pane.
-`--harness opencode` starts OpenCode on the newest
-`--model '...'` line of `rules.md`. `--harness regent` starts Pi
-through `regent` on the newest `--regent-model '...'` line, such as
+`--harness opencode` starts OpenCode on the last `--model '...'`
+in a live rule of `rules.md`. `--harness regent` starts Pi through
+`regent` on the last `--regent-model '...'` in a live rule, such as
 `--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
 part after `#` is Pi's thinking level. Without `--harness`, the next
 hub runs in the program this hub runs in. Prints:
@@ -845,11 +1204,12 @@ The next hub's session title is NAME and then the heading of FILE,
 and a review session's title comes from its review handoff the same
 way, as [launch](#launch) says for a worker with no card.
 
-- Exits 3 before it starts anything when `rules.md` has no line for
-  the harness, the `--regent-model` line names no thinking level,
-  FILE does not exist, or it runs outside the hub's pane.
+- Exits 3 before it starts anything when no live rule names a model
+  for the harness, the `--regent-model` line names no thinking level,
+  FILE does not exist, or it runs outside the hub's pane. When only an
+  unapproved rule names the model, the line says to run `hub rules import`.
 - Exits 3 before it starts anything with `pi does not list the model
-  MODEL; fix the --regent-model line in rules.md`, or with
+  MODEL; run hub rules add with a --regent-model rule that names a model pi lists`, or with
   `regent: FILE is missing; run pde-installer install` when the
   regent copy or the Claude bridge is missing.
 - Exits 1 before it starts anything when `regent --pi-args` or
@@ -892,6 +1252,113 @@ now`.
 `handoff` and `adopt` also move the hubs to the top of the sidebar,
 as `gather` does. When that fails, they add
 `could not put the hubs on top: REASON; hub gather tries again`.
+
+### start
+
+`hub start [--run DIR] KEY [--role impl|plan] [--model MODEL]
+[--dry-run] [--json]` starts the worker of the todo card KEY with no
+handoff written by hand. It writes the handoff from the card's title,
+Context, Acceptance Criteria, Decisions and linked plans, and from
+the row of the card's project in `hub-projects.toml`. The handoff
+goes to `~/.local/state/pde/handoffs/YYYYMMDD-<key>-<role>.md`, and
+the same card and row always give the same text. The rest is what
+`launch` does, with the worker named after the key and the role, such
+as `demo-007-impl`, in the folder the row's `repo` names. Prints
+`wrote PATH` for the handoff, then the lines of `launch`.
+
+`--role impl`, the default, tells the worker to build the card and
+open its pull request. `--role plan` tells it to write the card's
+plan and build nothing. The model comes from `pde_route.py`, the
+script of the `model-routing` skill, which is asked for the job kind
+`orchestrator` for `impl` and `plan-write` for `plan`. `--model MODEL`
+skips the script.
+
+`--dry-run` prints the handoff. It moves no card, writes no handoff,
+starts no worker and runs no routing script. With `--json` it prints
+one line instead, such as `{"handoff":"PATH","model":"MODEL"}`, and
+`--json` alone is a usage mistake. `--dry-run --json` asks the
+routing script unless `--model` gives the model. The script logs its
+pick and sends the model a one-line job, so it can take a minute. A
+dry run still finds the run folder.
+
+It exits 3 before it moves the card or starts a worker, with the
+first of these lines that fits:
+
+- `no card KEY` when `card list` holds no such card.
+- `KEY not todo (STAGE): only a todo card starts`.
+- `KEY no criteria: add a checkbox under Acceptance Criteria`.
+- `KEY waits on DEP: finish DEP or take it out of depends_on` when
+  DEP, an entry of its `depends_on`, is a card that is not done or
+  was dropped, or names no card.
+- `KEY paused; handoff PATH: start it from that handoff with hub launch`
+  when the newest `paused; handoff PATH` line in the card's Log, in
+  any letter case, has no later move to `active`.
+- `KEY project not mapped: add [project.NAME] to FILE` when the
+  projects file has no row for the card's project.
+- `KEY handoff exists: move PATH away or start with hub launch` when
+  a file at the handoff's path holds other text, such as a handoff
+  written by hand. A start never replaces a file, and it keeps one
+  that already holds the same text. A dry run does not look for the
+  file.
+
+It also exits 3 for a key too long for a worker's name. It exits 1
+with `FILE: REASON` when the projects file does not parse or the
+row's `repo` is not an existing folder, and with `SCRIPT: REASON`
+when the routing script fails.
+
+Once the handoff is written, it fails as `launch` does, and the
+handoff file stays. `launch` refuses before the move when a live
+agent already has the worker's name (exit 3), and when `card`
+refuses the move to active, such as past the active limit (exit 1).
+Nothing else changed then, so run `start` again once the cause is
+gone. If the card changed meanwhile, a start on the same day gets
+the `handoff exists` line above.
+
+A failure after the move begins
+`wrote PATH for MODEL, moved KEY to active, but REASON`. PATH is the
+handoff and MODEL the model the worker was to run on. The card is
+active now, so a second `start` is refused with `not todo`. Finish
+the start with `launch` instead, from the folder the row's `repo`
+names, since `launch` opens the worker in the current folder:
+
+```sh
+cd /srv/demo
+hub launch demo-007-impl PATH --model MODEL
+```
+
+A failure after the worker started begins
+`wrote PATH for MODEL, started NAME` and lists each later step that
+finished, so the hub does the rest by hand, as `launch` says.
+
+`~/.config/pde/hub-projects.toml` has one row for each project, a
+table named `[project.NAME]`, where NAME is the `project` field of
+the project's cards. A NAME that holds anything but ASCII letters,
+digits, `_` and `-` goes in double quotes, such as
+`[project."Dev Env"]`, and the `project not mapped` line prints it
+that way. The user writes the file, and no command changes it. A
+missing file maps no project.
+
+```toml
+[project.Demo]
+repo = "/srv/demo"
+default_branch = "main"
+extra_instructions = "Run make check before each commit."
+goals = ["/srv/demo-docs/roadmap.md"]
+```
+
+- `repo`: the folder the worker opens in. It must be the absolute
+  path of a folder that exists. `~/Projects/demo` exits 1 with
+  `[project.Demo] repo must be an absolute path`, and a path that is
+  no folder with `[project.Demo] repo PATH is not a folder`. A dry
+  run checks both too.
+- `default_branch`: the branch a pull request targets.
+- `extra_instructions`: text that the handoff of each of the
+  project's cards holds.
+- `goals`: the project's design docs and roadmaps, which the handoff
+  lists.
+
+Only `repo` is required. An unknown field fails the whole file, for
+every project.
 
 ### launch
 
@@ -968,9 +1435,9 @@ NAME`, or `hub watch runs; it watches the workers of NAME`.
 
 The watch is one program per machine, outside every chat. Every 5
 seconds it reads each `~/.local/state/herdr-hub.*` run that has a
-hub. It prods a worker that `launch` or `adopt` added to the run and
-that sat idle 10 minutes owing a report, once for each report it
-owes. A worker owes a report from when it was added, and again from
+hub. It prods a worker that `start`, `launch` or `adopt` added to the
+run and that sat idle 10 minutes owing a report, once for each report
+it owes. A worker owes a report from when it was added, and again from
 each message that reaches it. A worker two runs added belongs to the
 one that added it last. A worker started by an older `hub`, which
 added no workers, is watched only after `hub adopt NAME`. When the
@@ -1099,8 +1566,8 @@ more.
 
 `hub clean [--run DIR] [--dry-run]` closes the tab of each `to-close`
 session and parks each `to-park` session. It acts only on tabs that
-hold a session of DIR's run: those `hub launch` started from DIR,
-those that reported to DIR, and the old hubs DIR handed off from. A
+hold a session of DIR's run: those `start` or `launch` started from
+DIR, those that reported to DIR, and the old hubs DIR handed off from. A
 tab with none of them stays open, except in a finished auto run's
 workspace, as the next paragraph says. A finished `to-close` session of
 another run closes with a tab it shares with DIR's sessions, and the
@@ -1169,13 +1636,15 @@ record, adds the session to its card and closes its tab. Prints
 ### board
 
 `hub board` opens on its first screen, sized for a 40x16 phone
-screen. A red `!` row names each fault on top, then four blocks
-follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE and IN REVIEW. Each
-block's heading ends in the key of its page, such as `[3]`. Below
-100 columns the blocks stack and show 3, 1, 2 and 0 rows; from 100
-columns WAITING ON YOU and SINCE YOU LEFT sit left of ACTIVE and
-IN REVIEW, and show 6, 7, 2 and 6 rows. A block with more rows ends
-in a dim fold row that sums up the rest, such as
+screen. A red `!` row names each fault on top, then five blocks
+follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE, IN REVIEW and QUEUE.
+Each block's heading ends in the key of its page, such as `[3]`.
+Below 100 columns the blocks stack and show 3, 1, 2, 0 and 0 rows;
+from 100 columns WAITING ON YOU and SINCE YOU LEFT sit left of
+ACTIVE, IN REVIEW and QUEUE, and show 6, 7, 2, 6 and 0 rows. When
+the other blocks are full, a 40x16 screen has no row left for the
+QUEUE heading, and moving the choice down scrolls to it. A block
+with more rows ends in a dim fold row that sums up the rest, such as
 `+ run 24 hub and 2 old questions`, `+ 1 report`,
 `+ 3 more, 1 at work` or `+ 2 more`. WAITING ON YOU's fold row names
 an auto run's hub by its run, and calls a question not asked today
@@ -1221,6 +1690,9 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - IN REVIEW counts the cards in review the same way, then the pull
   requests with a failed check, such as `13, max 12 · 1 PR fails`.
   Below 100 columns it shows only its heading.
+- QUEUE shows only its heading, with how many cards are todo and how
+  many of those are ready to start, such as `118 todo · 12 ready`.
+  Page 6's project filter does not change the two counts.
 - A row starts with its status word: `you` waits on the user, `run`
   a worker is at work on it, `idle` it has a worker and none is at
   work, `none` it has no worker and `rev` to review. Page 5's pull
@@ -1236,15 +1708,16 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   session have no card field, so the board takes the card key from
   the first word that holds the key of a card on the board, such as
   `DEMO-KB-001` from the session name `demo-kb-001-build`.
-- Keys 1 to 5 open the pages, each under a breadcrumb such as
+- Keys 1 to 6 open the pages, each under a breadcrumb such as
   `< 3 ACTIVE`: 1 WAITING ON YOU, 2 SINCE YOU LEFT, 3 ACTIVE,
-  4 SESSIONS AND MACHINE and 5 IN REVIEW AND PULL REQUESTS. Tab steps
-  through the pages and back to the first screen. A tap on the
+  4 SESSIONS AND MACHINE, 5 IN REVIEW AND PULL REQUESTS and 6 QUEUE.
+  Tab steps through pages 1 to 5 and back to the first screen, and
+  leaves page 6 out. A tap on the
   breadcrumb, Esc or q goes back, and the first screen chooses again
   the row it had. ? opens the help of the first screen or of the open
   page. r reads again, and q quits from the first screen. Ctrl-C
   quits from anywhere. The board also reads again every 10 seconds.
-- The first screen picks rows as pages 1, 3 and 5 do: j, k, the
+- The first screen picks rows as pages 1, 3, 5 and 6 do: j, k, the
   up and down arrows, the page keys or the wheel move the choice,
   drawn reversed across the row, and Enter, space or a tap acts on
   it. From 100 columns, h, l or the left and right arrows move the
@@ -1263,8 +1736,8 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - Below 100 columns the first screen's bottom line reads
   `4 sessions and machine` with `? help` at its right end. From 100
   columns it lists each page's key, help and quit:
-  `1 waiting  2 since  3 active  4 sessions and machine  5 review  ? help  q quit`.
-  On pages 1 to 5 the bottom line reads `esc back  ? help` and the
+  `1 waiting  2 since  3 active  4 sessions and machine  5 review  6 queue  ? help  q quit`.
+  On pages 1 to 6 the bottom line reads `esc back  ? help` and the
   status. On a details page and a help page it reads
   `tap or q to go back`.
 - `NO_COLOR` turns colors off. Each color means one thing: cyan at
@@ -1276,7 +1749,7 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   marks, event times and the Idle and Draft counts are dim. Group
   names are bold in the default color, and their counts take the
   color. Page 4's session rows keep the default color.
-- Pages 1, 3 and 5 list cards by group. An open group shows four
+- Pages 1, 3, 5 and 6 list cards by group. An open group shows four
   rows, six in WAITING ON YOU and IN REVIEW, then `+ N more`. Page 1
   has no group heading. A tap on a heading folds or opens it, and a
   tap on a row opens its details. j, k, the arrow and page keys or
@@ -1295,11 +1768,13 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   events, one line each with its time and word, such as
   `   10:40 report`, and the row then ends in its event count. Another
   tap hides them. j, k, the page keys or the wheel scroll the page.
-- Page 3 lists WORKING, NO WORKER, IDLE, BLOCKED, UP NEXT and DRAFT,
-  and its breadcrumb carries the ACTIVE counts. BLOCKED and DRAFT
-  start folded, and BLOCKED shows only when it holds a card. IDLE is
-  folded below 100 columns and open from 100, and a tap folds or
-  opens it until the width crosses 100 again.
+- Page 3 lists WORKING, NO WORKER, IDLE and BLOCKED, and its
+  breadcrumb carries the ACTIVE counts. BLOCKED starts folded and
+  shows only when it holds a card. IDLE is folded below 100 columns
+  and open from 100, and a tap folds or opens it until the width
+  crosses 100 again. The todo and draft cards are on page 6, so
+  page 3 has no `group:todo`, `more:todo`, `group:draft` or
+  `more:draft`.
 - Page 4 shows the faults as red `!` rows, or a green
   `hub watcher ok` row when there is none. Then come the file-watch
   slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`)
@@ -1337,6 +1812,28 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
   PULL REQUESTS. The IN REVIEW heading adds its limit,
   such as `, max 12`, and the OTHER PULL REQUESTS heading its failing
   count, such as ` · 1 failing`.
+- Page 6 lists the todo and draft cards in three groups. READY holds
+  the todo cards that can start. WAITING ON DEP holds the todo cards
+  held back by a card in `depends_on`, each with a line below such
+  as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no
+  acceptance criteria, then the draft cards, and starts folded. A
+  row starts with `you` when its card's next step is the user's.
+  f shows one project at a time, each project with a todo or draft
+  card in turn, then all again. A card with no project shows only
+  under `all`. o switches the sort between `in-progress first`, the
+  order `card list` gives, and `needs-you first`, which puts the
+  `you` rows on top of each group. The top line names both, such as
+  `< 6 QUEUE  all  in-progress first` or
+  `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project
+  name with `~`. f and o do nothing on the other pages and on the
+  first screen, and a new board starts on `all` and
+  `in-progress first`. The element ids are `group:ready`,
+  `group:waiting-on-dep` and `group:draft` on the headings,
+  `more:ready`, `more:waiting-on-dep` and `more:draft` on the
+  `+ N more` rows, and `card:KEY` on a card's row, such as
+  `card:DEMO-KB-007`. The filter and the sort have no element. Read
+  them from `lines[0]`, the top line in the JSON that `--dump` and
+  `--send` print.
 - A card's details page lists its open questions under the title,
   and each worker's status line with its age, such as
   `api-build 12m ago: tests pass`. It prints the step that `--json`
@@ -1442,12 +1939,14 @@ board's status, such as `away 1h29m · read 10:42 0.6s`.
 - The first screen's element ids are `status`, `fault:N`, and for
   each block `block:SLUG` on its heading, `SLUG:N` on its rows and
   `more:SLUG` on its fold row, where SLUG is `waiting`, `since`,
-  `active` or `review`. The chosen row is `chosen`, and a tap on a
-  row does what Enter on it does. The bottom line holds `open:SLUG`,
-  with `machine` for page 4, and `help`. A row the fold row sums up
-  comes hidden, with its page's key as the step that shows it, such
-  as `press 3`. A row scrolled off comes hidden with `press pageup` or
-  `press pagedown`, as on the list pages.
+  `active`, `review` or `queue`. The QUEUE block has only
+  `block:queue`, since it has no rows and no fold row. The chosen row
+  is `chosen`, and a tap on a row does what Enter on it does. The
+  bottom line holds `open:SLUG`, with `machine` for page 4, and
+  `help`. A row the fold row sums up comes hidden, with its page's
+  key as the step that shows it, such as `press 3`. A row scrolled
+  off comes hidden with `press pageup` or `press pagedown`, as on the
+  list pages.
 - `--listen` shows the live board and also takes steps from
   `board.sock` in `~/.local/state/pde/hub`. From another
   terminal, `hub board --send 'STEP'` does one step on it and
