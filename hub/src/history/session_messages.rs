@@ -1,10 +1,13 @@
 //! Does the work of `hub transcript`. It prints one session's messages
 //! as JSON, from any program hub reads, for `session-review`'s scripts.
+//! With `--card` it prints each session of a card.
 
 use std::path::{self, Path};
 
 use serde::Serialize;
 
+use super::card_history::read_card_or_refuse;
+use crate::external::cards::CardKey;
 use crate::external::programs::{ProgramError, ProgramName, SessionRef, Transcript};
 use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
@@ -38,12 +41,51 @@ pub fn run_transcript(
     program: Option<ProgramName>,
 ) -> Result<Outcome, HubError> {
     let session = find_session_to_read(tools, session, program)?;
-    let program = tools.programs.get(session.program);
-    let Some(transcript) = program.read_transcript(&session.id)? else {
+    let Some(line) = read_transcript_line(tools, &session)? else {
         return Err(HubError::Program(ProgramError::NoSession {
             program: session.program,
             session: session.id,
         }));
+    };
+    Ok(Outcome::from_line(line))
+}
+
+/// Prints the transcript of each session of the card, oldest first,
+/// one line of JSON for each, in the form `run_transcript` prints. A
+/// card outlives its sessions, so a session its program no longer has,
+/// or an ID of no program's shape, is left out and named on standard
+/// error. A card with no sessions prints nothing.
+///
+/// # Errors
+///
+/// `HubError::NotDone` when no card has this key. `HubError::Card`
+/// when the card cannot be read, and `HubError::Program` when a
+/// program's data cannot be read.
+pub fn run_card_transcripts(tools: &Tools<'_>, key: &CardKey) -> Result<Outcome, HubError> {
+    let note = read_card_or_refuse(tools.cards, key)?;
+    let mut lines = Vec::new();
+    for id in &note.sessions {
+        let line = match SessionRef::from_typed_id(id) {
+            Some(session) => read_transcript_line(tools, &session)?,
+            None => None,
+        };
+        match line {
+            Some(line) => lines.push(line),
+            None => eprintln!("hub: left out session {id}, which no program has"),
+        }
+    }
+    Ok(Outcome { lines })
+}
+
+/// Returns the line of JSON for one session, or `None` when its
+/// program has no such session.
+fn read_transcript_line(
+    tools: &Tools<'_>,
+    session: &SessionRef,
+) -> Result<Option<String>, HubError> {
+    let program = tools.programs.get(session.program);
+    let Some(transcript) = program.read_transcript(&session.id)? else {
+        return Ok(None);
     };
     let context_tokens = match program.read_context_tokens(&session.id) {
         Err(ProgramError::NotSupported { .. }) => None,
@@ -57,7 +99,7 @@ pub fn run_transcript(
     };
     let line = serde_json::to_string(&printed)
         .expect("a transcript serializes, since every map in it has text keys");
-    Ok(Outcome::from_line(line))
+    Ok(Some(line))
 }
 
 /// Returns the session `typed` names, else the session this command

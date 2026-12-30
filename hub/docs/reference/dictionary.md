@@ -34,7 +34,7 @@ folder under `src/` and one folder under `src/commands/`.
 | auto | Auto runs, which build approved cards without the user. |
 | board | The full-screen view of cards, questions, pull requests and sessions. |
 | layout | The Herdr sidebar, the user's desk and the "needs you" mark. |
-| history | What happened in past sessions: what the user typed, transcripts, model use and last week's message count. |
+| history | What happened in past sessions and to a card: what the user typed, transcripts, model use, last week's message count and a card's timeline. |
 
 ## Code
 
@@ -166,4 +166,5 @@ folder under `src/` and one folder under `src/commands/`.
 | Word | Means |
 | --- | --- |
 | transcript | One session's messages as JSON, from `hub transcript`. |
+| timeline | One card's Log lines and the hub's events about it from the last 7 days, in time order, from `hub timeline`. |
 | model step | One reply of a model, with its tokens, as `hub usage` lists. |
