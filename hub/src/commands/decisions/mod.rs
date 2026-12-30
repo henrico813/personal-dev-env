@@ -1,0 +1,10 @@
+//! Lists the command files of the decisions capability.
+
+pub mod answer;
+pub mod approval;
+pub mod ask;
+pub mod brief;
+pub mod picks;
+pub mod requests;
+pub mod rules;
+pub mod waiting;

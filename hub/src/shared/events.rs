@@ -12,7 +12,6 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::HubError;
-use super::messages::MessageId;
 use super::run_folder::RunFolder;
 use crate::external::cards::{CardBoardCounts, CardKey};
 use crate::external::git::ChangedFile;
@@ -20,6 +19,12 @@ use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
 const REASON_LIMIT: usize = 300;
+
+/// A message's file name without its state, such as
+/// `docs-fix.20261110-221502.1`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct MessageId(pub(crate) String);
 
 /// One line of the event log.
 #[derive(Serialize, Deserialize)]

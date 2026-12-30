@@ -1,0 +1,13 @@
+//! The tests of each `hub` command and work file, in files laid out
+//! as `src/` is, so `cargo test park::` runs the `hub park` tests.
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod board;
+mod commands;
+mod decisions;
+mod history;
+mod sessions;
+mod shared;
+mod watch;

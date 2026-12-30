@@ -549,9 +549,9 @@ of either is damaged, and with `--retry`.
 
 `hub approval prepare|run` is the approval adapter of the tool
 `hub-rules`, which a registry file names, as
-`pdev/docs/reference/adapter-registry.md` says. `hub --help` does not
-list it, since no person and no agent types it. `hub rules add`,
-`change`, `end` and `import` file their change under that tool with
+`pdev/docs/reference/adapter-registry.md` says. No person and no
+agent types it. `hub rules add`, `change`, `end` and `import` file
+their change under that tool with
 `request`, the program of pdev, the approval gate. They hand the
 change over on standard input, so no request file is left in the run
 folder. pdev then starts `hub approval prepare` to check the change

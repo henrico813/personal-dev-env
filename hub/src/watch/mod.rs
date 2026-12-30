@@ -1,41 +1,41 @@
-//! Runs `hub watch`, one program per machine that runs outside every
-//! chat and watches every run on this machine whose log names a hub,
-//! and `hub wait`, which a worker uses to wait on a long job. Read
-//! `run_watch`, then `check_once`. The watch does only what the hub
-//! never does. It prods a worker whose wait ended, and an idle worker
-//! that owes its run a report, once per owed report. It marks
-//! a blocked worker "needs you". A prod is a line
-//! the watch has Herdr type into a worker's pane. A report that waits 10 minutes with no
-//! `run_next` line goes back to the hub, as a line its next `run_next`
-//! call prints, and to the user's phone only when the hub is gone. It also
-//! asks each idle session past the handoff point to hand off, with or
-//! without a hub. The watch never types into a hub's pane, so the
-//! user's own chat gets nothing from it. The phone also hears of each
-//! new failed or skipped `pde-installer update`, and of each auto run
-//! that stalls. It puts back the hubs and the desk that a Herdr restart
-//! dropped from the sidebar's "go to" list, on this machine in every
-//! check and on saved machines every 5 minutes. Once a minute it starts
-//! the jobs of the job file that are due.
+//! Does the work of `hub watch`, one program per machine that runs
+//! outside every chat and watches every run on this machine whose log
+//! names a hub, and of `hub wait`, which a worker uses to wait on a
+//! long job. Read `run_watch`, then `check_once`. The watch does only
+//! what the hub never does. It prods a worker whose wait ended, and an
+//! idle worker that owes its run a report, once per owed report. It
+//! marks a blocked worker "needs you". A prod is a line the watch has
+//! Herdr type into a worker's pane. A report that waits 10 minutes with
+//! no `run_next` line goes back to the hub, as a line its next
+//! `run_next` call prints, and to the user's phone only when the hub is
+//! gone. It also asks each idle session past the handoff point to hand
+//! off, with or without a hub. The watch never types into a hub's pane,
+//! so the user's own chat gets nothing from it. The phone also hears of
+//! each new failed or skipped `pde-installer update`, and of each auto
+//! run that stalls. It puts back the hubs and the desk that a Herdr
+//! restart dropped from the sidebar's "go to" list, on this machine in
+//! every check and on saved machines every 5 minutes. Once a minute it
+//! starts the jobs of the job file that are due.
 //!
 //! Its parts live beside it. `events` keeps its own kinds of line in
-//! the run's log, `wait` keeps workers' waits, `handoff_ask` asks for
-//! handoffs, `stall` finds a stalled auto run for the watch and for
-//! `hub auto now`, `update` reads the update's result, `notices` tells
-//! the phone of new waits while the user is away, `jobs` runs the job
-//! file's jobs,
-//! and `background`, `process` and `phone` start the watch, check a PID
-//! and alert the phone.
+//! the run's log, `wake_after_job` keeps workers' waits,
+//! `handoff_asks` asks for handoffs, `news` finds what `hub next`
+//! prints, `update` reads the update's result, `notices` tells the
+//! phone of new waits while the user is away, `jobs` runs the job
+//! file's jobs, and `background`, `process` and `phone` start the
+//! watch, check a PID and alert the phone. `auto::stall` finds a
+//! stalled auto run for the watch and for `hub auto now`.
 
 pub mod background;
 mod events;
-pub(crate) mod handoff_ask;
+pub(crate) mod handoff_asks;
 pub mod jobs;
+pub mod news;
 mod notices;
 mod phone;
 mod process;
-pub(crate) mod stall;
 mod update;
-pub mod wait;
+pub mod wake_after_job;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -47,20 +47,22 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jiff::{SignedDuration, Timestamp, Zoned};
 
-use crate::commands::{Outcome, auto, sidebar};
+use crate::auto::{self, stall};
+use crate::decisions::questions::read_open_questions;
+use crate::decisions::waits::sync_marks_now;
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::Program;
+use crate::layout::sidebar;
+use crate::messages::queue::{self, Delivery, MessageCounts, Target};
+use crate::sessions::{facts, hub_names};
+use crate::shared::Outcome;
 use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
-use crate::shared::messages::{self, Delivery, MessageCounts, Target};
-use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
 use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in, list_run_folders};
-use crate::shared::waits::sync_marks_now;
 use crate::shared::{HubError, Tools};
-use crate::shared::{facts, hub_names};
 use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
 use jobs::{JobPaths, JobsMemory};
-use wait::WaitFile;
+use wake_after_job::WaitFile;
 
 pub use phone::PhoneBackoff;
 pub(crate) use phone::send_phone_notification;
@@ -472,7 +474,7 @@ pub fn check_once(
     // name, and the ask must never go to a hub's pane.
     if every_run_read {
         let held: Vec<_> = read_runs.iter().map(|(_, workers)| &workers.held).collect();
-        let asked = handoff_ask::ask_for_handoffs(
+        let asked = handoff_asks::ask_for_handoffs(
             tools,
             &agents,
             &hubs,
@@ -498,7 +500,7 @@ fn prod_waits_and_read_run(
     now: &Zoned,
     failures: &mut Vec<String>,
 ) -> Result<RunWorkers, HubError> {
-    let held = messages::count_messages(&watched.run)?;
+    let held = queue::count_messages(&watched.run)?;
     let open_waits = prod_ended_waits(tools, &watched.run, agents, &held, prodded, now, failures)?;
     let reported = watched.run.list_reported_names()?;
     Ok(RunWorkers {
@@ -511,13 +513,13 @@ fn prod_waits_and_read_run(
 /// Returns what a run whose hub is gone says about its workers, with
 /// every wait counted as open, and prods nobody.
 fn read_run_claims(watched: &WatchedRun) -> Result<RunWorkers, HubError> {
-    let open_waits = wait::list_waits(&watched.run)?
+    let open_waits = wake_after_job::list_waits(&watched.run)?
         .into_iter()
         .map(|wait| wait.name)
         .collect();
     Ok(RunWorkers {
         reported: watched.run.list_reported_names()?,
-        held: messages::count_messages(&watched.run)?,
+        held: queue::count_messages(&watched.run)?,
         open_waits,
     })
 }
@@ -605,7 +607,7 @@ fn prod_ended_waits(
     failures: &mut Vec<String>,
 ) -> Result<BTreeSet<String>, HubError> {
     let mut open = BTreeSet::new();
-    for wait in wait::list_waits(run)? {
+    for wait in wake_after_job::list_waits(run)? {
         match prod_if_wait_ended(tools, run, agents, held, prodded, &wait, now) {
             Ok(false) => {}
             Ok(true) => {
@@ -638,7 +640,7 @@ fn prod_if_wait_ended(
         // Herdr can leave a worker out of its list for a moment, as
         // after a restart, so its wait stays until its deadline.
         if now.timestamp() >= wait.deadline {
-            wait::remove_wait_if_unchanged(run, wait)?;
+            wake_after_job::remove_wait_if_unchanged(run, wait)?;
         }
         return Ok(false);
     };
@@ -649,7 +651,7 @@ fn prod_if_wait_ended(
     // Removing first means a removal that keeps failing cannot prod the
     // worker at every check. The worker may have written a newer wait
     // since the list.
-    wait::remove_wait_if_unchanged(run, wait)?;
+    wake_after_job::remove_wait_if_unchanged(run, wait)?;
     let text = format!("your wait ended, since {why}. Check the job and go on.");
     if prod_worker(tools, agent, held_count, &text)? {
         record_prod(run, agent, &format!("wait ended, {why}"), now)?;
@@ -690,7 +692,7 @@ fn find_owed_since(
 /// not while the user is in the worker's pane, or while the hub holds
 /// a message for it.
 fn can_prod_now(agent: &Agent, held_count: usize) -> bool {
-    messages::choose_delivery(&Target::Live(agent.clone()), held_count) == Delivery::Now
+    queue::choose_delivery(&Target::Live(agent.clone()), held_count) == Delivery::Now
 }
 
 /// Has Herdr type the prod into the worker's pane, only when a held
@@ -719,7 +721,7 @@ fn prod_worker(
                 ..
             } = error
             {
-                messages::submit_pasted_text(tools.herdr, &agent.name);
+                queue::submit_pasted_text(tools.herdr, &agent.name);
             }
             Ok(true)
         }

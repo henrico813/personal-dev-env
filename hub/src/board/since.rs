@@ -5,10 +5,10 @@
 
 use std::collections::BTreeSet;
 
-use super::away::{self, AwayEvent};
 use super::queue::CardLine;
+use super::since_events::{self, AwayEvent};
 use crate::external::cards::CardKey;
-use crate::shared::hub_names;
+use crate::sessions::hub_names;
 
 /// One SINCE YOU LEFT row, the events of one card, newest first.
 pub(super) struct CardEvents<'a> {
@@ -62,7 +62,7 @@ pub(super) fn group_events_by_card<'a>(
 ) -> Vec<CardEvents<'a>> {
     let mut rows: Vec<CardEvents<'a>> = Vec::new();
     for event in events {
-        let card = away::find_event_card(event, board);
+        let card = since_events::find_event_card(event, board);
         let run = match card {
             Some(_) => None,
             None => find_event_run(event),
@@ -92,7 +92,7 @@ fn find_event_run(event: &AwayEvent) -> Option<u64> {
 }
 
 /// Returns an event's word, `report`, `new worker` or `finished`, from
-/// the lines `away::read_events`, `hub launch`, `hub start` and the
+/// the lines `since_events::read_events`, `hub launch`, `hub start` and the
 /// parking of a worker write. Any other event, such as a `closed` line
 /// or the hub's own note, gives its own text, since its source names no
 /// word.
