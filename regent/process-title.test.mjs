@@ -10,7 +10,7 @@ function makeFakePi() {
 
 describe("registerProcessTitle", () => {
   /** Herdr misses a hub whose process is not named pi at start, so the rename must wait for the first prompt. */
-  test("keeps pi until the first prompt", () => {
+  test("renames to regent only after the first prompt", () => {
     const pi = makeFakePi();
     const proc = { title: "pi" };
 

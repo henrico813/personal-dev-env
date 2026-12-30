@@ -9,7 +9,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /** The part of `process` this changes, so a test can pass a stand-in. */
-export type TitledProcess = { title: string };
+type TitledProcess = { title: string };
 
 /** Renames `proc` to `regent` when the first prompt starts a turn. */
 export function registerProcessTitle(pi: Pick<ExtensionAPI, "on">, proc: TitledProcess = process): void {
