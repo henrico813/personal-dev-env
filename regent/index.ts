@@ -35,6 +35,8 @@ import { registerUsage, USAGE_HELP } from "./usage.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
 export default function hubView(pi: ExtensionAPI): void {
+  // Pi titles every process `pi`, so without this a hub looks like a plain Pi session in `ps`.
+  process.title = "regent";
   // The launcher loads regent before the Claude bridge, so masking and refusal run before the bridge sees a call or result.
   registerSecretMasking(pi);
   registerScratchDeleteRefusal(pi);
