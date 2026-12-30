@@ -14,14 +14,16 @@
 //! of each auto run that stalls. It puts back the hubs and the desk
 //! that a Herdr restart dropped from the sidebar's "go to" list, on
 //! this machine in every check and on saved machines every 5 minutes.
-//! Once a minute it starts the jobs of the job file that are due.
+//! Once a minute it starts the jobs of the job file that are due. A
+//! thread of its own probes the network share the share file names,
+//! and clears it when it hangs.
 //!
 //! Its parts live beside it. `events` keeps its own kinds of line in
 //! the run's log, `wake_after_job` keeps workers' waits,
 //! `handoff_asks` asks for handoffs, `news` finds what `hub next`
 //! prints, `update` reads the update's result, `notices` tells the
 //! phone of new waits while the user is away, `jobs` runs the job
-//! file's jobs, and `background`, `process` and `phone` start the
+//! file's jobs, `share` clears a hung share, and `background`, `process` and `phone` start the
 //! watch, check a PID and alert the phone. `auto::stall` finds a
 //! stalled auto run for the watch and for `hub auto now`.
 
@@ -33,6 +35,7 @@ pub mod news;
 mod notices;
 mod phone;
 mod process;
+pub mod share;
 mod update;
 pub mod wake_after_job;
 
@@ -61,6 +64,7 @@ use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in, list_run_fo
 use crate::shared::{HubError, Tools};
 use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
 use jobs::{JobPaths, JobsMemory};
+use share::SharePaths;
 use wake_after_job::WaitFile;
 
 pub use phone::PhoneBackoff;
@@ -129,6 +133,9 @@ pub struct WatchOptions {
     pub program: PathBuf,
     /// The job file and the folder where each job's runs are kept.
     pub jobs: JobPaths,
+    /// Where the share check reads its file and writes the clear
+    /// command's output.
+    pub share: SharePaths,
 }
 
 /// How `hub watch start` names its hub and starts the watch, built by
@@ -240,7 +247,8 @@ struct RunWorkers {
 /// clears the "needs you" marks from the wait list in the first check
 /// and every `MARKS_EVERY` after. It removes old job runs once at
 /// start, and starts the due jobs in the first check and every
-/// `JOBS_EVERY` after. A second watch, such as one systemd started
+/// `JOBS_EVERY` after. It starts the share check on a thread of its own
+/// and logs its lines. A second watch, such as one systemd started
 /// while `restart_stopped_watch` started another, waits here and takes
 /// over if the first ends. Each failure goes to `log` once while it
 /// lasts, and the next check runs, so a Herdr or file failure never
@@ -278,6 +286,8 @@ pub fn run_watch(
     let mut last_jobs_check: Option<Instant> = None;
     let mut job_failures = Vec::new();
     let mut jobs_memory = JobsMemory::default();
+    let share_lines =
+        share::watch_share_in_background(options.share.clone(), options.notifier.clone());
     let mut checks = 0;
     while options.checks.is_none_or(|limit| checks < limit) {
         let now = Zoned::now();
@@ -313,6 +323,7 @@ pub fn run_watch(
             last_jobs_check = Some(Instant::now());
         }
         failures.extend(job_failures.iter().cloned());
+        failures.extend(share::take_share_lines(&share_lines));
         // The update's notice needs no Herdr, so it goes out while Herdr
         // is down too.
         if let Err(error) = update::pass_on_update_result(

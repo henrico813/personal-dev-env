@@ -1082,6 +1082,51 @@ The first run that does not end `ok` sends the phone
 `hub job NAME works again`. A job that keeps failing sends nothing
 more.
 
+The watch also clears a network share that hangs, when
+`~/.config/pde/hub-share.toml` names a probe and a clear command.
+Without that file it does nothing. The file has two fields, each a
+program and its arguments, run with no shell:
+
+```toml
+probe = ["cat", "/media/share/.hub-probe/probe.txt"]
+clear = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "nas", "sudo", "-n", "/usr/local/bin/endsmbsession"]
+```
+
+chezmoi does not install this file, since its values differ on each
+machine. [Clear a hung share](../how-to/clear-hung-share.md) sets it
+up for a Synology NAS. The watch reads the file each minute, so a
+change needs no restart.
+
+Each minute the watch starts the probe, unless the last one still
+runs. A probe that runs 30 seconds counts as a miss, and so does each
+later minute it goes on running. After two misses in a row the watch
+runs the clear command and stops it after 30 seconds. Its output goes
+to `~/.local/state/pde/hub/share-clear.log`.
+
+The watch clears at most once in 10 minutes. It counts them from the
+log's modified time, so the wait holds across a restart of the watch.
+One hang gets at most 3 clears; then the watch stops clearing. The
+watch keeps that count in memory, so a restart starts it again. A hang
+ends, and the count starts again, only when a probe exits 0. A probe
+that ends with an error, as a soft mount's read can while the server
+is down, ends no hang.
+
+The phone gets one of these notifications:
+
+- `Hung share not cleared`, with the command's last output line, when
+  the clear command fails.
+- `Hung share not cleared` when the clear command ran and the next
+  probe misses too.
+- `Share clearing stopped` once, when a fourth clear in the same hang
+  would be due.
+- `Share answers again` when a probe exits 0 after a clear.
+
+A share file that does not parse, and a probe that ends with an
+error, such as for a missing probe file, each add one line to the
+watch log. The check runs on a thread of its own, so a `card` call
+that waits on the hung share does not hold up the clear. When that
+thread ends, the watch log gets `share check stopped`.
+
 ### clean
 
 | Line | When |

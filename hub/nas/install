@@ -1,0 +1,49 @@
+#!/bin/bash
+# Installs endsmbsession on a Synology NAS, with the one sudo rule that
+# lets the hub watch run it without a password.
+#
+# Usage: bash hub/nas/install HOST CLIENT
+#   HOST    the NAS as ssh names it, with key login set up
+#   CLIENT  this PC's IPv4 address as the NAS sees it
+#
+# It asks for the NAS password once, for sudo. Undo:
+#   ssh -t HOST sudo rm /usr/local/bin/endsmbsession /etc/sudoers.d/endsmbsession
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo "usage: bash $0 HOST CLIENT" >&2
+  exit 2
+fi
+host=$1
+client=$2
+if ! [[ $client =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  echo "CLIENT must be an IPv4 address, such as 192.0.2.10" >&2
+  exit 2
+fi
+
+# The script goes to the NAS user's home folder first, and sudo moves
+# it into place.
+sed "s/@CLIENT@/$client/" "$(dirname "$0")/endsmbsession" |
+  ssh "$host" 'cat > endsmbsession.new'
+# The rule's "" lets sudo run the script only with no arguments. sudo
+# skips a file in sudoers.d whose name holds a dot, so the rule counts
+# only once it is checked and renamed.
+ssh -t "$host" '
+  set -e
+  user=$(id -un)
+  sudo install -o root -g root -m 0755 endsmbsession.new /usr/local/bin/endsmbsession
+  printf "%s ALL=(root) NOPASSWD: /usr/local/bin/endsmbsession \"\"\n" "$user" |
+    sudo tee /etc/sudoers.d/endsmbsession.new >/dev/null
+  sudo chmod 0440 /etc/sudoers.d/endsmbsession.new
+  if command -v visudo >/dev/null; then
+    sudo visudo -cf /etc/sudoers.d/endsmbsession.new
+  fi
+  sudo mv /etc/sudoers.d/endsmbsession.new /etc/sudoers.d/endsmbsession
+  rm -f endsmbsession.new
+'
+if ssh -o BatchMode=yes "$host" sudo -n -l /usr/local/bin/endsmbsession >/dev/null; then
+  echo ok
+else
+  echo "the sudo rule does not work; see the output above" >&2
+  exit 1
+fi
