@@ -30,7 +30,7 @@ func TestSweepCleanupDisablesTimer(t *testing.T) {
 
 // Docker smoke tests run no systemd user manager, so the script must still
 // exit 0 there, or the whole install fails.
-func TestSweepCleanupRemovesLinkWithoutManager(t *testing.T) {
+func TestSweepCleanupSucceedsWithoutUserManager(t *testing.T) {
 	home := t.TempDir()
 	binDir := filepath.Join(home, ".local", "bin")
 	testfile.WriteExecutable(t, filepath.Join(binDir, "systemctl"), makeFakeSystemctlScript("1", ""))
