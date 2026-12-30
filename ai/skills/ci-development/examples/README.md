@@ -3,7 +3,8 @@
 Two examples follow the rules of this skill. They are examples to
 read, not files to copy whole: take the parts a repository needs.
 GitHub runs only the files under `.github/workflows/`, so no file
-here ever runs.
+here ever runs. Look each action's SHA up again before you use a
+`uses:` line from here, since the versions here go out of date.
 
 Start from the small example. Take a part from the larger one only
 for the reason that "The five parts" in [SKILL.md](../SKILL.md)

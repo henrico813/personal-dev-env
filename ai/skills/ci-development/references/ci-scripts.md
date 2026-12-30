@@ -177,6 +177,10 @@ the script or the workflow file drops each new file.
 
 ## Keep the output and the times
 
+These rules are for a script that runs several checks, such as a
+test runner. A script that runs one command has one output and one
+time, and the job's own log shows both.
+
 - Write each check's whole output to its own log file. Print only
   the last lines of a failed check, such as 30, with the log's path.
   A reader then sees the error first and can still open the rest.
@@ -195,9 +199,10 @@ the script or the workflow file drops each new file.
 ## Test the script
 
 A CI script decides what merges, so a mistake in it passes broken
-code. Give it tests in the repository. Run them in a CI job that the
-script's own job `needs`, so a broken script stops before it judges
-any code. Test that:
+code. Give a script that has a loop or a condition tests in the
+repository. A script that only starts one command has nothing to
+test. Run the tests in a CI job that the script's own job `needs`,
+so a broken script stops before it judges any code. Test that:
 
 - a failed check, a failed build and an empty run each reach the
   exit code;

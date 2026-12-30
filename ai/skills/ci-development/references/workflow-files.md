@@ -328,10 +328,13 @@ say what that command is.
 A job's result is the exit code of its work step. The results layer
 holds only what the job leaves beside that code:
 
-- Logs and other files, uploaded as an artifact. Give the step
+- Logs, uploaded as an artifact. Give the step
   `if: ${{ !cancelled() }}`, so that it also runs when the work
   step failed. A plain step is skipped then, and the failed run
   would keep no log.
+- A file that only a later job reads, such as a built package,
+  uploaded as an artifact. Give that step no `if:`, since a failed
+  build has no file to pass on.
 - Values for later jobs, declared in `outputs:`.
   [Parts, names and values](parts-and-values.md) shows a job that
   reads one.

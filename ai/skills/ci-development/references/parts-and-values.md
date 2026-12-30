@@ -125,6 +125,7 @@ A caller is a job with `uses:` and no steps:
 
 ```yaml
   checks:
+    # Policy
     permissions:
       contents: read
     uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]

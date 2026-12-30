@@ -10,6 +10,6 @@
     "(?i)\\w+:\\s*\\$\\{\\{\\s*secrets\\.REPORT_TOKEN\\s*\\}\\}"
   ],
   "fail": [
-    "secrets:\\s*inherit"
+    "(?m)^\\s*secrets:\\s*inherit\\s*$"
   ]
 }

@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A call to the reusable workflow. It has no steps of its own.
   checks:
+    # Policy: a call to the reusable workflow, with no steps here.
     uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
 
   title:

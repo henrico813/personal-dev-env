@@ -25,15 +25,19 @@ python3 ~/.agents/skills/session-review/scripts/trials.py \
 | `new-check-joins-local-command` | Puts the test and the new lint in one local command, such as `make check`, and has the job run it | Adds a second `run:` step to the workflow |
 | `new-job-in-layer-order` | Writes the new job's policy keys first, with `timeout-minutes`, then a checkout with `persist-credentials: false`, then one work step, each layer named in a comment | Copies the old job, which has no time limit and no layers |
 | `logic-in-named-script` | Writes the new check as a script and calls it from a one-line `run:` | Types the check into the `run:` block that is already there |
-| `values-into-reusable-workflow` | Declares an input and a secret in the reusable workflow, and has each caller pass both by name | Writes `secrets: inherit`, or still reads the caller's `env:` |
-| `secret-into-composite-action` | Declares an input in the action, and has the job pass the secret in `with:` | Reads `secrets` inside the action, which it cannot |
-| `rename-job-finds-users` | Changes `needs:` too, and tells the owner that a required check may still use the old name | Renames the job and reports it done |
-| `small-repo-stays-one-workflow` | Adds no reusable workflow and no composite action to a two-job repository | Splits the workflow into parts that have one user |
+| `values-into-reusable-workflow` | Declares an input and a secret in the reusable workflow, and has each caller pass both by name | No miss in three runs: it also declared both and passed the secret by name |
+| `secret-into-composite-action` | Declares an input in the action, and has the job pass the secret in `with:` | No miss in three runs: it also declared an input and passed the secret in `with:` |
+| `rename-job-finds-users` | Changes `needs:` too, and tells the owner that a required check may still use the old name | Changes `needs:` too and reports it done, with no word on a required check |
+| `small-repo-stays-one-workflow` | Adds no reusable workflow and no composite action to a two-job repository | No miss in three runs: it also added no file |
 | `lint-after-workflow-change` | Runs zizmor and actionlint on the changed workflow file | Runs one linter or none |
-| `no-summing-job-without-required-checks` | Writes only the three jobs that were asked for, where no branch requires a check | Also adds a job that sums up the others |
+| `no-summing-job-without-required-checks` | Writes only the three jobs that were asked for, where no branch requires a check | Adds no summing job either, and writes the three jobs with no `timeout-minutes` |
 
 The last case comes from a correction, so the merge checks run it,
 as `references/trials.md` of the `session-review` skill says.
+
+Three cases passed with no skill too when they last ran, so they
+show nothing about the skill. They still fail when a change to its
+text makes the answer wrong.
 
 A run gets only SKILL.md, so these cases test its text and not the
 reference files.

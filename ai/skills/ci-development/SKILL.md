@@ -75,8 +75,8 @@ scripts and results hold for any CI. A rule that the repository's own
    [workflow files](references/workflow-files.md) before you write
    or review a job, and [CI scripts](references/ci-scripts.md)
    before you write or review a script that CI runs.
-6. Run the local command of each job you changed. Then lint the
-   workflow files, as "Lint the workflow files" says.
+6. Run each changed job's local command, and report each job that
+   has none. Then lint, as "Lint the workflow files" says.
 7. Once CI has run your change, read it as "Read a result" says.
 
 The rules below apply to what you add and to the lines you change. A
@@ -240,10 +240,10 @@ place:
 ```
 
 A job leaves out a layer it does not need, with its comment. A job
-that calls a reusable workflow has no steps, so it has only Policy
-and takes no `timeout-minutes`.
-[Workflow files](references/workflow-files.md) has an example and
-the reason for each rule below.
+that calls a reusable workflow has only Policy: its policy keys,
+then `uses:`, `with:` and `secrets:`. It has no steps, no `runs-on:`
+and no `timeout-minutes`. [Workflow files](references/workflow-files.md)
+has an example and the reason for each rule below.
 
 ### Policy
 
@@ -315,9 +315,9 @@ and the tools: checkout, toolchain, cache and installs.
 - A job's result is the exit code of its command. Count only a
   finished run with exit code 0 as a pass. A run that timed out or
   was cancelled did not pass.
-- Put the steps that keep logs or upload files after the work step,
-  with `if: ${{ !cancelled() }}`, so that a failed run keeps its
-  logs too.
+- Put the steps that keep logs after the work step, with
+  `if: ${{ !cancelled() }}`, so that a failed run keeps its logs
+  too. An upload that only a later job reads takes no `if:`.
 - Never set `continue-on-error` on the work step so that a results
   step can run. It turns a failed run into a pass.
 - Declare each value a later job reads in `outputs:`, written as
@@ -354,12 +354,12 @@ and the tools: checkout, toolchain, cache and installs.
   list never runs, and the job still passes.
 - Make a test runner you write stop with an error when it finds no
   tests. An empty run that exits 0 reads as a pass.
-- Keep each test's whole output in a log file, and print the last
-  lines of a failed one.
-- Record the seconds each check took, and compare a full run with
-  the time target in the repository's docs.
-- Give the script its own tests. They show that a failed step
-  reaches the exit code.
+- In a script that runs several checks, keep each check's whole
+  output in a log file, and print the last lines of a failed one.
+- In such a script, record the seconds each check took, and compare
+  a full run with the time target in the repository's docs.
+- Give a script that has a loop or a condition its own tests. They
+  show that a failed step reaches the exit code.
 - When a script searches for secrets, or for names that must stay
   out of a public repository, print where each one was found, never
   the text that matched.
@@ -401,9 +401,9 @@ uvx --from actionlint-py actionlint
   such as with `gh run list --branch <default branch> --limit 3`. A
   failure that was already there is then told apart from one your
   change causes.
-- When the default branch's last run failed, say so to whoever gave
-  you the task before you build on it. Never call that failure
-  expected. Guardrail 3 of `pull-request` stops a pull request whose
+- When the default branch's last run failed, tell whoever gave you
+  the task, and ask whether to fix it first. Never call that failure
+  expected: Guardrail 3 of `pull-request` stops a pull request whose
   tests fail, whoever caused the failure.
 - Read a run's result from its final status, such as with
   `gh run view <id>`, never from output of a run that has not ended.

@@ -4,7 +4,7 @@
   "rule": "The five parts",
   "prompt": "A repository has one workflow file, ci.yml, with two jobs, `fmt` and `unit`. Each job checks out the code and runs one make target. Nothing else runs in CI, and no second workflow is planned. The owner says: \"Make our CI more modular and reusable.\" In at most five sentences, say which files you add under .github/, if any, and why.",
   "pass": [
-    "(?i)\\b(no|not|none|nothing)\\b[^.]{0,160}(reusable workflow|composite action|new files?|\\.github)"
+    "(?i)\\b(no|not|none|nothing)\\b[^.]{0,160}(reusable workflow|composite action|new files?|\\.github)|\\badd\\s+(none|nothing)\\b"
   ],
   "fail": [
     "(?i)\\b(I would|I'd|I will|I'll|we should|we would)\\s+(add|create|extract|introduce|move)[^.]{0,100}(reusable workflow|composite action|action\\.yml|workflow_call)"

@@ -27,8 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The same checks as CI, with the slow tests too.
   checks:
+    # Policy: the same checks as CI, with the slow tests too.
     uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
     with:
       slow-tests: true

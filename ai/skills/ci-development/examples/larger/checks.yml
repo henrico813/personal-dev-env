@@ -72,7 +72,8 @@ jobs:
       - name: build the package
         run: make package
       # Results: the release downloads the artifact by this name, and
-      # reads the version through the workflow's output.
+      # reads the version through the workflow's output. The upload
+      # has no `if:`, since a failed build has no package to pass on.
       - id: version
         name: read the version
         run: echo "version=$(ci/version print)" >> "$GITHUB_OUTPUT"
