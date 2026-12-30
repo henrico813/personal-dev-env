@@ -32,7 +32,7 @@ Wait for news, print one line
 
 ## hub watch
 
-Prod workers, pass on reports
+Catch stalled workers
 
 `hub watch <COMMAND>`
 

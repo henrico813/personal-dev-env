@@ -22,20 +22,19 @@ Add a word here in the same pull request that adds it to the code.
 ## Capabilities
 
 A capability is one thing the hub does for the user. Each has one
-folder under `src/`, one folder under `src/commands/` and one heading
-in `hub --help`.
+folder under `src/` and one folder under `src/commands/`.
 
 | Word | Means |
 | --- | --- |
-| sessions | Starting, tracking, parking and closing agent sessions in Herdr. |
-| messages | Text between the hub and its workers: messages, reports and notes. |
-| watch | The watchers, which notice what needs the hub or the user and wake them. |
-| decisions | What waits on the user, and what the user decided: questions, picks, rules and approval requests. |
+| sessions | Starting, launching, tracking, parking, handing off and closing agent sessions in Herdr. |
+| messages | Text between the hub and its workers: messages, held messages, reports and notes. |
+| watch | The watchers, which check jobs and events, notice what needs the hub or the user and wake them. |
+| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules and approval requests. |
 | presence | Whether the user is away or back. |
 | auto | Auto runs, which build approved cards without the user. |
-| board | The full-screen view of cards, questions and sessions. |
+| board | The full-screen view of cards, questions, pull requests and sessions. |
 | layout | The Herdr sidebar, the user's desk and the "needs you" mark. |
-| history | What happened in past sessions: what the user typed, transcripts and model use. |
+| history | What happened in past sessions: what the user typed, transcripts, model use and last week's message count. |
 
 ## Code
 
@@ -117,7 +116,7 @@ in `hub --help`.
 | idle | Said of a worker that sits without working. |
 | prod | A line `hub watch` has Herdr type into a worker's pane. |
 | handoff ask | The one message asking an idle session past 150K context to hand off. |
-| stall | Said only of an approved auto run that went quiet. A worker is idle, never stalled. |
+| stall | Said only of an approved auto run that went quiet. A worker is idle, never stalled. `hub --help` still says `hub watch` catches "stalled workers", which means idle ones. |
 | `hub wait` | A worker's command that ends its turn until a long job ends. |
 
 ## Decisions

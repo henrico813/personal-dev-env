@@ -23,7 +23,12 @@ Shared skills include `git-messages` for commit and PR text, `pull-request` for 
 local model jobs, or a whole day's cost,
 `model-routing` for which model runs each agent job,
 `go-development`
-for Go code, `obsidian-zettel` for template-aligned vault notes,
+for Go code, `hub-map` for locating commands, work files, tests and docs in `hub/`,
+`hub-change` for planning, making or reviewing changes to what existing `hub` code
+does,
+`hub-organize` for adding, moving or renaming a `hub` file, folder, command or
+capability within layer rules,
+`obsidian-zettel` for template-aligned vault notes,
 `obsidian-daily-note` for approved sections in today's daily note,
 `card-writing` for writing and reviewing the kanban cards the
 `card` command keeps,

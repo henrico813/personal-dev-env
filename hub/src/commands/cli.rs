@@ -39,11 +39,9 @@ use crate::shared::HubError;
     max_term_width = 40,
     // clap cannot mark the commands that take a run folder, so this
     // list is written by hand. Each line repeats a command's first `///`
-    // line under its capability's heading, such as `Sessions` for
-    // `commands/sessions/park.rs`, in the order of `Command`'s variants.
-    // `help_list_matches_commands_and_their_capabilities` in
-    // `tests/drift/help_list.rs` fails when the list does not match.
-    // clap starts `{after-help}` with a blank line of its own.
+    // line, and `hub_help_list_matches_each_command`, a drift test in
+    // `tests/drift/help_list.rs`, fails when they differ. clap starts
+    // `{after-help}` with a blank line of its own.
     help_template = "\
 usage: {usage}
 
@@ -53,28 +51,16 @@ $HUB_RUN, else the run folder of the
 hub running on this machine, else the
 one used last.
 
-Sessions
   status*  Each session and its state
-  handoff* Start the next hub
-  start*   Put a worker on a todo card
-  launch*  Start a worker from a handoff
-  adopt*   Take on an old hub or worker
-  clean*   Close and park finished tabs
-  park*    Close one tab, keep its ID
-  stop*    Close one worker's tab now
-  alive    Is an OpenCode session alive
-Messages
+  next*    Wait for news, print one line
+  watch    Catch stalled workers
   send*    Deliver, or hold until free
   at*      Send a message later today
   read*    Print and archive a report
   report*  Write your report (workers)
   inbox*   Print held messages (workers)
-  note*    Add a timed line to notes.md
-Watch
-  next*    Wait for news, print one line
-  watch    Prod workers, pass on reports
   wait*    Wake me after a job (workers)
-Decisions
+  note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
   rules*   List or change the rules
@@ -82,26 +68,29 @@ Decisions
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
-  requests Approval requests and state
-Presence
   away     Save that the user is away
   back     Save that the user is back
-Auto
+  typed    Print what the user typed
+  week     Count last week's messages
+  transcript Print a session as JSON
+  usage    Print a day's model steps
+  handoff* Start the next hub
+  start*   Put a worker on a todo card
+  launch*  Start a worker from a handoff
+  adopt*   Take on an old hub or worker
+  clean*   Close and park finished tabs
+  park*    Close one tab, keep its ID
+  stop*    Close one worker's tab now
   auto     The steps of an auto run
-Board
-  board    Cards, sessions and gauges
-Layout
   flag     Mark a pane \"needs you\"
   unflag   Clear the \"needs you\" mark
+  alive    Is an OpenCode session alive
+  requests Approval requests and state
   go       Show a tab or the next hub
   gather   Put hubs at the sidebar top
   desk     Make the user's desk
   restore  Put back hubs and desk
-History
-  typed    Print what the user typed
-  week     Count last week's messages
-  transcript Print a session as JSON
-  usage    Print a day's model steps{after-help}",
+  board    Cards, sessions and gauges{after-help}",
     after_help = "\
 hub COMMAND --help says what one does,
 when to use it, and gives an example.
@@ -163,7 +152,7 @@ pub enum Command {
     /// merge left open. It never closes or parks a session.
     #[command(after_help = "Example: hub next --timeout 600")]
     Next(watch::next::NextArgs),
-    /// Prod workers, pass on reports
+    /// Catch stalled workers
     ///
     /// One watch per machine prods a worker idle 10 minutes that owes a
     /// report and marks a blocked worker "needs you". A report that
