@@ -21,8 +21,9 @@ folder for each of the nine that
   of its `mod.rs`.
 
 Calls go one way. Command files call capability folders, which call
-each other, `shared/` and `external/`. Only `src/main.rs` calls
-`commands/`, and `shared/` and `external/` call no capability.
+each other, `shared/` and `external/`. Only the programs, `src/main.rs`
+and `src/bin/docs.rs`, call `commands/`, and `shared/` and `external/`
+call no capability.
 
 ## Name a work file
 
