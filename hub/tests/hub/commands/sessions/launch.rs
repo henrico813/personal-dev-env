@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hub::external::cards::{CardNote, Stage};
+use hub::external::cards::{CardNote, SkippedNote, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Workspace};
 use hub::external::programs::{SessionRef, pi};
 use hub::sessions::launching::{LaunchMode, LaunchRequest, run_launch};
@@ -474,6 +474,31 @@ fn run_launch_changes_nothing_when_check_fails() {
             case.name
         );
     }
+}
+
+/// A card whose note gave no answer may still exist. Started as a
+/// session with no card, its worker would leave the card unmoved, so
+/// the launch must refuse before any step and name the note to check.
+#[test]
+fn run_launch_refuses_skipped_card() {
+    let (mut test_tools, handoff) = make_launch_tools();
+    test_tools.cards.skipped = vec![SkippedNote {
+        key: "DEMO-KB-007".parse().unwrap(),
+        path: "/v/Demo/DEMO-KB-007 Retry.md".to_owned(),
+    }];
+
+    let error = launch_worker(&test_tools, "demo-kb-007-impl", &handoff, None).unwrap_err();
+
+    let HubError::NotDone(message) = &error else {
+        panic!("expected a not done error, got {error}");
+    };
+    assert_eq!(
+        message,
+        "card skipped /v/Demo/DEMO-KB-007 Retry.md, which gave no answer; launch again later"
+    );
+    assert!(test_tools.cards.moves.borrow().is_empty());
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
+    assert!(test_tools.herdr.started.borrow().is_empty());
 }
 
 /// A name such as `demo-kb-404-impl` may be a typo for a card's worker,

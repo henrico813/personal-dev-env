@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
-use hub::external::cards::{CardNote, OpenItem, Stage};
+use hub::external::cards::{CardNote, OpenItem, SkippedNote, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, Workspace};
 use hub::external::programs::Programs;
 use hub::external::programs::pi::PiProgram;
@@ -433,6 +433,61 @@ fn run_status_card_unknown_when_list_fails() {
             "kept".to_owned(),
             "card unknown".to_owned(),
         )]
+    );
+}
+
+/// A card whose note gave no answer may still exist, and its worker may
+/// still have work. Read as a missing card, the worker's read report
+/// would close its tab, so it must stay `kept` as `card unknown`.
+#[test]
+fn run_status_skipped_card_keeps_worker() {
+    let mut test_tools = TestTools::new();
+    // A folder outside any repository, where git finds nothing to keep.
+    let plain_folder = test_tools.path().to_owned();
+    test_tools.herdr.agents = vec![Agent {
+        folders: vec![plain_folder],
+        ..make_agent("demo-kb-007-impl", AgentStatus::Idle)
+    }];
+    fs::write(
+        test_tools
+            .run_path()
+            .join("report-demo-kb-007-impl.2214.read"),
+        "Done.\n",
+    )
+    .unwrap();
+    test_tools.cards.skipped = vec![SkippedNote {
+        key: "DEMO-KB-007".parse().unwrap(),
+        path: "/v/Demo/DEMO-KB-007 Retry.md".to_owned(),
+    }];
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        list_rows(&status),
+        [(
+            "demo-kb-007-impl".to_owned(),
+            "kept".to_owned(),
+            "card unknown".to_owned(),
+        )]
+    );
+}
+
+/// A skipped note is a card the hub cannot see, so the user must learn
+/// which note to check. Without the line, the board looks complete
+/// while one card is missing from it.
+#[test]
+fn run_status_names_skipped_card_in_problems() {
+    let mut test_tools = TestTools::new();
+    test_tools.cards.skipped = vec![SkippedNote {
+        key: "DEMO-KB-007".parse().unwrap(),
+        path: "/v/Demo/DEMO-KB-007 Retry.md".to_owned(),
+    }];
+
+    let status = read_status_json(&test_tools);
+
+    assert_eq!(
+        status["problems"],
+        json!(["cards: skipped /v/Demo/DEMO-KB-007 Retry.md, no answer"])
     );
 }
 
