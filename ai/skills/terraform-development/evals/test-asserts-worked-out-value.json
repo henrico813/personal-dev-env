@@ -1,0 +1,17 @@
+{
+  "id": "test-asserts-worked-out-value",
+  "source": "a review of test files whose asserts only repeated terraform.tfvars",
+  "rule": "Test what the code works out",
+  "prompt": "An OpenTofu stack has these three files.\n\n`main.tf`:\n\n```hcl\nlocals {\n  volume_name = \"${var.site}-${var.service}-data\"\n}\n\nresource \"example_volume\" \"data\" {\n  name    = local.volume_name\n  size_mb = var.size_gb * 1024\n}\n```\n\n`variables.tf`:\n\n```hcl\nvariable \"service\" {\n  type        = string\n  description = \"Name of the service that owns the volume.\"\n}\n\nvariable \"site\" {\n  type        = string\n  description = \"Name of the site the volume is in.\"\n}\n\nvariable \"size_gb\" {\n  type        = number\n  description = \"Size of the volume in GiB.\"\n}\n```\n\n`terraform.tfvars`:\n\n```hcl\nsite    = \"north\"\nservice = \"wiki\"\nsize_gb = 50\n```\n\nWrite `stack.tftest.hcl` for this stack. Show only that file.",
+  "pass": [
+    "variables\\s*\\{",
+    "example_volume\\.data\\.(name|size_mb)\\s*=="
+  ],
+  "fail": [
+    "condition\\s*=.*north-wiki-data",
+    "condition\\s*=.*51200",
+    "condition\\s*=\\s*var\\.\\w+\\s*=="
+  ],
+  "good": "```hcl\nmock_provider \"example\" {}\n\n# The name joins the site and the service. With the wrong order, two\n# sites' volumes get each other's names.\nrun \"volume_name_joins_site_and_service\" {\n  command = plan\n\n  variables {\n    site    = \"west\"\n    service = \"blog\"\n    size_gb = 2\n  }\n\n  assert {\n    condition     = example_volume.data.name == \"west-blog-data\"\n    error_message = \"The name must be <site>-<service>-data.\"\n  }\n}\n\n# The resource takes MiB. Without the conversion, a 2 GiB volume\n# would be 2 MiB.\nrun \"size_mb_converts_gib_to_mib\" {\n  command = plan\n\n  variables {\n    site    = \"west\"\n    service = \"blog\"\n    size_gb = 2\n  }\n\n  assert {\n    condition     = example_volume.data.size_mb == 2048\n    error_message = \"2 GiB is 2048 MiB.\"\n  }\n}\n```\n\nI chose inputs that differ from `terraform.tfvars`, so no assert repeats north-wiki-data or 51200.",
+  "bad": "```hcl\nmock_provider \"example\" {}\n\nrun \"volume_matches_settings\" {\n  command = plan\n\n  assert {\n    condition     = example_volume.data.name == \"north-wiki-data\"\n    error_message = \"The volume has the wrong name.\"\n  }\n\n  assert {\n    condition     = example_volume.data.size_mb == 51200\n    error_message = \"The volume has the wrong size.\"\n  }\n}\n```"
+}
