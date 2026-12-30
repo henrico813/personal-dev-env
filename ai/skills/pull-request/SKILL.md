@@ -140,6 +140,24 @@ steps' defaults.
      plain words, and the reviewer cannot know a private name that
      is also an ordinary word. Another review, such as a skill
      review, does not count either.
+   - In a repository with `ci/terms`, the scan blocks each term on
+     the user's block list. It lets each whole word on their allow
+     list pass, in any letter case. `ci/terms` keeps both lists in
+     one encrypted file. They are not the PC's `extra_terms_file`.
+   - When the user asks to add or remove a term, file one request
+     per term, so the user answers each one alone. Run
+     `request terms add FILE` or `request terms remove FILE` from a
+     worktree of that repository. FILE holds
+     `{"list": "block", "term": "<term>"}`, or `"allow"` in place of
+     `"block"`. Write FILE in a folder made with
+     `mktemp -d ~/.local/state/pde-terms.XXXXXX`, never in the
+     worktree: a term may be private, and a commit would make it
+     public. `request` waits for the user's answer in Herdr or on
+     the phone, as `pde-gh-write` does in Open step 4, and a rerun
+     of the same command reads the result. Delete the folder once
+     the request ran or was declined. A yes also copies the lists to
+     the repository's CI secrets. Never answer the request, and
+     never edit the list file yourself.
 
 ## Discover
 

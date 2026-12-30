@@ -1,0 +1,4 @@
+{{- /* Renders empty without the development tier, which links ~/.local/bin/terms, so chezmoi removes the file there. Only the full profile has that tier. */ -}}
+{{- if has "development" .pde.tiers -}}
+{"tool": "terms", "program": "{{ .chezmoi.destDir }}/.local/bin/terms", "args": ["approval"]}
+{{ end -}}

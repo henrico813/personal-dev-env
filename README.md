@@ -238,9 +238,15 @@ needs that key added before local scans check topics.
   needs gitleaks from the aqua profile, and checks private names only where the
   sops list exists. If `core.hooksPath` is set to `.git/hooks`, which pre-commit
   refuses, first run `git config --unset core.hooksPath`.
-- Edit the private names and topic regexes with `ci/terms edit`, then copy
-  them to CI's `PRIVATE_TERMS` and `PRIVATE_PATTERNS` secrets with
-  `ci/terms push`.
+- Edit the private names, topic regexes and allowed words with
+  `ci/terms edit`, then copy them to CI's `PRIVATE_TERMS`,
+  `PRIVATE_PATTERNS` and `PRIVATE_ALLOWED` secrets with `ci/terms push`.
+  An allowed word is a whole word the scan lets pass even though it holds
+  a private name.
+- An agent changes one block or allow list term with `request terms add`
+  or `request terms remove`. The full profile links `ci/terms` as
+  `~/.local/bin/terms`, its approval adapter. A yes in the Herdr popup or
+  on the phone changes the list and pushes the secrets.
 
 ## Requirements
 

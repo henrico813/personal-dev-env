@@ -59,6 +59,12 @@ var adapterFiles = []struct {
 		program: "hub",
 		args:    []any{"approval"},
 	},
+	{
+		file:    "terms.json.tmpl",
+		tool:    "terms",
+		program: "terms",
+		args:    []any{"approval"},
+	},
 }
 
 // No request is filed for a tool until a registry file names its installed
