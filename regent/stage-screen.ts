@@ -5,14 +5,15 @@
  */
 import { type ExtensionCommandContext, getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import { Key, decodeKittyPrintable, matchesKey, SelectList, truncateToWidth } from "@earendil-works/pi-tui";
-import type { Exec } from "./board.ts";
+import { type BoardState, describeNoBoard } from "./board.ts";
 import { paint } from "./colors.ts";
 import {
   type StageCard,
   type StageName,
+  describeListWarning,
   drawStageDetail,
+  listStageCards,
   moveStageSelection,
-  readStageCards,
 } from "./stage-list.ts";
 
 /** Rows of the stage list, so the key hints stay on a 16-line phone screen. */
@@ -24,21 +25,24 @@ export interface StageActions {
   showHelp(command: string): void;
 }
 
-/** Lists one stage's cards and shows the picked card's details. */
+/** Lists one stage's cards from the last board read and shows the picked card's details. */
 export async function openStageList(
   ctx: ExtensionCommandContext,
-  exec: Exec,
+  state: BoardState,
   stage: StageName,
   command: string,
   actions: StageActions,
 ): Promise<void> {
-  const { cards, error } = await readStageCards(exec, stage);
-  if (error !== null) {
-    ctx.ui.notify(`cards not read: ${error}`, "info");
+  const board = state.last;
+  if (board === null) {
+    ctx.ui.notify(describeNoBoard(state), "info");
     return;
   }
+  const cards = listStageCards(board, stage);
+  const warning = describeListWarning(board, state.error);
   if (cards.length === 0) {
-    ctx.ui.notify(`no ${describeStage(stage).toLowerCase()} cards`, "info");
+    // An empty list after a failed card read would say no card is in the stage.
+    ctx.ui.notify(warning ?? `no ${describeStage(stage).toLowerCase()} cards`, "info");
     return;
   }
   await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
@@ -58,13 +62,15 @@ export async function openStageList(
     list.onCancel = () => done();
     return {
       render: (width: number): string[] => {
+        const cut = (text: string, columns: number) => truncateToWidth(text, columns, "~");
         if (detail !== null) {
-          const cut = (text: string, columns: number) => truncateToWidth(text, columns, "~");
           return [...drawStageDetail(detail, stage, width, cut), cut(paint("quiet", "Esc back  q close"), width)];
         }
+        const warned = warning === null ? [] : [cut(paint("problem", warning), width)];
         // Plain lines, not a Container of Text parts, so no padding
         // rows push the key hints off a 16-line screen.
         return [
+          ...warned,
           theme.fg("accent", `${describeStage(stage)} (${cards.length})`),
           ...list.render(width),
           paint("quiet", "j/k g/G  Enter details  ?  Esc"),

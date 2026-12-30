@@ -1,102 +1,158 @@
 /**
- * The `/qu` queue, everything that waits on the user in one list. It
- * holds the approval requests that wait, each in-review card's next
- * step, how many card questions wait, and the sessions that wait in
- * their tabs. It imports nothing from Pi at run time, so `node --test`
- * runs its tests. Start with `readQueue`.
+ * The lines of `/board`, the blocks NEEDS YOU, ACTIVE, IN REVIEW and
+ * QUEUE, drawn from the last board read with no process started. It
+ * imports nothing from Pi at run time, so `node --test` runs its
+ * tests. Start with `drawBoardEntry`.
  */
-import { type Cut, type Exec, type ExecResult, readErrorLine } from "./board.ts";
+import { type Board, type BoardState, type CardRow, type Cut, type StageCount, type TodoCounts, type Wait, describeNoBoard, describeWait, findUnreadReason, makeVisibleBoard } from "./board.ts";
 
-/** The widest line `/qu` draws, a phone's width. */
-export const QUEUE_COLUMNS = 40;
+/** A phone's width, the widest line `/board` and a card's details draw. */
+export const PHONE_COLUMNS = 40;
 
-/** Each `hub` or `card` read takes well under a second; this allows for a slow vault. */
-const READ_TIMEOUT_MS = 30_000;
+/** The first word of a card's row, for each next step that has a short word. */
+const STEP_MARKS = new Map([["wait_worker", "wkr"], ["start_worker", "none"], ["fix_ci", "!"], ["review_pr", "ok"]]);
 
 /**
- * Reads the approvals and in-review cards, and returns the queue's
- * lines, uncut, ending with the lines the caller passes. Those are the
- * line `describeQuestionCount` gives, then the lines
- * `describeWaitingSessions` gives. A failed read gives a line that says
- * why, and the other parts still show.
+ * The wait kinds NEEDS YOU folds into one row each, with the row for a
+ * count, such as `rev 2 to review (below)`. The hub sends no `proposal`
+ * wait yet.
  */
-export async function readQueue(exec: Exec, waits: string[]): Promise<string[]> {
-  const [approvals, reviews] = await Promise.all([readApprovals(exec), readReviews(exec)]);
-  return [...approvals, ...reviews, ...waits];
+const FOLDED_KINDS = new Map<string, (count: number) => string>([
+  ["review", (count) => `rev ${count} to review (below)`],
+  ["proposal", (count) => `ref ${count} ${count === 1 ? "proposal" : "proposals"} (/qg)`],
+]);
+
+/**
+ * The columns a wait row's first word is padded to, such as `apv` or
+ * `Q12`. A longer word, such as `card`, pushes the rest of its row one
+ * column right.
+ */
+const MARK_COLUMNS = 3;
+
+/** The indent of each row under a block's heading. */
+const ROW_INDENT = "  ";
+
+/** The most rows the QUEUE block lists before it counts the rest. */
+const QUEUE_ROWS = 5;
+
+/**
+ * Returns the lines `/board` appends to the chat, drawn at 40 columns
+ * from the last read, or the one line of `describeNoBoard` before the
+ * first good read. After a failed read the first line names it, such
+ * as `board not read since 15:06: no vault`, and each problem the hub
+ * reports follows as a `!` line.
+ */
+export function drawBoardEntry(state: BoardState, cut: Cut): string[] {
+  const board = makeVisibleBoard(state);
+  if (board === null) return [cut(describeNoBoard(state), PHONE_COLUMNS)];
+  const failure = state.error === null ? [] : [cut(`board not read since ${board.read_at}: ${state.error}`, PHONE_COLUMNS)];
+  const problems = board.problems.map((problem) => cut(`! ${problem}`, PHONE_COLUMNS));
+  return [...failure, ...problems, ...drawPipeline(board, PHONE_COLUMNS, cut)];
 }
 
-/** Cuts each line to `width` or 40 columns, whichever is less, so none wraps. */
-export function drawQueue(lines: string[], width: number, cut: Cut): string[] {
-  const columns = Math.min(width, QUEUE_COLUMNS);
+/**
+ * Returns the lines of `/board`, the blocks NEEDS YOU, ACTIVE, IN
+ * REVIEW and QUEUE one after another, each line cut to `width`. It
+ * reads only `board`, so it starts no process.
+ */
+export function drawPipeline(board: Board, width: number, cut: Cut): string[] {
+  const { active, in_review: review } = board;
+  const failWord = review.failing === 1 ? "fails" : "fail";
+  const fails = review.failing > 0 ? ` · ${review.failing} ${failWord}` : "";
+  const blocks = [
+    [formatWaitHeading(board), ...listWaitRows(board.waits)],
+    [`ACTIVE (${formatStage(active)} · ${active.working} working)`, ...listCardRows(board, "active")],
+    [`IN REVIEW (${formatStage(review)}${fails})`, ...listCardRows(board, "in-review")],
+    [formatQueueHeading(board.todo, width), ...listQueueRows(board)],
+  ];
+  const lines = blocks.flatMap(([heading, ...rows]) => [heading, ...rows.map((row) => `${ROW_INDENT}${row}`)]);
+  return lines.map((line) => cut(line, width));
+}
+
+/**
+ * Cuts the stored lines of a `/board` entry again on each redraw, to
+ * `width` or 40 columns, whichever is less.
+ */
+export function cutBoardEntry(lines: string[], width: number, cut: Cut): string[] {
+  const columns = Math.min(width, PHONE_COLUMNS);
   return lines.map((line) => cut(line, columns));
 }
 
-/** Returns the pending requests of `hub requests --json`, such as `  A1c57b6 merge #358, owner/demo`. */
-async function readApprovals(exec: Exec): Promise<string[]> {
-  const reply = parseReply(await exec("hub", ["requests", "--json"], { timeout: READ_TIMEOUT_MS }));
-  const requests: unknown = reply.ok && isRecord(reply.value) ? reply.value.requests : undefined;
-  if (!Array.isArray(requests)) return [`approvals not read: ${reply.ok ? "no requests list" : reply.reason}`];
-  const pending = requests.flatMap(describePendingRequest);
-  return [`approvals: ${pending.length}`, ...pending];
-}
-
-/** Returns the line of a request that waits on the user, or no line for any other entry. */
-function describePendingRequest(request: unknown): string[] {
-  if (!isRecord(request)) return [];
-  if (request.state !== "pending") return [];
-  return [`  ${String(request.ref)} ${String(request.summary)}`];
-}
-
-/** Returns each in-review card with its next step, such as `  DEMO-12 review PR #498`. */
-async function readReviews(exec: Exec): Promise<string[]> {
-  const listed = parseReply(await exec("card", ["list", "--stage", "in-review", "--json"], { timeout: READ_TIMEOUT_MS }));
-  if (!listed.ok || !Array.isArray(listed.value)) {
-    return [`reviews not read: ${listed.ok ? "no card list" : listed.reason}`];
-  }
-  const keys = listed.value.flatMap((card) => (isRecord(card) && typeof card.key === "string" ? [card.key] : []));
-  const steps = await Promise.all(keys.map((key) => readNextStep(exec, key)));
-  return [`in review: ${keys.length}`, ...keys.map((key, place) => `  ${key} ${steps[place]}`)];
-}
-
-/** Returns the card's newest `next:` step, `no next step`, or why the card was not read. */
-export async function readNextStep(exec: Exec, key: string): Promise<string> {
-  const shown = parseReply(await exec("card", ["show", key, "--json"], { timeout: READ_TIMEOUT_MS }));
-  if (!shown.ok) return `not read: ${shown.reason}`;
-  const sections = isRecord(shown.value) ? shown.value.sections : undefined;
-  const log = isRecord(sections) && typeof sections.Log === "string" ? sections.Log : "";
-  return findNextStep(log) ?? "no next step";
+/**
+ * Returns the NEEDS YOU heading, such as `NEEDS YOU (9) /q`. When the
+ * waits went unread it says why in place of the count, such as
+ * `NEEDS YOU (waits not read: no run folder)`.
+ */
+function formatWaitHeading(board: Board): string {
+  const unread = findUnreadReason(board);
+  return unread === null ? `NEEDS YOU (${board.waiting_count}) /q` : `NEEDS YOU (${unread})`;
 }
 
 /**
- * Returns the step of the Log's newest `next: ` line, as hub does. A
- * `card note` line reads `- 2026-11-11 note (hub): next: review PR #498`.
+ * Returns the QUEUE heading, such as `QUEUE (14 todo · 12 ready)`. It
+ * leaves out the word `todo` when the heading would not fit `width`.
  */
-function findNextStep(log: string): string | null {
-  let step: string | null = null;
-  for (const line of log.split("\n")) {
-    const words = line.startsWith("- ") ? line.slice(2).split(" ").slice(1).join(" ") : "";
-    const at = words.indexOf("): ");
-    const text = at === -1 ? words : words.slice(at + 3);
-    if (text.startsWith("next: ")) step = text.slice(6).trim();
-  }
-  return step;
+function formatQueueHeading(todo: TodoCounts, width: number): string {
+  const queued = todo.queued > 0 ? ` · ${todo.queued} queued` : "";
+  const counts = `${todo.ready} ready${queued}`;
+  const heading = `QUEUE (${todo.count} todo · ${counts})`;
+  return heading.length <= width ? heading : `QUEUE (${todo.count} · ${counts})`;
 }
 
-/** A run's JSON, or why it gave none, such as `no default vault`. */
-export type Reply = { ok: true; value: unknown } | { ok: false; reason: string };
-
-/** Parses a run's output as JSON. */
-export function parseReply(run: ExecResult): Reply {
-  if (run.killed) return { ok: false, reason: "timed out" };
-  if (run.code !== 0) return { ok: false, reason: readErrorLine(run.stderr) ?? `exit ${run.code}` };
-  try {
-    return { ok: true, value: JSON.parse(run.stdout) };
-  } catch {
-    return { ok: false, reason: "not JSON" };
-  }
+/** Returns one row per wait, such as `tab docs-fix needs the API key`, with each folded kind as one row at its first wait's place. */
+function listWaitRows(waits: Wait[]): string[] {
+  return waits.flatMap((wait) => {
+    const describeFold = FOLDED_KINDS.get(wait.kind);
+    if (describeFold === undefined) return [describeWait(wait, MARK_COLUMNS)];
+    const sameKind = waits.filter((other) => other.kind === wait.kind);
+    return sameKind[0] === wait ? [describeFold(sameKind.length)] : [];
+  });
 }
 
-/** Returns whether `value` is a plain object whose fields can be read. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/** Returns the rows of one stage's cards in reply order, such as `wkr DEMO-118 tests pass`, their first words padded to one width. */
+function listCardRows(board: Board, stage: string): string[] {
+  const cards = board.cards.filter((card) => card.stage === stage);
+  const marks = cards.map(pickCardMark);
+  const markWidth = Math.max(0, ...marks.map((mark) => mark.length));
+  return cards.map((card, at) => `${marks[at].padEnd(markWidth)} ${card.key} ${describeCardStep(card)}`);
+}
+
+/**
+ * Returns a card row's first word, such as `wkr` for a card a live
+ * worker holds. A step with no short word gives `you` when it is the
+ * user's to do and `-` when not.
+ */
+function pickCardMark(card: CardRow): string {
+  const unknownMark = card.needs_owner ? "you" : "-";
+  return STEP_MARKS.get(card.next) ?? unknownMark;
+}
+
+/**
+ * Returns what a card row says after the key, such as `PR #336 fails`.
+ * A step with no short word shows its detail and then the hub's own
+ * word, such as `no report for 2h (check_stalled)`.
+ */
+function describeCardStep(card: CardRow): string {
+  const detail = card.next_detail ?? card.work_summary;
+  if (STEP_MARKS.has(card.next)) return detail ?? card.next.replaceAll("_", " ");
+  return detail === null ? card.next : `${detail} (${card.next})`;
+}
+
+/**
+ * Returns the QUEUE rows, the ready cards as `rdy`, at most five, such
+ * as `rdy DEMO-20 Export to CSV`. A last line counts the ready cards
+ * not listed, such as `... (+7 ready, /qt)`.
+ */
+function listQueueRows(board: Board): string[] {
+  const todo = board.cards.filter((card) => card.stage === "todo");
+  const ready = todo.filter((card) => card.readiness === "ready");
+  const readyRows = ready.map((card) => `rdy ${card.key} ${card.title}`).slice(0, QUEUE_ROWS);
+  const unlisted = board.todo.ready - readyRows.length;
+  const rest = unlisted > 0 ? [`... (+${unlisted} ready, /qt)`] : [];
+  return [...readyRows, ...rest];
+}
+
+/** Returns `5/16`, or `5` when the limit is unknown. */
+function formatStage(stage: StageCount): string {
+  return stage.limit === null ? String(stage.count) : `${stage.count}/${stage.limit}`;
 }
