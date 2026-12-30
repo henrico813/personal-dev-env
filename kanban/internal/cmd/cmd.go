@@ -218,6 +218,7 @@ func newRootCommand(e *env) *cobra.Command {
 		newCheckCommand(e),
 		newNameCommand(e),
 		newTemplateCommand(e),
+		newReadCommand(e),
 	)
 	return root
 }
@@ -291,7 +292,7 @@ func loadNameRules(e *env) (card.NameRules, error) {
 }
 
 // Finds the Projects folder through nobs and loads the naming rules. Every
-// command that reads cards starts here.
+// command that reads cards starts here, so each reads its notes in a child.
 func openProjects(e *env) (card.Projects, error) {
 	dir, err := askNobsForProjectsFolder(e.vault)
 	if err != nil {
@@ -301,7 +302,12 @@ func openProjects(e *env) (card.Projects, error) {
 	if err != nil {
 		return card.Projects{}, err
 	}
-	return card.Projects{Dir: dir, Rules: rules}, nil
+	program, err := os.Executable()
+	if err != nil {
+		return card.Projects{}, err
+	}
+	reader := childNoteReader{program: program, limit: noteReadLimit, errOut: os.Stderr}
+	return card.Projects{Dir: dir, Rules: rules, Reader: reader}, nil
 }
 
 // Returns a path in card's state folder, ~/.local/state/card, such as the

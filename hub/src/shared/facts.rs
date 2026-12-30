@@ -17,7 +17,7 @@ use super::request_match::match_open_request;
 use super::run_folder::{ReportedNames, RunFolder};
 use super::{HubError, Tools};
 use crate::commands::sidebar;
-use crate::external::cards::{CardError, CardKey, CardNote, ListedCard, Stage};
+use crate::external::cards::{CardError, CardKey, CardList, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::{ProgramError, ProgramName, SessionRef};
@@ -133,7 +133,8 @@ pub(crate) fn collect_session_facts(
     memory: &Memory,
     now: Timestamp,
 ) -> Result<CollectedFacts, HubError> {
-    collect_session_facts_with_cards(tools, run, memory, now, tools.cards.list_cards())
+    let listed = tools.cards.list_cards_and_skipped();
+    collect_session_facts_with_cards(tools, run, memory, now, listed)
 }
 
 /// Gathers what `collect_session_facts` does from `listed`, the result
@@ -144,7 +145,7 @@ pub(crate) fn collect_session_facts_with_cards(
     run: &RunFolder,
     memory: &Memory,
     now: Timestamp,
-    listed: Result<Vec<ListedCard>, CardError>,
+    listed: Result<CardList, CardError>,
 ) -> Result<CollectedFacts, HubError> {
     let mut problems = Vec::new();
     let agents: Vec<Agent> = tools
@@ -159,18 +160,23 @@ pub(crate) fn collect_session_facts_with_cards(
         .list_parked_records()?
         .into_iter()
         .partition(|record| live_names.contains(record.name.as_str()));
-    let (cards, stages_failed) = match listed {
-        Ok(cards) => (cards, false),
+    let (list, stages_failed) = match listed {
+        Ok(list) => (list, false),
         Err(error) => {
             add_card_problem(&mut problems, &error);
-            (Vec::new(), true)
+            (CardList::default(), true)
         }
     };
-    let stages: BTreeMap<CardKey, Stage> = cards
+    let stages: BTreeMap<CardKey, Stage> = list
+        .cards
         .iter()
         .map(|card| (card.key.clone(), card.stage))
         .collect();
-    let board: BTreeSet<CardKey> = stages.keys().cloned().collect();
+    // A skipped card may still exist, so its key stays on the board and
+    // counts as a failed read, which keeps its sessions.
+    let skipped_keys: BTreeSet<CardKey> =
+        list.skipped.iter().map(|note| note.key.clone()).collect();
+    let board: BTreeSet<CardKey> = stages.keys().chain(&skipped_keys).cloned().collect();
     let reported = run.list_reported_names()?;
     // A worker may move on to another card, as when it merges several
     // pull requests, so the cards its newest report names are its too.
@@ -197,7 +203,7 @@ pub(crate) fn collect_session_facts_with_cards(
         .into_iter()
         .collect();
     let mut notes = BTreeMap::new();
-    let mut failed_keys = BTreeSet::new();
+    let mut failed_keys = skipped_keys;
     for (key, note) in open_keys.iter().zip(tools.cards.read_cards(&open_keys)) {
         match note {
             Ok(note) => {
@@ -209,6 +215,8 @@ pub(crate) fn collect_session_facts_with_cards(
             }
         }
     }
+    // After the reads, so a failed read still adds its own `cards:` line.
+    problems.extend(list.describe_skipped());
     let open_requests = tools
         .requests
         .list_open_requests()
@@ -363,7 +371,7 @@ pub(crate) fn collect_session_facts_with_cards(
         unread: reported.unread.into_iter().collect(),
         no_session,
         live_records: live_records.into_iter().map(|record| record.name).collect(),
-        cards,
+        cards: list.cards,
         notes,
         problems,
     })
