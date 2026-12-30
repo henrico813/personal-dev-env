@@ -5,13 +5,15 @@
  * `sendAnswerMessage` tells the hub agent, and a new read follows. `/q`
  * also runs `hub go` and `hub unflag` through `actOnWait`. `/qr` and
  * `/ql` list the in-review and active cards. `/qt` lists every todo
- * card and starts one. `/board` prints all that waits on the user and
- * every open card. Start with `registerAnswerPath`.
+ * card and starts one. `/qa` lists the pending approval requests and
+ * runs the approval command for one. `/board` prints all that waits on
+ * the user and every open card. Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openAnswerList } from "./answer-list.ts";
 import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
+import { openApprovalList } from "./approval-screen.ts";
 import { actOnWait, type PickedAnswer, PROMPT_LINE, saveAnswer, type SaveOutcome } from "./answers.ts";
 import { saveSessionAnswer, sendAnswerMessage } from "./answers.ts";
 import {
@@ -42,9 +44,9 @@ const BOARD_ENTRY = "regent-queue";
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board`,
- * the answer line and the prompt line. Their help is `ANSWER_HELP` in
- * answer-help.ts.
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`,
+ * `/board`, the answer line and the prompt line. Their help is
+ * `ANSWER_HELP` in answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
   // After a reload or a new session, the old `pi.exec` throws at once.
@@ -161,6 +163,15 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "qt");
       await openTodoList(ctx, exec, actions);
+      redrawStrip(true);
+    },
+  });
+  // A command and not a tool, so the model can never open or answer a request.
+  pi.registerCommand("qa", {
+    description: "List the approval requests and open one",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qa");
+      await openApprovalList(ctx, exec, actions);
       redrawStrip(true);
     },
   });

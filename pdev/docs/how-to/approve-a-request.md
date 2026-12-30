@@ -74,6 +74,24 @@ shows "timed out"; answering it changes nothing.
 3. Read the request in `less`, then press `q`.
 4. At `Approve this request?`, type `yes` or `no` and press Enter.
 
+## In Regent
+
+Use this in a hub that runs in Regent, to answer without leaving the
+chat, such as on the phone.
+
+1. Type `/qa` in the chat. It lists each pending request on one line,
+   with its time left and its summary.
+2. Move to a request with `j` and `k`, then press Enter. Regent hands
+   the pane to `pde-pr-approve` and passes it only the request's ID.
+3. Read the request in `less`, then press `q`.
+4. At `Approve this request?`, type `yes` or `no` and press Enter.
+
+You type the answer yourself. Regent passes nothing but the ID, and
+its agent has no tool that opens or answers a request. Once you answer
+yes or no, the list shows again without the request, and closes when
+nothing is pending.
+`/qa --help` lists every key.
+
 ## Decline a Request You Do Not Recognize
 
 Requests from every agent on this computer show up in the same popup and
