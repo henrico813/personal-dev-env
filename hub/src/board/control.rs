@@ -7,6 +7,7 @@
 
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -24,6 +25,9 @@ use crate::shared::{HubError, Tools};
 
 /// What the clean output page shows under `--control`.
 const CONTROL_CLEAN: &str = "the clean pass runs only on the live board";
+
+/// What a todo card's page shows after s under `--control`.
+const CONTROL_START: &str = "a start runs only on the live board";
 
 /// Reads the hubs' state once and returns the board's first screen,
 /// `size` large, as one JSON line.
@@ -107,6 +111,12 @@ pub fn control_board(
             // Nor does it close sessions, so y shows why nothing closed.
             Step::Clean { .. } => {
                 board.show_clean_output(vec![CONTROL_CLEAN.to_owned()]);
+                board.dump(size.columns, size.rows, Some(step.to_owned()))
+            }
+            // Nor does it read a model or start a card, so s shows why
+            // on the card's page.
+            Step::PreviewStart { key, .. } | Step::StartCard { key, .. } => {
+                board.show_start_preview(&key, Err(CONTROL_START.to_owned()), Instant::now());
                 board.dump(size.columns, size.rows, Some(step.to_owned()))
             }
         };

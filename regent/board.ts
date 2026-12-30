@@ -148,6 +148,9 @@ export interface ExecResult { stdout: string; stderr: string; code: number; kill
  */
 export type Exec = (command: string, args: string[], options?: { timeout?: number }) => Promise<ExecResult>;
 
+/** What a hub call did, as the line to show, whether it worked, and whether the board must be read again. */
+export interface ActResult { ok: boolean; line: string; reread: boolean }
+
 /** The extension's memory between reads. */
 export interface BoardState {
   /** The last good read, or null before the first one. */
@@ -455,7 +458,7 @@ function failRead(state: BoardState, reason: string): ReadResult {
  * `update hub: no field waits` from an older `hub`. A missing list is
  * never read as empty, since that would hide waits.
  */
-function parseBoard(stdout: string): Board | string {
+export function parseBoard(stdout: string): Board | string {
   let reply: unknown;
   try {
     reply = JSON.parse(stdout);
