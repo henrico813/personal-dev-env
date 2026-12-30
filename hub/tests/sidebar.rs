@@ -500,10 +500,10 @@ mod agent_filter {
     }
 }
 
-mod restore_sidebar {
+mod restore {
     use std::fs;
 
-    use hub::commands::sidebar::run_restore_sidebar;
+    use hub::commands::sidebar::run_restore;
     use hub::external::herdr::{Agent, AgentStatus, Workspace};
     use hub::shared::Tools;
 
@@ -536,7 +536,7 @@ mod restore_sidebar {
     /// tag, the desk row and the filter. A hub or desk left out stays
     /// missing from the top of the user's list until someone acts.
     #[test]
-    fn run_restore_sidebar_restores_hubs_and_desk() {
+    fn run_restore_restores_hubs_and_desk() {
         let herdr = make_restarted_herdr();
         let test_tools = TestTools::new();
         let tools = Tools {
@@ -544,7 +544,7 @@ mod restore_sidebar {
             ..test_tools.tools()
         };
 
-        let outcome = run_restore_sidebar(&tools, false).unwrap();
+        let outcome = run_restore(&tools, false).unwrap();
 
         assert_eq!(outcome.lines, ["changed: kanban-hub-13 desk"]);
         assert_eq!(
@@ -564,7 +564,7 @@ mod restore_sidebar {
     /// also with no name, that ran `hub next` later must not take its
     /// place, or the user's main hub drops below the desk.
     #[test]
-    fn run_restore_sidebar_takes_recorded_front_hub() {
+    fn run_restore_takes_recorded_front_hub() {
         let mut test_tools = TestTools::new();
         test_tools.herdr.agents = vec![
             Agent {
@@ -589,7 +589,7 @@ mod restore_sidebar {
         let auto_run = run_hub_next(&mut test_tools, "auto", "ses_auto");
         fs::write(auto_run.path().join("approved.md"), "Approved: run 2\n").unwrap();
 
-        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+        run_restore(&test_tools.tools(), false).unwrap();
 
         assert_eq!(
             *test_tools.herdr.tagged_hubs.borrow(),
@@ -606,7 +606,7 @@ mod restore_sidebar {
     /// found, or the user's main hub drops below the desk after an
     /// update.
     #[test]
-    fn run_restore_sidebar_reads_record_without_program() {
+    fn run_restore_reads_record_without_program() {
         let mut test_tools = TestTools::new();
         test_tools.herdr.agents = vec![Agent {
             name: String::new(),
@@ -619,7 +619,7 @@ mod restore_sidebar {
         let record = r#"{"session_id":"ses_front","pane_id":"w2:p1"}"#;
         fs::write(run.join(".recorded-hub.json"), record).unwrap();
 
-        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+        run_restore(&test_tools.tools(), false).unwrap();
 
         assert_eq!(
             *test_tools.herdr.tagged_hubs.borrow(),
@@ -632,7 +632,7 @@ mod restore_sidebar {
     /// the two take turns running `hub next`, or one hub drops out of
     /// the user's list.
     #[test]
-    fn run_restore_sidebar_tags_each_runs_hub() {
+    fn run_restore_tags_each_runs_hub() {
         let mut test_tools = TestTools::new();
         test_tools.herdr.agents = vec![
             Agent {
@@ -647,7 +647,7 @@ mod restore_sidebar {
         run_hub_next(&mut test_tools, "main", "ses_main");
         run_hub_next(&mut test_tools, "side", "ses_side");
 
-        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+        run_restore(&test_tools.tools(), false).unwrap();
 
         assert_eq!(
             *test_tools.herdr.tagged_hubs.borrow(),
@@ -662,7 +662,7 @@ mod restore_sidebar {
     /// a quiet-hours script does. It must not take the front hub's row
     /// from the hub the user works with.
     #[test]
-    fn run_restore_sidebar_skips_recorded_worker() {
+    fn run_restore_skips_recorded_worker() {
         let mut test_tools = TestTools::new();
         test_tools.herdr.agents = vec![
             make_agent("kanban-hub-29", AgentStatus::Idle),
@@ -673,7 +673,7 @@ mod restore_sidebar {
         ];
         run_hub_next(&mut test_tools, "quiet", "ses_worker");
 
-        run_restore_sidebar(&test_tools.tools(), false).unwrap();
+        run_restore(&test_tools.tools(), false).unwrap();
 
         assert_eq!(
             *test_tools.herdr.tagged_hubs.borrow(),
@@ -685,7 +685,7 @@ mod restore_sidebar {
     /// start there again. When the shell runs a program, such as an
     /// editor, typing `hub board` would land in that program.
     #[test]
-    fn run_restore_sidebar_starts_board_when_quiet() {
+    fn run_restore_starts_board_when_quiet() {
         let cases = [
             ("quiet-shell", true, vec![("w4:p-board", "hub board")]),
             ("program-in-front", false, vec![]),
@@ -705,7 +705,7 @@ mod restore_sidebar {
                 ..test_tools.tools()
             };
 
-            run_restore_sidebar(&tools, true).unwrap();
+            run_restore(&tools, true).unwrap();
 
             let expected: Vec<(String, String)> = expected_runs
                 .into_iter()

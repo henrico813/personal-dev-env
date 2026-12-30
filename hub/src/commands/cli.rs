@@ -86,7 +86,7 @@ one used last.
   go       Show a tab or the next hub
   gather   Put hubs at the sidebar top
   desk     Make the user's desk
-  restore-sidebar Put back hubs and desk
+  restore  Put back hubs and desk
   board    Cards, sessions and gauges{after-help}",
     after_help = "\
 hub COMMAND --help says what one does,
@@ -769,8 +769,8 @@ a merge, a done card, or never
     /// plugin runs it when Herdr starts, when it detects an agent and
     /// when a pane or tab moves, and hub watch runs it every 5
     /// seconds.
-    #[command(after_help = "Example: hub restore-sidebar")]
-    RestoreSidebar {
+    #[command(after_help = "Example: hub restore")]
+    Restore {
         /// Also run hub board in the desk's first pane when its shell
         /// runs nothing
         #[arg(long)]
@@ -1129,7 +1129,7 @@ impl Command {
             Command::Go { .. } => "go",
             Command::Gather => "gather",
             Command::Desk { .. } => "desk",
-            Command::RestoreSidebar { .. } => "restore-sidebar",
+            Command::Restore { .. } => "restore",
             Command::Board { .. } => "board",
         }
     }
@@ -1334,7 +1334,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Go { .. }
         | Command::Gather
         | Command::Desk { .. }
-        | Command::RestoreSidebar { .. }
+        | Command::Restore { .. }
         | Command::Board { .. } => false,
     }
 }
