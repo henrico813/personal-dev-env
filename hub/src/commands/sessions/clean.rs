@@ -13,6 +13,13 @@ pub struct CleanArgs {
     #[arg(long)]
     pub dry_run: bool,
     /// Clean each run whose hub is open
+    ///
+    /// Cleans each run whose hub this machine's Herdr lists now, as
+    /// that hub would from its own pane, and leaves the runs of hubs
+    /// that ended. When two run folders name the same hub, the one
+    /// that named it last is that hub's run. An auto run is left
+    /// alone until its auto hub writes its end brief. A run that
+    /// fails does not stop the others.
     #[arg(long, conflicts_with = "run")]
     pub open_runs: bool,
 }

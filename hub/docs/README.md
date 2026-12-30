@@ -14,11 +14,13 @@
   and [Away mode](explanation/away-mode.md).
 - If you are an agent working as a worker or a hub, read
   [Steps for an agent](how-to/agent-steps.md).
-- To look up a command, flag, exit code or output line, read
+- To learn what a command does and when to run it, run
+  `hub COMMAND --help`.
+- To look up an exit code or output line, read
   [hub commands](reference/commands.md).
-- To compare the flags, values and arguments of every command, read
-  [hub flags](reference/flags.md), which `make docs` writes from the
-  code.
+- To look up or compare the flags, values and arguments of every
+  command, read [hub flags](reference/flags.md), which `make docs`
+  writes from the code.
 - To find the source file that does a piece of the hub's work, read
   [hub repo map](reference/repomap.md), which `make docs` writes from
   the code.

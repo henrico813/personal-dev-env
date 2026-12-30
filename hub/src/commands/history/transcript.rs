@@ -9,6 +9,8 @@ use crate::shared::{HubError, Outcome};
 pub struct TranscriptArgs {
     /// A session ID, such as an OpenCode ID or the path of a Pi
     /// session file
+    ///
+    /// The path may be relative.
     #[arg(long, value_name = "ID")]
     pub session: Option<String>,
     /// The session's program, such as pi, when its ID's shape

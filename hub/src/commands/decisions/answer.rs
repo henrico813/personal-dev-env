@@ -14,6 +14,11 @@ pub struct AnswerArgs {
     pub values: Vec<String>,
     /// A session question's wait ID,
     /// such as sq:7
+    ///
+    /// The answer is logged before the wait is removed, so no answer
+    /// is lost when the second step fails. It needs no Herdr, so it
+    /// works once the session is gone, and it sends the session
+    /// nothing.
     #[arg(long, value_name = "ID")]
     pub wait: Option<String>,
     /// End the --wait question with no

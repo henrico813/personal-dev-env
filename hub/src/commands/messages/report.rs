@@ -16,6 +16,9 @@ pub struct ReportArgs {
     pub run: RunArg,
     /// Do not read the header, so a bad header is saved as plain text
     /// and no status is recorded
+    ///
+    /// Use it for a plain report whose first line is ---, such as a
+    /// note with front matter.
     #[arg(long)]
     pub raw: bool,
     /// The report file, or - for standard input

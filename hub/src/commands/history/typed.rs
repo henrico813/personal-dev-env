@@ -10,6 +10,9 @@ use crate::shared::{HubError, Outcome};
 pub struct TypedArgs {
     /// A local date, which means its midnight, or a local date and
     /// time, such as 2026-12-16T09:00
+    ///
+    /// 2026-12-16 09:00 works too, the form each printed line starts
+    /// with.
     #[arg(long, value_name = "TIME", value_parser = parse_since)]
     pub since: DateTime,
 }

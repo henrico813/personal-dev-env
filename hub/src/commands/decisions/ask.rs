@@ -15,15 +15,24 @@ pub struct AskArgs {
     pub values: Vec<String>,
     /// The session that asks a question
     /// no card can hold
+    ///
+    /// hub waiting lists the question in every hub on this PC until
+    /// hub answer ends it. Until then the session is marked "needs
+    /// you", as hub flag marks it.
     #[arg(long, value_name = "NAME", conflicts_with = "pick")]
     pub session: Option<AgentName>,
     /// Go on with the recommended choice until the user answers. While
     /// the user is here, it works only for a card on a live auto run's list
+    ///
+    /// An auto run is live while Herdr lists its hub. Its run list is
+    /// the cards under ## Run in its approved.md.
     #[arg(long, conflicts_with = "wait")]
     pub pick: bool,
     /// Wait for the user even while they are away. REASON names what
     /// the question asks about and is kept on the card, so the
     /// question never becomes a pick
+    ///
+    /// Use it for a question the user must decide themselves.
     #[arg(long, value_name = "REASON")]
     pub wait: Option<WaitReason>,
 }
