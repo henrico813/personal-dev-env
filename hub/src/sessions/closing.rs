@@ -1,5 +1,5 @@
-//! Does the work of `hub clean`, `hub park` and `hub stop`, the only
-//! commands that close or park sessions. The tidy pass lives in
+//! Does the work of `hub clean`, `hub park` and `hub stop`. They are the
+//! only commands that close or park sessions. The tidy pass lives in
 //! `sessions/tidy.rs`.
 
 use std::collections::BTreeSet;

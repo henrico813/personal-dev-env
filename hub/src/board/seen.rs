@@ -1,8 +1,7 @@
-//! Keeps the time of the user's latest key or tap on the board, so
-//! SINCE YOU LEFT shows what happened since. The time lives in the
-//! state folder, not in a run folder, since SINCE YOU LEFT reads the
-//! run folders of every hub.
-//! Read `Visits` first.
+//! Keeps the time of the user's latest key or tap on the board.
+//! SINCE YOU LEFT then shows what happened since. The time lives in
+//! the state folder, not in a run folder, since SINCE YOU LEFT reads
+//! the run folders of every hub. Read `Visits` first.
 
 use std::fs;
 use std::path::{Path, PathBuf};

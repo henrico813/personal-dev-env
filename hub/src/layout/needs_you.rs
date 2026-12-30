@@ -1,4 +1,4 @@
-//! Does the work of `hub flag` and `hub unflag`, which save and end a
+//! Does the work of `hub flag` and `hub unflag`. They save and end a
 //! session's flag wait. `sync_marks` then sets or clears a worker's
 //! "needs you" mark, and the commands set a hub's row themselves.
 

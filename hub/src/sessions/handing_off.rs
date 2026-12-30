@@ -1,8 +1,8 @@
-//! Does the work of `hub handoff`, which starts the next hub in
-//! OpenCode or in Pi through regent and checks its effort, and of
-//! `hub adopt`, which takes over an older hub left open without a
-//! handoff, or records a worker the hub did not launch.
-//! Read `run_handoff` first. A hub once told the user the wrong effort
+//! Does the work of `hub handoff` and `hub adopt`. `hub handoff`
+//! starts the next hub in OpenCode or in Pi through regent and checks
+//! its effort. `hub adopt` takes over an older hub left open without a
+//! handoff, or records a worker the hub did not launch. Read
+//! `run_handoff` first. A hub once told the user the wrong effort
 //! because nothing checked it.
 
 use std::fs::OpenOptions;

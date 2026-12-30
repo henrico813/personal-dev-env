@@ -1,5 +1,5 @@
-//! Does the work of `hub next`, which waits until something needs the
-//! hub and prints one line. Read `run_next`, then `check_for_news`.
+//! Does the work of `hub next`. It waits until something needs the hub
+//! and prints one line. Read `run_next`, then `check_for_news`.
 //! `choose_news` is pure and holds the order of the news lines.
 //! `run_minute_pass` is the slow part, at most once a minute, which
 //! reads the `card board` counts and finds finished sessions and the

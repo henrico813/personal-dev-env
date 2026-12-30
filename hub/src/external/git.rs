@@ -1,6 +1,6 @@
-//! Finds a card's linked worktrees and what unsaved work they hold.
-//! No fetch runs, so a branch pushed from elsewhere looks unpushed and
-//! its session stays.
+//! Finds a card's linked worktrees and their unsaved work. No fetch
+//! runs, so a branch pushed from elsewhere looks unpushed and its
+//! session stays.
 //!
 //! `list_changed_files` and `read_tree_hash_and_dirty_flag` say what a
 //! worktree holds when a worker reports, so no report has to be

@@ -1,6 +1,6 @@
-//! Holds one folder per capability, and in it one file per hub
-//! command. A command file reads its command's flags, calls the work
-//! in its capability's folder and returns an `Outcome` or a
+//! Holds one folder per capability. Each folder holds one file per
+//! hub command. A command file reads its command's flags, calls the
+//! work in its capability's folder and returns an `Outcome` or a
 //! `HubError`, so tests read plain values. `cli.rs` and
 //! `invocation.rs` are not command files. `cli.rs` reads the command
 //! line, and clap prints usage and errors there. `invocation.rs`

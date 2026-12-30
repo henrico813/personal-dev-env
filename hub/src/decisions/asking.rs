@@ -1,4 +1,4 @@
-//! Does the work of `hub ask` and `hub answer`, which keep a question
+//! Does the work of `hub ask` and `hub answer`. They keep a question
 //! for the user on its card, or in the session waits file when no card
 //! can hold it. A pick is a question with a `Pick:` line under its
 //! title, which names the choice its work goes on with before the user

@@ -1,9 +1,8 @@
-//! Does the work of `hub approval`, the adapter that pdev's `request`
-//! program starts for a change to `rules.md`. `prepare` checks the
-//! change and builds the card the user reads, and `run` writes the
-//! change after the user's yes.
-//! Read `run_approval_adapter` first. Each refusal is a `String`, the text
-//! that `request` prints.
+//! Does the work of `hub approval`. It is the adapter that pdev's
+//! `request` program starts for a change to `rules.md`. `prepare` checks
+//! the change and builds the card the user reads, and `run` writes the
+//! change after the user's yes. Read `run_approval_adapter` first. Each
+//! refusal is a `String`, the text that `request` prints.
 
 use std::collections::BTreeSet;
 use std::fmt::Display;

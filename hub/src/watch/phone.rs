@@ -1,5 +1,5 @@
-//! Sends a phone notification with Moshi's `moshi-hook notify`, which
-//! pde-installer installs on full machines.
+//! Sends phone notifications through Moshi. It runs `moshi-hook
+//! notify`, which pde-installer installs on full machines.
 
 use std::path::Path;
 use std::process::{Command, Stdio};

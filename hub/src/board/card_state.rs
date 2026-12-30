@@ -1,5 +1,6 @@
-//! Derives one card's state from facts the board read already holds.
-//! Read `derive_card_state` first. It reads no file and no clock.
+//! Derives one card's state from the board read's facts. The board
+//! read already holds every fact it uses. Read `derive_card_state`
+//! first. It reads no file and no clock.
 
 use std::collections::BTreeSet;
 

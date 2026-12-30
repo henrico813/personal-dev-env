@@ -1,4 +1,4 @@
-//! Names the files in the hub's run folder, and reads and writes
+//! Names the files in the hub's run folder. It also reads and writes
 //! reports, notes and the watcher files. Read `RunFolder` first. Every
 //! whole-file write goes through `write_file_whole`.
 

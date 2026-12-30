@@ -1,8 +1,7 @@
-//! Does the work of `hub waiting`, which prints everything that waits
-//! on the user, each wait once, and puts the list's length on the front
-//! hub's sidebar row. The hub ends every message to the user with this
-//! output, so a wait never hides higher up the chat. Read `run_waiting`
-//! first.
+//! Does the work of `hub waiting`. It prints everything that waits on the
+//! user, each wait once, and puts the list's length on the front hub's
+//! sidebar row. The hub ends every message to the user with this output,
+//! so a wait never hides higher up the chat. Read `run_waiting` first.
 //! `hub waiting --set-count N` sets only that row, with the count and,
 //! while the user is away, the word `away`. regent's board timer runs it.
 

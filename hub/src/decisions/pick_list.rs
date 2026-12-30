@@ -1,7 +1,8 @@
-//! Does the work of `hub picks`, `hub picks add` and `hub picks
-//! change`. A pick is an Open Questions item with a `Pick:` line, and
-//! its first `Pick:` line names the choice the work is built on. The
-//! item stays on the card until the user answers it.
+//! Does the work of `hub picks` and its subcommands. The subcommands
+//! are `hub picks add` and `hub picks change`. A pick is an Open
+//! Questions item with a `Pick:` line, and its first `Pick:` line
+//! names the choice the work is built on. The item stays on the card
+//! until the user answers it.
 
 use super::asking::find_pick_label;
 use crate::auto;

@@ -1,6 +1,7 @@
-//! Reads hub names, such as `kanban-hub-13`, and writes the name of an
-//! old hub's session review, such as `review-kanban-hub-16`. Read
-//! `is_hub_name` first, since every other check here builds on it.
+//! Reads hub names, such as `kanban-hub-13`. It also writes the name
+//! of an old hub's session review, such as `review-kanban-hub-16`.
+//! Read `is_hub_name` first, since every other check here builds on
+//! it.
 
 use std::collections::BTreeSet;
 

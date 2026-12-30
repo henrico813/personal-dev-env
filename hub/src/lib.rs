@@ -1,5 +1,5 @@
-//! Lists each folder of `src/` except `bin/` as a module, so the tests
-//! and `src/bin/docs.rs` can call the code without running `hub`.
+//! Lists each folder of `src/` except `bin/` as a module. The tests and
+//! `src/bin/docs.rs` can then call the code without running `hub`.
 
 pub mod auto;
 pub mod board;

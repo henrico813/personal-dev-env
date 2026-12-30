@@ -1,6 +1,7 @@
-//! Turns Herdr's JSON answers into the hub's types, such as `Agent`.
-//! The parent module gets the answers from Herdr, so a test can call
-//! a parser here with a sample answer and no running Herdr.
+//! Turns Herdr's JSON answers into the hub's types. `Agent` is one
+//! such type. The parent module gets the answers from Herdr, so a
+//! test can call a parser here with a sample answer and no running
+//! Herdr.
 
 use std::path::PathBuf;
 

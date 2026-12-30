@@ -1,6 +1,5 @@
-//! Does the work of `hub transcript`, which prints one session's
-//! messages as JSON, from any program hub reads, for `session-review`'s
-//! scripts.
+//! Does the work of `hub transcript`. It prints one session's messages
+//! as JSON, from any program hub reads, for `session-review`'s scripts.
 
 use std::path::{self, Path};
 

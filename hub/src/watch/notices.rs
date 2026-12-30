@@ -1,8 +1,9 @@
-//! Sends the phone one notice naming the waits that came in while the
-//! user is away, and keeps `wait-notices.json` so a wait is not sent
-//! twice while it stays listed. `run_watch` runs `notify_new_waits`
-//! once a minute. The file is in the hub's state folder, such as
-//! `{"away_since": "2026-12-14T17:51:00+00:00", "sent": [{"id": "sq:7", "asked_at": "2026-12-14T18:30:00Z"}]}`.
+//! Tells the phone which waits came in while the user is away. It sends one
+//! notice, and keeps `wait-notices.json` so a wait is not sent twice while
+//! it stays listed. `run_watch` runs `notify_new_waits` once a minute. The
+//! file is in the hub's state folder, such as `{"away_since":
+//! "2026-12-14T17:51:00+00:00", "sent": [{"id": "sq:7", "asked_at":
+//! "2026-12-14T18:30:00Z"}]}`.
 
 use std::fs;
 use std::io;

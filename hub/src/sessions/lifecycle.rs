@@ -1,11 +1,11 @@
-//! Works out one session's lifecycle state from its facts, with no
-//! external calls. Read `decide_lifecycle` first. Its rules apply in
-//! order and the first match wins, so a blocked session is `flagged`
-//! even when its card's work is over. The later tidy pass closes or
-//! parks a session only in the `to-close` or `to-park` state, so each
-//! rule that gives one of those decides what the hub may close. A
-//! session in the user's desk never gets either state, and neither
-//! does one that finished less than `FINISH_WAIT` ago.
+//! Works out one session's lifecycle state from its facts. It makes
+//! no external calls. Read `decide_lifecycle` first. Its rules apply
+//! in order and the first match wins, so a blocked session is
+//! `flagged` even when its card's work is over. The later tidy pass
+//! closes or parks a session only in the `to-close` or `to-park`
+//! state, so each rule that gives one of those decides what the hub
+//! may close. A session in the user's desk never gets either state,
+//! and neither does one that finished less than `FINISH_WAIT` ago.
 //!
 //! `describe_why` gives the short reason, such as `1 held`, that
 //! `hub status` shows in its WHY column and `hub board` shows beside

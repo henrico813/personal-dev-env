@@ -1,6 +1,6 @@
-//! Draws the sessions list of page 4, which groups every session by
-//! the verdict the tidy pass acts on, above the jump bar. Kept, safe
-//! to close and parked sessions fold into one row. Read
+//! Draws the sessions list of page 4, above the jump bar. The list
+//! groups every session by the verdict the tidy pass acts on. Kept,
+//! safe to close and parked sessions fold into one row. Read
 //! `format_session_lines` and `build_session_elements` first.
 
 use ratatui::Frame;

@@ -1,5 +1,5 @@
-//! Tells whether an approval request came from a session, by its
-//! Herdr pane or its session ID.
+//! Tells whether an approval request came from a session. It
+//! matches by the session's Herdr pane or its session ID.
 
 use crate::external::herdr::Agent;
 use crate::external::requests::RequestSource;

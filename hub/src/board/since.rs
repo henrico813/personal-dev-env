@@ -1,6 +1,6 @@
-//! Groups the events since the user's last visit by card, for the
-//! SINCE YOU LEFT block and page, where each card is one row named by
-//! its newest event, such as `finished`. Read `group_events_by_card`
+//! Groups the events since the user's last visit by card. The SINCE
+//! YOU LEFT block and page show each card as one row named by its
+//! newest event, such as `finished`. Read `group_events_by_card`
 //! first.
 
 use std::collections::BTreeSet;

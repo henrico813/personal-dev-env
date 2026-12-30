@@ -1,7 +1,7 @@
-//! Asks each idle session past the handoff point to hand off, with or
-//! without a hub. The ask comes again at each 20k more tokens. The
-//! highest context asked for each session is saved, so a restarted
-//! watch does not ask again at the same step.
+//! Asks each idle session past the handoff point to hand off. It asks
+//! with or without a hub. The ask comes again at each 20k more
+//! tokens. The highest context asked for each session is saved, so a
+//! restarted watch does not ask again at the same step.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

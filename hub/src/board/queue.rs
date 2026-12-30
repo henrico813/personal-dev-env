@@ -1,5 +1,6 @@
-//! Reads what the board shows, through the same steps as `run_status`,
-//! into plain values the screen draws. Read `read_board_reading` first.
+//! Reads what the board shows into plain values. It goes through the
+//! same steps as `run_status`, and the screen draws the values. Read
+//! `read_board_reading` first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
