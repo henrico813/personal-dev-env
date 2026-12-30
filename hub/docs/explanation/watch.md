@@ -30,6 +30,12 @@ session past 150K tokens of context, with or without a hub.
 It runs scheduled jobs. Once a minute the watch starts each job of the
 job file that is due.
 
+It wakes hubs on changes. Once a minute the watch starts a scan,
+`hub watch wake`, which reads the board. It tells the hub that owns a
+failed check or a finished request once, and every hub of a freed
+worker slot. Each such change is a wakeup, and the hub's `hub next`
+prints it.
+
 It reaches the phone. The watch sends one notice that names the waits
 that came in while the user is away. It also sends one for a failed or
 skipped update, and one for an auto run that stalls.
@@ -77,14 +83,14 @@ The capability folder is `hub/src/watch/`.
 | Command | Command file | Work file |
 | --- | --- | --- |
 | `hub next` | `hub/src/commands/watch/next.rs` | `watch/news.rs` |
-| `hub watch` | `hub/src/commands/watch/watch.rs` | `watch/mod.rs`, `watch/jobs.rs` |
+| `hub watch` | `hub/src/commands/watch/watch.rs` | `watch/mod.rs`, `watch/jobs.rs`, `watch/wakeups.rs` |
 | `hub wait` | `hub/src/commands/watch/wait.rs` | `watch/wake_after_job.rs` |
 
-`hub/src/commands/watch/watch.rs` also holds the `start`, `run` and
-`job` steps of `hub watch`. `watch/handoff_asks.rs` sends the handoff
-asks, `watch/notices.rs` and `watch/phone.rs` reach the phone, and
-`watch/background.rs` starts the watch so it outlives the command that
-started it. The tests are in `hub/tests/hub/commands/watch/` and
+`hub/src/commands/watch/watch.rs` also holds the `start`, `run`, `job`
+and `wake` steps of `hub watch`. `watch/handoff_asks.rs` sends the
+handoff asks, `watch/notices.rs` and `watch/phone.rs` reach the phone,
+and `watch/background.rs` starts the watch so it outlives the command
+that started it. The tests are in `hub/tests/hub/commands/watch/` and
 `hub/tests/hub/watch/`.
 
 ## What it saves
@@ -93,12 +99,17 @@ started it. The tests are in `hub/tests/hub/commands/watch/` and
   on a job. `hub wait` writes it and the watch reads it.
 - Lines in the run folder's event log. Most are the watch's own,
   which only the watch reads back. Its `report_missed` and
-  `prod_unanswered` lines are for `hub next`, which prints them.
+  `prod_unanswered` lines, and a scan's `wakeup_handed` lines, are for
+  `hub next`, which prints them.
 - The watch's lock and `handoff-asks.json`, in `hub/` in the state
   folder. The lock keeps one watch per machine. The asks file holds
   the highest context each session was asked at.
 - `wait-notices.json`, also in `hub/` in the state folder, so the
   phone hears of a wait once.
+- `wakeups.json` and the scan's `wake.log`, also in `hub/` in the
+  state folder. The first keeps what a scan needs from the one before,
+  so each wakeup reaches its hub once. The second holds the last
+  scan's errors.
 - The job runner's files under `hub/jobs/` in the state folder: one
   line per run, the last run's output for each job, and a lock while a
   job runs.

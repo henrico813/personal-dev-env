@@ -58,6 +58,12 @@ Run one job now
 
 - `<NAME>`: The job's name in the job file
 
+## hub watch wake
+
+Hand each hub its new wakeups
+
+`hub watch wake`
+
 ## hub send
 
 Deliver, or hold until free

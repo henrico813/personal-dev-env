@@ -1,29 +1,33 @@
 //! Tests of `hub watch`.
 
 use std::fs::{self, File};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hub::external::cards::{CardNote, OpenItem, Stage};
+use hub::external::cards::{CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Workspace};
 use hub::layout::needs_you::run_flag;
 use hub::presence::run_away;
 use hub::shared::AgentName;
+use hub::shared::run_folder::RunFolder;
 use hub::watch::jobs::{JobPaths, RunBy, run_job};
-use hub::watch::{WatchStart, run_watch, run_watch_start};
-use jiff::{Timestamp, Zoned};
+use hub::watch::wakeups::run_watch_wake;
+use hub::watch::{WatchOptions, WatchStart, run_watch, run_watch_start};
+use jiff::{SignedDuration, Timestamp, Zoned};
 use serde_json::{Value, json};
 use signal_hook::consts::SIGTERM;
 
+use crate::commands::wait_for_script_calls;
 use crate::common::{
-    InMemoryHerdr, TempFolder, TestTools, make_agent, make_opencode_session, make_time,
-    make_time_1830, read_events, read_script_calls,
+    InMemoryHerdr, ListedFacts, TempFolder, TestTools, make_agent, make_opencode_session,
+    make_time, make_time_1830, read_events, read_script_calls,
 };
 use crate::watch::{
-    NOW, WORKER, add_worker, format_run_line, make_options, make_run_folder, make_watched_run,
-    read_alert_titles, write_job_file,
+    NOW, WORKER, add_worker, append_event_line, format_run_line, make_options, make_run_folder,
+    make_watched_run, read_alert_titles, write_job_file,
 };
 
 /// Returns each line of `runs.jsonl` as JSON.
@@ -586,4 +590,833 @@ fn run_watch_start_records_hub_program() {
     let record: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(record["session_id"], "ses_hub1");
     assert_eq!(record["program"], "opencode");
+}
+
+/// The card of the worker `WORKER`.
+const WORKER_CARD: &str = "DEMO-KB-007";
+
+/// Makes a run whose hub runs, with the worker `WORKER` on the active
+/// card `WORKER_CARD`, which links pull request 2 of demo/app.
+fn make_run_with_card_worker(test_tools: &mut TestTools) -> RunFolder {
+    let run = make_watched_run(test_tools);
+    add_worker(run.path(), WORKER);
+    let worker = make_agent(WORKER, AgentStatus::Working);
+    test_tools.herdr.agents.push(worker);
+    let stages = &mut test_tools.cards.stages;
+    stages.insert(WORKER_CARD.to_owned(), Stage::Active);
+    let note = CardNote {
+        project: "Demo".to_owned(),
+        prs: vec!["https://github.com/demo/app/pull/2".to_owned()],
+        ..CardNote::default()
+    };
+    let notes = &mut test_tools.cards.card_notes;
+    notes.insert(WORKER_CARD.to_owned(), note);
+    run
+}
+
+/// Saves pull request 2 of demo/app as the one open pull request the
+/// board reads, in a list `prs` fetched now, with one check of this
+/// conclusion, such as `FAILURE`.
+fn save_pull_request_check(test_tools: &TestTools, conclusion: &str) {
+    save_pull_request_check_at(test_tools, conclusion, Timestamp::now());
+}
+
+/// Saves the list of `save_pull_request_check` as fetched at `fetched`.
+fn save_pull_request_check_at(test_tools: &TestTools, conclusion: &str, fetched: Timestamp) {
+    let check = json!({"__typename": "CheckRun", "status": "COMPLETED", "conclusion": conclusion});
+    let list = json!({"fetchedAt": fetched.to_string(), "pullRequests": [{
+        "number": 2,
+        "title": "Demo change",
+        "repository": {"nameWithOwner": "demo/app"},
+        "statusCheckRollup": [check],
+    }]});
+    fs::create_dir_all(test_tools.pr_list.parent().unwrap()).unwrap();
+    fs::write(&test_tools.pr_list, list.to_string()).unwrap();
+}
+
+/// Saves the merge request `aa0001`, which the session `filer` filed,
+/// in this state, changed now so it has not expired.
+fn save_request_state(test_tools: &TestTools, filer: &str, state: &str) {
+    let request = json!({
+        "id": "aa0001",
+        "version": 1,
+        "state": state,
+        "card": {"action": "merge", "target": "#20", "where": "demo/app"},
+        "updated": Timestamp::now().to_string(),
+        "pane_id": make_agent(filer, AgentStatus::Working).pane_id,
+    });
+    let requests = test_tools.state_folder().join("approval");
+    fs::create_dir_all(&requests).unwrap();
+    fs::write(requests.join("aa0001.json"), request.to_string()).unwrap();
+}
+
+/// Returns the `wakeup` of each `wakeup_handed` event in the run's log,
+/// which the run's `hub next` prints one line for.
+fn read_handed_wakeups(run: &RunFolder) -> Vec<Value> {
+    let events = read_events(run.path());
+    let handed = events
+        .iter()
+        .filter(|event| event["event"] == "wakeup_handed");
+    handed.map(|event| event["wakeup"].clone()).collect()
+}
+
+/// Runs one scan of `hub watch wake` at this moment. The board read
+/// reads the clock itself, so the tests use the real time.
+fn scan_for_wakeups(test_tools: &TestTools) {
+    scan_for_wakeups_at(test_tools, &Zoned::now());
+}
+
+/// Runs one scan of `hub watch wake` at `now`.
+fn scan_for_wakeups_at(test_tools: &TestTools, now: &Zoned) {
+    let runs_folder = test_tools.path();
+    run_watch_wake(&test_tools.tools(), runs_folder, now, &mut Vec::new()).unwrap();
+}
+
+/// Makes the todo card `key` ready to start, with one criterion.
+fn add_ready_card(test_tools: &mut TestTools, key: &str) {
+    let stages = &mut test_tools.cards.stages;
+    stages.insert(key.to_owned(), Stage::Todo);
+    let ready = ListedFacts {
+        first_criterion: "The list shows ready cards".to_owned(),
+        depends_on: Vec::new(),
+    };
+    let facts = &mut test_tools.cards.listed_facts;
+    facts.insert(key.to_owned(), ready);
+}
+
+/// Sets how many of the 3 worker slots `card board` counts as taken.
+fn set_active_cards(test_tools: &mut TestTools, active: u32) {
+    test_tools.cards.board = Some(CardBoardCounts {
+        active,
+        in_review: 0,
+        active_limit: 3,
+        in_review_limit: 6,
+    });
+}
+
+/// Makes a second run folder, `herdr-hub.a-first`, whose log names
+/// `hub` at `at`. Its folder name sorts before the run of
+/// `make_watched_run`.
+fn make_earlier_sorting_run(test_tools: &TestTools, hub: &str, at: &str) -> RunFolder {
+    let path = test_tools.path().join("herdr-hub.a-first");
+    fs::create_dir(&path).unwrap();
+    let started = json!({"at": at, "event": "watch_started", "hub": hub});
+    append_event_line(&path, &started);
+    RunFolder::open(&path).unwrap()
+}
+
+/// The wakeup for the failed checks of the pull request `WORKER_CARD`
+/// links.
+fn make_failed_check_wakeup() -> Value {
+    json!({
+        "kind": "pr_check_failed",
+        "card": WORKER_CARD,
+        "repo": "demo/app",
+        "pr": 2,
+    })
+}
+
+/// A check that still fails a minute later must not print again, or
+/// the hub's chat fills with one line a minute.
+#[test]
+fn run_watch_wake_hands_failed_check_once() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+
+    // Each scan is a new process that starts from the saved file.
+    save_pull_request_check(&test_tools, "FAILURE");
+    scan_for_wakeups(&test_tools);
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_failed_check_wakeup()]);
+}
+
+/// A failed check must go to the run that added the card's worker
+/// last, since the hub of another run cannot fix that worker's pull
+/// request.
+#[test]
+fn run_watch_wake_hands_check_to_owner() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    // Another running hub's run sorts first and added the worker a day
+    // before, as a run does that handed the card on. Its newest worker
+    // is on another card.
+    let other_hub = make_agent("kanban-hub-2", AgentStatus::Idle);
+    test_tools.herdr.agents.push(other_hub);
+    let other = make_earlier_sorting_run(&test_tools, "kanban-hub-2", "2026-11-11T08:00:00Z");
+    let added = json!({"at": "2026-11-11T08:00:00Z", "event": "worker_added", "name": WORKER});
+    append_event_line(other.path(), &added);
+    let added =
+        json!({"at": "2026-11-13T08:00:00Z", "event": "worker_added", "name": "demo-kb-009-impl"});
+    append_event_line(other.path(), &added);
+
+    save_pull_request_check(&test_tools, "FAILURE");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_failed_check_wakeup()]);
+    assert_eq!(read_handed_wakeups(&other), [] as [Value; 0]);
+}
+
+/// Adds the active card `key`, whose note links `prs`, and its worker
+/// `<key in lower case>-impl`, which works in the run.
+fn add_card_with_worker(test_tools: &mut TestTools, run: &RunFolder, key: &str, prs: &[&str]) {
+    let worker = format!("{}-impl", key.to_lowercase());
+    add_worker(run.path(), &worker);
+    let agent = make_agent(&worker, AgentStatus::Working);
+    test_tools.herdr.agents.push(agent);
+    test_tools
+        .cards
+        .stages
+        .insert(key.to_owned(), Stage::Active);
+    let note = CardNote {
+        project: "Demo".to_owned(),
+        prs: prs.iter().map(|pr| (*pr).to_owned()).collect(),
+        ..CardNote::default()
+    };
+    test_tools.cards.card_notes.insert(key.to_owned(), note);
+}
+
+/// A failed check must go only to the card that links the pull
+/// request, or the hub sends another card's worker after it.
+#[test]
+fn run_watch_wake_skips_unlinked_card() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    // This card sorts first and links no pull request.
+    add_card_with_worker(&mut test_tools, &run, "DEMO-KB-001", &[]);
+
+    save_pull_request_check(&test_tools, "FAILURE");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_failed_check_wakeup()]);
+}
+
+/// Two cards can link one pull request, such as a fix and its review.
+/// The hub fixes it once, so two lines would send two workers after
+/// one failure.
+#[test]
+fn run_watch_wake_hands_shared_check_once() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    let link = "https://github.com/demo/app/pull/2";
+    add_card_with_worker(&mut test_tools, &run, "DEMO-KB-001", &[link]);
+
+    save_pull_request_check(&test_tools, "FAILURE");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run).len(), 1);
+}
+
+/// A card read can fail now and then, such as when it times out. That
+/// scan sees no card, so it must hand and clear nothing, or the next
+/// good scan hands the same failed check again.
+#[test]
+fn run_watch_wake_skips_failed_card_read() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    save_pull_request_check(&test_tools, "FAILURE");
+
+    scan_for_wakeups(&test_tools);
+    test_tools.cards.read_error = Some("card: no default vault".to_owned());
+    scan_for_wakeups(&test_tools);
+    test_tools.cards.read_error = None;
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_failed_check_wakeup()]);
+}
+
+/// A pull request that fails again after a fix is a new failure, so
+/// the hub must hear of it again, or the second break stays unseen.
+#[test]
+fn run_watch_wake_hands_check_failing_again() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+
+    for conclusion in ["FAILURE", "SUCCESS", "FAILURE"] {
+        save_pull_request_check(&test_tools, conclusion);
+        scan_for_wakeups(&test_tools);
+    }
+
+    let failed = make_failed_check_wakeup();
+    assert_eq!(read_handed_wakeups(&run), [failed.clone(), failed]);
+}
+
+/// A pull request can fail for weeks while its card is parked. The
+/// file cuts other entries after 7 days, so a failure must keep its
+/// entry, or its line prints again each week.
+#[test]
+fn run_watch_wake_hands_lasting_failure_once() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    save_pull_request_check(&test_tools, "FAILURE");
+    scan_for_wakeups(&test_tools);
+
+    // Two scans, since the cut runs after a scan finds the failures.
+    let later = Zoned::now().checked_add(SignedDuration::from_hours(8 * 24));
+    let later = later.unwrap();
+    save_pull_request_check_at(&test_tools, "FAILURE", later.timestamp());
+    scan_for_wakeups_at(&test_tools, &later);
+    scan_for_wakeups_at(&test_tools, &later);
+
+    assert_eq!(read_handed_wakeups(&run), [make_failed_check_wakeup()]);
+}
+
+/// A list the `prs` job has not refreshed for half an hour may name
+/// failures that were fixed since. Handing those would send a hub
+/// after checks that pass.
+#[test]
+fn run_watch_wake_skips_old_pr_list() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    save_pull_request_check(&test_tools, "FAILURE");
+
+    let later = Zoned::now().checked_add(SignedDuration::from_mins(31));
+    scan_for_wakeups_at(&test_tools, &later.unwrap());
+
+    assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
+}
+
+/// The hub that waits on a merge must hear once that the request ran.
+/// A request the user approved has not run yet, so telling the hub
+/// then would have it act on a merge that has not happened.
+#[test]
+fn run_watch_wake_hands_finished_request_once() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+
+    for state in ["pending", "approved", "ran", "ran"] {
+        save_request_state(&test_tools, WORKER, state);
+        scan_for_wakeups(&test_tools);
+    }
+
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+}
+
+/// The wakeup for the request of `save_request_state` once it ran.
+fn make_ran_request_wakeup() -> Value {
+    json!({
+        "kind": "request_finished",
+        "ref_id": "Aaa0001",
+        "state": "ran",
+        "summary": "merge #20, demo/app",
+    })
+}
+
+/// A scan can read a request file while it is half written, so it does
+/// not parse. The scan must keep the request it saw waiting, or its hub
+/// never hears how the request finished.
+#[test]
+fn run_watch_wake_keeps_half_written_request() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups(&test_tools);
+
+    let requests = test_tools.state_folder().join("approval");
+    fs::write(requests.join("aa0001.json"), r#"{"id": "aa0001", "sta"#).unwrap();
+    scan_for_wakeups(&test_tools);
+    save_request_state(&test_tools, WORKER, "ran");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+}
+
+/// A hub files merge requests itself and is no worker of its run, so
+/// the scan must find its run by the hub's name, or the hub never
+/// hears that its own merge ran.
+#[test]
+fn run_watch_wake_hands_hub_request_once() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+
+    for state in ["pending", "ran", "ran"] {
+        save_request_state(&test_tools, "kanban-hub-1", state);
+        scan_for_wakeups(&test_tools);
+    }
+
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+}
+
+/// `hub watch start` run again moves the time the run named its hub.
+/// The run that owned the request when it was filed must still hear
+/// how it finished.
+#[test]
+fn run_watch_wake_hands_request_after_restart() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    save_request_state(&test_tools, "kanban-hub-1", "pending");
+    scan_for_wakeups(&test_tools);
+
+    let later = Timestamp::now() + SignedDuration::from_mins(1);
+    let started = json!({"at": later.to_string(), "event": "watch_started", "hub": "kanban-hub-1"});
+    append_event_line(run.path(), &started);
+    save_request_state(&test_tools, "kanban-hub-1", "ran");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+}
+
+/// A worker often ends while its merge request waits for the user.
+/// Its hub must still hear how the request finished, so the scan keeps
+/// who filed it.
+#[test]
+fn run_watch_wake_hands_ended_filers_request() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups(&test_tools);
+
+    test_tools.herdr.agents.retain(|agent| agent.name != WORKER);
+    scan_for_wakeups(&test_tools);
+    save_request_state(&test_tools, WORKER, "ran");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+}
+
+/// A worker often starts its successor while its merge request waits
+/// for the user, and a run can add a worker again by the same name.
+/// The run must still hear how the request finished, whether the
+/// change came before or after the first scan that saw the request.
+#[test]
+fn run_watch_wake_hands_replaced_workers_request() {
+    let successor = "demo-kb-007-impl-2";
+    let cases = [
+        ("successor-before-scan", 0, successor, Some(WORKER)),
+        ("re-added-after-scan", 1, WORKER, None),
+    ];
+    for (case, scans_before_add, name, after) in cases {
+        let mut test_tools = TestTools::new();
+        let run = make_run_with_card_worker(&mut test_tools);
+        save_request_state(&test_tools, WORKER, "pending");
+
+        for _ in 0..scans_before_add {
+            scan_for_wakeups(&test_tools);
+        }
+        let added = json!({"at": Timestamp::now().to_string(), "event": "worker_added",
+            "name": name, "after": after});
+        append_event_line(run.path(), &added);
+        scan_for_wakeups(&test_tools);
+        save_request_state(&test_tools, WORKER, "ran");
+        scan_for_wakeups(&test_tools);
+
+        let handed = read_handed_wakeups(&run);
+        assert_eq!(handed, [make_ran_request_wakeup()], "{case}");
+    }
+}
+
+/// A hub often files a merge request and then hands off, before any
+/// scan saw the request. Its run must still hear how the request
+/// finished, and not an ended run that once had the same hub name.
+#[test]
+fn run_watch_wake_hands_request_after_handoff() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    let ended = make_earlier_sorting_run(&test_tools, "kanban-hub-1", "2026-11-11T08:00:00Z");
+    save_request_state(&test_tools, "kanban-hub-1", "pending");
+    // The old hub's pane stays open after it hands off.
+    let handoff = json!({
+        "at": "2026-11-13T08:00:00Z",
+        "event": "handoff",
+        "old": "kanban-hub-1",
+        "tab": "w1:t-kanban-hub-1",
+        "new": "kanban-hub-2",
+    });
+    append_event_line(run.path(), &handoff);
+    let new_hub = make_agent("kanban-hub-2", AgentStatus::Idle);
+    test_tools.herdr.agents.push(new_hub);
+
+    scan_for_wakeups(&test_tools);
+    save_request_state(&test_tools, "kanban-hub-1", "ran");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+    assert_eq!(read_handed_wakeups(&ended), [] as [Value; 0]);
+}
+
+/// A hub adopts an auto run once that run is over. The auto run's hub
+/// stays listed until `hub clean` closes it. Its pull requests still
+/// wait for the user, so the adopting hub must get their failed checks
+/// and finished requests, whether or not that hub is still listed.
+#[test]
+fn run_watch_wake_hands_lines_to_adopter() {
+    for (case, is_auto_hub_listed) in [("hub-closed", false), ("hub-still-listed", true)] {
+        let mut test_tools = TestTools::new();
+        let run = make_watched_run(&mut test_tools);
+        let auto = make_earlier_sorting_run(&test_tools, "auto-hub-21", "2026-11-11T08:00:00Z");
+        let link = "https://github.com/demo/app/pull/2";
+        add_card_with_worker(&mut test_tools, &auto, "DEMO-KB-001", &[link]);
+        let adopt = json!({
+            "at": "2026-11-13T08:00:00Z",
+            "event": "handoff",
+            "old": "auto-hub-21",
+            "tab": "w1:t-auto-hub-21",
+            "new": "kanban-hub-1",
+            "run": auto.path(),
+        });
+        append_event_line(run.path(), &adopt);
+        if is_auto_hub_listed {
+            let auto_hub = make_agent("auto-hub-21", AgentStatus::Idle);
+            test_tools.herdr.agents.push(auto_hub);
+        }
+
+        save_pull_request_check(&test_tools, "FAILURE");
+        save_request_state(&test_tools, "demo-kb-001-impl", "pending");
+        scan_for_wakeups(&test_tools);
+        save_request_state(&test_tools, "demo-kb-001-impl", "ran");
+        scan_for_wakeups(&test_tools);
+
+        let failed = json!({
+            "kind": "pr_check_failed",
+            "card": "DEMO-KB-001",
+            "repo": "demo/app",
+            "pr": 2,
+        });
+        let handed = read_handed_wakeups(&run);
+        assert_eq!(handed, [failed, make_ran_request_wakeup()], "{case}");
+    }
+}
+
+/// Adds the open run `herdr-hub.a-first` of `kanban-hub-2`, which
+/// added `WORKER` a day before the run of `make_run_with_card_worker`.
+fn add_run_with_older_claim(test_tools: &mut TestTools) -> RunFolder {
+    let other = make_earlier_sorting_run(test_tools, "kanban-hub-2", "2026-11-11T08:00:00Z");
+    let added = json!({"at": "2026-11-11T08:00:00Z", "event": "worker_added", "name": WORKER});
+    append_event_line(other.path(), &added);
+    let other_hub = make_agent("kanban-hub-2", AgentStatus::Idle);
+    test_tools.herdr.agents.push(other_hub);
+    other
+}
+
+/// Takes the hub `kanban-hub-1` out of Herdr's list, as a pane that
+/// closes or restarts does, and returns it.
+fn remove_first_hub(test_tools: &mut TestTools) -> Agent {
+    let agents = &mut test_tools.herdr.agents;
+    let hub_at = agents.iter().position(|agent| agent.name == "kanban-hub-1");
+    agents.remove(hub_at.unwrap())
+}
+
+/// A hub pane that closes or restarts leaves its run out of a scan.
+/// Another run with a worker of the same name never filed the request,
+/// so the line must wait for the filer's run, or the wrong hub acts on
+/// it and the right one never hears.
+#[test]
+fn run_watch_wake_waits_for_absent_run() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    let other = add_run_with_older_claim(&mut test_tools);
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups(&test_tools);
+
+    let hub = remove_first_hub(&mut test_tools);
+    save_request_state(&test_tools, WORKER, "ran");
+    scan_for_wakeups(&test_tools);
+    let while_away = (
+        read_handed_wakeups(&other).len(),
+        read_handed_wakeups(&run).len(),
+    );
+    test_tools.herdr.agents.push(hub);
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(while_away, (0, 0));
+    assert_eq!(read_handed_wakeups(&run), [make_ran_request_wakeup()]);
+}
+
+/// A run folder deleted after its run ends drops out of every scan.
+/// Another run with a worker of the same name never filed the request,
+/// so it must not get the line, or the wrong hub acts on a merge it
+/// knows nothing of.
+#[test]
+fn run_watch_wake_skips_deleted_runs_request() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    let other = add_run_with_older_claim(&mut test_tools);
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups(&test_tools);
+
+    fs::remove_dir_all(run.path()).unwrap();
+    save_request_state(&test_tools, WORKER, "ran");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(read_handed_wakeups(&other), [] as [Value; 0]);
+}
+
+/// The owner's run can be closed at the first scan that sees a change,
+/// such as while its hub's pane restarts. A run that added a worker of
+/// the same name earlier does not own its failed check or its request,
+/// so both must wait for the owner, or the wrong hub acts on them.
+#[test]
+fn run_watch_wake_waits_for_absent_owner() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    let other = add_run_with_older_claim(&mut test_tools);
+    let hub = remove_first_hub(&mut test_tools);
+
+    save_pull_request_check(&test_tools, "FAILURE");
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups(&test_tools);
+    let while_away = (
+        read_handed_wakeups(&other).len(),
+        read_handed_wakeups(&run).len(),
+    );
+    test_tools.herdr.agents.push(hub);
+    save_request_state(&test_tools, WORKER, "ran");
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(while_away, (0, 0));
+    assert_eq!(read_handed_wakeups(&other), [] as [Value; 0]);
+    let owed = [make_ran_request_wakeup(), make_failed_check_wakeup()];
+    assert_eq!(read_handed_wakeups(&run), owed);
+}
+
+/// A run whose log a scan cannot read is left out of it, and that run
+/// may have the latest claim on a worker. A run that added a worker of
+/// the same name earlier must then get none of its lines, and the log
+/// must say why the lines wait.
+#[test]
+fn run_watch_wake_holds_lines_while_log_unreadable() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    let other = add_run_with_older_claim(&mut test_tools);
+    let unreadable = fs::Permissions::from_mode(0o000);
+    fs::set_permissions(run.path().join("events.jsonl"), unreadable).unwrap();
+    save_pull_request_check(&test_tools, "FAILURE");
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups(&test_tools);
+
+    save_request_state(&test_tools, WORKER, "ran");
+    let mut log = Vec::new();
+    let tools = test_tools.tools();
+    run_watch_wake(&tools, test_tools.path(), &Zoned::now(), &mut log).unwrap();
+
+    assert_eq!(read_handed_wakeups(&other), [] as [Value; 0]);
+    let log = String::from_utf8(log).unwrap();
+    let run_path = run.path().display().to_string();
+    assert!(log.contains(&run_path), "{log}");
+}
+
+/// Session names repeat, so a run can add a worker named like the one
+/// that filed a request before. That worker never waited on the
+/// request, so its hub must not hear of it.
+#[test]
+fn run_watch_wake_skips_worker_added_later() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    let filer = make_agent(WORKER, AgentStatus::Working);
+    test_tools.herdr.agents.push(filer);
+    let start = Zoned::now();
+    let minutes_later = |minutes| {
+        start
+            .checked_add(SignedDuration::from_mins(minutes))
+            .unwrap()
+    };
+    save_request_state(&test_tools, WORKER, "pending");
+    scan_for_wakeups_at(&test_tools, &start);
+
+    // The run adds a worker of the filer's name, and a scan sees the
+    // request still pending after that.
+    let added_at = minutes_later(1).timestamp().to_string();
+    let added = json!({"at": added_at, "event": "worker_added", "name": WORKER});
+    append_event_line(run.path(), &added);
+    scan_for_wakeups_at(&test_tools, &minutes_later(2));
+    save_request_state(&test_tools, WORKER, "ran");
+    scan_for_wakeups_at(&test_tools, &minutes_later(3));
+
+    assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
+}
+
+/// A hub starts the next card when a worker slot comes free, so it
+/// must hear of the slot once. A board that stays full, or a slot that
+/// stays free, must not print each minute.
+#[test]
+fn run_watch_wake_hands_freed_slot_once() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+
+    // All 3 slots are taken for two scans, then one is free for two.
+    for active in [3, 3, 2, 2] {
+        set_active_cards(&mut test_tools, active);
+        scan_for_wakeups(&test_tools);
+    }
+
+    let freed = json!({
+        "kind": "capacity_available",
+        "active": 2,
+        "limit": 3,
+        "ready_todo": 1,
+    });
+    assert_eq!(read_handed_wakeups(&run), [freed]);
+}
+
+/// A freed slot has no card, so no one hub owns it. Every running hub
+/// must hear of it, or the hub that would start the next card sleeps.
+#[test]
+fn run_watch_wake_shares_freed_slot() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    let other = make_earlier_sorting_run(&test_tools, "kanban-hub-2", "2026-11-11T08:00:00Z");
+    let other_hub = make_agent("kanban-hub-2", AgentStatus::Idle);
+    test_tools.herdr.agents.push(other_hub);
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+
+    for active in [3, 2] {
+        set_active_cards(&mut test_tools, active);
+        scan_for_wakeups(&test_tools);
+    }
+
+    assert_eq!(read_handed_wakeups(&run).len(), 1);
+    assert_eq!(read_handed_wakeups(&other).len(), 1);
+}
+
+/// A card that becomes ready while a slot is free can start at once,
+/// so the hub must hear of it, or the card waits until a slot fills
+/// and frees again.
+#[test]
+fn run_watch_wake_hands_newly_ready_card() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    set_active_cards(&mut test_tools, 2);
+
+    // The first scan only saves what it saw.
+    scan_for_wakeups(&test_tools);
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+    scan_for_wakeups(&test_tools);
+
+    let freed = json!({
+        "kind": "capacity_available",
+        "active": 2,
+        "limit": 3,
+        "ready_todo": 1,
+    });
+    assert_eq!(read_handed_wakeups(&run), [freed]);
+}
+
+/// Each run numbers its hubs from 1, so an ended run can name the hub
+/// a newer run has now. No `hub next` reads the ended run's log, so a
+/// line appended there is lost.
+#[test]
+fn run_watch_wake_skips_ended_run() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    // The ended run named the same hub a day before the newer run.
+    let ended = make_earlier_sorting_run(&test_tools, "kanban-hub-1", "2026-11-11T08:00:00Z");
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+
+    for active in [3, 2] {
+        set_active_cards(&mut test_tools, active);
+        scan_for_wakeups(&test_tools);
+    }
+
+    assert_eq!(read_handed_wakeups(&run).len(), 1);
+    assert_eq!(read_handed_wakeups(&ended), [] as [Value; 0]);
+}
+
+/// Session names repeat, so a run started after a scan saw a request
+/// can name its hub like the session that filed it. That hub never
+/// waited on the request, so the line would send it after a merge it
+/// knows nothing of.
+#[test]
+fn run_watch_wake_skips_run_started_later() {
+    let mut test_tools = TestTools::new();
+    make_watched_run(&mut test_tools);
+    // The filer's pane is open, but no run names it yet.
+    let filer = make_agent("kanban-hub-3", AgentStatus::Idle);
+    test_tools.herdr.agents.push(filer);
+    let start = Zoned::now();
+    let minutes_later = |minutes| {
+        start
+            .checked_add(SignedDuration::from_mins(minutes))
+            .unwrap()
+    };
+    save_request_state(&test_tools, "kanban-hub-3", "pending");
+    scan_for_wakeups_at(&test_tools, &start);
+
+    // A newer run names the filer as its hub after the first scan saw
+    // the request, and a scan sees it still pending after that.
+    let named_at = minutes_later(1).timestamp().to_string();
+    let newer = make_earlier_sorting_run(&test_tools, "kanban-hub-3", &named_at);
+    scan_for_wakeups_at(&test_tools, &minutes_later(2));
+    save_request_state(&test_tools, "kanban-hub-3", "ran");
+    scan_for_wakeups_at(&test_tools, &minutes_later(3));
+
+    assert_eq!(read_handed_wakeups(&newer), [] as [Value; 0]);
+}
+
+/// With no hub running, no `hub next` reads a wakeup, so the scan must
+/// not read the board, which takes over a minute on a large board.
+#[test]
+fn run_watch_wake_skips_board_without_hub() {
+    let test_tools = TestTools::new();
+
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(test_tools.cards.list_calls.get(), 0);
+}
+
+/// One run whose log cannot be written must not cost the other runs
+/// their wakeups. The scan still fails, so its log names the run.
+#[test]
+fn run_watch_wake_serves_others_despite_failure() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    let other_hub = make_agent("kanban-hub-2", AgentStatus::Idle);
+    test_tools.herdr.agents.push(other_hub);
+    let other = make_earlier_sorting_run(&test_tools, "kanban-hub-2", "2026-11-11T08:00:00Z");
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+    set_active_cards(&mut test_tools, 3);
+    scan_for_wakeups(&test_tools);
+    // The run that sorts first cannot be written, so it is served first.
+    let read_only = fs::Permissions::from_mode(0o444);
+    fs::set_permissions(other.path().join("events.jsonl"), read_only).unwrap();
+
+    set_active_cards(&mut test_tools, 2);
+    let tools = test_tools.tools();
+    let scanned = run_watch_wake(&tools, test_tools.path(), &Zoned::now(), &mut Vec::new());
+
+    assert!(scanned.is_err());
+    assert_eq!(read_handed_wakeups(&run).len(), 1);
+}
+
+/// Holds the lock of `hub watch wake` as a running scan does.
+fn hold_scan_lock(test_tools: &TestTools) -> File {
+    let folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&folder).unwrap();
+    let lock = File::create(folder.join("wakeups.lock")).unwrap();
+    lock.lock().unwrap();
+    lock
+}
+
+/// Two scans that read `wakeups.json` before either writes it would
+/// hand one change twice, such as a scan run by hand beside the
+/// watch's. A scan that finds the lock held must hand nothing.
+#[test]
+fn run_watch_wake_hands_nothing_while_locked() {
+    let mut test_tools = TestTools::new();
+    let run = make_run_with_card_worker(&mut test_tools);
+    save_pull_request_check(&test_tools, "FAILURE");
+    let _lock = hold_scan_lock(&test_tools);
+
+    let tools = test_tools.tools();
+    let scanned = run_watch_wake(&tools, test_tools.path(), &Zoned::now(), &mut Vec::new());
+
+    assert_eq!(scanned.unwrap().lines, ["a scan already runs"]);
+    assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
+}
+
+/// The watch must start `hub watch wake` by itself, or no wakeup
+/// reaches a hub.
+#[test]
+fn run_watch_starts_wake_scan() {
+    let test_tools = TestTools::new();
+    let notifier = test_tools.write_script("moshi-hook", "", "", 0);
+    let program = test_tools.write_script("hub", "", "", 0);
+    let options = WatchOptions {
+        program: program.clone(),
+        ..make_options(&test_tools, &notifier, 1)
+    };
+
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+
+    assert_eq!(wait_for_script_calls(&program), [["watch", "wake"]]);
 }

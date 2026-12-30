@@ -32,7 +32,7 @@ mod groups;
 mod listen;
 mod machine;
 mod panels;
-mod pull_request_list;
+pub(crate) mod pull_request_list;
 pub(crate) mod queue;
 mod seen;
 mod sessions;
