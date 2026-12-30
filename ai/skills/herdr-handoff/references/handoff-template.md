@@ -10,15 +10,17 @@ in the `hub report` bullet as it is. The new session puts its report
 file there each time.
 
 `hub start` writes a todo card's handoff from its own text, in
-`hub/src/commands/start.rs`. Four of that text's five Coordination
-bullets reword rules below: report only to the hub; use no
-question tool, with who a message comes from and what to report
-from the pane; send edit and merge requests only after the hub
-says so; and never close your own tab, with the unsaved check.
-The fifth is its own: the worker files a wait with `hub ask` or
-`hub flag` before it goes idle on something only the user can
-settle. It leaves out the rest, the long-job `hub wait` included.
-When you change one of those rules here, change it there too.
+`hub/src/commands/start.rs`. Six of that text's seven Coordination
+bullets reword rules below: report only to the hub; wait on a long
+job with `hub wait`; use no question tool, with who a message comes
+from and what to report from the pane; send edit and merge requests
+only after the hub says so; pause the card with a handoff that lists
+what is unsaved; and never close your own tab, with the unsaved
+check. The seventh is its own: the worker files a wait with
+`hub ask` or `hub flag` before it goes idle on something only the
+user can settle. It leaves out the rest, such as the status file and
+the Read and Edit lines. When you change one of those rules here,
+change it there too.
 
 ## Contents
 

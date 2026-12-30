@@ -301,6 +301,30 @@ fn run_start_handoff_holds_card_and_row() {
     }
 }
 
+/// The handoff tells the worker to wait on a long job under its own
+/// name, to start that job with `setsid nohup`, and to pause its card
+/// by the `herdr-handoff` skill. A wait under another name never wakes
+/// this worker, a job started without `setsid nohup` can end with the
+/// tool call, and a pause outside that skill can leave the card with
+/// no note that names its handoff.
+#[test]
+fn run_start_handoff_holds_wait_and_pause() {
+    let test_tools = make_start_tools();
+
+    start_card(&test_tools, &make_options(Role::Impl), START_TIME).unwrap();
+
+    let (_, text) = read_written_handoff(&test_tools);
+    let rules = [
+        "`hub wait demo-1-impl --file <summary file> --deadline <minutes>`",
+        "`setsid nohup bash <script> > <log> 2>&1 &`",
+        "`herdr-handoff`",
+        "`Paused; handoff <path>`",
+    ];
+    for rule in rules {
+        assert!(text.contains(rule), "the handoff lacks {rule:?}");
+    }
+}
+
 /// Neither the day nor the model changes the handoff's text. A rerun
 /// on another model then goes on from the file the first start left,
 /// with no `handoff exists` refusal.

@@ -25,10 +25,12 @@ agent starts, so you run no script for this worker. It then starts
 the worker as `hub launch` does, named `<key in lower case>-<role>`,
 such as `demo-007-impl`.
 
-The handoff holds only what the card and that row hold, and it names
-no skill. When the user has their own name for the job, such as
-"session review", put that name and the skill for it in the card's
-Decisions before the start, since the handoff copies that section:
+The handoff holds what the card and that row hold, plus fixed rules
+for working under a hub. It names no skill for the card's job; only
+its pause rule names one, `herdr-handoff`. When the user has their
+own name for the job, such as "session review", put that name and the
+skill for it in the card's Decisions before the start, since the
+handoff copies that section:
 
     card add <KEY> Decisions "<name>: load the <skill> skill"
 

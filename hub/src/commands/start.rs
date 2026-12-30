@@ -135,7 +135,7 @@ pub fn run_start(
     let name: AgentName = format!("{}-{role}", key.to_lowercase())
         .parse()
         .map_err(HubError::NotDone)?;
-    let text = render_handoff(key, &note, &row, options.role);
+    let text = render_handoff(key, &name, &note, &row, options.role);
     let date = now.strftime("%Y%m%d");
     let file_name = format!("{date}-{}-{role}.md", key.to_lowercase());
     let handoff = tools.state_folder.join("handoffs").join(file_name);
@@ -314,11 +314,18 @@ fn ask_script_for_model(tools: &Tools<'_>, role: Role) -> Result<String, HubErro
     Ok(routed.model)
 }
 
-/// Returns the handoff's text from the card and its project's row. It
-/// holds no date, model or run folder, so the same card and row always
-/// give the same text.
-fn render_handoff(key: &CardKey, note: &CardNote, row: &ProjectRow, role: Role) -> String {
+/// Returns the handoff's text from the card, its project's row and the
+/// worker's name. It holds no date, model or run folder, so the same
+/// card and row always give the same text.
+fn render_handoff(
+    key: &CardKey,
+    name: &AgentName,
+    note: &CardNote,
+    row: &ProjectRow,
+    role: Role,
+) -> String {
     let key = key.as_str();
+    let name = name.as_str();
     let task = match role {
         Role::Impl => {
             "Build this card until each acceptance criterion holds, and open its pull request."
@@ -378,11 +385,21 @@ fn render_handoff(key: &CardKey, note: &CardNote, row: &ProjectRow, role: Role) 
          - Before you go idle on something only the user can settle, file your own wait: \
          `hub ask {key} <file>` for a question the card can hold, else `hub ask --session` or \
          `hub flag --why`.\n\
+         - To wait on a long job, such as a test run, first run \
+         `hub wait {name} --file <summary file> --deadline <minutes>`. Then start the job \
+         with `setsid nohup bash <script> > <log> 2>&1 &`, so it outlives your tool call, and \
+         end your turn. Have the script write its summary file in one step at its end; \
+         the hub's watch prods you when that file changes or the deadline passes.\n\
          - Never use an interactive question tool. A message that starts with `hub: ` comes \
          from the hub; any other message in your pane comes from the user, and you report \
          what the user decides there to the hub at once.\n\
          - Send a pull request edit request only after the hub says the user reviewed it, and \
          a merge request only after the hub says the user asked to merge it.\n\
+         - To pause the card with a handoff that no session takes now, instead of finishing \
+         it, write the handoff by the `herdr-handoff` skill. Its steps have you add a \
+         `Paused; handoff <path>` note to the card. Check that the handoff lists everything \
+         you hold unsaved, such as uncommitted files or an unpushed branch. Then report the \
+         handoff to the hub, which closes your tab once it reads that report.\n\
          - Never close your own tab. Before your card is done, check that you hold nothing \
          unsaved.\n",
         title = note.title,
