@@ -1,21 +1,20 @@
-//! Does the work of `hub watch`, one program per machine that runs
-//! outside every chat and watches every run on this machine whose log
-//! names a hub, and of `hub wait`, which a worker uses to wait on a
-//! long job. Read `run_watch`, then `check_once`. The watch does only
-//! what the hub never does. It prods a worker whose wait ended, and an
-//! idle worker that owes its run a report, once per owed report. It
-//! marks a blocked worker "needs you". A prod is a line the watch has
-//! Herdr type into a worker's pane. A report that waits 10 minutes with
-//! no `run_next` line goes back to the hub, as a line its next
-//! `run_next` call prints, and to the user's phone only when the hub is
-//! gone. It also asks each idle session past the handoff point to hand
-//! off, with or without a hub. The watch never types into a hub's pane,
-//! so the user's own chat gets nothing from it. The phone also hears of
-//! each new failed or skipped `pde-installer update`, and of each auto
-//! run that stalls. It puts back the hubs and the desk that a Herdr
-//! restart dropped from the sidebar's "go to" list, on this machine in
-//! every check and on saved machines every 5 minutes. Once a minute it
-//! starts the jobs of the job file that are due.
+//! Does the work of `hub watch`. `hub watch` is one program per machine
+//! that runs outside every chat and watches every run on this machine
+//! whose log names a hub. Read `run_watch`, then `check_once`. The
+//! watch does only what the hub never does. It prods a worker whose
+//! wait ended, and an idle worker that owes its run a report, once per
+//! owed report. It marks a blocked worker "needs you". A prod is a line
+//! the watch has Herdr type into a worker's pane. A report that waits
+//! 10 minutes with no `run_next` line goes back to the hub, as a line
+//! its next `run_next` call prints, and to the user's phone only when
+//! the hub is gone. It also asks each idle session past the handoff
+//! point to hand off, with or without a hub. The watch never types into
+//! a hub's pane, so the user's own chat gets nothing from it. The phone
+//! also hears of each new failed or skipped `pde-installer update`, and
+//! of each auto run that stalls. It puts back the hubs and the desk
+//! that a Herdr restart dropped from the sidebar's "go to" list, on
+//! this machine in every check and on saved machines every 5 minutes.
+//! Once a minute it starts the jobs of the job file that are due.
 //!
 //! Its parts live beside it. `events` keeps its own kinds of line in
 //! the run's log, `wake_after_job` keeps workers' waits,

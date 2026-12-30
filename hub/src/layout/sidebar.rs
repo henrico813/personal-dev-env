@@ -1,13 +1,11 @@
-//! Does the work of `hub go`, `hub gather`, `hub desk` and
-//! `hub restore`, which find the hubs and the desk in Herdr's
-//! sidebar. A hub is an agent whose name ends in `-hub-<n>`, other than
-//! a session review, whose name starts with `review-`. The desk is the
-//! user's own workspace, and each agent in it is work the user does
-//! directly.
-//! `gather` and `desk` put the kanban hubs' workspaces at the top,
-//! then the desk, then the other hubs' workspaces. `run_handoff`, `run_adopt` and `run_auto_now`
-//! gather too, through `gather_after_hub_start`, so no hub has to run
-//! `hub gather`.
+//! Finds the hubs and the desk in Herdr's sidebar. It does the work of
+//! `hub go`, `hub gather`, `hub desk` and `hub restore`. A hub is an agent
+//! whose name ends in `-hub-<n>`, other than a session review, whose name
+//! starts with `review-`. The desk is the user's own workspace, and each
+//! agent in it is work the user does directly. `gather` and `desk` put the
+//! kanban hubs' workspaces at the top, then the desk, then the other hubs'
+//! workspaces. `run_handoff`, `run_adopt` and `run_auto_now` gather too,
+//! through `gather_after_hub_start`, so no hub has to run `hub gather`.
 //!
 //! Herdr's agent list, headed "go to", shows each machine's front hubs,
 //! then the desk's agents in tab order, then only the sessions that

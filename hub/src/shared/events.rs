@@ -1,6 +1,7 @@
-//! Keeps the hub's memory as one append-only log, `events.jsonl`, and
-//! folds it into a `Memory` value. Read `append_event` and
-//! `load_memory` first. Each line is one JSON object, such as
+//! Keeps the hub's memory as one append-only log. The log is
+//! `events.jsonl`, and this file folds it into a `Memory` value. Read
+//! `append_event` and `load_memory` first. Each line is one JSON object,
+//! such as
 //! `{"at":"2026-11-11T03:14:40Z","event":"read","name":"docs-fix","archive":"report-docs-fix.2214.read"}`.
 
 use std::collections::{BTreeMap, BTreeSet};

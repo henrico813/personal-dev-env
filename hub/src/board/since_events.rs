@@ -1,6 +1,6 @@
-//! Reads what happened in the hubs' run folders for the board's SINCE
-//! YOU LEFT block, which lists worker reports and the hub's `notes.md`
-//! lines, each with its time. Read `read_events` first.
+//! Reads what happened in the hubs' run folders. The board's SINCE YOU
+//! LEFT block lists the worker reports and the hub's `notes.md` lines
+//! it finds, each with its time. Read `read_events` first.
 
 use std::collections::BTreeSet;
 

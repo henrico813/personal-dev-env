@@ -1,4 +1,4 @@
-//! Does the work of `hub alive`, which tells whether a session still
+//! Does the work of `hub alive`. It tells whether a session still
 //! works. It reads the session's program's own data, such as OpenCode's
 //! database, so it sees workers and subagents that Herdr does not list.
 

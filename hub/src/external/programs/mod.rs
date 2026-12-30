@@ -1,8 +1,8 @@
-//! The program layer answers the hub's questions about agent sessions,
-//! and builds the arguments that start them, with one adapter per agent
-//! program. Commands ask `Programs` for an adapter, by program name or
-//! by the kind Herdr reports for a pane, and never read a program's own
-//! files or write its arguments.
+//! Answers the hub's questions about agent sessions. This program layer
+//! also builds the arguments that start them, with one adapter per
+//! agent program. Commands ask `Programs` for an adapter, by program
+//! name or by the kind Herdr reports for a pane, and never read a
+//! program's own files or write its arguments.
 //!
 //! Each adapter module defines its program's `PROGRAM` value, which
 //! names the program and tells its sessions apart. A new program needs

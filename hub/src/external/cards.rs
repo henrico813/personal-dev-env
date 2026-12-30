@@ -1,6 +1,6 @@
-//! Calls the `card` command, which keeps kanban cards in the vault,
-//! and reads what it prints. Read the `Cards` trait first. This is the
-//! only file that reads card output.
+//! Calls the `card` command and reads what it prints. `card` keeps
+//! kanban cards in the vault. Read the `Cards` trait first. This is
+//! the only file that reads card output.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};

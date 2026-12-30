@@ -1,4 +1,4 @@
-//! Does the work of `hub typed`, which prints what the user typed in
+//! Does the work of `hub typed`. It prints what the user typed in
 //! every top-level session on this machine since a time. A hub runs it
 //! before it lists a question as waiting, since the user may have
 //! answered in another hub's chat.

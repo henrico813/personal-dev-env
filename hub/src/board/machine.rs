@@ -1,6 +1,6 @@
-//! Reads the numbers the board's gauges show and the report files for
-//! its feed. A read that fails gives `None` or nothing, since a gauge
-//! is only a hint. Read `read_gauges` and `read_feed` first.
+//! Reads the board's gauge numbers and feed report files. A read
+//! that fails gives `None` or nothing, since a gauge is only a hint.
+//! Read `read_gauges` and `read_feed` first.
 
 use std::fs;
 use std::path::Path;

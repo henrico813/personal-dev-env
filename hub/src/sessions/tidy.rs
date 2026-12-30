@@ -1,8 +1,8 @@
-//! Runs the tidy pass, which closes and parks finished sessions. Read
-//! `run_tidy_pass` first. `plan_tidy_actions` is pure and holds every
-//! rule about which tabs may close, and `find_retiring_workspaces`
-//! picks the workspaces of a finished auto run whose every tab the
-//! pass judges.
+//! Runs the tidy pass. The pass closes and parks finished sessions.
+//! Read `run_tidy_pass` first. `plan_tidy_actions` is pure and holds
+//! every rule about which tabs may close, and
+//! `find_retiring_workspaces` picks the workspaces of a finished auto
+//! run whose every tab the pass judges.
 //!
 //! Just before a tab closes, `sessions/tab_still_free.rs` checks again
 //! that closing it loses nothing.

@@ -1,4 +1,4 @@
-//! Does the work of `hub week`, which counts the user's own messages
+//! Does the work of `hub week`. It counts the user's own messages
 //! last week, Monday to Sunday in local time, so the user can see
 //! whether a change lets them reply less often.
 

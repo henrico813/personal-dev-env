@@ -1,6 +1,6 @@
-//! Does the work of `hub requests`, which reads each approval request
-//! file fresh, so the hub can tell an approval that waits from one that
-//! does not. `run_status` still says `approval waits` for approved and
+//! Does the work of `hub requests`. It reads each approval request file
+//! fresh, so the hub can tell an approval that waits from one that does
+//! not. `run_status` still says `approval waits` for approved and
 //! running requests too. This command can go once the question queue
 //! lists live approvals with their state.
 

@@ -1,4 +1,4 @@
-//! Does the work of `hub usage`, which prints each model step of one
+//! Does the work of `hub usage`. It prints each model step of one
 //! local day, in every program hub reads, as JSON for
 //! `session-review`'s day review.
 

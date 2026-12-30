@@ -21,6 +21,9 @@
 - To look up or compare the flags, values and arguments of every
   command, read [hub flags](reference/flags.md), which `make docs`
   writes from the code.
+- To find the source file that does a piece of the hub's work, read
+  [hub repo map](reference/repomap.md), which `make docs` writes from
+  the code.
 - To learn what a hub word means, read
   [hub dictionary](reference/dictionary.md).
 - To learn what a report header is for and why `hub` records git facts

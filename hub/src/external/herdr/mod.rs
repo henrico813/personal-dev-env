@@ -1,6 +1,6 @@
-//! Calls Herdr, the terminal program that runs the sessions, through
-//! the `herdr` command and its socket. Read the `Herdr` trait first.
-//! Tests use an in-memory double in its place.
+//! Calls Herdr through the `herdr` command and its socket. Herdr is
+//! the terminal program that runs the sessions. Read the `Herdr`
+//! trait first. Tests use an in-memory double in its place.
 
 mod answers;
 

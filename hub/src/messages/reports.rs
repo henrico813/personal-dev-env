@@ -1,5 +1,5 @@
-//! Does the work of `hub read`, `hub report` and `hub note`, the
-//! commands that move reports and notes through the run folder.
+//! Moves reports and notes through the run folder. It does the
+//! work of `hub read`, `hub report` and `hub note`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

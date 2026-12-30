@@ -54,6 +54,8 @@ in `hub --help`.
 | behavior test | A test in `tests/hub/`, at the path of the code it tests: `src/commands/sessions/park.rs` is tested in `tests/hub/commands/sessions/park.rs`. |
 | generated page | A reference page that `make docs` writes from the code. Nobody edits one by hand. |
 | drift test | A test in `tests/drift/` that fails when a doc no longer matches the code, such as a generated page or the `hub --help` list. |
+| repo map | `docs/reference/repomap.md`, a generated page with a tree of every source file under `src/` and its one-line summary. |
+| one-line summary | The first sentence of a file's `//!` comment, at most 60 characters. The repo map shows it after the file's name. |
 
 ## Sessions
 

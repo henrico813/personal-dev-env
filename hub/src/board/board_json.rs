@@ -1,9 +1,10 @@
-//! Prints `hub board --json`, one board read trimmed to what the Pi
-//! hub's board strip and answer screen show. Read `print_board_json`
-//! first, which reads through `read_board_reading` and takes each
-//! count from the code that draws the board's headings, so the JSON
-//! and the board never disagree. Each card's next step comes from the
-//! state the read worked out, as the card details page prints it.
+//! Prints `hub board --json` for the Pi hub. It is one board read
+//! trimmed to what the Pi hub's board strip and answer screen show.
+//! Read `print_board_json` first, which reads through
+//! `read_board_reading` and takes each count from the code that draws
+//! the board's headings, so the JSON and the board never disagree.
+//! Each card's next step comes from the state the read worked out, as
+//! the card details page prints it.
 
 use std::cmp::Reverse;
 use std::io;

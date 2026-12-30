@@ -1,5 +1,5 @@
-//! Does the work of `hub wait`, which a worker runs before it ends its
-//! turn to wait on a long job, and keeps each open wait in
+//! Does the work of `hub wait`. A worker runs it before it ends its
+//! turn to wait on a long job. This file keeps each open wait in
 //! `waits/NAME.json` in the run folder. Read `run_wait` and
 //! `WaitFile::find_end` first. The watch prods the worker once the job
 //! ends or the deadline passes. So no wait runs inside the worker's

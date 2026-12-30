@@ -1,9 +1,9 @@
-//! Keeps what the board shows and changes it on keys, wheel turns and
-//! taps. The board opens on the glance page, and one view at a time
-//! opens over it. Nothing here touches the terminal, so `--print`,
-//! `--dump`, `--control` and the tests draw the same frame the user
-//! sees. Read `Board::show_reading`, `Board::handle_input` and
-//! `Board::render` first.
+//! Keeps what the board shows and changes it on input. Input is keys,
+//! wheel turns and taps. The board opens on the glance page, and one
+//! view at a time opens over it. Nothing here touches the terminal,
+//! so `--print`, `--dump`, `--control` and the tests draw the same
+//! frame the user sees. Read `Board::show_reading`,
+//! `Board::handle_input` and `Board::render` first.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

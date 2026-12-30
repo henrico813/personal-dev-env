@@ -1,5 +1,5 @@
-//! Reads the hub's own name, session and context for `hub status` and
-//! `hub next`. Read `read_hub_line` first.
+//! Reads the hub's own name, session and context. It reads them for
+//! `hub status` and `hub next`. Read `read_hub_line` first.
 
 use crate::external::programs::{ProgramName, SessionRef};
 use crate::shared::Tools;
