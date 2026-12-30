@@ -1,12 +1,13 @@
 /**
  * Wires the answer path into Pi. A timer reads the board, the strip, an
- * open `/q` screen and the hub's sidebar count follow, the user picks an
- * answer in `/q` or `/qq`, `saveAnswer` or `saveSessionAnswer` saves it,
- * `sendAnswerMessage` tells the hub agent, and a new read follows. `/q`
- * also runs `hub go` and `hub unflag` through `actOnWait`. `/qr` and
- * `/ql` list the in-review and active cards. `/qt` lists every todo
- * card and starts one. `/board` prints all that waits on the user and
- * every open card. Start with `registerAnswerPath`.
+ * open `/q` or `/qq` screen and the hub's sidebar count follow, the
+ * user picks an answer in `/q` or `/qq`, `saveAnswer` or
+ * `saveSessionAnswer` saves it, `sendAnswerMessage` tells the hub
+ * agent, and a new read follows. `/q` also runs `hub go` and
+ * `hub unflag` through `actOnWait`. `/qr` and `/ql` list the in-review
+ * and active cards. `/qt` lists every todo card and starts one.
+ * `/board` prints all that waits on the user and every open card.
+ * Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
