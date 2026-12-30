@@ -63,6 +63,7 @@ hold the calls to gh and herdr.
 | Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
 | The registry file the installer writes for `github` | `chezmoi/dot_config/pde/approval-adapters.d/github.json.tmpl` |
 | The registry file the installer writes for `hub-rules`, and its adapter, which changes a hub's `rules.md` | `chezmoi/dot_config/pde/approval-adapters.d/hub-rules.json.tmpl` and `hub/src/commands/rules/adapter.rs` |
+| The registry file the installer writes for `terms`, and its adapter, which changes the privacy scan's block and allow lists | `chezmoi/dot_config/pde/approval-adapters.d/terms.json.tmpl` and `ci/terms` |
 | What `pde-gh` checks and looks up as an adapter program before the user is asked, the `ci/scan` check included, what it saves as the payload, and when it refuses to run one | `internal/ghtool/adapter.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
