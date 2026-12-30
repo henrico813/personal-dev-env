@@ -71,9 +71,9 @@ lists it.
 - Ask such a question with
   `hub ask --wait <reason> <key> <question file>`. The reason is
   `merge`, `approval`, `delete`, `secret`, `data-shape` or `rule`.
-- Pass `--wait` on such a question whether or not the user is away,
-  since the state can change before `hub ask` runs. While the user is
-  here, `--wait` changes nothing.
+- Pass `--wait` on such a question whether or not the user is away.
+  It adds a `Held:` line with the reason to the card's item, so the
+  question stays a plain one when the user goes away later.
 - Decide from what the question asks whether it must wait, since no
   tool checks it. When you are unsure, pass `--wait`.
 - A question whose `Recommended:` line names no single choice waits
@@ -83,7 +83,8 @@ lists it.
   recommended choice, such as
   `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`. Run
   `hub picks add <key> Q<n>`, with the card number the list shows, on
-  each one that need not wait, then send each choice.
+  each one that need not wait, then send each choice. The list leaves
+  out a question asked with `--wait`, and `hub picks add` refuses it.
 - A pick is never the user's answer, and `hub back` lists only what
   nobody answered. So never record a pick's choice yourself, with
   `hub answer` or in a card's Decisions.

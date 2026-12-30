@@ -406,7 +406,8 @@ a merge, a done card, or never
         #[arg(long, conflicts_with = "wait")]
         pick: bool,
         /// Wait for the user even while they are away. REASON names what
-        /// the question asks about
+        /// the question asks about and is kept on the card, so the
+        /// question never becomes a pick
         #[arg(long, value_name = "REASON")]
         wait: Option<WaitReason>,
     },

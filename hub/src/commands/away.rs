@@ -9,7 +9,7 @@ use super::ask::find_pick_label;
 use super::waiting::{count_waits, show_count_and_away_on_hub};
 use super::{Outcome, picks};
 use crate::shared::away::{self, AwayStart, TimeForm, format_away_time};
-use crate::shared::questions::{ItemState, read_item_state, read_open_items};
+use crate::shared::questions::{ItemState, read_item_state, read_open_items, split_question};
 use crate::shared::{HubError, Tools, facts};
 
 /// Saves that the user is away since `now` and prints
@@ -59,9 +59,10 @@ pub fn run_away(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
 /// line names one choice, as `find_pick_label` reads it, such as
 /// `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`. A question asked while
 /// the user was here waits until a hub runs `hub picks add` on it, and
-/// only the hub can tell which ones must still wait. Returns no line
-/// when no question can become a pick, and one line when the cards
-/// cannot be read.
+/// only the hub can tell which ones must still wait. A question with
+/// a `Held:` line is left out, since `hub ask --wait` said the user
+/// decides it. Returns no line when no question can become a pick, and
+/// one line when the cards cannot be read.
 fn list_pick_candidates(tools: &Tools<'_>) -> Vec<String> {
     let questions = match read_open_items(tools.cards) {
         Ok(items) => items.questions,
@@ -71,6 +72,7 @@ fn list_pick_candidates(tools: &Tools<'_>) -> Vec<String> {
     let candidates: Vec<String> = questions
         .iter()
         .filter(|question| read_item_state(&question.lines) == ItemState::Question)
+        .filter(|question| split_question(&question.lines).held.is_none())
         .filter_map(|question| {
             let label = find_pick_label(&question.lines)?;
             Some(format!(

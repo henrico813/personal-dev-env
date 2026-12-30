@@ -83,7 +83,10 @@ fn make_question(number: u32, title: &str, head: &[&str], recommended: &str) -> 
 /// `hub away`, until the hub turns it into a pick. So `hub away` lists
 /// each question with one recommended choice. It leaves out a held
 /// pick, which went ahead already, and a question whose `Recommended:`
-/// line names no choice, which cannot be a pick.
+/// line names no choice, which cannot be a pick. It also leaves out a
+/// question asked with `hub ask --wait`, whose `Held:` line says the
+/// user decides it. Listing that one would invite a hub to merge
+/// without the user's word.
 #[test]
 fn run_away_lists_questions_with_one_recommendation() {
     let mut test_tools = TestTools::new();
@@ -93,6 +96,7 @@ fn run_away_lists_questions_with_one_recommendation() {
         make_question(3, "Deploy tonight?", &[], "A, since you test then."),
         make_question(4, "Where does it go?", &[], "A separate card"),
         make_question(5, "Drop old logs?", &["Pick: A", "Held: data-shape"], "A."),
+        make_question(6, "Merge the fix?", &["Held: merge"], "A."),
     ];
     let note = CardNote {
         stage: Some(Stage::Active),

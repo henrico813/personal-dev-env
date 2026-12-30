@@ -13,7 +13,7 @@ use crate::external::cards::{CardKey, OPEN_QUESTIONS, OpenItem, Stage};
 use crate::external::herdr::Agent;
 use crate::shared::question_numbers::{NumberFile, NumberedItem, read_batch};
 use crate::shared::questions::{
-    FIELDS, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, is_state_line,
+    FIELDS, HELD, IF_NO_REPLY, ItemState, LISTED_STAGES, PICK, RECOMMENDED, is_state_line,
     read_item_state, split_question,
 };
 use crate::shared::waits::{
@@ -35,7 +35,8 @@ pub enum AskMode {
     /// A pick whether the user is here or away, as `--pick` asks.
     Pick,
     /// A plain question that waits even while the user is away, as
-    /// `--wait` asks.
+    /// `--wait` asks. Its item keeps the reason in a `Held:` line, so
+    /// `hub away` and `hub picks add` never make it a pick later.
     Wait(WaitReason),
 }
 
@@ -58,6 +59,19 @@ pub enum WaitReason {
 }
 
 impl WaitReason {
+    /// Returns the reason as `--wait` takes it and as the item's
+    /// `Held:` line keeps it, such as `data-shape`.
+    fn as_word(self) -> &'static str {
+        match self {
+            WaitReason::Merge => "merge",
+            WaitReason::Approval => "approval",
+            WaitReason::Delete => "delete",
+            WaitReason::Secret => "secret",
+            WaitReason::DataShape => "data-shape",
+            WaitReason::Rule => "rule",
+        }
+    }
+
     /// Returns what the question asks about, as `hub ask` prints it,
     /// such as `a merge`.
     fn describe(self) -> &'static str {
@@ -77,9 +91,10 @@ impl WaitReason {
 /// `DEMO-KB-007 asks 'Deploy tonight?'`. When `mode` makes it a pick,
 /// as `choose_pick_label` says, it adds a `Pick:` line under the title
 /// with the label the `Recommended:` line starts with. The printed
-/// line then ends `, and goes on with pick A`. While the user is away,
-/// a second line says whether the work goes on, unless `mode` is
-/// `AskMode::Pick`.
+/// line then ends `, and goes on with pick A`. With `AskMode::Wait`
+/// it adds a `Held:` line there instead, such as `Held: merge`, whether
+/// the user is here or away. While the user is away, a second line
+/// says whether the work goes on, unless `mode` is `AskMode::Pick`.
 ///
 /// # Errors
 ///
@@ -130,10 +145,15 @@ pub fn run_ask(
     if label.is_some() {
         picks::refuse_pick_while_here(tools, key)?;
     }
+    let state_line = match (&label, mode) {
+        (Some(label), _) => Some(format!("{PICK} {label}")),
+        (None, AskMode::Wait(reason)) => Some(format!("{HELD} {}", reason.as_word())),
+        (None, AskMode::Pick | AskMode::PickWhileAway) => None,
+    };
     tools.cards.add_entry(
         key,
         OPEN_QUESTIONS,
-        &format_entry(&question, label.as_deref()),
+        &format_entry(&question, state_line.as_deref()),
     )?;
     let asked = format!("{} asks '{}'", key.as_str(), question[0]);
     let mut outcome = Outcome::from_line(match &label {
@@ -709,13 +729,14 @@ fn find_problems(lines: &[String]) -> Vec<String> {
     problems
 }
 
-/// Returns `lines` as one card entry, with `pick` as a `Pick:` line
-/// right under the title. Each line after the first starts with two
-/// spaces, so `card` keeps the whole question as one entry.
-fn format_entry(lines: &[String], pick: Option<&str>) -> String {
+/// Returns `lines` as one card entry, with `state_line`, such as
+/// `Pick: A` or `Held: merge`, right under the title. Each line after
+/// the first starts with two spaces, so `card` keeps the whole
+/// question as one entry.
+fn format_entry(lines: &[String], state_line: Option<&str>) -> String {
     let mut item = lines.to_vec();
-    if let Some(label) = pick {
-        item.insert(1, format!("{PICK} {label}"));
+    if let Some(state_line) = state_line {
+        item.insert(1, state_line.to_owned());
     }
     item.join("\n  ")
 }

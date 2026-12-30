@@ -765,11 +765,15 @@ cover questions only, and the sidebar count covers every wait.
   counts the picks, such as `2 picks went ahead without you.`, and
   `hub picks` lists them.
 - A held pick is a pick whose card item has a `Held:` line of its own,
-  which names the parts of its work that wait for the user. `hub` only
-  reads that line. A `card edit` or a hand edit puts it on a card. A
+  which names the parts of its work that wait for the user. A
+  `card edit` or a hand edit puts that line on a pick. A
   held pick is listed as a question, with its `Pick:` and
   `Held:` lines printed as one line,
   `Went ahead on A. Waits for you: PARTS.`
+- A question asked with `hub ask --wait REASON` has a `Held:` line and
+  no `Pick:` line. It is listed as a question, with that line printed
+  as `Waits for you: REASON.` `hub board --json` puts the same line
+  first in the question's `text`.
 - When `questions.json` cannot be locked, read or written, it prints
   only `Question numbers could not be saved: REASON`.
 - It labels the front hub's sidebar row `hub busy, N for you` or
@@ -821,8 +825,10 @@ question waits, and the two lines read
 user is away, for a question the user must decide. REASON is one of
 `merge`, `approval`, `delete`, `secret`, `data-shape` or `rule`, and
 the last line names it, such as `it asks about a merge.` after
-`The user is away, but this waits, as`. While the user is here, it
-changes nothing.
+`The user is away, but this waits, as`. Here or away, it adds a
+`Held: REASON` line right under the title, such as `Held: merge`. The
+line keeps the reason on the card, so `hub away` never lists the
+question and `hub picks add` refuses it.
 
 `hub ask --pick KEY FILE` makes the question a pick while the user is
 here too, but only for a card on a live auto run. A run is live while
@@ -975,7 +981,9 @@ the list. With no pick it prints only
 label its `Recommended:` line starts with, and prints
 `KEY Q3 'TITLE' goes on with pick A`. It exits 3, changing nothing,
 when the card has no open Q3, the item has a `Pick:` line already, or
-the `Recommended:` line names no single choice. While the user is here
+the `Recommended:` line names no single choice. It also exits 3 with
+`KEY Q3 waits for the user: REASON. It cannot be a pick.` when the
+item has a `Held:` line, as `hub ask --wait` adds. While the user is here
 it follows the rule of `hub ask --pick`: only a card on a live auto
 run takes a pick.
 
@@ -1009,7 +1017,7 @@ and keeps the first time.
   `away.json could not be read and was replaced; its earlier periods
   are lost.`
 - It then lists each open question that `hub picks add` can turn into
-  a pick: a question, not a held pick, whose `Recommended:` line
+  a pick: a question with no `Held:` line whose `Recommended:` line
   names one choice. The list starts `Questions that can go on as
   picks:`, has one line per question, such as
   `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`, and ends with two

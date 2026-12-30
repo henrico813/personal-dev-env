@@ -253,10 +253,6 @@ fn hub_exit_code_follows_failure_kind() {
     }
 }
 
-/// A hub restarts `hub next` after every line, and a restart must take
-/// over from any older `hub next` still waiting. An older one that
-/// keeps running holds the watcher lock, so the new one never checks
-/// and the hub misses every report.
 /// The `hub start` handoff tells workers to pass these six reasons to
 /// `hub ask --wait`. A reason that fails to parse exits 2 and files
 /// nothing, so a high-risk question would never reach the card. Each
@@ -287,6 +283,10 @@ fn hub_ask_wait_accepts_handoff_reasons() {
     }
 }
 
+/// A hub restarts `hub next` after every line, and a restart must take
+/// over from any older `hub next` still waiting. An older one that
+/// keeps running holds the watcher lock, so the new one never checks
+/// and the hub misses every report.
 #[test]
 fn hub_next_newer_watcher_replaces_older() {
     let folder = TempFolder::new();

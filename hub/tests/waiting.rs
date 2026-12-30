@@ -671,6 +671,45 @@ fn run_waiting_counts_picks_lists_held_pick() {
     );
 }
 
+/// A question asked with `hub ask --wait` has a `Held:` line and no
+/// `Pick:` line. The user must read why it waited for them, in the
+/// same words a held pick uses, and never as a bare `Held: merge`,
+/// which looks like the line that counts the questions past Q9.
+#[test]
+fn run_waiting_words_held_question_reason() {
+    let mut test_tools = TestTools::new();
+    let cards = &mut test_tools.cards;
+    add_question_card(
+        cards,
+        "DEMO-KB-007",
+        Stage::Active,
+        "Merge the fix",
+        Some(24),
+    );
+    let held = &mut cards
+        .card_notes
+        .get_mut("DEMO-KB-007")
+        .unwrap()
+        .open_questions[0];
+    held.lines.insert(0, "Held: merge".to_owned());
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "1 wait on you: 1 question.",
+            "",
+            "**Q1. Merge the fix (DEMO-KB-007, asked 2026-11-24)**",
+            "Waits for you: merge.",
+            "- A. Yes.",
+            "- B. No.",
+            "",
+            "Reply like `Q1A`.",
+        ]
+    );
+}
+
 /// The hub ends every message to the user with this output, so its
 /// `You are away` line and the hub's row are where the user sees that they are
 /// still away, and the line says how to end it.

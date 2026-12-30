@@ -410,6 +410,25 @@ fn run_ask_with_wait_files_plain_question() {
     assert!(!writes[0].contains("Pick:"), "{writes:?}");
 }
 
+/// The card must keep the reason, as a `Held:` line. Without it, a
+/// later `hub away` or `hub picks add` could turn a merge question
+/// into a pick. The user is here, so the line does not depend on the
+/// away state.
+#[test]
+fn run_ask_with_wait_saves_reason() {
+    let test_tools = make_tools_with_active_card();
+
+    let mode = AskMode::Wait(WaitReason::Merge);
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, mode).unwrap();
+
+    assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Deploy tonight?'"]);
+    let writes = test_tools.cards.writes.borrow();
+    assert!(
+        writes[0].contains("Deploy tonight?\n  Held: merge\n"),
+        "{writes:?}"
+    );
+}
+
 /// `Recommended: A separate card` names no choice, so a pick would
 /// build on a choice nobody recommended. While the user is away the
 /// question is still filed, as a plain one that waits, since a refusal

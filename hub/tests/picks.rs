@@ -81,6 +81,23 @@ fn run_picks_add_refuses_item_with_pick() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
+/// `hub ask --wait merge` leaves a `Held: merge` line and no `Pick:`
+/// line, since the user decides a merge themselves. A pick added to it
+/// would let the work merge without the user's word, so it is refused
+/// before the card changes, and the refusal names the reason.
+#[test]
+fn run_picks_add_refuses_question_that_waits() {
+    let test_tools = make_tools_with_q3(&["Held: merge"]);
+
+    let error = run_picks_add(&test_tools.tools(), &make_demo_key(), 3).unwrap_err();
+
+    let HubError::NotDone(message) = error else {
+        panic!("expected NotDone, got {error:?}");
+    };
+    assert!(message.contains("waits for the user: merge"), "{message}");
+    assert!(test_tools.cards.writes.borrow().is_empty());
+}
+
 /// While the user is here, a kanban hub must leave a question waiting
 /// for the user. With the run's hub gone from Herdr, the card is on no
 /// live run, so the item is refused before the card changes.
