@@ -19,6 +19,11 @@ pub struct RulesArgs {
 #[derive(clap::Subcommand)]
 pub enum RulesCommand {
     /// Move ended rules to rules-archive.md
+    ///
+    /// Appends the ended rules to rules-archive.md, rewrites rules.md
+    /// without them and takes their hashes out of
+    /// rules-approved.json. It follows no link at rules-archive.md or
+    /// rules.md.lock.
     Prune,
     /// Ask the user to add a rule
     ///
@@ -41,10 +46,10 @@ as hub rules --help shows.")]
     /// Ask the user to replace rule N
     ///
     /// N is the rule's number in hub rules. Prints the rule it names,
-    /// asks the user, and after a yes takes that rule out and adds
-    /// RULE at the end of the list. Exit 3 means no answer yet; run
-    /// the same command again later. Any other exit above 0 prints
-    /// what to do.
+    /// asks the user, and after a yes moves that rule to
+    /// rules-archive.md and adds RULE at the end of the list. Exit 3
+    /// means no answer yet; run the same command again later. Any
+    /// other exit above 0 prints what to do.
     #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
     Change {
         /// Ask again after exit 5

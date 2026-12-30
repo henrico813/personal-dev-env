@@ -22,6 +22,15 @@ pub struct LaunchArgs {
     #[arg(long, value_name = "LABEL")]
     pub workspace: Option<String>,
     /// Start this session's successor beside it, on its model
+    ///
+    /// A worker runs it when hub watch asks it to hand off. The next
+    /// session opens in a new tab of the caller's workspace, on the
+    /// model and effort of the caller's newest reply, and the caller's
+    /// "needs you" mark goes. The caller is the agent whose session
+    /// runs the command, found by OPENCODE_SESSION_ID, else by
+    /// PI_SESSION_FILE. A Pi caller is refused. The card and notes.md
+    /// get the same records as without --successor. hub watch then
+    /// watches the next session and no longer the caller.
     #[arg(long, conflicts_with_all = ["model", "workspace"])]
     pub successor: bool,
 }

@@ -16,6 +16,9 @@ pub struct HandoffArgs {
     /// The handoff file for the next hub
     pub handoff: PathBuf,
     /// The program the next hub runs in; the default is this hub's
+    ///
+    /// In a --regent-model rule, the part after # is Pi's thinking
+    /// level.
     #[arg(long, value_enum)]
     pub harness: Option<Harness>,
 }

@@ -39,6 +39,9 @@ pub enum PicksAction {
     /// must be a choice of the question, in its own letter case. An auto
     /// hub runs it when a rule or decision of the user names another
     /// choice, so it refuses a card on no live auto run's list.
+    ///
+    /// The old Pick line stays below the new one, and the first Pick
+    /// line is the pick.
     #[command(
         after_help = "Example: hub picks change DEMO-KB-007 \\\n  Q3 B \"the user's rule names B\""
     )]

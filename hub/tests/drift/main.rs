@@ -3,6 +3,7 @@
 //! `cargo test` skips them. A test here only reads; `make docs` rewrites
 //! a stale generated page.
 
+mod commands_page;
 mod flags;
 mod help_list;
 mod repomap;

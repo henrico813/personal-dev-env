@@ -17,12 +17,23 @@ pub struct StartArgs {
     pub role: Role,
     /// The worker's model and effort; the default asks the
     /// routing script
+    ///
+    /// The script is pde_route.py of the model-routing skill. It is
+    /// asked for the job kind orchestrator for impl and plan-write
+    /// for plan.
     #[arg(long)]
     pub model: Option<String>,
     /// Print the handoff and start nothing
+    ///
+    /// It moves no card and writes no handoff file. Without --json it
+    /// runs no routing script. It still finds the run folder.
     #[arg(long)]
     pub dry_run: bool,
     /// With --dry-run, print the handoff's path and the model
+    ///
+    /// Prints one line of JSON. It asks the routing script unless
+    /// --model gives the model. The script logs its pick and sends
+    /// the model a one-line job, so it can take a minute.
     #[arg(long, requires = "dry_run")]
     pub json: bool,
 }
