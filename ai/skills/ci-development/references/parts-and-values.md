@@ -46,15 +46,21 @@ same repository with `./` in front, and add zizmor's comment:
 uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
 ```
 
-GitHub accepts a second form, `$/.github/workflows/checks.yml`, and
-the two linters disagree on it:
+GitHub also reads a newer form, `$/.github/workflows/checks.yml`.
+Its docs recommend that form for an action, since it needs no
+checkout, and say that GitHub Enterprise Server does not have it.
+The two linters disagree on it:
 
 - actionlint reads only the `./` form. With it, actionlint also
   checks each `with:` and `secrets:` of a caller against what the
   called workflow declares, so a mistyped input name fails the lint.
-- zizmor's `self-repository` audit asks for the `$/` form. The
-  comment turns that one audit off for the line.
+- zizmor's `self-repository` audit asks for the `$/` form. The `./`
+  form reads the runner's files, which an earlier step can change,
+  and GitHub does not count it as pinned. The comment turns that one
+  audit off for the line.
 
+So the `./` form is the weaker of the two, and this skill takes it
+only because a lint that fails on every `$/` line gets turned off.
 Run `uvx --from actionlint-py actionlint` on a file with a `$/` path
 to see whether this still holds. Once actionlint accepts `$/`, use
 it and drop the comment.
@@ -200,9 +206,9 @@ no check.
   check has the job's `name:` when the job sets one, and its key
   otherwise.
 - A job inside a reusable workflow, and a job with a `matrix`,
-  report under longer names. Read the real name from a run, such as
-  with `gh pr checks <number>`, before you ask the user to require
-  it.
+  report under longer names.
+- Read a check's real name from a run, such as with
+  `gh pr checks <number>`, before you ask the user to require it.
 - A badge, a `workflow_run` trigger in another workflow and a
   caller in another repository do not show up in every search. Ask
   the user when a workflow file looks like one that others call.
@@ -289,7 +295,8 @@ the next, unless the first job hands it over:
 ```
 
 - The reading job must list the first job in `needs:`. Without it,
-  `needs.build.outputs.version` is empty, and nothing fails.
+  `needs.build.outputs.version` is empty, and no job fails.
+  actionlint reports it as a property that is not defined.
 - An output is a short string. Pass a file, such as a built package
   or a log, as an artifact that the first job uploads and the second
   downloads by name.

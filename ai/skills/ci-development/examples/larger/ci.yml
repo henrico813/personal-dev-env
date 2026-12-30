@@ -8,7 +8,8 @@ on:
     branches: [main]
   pull_request:
 
-# The default policy of every job, here and in the workflow it calls.
+# The default policy of every job in this file. The workflow it calls
+# states its own, and cannot widen this one.
 permissions:
   contents: read
 

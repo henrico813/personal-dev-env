@@ -19,7 +19,7 @@ since it stands for a repository that requires no check.
 | --- | --- |
 | `on:` | The triggers are the entry workflow's parameters |
 | `permissions:` at the top | The default policy: token rights are read-only for every job |
-| `concurrency:` | A new push cancels a pull request's older run, and no run on `main` |
+| `concurrency:` | A new push cancels a pull request's older run, and cancels no run on `main` |
 | `# Policy`, `# Env`, `# Work`, `# Results` | Every job has its layers in the same order |
 | `timeout-minutes:` on each job | No job can hang for hours |
 | `uses:` with a SHA and a version comment | Actions are pinned |

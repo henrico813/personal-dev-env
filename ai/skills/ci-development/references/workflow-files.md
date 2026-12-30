@@ -55,8 +55,10 @@ file. [Sources](sources.md) quotes the guide each rule comes from.
 
 - YAML reads a job's keys in any order, so `outputs:` can come last,
   after `steps:`. The file then reads in the order the job runs.
-- A job leaves out a layer's keys that it does not need. Most jobs
-  have no `if:`, no job-level `env:` and no `outputs:`.
+- A job leaves out a layer it does not need, with the layer's
+  comment. Most jobs have no `if:`, no job-level `env:` and no
+  `outputs:`. A job that calls a reusable workflow has no steps, so
+  it has only Policy.
 - The entry workflow holds the default policy: the top-level
   `permissions:` and `concurrency:`. A job repeats neither, and
   states only what differs, as `permissions:` does here.
@@ -136,8 +138,10 @@ jobs:
     timeout-minutes: 10
 ```
 
-- Set `timeout-minutes` on every job, a little above its slowest
-  good run. Read that time from the recent runs.
+- Set `timeout-minutes` on every job that has steps, a little above
+  its slowest good run. Read that time from the recent runs. A job
+  that calls a reusable workflow takes none; the jobs inside that
+  workflow set theirs.
 - GitHub lets one run of a group run and one wait. A new run takes
   the place of the waiting one, which is cancelled. With
   `cancel-in-progress: true` it also cancels the running one.
@@ -203,8 +207,11 @@ checks, with no change in the repository.
     run: |
       curl --fail --location --silent --show-error --output scanner.tar.gz \
         "https://example.com/scanner/v${SCANNER_VERSION}/scanner_linux_x64.tar.gz"
-      echo "${SCANNER_SHA256}  scanner.tar.gz" | sha256sum --check
+      sha256sum --check <<< "${SCANNER_SHA256}  scanner.tar.gz"
   ```
+
+  The hash check reads its line from `<<<`, not from a pipe, so the
+  step stays a few plain commands.
 
 - Name a tool that a runner starts by version too, such as
   `uvx pytest@<version>`, or install from a lockfile with the command
@@ -252,8 +259,9 @@ as code.
 - Pass each secret by name to the one step that needs it, through
   `env:`. Never pass the whole `secrets` context to a step or to a
   called workflow.
-- Make a job that needs a secret fail when the secret is empty.
-  Otherwise a job that skips its work looks like a pass:
+- Make the script that reads a secret fail when the secret is
+  empty. Otherwise a job that skips its work looks like a pass. The
+  test is a condition, so it goes in the script, never in a `run:`:
 
   ```sh
   if [[ -z "${SCAN_TERMS:-}" ]]; then

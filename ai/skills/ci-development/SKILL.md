@@ -46,8 +46,8 @@ scripts and results hold for any CI. A rule that the repository's own
 - The repository's `AGENTS.md` and README, for the commands its
   checks run and the rules the repository sets.
 - The checks that the default branch requires, when the change adds,
-  renames or removes a job. "Names others depend on" says where the
-  commands that print them are.
+  renames or removes a job. `references/parts-and-values.md` has the
+  commands that print them.
 - For a change to a slow or failing job, its recent runs, such as
   `gh run list --workflow <file> --limit 50`.
 - For a review, the diff to review and its base commit.
@@ -77,8 +77,7 @@ scripts and results hold for any CI. A rule that the repository's own
    before you write or review a script that CI runs.
 6. Run the local command of each job you changed. Then lint the
    workflow files, as "Lint the workflow files" says.
-7. Once CI has run your change, read the result as "Read a result"
-   says.
+7. Once CI has run your change, read it as "Read a result" says.
 
 The rules below apply to what you add and to the lines you change. A
 new part follows all of them. In a job or script that was already
@@ -125,8 +124,9 @@ only for the reason its rule gives:
   one entry workflow plus scripts. A composite action with one user,
   or a reusable workflow with one caller, adds a file to read and
   saves nothing.
-- Avoid the `pull_request_target` trigger. Under it, never check
-  out, build or run the pull request's code.
+- Avoid the `pull_request_target` trigger, which runs with the
+  repository's secrets. Under it, never check out, build or run the
+  pull request's code.
 
 ## Names others depend on
 
@@ -135,7 +135,7 @@ to one breaks each user, and nothing fails in the file you changed.
 
 | Name | Who uses it |
 | --- | --- |
-| A job's name | a required check of the default branch, and `needs:` in other jobs |
+| A job's key and its `name:` | `needs:` in other jobs uses the key. A required check uses the `name:`, or the key when the job sets none |
 | An artifact's name | each job or workflow that downloads it, and `gh run download --name` |
 | A workflow file's path | `gh workflow run <file>`, `gh run list --workflow <file>`, a badge, and `uses:` in each caller |
 | A workflow's `name:` | a `workflow_run` trigger and a badge |
@@ -143,9 +143,8 @@ to one breaks each user, and nothing fails in the file you changed.
 
 - Before you rename or remove one of these names, find each user.
   Search the repository, its docs and scripts included, and read
-  the required checks.
-  [Parts, names and values](references/parts-and-values.md) shows
-  how.
+  the required checks, as
+  [parts, names and values](references/parts-and-values.md) shows.
 - Change the name and each user inside the repository in one pull
   request.
 - A user outside the repository, such as a required check, cannot
@@ -162,16 +161,16 @@ These rules cover the checks that a branch requires:
   skill or doc, since nothing fails when an agent skips it.
 - Ask the user before you add or remove a required check. Which
   checks block a merge is the user's decision.
-- When a branch requires checks and the workflow has several jobs,
-  add one last job that `needs` every other job, runs with
-  `if: always()`, and fails when a needed job failed or was
-  cancelled. Require only that job. Its name is then the only job
-  name used from outside, so every other job can be renamed or
-  skipped freely.
+- When a branch requires checks, or the user asks for a required
+  check, and the workflow has several jobs, add one last job that
+  `needs` every other job, runs with `if: always()`, and fails when
+  a needed job failed or was cancelled. Require only that job. Its
+  name is then the only job name used from outside, so every other
+  job can be renamed or skipped freely.
   [Workflow files](references/workflow-files.md) has the job, under
   "One job that sums up the others".
-- When no branch requires a check, add no such job. Nothing would
-  read its result.
+- When no branch requires a check and the user asked for none, add
+  no such job. Nothing would read its result.
 - Fix each flaky failure of a check before the check becomes
   required. A required check turns each flaky failure into a blocked
   merge.
@@ -240,6 +239,9 @@ place:
           path: logs/
 ```
 
+A job leaves out a layer it does not need, with its comment. A job
+that calls a reusable workflow has no steps, so it has only Policy
+and takes no `timeout-minutes`.
 [Workflow files](references/workflow-files.md) has an example and
 the reason for each rule below.
 
@@ -253,12 +255,12 @@ default policy once, in its top-level `permissions:` and
 
 - Set `permissions:` at the top of each workflow to read-only, and
   grant a write right only in the job that needs it.
-- Set `timeout-minutes` on every job. Without one, a hung job runs
-  for GitHub's default of six hours.
+- Set `timeout-minutes` on every job that has steps. Without one, a
+  hung job runs for GitHub's default of six hours.
 - Cancel a pull request's run when a newer push replaces it, with a
-  `concurrency` group. Give each run outside a pull request a group
-  of its own, so that no later push cancels it. Never cancel a
-  release run partway.
+  `concurrency` group. Give each other run a group of its own, so
+  that no later push cancels it. Give a release workflow one fixed
+  group that never cancels a running release.
 - A pull request from a fork, or one that Dependabot opens, gets no
   secrets. Skip a job that needs one there with an `if:` on the job,
   so that it does not fail for a reason outside the change.
@@ -283,8 +285,8 @@ and the tools: checkout, toolchain, cache and installs.
   a `run:` script.
 - Read each secret by name, in the one step that needs it. Never
   write a secret's value into a workflow file.
-- Make a job that needs a secret fail when the secret is empty.
-  Otherwise a job that skips its work looks like a pass.
+- Make the script that reads a secret fail when the secret is
+  empty. Otherwise a job that skips its work looks like a pass.
 - Cache dependencies, and make the job pass with an empty cache.
 - Install from only the package sources a job needs, and retry a
   failed download. `apt-get update` reads every source of the
@@ -316,9 +318,8 @@ and the tools: checkout, toolchain, cache and installs.
 - Put the steps that keep logs or upload files after the work step,
   with `if: ${{ !cancelled() }}`, so that a failed run keeps its
   logs too.
-- Never let a results step change the job's result. A work step
-  with `continue-on-error`, set so that an upload can run, turns a
-  failure into a pass.
+- Never set `continue-on-error` on the work step so that a results
+  step can run. It turns a failed run into a pass.
 - Declare each value a later job reads in `outputs:`, written as
   the job's last key.
 
@@ -335,8 +336,8 @@ and the tools: checkout, toolchain, cache and installs.
   Never grow one script that does every CI task and picks one by a
   flag, since its name then says nothing in the workflow file.
   The `tool-names` skill owns how to form the name.
-- Use the same command name in every folder, so nobody has to look
-  it up.
+- Use the same command name in every folder, such as `make check`,
+  so nobody has to look it up.
 - A Python script follows "11. Scripts" of `python-development`.
 - Keep a shell script small. Rewrite one that passes 100 lines, or
   that needs more than simple control flow, in a language the
@@ -376,13 +377,15 @@ uvx --from actionlint-py actionlint
 - zizmor checks the security rules of the Policy and Env layers:
   pinning, token rights, kept credentials, untrusted text and
   triggers.
-- `--offline` keeps zizmor from asking GitHub's API, so it gives the
-  same result with or without a GitHub token in the environment. It
-  skips the four audits that need the API: `impostor-commit`,
-  `known-vulnerable-actions`, `ref-confusion` and
-  `stale-action-refs`. The first finds a SHA that is not a commit of
-  the action's own repository. Looking each SHA up, as Env says,
-  covers that one.
+- `--offline` keeps zizmor from asking GitHub's API, so its result
+  does not depend on a GitHub token. It skips the four audits that
+  need the API: `impostor-commit`, `known-vulnerable-actions`,
+  `ref-confusion` and `stale-action-refs`. The first finds a SHA
+  that is no commit of the action's own repository. Looking each
+  SHA up, as Env says, covers that one.
+- zizmor's `self-repository` audit reports each `uses: ./...` line.
+  Silence it on that line, for the reason and with the comment in
+  `references/parts-and-values.md`.
 - actionlint checks syntax, expressions and types. It also runs
   shellcheck on each `run:` script when shellcheck is installed.
 - Fix each finding in the lines you added or changed.
@@ -399,11 +402,9 @@ uvx --from actionlint-py actionlint
   failure that was already there is then told apart from one your
   change causes.
 - When the default branch's last run failed, say so to whoever gave
-  you the task before you build on it.
-- A failure that was already there still stops a pull request from
-  being opened or merged, as Guardrail 3 of `pull-request` says.
-  Report it to whoever gave you the task before you open one, and
-  never call it expected.
+  you the task before you build on it. Never call that failure
+  expected. Guardrail 3 of `pull-request` stops a pull request whose
+  tests fail, whoever caused the failure.
 - Read a run's result from its final status, such as with
   `gh run view <id>`, never from output of a run that has not ended.
   `gh run view <id> --log-failed` prints the log of its failed
@@ -431,10 +432,9 @@ uvx --from actionlint-py actionlint
   must change.
 - On the `pull_request` event, a pull request runs its own copy of
   the workflow files and CI scripts. When your change edits one, say
-  in the Overview section of the pull request's text that the change
-  edits its own checks, and name those files in its Changes section.
-  The reviewer then knows that the checks that ran are the changed
-  ones. `git-messages` describes both sections.
+  so in the Overview of the pull request's text and name those files
+  in Changes, the sections that `git-messages` describes. The
+  reviewer then knows that the checks that ran are the changed ones.
 - For a review: list the findings with the required ones first.
   Under `review-plan`, use its layout. Each finding gives the file
   and line, the rule it breaks, the evidence, such as a failed run,
@@ -470,8 +470,8 @@ uvx --from actionlint-py actionlint
   the user about each one outside the repository.
 - No value is read where it does not pass: no caller's `env:` in a
   reusable workflow, and no `secrets` in a composite action.
-- Each job you added has its four layers in order, each named in a
-  comment.
+- Each job you added has the layers it needs in order, each named
+  in a comment.
 - Each job you added runs one command that also runs locally. You
   ran the local command of each job you added or changed.
 - Each new check joined a job's command, and none is a `run:` step
@@ -480,15 +480,15 @@ uvx --from actionlint-py actionlint
 - No test list names files one by one, and a runner you wrote fails
   on an empty run.
 - Each action you added is pinned to a SHA you looked up.
-- Each job you added has `timeout-minutes`, and each workflow file
-  you added has a read-only `permissions:` block.
+- Each job with steps that you added has `timeout-minutes`, and
+  each workflow file you added has a read-only `permissions:` block.
 - Your report lists each rule that unchanged lines break, and you
   fixed none of them unasked.
 - Both linters ran on the changed workflow files, or your report
   says which did not.
 - Your report names each flaky failure, and no rerun hides one.
 - You asked the user before any change to a required check, and
-  added a summing job only where a branch requires checks.
+  added a summing job only for a required check.
 
 ## References
 

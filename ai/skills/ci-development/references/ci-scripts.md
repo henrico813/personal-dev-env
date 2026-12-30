@@ -68,7 +68,8 @@ script. Name the script so that the line says what the job checks:
 
 - Write one script for each piece of work. A script that does every
   CI task, and picks one by a flag, has a name that fits none of
-  them.
+  them. A script may take a few subcommands for the one thing it is
+  named for, as `ci/package build` and `ci/package publish` do.
 - The `tool-names` skill owns how to form the name. It gives
   `licences check` here, in place of `check-licences`.
 - A Makefile target is a name too. Use the same target names in
@@ -102,8 +103,12 @@ sh -c "git log $BASE..$BRANCH"
 git log "$BASE..$BRANCH"
 ```
 
-This is a fragment of a Python script, not a whole one. It starts
-one check with no shell and a time limit:
+In a shell script, put `timeout <seconds>` in front of a command to
+give it a time limit.
+
+This is a fragment of a Python script, not a whole one, and
+`python-development` has the whole shape. It starts one check with
+no shell and a time limit:
 
 ```python
 TIMED_OUT = 124
