@@ -6,6 +6,12 @@ requests. The user found that a pull request did not follow the
 design, and asked for the fixes to the design process to go to a new
 session.
 
+## Contents
+
+- [The handoff file](#the-handoff-file)
+- [Starting the session](#starting-the-session)
+- [The message to the user](#the-message-to-the-user)
+
 ## The handoff file
 
 The session saved
@@ -56,10 +62,14 @@ herdr workspace create \
   --label pdev-design-process --no-focus
 # .result.root_pane.pane_id gives <pane>
 herdr agent start design-process --kind opencode --pane <pane> \
-  --timeout 90000 -- --auto
+  --timeout 90000 -- --auto > \
+  ~/.local/state/pde/handoffs/design-process-start.log
+herdr agent get design-process      # confirm agent exists
 herdr agent prompt design-process "<prompt>" --wait \
   --timeout 60000
 herdr agent get design-process      # agent_status is working
+# For a session the user chats in directly, focus .result.agent.tab_id:
+herdr tab focus <tab_id>
 ```
 
 The prompt used plain `--wait`, which waits until the agent finishes,
@@ -88,7 +98,7 @@ Comment review tool, the Rust program that asks you about agents'
 code comments:
 
 A new session now fixes the design process.
-- Workspace: pdev-design-process (your screen did not move)
+- Workspace: pdev-design-process (focused once running)
 - Agent: design-process, OpenCode, on the default model from
   opencode.json. Pick another model in that session if you want.
 - Handoff: ~/.local/state/pde/handoffs/20261101-design-process.md

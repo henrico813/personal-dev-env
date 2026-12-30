@@ -12,9 +12,9 @@ metadata:
 
 # Delegate
 
-Have a subagent do the task. Review its work at every stop, send fixes
-back to the same agent, and repeat until it passes your review. Then
-bring it to the user.
+Have a subagent do the task. Have fresh agents review its work at
+every stop, send fixes back to the same agent, and repeat until it
+passes review. Then bring it to the user.
 
 ## Steps
 
@@ -32,12 +32,15 @@ bring it to the user.
    When the report counts things, give the count you expect, such as
    "expect 2 clones". For a local job, brief the subagent as
    `model-routing` says instead.
-2. When it reports, check that it loaded the instructions you named,
-   and check its claims against the real files, tests and systems
-   before trusting them.
-3. Review the work. Send required fixes back to the same agent, and
-   review again. Repeat until it passes. A planner's fixes go to a new
-   planner instead. The new planner gets the plan and the reviewers'
+2. When a task subagent reports, check that it loaded the instructions
+   you named, and have a fresh subagent verify its claims against the
+   real files, tests and systems before trusting them. A reviewer's or
+   verifier's own report needs no second verifier.
+3. Have a fresh agent review the work; for a build, follow the review
+   step of "Plan, then build" below. Send required fixes back to the
+   same agent, and review again. Repeat until it passes. A planner's
+   fixes go to a new planner instead. The new planner gets the plan and
+   the reviewers'
    findings, so no planner's context grows each round. When a local
    job fails its check, retry it with `--check-failed` as
    `model-routing` says, instead of sending fixes back.
@@ -61,28 +64,40 @@ that step.
    with your recommendation.
 4. An agent builds it with `implement-plan` on the `step-code`
    model, as `model-routing` picks.
-5. Start fresh agents to review the change. The agent that built it
-   reviews none of it. One reviewer loads `review-plan`. Code also
-   gets a `code-documentation` reviewer and a
-   `behavior-focused-testing` reviewer. Skill text gets the reviews
-   in "Review a skill change" of `skill-development`.
-6. Test it as Guardrail 4 of `pull-request` says.
-7. Open the pull request with `pull-request`. Before you open it,
-   check that each review in step 5 ran. Name each one in your
-   report to the user.
+5. Start fresh agents to review the change; this holds whenever you
+   delegate implementation, not only from a new plan. The agent that
+   built it reviews none of it. One reviewer loads `review-plan` and
+   reviews the commit at full depth, since matching a reviewed plan
+   diff is not a code review. Also start every limited-input review
+   another skill requires, such as `behavior-focused-testing`'s test
+   review, `code-documentation`'s code-only check, or "Review a
+   skill change" of `skill-development`. Give each only the inputs
+   its skill names; a reviewer who saw the plan does not count.
+6. Have a subagent run the real test in Guardrail 4 of `pull-request`,
+   or run it yourself when a subagent cannot.
+7. Open the pull request with `pull-request` yourself, after checking
+   that each review above ran. Report each kind of review as
+   `status-updates` says.
 
 To build without the user's plan review, use `auto-run` instead.
 
 ## Rules
 
+- Send hands-on work to subagents, including shell checks, file reads
+  and edits, demos and screenshots. Keep your own turns to briefing
+  subagents, reading their reports and talking to the user, so your
+  context stays small. Short routing calls (`pde_route.py`), reading a
+  local job's short summary or running its check script per
+  `model-routing`, and opening the pull request are the exceptions.
 - The subagent does the task itself. Do not tell it to use `delegate`.
-- The agent that did the work never reviews it; you or a new agent do.
+- The agent that did the work never reviews it; a fresh agent does.
 - Stop for the user before anything public or hard to undo, such as a
   push, merge, deploy to a live system or delete.
 - If the agent hits something unexpected, have it stop and report
   rather than improvise a fix.
-- Check a count a second way, such as `ls` and `git worktree list`,
-  before you report it, and tell the agent to do the same.
+- Have a subagent check a count a second way, such as `ls` and
+  `git worktree list`, before you report it, and tell the subagent to
+  do the same.
 - When the work changes code comments, bring the comments to the user
   for review last, after behavior and names are done.
 - Make minor decisions yourself and say so. Ask only about real ones.

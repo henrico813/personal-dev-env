@@ -111,8 +111,8 @@ instead, as Coordination says.
   `hub report --run "<run folder>" <file>`, then end your turn. The
   command finds your agent name itself and replaces
   `report-<your agent name>.md` in <run folder> whole with <file>.
-  Never prompt "<this session's agent name>"; it learns of your
-  report when your turn ends.
+  Never prompt "<this session's agent name>" or wait for the user in
+  your own pane; it learns of your report when your turn ends.
 - <When this session keeps nothing and no hub runs: leave out the
   `hub report` bullet above, and say the new session asks the user in
   its own pane.>
