@@ -166,6 +166,14 @@ skills of your current step again.
   recommendation. Finished work gives the checks run, with results,
   and the checks not run. Progress-only news, such as a passed
   rehearsal, goes only in your status file.
+- While the user is away, your question can become a pick, as
+  herdr-hub's [away.md](../../herdr-hub/references/away.md) says. The
+  hub sends you its recommended choice, marked as a pick the user can
+  change later. Unpark that pull request, build on the choice,
+  and mark it `orchestrator-proposed` in the plan's decisions, since the
+  user did not decide it. When the user answers, the hub sends the
+  answer. Mark it `user-decided`, and when it differs from the pick,
+  change the plan and the pull request to match.
 - Start each report file with a result header, so `hub report` saves
   your result as a record that code can check. The header is YAML
   between two `---` lines, and the report's text follows it:

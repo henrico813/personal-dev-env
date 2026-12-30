@@ -279,7 +279,7 @@ reason. That includes a plan that changes a skill file,
 request ends open, and the user reviews it before merge. A question
 that would stop a plan in another run,
 such as a new name the user types or reads or a change to what the
-user sees daily, stops nothing. Pick your recommendation, and write
+user sees daily, stops nothing. Take your recommendation, and write
 the choice and its alternatives in the plan's notes and in the pull
 request text. The user decides at the pull request review. A pull
 request whose own tier is T2 or T3 still gets that tier's reviews.
@@ -296,6 +296,10 @@ In a T2 or T3 run:
   the card for the user with `hub ask`. They are not the user's plan
   review; only a plan that changes the front hub's `rules.md` waits
   for that.
+- While the user is away, `hub ask` makes each such question a pick,
+  as herdr-hub's [away.md](../../herdr-hub/references/away.md) says,
+  and the hub sends you its choice. Unpark the pull request and build
+  on it, as worker-limits.md says.
 - No other plan waits for the user's plan review, whatever its own
   tier. That includes a plan that changes a skill file,
   `ai/AGENTS.md` or `CLAUDE.md`. The user reviews its pull request

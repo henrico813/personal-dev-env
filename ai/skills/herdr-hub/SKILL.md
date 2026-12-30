@@ -350,15 +350,15 @@ Have each card draft, yours or another session's, reviewed as
 regent hub starts the reviewers as regent-hub.md's Card reviewers
 says.
 
-The work the question asks about never goes ahead without the user's
-answer, and no agent answers a question for the user. A question that
-blocks no card, such as a worker's session review, goes on its card
-with `hub ask`. When no card that `hub ask` accepts fits, save it
-with `hub ask --session <name> <question file>`, under the name of
-the session that asks it, so every later hub lists it, and answer
-it as session-waits.md says. That holds for a question of your
-own too, such as which question a reply answers. A note on a draft
-card's work is backlog: `card add` it to the draft's Context.
+No agent answers a question for the user. While the user is away, read
+[away.md](references/away.md) first: a question can then go on as a
+pick. A question that blocks no card, such as a worker's session
+review, goes on its card with `hub ask`. When no card that `hub ask`
+accepts fits, save it with `hub ask --session <name> <question file>`,
+under the name of the session that asks it, so every later hub lists
+it, and answer it as session-waits.md says. That holds for a question
+of your own too, such as which question a reply answers. A note on a
+draft card's work is backlog: `card add` it to the draft's Context.
 
 Before you list a question or task as waiting, even one a handoff
 carries, check where the user answers: your chat, the card's sessions,

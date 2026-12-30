@@ -284,8 +284,10 @@ A `hub ask <key> <question file>` file looks like this:
     Depends on: your rule of 2026-11-09 to test it in the morning.
 
 The `If no reply:` line says what stays blocked and what the worker
-does meanwhile. Add `Depends on:` when the question rests on an
-earlier decision, and name who made it.
+does meanwhile. While the user is away, this question becomes a
+pick, so the work goes on with A instead, as away.md says. Add
+`Depends on:` when the question rests on an earlier decision, and
+name who made it.
 
 ## What hub ask refuses
 

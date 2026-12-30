@@ -804,16 +804,30 @@ then the question, two or more `- ` choices, a `Recommended:` line,
 an `If no reply:` line and an optional `Depends on:` line, as
 herdr-hub's Questions for the user shows.
 
-`hub ask --pick KEY FILE` also makes the question a pick. It adds a
-`Pick: A` line right under the title, where A is the choice label the
-`Recommended:` line starts with. The work goes on with A until the
-user answers. The printed line ends `, and goes on with pick A`.
+While the user is away, `hub ask KEY FILE` makes the question a pick
+when the `Recommended:` line starts with a choice's label, in its
+exact letter case, followed by `,`, `.`, `:`, `)` or the line's end.
+It adds a `Pick: A` line right under the title, where A is that
+label. The work goes on with A until the user answers. The printed
+line ends `, and goes on with pick A`, and two more lines read
+`The user is away, so the work goes` and
+`on with A until the user answers.` Each added line fits a 37-column
+phone card. When the `Recommended:` line names no single choice, the
+question waits, and the two lines read
+`The user is away, but this waits.` and
+`Recommended: names no single choice.`
 
-While the user is here, `--pick` works only for a card on a live auto
-run. A run is live while Herdr lists its hub, and its cards stand
-under `## Run` in its `approved.md`. Without `--pick`, while the user
-is away, a second line reads `The user is away: this question waits.
-Use --pick to build on the recommended choice.`
+`hub ask --wait REASON KEY FILE` keeps the question waiting while the
+user is away, for a question the user must decide. REASON is one of
+`merge`, `approval`, `delete`, `secret`, `data-shape` or `rule`, and
+the last line names it, such as `it asks about a merge.` after
+`The user is away, but this waits, as`. While the user is here, it
+changes nothing.
+
+`hub ask --pick KEY FILE` makes the question a pick while the user is
+here too, but only for a card on a live auto run. A run is live while
+Herdr lists its hub, and its cards stand under `## Run` in its
+`approved.md`. With `--pick`, no second line is printed.
 
 `hub ask --session NAME FILE` saves the question in FILE as a session
 question of the session NAME, for a question no card can hold. FILE
@@ -837,9 +851,9 @@ a last line starts `Marks not synced:` and the command still exits 0.
   `Held:` line.
 - With `--pick`, exits 3 with `question 'TITLE': the Recommended: line
   names no single choice, so it cannot be a pick; ask it without
-  --pick` unless the `Recommended:` line starts with a choice's label,
-  in its exact letter case, followed by `,`, `.`, `:`, `)` or the
-  line's end.
+  --pick` unless the `Recommended:` line starts with a choice's label
+  as above.
+- Exits 2 with both `--pick` and `--wait`.
 - Exits 3 with `The user is here: ask a plain question. Picks are for
   auto runs and for while the user is away.` when KEY, with --pick, is
   a card on no live auto run while the user is here. An `away.json`
@@ -994,6 +1008,15 @@ and keeps the first time.
 - When `away.json` cannot be read, it replaces the file and adds
   `away.json could not be read and was replaced; its earlier periods
   are lost.`
+- It then lists each open question that `hub picks add` can turn into
+  a pick: a question, not a held pick, whose `Recommended:` line
+  names one choice. The list starts `Questions that can go on as
+  picks:`, has one line per question, such as
+  `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`, and ends with two
+  lines, `For each one that need not wait, run` and
+  `hub picks add KEY Q<n>.` With no such
+  question it prints no list. When the cards cannot be read, it
+  prints `Open questions could not be read: REASON` and still exits 0.
 - It labels the sidebar row of the first front hub, the hub the
   "go to" list shows first, with the word `away`, as `hub waiting`
   does. A flagged first front hub then reads `needs you, away`. When

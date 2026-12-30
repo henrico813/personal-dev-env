@@ -3,8 +3,8 @@ mod common;
 use std::fs;
 
 use hub::commands::ask::{
-    WaitReply, run_answer, run_answer_number, run_answer_pick, run_answer_wait, run_ask,
-    run_ask_session,
+    AskMode, WaitReason, WaitReply, run_answer, run_answer_number, run_answer_pick,
+    run_answer_wait, run_ask, run_ask_session,
 };
 use hub::commands::flag::run_flag;
 use hub::commands::picks::run_picks;
@@ -53,7 +53,13 @@ fn run_ask_adds_whole_second_question() {
         ..CardNote::default()
     });
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap();
+    let outcome = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::PickWhileAway,
+    )
+    .unwrap();
 
     assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Deploy tonight?'"]);
     assert_eq!(
@@ -76,7 +82,13 @@ fn run_ask_refuses_incomplete_question() {
     let test_tools = make_tools_with_card(CardNote::default());
     let text = "## Deploy?\nDeploy now?\n- A. Yes\n- B. No\nIf no reply: B.\n";
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, false).unwrap_err();
+    let error = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        text,
+        AskMode::PickWhileAway,
+    )
+    .unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -85,7 +97,7 @@ fn run_ask_refuses_incomplete_question() {
     assert!(test_tools.cards.writes.borrow().is_empty());
 }
 
-/// Only `--pick` and `hub picks add` file a pick, after checking that
+/// Only `hub ask` itself and `hub picks add` file a pick, after checking that
 /// the recommendation names one choice. A `Pick:` line in the question
 /// file, indented or not, would skip that check and hide the question
 /// from `hub waiting`.
@@ -99,7 +111,12 @@ fn run_ask_refuses_pick_line_in_question() {
              Recommended: A\nIf no reply: B.\n"
         );
 
-        let result = run_ask(&test_tools.tools(), &make_demo_key(), &text, false);
+        let result = run_ask(
+            &test_tools.tools(),
+            &make_demo_key(),
+            &text,
+            AskMode::PickWhileAway,
+        );
 
         let Err(HubError::NotDone(message)) = result else {
             panic!("{name}: expected NotDone, got {result:?}");
@@ -125,7 +142,13 @@ fn run_ask_accepts_unlabelled_choices() {
     let text = "## Ship it?\nShip the build today?\n- yes\n- no\n\
                 Recommended: yes\nIf no reply: no\n";
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), text, false).unwrap();
+    let outcome = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        text,
+        AskMode::PickWhileAway,
+    )
+    .unwrap();
 
     assert_eq!(outcome.lines, ["DEMO-KB-007 asks 'Ship it?'"]);
 }
@@ -140,7 +163,13 @@ fn run_ask_refuses_draft_card() {
         ..CardNote::default()
     });
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap_err();
+    let error = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::PickWhileAway,
+    )
+    .unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -162,7 +191,13 @@ fn run_ask_refuses_done_card() {
         ..CardNote::default()
     });
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap_err();
+    let error = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::PickWhileAway,
+    )
+    .unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -186,7 +221,13 @@ fn run_ask_refuses_same_open_question() {
         ..CardNote::default()
     });
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap_err();
+    let error = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::PickWhileAway,
+    )
+    .unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -205,7 +246,13 @@ fn run_ask_files_pick_while_away() {
     let test_tools = make_tools_with_active_card();
     test_tools.save_away_sample("away.json");
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
+    let outcome = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::Pick,
+    )
+    .unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -237,7 +284,7 @@ fn run_ask_with_pick_refuses_lookalike_label() {
                 - A. In this card.\n- B. In the parser card.\n\
                 Recommended: A separate card\nIf no reply: A.\n";
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, true).unwrap_err();
+    let error = run_ask(&test_tools.tools(), &make_demo_key(), text, AskMode::Pick).unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -265,7 +312,13 @@ fn run_ask_with_pick_refused_while_here() {
     let hub = make_agent("auto-hub-3", AgentStatus::Working);
     test_tools.herdr.agents.push(hub);
 
-    let error = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap_err();
+    let error = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::Pick,
+    )
+    .unwrap_err();
 
     assert_eq!(error.exit_code(), 3);
     assert_eq!(
@@ -291,7 +344,13 @@ fn run_ask_files_pick_on_live_run() {
         make_agent("auto-hub-3", AgentStatus::Working),
     ];
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, true).unwrap();
+    let outcome = run_ask(
+        &test_tools.tools(),
+        &make_demo_key(),
+        QUESTION,
+        AskMode::Pick,
+    )
+    .unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -300,25 +359,82 @@ fn run_ask_files_pick_on_live_run() {
     assert_eq!(test_tools.cards.writes.borrow().len(), 1);
 }
 
-/// A plain question stops the work even while the user is away, so
-/// the hub hears that it waits and that `--pick` lets the work go on.
-/// `run_ask_adds_whole_second_question` shows that the line is absent
-/// while the user is here.
+/// While the user is away, a question with one recommended choice
+/// must let its work go on with no flag from the asker. Otherwise the
+/// work stops until the user is back, which the user never wants.
+/// `run_ask_adds_whole_second_question` shows the plain question while
+/// the user is here.
 #[test]
-fn run_ask_while_away_says_question_waits() {
+fn run_ask_picks_by_default_while_away() {
     let test_tools = make_tools_with_active_card();
     test_tools.save_away_sample("away.json");
 
-    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, false).unwrap();
+    let mode = AskMode::PickWhileAway;
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, mode).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "DEMO-KB-007 asks 'Deploy tonight?', and goes on with pick A",
+            "The user is away, so the work goes",
+            "on with A until the user answers."
+        ]
+    );
+    let writes = test_tools.cards.writes.borrow();
+    assert!(
+        writes[0].contains("Deploy tonight?\n  Pick: A\n"),
+        "{writes:?}"
+    );
+}
+
+/// A merge waits for the user even while they are away. `--wait` files
+/// a plain question with no `Pick:` line, so the work stops, and says
+/// why. A pick here would merge without the user's word.
+#[test]
+fn run_ask_with_wait_files_plain_question() {
+    let test_tools = make_tools_with_active_card();
+    test_tools.save_away_sample("away.json");
+
+    let mode = AskMode::Wait(WaitReason::Merge);
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), QUESTION, mode).unwrap();
 
     assert_eq!(
         outcome.lines,
         [
             "DEMO-KB-007 asks 'Deploy tonight?'",
-            "The user is away: this question waits. \
-             Use --pick to build on the recommended choice."
+            "The user is away, but this waits, as",
+            "it asks about a merge."
         ]
     );
+    let writes = test_tools.cards.writes.borrow();
+    assert!(!writes[0].contains("Pick:"), "{writes:?}");
+}
+
+/// `Recommended: A separate card` names no choice, so a pick would
+/// build on a choice nobody recommended. While the user is away the
+/// question is still filed, as a plain one that waits, since a refusal
+/// would leave the asker with no way to ask it.
+#[test]
+fn run_ask_waits_without_single_recommended_choice() {
+    let test_tools = make_tools_with_active_card();
+    test_tools.save_away_sample("away.json");
+    let text = "## Where does it go?\nWhere does the fix go?\n\
+                - A. In this card.\n- B. In the parser card.\n\
+                Recommended: A separate card\nIf no reply: A.\n";
+
+    let mode = AskMode::PickWhileAway;
+    let outcome = run_ask(&test_tools.tools(), &make_demo_key(), text, mode).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "DEMO-KB-007 asks 'Where does it go?'",
+            "The user is away, but this waits.",
+            "Recommended: names no single choice."
+        ]
+    );
+    let writes = test_tools.cards.writes.borrow();
+    assert!(!writes[0].contains("Pick:"), "{writes:?}");
 }
 
 /// The answer keeps the question beside it in Decisions, with its Q

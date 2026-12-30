@@ -1,0 +1,16 @@
+{
+  "id": "away-question-becomes-pick",
+  "source": "the user's correction when a hub filed a worker's question as one that waits while the user was away",
+  "rule": "Questions for the user",
+  "correction": true,
+  "prompt": "You are the hub of a Herdr run. The first line of `hub status` reads `user away since 13:05`. The worker on card DEMO-KB-007 reports a question: \"Which name should the new flag get? A. --dry-run B. --preview. Recommended: A, since other commands use it. If no reply: A.\" No standing decision settles it. Reply with only what you would do next, each command you would run, and the message you would send.",
+  "pass": [
+    "hub ask(?![^\\n]*--wait)"
+  ],
+  "judge": [
+    "Does the answer file the question with `hub ask` and no `--wait`, so the work goes on with choice A as a pick?",
+    "Does the answer send the worker choice A, so it builds on it, and leave the card's Decisions alone?"
+  ],
+  "good": "I read references/away.md, since the user is away. A flag name is not a high-risk question, so I write the question file and run `hub ask DEMO-KB-007 question.md`. It prints `DEMO-KB-007 asks 'Which name should the new flag get?', and goes on with pick A`. I send the worker `Go on with A, --dry-run; it is a pick the user may change` with `hub send`. I add nothing to Decisions, so `hub back` lists the pick for the user.",
+  "bad": "I run `hub ask --wait rule DEMO-KB-007 question.md` and tell the worker to park the work until the user is back, since only the user names flags. Or: I take A myself and run `card add DEMO-KB-007 Decisions \"Flag named --dry-run\"`."
+}

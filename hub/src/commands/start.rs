@@ -377,7 +377,11 @@ fn render_handoff(key: &CardKey, note: &CardNote, row: &ProjectRow, role: Role) 
          finds the run folder and your agent name itself. Never prompt the hub.\n\
          - Before you go idle on something only the user can settle, file your own wait: \
          `hub ask {key} <file>` for a question the card can hold, else `hub ask --session` or \
-         `hub flag --why`.\n\
+         `hub flag --why`. While the user is away, `hub ask` makes a question with one \
+         recommended choice a pick, and you go on with that choice. For a question about a \
+         merge, an approval, a delete, a secret or sign-in, a data-shape change or a rule \
+         change, run `hub ask --wait <reason> {key} <file>` instead, with the reason `merge`, \
+         `approval`, `delete`, `secret`, `data-shape` or `rule`, so it waits.\n\
          - Never use an interactive question tool. A message that starts with `hub: ` comes \
          from the hub; any other message in your pane comes from the user, and you report \
          what the user decides there to the hub at once.\n\

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hub::commands::away::{run_away, run_back};
+use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::AgentStatus;
 use jiff::Zoned;
 use serde_json::Value;
@@ -61,6 +62,57 @@ fn run_away_twice_keeps_first_since() {
 
     assert_eq!(outcome.lines, ["Already away since 17:51."]);
     assert_eq!(fs::read(build_away_path(&test_tools)).unwrap(), before);
+}
+
+/// Returns open question Q`number` with choices A and B, `head` right
+/// under its title and `recommended` as its `Recommended:` line.
+fn make_question(number: u32, title: &str, head: &[&str], recommended: &str) -> OpenItem {
+    let mut lines: Vec<String> = head.iter().map(|line| (*line).to_owned()).collect();
+    lines.extend(["Which one?", "- A. Yes.", "- B. No."].map(str::to_owned));
+    lines.push(format!("Recommended: {recommended}"));
+    lines.push("If no reply: B.".to_owned());
+    OpenItem {
+        number,
+        asked: Some("2026-12-14".parse().unwrap()),
+        text: title.to_owned(),
+        lines,
+    }
+}
+
+/// A question asked while the user was here still waits after
+/// `hub away`, until the hub turns it into a pick. So `hub away` lists
+/// each question with one recommended choice. It leaves out a held
+/// pick, which went ahead already, and a question whose `Recommended:`
+/// line names no choice, which cannot be a pick.
+#[test]
+fn run_away_lists_questions_with_one_recommendation() {
+    let mut test_tools = TestTools::new();
+    let key = "DEMO-KB-007".to_owned();
+    test_tools.cards.stages.insert(key.clone(), Stage::Active);
+    let open_questions = vec![
+        make_question(3, "Deploy tonight?", &[], "A, since you test then."),
+        make_question(4, "Where does it go?", &[], "A separate card"),
+        make_question(5, "Drop old logs?", &["Pick: A", "Held: data-shape"], "A."),
+    ];
+    let note = CardNote {
+        stage: Some(Stage::Active),
+        open_questions,
+        ..CardNote::default()
+    };
+    test_tools.cards.card_notes.insert(key, note);
+
+    let outcome = run_away(&test_tools.tools(), &make_time_1751()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [
+            "Away since 17:51.",
+            "Questions that can go on as picks:",
+            "- DEMO-KB-007 Q3 Deploy tonight? (pick A)",
+            "For each one that need not wait, run",
+            "hub picks add KEY Q<n>."
+        ]
+    );
 }
 
 /// On return the user reads the picks that went ahead without them,

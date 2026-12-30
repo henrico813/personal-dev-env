@@ -28,6 +28,8 @@ use common::{TempFolder, read_script_calls};
 /// without a word.
 /// In the `flag-no-why` case Herdr's empty reply would fail any call,
 /// so exit code 3 shows that the refusal comes before a mark is set.
+/// The `ask-wait-pick` case checks that a question cannot both wait
+/// and go on with a pick.
 #[test]
 fn hub_exit_code_follows_failure_kind() {
     struct Case {
@@ -121,6 +123,15 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: false,
             exit_code: 2,
             says: "--pick",
+        },
+        Case {
+            name: "ask-wait-pick",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["ask", "--wait", "merge", "--pick", "DEMO-1", "q.md"],
+            hub_run: false,
+            exit_code: 2,
+            says: "cannot be used with '--pick'",
         },
         Case {
             name: "machine-on-go",
@@ -246,6 +257,36 @@ fn hub_exit_code_follows_failure_kind() {
 /// over from any older `hub next` still waiting. An older one that
 /// keeps running holds the watcher lock, so the new one never checks
 /// and the hub misses every report.
+/// The `hub start` handoff tells workers to pass these six reasons to
+/// `hub ask --wait`. A reason that fails to parse exits 2 and files
+/// nothing, so a high-risk question would never reach the card. Each
+/// one here gets past the parser and stops at the missing file.
+#[test]
+fn hub_ask_wait_accepts_handoff_reasons() {
+    for reason in [
+        "merge",
+        "approval",
+        "delete",
+        "secret",
+        "data-shape",
+        "rule",
+    ] {
+        let folder = TempFolder::new();
+        let output = Command::new(env!("CARGO_BIN_EXE_hub"))
+            .args(["ask", "--wait", reason, "DEMO-1", "missing.md"])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", folder.path().display()))
+            .env("HOME", folder.path())
+            .env("HERDR_SOCKET_PATH", folder.path().join("herdr.sock"))
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_ne!(output.status.code(), Some(2), "{reason}: {stderr}");
+        assert!(stderr.contains("missing.md"), "{reason}: {stderr}");
+    }
+}
+
 #[test]
 fn hub_next_newer_watcher_replaces_older() {
     let folder = TempFolder::new();

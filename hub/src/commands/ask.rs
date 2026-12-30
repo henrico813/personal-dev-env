@@ -25,13 +25,61 @@ use crate::shared::{AgentName, HubError, Tools, away, facts};
 /// The card section an answered question moves to.
 const DECISIONS: &str = "Decisions";
 
+/// Whether `run_ask` files the question as a pick, whose work goes on
+/// with the recommended choice before the user answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskMode {
+    /// A pick while the user is away and the `Recommended:` line names
+    /// one choice. Otherwise a plain question, which waits.
+    PickWhileAway,
+    /// A pick whether the user is here or away, as `--pick` asks.
+    Pick,
+    /// A plain question that waits even while the user is away, as
+    /// `--wait` asks.
+    Wait(WaitReason),
+}
+
+/// Why a question waits for the user even while they are away. These
+/// are the high-risk kinds the user decides themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum WaitReason {
+    /// A merge of a pull request
+    Merge,
+    /// An approval tap, such as a request to open or edit a pull request
+    Approval,
+    /// A delete of the user's data
+    Delete,
+    /// A secret or a sign-in step
+    Secret,
+    /// A change to how saved data is laid out
+    DataShape,
+    /// A change to rules.md or another standing rule
+    Rule,
+}
+
+impl WaitReason {
+    /// Returns what the question asks about, as `hub ask` prints it,
+    /// such as `a merge`.
+    fn describe(self) -> &'static str {
+        match self {
+            WaitReason::Merge => "a merge",
+            WaitReason::Approval => "an approval",
+            WaitReason::Delete => "a delete",
+            WaitReason::Secret => "a secret or sign-in",
+            WaitReason::DataShape => "a data-shape change",
+            WaitReason::Rule => "a rule change",
+        }
+    }
+}
+
 /// Adds the question in `text` to the card's Open Questions, where
 /// `card` gives it a Q number and today's date. Prints a line such as
-/// `DEMO-KB-007 asks 'Deploy tonight?'`. With `pick`, it adds a `Pick:`
-/// line under the title, with the label the `Recommended:` line starts
-/// with. The printed line then ends `, and goes on with pick A`.
-/// Without `pick`, while the user is away, a second line says that the
-/// question waits.
+/// `DEMO-KB-007 asks 'Deploy tonight?'`. When `mode` makes it a pick,
+/// as `choose_pick_label` says, it adds a `Pick:` line under the title
+/// with the label the `Recommended:` line starts with. The printed
+/// line then ends `, and goes on with pick A`. While the user is away,
+/// a second line says whether the work goes on, unless `mode` is
+/// `AskMode::Pick`.
 ///
 /// # Errors
 ///
@@ -39,31 +87,21 @@ const DECISIONS: &str = "Decisions";
 /// user needs to decide or has a `Pick:` or `Held:` line, the card is
 /// in a stage the hub lists no questions from, such as draft or done,
 /// or the card already asks a question with the same title. With
-/// `pick`, also when the `Recommended:` line names no choice as
-/// `find_pick_label` reads it, or the user is here and the card is on
-/// no live auto run's list. With `pick`, while the user is here, the
-/// `is_on_live_run` error when Herdr, the runs folder or an
+/// `AskMode::Pick`, also when the `Recommended:` line names no choice
+/// as `find_pick_label` reads it, or the user is here and the card is
+/// on no live auto run's list. With `AskMode::Pick`, while the user is
+/// here, the `is_on_live_run` error when Herdr, the runs folder or an
 /// `approved.md` cannot be read.
 pub fn run_ask(
     tools: &Tools<'_>,
     key: &CardKey,
     text: &str,
-    pick: bool,
+    mode: AskMode,
 ) -> Result<Outcome, HubError> {
     let question = read_question(text)?;
     refuse_incomplete_question(&question, &format!("question '{}'", question[0]))?;
-    let label = if pick {
-        let label = find_pick_label(&question[1..]).ok_or_else(|| {
-            HubError::NotDone(format!(
-                "question '{}': the Recommended: line names no single choice, \
-                 so it cannot be a pick; ask it without --pick",
-                question[0]
-            ))
-        })?;
-        Some(label)
-    } else {
-        None
-    };
+    let user_is_away = away::is_user_away(tools.state_folder);
+    let label = choose_pick_label(&question, mode, user_is_away)?;
     let note = tools.cards.read_card(key)?;
     let stage = note.stage;
     let is_listed = stage.is_some_and(|stage| LISTED_STAGES.contains(&stage));
@@ -98,21 +136,67 @@ pub fn run_ask(
         &format_entry(&question, label.as_deref()),
     )?;
     let asked = format!("{} asks '{}'", key.as_str(), question[0]);
-    let mut outcome = Outcome::from_line(match label {
+    let mut outcome = Outcome::from_line(match &label {
         Some(label) => format!("{asked}, and goes on with pick {label}"),
         None => asked,
     });
-    // The tool never adds --pick itself, since some questions with a
-    // recommended choice must wait, such as whether to merge.
-    let user_is_away = away::is_user_away(tools.state_folder);
-    if !pick && user_is_away {
-        outcome.lines.push(
-            "The user is away: this question waits. \
-             Use --pick to build on the recommended choice."
-                .to_owned(),
-        );
+    if user_is_away {
+        outcome
+            .lines
+            .extend(describe_away_filing(mode, label.as_deref()));
     }
     Ok(outcome)
+}
+
+/// Returns the choice `run_ask` files as the pick, or `None` for a
+/// plain question. While the user is away, `AskMode::PickWhileAway`
+/// takes the choice the `Recommended:` line names. When that line
+/// names none, the question waits, since its asker asked for no pick.
+///
+/// # Errors
+///
+/// `HubError::NotDone` for `AskMode::Pick` when the `Recommended:` line
+/// names no single choice.
+fn choose_pick_label(
+    question: &[String],
+    mode: AskMode,
+    user_is_away: bool,
+) -> Result<Option<String>, HubError> {
+    match mode {
+        AskMode::Pick => {
+            let label = find_pick_label(&question[1..]).ok_or_else(|| {
+                HubError::NotDone(format!(
+                    "question '{}': the Recommended: line names no single choice, \
+                     so it cannot be a pick; ask it without --pick",
+                    question[0]
+                ))
+            })?;
+            Ok(Some(label))
+        }
+        AskMode::PickWhileAway if user_is_away => Ok(find_pick_label(&question[1..])),
+        AskMode::PickWhileAway | AskMode::Wait(_) => Ok(None),
+    }
+}
+
+/// Returns the lines `run_ask` adds while the user is away, which say
+/// whether the work goes on and why. Each line fits a 37-column phone
+/// card. `AskMode::Pick` gets none, since its asker chose the pick.
+fn describe_away_filing(mode: AskMode, label: Option<&str>) -> Vec<String> {
+    match (mode, label) {
+        (AskMode::Pick, _) => Vec::new(),
+        (AskMode::Wait(reason), _) => vec![
+            "The user is away, but this waits, as".to_owned(),
+            format!("it asks about {}.", reason.describe()),
+        ],
+        (AskMode::PickWhileAway, Some(label)) => vec![
+            "The user is away, so the work goes".to_owned(),
+            format!("on with {label} until the user answers."),
+        ],
+        (AskMode::PickWhileAway, None) => vec![
+            "The user is away, but this waits.".to_owned(),
+            "Recommended: names no single choice.".to_owned(),
+        ],
+    }
 }
 
 /// Saves the question in `text` as a session question of the session

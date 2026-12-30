@@ -8,7 +8,7 @@ use clap::error::ErrorKind;
 use clap::{ArgGroup, Parser};
 use jiff::civil::{Date, DateTime, Time};
 
-use super::ask::WaitReply;
+use super::ask::{WaitReason, WaitReply};
 use super::handoff::Harness;
 use super::rules::AdapterStep;
 use super::start::Role;
@@ -384,12 +384,14 @@ a merge, a done card, or never
     /// hub board show it. FILE starts with a ## title, then the
     /// question, two or more choices that each start with -, a
     /// Recommended line and an If no reply line. It refuses a card that
-    /// is not todo, active, in-review or blocked. With --pick the item
-    /// is a pick, so only hub picks lists it. The Recommended line must
-    /// then start with a choice's label, followed by a comma, period,
-    /// colon, ) or nothing. With --session NAME FILE, for a
-    /// question no card can hold, it saves the question for that
-    /// session and prints its wait ID, such as sq:7.
+    /// is not todo, active, in-review or blocked. While the user is
+    /// away, the item is a pick when the Recommended line starts with
+    /// a choice's label, followed by a comma, period, colon, ) or
+    /// nothing, so only hub picks lists it. With --pick it is a pick
+    /// while the user is here too, and with --wait it waits. With
+    /// --session NAME FILE, for a question no card can hold, it saves
+    /// the question for that session and prints its wait ID, such as
+    /// sq:7.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask {
         /// KEY FILE, or FILE with --session
@@ -401,8 +403,12 @@ a merge, a done card, or never
         session: Option<AgentName>,
         /// Go on with the recommended choice until the user answers. While
         /// the user is here, it works only for a card on a live auto run's list
-        #[arg(long)]
+        #[arg(long, conflicts_with = "wait")]
         pick: bool,
+        /// Wait for the user even while they are away. REASON names what
+        /// the question asks about
+        #[arg(long, value_name = "REASON")]
+        wait: Option<WaitReason>,
     },
     /// Save the user's answer
     ///
@@ -444,9 +450,10 @@ a merge, a done card, or never
     /// Save that the user is away
     ///
     /// Saves the away state for every hub on this machine and prints
-    /// the time it started. While away, a hub may file a question as a
-    /// pick, so the work goes on with the recommended choice. Run it
-    /// only when the user says they are away.
+    /// the time it started. While away, hub ask files a question as a
+    /// pick, so the work goes on with the recommended choice. It then
+    /// lists each open question that can become a pick with hub picks
+    /// add. Run it only when the user says they are away.
     #[command(after_help = "Example: hub away")]
     Away,
     /// Save that the user is back
