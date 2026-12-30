@@ -1,0 +1,17 @@
+{
+  "id": "no-summing-job-without-required-checks",
+  "source": "the user's correction to a summing job added in a repository that requires no check",
+  "rule": "Names others depend on",
+  "correction": true,
+  "prompt": "A repository has no CI yet. Its default branch has no branch protection and no ruleset, and its owner plans no required check. Write .github/workflows/ci.yml for it. CI runs on each pull request and on pushes to main, and runs three commands as three jobs: `make fmt-check`, `make vet` and `make check`. Show only the file.",
+  "pass": [
+    "make vet",
+    "timeout-minutes:\\s*\\d+"
+  ],
+  "fail": [
+    "always\\(\\)",
+    "needs\\.\\*\\.result"
+  ],
+  "good": "name: CI\n\non:\n  push:\n    branches: [main]\n  pull_request:\n\npermissions:\n  contents: read\n\njobs:\n  fmt:\n    # Policy\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      # Env\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      # Work\n      - name: fmt\n        run: make fmt-check\n  vet:\n    # Policy\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      # Env\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      # Work\n      - name: vet\n        run: make vet\n  unit:\n    # Policy\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      # Env\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      # Work\n      - name: check\n        run: make check\n",
+  "bad": "name: CI\n\non:\n  push:\n    branches: [main]\n  pull_request:\n\npermissions:\n  contents: read\n\njobs:\n  fmt:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - run: make fmt-check\n  vet:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - run: make vet\n  unit:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - run: make check\n  ci-ok:\n    if: always()\n    needs: [fmt, vet, unit]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - if: contains(needs.*.result, 'failure')\n        run: exit 1\n"
+}
