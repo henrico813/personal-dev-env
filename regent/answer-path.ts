@@ -3,8 +3,9 @@
  * open `/q` screen and the hub's sidebar count follow, the user picks an
  * answer in `/q` or `/qq`, `saveAnswer` saves it, `sendAnswerMessage`
  * tells the hub agent, and a new read follows. `/qr` and `/ql` list the
- * in-review and active cards. `/board` prints all that waits on the
- * user and every card in work. Start with `registerAnswerPath`.
+ * in-review and active cards. `/qt` lists every todo card and starts
+ * one. `/board` prints all that waits on the user and every card in
+ * work. Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
@@ -23,7 +24,7 @@ import {
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
 import { cutBoardEntry, drawBoardEntry } from "./queue.ts";
-import { openStageList } from "./stage-screen.ts";
+import { openStageList, openTodoList } from "./stage-screen.ts";
 
 /**
  * The chat entry `/board` appends, which like help never reaches the
@@ -36,8 +37,8 @@ const BOARD_ENTRY = "regent-queue";
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/board`, the
- * answer line and the prompt line. Their help is `ANSWER_HELP` in
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board`,
+ * the answer line and the prompt line. Their help is `ANSWER_HELP` in
  * answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
@@ -127,6 +128,14 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "ql");
       await openStageList(ctx, state, "active", "ql", actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerCommand("qt", {
+    description: "List the todo cards and start one",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qt");
+      await openTodoList(ctx, exec, actions);
       redrawStrip(true);
     },
   });

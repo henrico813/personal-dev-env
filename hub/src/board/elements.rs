@@ -146,8 +146,9 @@ pub(crate) struct ScreenDump {
     /// The step that led here, or nothing for the first screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
-    /// `list`, `details`, `confirm` for the clean dialog, `clean` for
-    /// its output, or `quit` once the board has quit.
+    /// `list`, `details`, `confirm` for the clean dialog and the start
+    /// dialog, `clean` for the clean pass's output, or `quit` once the
+    /// board has quit.
     pub page: &'static str,
     pub elements: Vec<Element>,
     /// The screen as text, one string per row.

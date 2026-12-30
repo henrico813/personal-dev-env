@@ -1,12 +1,12 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/board` and the
- * board strip's legend. Kept apart from `answer-path.ts`, which needs Pi,
- * so plain `node --test` can load them.
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board` and
+ * the board strip's legend. Kept apart from `answer-path.ts`, which
+ * needs Pi, so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/board` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
@@ -67,11 +67,25 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
+    command: "qt",
+    usage: "list the todo cards and start one",
+    title: "/qt: list the todo cards and start one",
+    rows: [
+      { term: "", text: 'Each row starts with the readiness hub gives the card. "rdy" is ready, "wait" waits on another card, and "crit" needs criteria. s reads the model, which can take a minute, and shows a confirm line with the card, project and model. Only Enter on that line starts the card, and only a second after the line shows.' },
+      { term: "j k", text: "move through the cards" },
+      { term: "g G", text: "first or last card" },
+      { term: "Enter", text: "show a card's project and first criterion; on the confirm line, start the card" },
+      { term: "s", text: "read the model and ask to start the card" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "cancel, go back, or close" },
+    ],
+  },
+  {
     command: "board",
     usage: "show all that waits and every card in work",
     title: "/board: all that waits, every card in work",
     rows: [
-      { term: "", text: "Prints four blocks from the last board read at once, with no command run. NEEDS YOU lists what waits on you, with reviews as one row, ACTIVE and IN REVIEW each card with its next step, and QUEUE the first ready cards. Each line is cut at 40 columns. /qt, which the last QUEUE row names, comes later. So does a ref row that counts proposals, with /qg to open them." },
+      { term: "", text: "Prints four blocks from the last board read at once, with no command run. NEEDS YOU lists what waits on you, with reviews as one row, ACTIVE and IN REVIEW each card with its next step, and QUEUE the first ready cards. Each line is cut at 40 columns. /qt, which the last QUEUE row names, lists every todo card. A ref row that counts proposals, with /qg to open them, comes later." },
       { term: "", text: "A NEEDS YOU row starts with ! for a fault, apv for an approval, Q3 for question 3, tab for a session that waits in its tab, card for a card whose step is yours or rev for reviews. The words below start a card's row." },
       { term: "wkr", text: "a worker holds the card" },
       { term: "none", text: "no worker holds it; start one" },

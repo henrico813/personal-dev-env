@@ -185,7 +185,7 @@ questions.
 
 A hub can run in a program that shows the waiting questions itself.
 A hub in Pi (an agent program) with its regent extension does: regent
-draws a strip of the board above the chat, and its `/q` and `/ql`
+draws a strip of the board above the chat, and its `/q` and `/qq`
 answer screens let the user pick an answer. Its system prompt then
 says its screen shows the questions. Pasting `hub waiting` output
 there repeats the screen, so:
