@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -20,15 +19,6 @@ const (
 	listTabs
 	listJSON
 )
-
-// A note that list --json names in place of a card it could not read, so
-// a reader such as the hub knows the card may exist. Its stage is unknown,
-// so the stage and kind filters keep it.
-type skippedReply struct {
-	Key     string `json:"key"`
-	Project string `json:"project"`
-	Skipped string `json:"skipped"` // the note's path
-}
 
 // Builds "card list" with --stage, --project, --kind, --tabs and --json.
 // Its Args check returns a usageError for a stage or kind outside the
@@ -66,18 +56,17 @@ func newListCommand(e *env) *cobra.Command {
 }
 
 // Prints one line per card in stage order, or a tab line per card for
-// scripts, then the card count. JSON prints a cardReply per card instead,
-// then a skippedReply per skipped note.
+// scripts, then the card count. JSON prints a cardReply per card instead.
 func runList(e *env, out io.Writer, filter card.Filter, format listFormat) error {
 	projects, err := openProjects(e)
 	if err != nil {
 		return err
 	}
-	notes, err := card.LoadNotes(projects)
+	all, err := card.LoadAll(projects)
 	if err != nil {
 		return err
 	}
-	cards := card.FilterCards(notes.Cards, filter)
+	cards := card.FilterCards(all, filter)
 	slices.SortStableFunc(cards, func(a, b card.Card) int {
 		if byStage := findStageRank(a.ReadStage()) - findStageRank(b.ReadStage()); byStage != 0 {
 			return byStage
@@ -85,15 +74,9 @@ func runList(e *env, out io.Writer, filter card.Filter, format listFormat) error
 		return strings.Compare(a.CardKey, b.CardKey)
 	})
 	if format == listJSON {
-		replies := []any{}
+		replies := []cardReply{}
 		for _, c := range cards {
 			replies = append(replies, describeCard(c))
-		}
-		for _, skipped := range notes.Skipped {
-			project := filepath.Base(filepath.Dir(skipped.Path))
-			if filter.Project == "" || strings.EqualFold(project, filter.Project) {
-				replies = append(replies, skippedReply{Key: skipped.CardKey, Project: project, Skipped: skipped.Path})
-			}
 		}
 		return printJSON(out, replies)
 	}

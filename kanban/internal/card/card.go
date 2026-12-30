@@ -24,8 +24,6 @@ type Card struct {
 type Projects struct {
 	Dir   string
 	Rules NameRules
-	// Reads the notes, so a note that gives no answer can be skipped.
-	Reader NoteReader
 }
 
 // Which cards a list keeps. An empty field keeps every card.
@@ -74,33 +72,46 @@ func (c Card) ReadProject() string {
 // Reads every card in every project folder, sorted by path. A note is a
 // card only when its name holds a card key and its type field is card.
 func LoadAll(projects Projects) ([]Card, error) {
-	notes, err := LoadNotes(projects)
-	return notes.Cards, err
-}
-
-// Reads the cards as LoadAll does, with the untyped notes and the notes
-// that gave no answer.
-func LoadNotes(projects Projects) (Notes, error) {
-	return loadMatching(projects, NoteRequest{Pattern: filepath.Join(projects.Dir, "*", "*.md")})
+	paths, err := filepath.Glob(filepath.Join(projects.Dir, "*", "*.md"))
+	if err != nil {
+		return nil, err
+	}
+	cards := []Card{}
+	for _, path := range paths {
+		found, ok, err := readCardNote(path, projects.Rules)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			cards = append(cards, found)
+		}
+	}
+	return cards, nil
 }
 
 // Returns the one card with this card key, in any case. It fails with
-// "no card <card key>", or names the note when its read gave no answer.
+// "no card <card key>".
 func Find(projects Projects, cardKey string) (Card, error) {
 	cardKey = strings.ToUpper(cardKey)
-	notes, err := loadMatching(projects, NoteRequest{
-		Pattern: filepath.Join(projects.Dir, "*", cardKey+"*.md"),
-		CardKey: cardKey,
-	})
+	paths, err := filepath.Glob(filepath.Join(projects.Dir, "*", cardKey+"*.md"))
 	if err != nil {
 		return Card{}, err
 	}
-	cards := notes.Cards
+	cards := []Card{}
+	for _, path := range paths {
+		if key, _ := ReadCardKey(projects.Rules, filepath.Base(path)); key != cardKey {
+			continue
+		}
+		found, ok, err := readCardNote(path, projects.Rules)
+		if err != nil {
+			return Card{}, err
+		}
+		if ok {
+			cards = append(cards, found)
+		}
+	}
 	switch len(cards) {
 	case 0:
-		if len(notes.Skipped) > 0 {
-			return Card{}, fmt.Errorf("cannot read %s: %q gave no answer", cardKey, notes.Skipped[0].Path)
-		}
 		return Card{}, fmt.Errorf("no card %s", cardKey)
 	case 1:
 		return cards[0], nil
@@ -110,15 +121,6 @@ func Find(projects Projects, cardKey string) (Card, error) {
 		names[i] = filepath.Base(c.Path)
 	}
 	return Card{}, fmt.Errorf("two files hold %s, fix by hand: %s", cardKey, strings.Join(names, ", "))
-}
-
-// Asks the projects' Reader for the notes and sorts what it read.
-func loadMatching(projects Projects, request NoteRequest) (Notes, error) {
-	reads, skipped, err := projects.Reader.ReadNotes(request)
-	if err != nil {
-		return Notes{}, err
-	}
-	return collectNotes(projects.Rules, reads, skipped)
 }
 
 // Keeps the cards that match every set field of the filter. The project
@@ -135,42 +137,84 @@ func FilterCards(cards []Card, filter Filter) []Card {
 	return kept
 }
 
+// Lists the file names of notes that are named like cards but are not
+// cards, so every command skips them. A note counts when its frontmatter
+// has a stage and no type.
+func ListUntypedCardNotes(projects Projects, cards []Card) ([]string, error) {
+	paths, err := filepath.Glob(filepath.Join(projects.Dir, "*", "*.md"))
+	if err != nil {
+		return nil, err
+	}
+	cardPaths := map[string]bool{}
+	for _, c := range cards {
+		cardPaths[c.Path] = true
+	}
+	names := []string{}
+	for _, path := range paths {
+		name := filepath.Base(path)
+		if _, ok := ReadCardKey(projects.Rules, name); cardPaths[path] || !ok {
+			continue
+		}
+		untyped, err := isCardWithoutType(path)
+		if err != nil {
+			return nil, err
+		}
+		if untyped {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// Reports whether a note's frontmatter has a stage field but no type field.
+func isCardWithoutType(path string) (bool, error) {
+	note, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	// Closing a note opened only to read it loses no data.
+	defer func() { _ = note.Close() }()
+	head, err := readHead(bufio.NewReader(note))
+	if err != nil {
+		return false, err
+	}
+	fields := ReadFields(head)
+	_, hasType := fields["type"]
+	_, hasStage := fields["stage"]
+	return !hasType && hasStage, nil
+}
+
 // Reads a note up to the end of its frontmatter, and the rest only when it
 // is a card. A plan then costs one short read.
-func readCardNote(path string) (NoteRead, error) {
+func readCardNote(path string, rules NameRules) (Card, bool, error) {
+	cardKey, ok := ReadCardKey(rules, filepath.Base(path))
+	if !ok {
+		return Card{}, false, nil
+	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return NoteRead{}, err
+		return Card{}, false, err
 	}
 	note, err := os.Open(path)
 	if err != nil {
-		return NoteRead{}, err
+		return Card{}, false, err
 	}
 	// Closing a note opened only to read it loses no data.
 	defer func() { _ = note.Close() }()
 	reader := bufio.NewReader(note)
 	head, err := readHead(reader)
 	if err != nil {
-		return NoteRead{}, err
+		return Card{}, false, err
 	}
-	fields := ReadFields(head)
-	if fields["type"].Text != "card" {
-		_, hasType := fields["type"]
-		_, hasStage := fields["stage"]
-		return NoteRead{Path: path, Untyped: !hasType && hasStage}, nil
+	if ReadFields(head)["type"].Text != "card" {
+		return Card{}, false, nil
 	}
 	rest, err := io.ReadAll(reader)
 	if err != nil {
-		return NoteRead{}, err
+		return Card{}, false, err
 	}
 	text := head + normalizeNewlines(string(rest))
-	read := NoteRead{
-		Path:    path,
-		IsCard:  true,
-		Text:    text,
-		ModTime: info.ModTime(),
-	}
-	return read, nil
+	return Card{Path: path, CardKey: cardKey, Text: text, ModTime: info.ModTime()}, true, nil
 }
 
 // Reads a note's first line, and its frontmatter when it has one, leaving

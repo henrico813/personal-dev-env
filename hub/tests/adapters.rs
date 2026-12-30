@@ -668,9 +668,8 @@ mod herdr_cli {
 mod card_cli {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, Instant};
 
-    use hub::external::cards::{CardCli, CardKey, Cards, SkippedNote};
+    use hub::external::cards::{CardCli, CardKey, Cards};
 
     use super::common::{TempFolder, read_script_calls};
 
@@ -870,50 +869,6 @@ mod card_cli {
         let error = cards.read_board().unwrap_err();
 
         assert_eq!(error.to_string(), "card: no default vault");
-    }
-
-    /// A `card` stuck on a vault note froze the hub, and stuck calls
-    /// piled up behind it. A call past its limit must fail and name the
-    /// command, so the hub goes on without the cards.
-    #[test]
-    fn card_cli_fails_call_that_never_ends() {
-        let folder = TempFolder::new();
-        let script = folder.path().join("card");
-        fs::write(&script, "#!/bin/sh\nexec sleep 600\n").unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let cards = CardCli::new(script).with_call_limit(Duration::from_millis(500));
-        let started = Instant::now();
-
-        let error = cards.read_board().unwrap_err();
-
-        assert_eq!(error.to_string(), "card board gave no answer in 500ms");
-        assert!(started.elapsed() < Duration::from_secs(5));
-    }
-
-    /// The hub keeps a skipped card's sessions only when it reads the
-    /// skipped entry. The JSON here copies the fields of `card`'s
-    /// `skippedReply`, so a renamed field on either side fails here
-    /// instead of closing workers.
-    #[test]
-    fn card_cli_reads_skipped_notes_from_list() {
-        let folder = TempFolder::new();
-        let card_list = r#"[
-            {"key": "DEMO-KB-001", "stage": "active", "project": "Demo"},
-            {"key": "DEMO-KB-007", "project": "Demo", "skipped": "/v/Demo/DEMO-KB-007 Retry.md"}
-        ]"#;
-        let script = folder.write_script("card", card_list, "", 0);
-
-        let list = CardCli::new(script).list_cards_and_skipped().unwrap();
-
-        let keys: Vec<&str> = list.cards.iter().map(|card| card.key.as_str()).collect();
-        assert_eq!(keys, ["DEMO-KB-001"]);
-        assert_eq!(
-            list.skipped,
-            [SkippedNote {
-                key: "DEMO-KB-007".parse().unwrap(),
-                path: "/v/Demo/DEMO-KB-007 Retry.md".to_owned(),
-            }]
-        );
     }
 }
 

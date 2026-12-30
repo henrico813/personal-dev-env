@@ -32,9 +32,6 @@
   so delete it when its task ends, unless a later session reads it,
   as daily-shutdown reads a hub's run folder. A tool's own temp
   folder, such as pytest's `tmp_path`, may stay in `/tmp`.
-  Delete your own folder by its full path. A wildcard, such as
-  `rm -rf ~/.local/state/pde-work.*`, deletes other sessions'
-  folders, so the shell tool refuses it.
 - Print counts and the first few failures, never whole lists such as
   every worktree. Count or filter with `jq` or `awk` first, since every
   later turn re-reads what you print.
@@ -228,11 +225,6 @@ pattern over the whole file.
   which sync then copies everywhere. The one exception is the
   `obsidian-daily-note` skill, which writes today's daily note with
   the `nobs` commands it names and reads each write back.
-- A script that writes a vault note writes a new file with a dot
-  name, such as `.plan.md.new`, in the note's folder, then renames it
-  over the note. Obsidian skips dot names, so it never syncs the new
-  file. Never write a note in place, as `open(path, "w")` or `>`
-  does: a stalled write on the network drive leaves the note empty.
 - Only `nobs read` accepts the full path that `nobs find` prints.
   `nobs find` and the other `nobs` commands take vault-relative paths.
 - When the user asks you to sync a note to the vault, run

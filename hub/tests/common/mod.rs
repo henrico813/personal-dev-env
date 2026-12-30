@@ -11,8 +11,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hub::external::cards::{
-    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardList, CardNote, Cards,
-    ListedCard, SkippedNote, Stage,
+    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
 };
 use hub::external::github::PullRequests;
 use hub::external::herdr::{
@@ -639,9 +638,6 @@ pub struct InMemoryCards {
     pub reads: RefCell<Vec<String>>,
     /// How many times `list_cards` ran.
     pub list_calls: Cell<usize>,
-    /// Only `list_cards_and_skipped` gives these, and `list_cards`
-    /// leaves them out, as with `CardCli`.
-    pub skipped: Vec<SkippedNote>,
     /// What `Cards::read_card` gives for a card once any entry was
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
@@ -742,13 +738,6 @@ impl Cards for InMemoryCards {
                 }
             })
             .collect())
-    }
-
-    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
-        Ok(CardList {
-            cards: self.list_cards()?,
-            skipped: self.skipped.clone(),
-        })
     }
 
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError> {

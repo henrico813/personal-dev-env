@@ -40,7 +40,7 @@ folder under `src/` and one folder under `src/commands/`.
 
 | Word | Means |
 | --- | --- |
-| commands layer | `src/commands/`. One file per command, which reads the command's flags and calls the work in a capability folder. No other folder calls it. |
+| commands layer | `src/commands/`. One file per command, which reads the command's flags and calls the work in a capability folder. Only the programs, `src/main.rs` and `src/bin/docs.rs`, call it. |
 | capability folder | The folder under `src/` that does one capability's work, such as `src/sessions/`. |
 | command file | One file in the commands layer, such as `src/commands/sessions/park.rs`. It reads one command's flags and help. |
 | work file | A file in a capability folder, such as `src/sessions/closing.rs`. It does the work that command files call. |
@@ -51,6 +51,8 @@ folder under `src/` and one folder under `src/commands/`.
 | double | An in-memory stand-in for an external system in tests. |
 | `Invocation` | What `main.rs` reads from outside the program for one command, such as the tools, the clock, `HUB_RUN`, the home folder and standard input. Each command's `run` gets it, and tests build one with doubles. |
 | behavior test | A test in `tests/hub/`, at the path of the code it tests: `src/commands/sessions/park.rs` is tested in `tests/hub/commands/sessions/park.rs`. |
+| generated page | A reference page that `make docs` writes from the code. Nobody edits one by hand. |
+| drift test | A test in `tests/drift/` that fails when a doc no longer matches the code, such as a generated page or the `hub --help` list. |
 
 ## Sessions
 

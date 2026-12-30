@@ -5,13 +5,12 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::{self, Read};
+use std::io;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::str::FromStr;
-use std::sync::{LazyLock, mpsc};
+use std::sync::LazyLock;
 use std::thread;
-use std::time::{Duration, Instant};
 
 use jiff::civil::Date;
 use regex::Regex;
@@ -47,31 +46,12 @@ pub(crate) const OPEN_QUESTIONS: &str = "Open Questions";
 /// how many of those the vault's helper takes at once.
 const MAX_PARALLEL_SHOWS: usize = 8;
 
-/// How long the hub waits for one `card` call. A `card list --json` of
-/// about 3000 notes took 71 seconds on a busy share, so the limit
-/// leaves room for that, and a call stuck for good no longer stops
-/// the hub.
-const CARD_CALL_LIMIT: Duration = Duration::from_secs(300);
-
-/// How often `CardCli` checks whether a `card` call has ended.
-const CARD_CALL_POLL: Duration = Duration::from_millis(20);
-
 /// Calls the `card` command. `CardCli` runs the real one; tests use
 /// `InMemoryCards` from `tests/common`.
 pub trait Cards {
     /// Returns every card from one `card list --json` call, in its
     /// order.
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError>;
-    /// Returns what `list_cards` does, with the notes `card` skipped. A
-    /// caller that acts on a card's absence, such as by closing its
-    /// worker, reads `skipped`. This default skips no note.
-    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
-        let cards = self.list_cards()?;
-        Ok(CardList {
-            cards,
-            skipped: Vec::new(),
-        })
-    }
     /// Returns the keys of cards ready to start, in `card list` order.
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError>;
     /// Returns a card's title, project, stage, session IDs, open
@@ -118,23 +98,13 @@ pub trait Cards {
 #[derive(Clone)]
 pub struct CardCli {
     program: PathBuf,
-    call_limit: Duration,
 }
 
 impl CardCli {
     /// Runs `program`, which `main` gives as `card` and adapter tests
     /// give as a script path, so no test changes `PATH`.
     pub fn new(program: PathBuf) -> CardCli {
-        CardCli {
-            program,
-            call_limit: CARD_CALL_LIMIT,
-        }
-    }
-
-    /// Returns this `CardCli` with another limit per call, so a test of
-    /// a `card` that never ends takes a second and not a minute.
-    pub fn with_call_limit(self, call_limit: Duration) -> CardCli {
-        CardCli { call_limit, ..self }
+        CardCli { program }
     }
 
     /// Runs `card` with `args` and returns what it printed.
@@ -143,74 +113,16 @@ impl CardCli {
     }
 
     /// Runs `card` with `args` and returns its output, whatever its
-    /// exit code. A call still running after `call_limit` is killed and
-    /// fails with the command it ran.
+    /// exit code.
     fn run_card_unchecked(&self, args: &[&str]) -> Result<Output, CardError> {
-        let mut child = Command::new(&self.program)
+        Command::new(&self.program)
             .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .output()
             .map_err(|error| match error.kind() {
                 io::ErrorKind::NotFound => CardError::NotInstalled,
                 _ => CardError::Failed(format!("cannot run card: {error}")),
-            })?;
-        let stdout = read_pipe_in_background(child.stdout.take());
-        let stderr = read_pipe_in_background(child.stderr.take());
-        let deadline = Instant::now() + self.call_limit;
-        loop {
-            let ended = match child.try_wait() {
-                Ok(ended) => ended,
-                Err(error) => {
-                    kill_without_waiting(child);
-                    return Err(CardError::Failed(format!("cannot wait for card: {error}")));
-                }
-            };
-            if let Some(status) = ended {
-                // `card` gives its own children other pipes, so both
-                // pipes close when `card` ends.
-                return Ok(Output {
-                    status,
-                    stdout: stdout.recv().unwrap_or_default(),
-                    stderr: stderr.recv().unwrap_or_default(),
-                });
-            }
-            if Instant::now() >= deadline {
-                kill_without_waiting(child);
-                return Err(CardError::Failed(format!(
-                    "card {} gave no answer in {:?}",
-                    args.join(" "),
-                    self.call_limit
-                )));
-            }
-            thread::sleep(CARD_CALL_POLL);
-        }
+            })
     }
-}
-
-/// Reads a pipe to its end on a thread of its own, so a `card` that
-/// fills one pipe never waits on the hub reading the other.
-fn read_pipe_in_background(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            // A read error keeps what was read, as a cut-off output.
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        let _ = sender.send(bytes);
-    });
-    receiver
-}
-
-/// Kills `card` and reaps it on a thread of its own. A process stuck in
-/// the kernel never ends, and waiting for it would stop the hub.
-fn kill_without_waiting(mut child: Child) {
-    let _ = child.kill();
-    thread::spawn(move || {
-        let _ = child.wait();
-    });
 }
 
 /// Returns what `card` printed, or its standard error as the failure.
@@ -230,14 +142,6 @@ impl Cards for CardCli {
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError> {
         let printed = self.run_card(&["list", "--json"])?;
         parse_card_list(&printed)
-    }
-
-    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
-        let printed = self.run_card(&["list", "--json"])?;
-        Ok(CardList {
-            cards: parse_card_list(&printed)?,
-            skipped: parse_skipped_notes(&printed)?,
-        })
     }
 
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError> {
@@ -516,33 +420,6 @@ pub struct ListedCard {
     pub merge_wait: Option<String>,
 }
 
-/// A note `card` left out because its read gave no answer, as on a
-/// stuck network share. Its file name holds `key`, so the card may
-/// still exist.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SkippedNote {
-    pub key: CardKey,
-    pub path: String,
-}
-
-/// What `card list --json` gives.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CardList {
-    pub cards: Vec<ListedCard>,
-    pub skipped: Vec<SkippedNote>,
-}
-
-impl CardList {
-    /// Returns one problem line per skipped note, such as
-    /// `cards: skipped /v/Demo/DEMO-KB-007 Retry.md, no answer`.
-    pub fn describe_skipped(&self) -> Vec<String> {
-        self.skipped
-            .iter()
-            .map(|note| format!("cards: skipped {}, no answer", note.path))
-            .collect()
-    }
-}
-
 /// One Open Questions item, as `card` numbers and dates it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct OpenItem {
@@ -725,8 +602,6 @@ struct CardJson {
     /// Empty for a card no merge left open.
     merge_wait: String,
     sections: BTreeMap<String, String>,
-    /// The path of a note `card` could not read, or empty.
-    skipped: String,
 }
 
 /// Reads `card list --json`. A card whose key or stage this hub does
@@ -747,23 +622,6 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
                 first_criterion: card.first_criterion,
                 depends_on: card.depends_on,
                 merge_wait: Some(card.merge_wait).filter(|why| !why.is_empty()),
-            })
-        })
-        .collect())
-}
-
-/// Reads the entries of `card list --json` that name a note `card`
-/// could not read. They have no stage, so `parse_card_list` leaves
-/// them out.
-fn parse_skipped_notes(text: &str) -> Result<Vec<SkippedNote>, CardError> {
-    let entries: Vec<CardJson> = parse_json(text)?;
-    Ok(entries
-        .into_iter()
-        .filter(|card| !card.skipped.is_empty())
-        .filter_map(|card| {
-            Some(SkippedNote {
-                key: card.key.parse().ok()?,
-                path: card.skipped,
             })
         })
         .collect())

@@ -17,6 +17,7 @@ To learn to use it, read [the documentation](docs/README.md).
 make build   # target/release/hub
 make check   # format, lint and test, as CI does
 make test
+make docs    # rewrite the generated pages
 ```
 
 ## Versions and releases
