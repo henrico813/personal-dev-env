@@ -1,6 +1,7 @@
 //! Finds the run folder a command works on, and lists the
 //! `herdr-hub.*` folders for that search and for `hub watch`. Read
-//! `find_run_folder` first, whose tests are in `tests/cli.rs`.
+//! `find_run_folder` first, whose tests are in
+//! `tests/hub/shared/run_folder_search.rs`.
 
 use std::ffi::OsStr;
 use std::fs;

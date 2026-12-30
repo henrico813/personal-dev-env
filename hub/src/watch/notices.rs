@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::phone::PhoneBackoff;
 use crate::board::Hubs;
 use crate::board::queue::read_board_reading;
-use crate::shared::away::{self, SavedTime};
+use crate::decisions::waits::Wait;
+use crate::presence::away_file::{self, SavedTime};
 use crate::shared::run_folder::write_file_whole;
-use crate::shared::waits::Wait;
 use crate::shared::{HubError, Tools};
 
 /// The folder in the state folder that holds the file, beside
@@ -83,7 +83,7 @@ pub(crate) fn notify_new_waits(
     backoff: &mut PhoneBackoff,
     now: &Zoned,
 ) -> Result<(), HubError> {
-    let Some(away_since) = away::read_away(tools.state_folder).state.since else {
+    let Some(away_since) = away_file::read_away(tools.state_folder).state.since else {
         return Ok(());
     };
     let reading = read_board_reading(tools, &Hubs::Live(runs_folder.to_owned()), now.time_zone())?;
@@ -193,7 +193,7 @@ fn write_notice_file(path: &Path, file: &NoticeFile) -> Result<(), HubError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::waits::WaitKind;
+    use crate::decisions::waits::WaitKind;
 
     /// The start of the away period the tests share.
     fn make_away_since() -> SavedTime {

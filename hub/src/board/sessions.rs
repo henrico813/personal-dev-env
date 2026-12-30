@@ -12,8 +12,8 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use super::draw;
 use super::elements::{Action, Element, HiddenBy, Kind, build_text_element};
 use super::queue::SessionRow;
-use crate::shared::context::HANDOFF_TOKENS;
-use crate::shared::lifecycle::Lifecycle;
+use crate::sessions::context::HANDOFF_TOKENS;
+use crate::sessions::lifecycle::Lifecycle;
 
 /// The most columns a session's name takes, so the bars line up.
 const NAME_WIDTH: usize = 19;

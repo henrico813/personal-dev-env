@@ -11,7 +11,7 @@ review:
   p1: 1
 follow_up_notes:
   - note: "Remove the unused flag"
-    file: "hub/src/commands/reports.rs"
+    file: "hub/src/messages/reports.rs"
 ---
 
 PR opened. The report header check now refuses a completed report

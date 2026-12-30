@@ -2,20 +2,15 @@
 //! first.
 
 use std::error::Error as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use clap::Parser;
 use clap::error::ErrorKind;
-use clap::{ArgGroup, Parser};
-use jiff::civil::{Date, DateTime, Time};
 
-use super::ask::{WaitReason, WaitReply};
-use super::handoff::Harness;
-use super::rules::AdapterStep;
-use super::start::Role;
-use crate::board::ScreenSize;
-use crate::external::cards::CardKey;
-use crate::external::programs::ProgramName;
-use crate::shared::{AgentName, HubError};
+use crate::commands::{
+    auto, board, decisions, history, layout, messages, presence, sessions, watch,
+};
+use crate::shared::HubError;
 
 // clap turns each `///` line on `Cli`, `Command`, `RunArg` and their
 // fields into the help text users see, so those lines are written for
@@ -62,6 +57,7 @@ one used last.
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
   rules*   List or change the rules
+  approval Check or write a rule change
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -136,13 +132,7 @@ pub enum Command {
     /// waits on the user. WHY says why. Run it at the start of each hub
     /// turn. It works with --machine.
     #[command(after_help = "Example: hub status --json")]
-    Status {
-        #[command(flatten)]
-        run: RunArg,
-        /// Print the same facts as JSON
-        #[arg(long)]
-        json: bool,
-    },
+    Status(sessions::status::StatusArgs),
     /// Wait for news, print one line
     ///
     /// Waits until something needs the hub, such as a new report, a
@@ -150,19 +140,7 @@ pub enum Command {
     /// exits. A hub keeps one running in the background and starts it
     /// again after each line. A newer one makes an older one exit.
     #[command(after_help = "Example: hub next --timeout 600")]
-    Next {
-        #[command(flatten)]
-        run: RunArg,
-        /// Give up after this many seconds
-        #[arg(long, value_name = "SECONDS")]
-        timeout: Option<f64>,
-        /// Print the news as JSON
-        #[arg(long)]
-        json: bool,
-        /// Start old hubs' session reviews, which are off by default
-        #[arg(long)]
-        start_reviews: bool,
-    },
+    Next(watch::next::NextArgs),
     /// Catch stalled workers
     ///
     /// One watch per machine prods a worker idle 10 minutes that owes a
@@ -171,10 +149,7 @@ pub enum Command {
     /// the phone when the hub is gone. A hub runs hub watch start once.
     /// hub report restarts a dead watch.
     #[command(after_help = "Example: hub watch start")]
-    Watch {
-        #[command(subcommand)]
-        step: WatchStep,
-    },
+    Watch(watch::watch::WatchArgs),
     /// Deliver, or hold until free
     ///
     /// Sends a message to a session at once when it can take it.
@@ -183,18 +158,7 @@ pub enum Command {
     /// every message to a session, and --file for long text. It works
     /// with --machine.
     #[command(after_help = "Example: hub send docs-fix \\\n  --file /tmp/msg.md")]
-    Send {
-        #[command(flatten)]
-        run: RunArg,
-        /// The session's agent name
-        name: AgentName,
-        /// The message text
-        #[arg(required_unless_present = "file", conflicts_with = "file")]
-        message: Option<String>,
-        /// Read the message from this file
-        #[arg(long, value_name = "PATH")]
-        file: Option<PathBuf>,
-    },
+    Send(messages::send::SendArgs),
     /// Send a message later today
     ///
     /// Stores a message for HH:MM today, in this machine's local time.
@@ -203,28 +167,7 @@ pub enum Command {
     /// that time, a session on a card or that has reported. A time
     /// already past exits 2. Delete the stored file to cancel it.
     #[command(after_help = "Example: hub at 20:00 --all \\\n  --file /tmp/resume.md")]
-    At {
-        #[command(flatten)]
-        run: RunArg,
-        /// The time today, such as 20:00
-        #[arg(value_name = "HH:MM")]
-        time: jiff::civil::Time,
-        /// The sessions' agent names
-        #[arg(
-            long,
-            num_args = 1..,
-            required_unless_present = "all",
-            conflicts_with = "all",
-            value_name = "NAME"
-        )]
-        to: Vec<AgentName>,
-        /// Every live worker, at that time
-        #[arg(long)]
-        all: bool,
-        /// Read the message from this file
-        #[arg(long, value_name = "PATH")]
-        file: PathBuf,
-    },
+    At(messages::at::AtArgs),
     /// Print and archive a report
     ///
     /// Prints a worker's report and archives it, so it no longer counts
@@ -232,19 +175,7 @@ pub enum Command {
     /// hub next prints a report line. --note also adds a line to
     /// notes.md, and --card adds that line to the card's Log.
     #[command(after_help = "Example: hub read docs-fix \\\n  --note \"merged #9\"")]
-    Read {
-        #[command(flatten)]
-        run: RunArg,
-        /// The session's agent name
-        name: AgentName,
-        /// Add this line to notes.md
-        #[arg(long)]
-        note: Option<String>,
-        /// Also add the note to the card, from the name or this key
-        // `None` without `--card`, `Some(None)` for `--card` alone.
-        #[arg(long, value_name = "KEY", requires = "note")]
-        card: Option<Option<CardKey>>,
-    },
+    Read(messages::read::ReadArgs),
     /// Write your report (workers)
     ///
     /// A worker runs it to give its report to the hub. It writes
@@ -259,29 +190,14 @@ pub enum Command {
     /// is written. In a linked worktree, hub also records the changed
     /// files and the tree hash that git gives.
     #[command(after_help = "Example: hub report /tmp/report.md")]
-    Report {
-        #[command(flatten)]
-        run: RunArg,
-        /// Do not read the header, so a bad header is saved as plain text
-        /// and no status is recorded
-        #[arg(long)]
-        raw: bool,
-        /// The report file, or - for standard input
-        // `None` reads standard input too.
-        file: Option<PathBuf>,
-    },
+    Report(messages::report::ReportArgs),
     /// Print held messages (workers)
     ///
     /// Prints every message the hub holds for you and counts each as
     /// delivered, so hub next never sends it. A worker runs it before
     /// it writes its handoff.
     #[command(after_help = "Example: hub inbox docs-fix")]
-    Inbox {
-        #[command(flatten)]
-        run: RunArg,
-        /// Your agent name
-        name: AgentName,
-    },
+    Inbox(messages::inbox::InboxArgs),
     /// Wake me after a job (workers)
     ///
     /// A worker runs it before it ends its turn to wait on a long job.
@@ -289,43 +205,21 @@ pub enum Command {
     /// deadline passes. It returns at once. A new wait replaces the
     /// old one.
     #[command(after_help = "Example: hub wait docs-fix \\\n  --pid 4242 --deadline 30")]
-    Wait {
-        #[command(flatten)]
-        run: RunArg,
-        /// Your agent name
-        name: AgentName,
-        /// The job's process ID
-        #[arg(long, required_unless_present = "file", conflicts_with = "file")]
-        pid: Option<u32>,
-        /// A file the job writes when it ends
-        #[arg(long, value_name = "PATH")]
-        file: Option<PathBuf>,
-        /// Prod me after this many minutes anyway
-        #[arg(long, value_name = "MINUTES", value_parser = clap::value_parser!(u32).range(1..))]
-        deadline: u32,
-    },
+    Wait(watch::wait::WaitArgs),
     /// Add a timed line to notes.md
     ///
     /// Adds TEXT to the run's notes.md as a line that starts with the
     /// local time. The first line of each day gets a date heading. A
     /// hub runs it to log what happened, such as a merge.
     #[command(after_help = "Example: hub note \"merged #9\"")]
-    Note {
-        #[command(flatten)]
-        run: RunArg,
-        /// The line to add
-        text: String,
-    },
+    Note(messages::note::NoteArgs),
     /// What waits on the user
     ///
     /// Prints the board line, reviews.md and each open question
     /// in full, so the user can answer without asking what a question
     /// was. Run it when the user asks what waits on them.
     #[command(after_help = "Example: hub brief")]
-    Brief {
-        #[command(flatten)]
-        run: RunArg,
-    },
+    Brief(decisions::brief::BriefArgs),
     /// Open questions, Q1 to Q9
     ///
     /// Prints every open question on todo, active, in-review and blocked
@@ -338,17 +232,7 @@ pub enum Command {
     /// review. The hub's sidebar row shows the same count. The hub
     /// ends every message to the user with this output.
     #[command(after_help = "Example: hub waiting")]
-    Waiting {
-        #[command(flatten)]
-        run: RunArg,
-        /// Label only the hub's sidebar row, with N and, while the user is
-        /// away, the word "away". regent runs it after each board read.
-        #[arg(long, value_name = "N")]
-        set_count: Option<usize>,
-        /// Print the count and the wait list as one line of JSON
-        #[arg(long, conflicts_with = "set_count")]
-        json: bool,
-    },
+    Waiting(decisions::waiting::WaitingArgs),
     /// List or change the rules
     ///
     /// Alone, prints each live rule whose end has not come with its
@@ -365,18 +249,19 @@ a merge, a done card, or never
 (until: pr owner/name#39 merged)
 (until: card DEMO-KB-007 done)
 (until: never)")]
-    Rules {
-        /// The hub's run folder
-        #[arg(long, value_name = "DIR", global = true)]
-        run: Option<PathBuf>,
-        #[command(subcommand)]
-        command: Option<RulesCommand>,
-    },
-    // `request`, pdev's approval program, runs this command once to
-    // check a proposed change to `rules.md`, and again to write it after the
-    // user approves. A person never types it, so help hides it.
-    #[command(hide = true)]
-    Approval { step: AdapterStep },
+    Rules(decisions::rules::RulesArgs),
+    /// Check or write a rule change
+    ///
+    /// The adapter that request, pdev's approval program, starts for a
+    /// change to rules.md. hub rules add, change, end and import file
+    /// such a change, so no person or agent types this command. With
+    /// prepare, it checks the change, which arrives as JSON on
+    /// standard input, and builds the card the user reads. With run,
+    /// it writes the change after the user's yes. The registry file
+    /// hub-rules.json in
+    /// ~/.config/pde/approval-adapters.d/ names hub as the adapter.
+    #[command(after_help = "Example: hub approval prepare \\\n  < call.json")]
+    Approval(decisions::approval::ApprovalArgs),
     /// Put a question on a card
     ///
     /// Adds the question in FILE to the card's Open Questions, where
@@ -393,24 +278,7 @@ a merge, a done card, or never
     /// the question for that session and prints its wait ID, such as
     /// sq:7.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
-    Ask {
-        /// KEY FILE, or FILE with --session
-        #[arg(num_args = 1..=2, required = true, value_name = "VALUES")]
-        values: Vec<String>,
-        /// The session that asks a question
-        /// no card can hold
-        #[arg(long, value_name = "NAME", conflicts_with = "pick")]
-        session: Option<AgentName>,
-        /// Go on with the recommended choice until the user answers. While
-        /// the user is here, it works only for a card on a live auto run's list
-        #[arg(long, conflicts_with = "wait")]
-        pick: bool,
-        /// Wait for the user even while they are away. REASON names what
-        /// the question asks about and is kept on the card, so the
-        /// question never becomes a pick
-        #[arg(long, value_name = "REASON")]
-        wait: Option<WaitReason>,
-    },
+    Ask(decisions::ask::AskArgs),
     /// Save the user's answer
     ///
     /// With Q2 ANSWER, records the reply to question number Q2 and prints
@@ -421,20 +289,7 @@ a merge, a done card, or never
     /// session question and ends its wait. With --wait ID --drop
     /// REASON, ends it with no answer. Run it when the user answers.
     #[command(after_help = "Example: hub answer Q2 \"A\"")]
-    Answer {
-        /// Q2 ANSWER, P2 ANSWER, KEY Q3 ANSWER,
-        /// or ANSWER with --wait
-        #[arg(num_args = 1..=3, value_name = "VALUES")]
-        values: Vec<String>,
-        /// A session question's wait ID,
-        /// such as sq:7
-        #[arg(long, value_name = "ID")]
-        wait: Option<String>,
-        /// End the --wait question with no
-        /// answer, for this reason
-        #[arg(long, value_name = "REASON", requires = "wait")]
-        drop: Option<String>,
-    },
+    Answer(decisions::answer::AnswerArgs),
     /// List, add and change picks
     ///
     /// A pick is an Open Questions item with a Pick line under its title,
@@ -444,10 +299,7 @@ a merge, a done card, or never
     /// a Held line too, waits on the user, so hub waiting lists it with
     /// the questions.
     #[command(after_help = "Example: hub picks")]
-    Picks {
-        #[command(subcommand)]
-        action: Option<PicksAction>,
-    },
+    Picks(decisions::picks::PicksArgs),
     /// Save that the user is away
     ///
     /// Saves the away state for every hub on this machine and prints
@@ -456,14 +308,14 @@ a merge, a done card, or never
     /// lists each open question that can become a pick with hub picks
     /// add. Run it only when the user says they are away.
     #[command(after_help = "Example: hub away")]
-    Away,
+    Away(presence::away::AwayArgs),
     /// Save that the user is back
     ///
     /// Saves that the user is here and prints the picks that went ahead
     /// without the user, as hub picks does. Run it only when the user
     /// says they are back.
     #[command(after_help = "Example: hub back")]
-    Back,
+    Back(presence::back::BackArgs),
     /// Print what the user typed
     ///
     /// Prints each message the user typed in any top-level OpenCode or
@@ -473,12 +325,7 @@ a merge, a done card, or never
     /// are left out. A hub runs it before it lists a question as
     /// waiting, since the user may have answered in another chat.
     #[command(after_help = "Example: hub typed --since 2026-12-16")]
-    Typed {
-        /// A local date, which means its midnight, or a local date and
-        /// time, such as 2026-12-16T09:00
-        #[arg(long, value_name = "TIME", value_parser = parse_since)]
-        since: DateTime,
-    },
+    Typed(history::typed::TypedArgs),
     /// Count last week's messages
     ///
     /// Prints the median messages a day, share of half-hours with a
@@ -487,11 +334,7 @@ a merge, a done card, or never
     /// beside it when ~/.config/hub/week-baselines sets one. A timer
     /// runs `hub week --send` on Mondays at 09:00.
     #[command(after_help = "Example: hub week --send")]
-    Week {
-        /// Also send the lines to the phone with moshi-hook
-        #[arg(long)]
-        send: bool,
-    },
+    Week(history::week::WeekArgs),
     /// Print a session as JSON
     ///
     /// Prints one line of JSON with a session's messages, model steps,
@@ -499,27 +342,14 @@ a merge, a done card, or never
     /// --session it reads the session it runs in. session-review's
     /// scripts read it.
     #[command(after_help = "Example: hub transcript")]
-    Transcript {
-        /// A session ID, such as an OpenCode ID or the path of a Pi
-        /// session file
-        #[arg(long, value_name = "ID")]
-        session: Option<String>,
-        /// The session's program, such as pi, when its ID's shape
-        /// cannot tell it
-        #[arg(long, value_name = "NAME", requires = "session", value_parser = parse_program)]
-        program: Option<ProgramName>,
-    },
+    Transcript(history::transcript::TranscriptArgs),
     /// Print a day's model steps
     ///
     /// Prints one line of JSON for each model step saved on DATE, a
     /// local day, in every OpenCode and Pi session on this machine,
     /// oldest first. session-review's day review reads it.
     #[command(after_help = "Example: hub usage --date 2026-12-16")]
-    Usage {
-        /// A local date, such as 2026-12-16
-        #[arg(long, value_name = "DATE", value_parser = parse_date)]
-        date: Date,
-    },
+    Usage(history::usage::UsageArgs),
     /// Start the next hub
     ///
     /// Starts the next hub in a new tab, in OpenCode or regent, on the
@@ -529,17 +359,7 @@ a merge, a done card, or never
     #[command(
         after_help = "Example: hub handoff kanban-hub-14 \\\n  /tmp/hub-14.md --harness regent"
     )]
-    Handoff {
-        #[command(flatten)]
-        run: RunArg,
-        /// The next hub's agent name
-        name: AgentName,
-        /// The handoff file for the next hub
-        handoff: PathBuf,
-        /// The program the next hub runs in; the default is this hub's
-        #[arg(long, value_enum)]
-        harness: Option<Harness>,
-    },
+    Handoff(sessions::handoff::HandoffArgs),
     /// Put a worker on a todo card
     ///
     /// Writes the card's handoff from its Context, criteria and
@@ -548,25 +368,7 @@ a merge, a done card, or never
     /// todo, has no criteria, waits on another card, or whose project
     /// has no row in hub-projects.toml. Run it to start a todo card.
     #[command(after_help = "Example: hub start DEMO-KB-007 --dry-run")]
-    Start {
-        #[command(flatten)]
-        run: RunArg,
-        /// The todo card's key, such as DEMO-KB-007
-        key: CardKey,
-        /// What the worker does with the card
-        #[arg(long, value_enum, default_value = "impl")]
-        role: Role,
-        /// The worker's model and effort; the default asks the
-        /// routing script
-        #[arg(long)]
-        model: Option<String>,
-        /// Print the handoff and start nothing
-        #[arg(long)]
-        dry_run: bool,
-        /// With --dry-run, print the handoff's path and the model
-        #[arg(long, requires = "dry_run")]
-        json: bool,
-    },
+    Start(sessions::start::StartArgs),
     /// Start a worker from a handoff
     ///
     /// Starts a worker in a new tab or workspace, gives it the handoff
@@ -578,23 +380,7 @@ a merge, a done card, or never
     #[command(
         after_help = "Example: hub launch demo-kb-007-impl \\\n  /tmp/impl.md \\\n  --model anthropic/claude-sonnet-5#high"
     )]
-    Launch {
-        #[command(flatten)]
-        run: RunArg,
-        /// The worker's agent name, such as demo-kb-007-impl
-        name: AgentName,
-        /// The handoff file the worker reads first
-        handoff: PathBuf,
-        /// The worker's OpenCode model and effort
-        #[arg(long, required_unless_present = "successor")]
-        model: Option<String>,
-        /// Open in the workspace with this label, made when missing
-        #[arg(long, value_name = "LABEL")]
-        workspace: Option<String>,
-        /// Start this session's successor beside it, on its model
-        #[arg(long, conflicts_with_all = ["model", "workspace"])]
-        successor: bool,
-    },
+    Launch(sessions::launch::LaunchArgs),
     /// Take on an old hub or worker
     ///
     /// Run it when hub next prints no hub handoff for NAME, or when an
@@ -604,12 +390,7 @@ a merge, a done card, or never
     /// it is idle. When NAME is a worker that hub launch did not
     /// start, hub watch watches it from now on.
     #[command(after_help = "Example: hub adopt kanban-hub-3")]
-    Adopt {
-        #[command(flatten)]
-        run: RunArg,
-        /// The older hub's or worker's agent name
-        name: AgentName,
-    },
+    Adopt(sessions::adopt::AdoptArgs),
     /// Close and park finished tabs
     ///
     /// Closes the tab of each to-close session and parks each to-park
@@ -628,16 +409,7 @@ a merge, a done card, or never
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
     #[command(after_help = "Example: hub clean --dry-run")]
-    Clean {
-        #[command(flatten)]
-        run: RunArg,
-        /// Print what it would do, and change nothing
-        #[arg(long)]
-        dry_run: bool,
-        /// Clean each run whose hub is open
-        #[arg(long, conflicts_with = "run")]
-        open_runs: bool,
-    },
+    Clean(sessions::clean::CleanArgs),
     /// Close one tab, keep its ID
     ///
     /// Parks one to-park session now, rather than waiting for hub
@@ -645,27 +417,14 @@ a merge, a done card, or never
     /// its tab. A later hub send reopens it. A session in another state
     /// stays, and the reason prints.
     #[command(after_help = "Example: hub park docs-fix")]
-    Park {
-        #[command(flatten)]
-        run: RunArg,
-        /// The session's agent name
-        name: AgentName,
-    },
+    Park(sessions::park::ParkArgs),
     /// Close one worker's tab now
     ///
     /// Saves the worker's session on its card, then closes its tab. A
     /// worker in its turn stays unless --force is given. A hub stays,
     /// and so does a tab that holds other work.
     #[command(after_help = "Example: hub stop docs-fix")]
-    Stop {
-        #[command(flatten)]
-        run: RunArg,
-        /// The worker's agent name
-        name: AgentName,
-        /// Stop the worker even in its turn
-        #[arg(long)]
-        force: bool,
-    },
+    Stop(sessions::stop::StopArgs),
     /// The steps of an auto run
     ///
     /// An auto run works a list of cards the user approved, without the
@@ -674,10 +433,7 @@ a merge, a done card, or never
     /// --run DIR, the auto run's folder. In a hub's pane, $HUB_RUN is
     /// that hub's own folder.
     #[command(after_help = "Example: hub auto check --run /tmp/run2")]
-    Auto {
-        #[command(subcommand)]
-        step: AutoStep,
-    },
+    Auto(auto::auto::AutoArgs),
     /// Mark a pane "needs you"
     ///
     /// Saves why the session waits on the user, so hub waiting
@@ -688,14 +444,7 @@ a merge, a done card, or never
     /// until hub unflag ends the wait, also after the session works
     /// again. With --machine it needs a name and only sets the mark.
     #[command(after_help = "Example: hub flag docs-fix \\\n  --why \"review the plan\"")]
-    Flag {
-        /// The session's agent name, or none
-        /// for the session that runs this
-        name: Option<AgentName>,
-        /// One line on what the session waits for
-        #[arg(long)]
-        why: Option<String>,
-    },
+    Flag(layout::flag::FlagArgs),
     /// Clear the "needs you" mark
     ///
     /// Ends the wait that hub flag saved, logs the reason, and
@@ -704,13 +453,7 @@ a merge, a done card, or never
     /// question. It works for a session that is gone. With
     /// --machine it only removes the mark.
     #[command(after_help = "Example: hub unflag docs-fix \\\n  --why \"answered\"")]
-    Unflag {
-        /// The session's agent name
-        name: AgentName,
-        /// One line on why the wait ended
-        #[arg(long)]
-        why: Option<String>,
-    },
+    Unflag(layout::unflag::UnflagArgs),
     /// Is an OpenCode session alive
     ///
     /// Reads this machine's OpenCode database and prints the message
@@ -718,11 +461,7 @@ a merge, a done card, or never
     /// stopped. It sees subagents that Herdr does not list. Run it
     /// before you call a session dead.
     #[command(after_help = "Example: hub alive ses_0a1b2c3d4e5f")]
-    Alive {
-        /// The OpenCode session ID, or a Pi session file, which hub
-        /// cannot read yet
-        session: String,
-    },
+    Alive(sessions::alive::AliveArgs),
     /// Approval requests and state
     ///
     /// Reads the approval request files and prints each live
@@ -732,11 +471,7 @@ a merge, a done card, or never
     /// pending waits on the user. Run it before you tell the user an
     /// approval waits.
     #[command(after_help = "Example: hub requests --json")]
-    Requests {
-        /// Print the same facts as JSON
-        #[arg(long)]
-        json: bool,
-    },
+    Requests(decisions::requests::RequestsArgs),
     /// Show a tab or the next hub
     ///
     /// With a name, shows that session's tab. With none, shows the hub
@@ -744,10 +479,7 @@ a merge, a done card, or never
     /// first. A hub is an agent whose name ends in -hub-N. In Herdr,
     /// the prefix key then shift+h runs `hub go`.
     #[command(after_help = "Example: hub go docs-fix")]
-    Go {
-        /// The session to show, or none for the next hub
-        name: Option<AgentName>,
-    },
+    Go(layout::go::GoArgs),
     /// Put hubs at the sidebar top
     ///
     /// Moves every hub's workspace on this machine to the top of the
@@ -756,7 +488,7 @@ a merge, a done card, or never
     /// the agents on the desk and the sessions that wait on the user.
     /// A hub runs it when it starts.
     #[command(after_help = "Example: hub gather")]
-    Gather,
+    Gather(layout::gather::GatherArgs),
     /// Make the user's desk
     ///
     /// Makes the desk workspace when it is missing, with hub board in
@@ -765,10 +497,7 @@ a merge, a done card, or never
     /// set up the workspace you watch from a phone. Its steps put an
     /// agent on the desk, take it off, or set its place.
     #[command(after_help = "Example: hub desk")]
-    Desk {
-        #[command(subcommand)]
-        step: Option<DeskStep>,
-    },
+    Desk(layout::desk::DeskArgs),
     /// Put back hubs and desk
     ///
     /// Sets the agent list again on this machine. It shows the front
@@ -778,12 +507,7 @@ a merge, a done card, or never
     /// when a pane or tab moves, and hub watch runs it every 5
     /// seconds.
     #[command(after_help = "Example: hub restore")]
-    Restore {
-        /// Also run hub board in the desk's first pane when its shell
-        /// runs nothing
-        #[arg(long)]
-        start_board: bool,
-    },
+    Restore(layout::restore::RestoreArgs),
     /// Cards, sessions and gauges
     ///
     /// --print, --dump and --control each draw
@@ -794,305 +518,7 @@ a merge, a done card, or never
     // built-in -h line otherwise reaches 40 columns.
     #[command(term_width = 39)]
     #[command(after_help = "Example: hub board --listen")]
-    #[command(group(ArgGroup::new("output").args(["print", "dump", "control", "json"])))]
-    Board {
-        /// One screen as text
-        #[arg(long)]
-        print: bool,
-        /// One screen's elements as JSON
-        #[arg(long)]
-        dump: bool,
-        /// Read steps from stdin
-        #[arg(long, hide = true)]
-        control: bool,
-        /// One read as JSON
-        #[arg(long)]
-        json: bool,
-        /// With --json, list every todo card
-        // clap drops `requires` when a flag that excludes --json is
-        // given, so each such flag is named here.
-        #[arg(
-            long,
-            requires = "json",
-            conflicts_with_all = ["print", "dump", "control", "listen", "send"]
-        )]
-        todo: bool,
-        /// Also take steps from --send
-        #[arg(long, conflicts_with = "output")]
-        listen: bool,
-        /// Do one step, print JSON
-        #[arg(
-            long,
-            value_name = "STEP",
-            conflicts_with_all = ["output", "listen"]
-        )]
-        send: Option<String>,
-        /// Draw size, 40x16 default
-        #[arg(
-            long,
-            value_name = "COLSxROWS",
-            default_value = "40x16",
-            hide_default_value = true,
-            requires = "output",
-            conflicts_with = "json"
-        )]
-        size: ScreenSize,
-    },
-}
-
-/// Reads the N of `hub rules change N` and `end N`.
-fn parse_rule_number(text: &str) -> Result<usize, String> {
-    text.parse().map_err(|_| {
-        format!(
-            "'{text}' is not a rule's number. N is a number from the list that hub rules \
-             prints. Run hub rules to read the numbers."
-        )
-    })
-}
-
-#[derive(clap::Subcommand)]
-pub enum RulesCommand {
-    /// Move ended rules to rules-archive.md
-    Prune,
-    /// Ask the user to add a rule
-    ///
-    /// Asks the user in the Herdr popup or on the phone, and writes
-    /// the rule after a yes. Exit 3 means no answer yet; run the same
-    /// command again later. Any other exit above 0 prints what to do.
-    #[command(after_help = "Example: hub rules add \\\n  \"keep app logs for a day\"
-
-RULE is the rule's text with no
-leading dash. It may end in a tag,
-as hub rules --help shows.")]
-    Add {
-        /// Ask again after exit 5
-        #[arg(long)]
-        retry: bool,
-        /// The rule's text
-        #[arg(value_name = "RULE", allow_hyphen_values = true)]
-        rule: String,
-    },
-    /// Ask the user to replace rule N
-    ///
-    /// N is the rule's number in hub rules. Prints the rule it names,
-    /// asks the user, and after a yes takes that rule out and adds
-    /// RULE at the end of the list. Exit 3 means no answer yet; run
-    /// the same command again later. Any other exit above 0 prints
-    /// what to do.
-    #[command(after_help = "Example: hub rules change 2 \\\n  \"keep app logs for a week\"")]
-    Change {
-        /// Ask again after exit 5
-        #[arg(long)]
-        retry: bool,
-        /// The rule's number in hub rules
-        #[arg(value_name = "N", value_parser = parse_rule_number)]
-        number: usize,
-        /// The new text, with no leading dash
-        #[arg(value_name = "RULE", allow_hyphen_values = true)]
-        rule: String,
-    },
-    /// Ask the user to end rule N
-    ///
-    /// N is the rule's number in hub rules. Prints the rule it names,
-    /// asks the user, and after a yes moves it to rules-archive.md.
-    /// Exit 3 means no answer yet; run the same command again later.
-    /// Any other exit above 0 prints what to do.
-    #[command(after_help = "Example: hub rules end 2")]
-    End {
-        /// Ask again after exit 5
-        #[arg(long)]
-        retry: bool,
-        /// The rule's number in hub rules
-        #[arg(value_name = "N", value_parser = parse_rule_number)]
-        number: usize,
-    },
-    /// Copy old rules, or approve hand-written
-    ///
-    /// With RUN, copies each live rule the user approved in that old
-    /// run folder into this run, asks nothing, and prints how many it
-    /// copied and why it left the others out. With no RUN, asks the
-    /// user once to approve each rule that rules.md holds with no
-    /// approval, such as one written by hand. Exit 3 means no answer
-    /// yet; run the same command again later. Any other exit above 0
-    /// prints what to do.
-    #[command(
-        after_help = "Example: hub rules import \\\n  ~/.local/state/herdr-hub.c1a
-
-A RUN that is no whole path is read
-from the folder this command runs in,
-not from --run."
-    )]
-    Import {
-        /// Ask again after exit 5
-        #[arg(long, conflicts_with = "from")]
-        retry: bool,
-        /// An old hub's run folder to copy from
-        #[arg(value_name = "RUN")]
-        from: Option<PathBuf>,
-    },
-}
-
-#[derive(clap::Subcommand)]
-pub enum WatchStep {
-    /// Name this hub and start the watch
-    ///
-    /// Names the hub in this pane as the run's hub, so the watch serves
-    /// the run, and starts the watch when none runs on this machine.
-    /// Run it once when the hub starts.
-    #[command(after_help = "Example: hub watch start")]
-    Start {
-        #[command(flatten)]
-        run: RunArg,
-    },
-    // The loop that systemd and `run_watch_start` run, never typed by
-    // hand.
-    #[command(hide = true)]
-    Run,
-    // The runner the watch starts for each due job of
-    // `~/.config/pde/hub-jobs.toml`. A person may run it to try a job.
-    #[command(hide = true)]
-    Job {
-        /// The job's name in the job file
-        name: String,
-        /// Records the run as started by the watch, not by hand
-        #[arg(long, hide = true)]
-        by_watch: bool,
-    },
-}
-
-// The steps run in the order the `auto-run` skill gives.
-#[derive(clap::Subcommand)]
-pub enum AutoStep {
-    /// Write the todo cards to todo.md
-    ///
-    /// Writes each todo card's title, project and criteria to todo.md
-    /// in the run folder, and prints it. Run it first, then write
-    /// run.md from it.
-    #[command(after_help = "Example: hub auto todo --run /tmp/run2")]
-    Todo {
-        #[command(flatten)]
-        run: AutoRunArg,
-    },
-    /// Compare run.md against the todo cards
-    ///
-    /// Checks that run.md names every todo card once, and prints how
-    /// many cards the run works, or one line per problem. Run it after
-    /// each change to run.md.
-    #[command(after_help = "Example: hub auto check --run /tmp/run2")]
-    Check {
-        #[command(flatten)]
-        run: AutoRunArg,
-    },
-    /// Save run.md with the user's reply
-    ///
-    /// Saves the checked run.md with the user's reply, once. The reply
-    /// has to be approve run N, word for word, unless --given says the
-    /// user's own words name exactly the run's cards. Run it when the
-    /// user answers the run's question.
-    #[command(after_help = "Example: hub auto approve 2 \\\n  \"approve run 2\" --run /tmp/run2")]
-    Approve {
-        #[command(flatten)]
-        run: AutoRunArg,
-        /// The reply is the user's own words naming exactly the run's
-        /// cards, not `approve run N`
-        #[arg(long)]
-        given: bool,
-        /// The run's number
-        number: u32,
-        /// The user's reply, word for word
-        reply: String,
-    },
-    /// Write and print brief-now.md
-    ///
-    /// Writes brief-now.md, one line per card of the run from its
-    /// worker's status file, and prints it. A card waiting on a
-    /// question says (needs you). Run it when the user asks for a
-    /// status update during the run.
-    #[command(after_help = "Example: hub auto now --run /tmp/run2")]
-    Now {
-        #[command(flatten)]
-        run: AutoRunArg,
-    },
-}
-
-// `hub picks` alone lists the picks. Hubs run these actions to file or
-// switch one.
-#[derive(clap::Subcommand)]
-pub enum PicksAction {
-    /// Turn a question into a pick
-    ///
-    /// Adds a Pick line under the title of the card's open question,
-    /// with the choice its Recommended line starts with. It refuses an
-    /// item that has a Pick line already, a Recommended line that names
-    /// no single choice, and, while the user is here, a card on no live
-    /// auto run's list. Run it for a question already open when the
-    /// work should go on.
-    #[command(after_help = "Example: hub picks add DEMO-KB-007 Q3")]
-    Add {
-        /// The card's key, such as DEMO-KB-007
-        key: CardKey,
-        /// The question's number on the card, such as Q3
-        #[arg(value_parser = parse_question_number)]
-        number: u32,
-    },
-    /// Switch a pick to another choice
-    ///
-    /// Adds a Pick line with LABEL under the item's title, above its other
-    /// lines, and a pick-changed note with REASON to the card's Log. LABEL
-    /// must be a choice of the question, in its own letter case. An auto
-    /// hub runs it when a rule or decision of the user names another
-    /// choice, so it refuses a card on no live auto run's list.
-    #[command(
-        after_help = "Example: hub picks change DEMO-KB-007 \\\n  Q3 B \"the user's rule names B\""
-    )]
-    Change {
-        /// The card's key, such as DEMO-KB-007
-        key: CardKey,
-        /// The question's number on the card, such as Q3
-        #[arg(value_parser = parse_question_number)]
-        number: u32,
-        /// The new choice's label, such as B
-        label: String,
-        /// Why, on one line
-        reason: String,
-    },
-}
-
-// `hub desk` alone makes the desk. Hubs run these steps only when the
-// user asks, as the `herdr-hub` skill says.
-#[derive(clap::Subcommand)]
-pub enum DeskStep {
-    /// Put an agent on the desk
-    ///
-    /// Moves the agent's pane into the desk as its last tab, named
-    /// after the agent. The go to agent list then shows it below the
-    /// hubs, and after a Herdr restart too.
-    #[command(after_help = "Example: hub desk add routine")]
-    Add {
-        /// The agent's name
-        name: AgentName,
-    },
-    /// Take an agent off the desk
-    ///
-    /// Moves the agent's pane out of the desk into a new workspace
-    /// named after the agent. The go to agent list then shows it only
-    /// while it waits on the user.
-    #[command(after_help = "Example: hub desk rm routine")]
-    Rm {
-        /// The agent's name
-        name: AgentName,
-    },
-    /// Set an agent's place on the desk
-    ///
-    /// Moves the agent's tab so it is the Nth agent on the desk, 1
-    /// first. The go to agent list shows the desk in this order.
-    #[command(after_help = "Example: hub desk move routine 1")]
-    Move {
-        /// The agent's name
-        name: AgentName,
-        /// Its place among the desk's agents, 1 first
-        place: usize,
-    },
+    Board(board::board::BoardArgs),
 }
 
 impl Command {
@@ -1116,8 +542,8 @@ impl Command {
             Command::Ask { .. } => "ask",
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
-            Command::Away => "away",
-            Command::Back => "back",
+            Command::Away { .. } => "away",
+            Command::Back { .. } => "back",
             Command::Typed { .. } => "typed",
             Command::Week { .. } => "week",
             Command::Transcript { .. } => "transcript",
@@ -1135,7 +561,7 @@ impl Command {
             Command::Alive { .. } => "alive",
             Command::Requests { .. } => "requests",
             Command::Go { .. } => "go",
-            Command::Gather => "gather",
+            Command::Gather { .. } => "gather",
             Command::Desk { .. } => "desk",
             Command::Restore { .. } => "restore",
             Command::Board { .. } => "board",
@@ -1163,139 +589,11 @@ pub fn parse_command() -> Result<Cli, HubError> {
 }
 
 /// Reads a question's Q number, given as `3`, `Q3` or `q3`.
-fn parse_question_number(text: &str) -> Result<u32, String> {
+pub(crate) fn parse_question_number(text: &str) -> Result<u32, String> {
     let digits = text.strip_prefix(['Q', 'q']).unwrap_or(text);
     match digits.parse::<u32>() {
         Ok(number) if number > 0 => Ok(number),
         _ => Err(format!("'{text}' is not a Q number, such as Q3 or 3")),
-    }
-}
-
-/// Reads a pick number, given as `P2` or `p2`.
-fn parse_pick_number(text: &str) -> Result<u32, String> {
-    let digits = text.strip_prefix(['P', 'p']).unwrap_or(text);
-    match digits.parse::<u32>() {
-        Ok(number) if number > 0 => Ok(number),
-        _ => Err(format!("'{text}' is not a P number, such as P2")),
-    }
-}
-
-/// Reads `--since` as a local date, which means its midnight, or a
-/// local date and time, such as `2026-12-16T09:00` or
-/// `2026-12-16 09:00`, the form `hub typed` prints.
-fn parse_since(text: &str) -> Result<DateTime, String> {
-    let with_time = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"]
-        .into_iter()
-        .find_map(|format| DateTime::strptime(format, text).ok());
-    with_time
-        .or_else(|| {
-            Date::strptime("%Y-%m-%d", text)
-                .ok()
-                .map(|date| date.to_datetime(Time::midnight()))
-        })
-        .ok_or_else(|| format!("'{text}' is not a date such as 2026-12-16 or 2026-12-16T09:00"))
-}
-
-/// Reads `--program` as a saved program name, such as `pi`.
-fn parse_program(text: &str) -> Result<ProgramName, String> {
-    ProgramName::from_saved_name(text).ok_or_else(|| {
-        let names = ProgramName::ALL.map(ProgramName::to_saved_name);
-        format!("'{text}' is not one of {}", names.join(", "))
-    })
-}
-
-/// Reads `--date` as a local date, such as `2026-12-16`.
-fn parse_date(text: &str) -> Result<Date, String> {
-    Date::strptime("%Y-%m-%d", text)
-        .map_err(|_| format!("'{text}' is not a date such as 2026-12-16"))
-}
-
-/// The item `hub answer` answers, by the number the user or agent gave.
-#[derive(Debug, PartialEq, Eq)]
-pub enum AnswerTarget {
-    /// A question number from `hub waiting`, such as `Q2`.
-    Question(u32),
-    /// A pick number from `hub picks`, such as `P2`.
-    Pick(u32),
-    /// A card's own item number, such as `DEMO-KB-007 Q3`.
-    CardItem(CardKey, u32),
-}
-
-/// Splits `hub answer`'s values, `Q2 ANSWER`, `P2 ANSWER` or
-/// `KEY Q3 ANSWER`, into the item they name and the answer.
-///
-/// # Errors
-///
-/// `HubError::Usage` for a bad number or card key.
-pub fn read_answer_values(values: &[String]) -> Result<(AnswerTarget, &str), HubError> {
-    match values {
-        [number, answer] if number.starts_with(['P', 'p']) => {
-            let number = parse_pick_number(number).map_err(HubError::Usage)?;
-            Ok((AnswerTarget::Pick(number), answer))
-        }
-        [number, answer] => {
-            let number = parse_question_number(number).map_err(HubError::Usage)?;
-            Ok((AnswerTarget::Question(number), answer))
-        }
-        [key, number, answer] => {
-            let key = key.parse().map_err(HubError::Usage)?;
-            let number = parse_question_number(number).map_err(HubError::Usage)?;
-            Ok((AnswerTarget::CardItem(key, number), answer))
-        }
-        _ => Err(HubError::Usage(
-            "hub answer takes Q2 ANSWER, P2 ANSWER or KEY Q3 ANSWER".to_owned(),
-        )),
-    }
-}
-
-/// Where `hub ask` saves a question.
-#[derive(Debug)]
-pub enum AskTarget<'a> {
-    /// A card's Open Questions.
-    Card(CardKey),
-    /// The session waits file, as a question of this session.
-    Session(&'a AgentName),
-}
-
-/// Splits `hub ask`'s values, `KEY FILE`, or `FILE` with `--session`,
-/// into where the question goes and the question file.
-///
-/// # Errors
-///
-/// `HubError::Usage` for a bad card key, a key with `--session`, or
-/// a file with neither.
-pub fn read_ask_values<'a>(
-    values: &'a [String],
-    session: Option<&'a AgentName>,
-) -> Result<(AskTarget<'a>, &'a Path), HubError> {
-    match (values, session) {
-        ([key, file], None) => {
-            let key = key.parse().map_err(HubError::Usage)?;
-            Ok((AskTarget::Card(key), Path::new(file)))
-        }
-        ([file], Some(name)) => Ok((AskTarget::Session(name), Path::new(file))),
-        _ => Err(HubError::Usage(
-            "hub ask takes KEY FILE, or --session NAME FILE".to_owned(),
-        )),
-    }
-}
-
-/// Reads the reply `hub answer --wait` takes, which is `ANSWER` or
-/// `--drop REASON`, never both.
-///
-/// # Errors
-///
-/// `HubError::Usage` for both, neither, or more than one value.
-pub fn read_wait_reply(
-    values: &[String],
-    drop_reason: Option<&str>,
-) -> Result<WaitReply, HubError> {
-    match (values, drop_reason) {
-        ([answer], None) => Ok(WaitReply::Answer(answer.clone())),
-        ([], Some(reason)) => Ok(WaitReply::Drop(reason.to_owned())),
-        _ => Err(HubError::Usage(
-            "hub answer --wait ID takes ANSWER, or --drop REASON".to_owned(),
-        )),
     }
 }
 
@@ -1323,8 +621,8 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Ask { .. }
         | Command::Answer { .. }
         | Command::Picks { .. }
-        | Command::Away
-        | Command::Back
+        | Command::Away { .. }
+        | Command::Back { .. }
         | Command::Typed { .. }
         | Command::Week { .. }
         | Command::Transcript { .. }
@@ -1340,7 +638,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Alive { .. }
         | Command::Requests { .. }
         | Command::Go { .. }
-        | Command::Gather
+        | Command::Gather { .. }
         | Command::Desk { .. }
         | Command::Restore { .. }
         | Command::Board { .. } => false,
@@ -1352,34 +650,36 @@ mod tests {
     use clap::CommandFactory;
 
     use super::*;
+    use crate::shared::AgentName;
 
-    /// Each visible command and `hub auto` step needs a paragraph for its
+    /// Adds each visible command under `command` to `commands` with its
+    /// path, such as `hub watch job`.
+    fn list_visible_commands<'a>(
+        command: &'a clap::Command,
+        path: &str,
+        commands: &mut Vec<(String, &'a clap::Command)>,
+    ) {
+        for subcommand in command.get_subcommands() {
+            if subcommand.is_hide_set() {
+                continue;
+            }
+            let subcommand_path = format!("{path} {}", subcommand.get_name());
+            commands.push((subcommand_path.clone(), subcommand));
+            list_visible_commands(subcommand, &subcommand_path, commands);
+        }
+    }
+
+    /// Each visible command, at any depth, needs a paragraph for its
     /// `--help` and an example of itself. Without them the user guesses
     /// from a one-line summary. An example copied from another command
-    /// would show the wrong usage.
+    /// would show the wrong usage. `hub rules prune` has only its
+    /// summary and is the one command left out.
     #[test]
     fn command_help_has_long_text_and_example() {
         let hub = Cli::command();
-        let auto = hub.find_subcommand("auto").unwrap();
-        let desk = hub.find_subcommand("desk").unwrap();
-        let picks = hub.find_subcommand("picks").unwrap();
-        let commands = hub
-            .get_subcommands()
-            .filter(|command| !command.is_hide_set())
-            .map(|command| (format!("hub {}", command.get_name()), command))
-            .chain(
-                auto.get_subcommands()
-                    .map(|step| (format!("hub auto {}", step.get_name()), step)),
-            )
-            .chain(
-                desk.get_subcommands()
-                    .map(|step| (format!("hub desk {}", step.get_name()), step)),
-            )
-            .chain(
-                picks
-                    .get_subcommands()
-                    .map(|step| (format!("hub picks {}", step.get_name()), step)),
-            );
+        let mut commands = Vec::new();
+        list_visible_commands(&hub, "hub", &mut commands);
+        commands.retain(|(path, _)| path != "hub rules prune");
 
         for (path, command) in commands {
             let example = command
@@ -1462,81 +762,20 @@ mod tests {
         assert_eq!(listed, expected);
     }
 
-    /// The user replies with the number as the hub lists it, such as
-    /// `Q2` or `P2`, and agents still name a card's own number, such as
-    /// `DEMO-KB-007 Q3`. Reading one form as another records the answer
-    /// on the wrong item.
+    /// `hub watch --help` lists `run` and `job`. A user tries a job by
+    /// hand with `hub watch job`, and help is where they find it.
     #[test]
-    fn read_answer_values_tells_forms_apart() {
-        let numbered = ["q2".to_owned(), "A".to_owned()];
-        let pick = ["p2".to_owned(), "A".to_owned()];
-        let card = ["DEMO-KB-007".to_owned(), "3".to_owned(), "A".to_owned()];
+    fn hub_help_lists_watch_run_and_job() {
+        let hub = Cli::command();
+        let watch = hub.find_subcommand("watch").unwrap();
+        let shown: Vec<&str> = watch
+            .get_subcommands()
+            .filter(|step| !step.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect();
 
-        let key: CardKey = "DEMO-KB-007".parse().unwrap();
-        assert_eq!(
-            read_answer_values(&numbered).unwrap(),
-            (AnswerTarget::Question(2), "A")
-        );
-        assert_eq!(
-            read_answer_values(&pick).unwrap(),
-            (AnswerTarget::Pick(2), "A")
-        );
-        assert_eq!(
-            read_answer_values(&card).unwrap(),
-            (AnswerTarget::CardItem(key, 3), "A")
-        );
-    }
-
-    /// A worker runs `hub ask KEY FILE`, and a hub runs
-    /// `hub ask --session NAME FILE`. Reading one form as the other, or
-    /// the two values in the wrong order, files the question in the
-    /// wrong place.
-    #[test]
-    fn read_ask_values_tells_forms_apart() {
-        let card = ["DEMO-KB-007".to_owned(), "card.md".to_owned()];
-        let session = ["session.md".to_owned()];
-        let key: CardKey = "DEMO-KB-007".parse().unwrap();
-        let name: AgentName = "docs-fix".parse().unwrap();
-
-        let (card_target, card_file) = read_ask_values(&card, None).unwrap();
-        let (session_target, session_file) = read_ask_values(&session, Some(&name)).unwrap();
-
-        assert!(matches!(card_target, AskTarget::Card(found) if found == key));
-        assert_eq!(card_file, Path::new("card.md"));
-        assert!(
-            matches!(session_target, AskTarget::Session(found) if found.as_str() == "docs-fix")
-        );
-        assert_eq!(session_file, Path::new("session.md"));
-    }
-
-    /// `hub answer --wait` logs an answer and a drop under different
-    /// words. Reading one as the other tells the session its question
-    /// was dropped when the user answered it.
-    #[test]
-    fn read_wait_reply_tells_answer_from_drop() {
-        let answer = read_wait_reply(&["A".to_owned()], None).unwrap();
-        let dropped = read_wait_reply(&[], Some("moot")).unwrap();
-
-        assert!(matches!(answer, WaitReply::Answer(text) if text == "A"));
-        assert!(matches!(dropped, WaitReply::Drop(reason) if reason == "moot"));
-    }
-
-    /// A hub passes the day a question was asked, or a time `hub
-    /// typed` printed, to `--since`. Refusing either form, or reading a
-    /// date and time as the date alone, shows the wrong messages.
-    #[test]
-    fn parse_since_reads_date_or_date_time() {
-        let cases = [
-            ("date", "2026-12-16", "2026-12-16T00:00:00"),
-            ("date-and-time", "2026-12-16T09:30", "2026-12-16T09:30:00"),
-            ("printed-time", "2026-12-16 09:30", "2026-12-16T09:30:00"),
-        ];
-
-        for (case_name, text, expected) in cases {
-            let parsed = parse_since(text).map(|time| time.to_string());
-
-            assert_eq!(parsed.as_deref(), Ok(expected), "{case_name}");
-        }
+        assert!(shown.contains(&"run"), "{shown:?}");
+        assert!(shown.contains(&"job"), "{shown:?}");
     }
 
     /// A remote hub lists, flags and messages sessions on another
@@ -1554,65 +793,73 @@ mod tests {
         let cases = [
             (
                 "status",
-                Command::Status {
+                Command::Status(sessions::status::StatusArgs {
                     run: RunArg { run: None },
                     json: false,
-                },
+                }),
                 true,
             ),
             (
                 "send",
-                Command::Send {
+                Command::Send(messages::send::SendArgs {
                     run: RunArg { run: None },
                     name: name.clone(),
                     message: Some("Rebase on main.".to_owned()),
                     file: None,
-                },
+                }),
                 true,
             ),
             (
                 "flag",
-                Command::Flag {
+                Command::Flag(layout::flag::FlagArgs {
                     name: Some(name.clone()),
                     why: None,
-                },
+                }),
                 true,
             ),
             (
                 "unflag",
-                Command::Unflag {
+                Command::Unflag(layout::unflag::UnflagArgs {
                     name: name.clone(),
                     why: None,
-                },
+                }),
                 true,
             ),
             (
                 "alive",
-                Command::Alive {
+                Command::Alive(sessions::alive::AliveArgs {
                     session: "ses_0a1b2c3d4e5f".to_owned(),
-                },
+                }),
                 false,
             ),
             (
                 "clean",
-                Command::Clean {
+                Command::Clean(sessions::clean::CleanArgs {
                     run: RunArg { run: None },
                     dry_run: false,
                     open_runs: false,
-                },
+                }),
                 false,
             ),
             (
                 "park",
-                Command::Park {
+                Command::Park(sessions::park::ParkArgs {
                     run: RunArg { run: None },
                     name: name.clone(),
-                },
+                }),
                 false,
             ),
-            ("go", Command::Go { name: None }, false),
-            ("gather", Command::Gather, false),
-            ("desk", Command::Desk { step: None }, false),
+            ("go", Command::Go(layout::go::GoArgs { name: None }), false),
+            (
+                "gather",
+                Command::Gather(layout::gather::GatherArgs {}),
+                false,
+            ),
+            (
+                "desk",
+                Command::Desk(layout::desk::DeskArgs { step: None }),
+                false,
+            ),
         ];
 
         for (case_name, command, expected) in cases {

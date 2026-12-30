@@ -10,7 +10,7 @@ in the `hub report` bullet as it is. The new session puts its report
 file there each time.
 
 `hub start` writes a todo card's handoff from its own text, in
-`hub/src/commands/start.rs`. Four of that text's five Coordination
+`hub/src/sessions/starting.rs`. Four of that text's five Coordination
 bullets reword rules below: report only to the hub; use no
 question tool, with who a message comes from and what to report
 from the pane; send edit and merge requests only after the hub

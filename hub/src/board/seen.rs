@@ -1,6 +1,7 @@
-//! Keeps the time of the user's latest key or tap on the board, so AWAY
-//! shows what happened since. The time lives in the state folder, not
-//! in a run folder, since AWAY reads the run folders of every hub.
+//! Keeps the time of the user's latest key or tap on the board, so
+//! SINCE YOU LEFT shows what happened since. The time lives in the
+//! state folder, not in a run folder, since SINCE YOU LEFT reads the
+//! run folders of every hub.
 //! Read `Visits` first.
 
 use std::fs;
@@ -23,10 +24,10 @@ const AWAY_GAP: SignedDuration = SignedDuration::from_mins(10);
 const SAVE_EVERY: SignedDuration = SignedDuration::from_mins(1);
 
 /// The user's visits to one board. A visit starts when the board
-/// starts, or at the first key or tap after `AWAY_GAP` with none. AWAY
-/// shows what came after the visit's `since`, so it stays put while the
-/// user reads, and fills up again while they are away from an open
-/// board.
+/// starts, or at the first key or tap after `AWAY_GAP` with none.
+/// SINCE YOU LEFT shows what came after the visit's `since`, so it
+/// stays put while the user reads, and fills up again while they are
+/// away from an open board.
 pub(super) struct Visits {
     path: PathBuf,
     /// The saved time as it stood when this visit started, or `None`
@@ -109,8 +110,8 @@ impl Visits {
         Ok(())
     }
 
-    /// Returns the time AWAY shows events after, or `None` with no
-    /// saved time.
+    /// Returns the time SINCE YOU LEFT shows events after, or `None`
+    /// with no saved time.
     pub(super) fn since(&self) -> Option<Timestamp> {
         self.since
     }
@@ -164,9 +165,10 @@ pub(super) mod tests {
         format!("2026-11-15T{time}:00Z").parse().unwrap()
     }
 
-    /// The time saved as a board quits is where the next board's AWAY
-    /// starts, even a board started after a hub handoff. If it were lost,
-    /// AWAY would show only the newest events, not what the user missed.
+    /// The time saved as a board quits is where the next board's
+    /// SINCE YOU LEFT starts, even a board started after a hub handoff.
+    /// If it were lost, SINCE YOU LEFT would show only the newest
+    /// events, not what the user missed.
     #[test]
     fn visits_saved_time_starts_next_board() {
         let state = TempState::new("seen-next-board");
@@ -184,11 +186,11 @@ pub(super) mod tests {
     }
 
     /// While the user reads, their taps must not move the visit's start,
-    /// or the events they are reading would leave AWAY under their
-    /// finger. After 10 quiet minutes, the next tap starts a new visit
+    /// or the events they are reading would leave SINCE YOU LEFT under
+    /// their finger. After 10 quiet minutes, the next tap starts a new visit
     /// from the later of the last tap before the gap and the time a
-    /// board on another screen saved. AWAY then shows only what the user
-    /// has not seen on either screen.
+    /// board on another screen saved. SINCE YOU LEFT then shows only
+    /// what the user has not seen on either screen.
     #[test]
     fn visits_note_input_restarts_after_quiet_gap() {
         let state = TempState::new("seen-quiet-gap");

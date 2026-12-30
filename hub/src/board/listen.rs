@@ -7,8 +7,8 @@
 //! The socket is a Unix socket, so both flags work on Linux and macOS,
 //! not Windows.
 
-use crate::commands::Outcome;
 use crate::shared::HubError;
+use crate::shared::Outcome;
 
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};

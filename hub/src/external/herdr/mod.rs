@@ -28,7 +28,7 @@ const NEEDS_YOU: &str = "needs you";
 const NEEDS_YOU_AWAY: &str = "needs you, away";
 /// The pane token that keeps the front hubs and the desk at the top of
 /// the filtered agent list. Herdr sorts its values as text, and
-/// `commands::sidebar` picks values that sort in the user's order.
+/// `layout::sidebar` picks values that sort in the user's order.
 const GO_TO_TOKEN: &str = "go_to";
 /// The pane token that keeps a flagged session in the agent filter.
 const NEEDS_YOU_TOKEN: &str = "needs_you";

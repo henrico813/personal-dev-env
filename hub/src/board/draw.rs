@@ -13,7 +13,7 @@ use super::elements::{
 };
 use super::groups::{FilterAndSort, Group, Item, Sort, Status, Target};
 use super::panels::Panel;
-use super::pull_requests::CheckResult;
+use super::pull_request_list::CheckResult;
 use super::queue::{BoardReading, NO_HUB};
 use super::view::{Details, Line};
 use crate::external::cards::CardBoardCounts;

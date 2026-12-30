@@ -11,26 +11,28 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
-use super::away::{self, AwayEvent};
 use super::card_state::{CardFacts, CardState, PullRequestFact, WorkerFact, derive_card_state};
 use super::machine::{self, Gauges};
-use super::pull_requests::{CheckResult, PullRequestLine, read_pull_requests};
+use super::pull_request_list::{CheckResult, PullRequestLine, read_pull_requests};
 use super::seen;
-use crate::commands::auto;
-use crate::external::cards::{CardBoardCounts, CardError, CardKey, CardNote, ListedCard, Stage};
-use crate::external::herdr::Agent;
-use crate::external::requests::SavedRequest;
-use crate::shared::lifecycle::{self, Lifecycle, describe_why};
-use crate::shared::question_numbers::{NumberFile, read_batch};
-use crate::shared::questions::{OpenQuestion, split_open_items};
-use crate::shared::request_match::is_request_from;
-use crate::shared::run_folder::RunFolder;
-use crate::shared::waits::{
+use super::since_events::{self, AwayEvent};
+use crate::auto;
+use crate::auto::stall;
+use crate::decisions::question_numbers::{NumberFile, read_batch};
+use crate::decisions::questions::{OpenQuestion, split_open_items};
+use crate::decisions::request_match::is_request_from;
+use crate::decisions::waits::{
     Fault, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers, list_waits,
     read_pane_lines, read_session_waits, set_gone_sessions,
 };
-use crate::shared::{HubError, Tools, events, facts, format_span};
-use crate::watch::{self, stall};
+use crate::external::cards::{CardBoardCounts, CardError, CardKey, CardNote, ListedCard, Stage};
+use crate::external::herdr::Agent;
+use crate::external::requests::SavedRequest;
+use crate::sessions::facts;
+use crate::sessions::lifecycle::{self, Lifecycle, describe_why};
+use crate::shared::run_folder::RunFolder;
+use crate::shared::{HubError, Tools, events, format_span};
+use crate::watch;
 
 /// How long a worker counts as working after its status file last
 /// changed, even while Herdr shows it idle.
@@ -281,7 +283,7 @@ pub(crate) fn read_reading_with_cards(
         away_runs.extend(&gone);
     }
     let away_feed = machine::read_feed(&away_runs, time_zone);
-    let away_events = away::read_events(&away_runs, &away_feed, time_zone)?;
+    let away_events = since_events::read_events(&away_runs, &away_feed, time_zone)?;
     // One `card list` call serves the questions and the cards, since
     // it is the slowest part of a read on a large board.
     let listed = listed.unwrap_or_else(|| tools.cards.list_cards());

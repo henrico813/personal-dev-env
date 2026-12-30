@@ -33,8 +33,8 @@ use serde::{Deserialize, Serialize};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 use super::{background, phone};
-use crate::commands::Outcome;
 use crate::shared::HubError;
+use crate::shared::Outcome;
 use crate::shared::run_folder;
 
 /// How early a job counts as due. The runner records a run's start a

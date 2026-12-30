@@ -176,7 +176,8 @@ function findFirstHeading(output: string | null): string | null {
 /**
  * Returns `hub answer`'s echo without the question number, such as
  * `answered 'Old logs?' (DEMO-102): A`, or null before it prints. The
- * echo of `KEY Qn ANSWER` and of `Qn ANSWER` differ, as `ask.rs` prints them.
+ * echo of `KEY Qn ANSWER` and of `Qn ANSWER` differ, as `asking.rs`
+ * prints them.
  */
 function describeAnswerEcho(output: string | null): string | null {
   const keyed = output?.match(/^(\S+) Q\d+ answered ('.*?'): (.*)$/m);

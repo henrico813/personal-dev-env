@@ -1,0 +1,163 @@
+//! Tests of the work in `src/watch/jobs.rs`.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use hub::watch::jobs::{JobPaths, JobsMemory, prune_old_runs, start_due_jobs};
+
+use crate::common::{TempFolder, make_time};
+use crate::watch::{NOW, format_run_line, read_alert_titles, write_job_file};
+
+/// A stand-in `hub` that marks each job it was asked to run with a file
+/// `started-NAME`. A file per job keeps runners that run at once apart.
+fn write_runner_stand_in(folder: &TempFolder) -> PathBuf {
+    let hub = folder.path().join("hub");
+    let body = format!(
+        "#!/bin/sh\ntouch '{}/started-'\"$3\"\n",
+        folder.path().display()
+    );
+    fs::write(&hub, body).unwrap();
+    fs::set_permissions(&hub, fs::Permissions::from_mode(0o755)).unwrap();
+    hub
+}
+
+/// Returns the jobs the stand-in `hub` was asked to run, sorted, since
+/// runners started at once may run in any order.
+fn read_started_jobs(folder: &TempFolder) -> Vec<String> {
+    let mut started: Vec<String> = fs::read_dir(folder.path())
+        .unwrap()
+        .filter_map(|entry| {
+            let file_name = entry.unwrap().file_name().into_string().ok()?;
+            file_name.strip_prefix("started-").map(str::to_owned)
+        })
+        .collect();
+    started.sort();
+    started
+}
+
+/// The watch starts a job that never ran or whose `every` has passed
+/// since its last run, up to 30 seconds early so a 30m job does not
+/// slip to 31m, and leaves one that ran lately alone. A wrong choice
+/// either runs clean far too often or never again.
+#[test]
+fn start_due_jobs_starts_only_due_jobs() {
+    let folder = TempFolder::new();
+    let hub = write_runner_stand_in(&folder);
+    let notifier = folder.write_script("moshi-hook", "", "", 0);
+    let paths = write_job_file(
+        &folder,
+        r#"
+[[job]]
+name = "recent"
+every = "1h"
+run = ["true"]
+
+[[job]]
+name = "never-ran"
+every = "30m"
+run = ["true"]
+
+[[job]]
+name = "due-early"
+every = "30m"
+run = ["true"]
+"#,
+    );
+    fs::create_dir_all(&paths.folder).unwrap();
+    let runs = [
+        format_run_line("recent", "2026-12-13T12:00:00Z"),
+        format_run_line("due-early", "2026-12-13T14:00:15Z"),
+        format_run_line("recent", "2026-12-13T14:20:00Z"),
+    ];
+    fs::write(paths.folder.join("runs.jsonl"), runs.concat()).unwrap();
+    let mut memory = JobsMemory::default();
+
+    let now = make_time(NOW).timestamp();
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    for runner in &mut memory.runners {
+        runner.wait().unwrap();
+    }
+
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(read_started_jobs(&folder), ["due-early", "never-ran"]);
+}
+
+/// chezmoi installs this job file on every machine, so a mistake in it
+/// would stop the clean job everywhere at once.
+#[test]
+fn start_due_jobs_reads_shipped_job_file() {
+    let folder = TempFolder::new();
+    let hub = write_runner_stand_in(&folder);
+    let notifier = folder.write_script("moshi-hook", "", "", 0);
+    let paths = JobPaths {
+        job_file: Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../chezmoi/dot_config/pde/hub-jobs.toml"),
+        folder: folder.path().join("jobs"),
+    };
+    let mut memory = JobsMemory::default();
+
+    let now = make_time(NOW).timestamp();
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    for runner in &mut memory.runners {
+        runner.wait().unwrap();
+    }
+
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(read_started_jobs(&folder), ["clean"]);
+}
+
+/// A broken job file stops every job, so the phone hears of it. It
+/// hears once while the file stays the same, not every minute, and
+/// again when the file breaks the same way after a fix.
+#[test]
+fn start_due_jobs_alerts_once_per_break() {
+    let folder = TempFolder::new();
+    let hub = write_runner_stand_in(&folder);
+    let notifier = folder.write_script("moshi-hook", "", "", 0);
+    let broken = "[[job]]\nname = \"demo\"\nevery = \"1d\"\nrun = [\"true\"]\n";
+    let paths = write_job_file(&folder, broken);
+    let mut memory = JobsMemory::default();
+
+    let now = make_time(NOW).timestamp();
+    start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    let titles_while_broken = read_alert_titles(&notifier);
+    fs::write(&paths.job_file, "").unwrap();
+    start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    fs::write(&paths.job_file, broken).unwrap();
+    start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+
+    assert!(failures[0].contains("every = \"1d\""), "{failures:?}");
+    assert_eq!(titles_while_broken, ["hub job file is broken"]);
+    assert_eq!(read_alert_titles(&notifier).len(), 2);
+    assert!(memory.runners.is_empty());
+}
+
+/// The watch reads the runs log each minute, so runs older than 90 days
+/// go when it starts, or the file would grow without end. Every other
+/// line stays as it was, even one from a later version, or an install
+/// of an older version would lose those runs.
+#[test]
+fn prune_old_runs_keeps_last_90_days() {
+    let folder = TempFolder::new();
+    let paths = write_job_file(&folder, "");
+    fs::create_dir_all(&paths.folder).unwrap();
+    let later_version = concat!(
+        r#"{"job":"demo","by":"watch","started":"2026-12-01T14:00:00Z","#,
+        r#""ended":"2026-12-01T14:00:00Z","result":"skipped","log":"logs/demo.log","extra":1}"#,
+        "\n",
+    );
+    let runs = [
+        format_run_line("demo", "2026-09-13T14:00:00Z"),
+        later_version.to_owned(),
+        "cut short\n".to_owned(),
+        format_run_line("demo", "2026-09-15T14:00:00Z"),
+    ];
+    fs::write(paths.folder.join("runs.jsonl"), runs.concat()).unwrap();
+
+    prune_old_runs(&paths.folder, make_time(NOW).timestamp()).unwrap();
+
+    let kept = fs::read_to_string(paths.folder.join("runs.jsonl")).unwrap();
+    assert_eq!(kept, runs[1..].concat());
+}
