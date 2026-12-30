@@ -5,14 +5,16 @@ use std::io::Write;
 use std::time::{Duration, SystemTime};
 
 use hub::board::{self, Hubs, ScreenSize};
+use hub::commands::ask::run_ask_session;
+use hub::commands::flag::run_flag;
 use hub::external::cards::{CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
-use hub::shared::HubError;
+use hub::shared::{AgentName, HubError};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use common::{ListedFacts, TestTools, make_agent};
+use common::{ListedFacts, QUESTION, TestTools, make_agent, make_time_1830};
 
 /// The phone's screen size.
 const PHONE: ScreenSize = ScreenSize {
@@ -557,6 +559,23 @@ fn control_board_open_card_reads_unread_note() {
     );
 }
 
+/// An agent driving the board with `--control` must not start a card,
+/// so s on a todo card's page says why. Without that line the agent
+/// sees nothing happen and cannot tell a refusal from a slow read.
+#[test]
+fn control_board_s_explains_why_nothing_starts() {
+    let test_tools = make_tools_with_todo_card();
+
+    let steps = "tap block:queue\ntap card:DEMO-KB-007\npress s\n";
+    let (result, screens) = control(&test_tools, steps);
+
+    result.unwrap();
+    let details = screens[3]["lines"].as_array().unwrap();
+    let refusal = Value::from("a start runs only on the live board");
+    assert!(details.contains(&refusal), "got {details:?}");
+    assert!(test_tools.herdr.started.borrow().is_empty());
+}
+
 /// An agent that taps an id the screen does not show must learn which
 /// step failed. Going on would show it screens that follow from a tap
 /// that never happened.
@@ -1025,14 +1044,12 @@ fn board_json_counts_match_board_headings() {
     .lines;
 
     let counts = json!({
-        "waiting_count": reply["waiting_count"],
         "active": reply["active"],
         "in_review": reply["in_review"],
     });
     assert_eq!(
         counts,
         json!({
-            "waiting_count": 3,
             "active": {"count": 2, "limit": 8, "working": 0},
             "in_review": {"count": 1, "limit": 6, "failing": 1},
         })
@@ -1113,6 +1130,75 @@ fn board_json_carries_away_since() {
     let board = print_json(&test_tools);
 
     assert_eq!(board["away_since"], "2026-12-14T17:51:00+00:00");
+}
+
+/// `/q` answers a session question from this reply alone. Without its
+/// choices and recommendation the phone shows a title the user cannot
+/// answer with a key.
+#[test]
+fn board_json_splits_each_session_question() {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Idle));
+    let name: AgentName = "docs-fix".parse().unwrap();
+    run_ask_session(
+        &test_tools.tools(),
+        &name,
+        QUESTION,
+        None,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        reply["session_questions"],
+        json!([{
+            "id": "sq:1",
+            "session": "docs-fix",
+            "title": "Deploy tonight?",
+            "text": ["Deploy the new model tonight?"],
+            "choices": [
+                {"label": "A", "text": "Deploy from the branch."},
+                {"label": "B", "text": "Wait until you return."},
+            ],
+            "recommended": "A",
+            "recommended_why": "since you test in the morning.",
+            "if_no_reply": "B.",
+        }])
+    );
+}
+
+/// `session_questions` lists what `hub answer --wait` can answer, and it
+/// refuses a flag's ID. A flag listed there is a question no answer ends.
+#[test]
+fn board_json_session_questions_skip_flags() {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Idle));
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_flag(
+        &test_tools.tools(),
+        Some(&name),
+        "review the plan",
+        true,
+        None,
+        &now,
+    )
+    .unwrap();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    let reply = print_json(&test_tools);
+
+    let questions = reply["session_questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 1, "{questions:?}");
+    assert_eq!(questions[0]["id"], "sq:1");
 }
 
 /// A board whose cards give five different steps: a question, a
@@ -1225,7 +1311,8 @@ fn list_card_steps(reply: &Value) -> Value {
 /// A regent installed before this reply listed cards reads only the
 /// fields the reply had then. A field that went missing or changed
 /// its value would blank the phone's strip, so each must match the
-/// reply saved from the hub before the change.
+/// reply saved from the hub before the change. `waiting_count` must
+/// only be there, since it now counts waits where it counted rows.
 #[test]
 fn board_json_keeps_every_field_it_had() {
     let test_tools = make_tools_with_sample_board();
@@ -1235,8 +1322,32 @@ fn board_json_keeps_every_field_it_had() {
     let reply = print_json(&test_tools);
 
     for (field, value) in saved.as_object().unwrap() {
+        if field == "waiting_count" {
+            assert!(reply.get(field).is_some(), "{field}");
+            continue;
+        }
         assert_eq!(reply.get(field), Some(value), "{field}");
     }
+}
+
+/// The sidebar count is `waiting_count`, so it must be the length of
+/// `waits`, or the user counts more lines than the number says. The
+/// sample board waits with one approval and one question, which fill
+/// one row of the board's first group.
+#[test]
+fn board_json_counts_every_wait() {
+    let test_tools = make_tools_with_sample_board();
+
+    let reply = print_json(&test_tools);
+
+    let kinds: Vec<&str> = reply["waits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|wait| wait["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["approval", "question"]);
+    assert_eq!(reply["waiting_count"], 2);
 }
 
 /// The phone and the hub session act on each card's `next` word, so a

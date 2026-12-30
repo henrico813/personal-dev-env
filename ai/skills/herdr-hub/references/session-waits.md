@@ -8,15 +8,32 @@ tab closed. A wait outlives the hub and the run that saved it, so one
 that another hub or run saved prints too. Paste and answer it as your
 own, and read what its session asks before you end its flag wait.
 
+## Contents
+
+- [Flag a session](#flag-a-session)
+- [End a flag wait](#end-a-flag-wait)
+- [Save a session question](#save-a-session-question)
+- [Answer or end a session question](#answer-or-end-a-session-question)
+
 ## Flag a session
 
 - Flag a session that waits on the user when `hub waiting` prints no
-  `tab <name>:` line for it, or when what its `tab` line names changed.
-  Look first, since a session can save its own wait:
+  `tab <name>:` line with an age for it, such as `(go <name>, 3h)`, or
+  when what that line names changed. A `tab` line with no age that
+  does not end `(session gone)` is a `blocked` pane's newest line,
+  not a saved wait, so flag that session too. Look first, since a
+  session can save its own wait:
   `hub flag --why "<one line>"` with no name flags the session that runs
   it. Never flag a session for a question already saved under its name.
   When it also waits on something else, such as an approval in its pane,
   flag it for that.
+- While a flagged session's card has an open question, `hub waiting`
+  prints the question and no `tab` line for the session. Its flag
+  wait stays saved, though no line shows it, so flag it once, not
+  each turn. The `jq` command at the end of this page lists each
+  saved wait, with a flag wait's ID as `flag:<name>`. Say in your
+  own message what else it waits on, since the question's lines do
+  not.
 - `hub flag <name> --why "<one line>"` saves the line as a flag wait
   and prints `flagged <name>`. The sidebar then shows "needs you" in
   place of the session's state.
@@ -31,10 +48,12 @@ own, and read what its session asks before you end its flag wait.
 
 ## End a flag wait
 
-`hub unflag <name> --why "<reason>"` ends the flag wait, clears the
-mark and prints `unflagged <name>`. It refuses without `--why`, ends
-no question, and works for a session that is gone. A flag wait stays
-until this command ends it, so run it in each of these cases:
+`hub unflag <name> --why "<reason>"` ends the flag wait and prints
+`unflagged <name>`. It clears the mark, unless the session is
+`blocked` or has a saved session question. It refuses without
+`--why`, ends no question, and works for a session that is gone. A
+flag wait and its mark stay until this command ends the wait, so run
+it in each of these cases:
 
 - You have the user's answer for the session, which the user gave in
   your chat, such as "the plan is fine" for a session that flagged
@@ -42,9 +61,11 @@ until this command ends it, so run it in each of these cases:
   then give the reason `answered`. An approval or a question shown in
   the session's pane stays the user's to answer there, as SKILL.md says.
 - A `blocked` session works again, since the user answered in its
-  pane. Its mark went away by itself, but `hub waiting` keeps its
-  `tab` line. You learn it from `hub status`, which reads no saved
-  wait and so no longer shows the session `flagged`. Give the reason
+  pane. Its flag wait keeps its `tab` line and its mark: `hub status`
+  shows the session `working` while it works and `flagged` again
+  once it stops. So never wait for `flagged` to go. Each time
+  `hub waiting` prints its `tab` line, read the session's newest
+  lines, and once they show the answer arrived, give the reason
   `answered in its pane`.
 - A flagged session asks nothing, the stale flag SKILL.md names. Give
   the reason `asks nothing`.
@@ -94,7 +115,7 @@ with `hub send` to the session that took over, or to no one if none did.
   the session that asked is gone, send the answer to no one.
 - The wait's ID is in the line `hub ask --session` printed, and in a
   held question's line. For any other open question, read it from
-  the file:
+  the file, which lists each flag wait too:
 
       jq -r '.waits[] | "\(.id) \(.session): \(.text)"' \
         ~/.local/state/pde/hub/session-waits.json

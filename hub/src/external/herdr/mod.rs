@@ -81,7 +81,7 @@ pub trait Herdr {
     /// with the word "away" after it when `away` is set.
     fn tag_hub_pane(&self, pane_id: &str, go_to: &str, away: bool) -> Result<(), HerdrError>;
     /// Labels a hub's row as `tag_hub_pane` does, and adds the count of
-    /// questions that wait on the user, such as
+    /// waits on the user, such as
     /// "hub free, away, 2 for you". A count of 0 adds no count.
     fn show_waiting_count(&self, pane_id: &str, count: usize, away: bool)
     -> Result<(), HerdrError>;
@@ -518,6 +518,9 @@ pub struct Agent {
     pub focused: bool,
     /// The pane shows "needs you" for its present state.
     pub marked: bool,
+    /// The pane's idle or done state carries "needs you", as a flag
+    /// set by hand does, whatever the pane's state now.
+    pub marked_on_idle_or_done: bool,
     /// Herdr's count of state changes, which tells one blocked state
     /// from the next.
     pub state_seq: u64,

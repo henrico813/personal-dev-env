@@ -1,41 +1,49 @@
 /**
  * Wires the answer path into Pi. A timer reads the board, the strip, an
  * open `/q` screen and the hub's sidebar count follow, the user picks an
- * answer in `/q` or `/qq`, `saveAnswer` saves it, `sendAnswerMessage`
- * tells the hub agent, and a new read follows. `/qr` and `/ql` list the
- * in-review and active cards. `/qu` lists all that waits on the user.
- * Start with `registerAnswerPath`.
+ * answer in `/q` or `/qq`, `saveAnswer` or `saveSessionAnswer` saves it,
+ * `sendAnswerMessage` tells the hub agent, and a new read follows. `/q`
+ * also runs `hub go` and `hub unflag` through `actOnWait`. `/qr` and
+ * `/ql` list the in-review and active cards. `/qt` lists every todo
+ * card and starts one. `/board` prints all that waits on the user and
+ * every open card. Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openAnswerList } from "./answer-list.ts";
 import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
-import { PROMPT_LINE, saveAnswer, sendAnswerMessage } from "./answers.ts";
+import { actOnWait, type PickedAnswer, PROMPT_LINE, saveAnswer, type SaveOutcome } from "./answers.ts";
+import { saveSessionAnswer, sendAnswerMessage } from "./answers.ts";
 import {
   type BoardState,
   drawStrip,
   type Exec,
   hideSaved,
-  describeQuestionCount,
-  describeWaitingSessions,
+  hideWait,
   makeBoardState,
+  type Question,
   readBoard,
+  type SessionQuestion,
   showWaitingCount,
 } from "./board.ts";
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
-import { drawQueue, readQueue } from "./queue.ts";
-import { openStageList } from "./stage-screen.ts";
+import { cutBoardEntry, drawBoardEntry } from "./queue.ts";
+import { openStageList, openTodoList } from "./stage-screen.ts";
 
-/** The chat entry `/qu` appends. Like help, it never reaches the model. */
-const QUEUE_ENTRY = "regent-queue";
+/**
+ * The chat entry `/board` appends, which like help never reaches the
+ * model. The type keeps an older name, so entries saved in earlier
+ * sessions still draw.
+ */
+const BOARD_ENTRY = "regent-queue";
 
 /** How long the timer waits after a board read ends, as hub board waits. */
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, the answer
- * line and the prompt line. Their help is `ANSWER_HELP` in
+ * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board`,
+ * the answer line and the prompt line. Their help is `ANSWER_HELP` in
  * answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
@@ -53,22 +61,42 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     read.screen?.refresh();
     void showWaitingCount(exec, read);
   });
+  /** Sends the answer message of a saved answer, and adds a note to `saved` when it could not. */
+  const tellHub = (question: Question | SessionQuestion, pick: PickedAnswer, saved: SaveOutcome): SaveOutcome => {
+    const note = saved.kind === "saved-with-note" ? saved.note : null;
+    try {
+      sendAnswerMessage(pi, question, pick, note);
+      return saved;
+    } catch (error) {
+      // A stale `pi` throws after a reload, but the card or the wait log holds the answer all the same.
+      const unsent = `the hub agent was not told (${String(error)}); tell it`;
+      return { kind: "saved-with-note", note: note === null ? `saved, but ${unsent}` : `${note}; ${unsent}` };
+    }
+  };
   const actions: AnswerActions = {
     async saveAndTellHub(question, pick) {
       let outcome = await saveAnswer(exec, question, pick);
       if (outcome.kind !== "kept") {
         hideSaved(state, question);
-        const note = outcome.kind === "saved-with-note" ? outcome.note : null;
-        try {
-          sendAnswerMessage(pi, question, pick, note);
-        } catch (error) {
-          // A stale `pi` throws after a reload, but the card holds the answer all the same.
-          const unsent = `the hub agent was not told (${String(error)}); tell it`;
-          outcome = { kind: "saved-with-note", note: note === null ? `saved, but ${unsent}` : `${note}; ${unsent}` };
-        }
+        outcome = tellHub(question, pick, outcome);
       }
       void readBoard(exec, state);
       return outcome;
+    },
+    async saveSessionAndTellHub(question, pick) {
+      let outcome = await saveSessionAnswer(exec, question, pick);
+      if (outcome.kind !== "kept") {
+        hideWait(state, question.id);
+        outcome = tellHub(question, pick, outcome);
+      }
+      void readBoard(exec, state);
+      return outcome;
+    },
+    async runWaitKey(wait, key) {
+      const result = await actOnWait(wait, key, exec);
+      if (result.ok && result.reread) hideWait(state, wait.id);
+      if (result.reread) void readBoard(exec, state);
+      return result;
     },
     readBoardNow: () => void readBoard(exec, state),
     showHelp: (command) => showHelp(pi, command),
@@ -96,7 +124,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("q", {
-    description: "Answer waiting questions, one per screen",
+    description: "Go through all that waits on you, one per screen",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "q");
       await openAnswerScreen(ctx, state, actions);
@@ -116,7 +144,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     description: "List the in-review cards",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "qr");
-      await openStageList(ctx, exec, "in-review", "qr", actions);
+      await openStageList(ctx, state, "in-review", "qr", actions);
       redrawStrip(true);
     },
   });
@@ -124,20 +152,27 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     description: "List the active cards",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "ql");
-      await openStageList(ctx, exec, "active", "ql", actions);
+      await openStageList(ctx, state, "active", "ql", actions);
       redrawStrip(true);
     },
   });
-  pi.registerEntryRenderer<{ lines: string[] }>(QUEUE_ENTRY, (entry) => ({
-    render: (width: number) => drawQueue(entry.data?.lines ?? [], width, (text, columns) => truncateToWidth(text, columns, "~")),
+  pi.registerCommand("qt", {
+    description: "List the todo cards and start one",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qt");
+      await openTodoList(ctx, exec, actions);
+      redrawStrip(true);
+    },
+  });
+  pi.registerEntryRenderer<{ lines: string[] }>(BOARD_ENTRY, (entry) => ({
+    render: (width: number) => cutBoardEntry(entry.data?.lines ?? [], width, (text, columns) => truncateToWidth(text, columns, "~")),
     invalidate(): void {},
   }));
-  pi.registerCommand("qu", {
-    description: "List all that waits on you",
+  pi.registerCommand("board", {
+    description: "Show all that waits on you and every card in work",
     handler: async (args) => {
-      if (isHelpRequest(args)) return showHelp(pi, "qu");
-      const waits = [describeQuestionCount(state), ...describeWaitingSessions(state)];
-      pi.appendEntry(QUEUE_ENTRY, { lines: await readQueue(exec, waits) });
+      if (isHelpRequest(args)) return showHelp(pi, "board");
+      pi.appendEntry(BOARD_ENTRY, { lines: drawBoardEntry(state, (text, columns) => truncateToWidth(text, columns, "~")) });
     },
   });
   registerAnswerLine(pi);

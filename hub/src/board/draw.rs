@@ -27,6 +27,10 @@ const COUNT_GAP: &str = " · ";
 /// The details page's bottom line.
 const BACK_HINT: &str = "tap or q to go back";
 
+/// The bottom line of a todo card's details page, where s starts the
+/// card.
+const START_BACK_HINT: &str = "s start  tap or q to go back";
+
 /// The most columns an item's tag takes, so tags line up. A longer tag
 /// is cut without a `~`; 7 keeps `see tab` and labels such as `Demo`
 /// whole.
@@ -75,21 +79,30 @@ pub(super) fn draw_list(
 
 /// Draws an item's details page, wrapped to the width and scrolled
 /// down `details.scroll` lines. The scroll stops where the last line
-/// shows at the bottom, so a flick never leaves an empty page.
+/// shows at the bottom, so a flick never leaves an empty page. A todo
+/// card's start note stays in its own rows above the hint, so it
+/// shows however far a long card is scrolled.
 pub(super) fn draw_details(frame: &mut Frame, details: &mut Details) {
     let [top, middle, bottom] = split_screen(frame.area());
+    let [page, note_rows] = split_details_middle(details, middle);
     let bold = Style::new().add_modifier(Modifier::BOLD);
     frame.render_widget(TextLine::styled("< back", bold), top);
-    let wrapped = wrap_details(details, middle);
+    let wrapped = wrap_details(details, page);
     details.scroll = details
         .scroll
-        .min(wrapped.len().saturating_sub(usize::from(middle.height)));
-    let shown: Vec<TextLine> = select_shown_detail_lines(details, middle)
+        .min(wrapped.len().saturating_sub(usize::from(page.height)));
+    let shown: Vec<TextLine> = select_shown_detail_lines(details, page)
         .into_iter()
         .map(TextLine::from)
         .collect();
-    frame.render_widget(Paragraph::new(shown), middle);
-    frame.render_widget(Paragraph::new(BACK_HINT).style(pick_dim_style()), bottom);
+    frame.render_widget(Paragraph::new(shown), page);
+    let note: Vec<TextLine> = wrap_start_note(details, middle.width)
+        .into_iter()
+        .map(TextLine::from)
+        .collect();
+    frame.render_widget(Paragraph::new(note), note_rows);
+    let hint = pick_details_hint(details);
+    frame.render_widget(Paragraph::new(hint).style(pick_dim_style()), bottom);
 }
 
 /// Returns a list page's elements as `draw_list` drew them in
@@ -183,10 +196,12 @@ pub(super) fn measure_width(text: &str) -> u16 {
 }
 
 /// Returns the details page's elements as `draw_details` drew them in
-/// `area`, with the lines scrolled off hidden. A tap anywhere on the
-/// page goes back, so each says so.
+/// `area`, with the lines scrolled off hidden. The rows of a todo
+/// card's start note are `note:N`. A tap anywhere on the page goes
+/// back, so each says so.
 pub(super) fn build_details_elements(details: &Details, area: Rect) -> Vec<Element> {
     let [top, middle, bottom] = split_screen(area);
+    let [page, note_rows] = split_details_middle(details, middle);
     let add_back_tap = |element: Element| Element {
         tap: Some("back"),
         action: Action::Back,
@@ -196,18 +211,36 @@ pub(super) fn build_details_elements(details: &Details, area: Rect) -> Vec<Eleme
         kind: Kind::Back,
         ..build_text_element("back", "< back", top)
     })];
-    for (number, text) in wrap_details(details, middle).iter().enumerate() {
+    for (number, text) in wrap_details(details, page).iter().enumerate() {
         let id = format!("line:{number}");
-        let element = match find_row_or_scroll(number, details.scroll, middle) {
-            Ok(row) => build_text_element(&id, text, Rect { y: row, ..middle }),
+        let element = match find_row_or_scroll(number, details.scroll, page) {
+            Ok(row) => build_text_element(&id, text, Rect { y: row, ..page }),
             Err(step) => {
-                build_text_element(&id, text, middle).hide(HiddenBy::Scroll, step.to_owned())
+                build_text_element(&id, text, page).hide(HiddenBy::Scroll, step.to_owned())
             }
         };
         elements.push(add_back_tap(element));
     }
-    elements.push(add_back_tap(build_text_element("hint", BACK_HINT, bottom)));
+    let note = wrap_start_note(details, middle.width);
+    let note_ys = note_rows.y..note_rows.bottom();
+    for (number, (text, y)) in note.iter().zip(note_ys).enumerate() {
+        let id = format!("note:{number}");
+        let element = build_text_element(&id, text, Rect { y, ..note_rows });
+        elements.push(add_back_tap(element));
+    }
+    let hint = pick_details_hint(details);
+    elements.push(add_back_tap(build_text_element("hint", hint, bottom)));
     elements
+}
+
+/// Returns the details page's bottom line, which names s only on a
+/// todo card's page.
+fn pick_details_hint(details: &Details) -> &'static str {
+    if details.start.is_some() {
+        START_BACK_HINT
+    } else {
+        BACK_HINT
+    }
 }
 
 /// Returns the top line's area, the middle and the bottom line's area.
@@ -227,6 +260,26 @@ fn wrap_details(details: &Details, middle: Rect) -> Vec<String> {
         .iter()
         .flat_map(|line| wrap_text(line, usize::from(middle.width)))
         .collect()
+}
+
+/// Returns a todo card's start note, such as `reading the model` or
+/// why the card did not start, wrapped to `width` columns. A page
+/// with no note gives no lines.
+fn wrap_start_note(details: &Details, width: u16) -> Vec<String> {
+    let note = details
+        .start
+        .as_ref()
+        .and_then(|offer| offer.note.as_deref());
+    note.map_or_else(Vec::new, |note| wrap_text(note, usize::from(width)))
+}
+
+/// Returns `middle` split into the rows of the page's scrolled lines
+/// and, under them, the rows of the start note. The page keeps at
+/// least one row, and all of them when there is no note.
+fn split_details_middle(details: &Details, middle: Rect) -> [Rect; 2] {
+    let note_rows = wrap_start_note(details, middle.width).len();
+    let note_rows = u16::try_from(note_rows).unwrap_or(u16::MAX);
+    Layout::vertical([Constraint::Min(1), Constraint::Length(note_rows)]).areas(middle)
 }
 
 /// Returns the row that line `index` is drawn on in `middle` with line
@@ -767,7 +820,7 @@ pub(super) fn pick_dim_style() -> Style {
 
 /// Splits `text` into lines of at most `width` characters, at spaces
 /// where it can and inside a word longer than `width`.
-fn wrap_text(text: &str, width: usize) -> Vec<String> {
+pub(super) fn wrap_text(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     // Splitting at single spaces keeps double spaces inside a line.

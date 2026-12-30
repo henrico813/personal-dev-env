@@ -83,7 +83,7 @@ one used last.
   unflag   Clear the \"needs you\" mark
   alive    Is an OpenCode session alive
   requests Approval requests and state
-  go       Show the next hub
+  go       Show a tab or the next hub
   gather   Put hubs at the sidebar top
   desk     Make the user's desk
   restore-sidebar Put back hubs and desk
@@ -332,10 +332,11 @@ pub enum Command {
     /// cards in full, each with a question number Q1 to Q9 that every
     /// hub on this PC shares. A number stays with its question until no
     /// numbered question waits; past Q9, a Held line counts the rest.
-    /// It also shows the count on the hub's sidebar row. After the
-    /// questions it names each session that waits in its own tab,
-    /// blocked or marked "needs you", with why. The hub ends every
-    /// message to the user with this output.
+    /// The first line counts everything that waits on the user, and
+    /// one line each names a hub fault, a pending approval, a session
+    /// that waits in its tab, a stalled card and a pull request to
+    /// review. The hub's sidebar row shows the same count. The hub
+    /// ends every message to the user with this output.
     #[command(after_help = "Example: hub waiting")]
     Waiting {
         #[command(flatten)]
@@ -344,6 +345,9 @@ pub enum Command {
         /// away, the word "away". regent runs it after each board read.
         #[arg(long, value_name = "N")]
         set_count: Option<usize>,
+        /// Print the count and the wait list as one line of JSON
+        #[arg(long, conflicts_with = "set_count")]
+        json: bool,
     },
     /// List or change the rules
     ///
@@ -672,9 +676,9 @@ a merge, a done card, or never
     /// prints it in any hub, and shows "needs you" in the sidebar
     /// in place of the session's state. Run it when a session waits
     /// for something no card holds. It refuses without --why. A
-    /// second flag replaces the reason. A blocked session's mark
-    /// clears once it works again. With --machine it needs a name
-    /// and only sets the mark.
+    /// second flag replaces the reason. The wait and its mark stay
+    /// until hub unflag ends the wait, also after the session works
+    /// again. With --machine it needs a name and only sets the mark.
     #[command(after_help = "Example: hub flag docs-fix \\\n  --why \"review the plan\"")]
     Flag {
         /// The session's agent name, or none
@@ -725,13 +729,17 @@ a merge, a done card, or never
         #[arg(long)]
         json: bool,
     },
-    /// Show the next hub
+    /// Show a tab or the next hub
     ///
-    /// Shows the hub after the one you look at, in sidebar order,
-    /// wrapping to the first. A hub is an agent whose name ends in
-    /// -hub-N. In Herdr, the prefix key then shift+h runs it.
-    #[command(after_help = "Example: hub go")]
-    Go,
+    /// With a name, shows that session's tab. With none, shows the hub
+    /// after the one you look at, in sidebar order, wrapping to the
+    /// first. A hub is an agent whose name ends in -hub-N. In Herdr,
+    /// the prefix key then shift+h runs `hub go`.
+    #[command(after_help = "Example: hub go docs-fix")]
+    Go {
+        /// The session to show, or none for the next hub
+        name: Option<AgentName>,
+    },
     /// Put hubs at the sidebar top
     ///
     /// Moves every hub's workspace on this machine to the top of the
@@ -1118,7 +1126,7 @@ impl Command {
             Command::Unflag { .. } => "unflag",
             Command::Alive { .. } => "alive",
             Command::Requests { .. } => "requests",
-            Command::Go => "go",
+            Command::Go { .. } => "go",
             Command::Gather => "gather",
             Command::Desk { .. } => "desk",
             Command::RestoreSidebar { .. } => "restore-sidebar",
@@ -1323,7 +1331,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Auto { .. }
         | Command::Alive { .. }
         | Command::Requests { .. }
-        | Command::Go
+        | Command::Go { .. }
         | Command::Gather
         | Command::Desk { .. }
         | Command::RestoreSidebar { .. }
@@ -1594,7 +1602,7 @@ mod tests {
                 },
                 false,
             ),
-            ("go", Command::Go, false),
+            ("go", Command::Go { name: None }, false),
             ("gather", Command::Gather, false),
             ("desk", Command::Desk { step: None }, false),
         ];

@@ -129,24 +129,35 @@ questions.
   among them with its session's name where a card question has its
   card key, as in `**Q4. Deploy tonight? (docs-fix, asked DATE)**`.
   [session-waits.md](session-waits.md) says how to answer one.
-- A flag wait prints after the questions as one line with the text
-  `hub flag --why` saved, such as
-  `tab docs-fix: review the plan (go docs-fix)`, or ending
-  `(session gone)` once its session is gone. Paste these lines too.
+- A flag wait prints as one line with the text
+  `hub flag --why` saved and its age, such as
+  `tab docs-fix: review the plan (go docs-fix, 3h)`, or ending
+  `(session gone)` once its session is gone. One older than a day
+  starts with `! `, as in
+  `! tab docs-fix: review the plan (go docs-fix, 2d)`. Paste these
+  lines too.
   Such a line tells the user what its session waits on, so add no
   sentence of your own that repeats it. For a `blocked` session, add
   only your recommendation, since its `tab` line already gives the
-  rest of what SKILL.md's "Waiting on the user" asks for. The lines
-  come before the session lines below, which leave out a session
-  that has a flag wait.
-- When a session waits in its tab, a `blocked` session or one marked
-  "needs you", the output goes on after the questions with an empty
-  line, a heading such as `2 sessions wait in their tabs:`, and one
-  `- NAME: WHY` line for each such session. These lines add to what
-  you tell the user a `flagged` session with no flag wait waits on,
-  and do not replace it. With no open question they follow
-  `No question waits on you.` When a `Sessions could not be read:`
-  line stands in their place, paste it as it is.
+  rest of what SKILL.md's "Waiting on the user" asks for.
+- Every other wait prints as one line too. A `blocked` session with
+  no flag wait has a `tab` line with the newest line of its pane, or
+  `blocked, waits for you in its tab` when that line cannot be read.
+  That line has no age and does not end `(session gone)`, which
+  tells it from a flag wait. A fault in the hub prints as a line
+  that starts with `!` and has no kind word, as in
+  `!   hub watcher stopped (hub watch start)`. The words in brackets
+  are the command that fixes it. A wait older than a day keeps its
+  kind word after the `! `. An
+  approval starts with `apv`, a card whose next step is the user's
+  with `card`, and a pull request to review with `rev`. Paste these
+  lines too. A `tab` line with no flag wait adds to what you tell
+  the user its session waits on, and does not replace it.
+- The first line counts every wait by kind, such as
+  `3 wait on you: 1 approval, 1 question, 1 tab.`, and reads
+  `Nothing waits on you.` when none does. When a
+  `Sessions could not be read:` line follows the list, paste it as
+  it is.
 - The echo line of `hub answer Q2` names the question it recorded,
   so show that line to the user.
 - SKILL.md's "Questions for the user" says when `hub answer` takes a
@@ -161,7 +172,8 @@ questions.
   or its question changed, run `hub waiting` and ask which question
   the reply answers, as the last item here says.
 - `hub waiting` also shows the count on your sidebar row, such as
-  `hub free, 2 for you`. The count covers questions only.
+  `hub free, 2 for you`. The count is the first line's number, so it
+  covers every wait.
 - Check your own text with the `status-updates` checker before you
   add the output, since its form is not the checker's.
 - Save a question about a reply, such as which question it answers,
@@ -173,31 +185,37 @@ questions.
 
 A hub can run in a program that shows the waiting questions itself.
 A hub in Pi (an agent program) with its regent extension does: regent
-draws a strip of the board above the chat, and its `/q` and `/ql`
-answer screens let the user pick an answer. Its system prompt then
-says its screen shows the questions. Pasting `hub waiting` output
-there repeats the screen, so:
+draws a strip of the board above the chat, its `/q` screen steps
+through every wait, and its `/qq` list answers a question. Its system
+prompt then says its screen shows all that waits on the user. Pasting
+`hub waiting` output there repeats the screen, so:
 
 - Still run `hub waiting --run "<run folder>"` right before each
   message, even if you ran it a turn ago, since it sets the count on
-  your sidebar row. Do not paste its output, the session lines
-  included, since the strip's `tab N` counts those sessions and
-  regent's `/qu` list names each one.
+  your sidebar row. Do not paste its output, the `tab` lines
+  included, since the strip's wait count includes those sessions
+  and regent's `/board` names each one.
 - Leave the questions out of your text. When a message to the user
-  needs one, name it by its quoted title and card key, such as
-  "'Tent size: two people or four?' on DEMO-77". Never use a `Q`
-  number, the card's own or the one `hub waiting` gave, since the
-  user sees neither.
-- The screen lists no session question yet, one saved with
-  `hub ask --session`. Until it does, state each one that
-  `hub waiting` printed in your message, by its quoted title and
-  its session's name with its choices, such as "'Deploy tonight?'
-  from docs-fix: A tonight, B tomorrow". Record the reply with
-  `hub answer --wait <id>`, as [session-waits.md](session-waits.md)
-  says, which also says where the ID comes from.
-  Also state each flag wait that `hub waiting` printed, by its
-  session's name and its saved text, such as "docs-fix waits on:
-  review the plan".
+  needs one, name it by its quoted title and its card key or
+  session's name, such as "'Tent size: two people or four?' on
+  DEMO-77". Never use a `Q` number, the card's own or the one
+  `hub waiting` gave: the answer screens show neither, and only
+  `/board` shows the second.
+- `/q` shows each wait that `hub waiting` lists, one per screen. A
+  card or session question shows with its choices, and a flag wait
+  with its saved text. The `apv`, `card`, `rev`, `tab` and fault
+  lines each get a screen too. Leave all of them out of your text.
+- On a flag wait, the user can press `x` in `/q`. The screen then
+  ends the wait with `hub unflag`, with the reason
+  `ended by the user`, and sends your chat no message. Do not run
+  `hub unflag` for it, and relay nothing.
+- When the user answers a session question in your chat, record it
+  with `hub answer --wait <id> "<answer>"`, never by a `Q` number,
+  and do not show its echo line. Find the ID by the question's
+  session and title with the `jq` command in
+  [session-waits.md](session-waits.md)'s "Answer or end a session
+  question". Then send the answer to the session that asked, except
+  in the two cases that section names.
 - The user may answer in your chat, such as `B` after you named one
   question. Record it with `hub answer` by card key and card number,
   such as `hub answer DEMO-77 Q4 "B"`, as SKILL.md's "Questions for
@@ -207,14 +225,17 @@ there repeats the screen, so:
   card's worker.
 - An answer screen runs `hub answer` itself. It then sends your chat
   a message that starts "The user answered a card question", with
-  `Card:`, `Question:` and `Answer:` lines. A `Note:` line follows
-  when the save may have gone wrong. Never run `hub answer` for that
-  message, since the answer is already on the card and a second run
+  `Card:`, `Question:` and `Answer:` lines. For a session question it
+  starts "The user answered a session question", with `Session:`,
+  `Wait:`, `Question:` and `Answer:` lines. The `Wait:` line holds
+  the wait's ID, such as `sq:7`. A `Note:` line follows when the
+  save may have gone wrong. Never run `hub answer` for that message,
+  since the answer is already saved. On a card question, a second run
   adds a second answer.
-- Relay an answer message with no `Note:` line: `hub send` the card's
-  worker a message that quotes the question's title and the answer.
-  Send it with `--file`, as SKILL.md's "Send to a session" says for a
-  message that holds quotes:
+- Relay a card answer message with no `Note:` line: `hub send` the
+  card's worker a message that quotes the question's title and the
+  answer. Send it with `--file`, as SKILL.md's "Send to a session"
+  says for a message that holds quotes:
 
       hub send --run "<run folder>" <worker> --file <path>
 
@@ -224,19 +245,28 @@ there repeats the screen, so:
   When it lists no worker for the card, send nothing; its next worker
   reads the answer on the card. In an auto run, send it to the hub of
   the auto run instead, as the `auto-run` skill says.
+- Relay a session answer message with no `Note:` line to the session
+  its `Session:` line names, with `--file` as above. Send nothing
+  when you or the hub before you asked the question, or when that
+  session is gone. [session-waits.md](session-waits.md)'s "Answer or
+  end a session question" owns these rules.
 - Check a message with a `Note:` line before you relay it. A `Note:`
   line that contains:
-  - `hub answer timed out`: read `card show KEY`. Relay the answer
-    only when the card shows it. Otherwise tell the user it is
-    missing.
+  - `hub answer timed out`: on a card answer, read `card show KEY`,
+    and relay the answer only when the card shows it. On a session
+    answer, run `hub waiting --run "<run folder>"` and look for the
+    question by its title and session, since `hub waiting` prints
+    the `Wait:` ID only for a held question. Relay the answer only
+    when it is no longer listed. Otherwise tell the user the answer
+    is missing.
   - `saved on a different question`: relay nothing. Tell the user the
     answer went to the question the note names, and quote both
     titles.
   - `still shows it open`: relay the answer, then remove the question
     with `card edit`, as "End each message with hub waiting" says for
     an answer that stays open.
-- A hub whose prompt does not say its screen shows the questions
-  pastes `hub waiting` output as SKILL.md says, even in Pi.
+- A hub whose prompt does not say its screen shows all that waits on
+  the user pastes `hub waiting` output as SKILL.md says, even in Pi.
 
 ## A question file
 

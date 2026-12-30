@@ -165,6 +165,14 @@ impl InMemoryHerdr {
         }
         let closed = self.closed_tabs.borrow();
         agents.retain(|agent| !closed.contains(&agent.tab_id));
+        // As in Herdr, a pane reads as unmarked after `clear_marks`.
+        let cleared = self.cleared.borrow();
+        for agent in &mut agents {
+            if cleared.contains(&agent.pane_id) {
+                agent.marked = false;
+                agent.marked_on_idle_or_done = false;
+            }
+        }
         agents
     }
 
@@ -1227,6 +1235,17 @@ pub fn read_saved_waits(state_folder: &Path) -> Vec<Value> {
     file["waits"].as_array().unwrap().clone()
 }
 
+/// Returns whether the session waits file says the first pass of
+/// `sync_marks` ran. A missing file says it did not.
+pub fn read_migrated(test_tools: &TestTools) -> bool {
+    let path = test_tools.state_folder().join("hub/session-waits.json");
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file["migrated"].as_bool().unwrap()
+}
+
 /// Returns each line of the wait log in `state_folder` as JSON.
 pub fn read_wait_log(state_folder: &Path) -> Vec<Value> {
     let log = fs::read_to_string(state_folder.join("hub/session-waits-log.jsonl"));
@@ -1277,6 +1296,7 @@ pub fn make_agent(name: &str, status: AgentStatus) -> Agent {
         workspace_id: "w1".to_owned(),
         focused: false,
         marked: false,
+        marked_on_idle_or_done: false,
         state_seq: 1,
         folders: Vec::new(),
         machine: None,

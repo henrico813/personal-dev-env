@@ -301,10 +301,17 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
         Command::Waiting {
             run: _,
             set_count: None,
+            json: false,
         } => waiting::run_waiting(&tools, &now),
         Command::Waiting {
             run: _,
+            set_count: None,
+            json: true,
+        } => waiting::run_waiting_json(&tools, &now),
+        Command::Waiting {
+            run: _,
             set_count: Some(count),
+            json: _,
         } => waiting::run_set_count(&tools, *count),
         Command::Rules { run, command } => {
             let run = find_run(&RunArg { run: run.clone() })?;
@@ -527,7 +534,7 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             alive::run_alive(&tools, &session, &now)
         }
         Command::Requests { json } => requests::run_requests(&tools, *json, now.timestamp()),
-        Command::Go => sidebar::run_go(&tools),
+        Command::Go { name } => sidebar::run_go(&tools, name.as_ref()),
         Command::Gather => sidebar::run_gather(&tools),
         Command::Desk { step } => match step {
             None => sidebar::run_desk(&tools, &home),

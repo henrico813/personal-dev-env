@@ -8,12 +8,15 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use hub::commands::away::run_away;
+use hub::commands::flag::run_flag;
 use hub::commands::handoff::run_adopt;
+use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError, Workspace};
 use hub::external::programs::Programs;
 use hub::external::programs::pi::PiProgram;
-use hub::shared::Tools;
 use hub::shared::run_folder::RunFolder;
+use hub::shared::{AgentName, Tools};
 use hub::watch::background::start_in_background;
 use hub::watch::jobs::JobPaths;
 use hub::watch::wait::{WaitRequest, run_wait};
@@ -26,7 +29,8 @@ use serde_json::{Value, json};
 
 use common::{
     InMemoryHerdr, InMemoryProgram, OpenCodeRow, TempFolder, TestTools, make_agent,
-    make_opencode_session, make_time, read_events, read_script_calls, write_opencode_db,
+    make_opencode_session, make_time, make_time_1830, read_events, read_script_calls,
+    write_opencode_db,
 };
 
 /// The worker most tests watch, named after its card as hubs name
@@ -939,7 +943,37 @@ fn run_watch_logs_herdr_error_then_continues() {
         String::from_utf8(log).unwrap(),
         "hub watch: herdr: no server at /run/herdr.sock\n"
     );
-    assert_eq!(test_tools.herdr.marks.borrow().len(), 1);
+    // The second check and the mark sync each mark the blocked worker,
+    // since the fake Herdr does not show a mark it was asked to set.
+    let worker_pane = format!("w1:{WORKER}");
+    let marks = test_tools.herdr.marks.borrow();
+    let marked_panes: Vec<&str> = marks.iter().map(|(pane, _)| pane.as_str()).collect();
+    assert_eq!(marked_panes, [worker_pane.as_str(), worker_pane.as_str()]);
+}
+
+/// A "needs you" mark with no wait behind it sends the user to a pane
+/// that needs nothing. The watch clears it in its first check, so no
+/// command has to run for the mark to go.
+#[test]
+fn run_watch_clears_mark_without_wait() {
+    let mut test_tools = TestTools::new();
+    make_watched_run(&mut test_tools);
+    test_tools.herdr.agents.push(Agent {
+        marked: true,
+        marked_on_idle_or_done: true,
+        ..make_agent("lint-fix", AgentStatus::Idle)
+    });
+    // The first pass ran on this PC before, so this mark is stale.
+    let waits = json!({"migrated": true, "next_id": 1, "waits": []});
+    let folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("session-waits.json"), waits.to_string()).unwrap();
+    let options = make_options(&test_tools, Path::new("moshi-hook"), 1);
+    let mut log = Vec::new();
+
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+
+    assert_eq!(*test_tools.herdr.cleared.borrow(), ["w1:lint-fix"]);
 }
 
 /// Runs one watch check on this machine, with `kanban-hub-1`, and a
@@ -1067,6 +1101,142 @@ fn run_watch_phones_once_per_failed_update() {
     ];
     assert_eq!(read_script_calls(&notifier), [notice, notice]);
     assert!(log.is_empty(), "{}", String::from_utf8_lossy(&log));
+}
+
+/// Adds the idle session `name` to Herdr and flags it, as
+/// `hub flag <name>` does.
+fn add_flagged_session(test_tools: &mut TestTools, name: &str) {
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent(name, AgentStatus::Idle));
+    let name: AgentName = name.parse().unwrap();
+    let now = make_time_1830();
+    run_flag(
+        &test_tools.tools(),
+        Some(&name),
+        "needs the API key",
+        true,
+        None,
+        &now,
+    )
+    .unwrap();
+}
+
+/// While the user is away, the phone is the only place a new wait
+/// shows, so each one must reach it once. While the user is here, and
+/// for the waits listed when they leave, the phone stays quiet, or the
+/// user learns to ignore it.
+#[test]
+fn run_watch_phones_new_waits_while_away() {
+    let mut test_tools = TestTools::new();
+    let notifier = test_tools.write_script("moshi-hook", "", "", 0);
+    let options = make_options(&test_tools, &notifier, 1);
+    let mut log = Vec::new();
+
+    // Two waits filed while the user is here send nothing.
+    add_flagged_session(&mut test_tools, "docs-fix");
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+    add_flagged_session(&mut test_tools, "pr-143-review");
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+    // The first check after the user leaves finds only waits they saw.
+    run_away(&test_tools.tools(), &make_time_1830()).unwrap();
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+    // A wait filed while away is sent at the next check, and only then.
+    add_flagged_session(&mut test_tools, "deploy-notes");
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+    run_watch(&test_tools.tools(), &options, &mut log).unwrap();
+
+    let notice = [
+        "notify",
+        "--strict",
+        "--source",
+        "hub",
+        "--title",
+        "1 new wait",
+        "deploy-notes needs the API key",
+    ];
+    assert_eq!(read_script_calls(&notifier), [notice]);
+    assert!(log.is_empty(), "{}", String::from_utf8_lossy(&log));
+}
+
+/// Moshi refuses pushes past its rate limit. A wait whose notice was
+/// refused must stay unrecorded, or it never reaches the phone.
+#[test]
+fn run_watch_resends_wait_notice_after_refusal() {
+    let mut test_tools = TestTools::new();
+    let notifier = test_tools.write_script("moshi-hook", "", "rate limit reached", 1);
+    let options = make_options(&test_tools, &notifier, 1);
+    run_away(&test_tools.tools(), &make_time_1830()).unwrap();
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+
+    add_flagged_session(&mut test_tools, "deploy-notes");
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+    test_tools.write_script("moshi-hook", "", "", 0);
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+
+    let notice = [
+        "notify",
+        "--strict",
+        "--source",
+        "hub",
+        "--title",
+        "1 new wait",
+        "deploy-notes needs the API key",
+    ];
+    assert_eq!(read_script_calls(&notifier), [notice, notice]);
+}
+
+/// Gives the card `DEMO-KB-001` one open question, a wait that the
+/// board read lists only while the card read works.
+fn add_card_question(test_tools: &mut TestTools) {
+    let key = "DEMO-KB-001";
+    test_tools
+        .cards
+        .stages
+        .insert(key.to_owned(), Stage::Active);
+    let item = OpenItem {
+        number: 1,
+        asked: None,
+        text: "Deploy tonight?".to_owned(),
+        lines: vec!["- A. Yes.".to_owned(), "- B. No.".to_owned()],
+    };
+    let note = CardNote {
+        project: "Demo".to_owned(),
+        open_questions: vec![item],
+        ..CardNote::default()
+    };
+    test_tools.cards.card_notes.insert(key.to_owned(), note);
+}
+
+/// A card read can fail now and then, such as when it times out.
+/// That pass's list may be short, so it must send and drop nothing, or
+/// the next good read sends the card's old question as new.
+#[test]
+fn run_watch_skips_notice_on_card_failure() {
+    let mut test_tools = TestTools::new();
+    let notifier = test_tools.write_script("moshi-hook", "", "", 0);
+    let options = make_options(&test_tools, &notifier, 1);
+    add_card_question(&mut test_tools);
+    run_away(&test_tools.tools(), &make_time_1830()).unwrap();
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+
+    add_flagged_session(&mut test_tools, "deploy-notes");
+    test_tools.cards.read_error = Some("card: no default vault".to_owned());
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+    test_tools.cards.read_error = None;
+    run_watch(&test_tools.tools(), &options, &mut Vec::new()).unwrap();
+
+    let notice = [
+        "notify",
+        "--strict",
+        "--source",
+        "hub",
+        "--title",
+        "1 new wait",
+        "deploy-notes needs the API key",
+    ];
+    assert_eq!(read_script_calls(&notifier), [notice]);
 }
 
 /// Moshi refuses pushes past its rate limit, so a refused update notice

@@ -1,12 +1,13 @@
 mod common;
 
-use hub::commands::ask::run_ask_session;
+use hub::commands::ask::{WaitReply, run_answer_wait, run_ask_session};
 use hub::commands::flag::{run_flag, run_unflag};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError};
 use hub::shared::{AgentName, HubError, Tools};
 
 use common::{
-    InMemoryHerdr, QUESTION, TestTools, make_agent, make_time_1830, read_saved_waits, read_wait_log,
+    InMemoryHerdr, QUESTION, TestTools, make_agent, make_time_1830, read_migrated,
+    read_saved_waits, read_wait_log,
 };
 
 /// Herdr with one idle agent, `docs-fix`, in pane `w4:p2`.
@@ -260,7 +261,8 @@ fn run_flag_twice_replaces_and_logs_text() {
 
 /// Herdr can fail after the wait is saved. The reason must stay
 /// saved, so `hub waiting` still tells the user what the session waits
-/// on, and the error must say the wait was saved.
+/// on, and the command succeeds with a last line that says the marks
+/// are not synced.
 #[test]
 fn run_flag_keeps_wait_when_mark_fails() {
     let test_tools = make_tools_with_worker();
@@ -279,13 +281,102 @@ fn run_flag_keeps_wait_when_mark_fails() {
         &make_time_1830(),
     );
 
-    let Err(HubError::PartlyDone { done, .. }) = result else {
-        panic!("expected PartlyDone");
-    };
-    assert_eq!(done, "saved the wait flag:docs-fix");
+    let outcome = result.unwrap();
+    assert_eq!(
+        outcome.lines.last().unwrap(),
+        "Marks not synced: herdr is not running"
+    );
     let waits = read_saved_waits(test_tools.state_folder());
     assert_eq!(waits.len(), 1);
     assert_eq!(waits[0]["text"], "review the plan");
+}
+
+/// A first pass that went on after a failed read of Herdr's agents
+/// would write `migrated` with no wait, and the next pass would clear
+/// every mark set before the update. The failed read ends the sync
+/// before any write, so the marked session can still get its wait.
+#[test]
+fn run_flag_keeps_marks_when_list_fails() {
+    let mut test_tools = make_tools_with_worker();
+    test_tools.herdr.agents.push(Agent {
+        marked: true,
+        marked_on_idle_or_done: true,
+        ..make_agent("lint-fix", AgentStatus::Idle)
+    });
+    let name: AgentName = "docs-fix".parse().unwrap();
+    test_tools.herdr.fail_next(
+        "list_agents",
+        HerdrError::Failed("herdr is not running".to_owned()),
+    );
+
+    let result = run_flag(
+        &test_tools.tools(),
+        Some(&name),
+        "review the plan",
+        true,
+        None,
+        &make_time_1830(),
+    );
+
+    let outcome = result.unwrap();
+    assert_eq!(
+        outcome.lines.last().unwrap(),
+        "Marks not synced: herdr is not running"
+    );
+    assert!(!read_migrated(&test_tools));
+    let waits = read_saved_waits(test_tools.state_folder());
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0]["session"], "docs-fix");
+    assert!(test_tools.herdr.cleared.borrow().is_empty());
+}
+
+/// The user unflags a session flagged before waits were saved. The
+/// unflag clears the mark itself, so the first pass that follows must
+/// save no `flagged before 1.0` wait for the session just unflagged.
+#[test]
+fn run_unflag_saves_no_old_mark_wait() {
+    let mut test_tools = make_tools_with_worker();
+    test_tools.herdr.agents[0].marked = true;
+    test_tools.herdr.agents[0].marked_on_idle_or_done = true;
+    let name: AgentName = "docs-fix".parse().unwrap();
+
+    run_unflag(
+        &test_tools.tools(),
+        &name,
+        "answered",
+        true,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    assert_eq!(*test_tools.herdr.cleared.borrow(), ["w4:p2"]);
+    assert!(read_saved_waits(test_tools.state_folder()).is_empty());
+}
+
+/// A session's question is a wait, so its pane shows the mark at
+/// once, and the answer ends the wait and clears the mark. Without
+/// the sync, each would wait for the watcher, which syncs each minute.
+#[test]
+fn run_ask_session_marks_pane_until_answered() {
+    let mut test_tools = make_tools_with_worker();
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    assert_eq!(test_tools.herdr.marks.borrow().len(), 1);
+    assert_eq!(test_tools.herdr.marks.borrow()[0].0, "w4:p2");
+    // The fake Herdr does not show a mark it was asked to set.
+    test_tools.herdr.agents[0].marked = true;
+    let id = read_saved_waits(test_tools.state_folder())[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let answer = WaitReply::Answer("A".to_owned());
+
+    run_answer_wait(&test_tools.tools(), &id, answer, &now).unwrap();
+
+    assert_eq!(*test_tools.herdr.cleared.borrow(), ["w4:p2"]);
 }
 
 /// Herdr can fail after the wait is ended. The error must say the wait

@@ -1,14 +1,16 @@
 //! Runs `hub flag` and `hub unflag`, which save and end a session's
-//! flag wait and set the sidebar's "needs you" mark.
+//! flag wait. `sync_marks` then sets or clears a worker's "needs you"
+//! mark, and the commands set a hub's row themselves.
 
 use std::path::Path;
 
 use jiff::Zoned;
 
 use super::{Outcome, sidebar};
-use crate::external::herdr::{Agent, AgentStatus};
+use crate::external::herdr::Agent;
 use crate::shared::waits::{
-    SessionWait, SessionWaitKind, WaitEnd, close_session_wait, save_session_wait,
+    SessionWait, SessionWaitKind, WaitEnd, choose_marked_states, close_session_wait, is_row_synced,
+    save_session_wait, sync_marks_or_warn,
 };
 use crate::shared::{AgentName, HubError, Tools, facts};
 
@@ -25,8 +27,9 @@ use crate::shared::{AgentName, HubError, Tools, facts};
 /// `on_this_machine`. Herdr's error, saving and marking nothing, when
 /// it cannot find the session, as for a name it does not list.
 /// `HubError::File` as `save_session_wait`.
-/// `HubError::PartlyDone` when the wait was saved and the mark was not
-/// set.
+/// `HubError::PartlyDone` when the wait was saved and the mark of a
+/// hub's row was not set. A failed sync of a worker's mark is no
+/// error, and prints a last line that starts `Marks not synced`.
 pub fn run_flag(
     tools: &Tools<'_>,
     name: Option<&AgentName>,
@@ -67,8 +70,9 @@ pub fn run_flag(
         None
     };
     // The wait is saved first, so a failed mark never loses its text.
-    match (show_needs_you(tools, &agent, on_this_machine), saved_id) {
-        (Ok(()), _) => {}
+    let marked = show_mark_or_sync(tools, &agent, on_this_machine, now);
+    let warning = match (marked, saved_id) {
+        (Ok(warning), _) => warning,
         (Err(error), Some(id)) => {
             return Err(HubError::PartlyDone {
                 done: format!("saved the wait {id}"),
@@ -76,10 +80,11 @@ pub fn run_flag(
             });
         }
         (Err(error), None) => return Err(error),
-    }
+    };
     outcome
         .lines
         .extend(refresh_go_to_list(tools, on_this_machine));
+    outcome.lines.extend(warning);
     Ok(outcome)
 }
 
@@ -95,7 +100,8 @@ pub fn run_flag(
 /// a line break. `HubError::File` as `close_session_wait`. Herdr's
 /// error when no flag wait was ended and Herdr fails, as for a session
 /// with no wait and no pane. `HubError::PartlyDone` when the wait was
-/// ended and Herdr failed for any reason but a missing session.
+/// ended and Herdr failed for any reason but a missing session. A
+/// failed sync of a worker's mark is no error, as in `run_flag`.
 pub fn run_unflag(
     tools: &Tools<'_>,
     name: &AgentName,
@@ -113,9 +119,10 @@ pub fn run_unflag(
         None
     };
     let mut outcome = Outcome::from_line(format!("unflagged {}", name.as_str()));
-    match (clear_needs_you(tools, name, on_this_machine), ended) {
+    let cleared = clear_mark_and_sync(tools, name, on_this_machine, now);
+    let warning = match (cleared, ended) {
         // A mark set before waits were saved has no record to end.
-        (Ok(()), _) => {}
+        (Ok(warning), _) => warning,
         (Err(error), Some(_)) if facts::is_missing_session(&error) => {
             outcome
                 .lines
@@ -129,10 +136,11 @@ pub fn run_unflag(
             });
         }
         (Err(error), None) => return Err(error),
-    }
+    };
     outcome
         .lines
         .extend(refresh_go_to_list(tools, on_this_machine));
+    outcome.lines.extend(warning);
     Ok(outcome)
 }
 
@@ -151,6 +159,44 @@ fn read_why<'a>(why: &'a str, command: &str) -> Result<&'a str, HubError> {
     Ok(why)
 }
 
+/// Shows the mark of the flag just set, through `sync_marks` for a
+/// worker on this PC, whose warning line it returns when the sync
+/// fails. A hub's row and a session on another machine get the mark
+/// here, since `sync_marks` changes neither.
+fn show_mark_or_sync(
+    tools: &Tools<'_>,
+    agent: &Agent,
+    on_this_machine: bool,
+    now: &Zoned,
+) -> Result<Option<String>, HubError> {
+    let is_synced = on_this_machine && is_row_synced(tools, agent)?;
+    if is_synced {
+        return Ok(sync_marks_or_warn(tools, now.timestamp()));
+    }
+    show_needs_you(tools, agent, on_this_machine)?;
+    Ok(None)
+}
+
+/// Removes the marks of the session `name`, then runs `sync_marks`
+/// for a worker on this PC, which marks it again when it is blocked
+/// or has another saved wait. The clear comes first, so the first pass
+/// of `sync_marks` saves no wait for a mark the user just removed.
+fn clear_mark_and_sync(
+    tools: &Tools<'_>,
+    name: &AgentName,
+    on_this_machine: bool,
+    now: &Zoned,
+) -> Result<Option<String>, HubError> {
+    let agent = tools.herdr.get_agent(name.as_str())?;
+    let away = shows_away_word(tools, &agent.pane_id, on_this_machine)?;
+    tools.herdr.clear_marks(&agent.pane_id, away)?;
+    let is_synced = on_this_machine && is_row_synced(tools, &agent)?;
+    if is_synced {
+        return Ok(sync_marks_or_warn(tools, now.timestamp()));
+    }
+    Ok(None)
+}
+
 /// Shows "needs you" on the agent's pane, in the states
 /// `choose_marked_states` gives.
 fn show_needs_you(tools: &Tools<'_>, agent: &Agent, on_this_machine: bool) -> Result<(), HubError> {
@@ -158,18 +204,6 @@ fn show_needs_you(tools: &Tools<'_>, agent: &Agent, on_this_machine: bool) -> Re
     tools
         .herdr
         .mark_needs_you(&agent.pane_id, choose_marked_states(agent.status), away)?;
-    Ok(())
-}
-
-/// Removes the "needs you" mark from the pane of the session `name`.
-fn clear_needs_you(
-    tools: &Tools<'_>,
-    name: &AgentName,
-    on_this_machine: bool,
-) -> Result<(), HubError> {
-    let agent = tools.herdr.get_agent(name.as_str())?;
-    let away = shows_away_word(tools, &agent.pane_id, on_this_machine)?;
-    tools.herdr.clear_marks(&agent.pane_id, away)?;
     Ok(())
 }
 
@@ -199,45 +233,4 @@ fn refresh_go_to_list(tools: &Tools<'_>, on_this_machine: bool) -> Option<String
     }
     let error = sidebar::sync_go_to_list(tools).err()?;
     Some(format!("could not set the go to list: {error}"))
-}
-
-/// Returns the states that show the mark. A blocked session gets it
-/// on blocked alone, so the mark clears once the session works again.
-/// Every other status gets it on idle and done.
-fn choose_marked_states(status: AgentStatus) -> &'static [AgentStatus] {
-    match status {
-        AgentStatus::Blocked => &[AgentStatus::Blocked],
-        AgentStatus::Working | AgentStatus::Idle | AgentStatus::Done | AgentStatus::Unknown => {
-            &[AgentStatus::Idle, AgentStatus::Done]
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A blocked session marked on idle too would still show "needs
-    /// you" after the user answers and work continues. A working session
-    /// marked on working would show it while it still works.
-    #[test]
-    fn choose_marked_states_follows_status() {
-        let cases = [
-            (
-                "idle",
-                AgentStatus::Idle,
-                &[AgentStatus::Idle, AgentStatus::Done][..],
-            ),
-            (
-                "working",
-                AgentStatus::Working,
-                &[AgentStatus::Idle, AgentStatus::Done][..],
-            ),
-            ("blocked", AgentStatus::Blocked, &[AgentStatus::Blocked][..]),
-        ];
-
-        for (case_name, status, expected) in cases {
-            assert_eq!(choose_marked_states(status), expected, "{case_name}");
-        }
-    }
 }

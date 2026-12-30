@@ -15,7 +15,7 @@ use serde::Serialize;
 use super::card_state::{CardState, Readiness};
 use super::control::wrap_output_error;
 use super::draw::{count_active, count_failing_prs, count_in_review};
-use super::groups::{self, Group};
+use super::groups;
 use super::queue::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
 use super::since;
 use crate::commands::Outcome;
@@ -24,6 +24,7 @@ use crate::shared::away::{self, SavedTime};
 use crate::shared::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
+use crate::shared::waits::{SessionWait, Wait};
 use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
@@ -37,17 +38,19 @@ const TODO_LIMIT: usize = 20;
 struct BoardJson {
     /// The time of the read, such as `15:06`.
     read_at: String,
-    /// The count WAITING ON YOU's heading shows. It counts rows, not
-    /// questions. Each card with a question or a waiting session is one
-    /// row, and so is each waiting session with no card. The strip
-    /// does not show it. It stays for a Pi hub started before an
-    /// install, whose older regent rejects a reply without it.
+    /// The length of `waits`, which the sidebar count and the first
+    /// line of `hub waiting` show too.
     waiting_count: usize,
+    /// Everything that waits on the user, in list order.
+    waits: Vec<Wait>,
     /// Every waiting question, newest asked first, undated last.
     questions: Vec<QuestionJson>,
+    /// Each saved session question, oldest first, which `/q` answers
+    /// through `hub answer --wait`.
+    session_questions: Vec<SessionQuestionJson>,
     /// Each session that waits on the user in its tab, by name, as
-    /// `BoardReading.waiting` holds them. The strip counts them beside the
-    /// questions.
+    /// `BoardReading.waiting` holds them. The strip counts them in
+    /// `waiting_count`, not on their own.
     waiting_sessions: Vec<SessionJson>,
     active: ActiveJson,
     in_review: ReviewJson,
@@ -143,6 +146,20 @@ struct QuestionJson {
     asked_on: Option<Date>,
 }
 
+/// One question a session asked with `hub ask --session`, such as
+/// `sq:7` from `docs-fix`, split as a card question is.
+#[derive(Debug, Serialize)]
+struct SessionQuestionJson {
+    id: String,
+    session: String,
+    title: String,
+    text: Vec<String>,
+    choices: Vec<ChoiceLine>,
+    recommended: Option<String>,
+    recommended_why: String,
+    if_no_reply: Option<String>,
+}
+
 /// One session that waits in its tab, such as name `docs-fix` with why
 /// `blocked`.
 #[derive(Debug, Serialize)]
@@ -210,10 +227,6 @@ fn build_board_json(
     every_todo: bool,
 ) -> BoardJson {
     let groups = groups::build_groups(queue);
-    let waiting_count = groups
-        .iter()
-        .find(|(group, _)| *group == Group::NeedsYou)
-        .map_or(0, |(_, items)| items.len());
     let mut questions: Vec<&OpenQuestion> = queue.questions.iter().collect();
     // `read_board_reading` puts the oldest first. A stable sort keeps the key
     // and number order of questions asked on one day.
@@ -248,10 +261,16 @@ fn build_board_json(
     };
     BoardJson {
         read_at: queue.read_at.clone(),
-        waiting_count,
+        waiting_count: queue.waits.len(),
+        waits: queue.waits.clone(),
         questions: questions
             .into_iter()
             .map(|question| build_question(queue, question))
+            .collect(),
+        session_questions: queue
+            .session_questions
+            .iter()
+            .map(build_session_question)
             .collect(),
         waiting_sessions: queue
             .waiting
@@ -375,5 +394,25 @@ fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson
         recommended_why,
         if_no_reply: parts.if_no_reply,
         asked_on: question.asked_on,
+    }
+}
+
+/// Returns one saved session question with its lines split into parts,
+/// as `build_question` splits a card question.
+fn build_session_question(record: &SessionWait) -> SessionQuestionJson {
+    let parts = split_question(&record.list_question_lines());
+    let (recommended, recommended_why) = match &parts.recommended_line {
+        Some(line) => find_recommended(line, &parts.choices),
+        None => (None, String::new()),
+    };
+    SessionQuestionJson {
+        id: record.id.clone(),
+        session: record.session.clone(),
+        title: record.text.clone(),
+        text: parts.text,
+        choices: parts.choices,
+        recommended,
+        recommended_why,
+        if_no_reply: parts.if_no_reply,
     }
 }
