@@ -5,15 +5,18 @@
 
 use jiff::Zoned;
 
+use super::ask::find_pick_label;
 use super::waiting::{count_waits, show_count_and_away_on_hub};
 use super::{Outcome, picks};
 use crate::shared::away::{self, AwayStart, TimeForm, format_away_time};
+use crate::shared::questions::{ItemState, read_item_state, read_open_items, split_question};
 use crate::shared::{HubError, Tools, facts};
 
 /// Saves that the user is away since `now` and prints
 /// `Away since 17:51.`, or keeps the saved time and prints
 /// `Already away since 17:51.` It adds a line when it replaced an
-/// unreadable `away.json`, and a last line when the sidebar write fails.
+/// unreadable `away.json`, then the list `list_pick_candidates` makes,
+/// and a last line when the sidebar write fails.
 ///
 /// # Errors
 ///
@@ -47,8 +50,47 @@ pub fn run_away(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> {
             format_away_time(&since, now, TimeForm::Short)
         )],
     };
+    lines.extend(list_pick_candidates(tools));
     lines.extend(sync_away_on_sidebar(tools, now, true));
     Ok(Outcome { lines })
+}
+
+/// Returns the lines that list each open question whose `Recommended:`
+/// line names one choice, as `find_pick_label` reads it, such as
+/// `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`. A question asked while
+/// the user was here waits until a hub runs `hub picks add` on it, and
+/// only the hub can tell which ones must still wait. A question with
+/// a `Held:` line is left out, since `hub ask --wait` said the user
+/// decides it. Returns no line when no question can become a pick, and
+/// one line when the cards cannot be read.
+fn list_pick_candidates(tools: &Tools<'_>) -> Vec<String> {
+    let questions = match read_open_items(tools.cards) {
+        Ok(items) => items.questions,
+        Err(error) => return vec![format!("Open questions could not be read: {error}")],
+    };
+    // A held pick is listed with the questions, but it went ahead already.
+    let candidates: Vec<String> = questions
+        .iter()
+        .filter(|question| read_item_state(&question.lines) == ItemState::Question)
+        .filter(|question| split_question(&question.lines).held.is_none())
+        .filter_map(|question| {
+            let label = find_pick_label(&question.lines)?;
+            Some(format!(
+                "- {} {} (pick {label})",
+                question.format_id(),
+                question.title
+            ))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    // Each fixed line fits the 40 columns of a phone screen.
+    let mut lines = vec!["Questions that can go on as picks:".to_owned()];
+    lines.extend(candidates);
+    lines.push("For each one that need not wait, run".to_owned());
+    lines.push("hub picks add KEY Q<n>.".to_owned());
+    lines
 }
 
 /// Saves that the user is here and prints what `hub picks` prints, so

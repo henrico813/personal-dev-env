@@ -294,7 +294,25 @@ fn run_start_handoff_holds_card_and_row() {
         "## Acceptance Criteria\n\n- [ ] A failed upload retries.",
         "## Decisions\n\n- Retry three times.",
         "## Linked plans\n\n- DEMO-12 Retry uploads",
+    ];
+    for part in parts {
+        assert!(text.contains(part), "the handoff lacks {part:?}");
+    }
+}
+
+/// A worker files its own waits on its card with `hub ask`. Without the
+/// `--wait` line, a worker's merge question would go ahead as a pick
+/// while the user is away.
+#[test]
+fn run_start_handoff_names_hub_ask_wait() {
+    let test_tools = make_start_tools();
+
+    start_card(&test_tools, &make_options(Role::Impl), START_TIME).unwrap();
+
+    let (_, text) = read_written_handoff(&test_tools);
+    let parts = [
         "`hub ask DEMO-1 <file>`",
+        "`hub ask --wait <reason> DEMO-1 <file>`",
     ];
     for part in parts {
         assert!(text.contains(part), "the handoff lacks {part:?}");

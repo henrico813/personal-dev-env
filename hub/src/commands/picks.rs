@@ -127,8 +127,9 @@ fn format_reply_line(number: u8, pick: &OpenQuestion) -> String {
 ///
 /// `HubError::NotDone`, changing nothing, when the user is here and
 /// the card is on no live auto run's list, the card has no open
-/// question Q`number`, the item has a `Pick:` line already, or its
-/// `Recommended:` line names no choice as `find_pick_label` reads it.
+/// question Q`number`, the item has a `Pick:` line already, it has a
+/// `Held:` line, as `hub ask --wait` adds one, or its `Recommended:`
+/// line names no choice as `find_pick_label` reads it.
 /// While the user is here, the `is_on_live_run` error when Herdr, the
 /// runs folder or an `approved.md` cannot be read.
 pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Outcome, HubError> {
@@ -136,9 +137,18 @@ pub fn run_picks_add(tools: &Tools<'_>, key: &CardKey, number: u32) -> Result<Ou
     let item = find_open_item(tools, key, number)?;
     // A second `Pick:` line would read as a change from the first,
     // and only `hub picks change` logs a change.
-    if split_question(&item.lines).pick.is_some() {
+    let parts = split_question(&item.lines);
+    if parts.pick.is_some() {
         return Err(HubError::NotDone(format!(
             "{} Q{number} has a Pick: line already",
+            key.as_str()
+        )));
+    }
+    // `hub ask --wait` kept the reason, such as `merge`, since only
+    // the user decides this question.
+    if let Some(held) = parts.held {
+        return Err(HubError::NotDone(format!(
+            "{} Q{number} waits for the user: {held}. It cannot be a pick.",
             key.as_str()
         )));
     }

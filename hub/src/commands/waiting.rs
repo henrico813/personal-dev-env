@@ -425,7 +425,8 @@ fn format_age_note(wait: &Wait, now: Timestamp) -> String {
 }
 
 /// Returns the lines printed under a question's title. A held pick's
-/// `Pick:` and `Held:` lines print as one line.
+/// `Pick:` and `Held:` lines print as one line, and so does the
+/// `Held:` line of a question asked with `hub ask --wait`.
 fn format_item_lines(question: &OpenQuestion) -> Vec<String> {
     let Some(note) = format_held_note(&split_question(&question.lines)) else {
         return question.lines.clone();

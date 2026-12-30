@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use hub::board::{self, Hubs};
+use hub::commands::ask::AskMode;
 use hub::commands::at::{AtRequest, Recipients};
 use hub::commands::auto::AutoApproval;
 use hub::commands::cli::{
@@ -359,14 +360,21 @@ fn run_command(cli: &Cli) -> Result<Outcome, HubError> {
             values,
             session,
             pick,
+            wait,
         } => {
             let (target, file) = cli::read_ask_values(values, session.as_ref())?;
             let text = fs::read_to_string(file).map_err(|source| HubError::File {
                 path: file.to_path_buf(),
                 source,
             })?;
+            // clap refuses --pick with --wait, so at most one is set.
+            let mode = match (*pick, *wait) {
+                (true, _) => AskMode::Pick,
+                (false, Some(reason)) => AskMode::Wait(reason),
+                (false, None) => AskMode::PickWhileAway,
+            };
             match target {
-                AskTarget::Card(key) => ask::run_ask(&tools, &key, &text, *pick),
+                AskTarget::Card(key) => ask::run_ask(&tools, &key, &text, mode),
                 AskTarget::Session(name) => ask::run_ask_session(
                     &tools,
                     name,

@@ -33,8 +33,10 @@ const DEPENDS_ON: &str = "Depends on:";
 pub(crate) const PICK: &str = "Pick:";
 
 /// Starts the line that makes a pick a held pick. The line names the
-/// parts of the pick's work that still wait for the user. `hub` only
-/// reads the line. A `card edit` or a hand edit puts it on a card.
+/// parts of the pick's work that still wait for the user. A
+/// `card edit` or a hand edit puts it on a pick. On a question with no
+/// `Pick:` line, it names why the question can never become a pick,
+/// such as `merge`, and `hub ask --wait` adds it.
 pub(crate) const HELD: &str = "Held:";
 
 /// The starts of an item's field lines, which `hub ask` does not count
@@ -290,12 +292,15 @@ pub(crate) fn read_item_state(lines: &[String]) -> ItemState {
     }
 }
 
-/// Returns the line shown under a held pick's title, such as
-/// `Went ahead on A. Waits for you: data-shape.`, or `None` for an
-/// item that is not a held pick, such as one whose `Pick:` names no choice.
+/// Returns the line shown under the title of an item with a `Held:`
+/// line. A held pick gives `Went ahead on A. Waits for you:
+/// data-shape.` A question that `hub ask --wait` filed has no `Pick:`
+/// line and gives `Waits for you: merge.` Returns `None` for any other
+/// item, such as one whose `Pick:` names no choice.
 pub(crate) fn format_held_note(parts: &QuestionParts) -> Option<String> {
-    let (Some(choice), Some(held)) = (&parts.pick, &parts.held) else {
-        return None;
+    let held = parts.held.as_ref()?;
+    let Some(choice) = &parts.pick else {
+        return Some(format!("Waits for you: {held}."));
     };
     if !parts.choices.iter().any(|line| &line.label == choice) {
         return None;

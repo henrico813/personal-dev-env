@@ -366,8 +366,8 @@ fn build_card(card: &CardLine) -> Option<CardJson> {
 }
 
 /// Returns one question with its lines split into parts and its card's
-/// title from `queue.cards`. A held pick's `Went ahead on` line goes
-/// first in `text`.
+/// title from `queue.cards`. The line `format_held_note` makes for an
+/// item with a `Held:` line goes first in `text`.
 fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson {
     let mut parts = split_question(&question.lines);
     if let Some(note) = format_held_note(&parts) {
