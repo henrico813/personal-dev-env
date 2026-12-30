@@ -1,4 +1,4 @@
-//! Names the board's five pages, writes their help, and draws the
+//! Names the board's six pages, writes their help, and draws the
 //! fault and gauge lines on top of page 4. Read `Panel` and
 //! `format_machine_lines` first.
 
@@ -27,6 +27,7 @@ pub(super) const GLANCE_HELP: &[&str] = &[
     "SINCE YOU LEFT: each card that changed since your last visit, with its newest event.",
     "ACTIVE: the active cards, and how many have a worker at work now.",
     "IN REVIEW: the cards to review, and how many pull requests fail a check.",
+    "QUEUE: how many cards are todo, and how many of those can start.",
     "A red ! row on top is a fault, such as a stopped hub watcher. Tap it to open page 4.",
     "j, k or the arrow keys choose a row, as on the pages.",
     "From 100 columns wide, h, l or the left and right arrows move to the nearest row in the other column.",
@@ -34,11 +35,12 @@ pub(super) const GLANCE_HELP: &[&str] = &[
     "A WAITING ON YOU, ACTIVE or IN REVIEW row opens its details.",
     "A heading, a ! row or a SINCE YOU LEFT row opens its page.",
     "A + N more row opens its page with all its rows.",
-    "Press 1 to 5 to open a page. 4 opens the sessions and machine. Esc or q goes back.",
+    "Press 1 to 6 to open a page. 4 opens the sessions and machine, and 6 the queue. Esc or q goes back.",
     "Magenta waits on you, cyan works now, green is done or passing, yellow is held up, red is a problem, and dim is quiet.",
 ];
 
-/// The board's pages, in the order Tab and 1 to 5 open them.
+/// The board's pages, in the order 1 to 6 open them. Tab walks the
+/// first five and leaves out the queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Panel {
     Waiting,
@@ -46,18 +48,20 @@ pub(super) enum Panel {
     Active,
     Machine,
     Review,
+    Queue,
 }
 
 impl Panel {
-    pub(super) const ALL: [Panel; 5] = [
+    pub(super) const ALL: [Panel; 6] = [
         Panel::Waiting,
         Panel::Since,
         Panel::Active,
         Panel::Machine,
         Panel::Review,
+        Panel::Queue,
     ];
 
-    /// Returns the page's key, 1 to 5.
+    /// Returns the page's key, 1 to 6.
     pub(super) fn number(self) -> usize {
         Panel::ALL
             .iter()
@@ -67,9 +71,10 @@ impl Panel {
     }
 
     /// Returns the page Tab goes to, or `None`, the glance page, after
-    /// the last.
+    /// page 5 and from page 6. Tab never opens page 6.
     pub(super) fn find_next_panel(self) -> Option<Panel> {
-        Panel::ALL.get(self.number()).copied()
+        let next = Panel::ALL.get(self.number()).copied();
+        next.filter(|panel| *panel != Panel::Queue)
     }
 
     /// Returns the page's name in element ids, such as `waiting`.
@@ -80,6 +85,7 @@ impl Panel {
             Panel::Active => "active",
             Panel::Machine => "machine",
             Panel::Review => "review",
+            Panel::Queue => "queue",
         }
     }
 
@@ -92,6 +98,7 @@ impl Panel {
             Panel::Active => "ACTIVE",
             Panel::Machine => "SESSIONS AND MACHINE",
             Panel::Review => "IN REVIEW AND PULL REQUESTS",
+            Panel::Queue => "QUEUE",
         }
     }
 
@@ -100,15 +107,9 @@ impl Panel {
     pub(super) fn list_groups(self) -> &'static [Group] {
         match self {
             Panel::Waiting => &[Group::NeedsYou],
-            Panel::Active => &[
-                Group::Working,
-                Group::NoWorker,
-                Group::Idle,
-                Group::Blocked,
-                Group::Todo,
-                Group::Draft,
-            ],
+            Panel::Active => &[Group::Working, Group::NoWorker, Group::Idle, Group::Blocked],
             Panel::Review => &[Group::InReview, Group::OtherPrs],
+            Panel::Queue => &[Group::Ready, Group::WaitingOnDep, Group::Draft],
             Panel::Since | Panel::Machine => &[],
         }
     }
@@ -129,7 +130,7 @@ impl Panel {
             Panel::Active => &[
                 "ACTIVE",
                 "WORKING: a worker is at work now. NO WORKER: no session works on the card. IDLE: it has a worker, and none is at work.",
-                "BLOCKED: someone outside the hub has to act. UP NEXT: planned. DRAFT: an idea.",
+                "BLOCKED: someone outside the hub has to act.",
                 "Each row starts with its status: run, you, idle or none.",
                 "Tap a group to fold it, a row to read it.",
                 "On an UP NEXT card's page, s reads the model and asks before a worker starts. Enter starts it, and any other key or a tap cancels.",
@@ -150,6 +151,14 @@ impl Panel {
                 "OTHER PULL REQUESTS: the other open pull requests, failing first. Passing ones of no card share one row.",
                 "fails: a check failed. running: checks run. pass: checks pass.",
                 "The pull requests come from the prs tool's saved list.",
+            ],
+            Panel::Queue => &[
+                "QUEUE",
+                "READY: todo cards that can start now. WAITING ON DEP: todo cards held back by a card in depends_on, named on the line below. DRAFT: ideas, and todo cards with no criteria.",
+                "f shows one project at a time, then all again. The top line names it, such as [DevEnv].",
+                "o switches between in-progress first, the order card list gives, and needs-you first, which puts the cards that wait on you on top of each group.",
+                "A row that starts with you waits on you. Open it to read its next step.",
+                "Tap a group to fold it, a row to read it.",
             ],
         }
     }

@@ -1,4 +1,4 @@
-//! Draws the list pages 1, 3 and 5 and the details page, and lists
+//! Draws the list pages 1, 3, 5 and 6 and the details page, and lists
 //! the elements each holds, drawn or hidden. Read `draw_list` and
 //! `build_list_elements` first.
 
@@ -11,7 +11,7 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use super::elements::{
     Action, Element, HiddenBy, Kind, Place, build_back_element, build_text_element,
 };
-use super::groups::{Group, Item, Status, Target};
+use super::groups::{FilterAndSort, Group, Item, Sort, Status, Target};
 use super::panels::Panel;
 use super::pull_requests::CheckResult;
 use super::queue::{BoardReading, NO_HUB};
@@ -38,10 +38,12 @@ const TAG_WIDTH: usize = 7;
 
 /// What a list page shows.
 pub(super) struct ListScreen<'a> {
-    /// Page 1, 3 or 5, which names the breadcrumb.
+    /// Page 1, 3, 5 or 6, which names the breadcrumb.
     pub panel: Panel,
     pub groups: &'a [(Group, Vec<Item>)],
     pub lines: &'a [Line],
+    /// The project filter and the sort that page 6's top line names.
+    pub filter_and_sort: &'a FilterAndSort,
     /// The read the counts come from, or `None` before the first read.
     pub queue: Option<&'a BoardReading>,
     /// The bottom line's end, such as `read 10:42 0.6s`.
@@ -60,7 +62,7 @@ pub(super) fn draw_list(
     list: &mut ListState,
 ) {
     let [top, middle, bottom] = split_screen(area);
-    frame.render_widget(format_breadcrumb_line(screen), top);
+    frame.render_widget(format_breadcrumb_line(screen, usize::from(top.width)), top);
     let width = usize::from(middle.width);
     let items: Vec<ListItem> = screen
         .lines
@@ -507,14 +509,14 @@ pub(super) fn count_failing_prs(queue: Option<&BoardReading>) -> usize {
         .count()
 }
 
-/// Returns a list page's top line, its breadcrumb and then page 1's
-/// waiting count or page 3's ACTIVE counts.
-fn format_breadcrumb_line(screen: &ListScreen<'_>) -> TextLine<'static> {
+/// Returns a list page's top line, the breadcrumb and then page 1's
+/// waiting count, page 3's ACTIVE counts or page 6's filter and sort.
+/// Only page 6 reads `width`, to cut its project name so the line fits.
+fn format_breadcrumb_line(screen: &ListScreen<'_>, width: usize) -> TextLine<'static> {
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    let mut spans = vec![
-        Span::styled(format_page_title(screen.panel), bold),
-        Span::raw(BACK_GAP),
-    ];
+    let title = format_page_title(screen.panel);
+    let room = width.saturating_sub(title.chars().count() + BACK_GAP.len());
+    let mut spans = vec![Span::styled(title, bold), Span::raw(BACK_GAP)];
     match screen.panel {
         Panel::Waiting => spans.push(Span::styled(
             find_group_items(screen.groups, Group::NeedsYou)
@@ -527,9 +529,33 @@ fn format_breadcrumb_line(screen: &ListScreen<'_>) -> TextLine<'static> {
             screen.queue.and_then(|queue| queue.board.as_ref()),
             screen.color,
         )),
+        Panel::Queue => {
+            let words = format_filter_and_sort(screen.filter_and_sort, room);
+            spans.push(Span::raw(words));
+        }
         Panel::Since | Panel::Machine | Panel::Review => {}
     }
     TextLine::from(spans)
+}
+
+/// Returns page 6's filter and sort in `room` columns, such as
+/// `[DevEnv]  needs-you first`, or `all  in-progress first` with no
+/// filter. A project's name is cut to the room left beside the longer
+/// sort name, so the name keeps its width when `o` changes the sort.
+fn format_filter_and_sort(shown: &FilterAndSort, room: usize) -> String {
+    let sort_room = [Sort::InProgressFirst, Sort::NeedsYouFirst]
+        .map(|sort| sort.as_words().len())
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    let filter = match &shown.project {
+        None => "all".to_owned(),
+        Some(project) => {
+            let around_name = "[]".len() + BACK_GAP.len() + sort_room;
+            format!("[{}]", fit_text(project, room.saturating_sub(around_name)))
+        }
+    };
+    format!("{filter}{BACK_GAP}{}", shown.sort.as_words())
 }
 
 /// Returns one list line, `width` columns wide.

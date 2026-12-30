@@ -14,6 +14,7 @@ func TestClientRemovesFullApprovalTools(t *testing.T) {
 		".local/bin/pde-gh-guard",
 		".local/bin/pde-gh-write",
 		".local/bin/pde-pr-approve",
+		".local/bin/request",
 	} {
 		if !containsLine(text, target) {
 			t.Errorf("%s omits removal target %q", removeFileTemplate, target)

@@ -6,7 +6,8 @@ someone waits on. One pull request write sat unseen for 16 hours that
 way. The sweep looks for six kinds of lost work and writes them to
 ``$XDG_STATE_HOME/pde/sweep/latest.md``:
 
-- lost-requests: pde-gh-write requests nobody will approve or run
+- lost-requests: any tool's approval requests that nobody will approve
+  or run
 - stuck-cards: cards with no session and no ``next:`` note
 - review-cards-pr-done: review cards whose pull request merged or
   closed
@@ -46,8 +47,8 @@ KINDS = [
     "hub-leftovers",
 ]
 MAX_ITEMS = 10
-# pde-gh-write stops offering a pending request this long after its
-# last change.
+# pdev's approval programs, such as pde-gh-write, stop offering a
+# pending request this long after its last change.
 REQUEST_EXPIRY = timedelta(hours=4)
 # Approved and running requests finish in minutes, so one unchanged
 # for an hour lost its runner.
@@ -189,8 +190,8 @@ class Sweep:
         return "\n".join(lines) + "\n"
 
     def find_lost_requests(self) -> None:
-        """List pde-gh-write requests nobody will approve or run."""
-        for path in sorted((self.state / "pde/pr-write").glob("*.json")):
+        """List any tool's requests that nobody will approve or run."""
+        for path in sorted((self.state / "pde/approval").glob("*.json")):
             try:
                 record = json.loads(path.read_text())
             except (OSError, ValueError) as error:
@@ -458,7 +459,7 @@ class Sweep:
 
 
 def is_request_lost(record: dict[str, Any], now: datetime) -> bool:
-    """Tell whether a pde-gh-write request waits on nobody.
+    """Tell whether a request of any tool waits on nobody.
 
     A pending request is lost once the user dismissed it or it expired.
     An approved or running request is lost when it has not changed for
@@ -506,28 +507,52 @@ def read_updated(record: dict[str, Any]) -> datetime:
 
 
 def describe_request(record: dict[str, Any]) -> str:
-    """Return one line naming a request, its repo and its command.
+    """Return one line naming a request, where it acts and what it does.
 
     Args:
         record: One request file.
 
     Returns:
-        A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r pr
-        create | title``.
+        A line such as ``ab5246d8 pending 2026-11-11T23:28 o/r merge
+        #15 | title``. The text after the time comes from the ``card``
+        object in the file, as ``describe_approval_card`` shows.
     """
     dismissed = " dismissed" if record.get("dismissed") else ""
     updated = str(record.get("updated") or "-")[:16]
-    command = " ".join(record.get("args", [])[:2])
-    title = (
-        record.get("pr_title")
-        or record.get("title")
-        or record.get("session_title")
-        or "-"
-    )
-    return (
+    head = (
         f"{str(record.get('id', ''))[:8]} {record.get('state')}{dismissed}"
-        f" {updated} {record.get('repo') or '-'} {command} | {title}"
+        f" {updated}"
     )
+    # A file edited by hand may hold any JSON value as its card.
+    approval_card = record.get("card")
+    if not isinstance(approval_card, dict):
+        approval_card = {}
+    return f"{head} {describe_approval_card(approval_card)}"
+
+
+def describe_approval_card(card: dict[str, Any]) -> str:
+    """Return where a request acts, what it does and its subject.
+
+    Args:
+        card: The ``card`` object of a request file, which holds what
+            the approval popup shows.
+
+    Returns:
+        Text such as ``PROJ project Tracker close issue #12 | Save
+        fails``. A tool, action or target that is missing or not text
+        is left out, so a card with only a label and a place gives
+        ``PROJ project Tracker | -``. A place or subject that is
+        missing or not text shows as ``-``, so an empty card gives
+        ``- | -``.
+    """
+    text = {
+        key: value for key, value in card.items() if isinstance(value, str)
+    }
+    where = text.get("where") or "-"
+    parts = [where, text.get("tool"), text.get("action"), text.get("target")]
+    what = " ".join(part for part in parts if part)
+    subject = text.get("subject") or "-"
+    return f"{what} | {subject}"
 
 
 def list_live_runs(state: Path, now: datetime) -> list[Path]:

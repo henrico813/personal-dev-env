@@ -10,11 +10,11 @@ use hub::shared::HubError;
 use serde_json::json;
 
 use common::{
-    OpenCodeRow, TestTools, make_agent, make_refusal, make_time, make_time_1830, make_workspaces,
-    read_events, write_opencode_db,
+    OpenCodeRow, TestTools, approve_rules, make_agent, make_refusal, make_time, make_time_1830,
+    make_workspaces, read_events, write_opencode_db,
 };
 
-/// The model the newest `rules.md` line names.
+/// The model the newest approved `rules.md` line names.
 const MODEL: &str = "claude-code/claude-opus-5-5#medium";
 
 /// The Pi model `prepare_regent_hub` adds to `rules.md`. Its level is
@@ -39,14 +39,14 @@ fn make_handoff_tools() -> (TestTools, PathBuf) {
         },
     ];
     test_tools.own_pane = Some("w1:kanban-hub".to_owned());
+    let old_rule = "- old: start hubs with --model 'claude-code/old'.";
+    let new_rule = format!("- new: start hubs with `--model '{MODEL}'`.");
     fs::write(
         test_tools.run_path().join("rules.md"),
-        format!(
-            "- old: start hubs with --model 'claude-code/old'.\n\
-             - new: start hubs with `--model '{MODEL}'`.\n"
-        ),
+        format!("{old_rule}\n{new_rule}\n"),
     )
     .unwrap();
+    approve_rules(&test_tools.run_path(), &[old_rule, &new_rule]);
     let handoff = test_tools.path().join("hub-2.md");
     fs::write(&handoff, "# Handoff: run the hub\n").unwrap();
     (test_tools, handoff)
@@ -81,8 +81,10 @@ fn write_first_reply(test_tools: &TestTools, effort: &str) {
 fn prepare_regent_hub(test_tools: &mut TestTools, listed_row: &str) {
     let rules = test_tools.run_path().join("rules.md");
     let mut text = fs::read_to_string(&rules).unwrap();
-    text.push_str(&format!("- regent: `--regent-model '{REGENT_MODEL}'`.\n"));
+    let regent_rule = format!("- regent: `--regent-model '{REGENT_MODEL}'`.");
+    text.push_str(&format!("{regent_rule}\n"));
     fs::write(&rules, text).unwrap();
+    approve_rules(&test_tools.run_path(), &[&regent_rule]);
     test_tools.write_script("regent", "-e\n/x/regent.ts\n", "", 0);
     let table = format!("provider       model              context\n{listed_row}\n");
     test_tools.write_script("pi", &table, "", 0);
@@ -150,6 +152,67 @@ fn run_handoff_reports_effort_of_rules_model() {
     assert_eq!(started.len(), 1);
     assert_eq!(started[0].args[..2], ["--model", MODEL]);
     assert_eq!(started[0].kind, "opencode");
+}
+
+/// A model line the hub wrote by hand must not pick the next hub's
+/// model, or a hub could start the next one on a model the user never chose.
+#[test]
+fn run_handoff_ignores_unapproved_model_line() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+    let rules = test_tools.run_path().join("rules.md");
+    let mut text = fs::read_to_string(&rules).unwrap();
+    text.push_str("- start hubs with --model 'claude-code/hand-written'\n");
+    fs::write(&rules, text).unwrap();
+
+    let lines = run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert_eq!(
+        lines[0],
+        format!("started kanban-hub-2 on {MODEL}; its first reply ran at medium")
+    );
+}
+
+/// Old hub folders hold unapproved rules. Through the marker's date
+/// they must still pick the model, or each old hub loses its model
+/// at install. `run_next_hub` runs on 2026-11-11, before the date.
+#[test]
+fn run_handoff_uses_unapproved_line_while_marked() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+    let folder = test_tools.run_path();
+    let rule = format!("- start hubs with --model '{MODEL}'");
+    fs::write(folder.join("rules.md"), format!("{rule}\n")).unwrap();
+    fs::write(
+        folder.join("rules-adopt-pending"),
+        json!({"until": "2026-11-20"}).to_string(),
+    )
+    .unwrap();
+
+    run_next_hub(&test_tools, &handoff).unwrap();
+
+    let started = test_tools.herdr.started.borrow();
+    assert_eq!(started[0].args[..2], ["--model", MODEL]);
+}
+
+/// A hand-written `--regent-model` line must pick no model, and the
+/// error must send the hub to import it, not to edit `rules.md`.
+#[test]
+fn run_handoff_says_import_for_unapproved_line() {
+    let (test_tools, handoff) = make_handoff_tools();
+    let rules = test_tools.run_path().join("rules.md");
+    fs::write(&rules, format!("- `--regent-model '{REGENT_MODEL}'`\n")).unwrap();
+
+    let error = run_next_hub_in(&test_tools, &handoff, Some(Harness::Regent)).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{} has a --regent-model '...' line the user has not approved; run hub rules import",
+            rules.display()
+        )
+    );
+    assert!(test_tools.herdr.created_tabs.borrow().is_empty());
 }
 
 /// The next hub's session title is its name and then its handoff's
@@ -266,7 +329,7 @@ fn run_handoff_refuses_unlisted_model_before_start() {
     assert_eq!(
         error.to_string(),
         "pi does not list the model claude-bridge/claude-sonnet-5-5; \
-         fix the --regent-model line in rules.md"
+         run hub rules add with a --regent-model rule that names a model pi lists"
     );
     assert_eq!(error.exit_code(), 3);
     assert!(test_tools.herdr.created_tabs.borrow().is_empty());
@@ -320,12 +383,35 @@ fn run_handoff_warns_past_live_rule_limit() {
     let mut text = fs::read_to_string(&rules).unwrap();
     text.push_str(&"- a rule the user gave\n".repeat(40));
     fs::write(&rules, text).unwrap();
+    approve_rules(&test_tools.run_path(), &["- a rule the user gave"]);
 
     let lines = run_next_hub(&test_tools, &handoff).unwrap();
 
     assert_eq!(
         lines.last().unwrap(),
         "warning: 42 live rules, over 40; run hub rules prune and ask the user which to end"
+    );
+}
+
+/// The limit counts live rules only. Rules with no approval are not
+/// live, so counting them would tell the hub to prune rules that no
+/// hub reads. The 40 live rules are the two model lines plus 38.
+#[test]
+fn run_handoff_leaves_unapproved_out_of_limit() {
+    let (test_tools, handoff) = make_handoff_tools();
+    write_first_reply(&test_tools, "medium");
+    let rules = test_tools.run_path().join("rules.md");
+    let mut text = fs::read_to_string(&rules).unwrap();
+    text.push_str(&"- a rule the user gave\n".repeat(38));
+    text.push_str(&"- a rule the hub wrote\n".repeat(3));
+    fs::write(&rules, text).unwrap();
+    approve_rules(&test_tools.run_path(), &["- a rule the user gave"]);
+
+    let lines = run_next_hub(&test_tools, &handoff).unwrap();
+
+    assert!(
+        lines.iter().all(|line| !line.contains("live rules, over")),
+        "{lines:?}"
     );
 }
 
@@ -463,15 +549,12 @@ fn drop_regent_model(test_tools: &mut TestTools, _handoff: &Path) {
     test_tools.herdr.agents[0].kind = AgentKind::Pi;
 }
 
-/// The hub runs in Pi, and its `--regent-model` line has no level.
+/// The hub runs in Pi, and its approved `--regent-model` line has no level.
 fn drop_regent_level(test_tools: &mut TestTools, _handoff: &Path) {
     test_tools.herdr.agents[0].kind = AgentKind::Pi;
-    let rules = test_tools.run_path().join("rules.md");
-    fs::write(
-        rules,
-        "- `--regent-model 'claude-bridge/claude-sonnet-5-5'`\n",
-    )
-    .unwrap();
+    let rule = "- `--regent-model 'claude-bridge/claude-sonnet-5-5'`";
+    fs::write(test_tools.run_path().join("rules.md"), format!("{rule}\n")).unwrap();
+    approve_rules(&test_tools.run_path(), &[rule]);
 }
 
 /// Appending to a missing handoff would create it, and the next hub

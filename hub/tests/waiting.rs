@@ -462,14 +462,14 @@ fn run_waiting_prints_pending_approval_line() {
     let worker = make_agent("demo-impl", AgentStatus::Idle);
     let request = json!({
         "id": "aa0001",
+        "version": 1,
         "state": "pending",
-        "repo": "demo/app",
-        "args": ["pr", "merge", "20"],
+        "card": {"action": "merge", "target": "#20", "where": "demo/app"},
         "updated": Timestamp::now().to_string(),
         "pane_id": worker.pane_id,
     });
     test_tools.herdr.agents.push(worker);
-    let requests = test_tools.state_folder().join("pr-write");
+    let requests = test_tools.state_folder().join("approval");
     fs::create_dir(&requests).unwrap();
     fs::write(requests.join("aa0001.json"), request.to_string()).unwrap();
 
@@ -478,7 +478,7 @@ fn run_waiting_prints_pending_approval_line() {
     assert_eq!(outcome.lines[0], "1 wait on you: 1 approval.");
     // The time left counts down from the real clock, so it is not compared.
     let line = &outcome.lines[1];
-    let names_the_request = line.starts_with("apv Aaa0001 app #20 merge (");
+    let names_the_request = line.starts_with("apv Aaa0001 merge #20, demo/app (");
     let ends_with_command = line.ends_with(" left) /q");
     assert!(names_the_request && ends_with_command, "{line}");
     assert_eq!(outcome.lines.len(), 2);

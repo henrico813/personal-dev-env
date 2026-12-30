@@ -33,6 +33,8 @@ type cardReply struct {
 	FirstCriterion string   `json:"first_criterion"`
 	DependsOn      []string `json:"depends_on"`
 	CriteriaSHA256 string   `json:"criteria_sha256"`
+	// Why the newest card merged left this open card in its stage, or "".
+	MergeWait string `json:"merge_wait"`
 }
 
 // One Open Questions item in a cardReply. Asked prints null without a date.
@@ -77,6 +79,7 @@ func describeCard(c card.Card) cardReply {
 		FirstCriterion: firstCriterion,
 		DependsOn:      fields["depends_on"].AsList(),
 		CriteriaSHA256: c.HashCriteria(),
+		MergeWait:      card.ReadMergeWait(c.Text),
 	}
 }
 

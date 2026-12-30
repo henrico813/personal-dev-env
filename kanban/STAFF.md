@@ -110,8 +110,8 @@ rebuilds its picture from five places:
   `herdr agent list`, filtered with `jq`.
 - Unread worker reports, `report-<name>.md` in
   `~/.local/state/pde/handoffs/`.
-- Pending PR writes, in `pde-gh-write`'s files under
-  `~/.local/state/pde/pr-write/`.
+- Pending approval requests, such as `pde-gh-write`'s PR writes,
+  in the files under `~/.local/state/pde/approval/`.
 
 It processes every unread report before it builds the queue, both
 when it wakes and after a restart. For each one, it checks whether

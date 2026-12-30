@@ -10,9 +10,10 @@ import (
 	"pdev/internal/approvaltest"
 )
 
-// Herdr runs pde-pr-approve for the popup and the inbox, and pde-gh starts
-// it for the phone question. If the first argument picked the wrong mode,
-// the popup would not open or the phone would never be asked.
+// Herdr runs pde-pr-approve for the popup and the inbox, and the program that
+// files a request starts it for the phone question. If the first argument
+// picked the wrong mode, the popup would not open or the phone would never be
+// asked.
 func TestMainPicksEntryMode(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -23,7 +24,7 @@ func TestMainPicksEntryMode(t *testing.T) {
 	}{
 		{name: "approve", args: []string{"/home/me/.local/bin/pde-pr-approve"}, code: 2,
 			stderr: "usage: pde-pr-approve REQUEST_ID\n"},
-		{name: "phone question", args: []string{"pde-pr-approve", "--moshi-ask", "waiting"}, code: 0,
+		{name: "phone question", args: []string{"pde-pr-approve", "--moshi-ask", approvaltest.MakeRecordID("waiting")}, code: 0,
 			call: "ask --require-remote"},
 		{name: "popup without request ID", args: []string{"pde-pr-approve", "--herdr-popup"}, code: 1},
 		{name: "inbox", args: []string{"pde-pr-approve", "--herdr-inbox"}, code: 1, call: "status server",
@@ -34,10 +35,10 @@ func TestMainPicksEntryMode(t *testing.T) {
 			// The phone question and the inbox find the waiting request.
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			t.Setenv("PDE_REQUEST_ID", "")
-			for _, rec := range []approval.Record{
-				{ID: "waiting", State: approval.StatePending},
+			for _, rec := range []*approval.Record{
+				buildTrackerRecord("waiting", approval.StatePending),
 			} {
-				if err := approval.Save(rec); err != nil {
+				if err := rec.SaveChange(); err != nil {
 					t.Fatal(err)
 				}
 			}
