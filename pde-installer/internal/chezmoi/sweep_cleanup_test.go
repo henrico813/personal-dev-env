@@ -45,6 +45,20 @@ func TestSweepCleanupSucceedsWithoutUserManager(t *testing.T) {
 	assertPathRemoved(t, link)
 }
 
+// A PC where an earlier run deleted the timer file but not its link must still
+// lose the link, or systemd keeps a link that points at nothing.
+func TestSweepCleanupRemovesLinkWhenTimerFileIsGone(t *testing.T) {
+	home := t.TempDir()
+	link := writeWantsSymlink(t, home, "timers.target.wants", "pde-sweep.timer")
+
+	output, err := runSweepCleanup(t, home, os.Getenv("PATH"))
+
+	if err != nil {
+		t.Fatalf("cleanup failed: %v\n%s", err, output)
+	}
+	assertPathRemoved(t, link)
+}
+
 // Runs the cleanup script with HOME and PATH set, and returns its output.
 func runSweepCleanup(t *testing.T, home, pathValue string) ([]byte, error) {
 	t.Helper()
