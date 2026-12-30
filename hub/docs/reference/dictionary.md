@@ -22,7 +22,8 @@ Add a word here in the same pull request that adds it to the code.
 ## Capabilities
 
 A capability is one thing the hub does for the user. Each has one
-folder under `src/` and one folder under `src/commands/`.
+folder under `src/`, one folder under `src/commands/` and one heading
+in `hub --help`.
 
 | Word | Means |
 | --- | --- |
@@ -116,7 +117,7 @@ folder under `src/` and one folder under `src/commands/`.
 | idle | Said of a worker that sits without working. |
 | prod | A line `hub watch` has Herdr type into a worker's pane. |
 | handoff ask | The one message asking an idle session past 150K context to hand off. |
-| stall | Said only of an approved auto run that went quiet. A worker is idle, never stalled. `hub --help` still says `hub watch` catches "stalled workers", which means idle ones. |
+| stall | Said only of an approved auto run that went quiet. A worker is idle, never stalled. |
 | `hub wait` | A worker's command that ends its turn until a long job ends. |
 
 ## Decisions
