@@ -1,6 +1,7 @@
-//! Writes the handoff for an old hub's session review when a new hub
-//! takes over, and starts the reviewer once the old hub's tab has
-//! closed. Read `start_due_review` first, then `write_review_handoff`.
+//! Writes the handoff for an old hub's session review. It writes it
+//! when a new hub takes over, and starts the reviewer once the old
+//! hub's tab has closed. Read `start_due_review` first, then
+//! `write_review_handoff`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

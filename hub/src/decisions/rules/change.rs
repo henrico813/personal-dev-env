@@ -1,8 +1,9 @@
-//! `hub rules add`, `change` and `end` ask the user before a rule changes.
-//! An ask is one question to the user about one change. Read
-//! `run_rule_change` first, then `find_or_store_ask` and
-//! `send_ask_to_program`. `hub rules import` with no run folder asks the same
-//! way, once, about every rule that has no approval.
+//! Asks the user before a rule changes. It does the work of
+//! `hub rules add`, `change` and `end`. An ask is one question to the
+//! user about one change. Read `run_rule_change` first, then
+//! `find_or_store_ask` and `send_ask_to_program`. `hub rules import` with
+//! no run folder asks the same way, once, about every rule that has no
+//! approval.
 //!
 //! pdev's `request` program puts the question to the user. It starts
 //! `hub approval prepare` to check a change and build its card, and

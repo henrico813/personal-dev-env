@@ -1,5 +1,5 @@
-//! Keeps the parked records, one JSON file per parked session, in a
-//! folder every hub on the machine shares.
+//! Keeps the parked records. Each is one JSON file per parked
+//! session, in a folder every hub on the machine shares.
 
 use std::fs::{self, File, OpenOptions};
 use std::io;

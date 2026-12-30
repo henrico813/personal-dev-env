@@ -1,10 +1,10 @@
-//! Keeps what the watch did as its own kinds of line in the run's
-//! `events.jsonl`, and folds them into a `WatchMemory`. Read
-//! `load_watch_memory` and `append_watch_event` first. The hub's
-//! `load_memory` skips these kinds. This fold skips the lines the hub's
-//! own commands write, except `handoff`, which names the run's next
-//! hub. The lines the watch writes for `run_next`, `report_missed` and
-//! `prod_unanswered`, are of the hub's own kinds.
+//! Keeps what the watch did in the run's `events.jsonl`. The watch has
+//! its own kinds of line there, and this file folds them into a
+//! `WatchMemory`. Read `load_watch_memory` and `append_watch_event`
+//! first. The hub's `load_memory` skips these kinds. This fold skips
+//! the lines the hub's own commands write, except `handoff`, which
+//! names the run's next hub. The lines the watch writes for `run_next`,
+//! `report_missed` and `prod_unanswered`, are of the hub's own kinds.
 
 use std::collections::BTreeMap;
 

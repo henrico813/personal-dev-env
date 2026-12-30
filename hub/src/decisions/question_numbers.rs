@@ -1,7 +1,8 @@
-//! Keeps the question numbers Q1 to Q9 in `questions.json` and the
-//! pick numbers P1 to P9 in `picks.json`, both in the state folder, so
-//! every hub on this PC shows the same number for an item. Only `hub
-//! waiting` and `hub picks` give numbers out, through `give_and_save_numbers`.
+//! Keeps the question numbers and the pick numbers. Q1 to Q9 are in
+//! `questions.json` and P1 to P9 in `picks.json`, both in the state folder,
+//! so every hub on this PC shows the same number for an item. Only `hub
+//! waiting` and `hub picks` give numbers out, through
+//! `give_and_save_numbers`.
 
 use std::fs;
 use std::io;

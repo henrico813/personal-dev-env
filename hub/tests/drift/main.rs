@@ -5,6 +5,7 @@
 
 mod flags;
 mod help_list;
+mod repomap;
 
 use std::fs;
 use std::path::Path;

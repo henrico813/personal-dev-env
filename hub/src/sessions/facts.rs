@@ -1,7 +1,7 @@
-//! Gathers every session's facts from the external systems, calling
-//! each as few times as it can. Read `collect_session_facts` first.
-//! The small functions after it decide which slow calls a session
-//! needs.
+//! Gathers every session's facts from the external systems. It
+//! calls each system as few times as it can. Read
+//! `collect_session_facts` first. The small functions after it
+//! decide which slow calls a session needs.
 
 use std::collections::{BTreeMap, BTreeSet};
 

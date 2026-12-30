@@ -1,7 +1,7 @@
-//! Starts a worker, the next hub or a session review in a new Herdr
-//! tab or workspace, and builds its session title and its first
-//! prompt, which names the session's handoff file. Read
-//! `start_session` first.
+//! Starts a session in a new Herdr tab or workspace. The session is
+//! a worker, the next hub or a session review. It also builds the
+//! session's title and its first prompt, which names the session's
+//! handoff file. Read `start_session` first.
 
 use std::fs;
 use std::path::Path;

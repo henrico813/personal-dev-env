@@ -1,5 +1,5 @@
-//! Keeps the questions, picks, rules and approval requests the user
-//! decides, and the list of what waits on the user.
+//! Keeps what the user decides and what waits on the user. The user
+//! decides questions, picks, rules and approval requests.
 
 pub mod asking;
 pub mod briefing;

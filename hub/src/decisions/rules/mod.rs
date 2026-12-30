@@ -1,12 +1,12 @@
-//! Does the work of `hub rules`, which prints the rules of `rules.md`
-//! that still hold, and `hub rules prune`, which moves ended rules to
-//! `rules-archive.md`. A rule is a `- ` line, and a tag at its end,
-//! such as `(until: never)`, says when it ends. A rule with no tag
-//! stays live.
-//! Only a rule the user approved is live. A rule with no hash in
-//! `rules-approved.json` prints under `Unapproved`, after the other lines,
-//! until `hub rules import` with no RUN asks about it. Through the date in
-//! `rules-adopt-pending`, such rules stay live instead.
+//! Does the work of `hub rules` and `hub rules prune`. `hub rules` prints
+//! the rules of `rules.md` that still hold, and `hub rules prune` moves
+//! ended rules to `rules-archive.md`. A rule is a `- ` line, and a tag at
+//! its end, such as `(until: never)`, says when it ends. A rule with no
+//! tag stays live. Only a rule the user approved is live. A rule with no
+//! hash in `rules-approved.json` prints under `Unapproved`, after the
+//! other lines, until `hub rules import` with no RUN asks about it.
+//! Through the date in `rules-adopt-pending`, such rules stay live
+//! instead.
 //!
 //! The `change` module runs `hub rules add`, `change` and `end`, which
 //! ask the user before a rule changes. The `approval_adapter` module

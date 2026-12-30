@@ -1,8 +1,8 @@
-//! Keeps whether the user is away in `away.json`, one file per PC
-//! that every hub reads. Read `read_away` first. Only
-//! `presence/mod.rs` writes the file, through `start_away` and
-//! `stop_away`. `board/since_events.rs` is unrelated and builds the board's
-//! "since you left" block.
+//! Keeps whether the user is away in `away.json`. It is one file per PC
+//! that every hub reads. Read `read_away` first. Only `presence/mod.rs`
+//! writes the file, through `start_away` and `stop_away`.
+//! `board/since_events.rs` is unrelated and builds the board's "since you
+//! left" block.
 
 use std::fs;
 use std::io;

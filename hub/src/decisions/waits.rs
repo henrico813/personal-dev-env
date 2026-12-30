@@ -1,8 +1,9 @@
-//! The wait list, which holds everything that waits on the user, and
-//! the session waits it reads from `hub/session-waits.json` in the
-//! state folder. A session wait is a flag with its reason, or a
-//! question that no card holds. Read `list_waits` first, then
-//! `sync_marks`, then `save_session_wait` and `close_session_wait`.
+//! Holds the wait list and the session waits. The wait list holds
+//! everything that waits on the user. The session waits come from
+//! `hub/session-waits.json` in the state folder. A session wait is a
+//! flag with its reason, or a question that no card holds. Read
+//! `list_waits` first, then `sync_marks`, then `save_session_wait` and
+//! `close_session_wait`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};

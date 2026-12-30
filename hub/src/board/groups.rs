@@ -1,7 +1,7 @@
-//! Sorts a `BoardReading` into the board's groups, such as one for cards
-//! needing the user's review, and writes each item's words and its
-//! details page without drawing them. Read `build_groups`,
-//! `build_queue_groups` and `describe_item` first.
+//! Sorts a `BoardReading` into the board's groups. One group holds the
+//! cards needing the user's review, for example. It also writes each
+//! item's words and its details page without drawing them. Read
+//! `build_groups`, `build_queue_groups` and `describe_item` first.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};

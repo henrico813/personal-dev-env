@@ -1,7 +1,8 @@
-//! Runs the jobs of the job file on their schedules, for `hub watch`.
-//! Read `start_due_jobs`, which the watch calls once a minute, then
-//! `run_job`, which runs one job as `hub watch job NAME`. The job file
-//! is `~/.config/pde/hub-jobs.toml`, and a job in it looks like this.
+//! Runs the jobs of the job file on their schedules. It runs them for
+//! `hub watch`. Read `start_due_jobs`, which the watch calls once a
+//! minute, then `run_job`, which runs one job as `hub watch job NAME`.
+//! The job file is `~/.config/pde/hub-jobs.toml`, and a job in it
+//! looks like this.
 //!
 //! ```toml
 //! [[job]]

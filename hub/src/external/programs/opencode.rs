@@ -1,7 +1,8 @@
-//! Reads sessions from this machine's OpenCode database, read-only,
-//! and builds OpenCode's start arguments, for `OpenCodeProgram`. Read
-//! `count_trusted_context` and `judge_activity` for the two rules this
-//! file holds; the rest are queries.
+//! Reads sessions from this machine's OpenCode database. It opens the
+//! database read-only and builds OpenCode's start arguments, for
+//! `OpenCodeProgram`. Read `count_trusted_context` and
+//! `judge_activity` for the two rules this file holds; the rest are
+//! queries.
 
 use std::fmt;
 use std::path::{Path, PathBuf};

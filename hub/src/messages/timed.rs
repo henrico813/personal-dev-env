@@ -1,6 +1,6 @@
-//! Does the work of `hub at`, which stores a message to send at a
-//! time today, and holds each stored message once its time comes, for
-//! `run_next`. Read `run_at`, then `hold_due_messages`.
+//! Does the work of `hub at`. `hub at` stores a message to send at a
+//! time today. This file also holds each stored message once its time
+//! comes, for `run_next`. Read `run_at`, then `hold_due_messages`.
 //!
 //! Each timed message is one file in the run folder's `timed/`, named
 //! by its time and a number, such as `20261111-2000.1.json`. Deleting

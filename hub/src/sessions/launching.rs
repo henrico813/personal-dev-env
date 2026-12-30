@@ -1,6 +1,7 @@
-//! Starts a worker from its handoff file and does the bookkeeping a
-//! hub once did by hand. A worker also runs it with `--successor` to
-//! start its own next session. Read `run_launch` first.
+//! Starts a worker from its handoff file. It also does the
+//! bookkeeping a hub once did by hand. A worker also runs it with
+//! `--successor` to start its own next session. Read `run_launch`
+//! first.
 
 use std::path::PathBuf;
 

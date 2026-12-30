@@ -1,5 +1,5 @@
-//! Reads the open pull requests in the `prs` tool's cache, with each
-//! one's check result, for page 5 and the IN REVIEW heading. Read
+//! Reads the open pull requests from the `prs` tool's cache. Each
+//! has its check result, for page 5 and the IN REVIEW heading. Read
 //! `read_pull_requests` first.
 
 use std::fs;
