@@ -126,6 +126,10 @@ struct CardJson {
     /// True when the next step is the user's to do.
     needs_owner: bool,
     work_summary: Option<String>,
+    /// How the card's branch stands against its base, as `behind` or
+    /// `conflict (2 files)`. `None` when the branch is up to date or
+    /// the read did not check it.
+    merge_tree: Option<String>,
 }
 
 /// One waiting question.
@@ -298,7 +302,10 @@ fn build_board_json(
         todo,
         blocked_count: count_stage(Stage::Blocked),
         draft_count: count_stage(Stage::Draft),
-        cards: in_work.chain(todo_cards).filter_map(build_card).collect(),
+        cards: in_work
+            .chain(todo_cards)
+            .filter_map(|card| build_card(queue, card))
+            .collect(),
     }
 }
 
@@ -346,8 +353,9 @@ fn build_approval(approval: &ApprovalLine) -> ApprovalJson {
 
 /// Returns one card with its state in the reply's fixed words, or
 /// `None` for a card without a state, which a fresh read never holds.
-fn build_card(card: &CardLine) -> Option<CardJson> {
+fn build_card(queue: &BoardReading, card: &CardLine) -> Option<CardJson> {
     let state = card.state.as_ref()?;
+    let base_check = queue.base_checks.get(&card.key);
     let waiting_on = match &state.readiness {
         Readiness::WaitingOn(key) => Some(key.clone()),
         _ => None,
@@ -363,6 +371,7 @@ fn build_card(card: &CardLine) -> Option<CardJson> {
         next_detail: state.next_detail.clone(),
         needs_owner: state.needs_owner,
         work_summary: state.work_summary.clone(),
+        merge_tree: base_check.and_then(|check| check.state.format_words()),
     })
 }
 

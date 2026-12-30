@@ -210,9 +210,9 @@ no session: DEMO-KB-004 active
 
 It prints one line, or two with a warning, and exits 0. Each report
 version, blocked state, timed message and board crossing prints once.
-So does each failed check, finished request and freed slot, also
-after `hub next` or the watch restarts. `hub watch wake` finds those
-three, and [watch](#watch) lists when one comes late or not at all.
+So does each failed check, finished request, freed slot and needed
+rebase, also after `hub next` or the watch restarts. `hub watch wake`
+finds those four, and [watch](#watch) lists when one comes late or not at all.
 
 | Line | When |
 | --- | --- |
@@ -222,6 +222,7 @@ three, and [watch](#watch) lists when one comes late or not at all.
 | `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that the card DEMO-12 links turned to fails. The line needs a session that still works on the card. A session that waits to be closed or parked does not count. The line comes only after the `prs` job or the `prs` screen refreshed the saved list. With `--json`, `news` is `pr_check_failed`, `name` the card and `detail` `demo/app#498`. |
 | `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. The state is `ran`, `declined`, `expired` (it waited 4 hours), `interrupted` (its run ended without pdev knowing whether the change was made), `running` (a run that died, 4 hours after its last change), `unknown version` or `needs a newer hub`. With `--json`, `news` is `request_finished`, `name` the reference and `detail` the rest of the line. |
 | `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. Every running hub gets this line. With `--json`, `news` is `capacity_available` and `detail` is `2 of 3 active, 4 ready`. |
+| `rebase needed DEMO-12: behind by 3 (hub 131k)` | The branch of the card DEMO-12 lacks 3 commits of the repository's default branch. A branch stacked on another card's branch is also compared with the default branch, not with its parent branch. A branch whose text conflicts with the default branch prints `rebase needed DEMO-12: conflict (2 files) (hub 131k)`, where 2 counts the files in conflict. The line comes only while the card's worker runs on this PC, since the check reads that worker's worktree. The hub of the card's worker gets one line each time the default branch's newest commit changes, so no hub is woken twice for one commit. The check reads local refs and never runs `git fetch`, so a board read changes no repository. It sees a remote commit only after a fetch in any worktree of the repository. A conflict that no rebase can settle, such as a binary file, prints no line. The card's next step is then `resolve_conflict`, and it shows in `hub waiting`. What a hub does with the line is in the herdr-hub skill's `hub-next-lines.md`. While no open run has the card's worker, as while its hub's pane restarts, the line waits for one. With `--json`, `news` is `rebase_needed`, `name` the card and `detail` the words after the colon. |
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
@@ -1034,8 +1035,8 @@ waits listed then and sends nothing.
 
 `hub watch wake` runs one scan. A scan reads the board once and hands
 each running hub its wakeups, the changes its `next` prints as
-`pr check failed`, `request finished` and `capacity available`. The
-watch never scans in its own checks, since a board read can take over
+`pr check failed`, `request finished`, `capacity available` and
+`rebase needed`. The watch never scans in its own checks, since a board read can take over
 a minute on a large board. The watch starts `hub watch wake` as a
 child instead, a minute after the last scan began or when that one
 ends, whichever is later. After 10 minutes, the watch sends KILL to
@@ -1101,29 +1102,33 @@ log cannot be read prints no line.
   first scan saves the counts and hands nothing.
 
 When another hub took over a finished auto run with
-[adopt](#adopt), that run's failed checks and finished requests go to
-the adopting run, while it is open. The scan follows one adoption
+[adopt](#adopt), that run's failed checks, finished requests and needed rebases go
+to the adopting run, while it is open. The scan follows one adoption
 only. When the adopting run was itself adopted, the lines wait. A
 line handed to the auto run after its hub's last `next` and before
 the adoption stays in the auto run's log, and no hub prints it.
 
 `hub/wakeups.json` keeps what a scan needs from the one before: the
-failing pull requests it handed, the requests that waited, and the
-slot counts with the ready cards. It also keeps each finished request
+failing pull requests it handed, the requests that waited, the
+rebases it handed or saved, and the slot counts with the ready cards. It also keeps each finished request
 and freed slot it handed, by ID and time, as a record that no scan
 reads. So each change is handed once, even
 after the watch or `hub next` restarts. A scan saves the file before
 it hands any line, so a run whose log cannot be written loses that
 scan's lines and never gets one twice. The entry of a failing pull
 request stays while it fails, and a scan with a fresh list that no
-longer shows it failing drops it. The record of a finished request
+longer shows it failing drops it. The entry of a needed rebase stays
+while the board read still finds that card behind or in conflict with
+the same base commit. A rebase that no open run could take is saved
+with `no_hub_since` and handed once an open run has the card's
+worker. The record of a finished request
 or a freed slot is cut after 7 days. A board read that could not list every card hands
 no failed check and no freed slot in that scan. A file that does not
 parse fails every scan, so `wake.log` shows that error, and nothing
 alerts on it. To recover, delete
 `~/.local/state/pde/hub/wakeups.json`. The next scan
-then hands each failing pull request once more, forgets the requests
-that waited and hands no freed slot.
+then hands each failing pull request and needed rebase once more,
+forgets the requests that waited and hands no freed slot.
 
 The watch also does what `hub restore` does in each check.
 Every 5 minutes it sets the missing `go_to` tags and the desk row on
@@ -1328,7 +1333,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 2 | SINCE YOU LEFT | The SINCE YOU LEFT cards, such as `> DEMO-KB-001 Faster search  report`. A tap on a row shows its events, one line each with its time and word, such as `   10:40 report`, and the row then ends in its event count. Another tap hides them. |
 | 3 | ACTIVE | WORKING, NO WORKER, IDLE and BLOCKED, and its breadcrumb carries the ACTIVE counts. BLOCKED starts folded and shows only when it holds a card. IDLE is folded below 100 columns and open from 100, and a tap folds or opens it until the width crosses 100 again. The todo and draft cards are on page 6, so page 3 has no `group:todo`, `more:todo`, `group:draft` or `more:draft`. |
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
-| 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
+| 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A card whose branch is behind the default branch, or conflicts with it, adds `behind` or `conflict (2 files)` to its pull request's line, such as `Demo #301 pass, behind`. Under OTHER PULL REQUESTS the words show on a line below the card's pull request. Only an active or in-review card with a running worker on this PC is checked. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
 | 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
 | A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
 
@@ -1404,10 +1409,11 @@ A todo card's facts come from `card list`, so the read adds no `card show` for o
 | `stage` | `card`'s word, such as `in-review` with a hyphen. |
 | `readiness` | One of `ready`, `waiting_on`, `needs_criteria`, `in_progress`, `in_review` and `blocked_external`. |
 | `waiting_on` | The key or text of `depends_on` that the card waits on, and null unless `readiness` is `waiting_on`. |
-| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `resolve_conflict`, `reapprove_card`, `review_refinement` or `rebase_pr` yet. A reader that meets a word it does not know shows it as text. |
-| `next_detail` | What the step is about, such as `PR #336 fails` or `waits on DEMO-1`, or null. For `review_pr` with no open pull request it is the hub's own `next:` note, which is free text. |
+| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `reapprove_card` or `review_refinement` yet. A reader that meets a word it does not know shows it as text. |
+| `next_detail` | What the step is about, such as `PR #336 fails`, `PR #336, behind`, `waits on DEMO-1` or `conflict (1 file), binary`, or null. For `review_pr` with no open pull request it is the hub's own `next:` note, which is free text. |
 | `needs_owner` | True when the step is the user's. |
 | `work_summary` | A worker's status line, else a todo card's first criterion, else null. |
+| `merge_tree` | `behind` or `conflict (2 files)` for a card whose branch is behind the default branch or conflicts with it, else null. |
 
 | Field of a pending request | Holds |
 | --- | --- |

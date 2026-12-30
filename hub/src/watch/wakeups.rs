@@ -22,10 +22,11 @@ use crate::board::card_state::Readiness;
 use crate::board::pull_request_list::{CheckResult, read_fetch_time};
 use crate::board::queue::{BoardReading, CardLine, read_board_reading};
 use crate::external::cards::{CardKey, Stage};
+use crate::external::git::MergeTreeState;
 use crate::external::herdr::Agent;
 use crate::shared::events::{self, AddedWorker, Event, EventKind};
 use crate::shared::run_folder::{RunFolder, try_take_file_lock, write_file_whole};
-use crate::shared::wakeups::{CHECK_FAILED_PREFIX, Wakeup};
+use crate::shared::wakeups::{CHECK_FAILED_PREFIX, REBASE_NEEDED_PREFIX, Wakeup};
 use crate::shared::{HubError, Outcome, Tools};
 
 /// The folder of `wakeups.json` in the state folder.
@@ -99,6 +100,11 @@ struct WakeupFile {
 struct HandedWakeup {
     id: String,
     at: Timestamp,
+    /// Set when a needed rebase was saved because no run could take
+    /// it, such as `"no_hub_since": "2026-12-14T18:30:00Z"`. Only a
+    /// rebase sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    no_hub_since: Option<Timestamp>,
 }
 
 /// A request a scan saw pending and has not handed as finished.
@@ -213,7 +219,10 @@ pub fn run_watch_wake(
     let runs = read_scanned_runs(runs_folder, &agents, &mut unread)?;
     for run in &unread {
         // A failed write to the log must not stop the scan.
-        let _ = writeln!(log, "hub watch wake: checks and requests wait for {run}");
+        let _ = writeln!(
+            log,
+            "hub watch wake: checks, requests and rebases wait for {run}"
+        );
     }
     // No hub would read a wakeup, so the slow board read is left out.
     if !runs.iter().any(|run| run.is_open) {
@@ -260,7 +269,9 @@ fn finish_scan_without_read(log: &mut dyn Write, error: &HubError) -> Outcome {
 /// `prs` got its list, read before the board. Without `has_every_log`,
 /// only a freed slot is handed and no new waiting request is saved, so
 /// a request filed and answered while a log cannot be read prints no
-/// line.
+/// line. A needed rebase with no open run is saved with
+/// `no_hub_since`, and handed once an open run gets its card's worker's
+/// lines.
 ///
 /// # Errors
 ///
@@ -301,15 +312,33 @@ fn pass_on_wakeups(
             handed.extend(open.map(|run| (run, wakeup.clone())));
         }
     }
+    // A failed card list finds no rebase, and the cut below keeps the
+    // saved ones.
+    let (rebases, needed_rebases) = find_needed_rebases(reading, runs, &mut file, now);
+    // As with a failed check, an unread run may own the card's worker.
+    if has_every_log {
+        handed.extend(rebases);
+    }
     file.wakeups.retain(|entry| {
         let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
+        // Keep a rebase its card still needs, or the next scan hands it
+        // again for the same base commit.
+        let is_needed_rebase = needed_rebases.contains(&entry.id);
+        // A failed card list cannot tell which saved rebases are needed.
+        let is_rebase = entry.id.starts_with(REBASE_NEEDED_PREFIX);
+        let is_unchecked_rebase = is_rebase && !has_every_card;
+        let was_handed = entry.no_hub_since.is_none();
         let is_recent = now.duration_since(entry.at) < KEPT_FOR;
-        is_failed_check || is_recent
+        is_failed_check || is_needed_rebase || is_unchecked_rebase || (was_handed && is_recent)
     });
     for (_, wakeup) in &handed {
         let id = wakeup.make_id();
         file.wakeups.retain(|entry| entry.id != id);
-        file.wakeups.push(HandedWakeup { id, at: now });
+        file.wakeups.push(HandedWakeup {
+            id,
+            at: now,
+            no_hub_since: None,
+        });
     }
     // Recorded before any is handed, so a failed append loses a line
     // and never prints one twice.
@@ -425,6 +454,59 @@ fn find_reading_run<'a>(runs: &'a [ScannedRun], owner: &'a ScannedRun) -> Option
     let open_adopter = runs.iter().filter(|run| run.is_open).find(has_adopted);
     let adopter = open_adopter.or_else(|| runs.iter().find(has_adopted));
     Some(adopter.unwrap_or(owner)).filter(|run| run.is_open)
+}
+
+/// Returns a wakeup for each card whose branch is behind its base or
+/// conflicts with it in text, with the open run that gets the card's
+/// worker's lines, and the ID of every rebase this read still needs. A
+/// card and base commit that was handed gives no second wakeup. With
+/// no such run, the rebase is saved in the file with `no_hub_since`,
+/// which keeps its first time. A structural conflict gives none, since
+/// the user settles it.
+fn find_needed_rebases<'a>(
+    reading: &BoardReading,
+    runs: &'a [ScannedRun],
+    file: &mut WakeupFile,
+    now: Timestamp,
+) -> (Vec<(&'a ScannedRun, Wakeup)>, BTreeSet<String>) {
+    let mut needed = BTreeSet::new();
+    let mut found = Vec::new();
+    for card in &reading.cards {
+        let Some(check) = reading.base_checks.get(&card.key) else {
+            continue;
+        };
+        let is_behind = matches!(check.state, MergeTreeState::CleanBehind { .. });
+        let has_text_conflict = matches!(check.state, MergeTreeState::TextConflict { .. });
+        if !is_behind && !has_text_conflict {
+            continue;
+        }
+        let wakeup = Wakeup::RebaseNeeded {
+            card: card.key.as_str().to_owned(),
+            state: check.state.clone(),
+            base_commit: check.base_commit.clone(),
+        };
+        let id = wakeup.make_id();
+        needed.insert(id.clone());
+        let saved = file.wakeups.iter().find(|entry| entry.id == id);
+        let is_saved = saved.is_some();
+        let was_handed = saved.is_some_and(|entry| entry.no_hub_since.is_none());
+        if was_handed {
+            continue;
+        }
+        // Like a failed check, a rebase goes to the run that has the
+        // worker now, so a saved one reaches a hub that starts later.
+        let owner = find_owning_run(runs, &card.workers, Timestamp::MAX);
+        match owner.and_then(|owner| find_reading_run(runs, owner)) {
+            Some(run) => found.push((run, wakeup)),
+            None if is_saved => {}
+            None => file.wakeups.push(HandedWakeup {
+                id,
+                at: now,
+                no_hub_since: Some(now),
+            }),
+        }
+    }
+    (found, needed)
 }
 
 /// Returns a wakeup for each pull request a card links whose checks

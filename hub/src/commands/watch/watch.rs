@@ -63,8 +63,8 @@ pub enum WatchStep {
     ///
     /// Reads the board once and hands each running hub the changes it
     /// must hear of, which are a pull request whose checks turned to
-    /// fails, a finished approval request and a freed worker slot. hub
-    /// next prints each once. The watch starts it each minute. When
+    /// fails, a finished approval request, a freed worker slot and a
+    /// branch that needs a rebase. hub next prints each once. The watch starts it each minute. When
     /// another scan runs, it prints "a scan already runs".
     #[command(after_help = "Example: hub watch wake")]
     Wake,

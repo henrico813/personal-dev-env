@@ -27,6 +27,7 @@ use crate::decisions::waits::{
     read_pane_lines, read_session_waits, set_gone_sessions,
 };
 use crate::external::cards::{CardBoardCounts, CardError, CardKey, CardNote, ListedCard, Stage};
+use crate::external::git::{self, GitError, MergeTreeState, WorktreeLists};
 use crate::external::herdr::Agent;
 use crate::external::requests::SavedRequest;
 use crate::sessions::facts;
@@ -117,6 +118,20 @@ pub(crate) struct BoardReading {
     /// first, so the board reply can give their choices.
     #[serde(default)]
     pub session_questions: Vec<SessionWait>,
+    /// How the branch of each active and in-review card stands against
+    /// its base, for the cards with a worker on this PC. A read saved
+    /// before this field holds none.
+    #[serde(default)]
+    pub base_checks: BTreeMap<CardKey, BaseCheck>,
+}
+
+/// How one card's branch stands against its base.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct BaseCheck {
+    pub state: MergeTreeState,
+    /// The full ID of the base's commit at the check. A rebase wakeup
+    /// is handed once for each.
+    pub base_commit: String,
 }
 
 /// One card and the sessions that work on it.
@@ -306,11 +321,13 @@ pub(crate) fn read_reading_with_cards(
         let card_keys = cards.iter().map(|card| card.key.clone()).collect();
         // No hub runs, so no card has a worker and no request has a
         // card.
+        let base_checks = BTreeMap::new();
         let sources = StateSources {
             workers: BTreeMap::new(),
             requests: BTreeMap::new(),
             pull_requests: pull_requests.as_deref(),
             run_stalls,
+            base_checks: &base_checks,
         };
         let mut notes = BTreeMap::new();
         let cards = build_card_lines(tools, cards, sources, &mut notes, &mut problems);
@@ -334,6 +351,7 @@ pub(crate) fn read_reading_with_cards(
             approvals: list_approvals(&pending, &agents, now.timestamp()),
             waits: Vec::new(),
             session_questions: Vec::new(),
+            base_checks,
         };
         return Ok(add_wait_list(tools, reading, &agents, now.timestamp()));
     };
@@ -363,6 +381,8 @@ pub(crate) fn read_reading_with_cards(
     let pending = read_pending_requests(tools, now.timestamp(), &mut problems);
     let mut workers: BTreeMap<CardKey, Vec<WorkerFact>> = BTreeMap::new();
     let mut requests: BTreeMap<CardKey, Vec<SavedRequest>> = BTreeMap::new();
+    let mut base_checks: BTreeMap<CardKey, BaseCheck> = BTreeMap::new();
+    let mut worktree_lists = WorktreeLists::default();
     let mut waiting = Vec::new();
     let mut sessions = Vec::new();
     for session in &collected.sessions {
@@ -397,6 +417,25 @@ pub(crate) fn read_reading_with_cards(
                     status_line: row.status.as_ref().map(|status| status.line.clone()),
                     tab_wait,
                 });
+            // git can read only a worktree on this PC.
+            let local_agent = session
+                .agent
+                .as_ref()
+                .filter(|agent| agent.machine.is_none());
+            let is_worked_on = matches!(card.stage, Stage::Active | Stage::InReview);
+            let is_unchecked = !base_checks.contains_key(&card.key);
+            if let Some(agent) = local_agent
+                && is_worked_on
+                && is_unchecked
+            {
+                match read_base_check(&mut worktree_lists, agent, &card.key) {
+                    Ok(Some(check)) => {
+                        base_checks.insert(card.key.clone(), check);
+                    }
+                    Ok(None) => {}
+                    Err(error) => facts::add_problem_once(&mut problems, format!("git: {error}")),
+                }
+            }
         }
         if let (Some(card), Some(agent)) = (&session.card, &session.agent) {
             let filed = pending
@@ -439,6 +478,7 @@ pub(crate) fn read_reading_with_cards(
         requests,
         pull_requests: pull_requests.as_deref(),
         run_stalls,
+        base_checks: &base_checks,
     };
     let mut notes = collected.notes;
     let cards = build_card_lines(tools, collected.cards, sources, &mut notes, &mut problems);
@@ -462,6 +502,7 @@ pub(crate) fn read_reading_with_cards(
         approvals: list_approvals(&pending, &agents, now.timestamp()),
         waits: Vec::new(),
         session_questions: Vec::new(),
+        base_checks,
     };
     Ok(add_wait_list(tools, reading, &agents, now.timestamp()))
 }
@@ -542,6 +583,27 @@ struct StateSources<'a> {
     pull_requests: Option<&'a [PullRequestLine]>,
     /// Why each card of a stalled auto run waits.
     run_stalls: BTreeMap<CardKey, String>,
+    base_checks: &'a BTreeMap<CardKey, BaseCheck>,
+}
+
+/// Returns how the card's branch stands against its default branch,
+/// read in the worktree that holds the agent's folder, else in one
+/// whose branch names the card. Returns `None` when the agent's
+/// folders give no such worktree. Runs no fetch.
+fn read_base_check(
+    lists: &mut WorktreeLists,
+    agent: &Agent,
+    key: &CardKey,
+) -> Result<Option<BaseCheck>, GitError> {
+    let Some(worktree) = git::find_card_worktree(lists, &agent.folders, key)? else {
+        return Ok(None);
+    };
+    let base_ref = git::find_default_branch(&worktree)?;
+    let base_commit = git::read_commit_id(&worktree, &base_ref)?;
+    // The commit just read, not the branch name, so a fetch between
+    // the two calls cannot pair this state with another commit's ID.
+    let state = git::check_merge_tree(&worktree, &base_commit)?;
+    Ok(Some(BaseCheck { state, base_commit }))
 }
 
 /// Returns the cards the board shows, each with the state
@@ -579,6 +641,7 @@ fn build_card_lines(
                 workers: &workers,
                 requests: &requests,
                 pull_request: pull_request.as_ref(),
+                merge_tree: sources.base_checks.get(&card.key).map(|check| &check.state),
                 run_stall: sources.run_stalls.get(&card.key).map(String::as_str),
                 all_keys: &all_keys,
                 done_keys: &done_keys,

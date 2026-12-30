@@ -506,11 +506,12 @@ fn list_review_items(queue: &BoardReading, mut cards: Vec<Item>) -> (Vec<Item>, 
         });
         if let Some(at) = found {
             let pull_request = &pull_requests[at];
+            let branch_words = find_branch_words(queue, &queue.cards[index].key);
             let line = format!(
                 "{} #{} {}",
                 find_project_label(queue, pull_request),
                 pull_request.number,
-                pull_request.check.as_word()
+                join_pr_words(pull_request.check, branch_words.as_deref())
             );
             item.detail = Some(line.trim_end().to_owned());
             shown.insert(at);
@@ -544,9 +545,25 @@ fn list_review_items(queue: &BoardReading, mut cards: Vec<Item>) -> (Vec<Item>, 
     (cards, rows)
 }
 
+/// Returns how the branch of a card stands against its base, as
+/// `behind` or `conflict (2 files)`. Returns `None` for a branch that
+/// is up to date and for a card the read did not check.
+fn find_branch_words(queue: &BoardReading, key: &CardKey) -> Option<String> {
+    queue.base_checks.get(key)?.state.format_words()
+}
+
+/// Returns the words after a pull request's number on its card's
+/// line, such as `pass, behind`. A pull request with no checks or a
+/// branch with no words gives the other alone.
+fn join_pr_words(check: CheckResult, branch_words: Option<&str>) -> String {
+    let words = [check.as_word(), branch_words.unwrap_or_default()];
+    let shown: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    shown.join(", ")
+}
+
 /// Returns an OTHER PULL REQUESTS item, such as
 /// `DevEnv #60 DEMO-KB-002 Faster board`, with its check word as the
-/// tag.
+/// tag and its card's branch words, such as `behind`, as the detail.
 /// Its status word takes the check's color, red for a failed check.
 fn build_pr_item(queue: &BoardReading, pull_requests: &[PullRequestLine], at: usize) -> Item {
     let pull_request = &pull_requests[at];
@@ -560,7 +577,7 @@ fn build_pr_item(queue: &BoardReading, pull_requests: &[PullRequestLine], at: us
             put_card_key_first(card, &pull_request.title)
         ),
         tag: pull_request.check.as_word().to_owned(),
-        detail: None,
+        detail: card.and_then(|key| find_branch_words(queue, key)),
         status: match pull_request.check {
             CheckResult::Fails => Status::Problem,
             CheckResult::Running => Status::Working,
@@ -827,9 +844,10 @@ mod tests {
     use jiff::civil::date;
 
     use crate::board::card_state::NextStep;
-    use crate::board::queue::{SessionLine, WorkerStatus};
+    use crate::board::queue::{BaseCheck, SessionLine, WorkerStatus};
     use crate::board::view::tests::make_sample_reading;
     use crate::decisions::questions::OpenQuestion;
+    use crate::external::git::MergeTreeState;
 
     /// A card's open questions show under its title, with their Q
     /// numbers, so the user sees what waits and how to answer it
@@ -1204,5 +1222,60 @@ mod tests {
                 "+ 2 pass, no card: #48 #52"
             ]
         );
+    }
+
+    /// Page 5 is where the user sees that a branch fell behind its base
+    /// or conflicts with it. A pull request shown with its check word
+    /// alone looks ready to merge when it is not.
+    #[test]
+    fn build_groups_adds_branch_words_to_prs() {
+        let mut queue = make_sample_reading();
+        let make_pr = |number, title: &str| PullRequestLine {
+            name_with_owner: "demo/app".to_owned(),
+            number,
+            title: title.to_owned(),
+            check: CheckResult::Pass,
+        };
+        queue.pull_requests = Some(vec![
+            make_pr(301, "Retry uploads"),
+            make_pr(60, "Cache builds"),
+        ]);
+        // The in-review card DEMO-KB-010 links #301 already. The active
+        // card DEMO-KB-001 links #60, which lists under OTHER PULL
+        // REQUESTS.
+        let active_note = CardNote {
+            project: "Demo".to_owned(),
+            prs: vec!["https://github.com/demo/app/pull/60".to_owned()],
+            ..CardNote::default()
+        };
+        let active_key: CardKey = "DEMO-KB-001".parse().unwrap();
+        let review_key: CardKey = "DEMO-KB-010".parse().unwrap();
+        queue.notes.insert(active_key.clone(), active_note);
+        let make_check = |state| BaseCheck {
+            state,
+            base_commit: "0a1b2c3".to_owned(),
+        };
+        let behind = MergeTreeState::CleanBehind { commits: 3 };
+        let conflict = MergeTreeState::TextConflict {
+            files: vec!["a.rs".into(), "b.rs".into()],
+        };
+        queue.base_checks.insert(review_key, make_check(behind));
+        queue.base_checks.insert(active_key, make_check(conflict));
+
+        let groups = build_groups(&queue);
+
+        let (_, in_review) = groups
+            .iter()
+            .find(|(group, _)| *group == Group::InReview)
+            .unwrap();
+        let (_, other_prs) = groups
+            .iter()
+            .find(|(group, _)| *group == Group::OtherPrs)
+            .unwrap();
+        assert_eq!(
+            in_review[0].detail.as_deref(),
+            Some("Demo #301 pass, behind")
+        );
+        assert_eq!(other_prs[0].detail.as_deref(), Some("conflict (2 files)"));
     }
 }

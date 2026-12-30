@@ -5,10 +5,16 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::external::git::MergeTreeState;
+
 /// The start of a failed check's ID. A scan keeps such an ID while
 /// the pull request still fails, so it must tell this kind from the
 /// others.
 pub(crate) const CHECK_FAILED_PREFIX: &str = "pr-check-failed:";
+
+/// The start of a needed rebase's ID. A scan whose card list failed
+/// keeps every such ID, since it cannot tell which are still needed.
+pub(crate) const REBASE_NEEDED_PREFIX: &str = "rebase-needed:";
 
 /// One change a hub session hears of, written with its `kind` in snake
 /// case, such as
@@ -35,17 +41,28 @@ pub(crate) enum Wakeup {
         limit: u32,
         ready_todo: usize,
     },
+    /// The branch of `card` fell behind its base, or conflicts with it
+    /// in text a rebase can settle. `base_commit` is the full ID of
+    /// the base's commit, and each new one is one more wakeup.
+    RebaseNeeded {
+        card: String,
+        state: MergeTreeState,
+        base_commit: String,
+    },
 }
 
 impl Wakeup {
     /// Returns the ID that two wakeups for the same change share, such
-    /// as `pr-check-failed:demo/app#498`, `request-finished:A0016cd` or
-    /// `capacity-available`.
+    /// as `pr-check-failed:demo/app#498`, `request-finished:A0016cd`,
+    /// `capacity-available` or `rebase-needed:DEMO-12:<base commit>`.
     pub(crate) fn make_id(&self) -> String {
         match self {
             Wakeup::PrCheckFailed { repo, pr, .. } => format!("{CHECK_FAILED_PREFIX}{repo}#{pr}"),
             Wakeup::RequestFinished { ref_id, .. } => format!("request-finished:{ref_id}"),
             Wakeup::CapacityAvailable { .. } => "capacity-available".to_owned(),
+            Wakeup::RebaseNeeded {
+                card, base_commit, ..
+            } => format!("{REBASE_NEEDED_PREFIX}{card}:{base_commit}"),
         }
     }
 }

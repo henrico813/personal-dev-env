@@ -1450,6 +1450,15 @@ pub fn make_card_repo(folder: &Path) -> PathBuf {
     main
 }
 
+/// Commits one file with this text in `folder`, such as `notes.txt`.
+/// The same name with other text on a second branch makes the two
+/// conflict, and git takes a text with a NUL byte for a binary file.
+pub fn commit_file(folder: &Path, name: &str, content: &str) {
+    fs::write(folder.join(name), content).unwrap();
+    run_git(folder, &["add", name]);
+    run_git(folder, &["commit", "-m", name]);
+}
+
 /// Records the approval of `lines`, as `hub approval` does after the
 /// user says yes. Each line must already be in the folder's
 /// `rules.md`. The hashes merge with the ones the folder already holds.

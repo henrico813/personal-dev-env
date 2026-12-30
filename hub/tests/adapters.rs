@@ -876,9 +876,11 @@ mod git {
     use std::fs;
     use std::path::Path;
 
-    use hub::external::git::{Unsaved, check_unsaved, find_card_worktrees};
+    use hub::external::git::{
+        MergeTreeState, Unsaved, check_merge_tree, check_unsaved, find_card_worktrees,
+    };
 
-    use super::common::{TempFolder, make_card_repo, run_git};
+    use super::common::{TempFolder, commit_file, make_card_repo, run_git};
 
     /// A finished worker's tab may close only when its worktree holds
     /// nothing that exists nowhere else. Missing uncommitted files or
@@ -931,6 +933,96 @@ mod git {
             assert_eq!(unsaved, (case.expected)(&worktree), "{}", case.name);
             assert_eq!(found, [worktree], "{}", case.name);
         }
+    }
+
+    /// The board's words and the rebase wakeup both come from this
+    /// reading. A branch behind read as up to date would never be
+    /// rebased, and a binary conflict read as text would send a hub to
+    /// a rebase it cannot finish.
+    #[test]
+    fn check_merge_tree_reads_branch_against_base() {
+        struct Case {
+            name: &'static str,
+            /// Each file committed on the base alone.
+            base_commits: &'static [(&'static str, &'static str)],
+            card_commits: &'static [(&'static str, &'static str)],
+            expected: MergeTreeState,
+        }
+        let cases = [
+            Case {
+                name: "up-to-date",
+                base_commits: &[],
+                card_commits: &[("card.txt", "card\n")],
+                expected: MergeTreeState::UpToDate,
+            },
+            Case {
+                name: "behind",
+                base_commits: &[("one.txt", "base\n"), ("two.txt", "base\n")],
+                card_commits: &[("card.txt", "card\n")],
+                expected: MergeTreeState::CleanBehind { commits: 2 },
+            },
+            Case {
+                name: "text-conflict",
+                base_commits: &[("notes.txt", "base\n")],
+                card_commits: &[("notes.txt", "card\n")],
+                expected: MergeTreeState::TextConflict {
+                    files: vec!["notes.txt".into()],
+                },
+            },
+            Case {
+                name: "binary-conflict",
+                base_commits: &[("image.bin", "\0base")],
+                card_commits: &[("image.bin", "\0card")],
+                expected: MergeTreeState::StructuralConflict {
+                    files: vec!["image.bin".into()],
+                    reason: "binary".to_owned(),
+                },
+            },
+        ];
+        let folder = TempFolder::new();
+
+        for case in cases {
+            let main = make_card_repo(&folder.path().join(case.name));
+            let worktree = folder.path().join(case.name).join("card-wt");
+            // The main checkout's branch is `main` or `master` by the
+            // machine's git, so the base gets a name of its own.
+            run_git(&main, &["checkout", "-b", "base"]);
+            for (name, content) in case.base_commits {
+                commit_file(&main, name, content);
+            }
+            for (name, content) in case.card_commits {
+                commit_file(&worktree, name, content);
+            }
+
+            let state = check_merge_tree(&worktree, "base").unwrap();
+
+            assert_eq!(state, case.expected, "{}", case.name);
+        }
+    }
+
+    /// The watcher runs this check every minute and never reaches the
+    /// network. Only the local copy of a remote branch counts, so a
+    /// commit pushed from elsewhere shows once someone fetches it.
+    #[test]
+    fn check_merge_tree_ignores_unfetched_commits() {
+        let folder = TempFolder::new();
+        let repo = folder.path().join("repo");
+        make_card_repo(&repo);
+        let worktree = repo.join("card-wt");
+        let remote_branch = "refs/remotes/origin/feat/demo-kb-001-fix";
+        // A second clone pushes a commit the worktree never fetched.
+        run_git(&repo, &["clone", "origin.git", "other"]);
+        let other = repo.join("other");
+        run_git(&other, &["checkout", "feat/demo-kb-001-fix"]);
+        run_git(&other, &["commit", "--allow-empty", "-m", "elsewhere"]);
+        run_git(&other, &["push", "origin", "HEAD"]);
+
+        let before_fetch = check_merge_tree(&worktree, remote_branch).unwrap();
+        run_git(&worktree, &["fetch", "origin"]);
+        let after_fetch = check_merge_tree(&worktree, remote_branch).unwrap();
+
+        assert_eq!(before_fetch, MergeTreeState::UpToDate);
+        assert_eq!(after_fetch, MergeTreeState::CleanBehind { commits: 1 });
     }
 }
 
