@@ -16,6 +16,9 @@
   [Steps for an agent](how-to/agent-steps.md).
 - To look up a command, flag, exit code or output line, read
   [hub commands](reference/commands.md).
+- To compare the flags, values and arguments of every command, read
+  [hub flags](reference/flags.md), which `make docs` writes from the
+  code.
 - To learn what a hub word means, read
   [hub dictionary](reference/dictionary.md).
 - To learn what a report header is for and why `hub` records git facts

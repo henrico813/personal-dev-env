@@ -1,7 +1,8 @@
 //! Checks that calls between the folders of `src/` go one way, by
 //! reading each source file as text. Command files call capability
 //! folders, which call each other, `shared/` and `external/`. Those two
-//! call no capability, and only `main.rs` calls `commands/`.
+//! call no capability, and only the programs, `main.rs` and
+//! `bin/docs.rs`, call `commands/`.
 //!
 //! A call counts when a line names `crate::<folder>`, so a `use` that
 //! names the folder only inside braces, such as `use crate::{sessions}`,
@@ -66,8 +67,10 @@ fn read_source_files() -> Vec<SourceFile> {
     files
 }
 
-/// Names each capability folder, which is every folder of `src/` except
-/// `LAYER_FOLDERS`.
+/// Names each folder of `src/` except `LAYER_FOLDERS`. Most are
+/// capability folders. `reference` holds no capability and follows the
+/// same rules. The programs in `bin` call `hub::` paths, not `crate::`
+/// ones, so no check here sees their calls.
 fn list_capabilities(files: &[SourceFile]) -> Vec<String> {
     let mut capabilities: Vec<String> = files
         .iter()
