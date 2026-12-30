@@ -23,7 +23,8 @@ use crate::common::TempFolder;
 /// In the `flag-no-why` case Herdr's empty reply would fail any call,
 /// so exit code 3 shows that the refusal comes before a mark is set.
 /// The clap cases pin rules that help does not show, such as
-/// `launch` needing `--model` or `--successor`. The
+/// `launch` needing `--model` or `--successor`, and an OpenCode
+/// `--harness` needing `--model` too. The
 /// `waiting-ignores-run` case checks that `hub waiting` reads no
 /// `--run`, since every hub on a PC shares the question numbers.
 /// The `ask-wait-pick` case checks that a question cannot both wait
@@ -229,6 +230,15 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: false,
             exit_code: 2,
             says: "--model <MODEL>",
+        },
+        Case {
+            name: "launch-opencode-harness-needs-model",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["launch", "--harness", "opencode", "demo-impl", "handoff.md"],
+            hub_run: true,
+            exit_code: 2,
+            says: "hub: --model is required for an OpenCode worker\n",
         },
         Case {
             name: "clean-open-runs-with-run",

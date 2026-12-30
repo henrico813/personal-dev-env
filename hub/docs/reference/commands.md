@@ -931,21 +931,23 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
-| `Handoff PATH` | A note the card gets, with the worker's session. `notes.md` gets a line too. |
-| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, and Pi as `--name`. |
+| `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
+| `Handoff PATH` | A note the card gets, with the worker's session. An agy worker's card gets no session, since Herdr reports no session ID for agy. `notes.md` gets a line too. |
+| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, Pi as `--name`, and agy as `/rename`, sent before the handoff prompt. |
 
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
-| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. | |
+| 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
 | The failed step's | `started NAME, sent the handoff prompt, added the card note, but REASON` | A failure after the start. The line lists each later step that finished. | The hub does the rest by hand. Running it again refuses, since NAME already runs. |
 | 3 | A line that names the cause | With `--successor`, before it changes anything, outside OpenCode, or when no live agent runs the caller's session or that session has no reply to take its model from. | |
 | 3 | `hub cannot launch a successor from a Pi session yet` | With `--successor`, for a Pi caller. | |
-| 2 | An `error:` line | `--successor` with `--model` or `--workspace`. | |
+| 2 | An `error:` line | `--successor` with `--harness`, `--model` or `--workspace`. | |
 
 ### watch
 

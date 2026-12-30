@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::external::herdr::{AgentStart, NewPlace, PlaceIds};
-use crate::external::programs::{ProgramName, StartRequest};
+use crate::external::programs::{ProgramName, ProgramStart, StartRequest};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools};
 
@@ -44,6 +44,26 @@ pub(crate) fn start_session(
     cwd: &Path,
 ) -> Result<PlaceIds, HubError> {
     let program_start = tools.programs.get(program).build_start(request)?;
+    start_program_in_place(tools, program_start, place, name, run, cwd)
+}
+
+/// Opens a new tab or workspace with `HUB_RUN` set and starts
+/// `program_start` in its root pane, for a program such as `agy` that
+/// `Programs` has no adapter for. Returns the IDs Herdr gave the new
+/// place.
+///
+/// # Errors
+///
+/// `HubError::Herdr` when Herdr fails, which can leave an empty tab or
+/// workspace.
+pub(crate) fn start_program_in_place(
+    tools: &Tools<'_>,
+    program_start: ProgramStart,
+    place: &SessionPlace,
+    name: &str,
+    run: &RunFolder,
+    cwd: &Path,
+) -> Result<PlaceIds, HubError> {
     let env = vec![("HUB_RUN".to_owned(), run.path().display().to_string())];
     let ids = match place {
         SessionPlace::Tab { workspace_id } => {

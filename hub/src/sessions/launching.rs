@@ -9,11 +9,12 @@ use jiff::Zoned;
 
 use crate::external::cards::{CardKey, Stage};
 use crate::external::herdr::Agent;
-use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, opencode};
+use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, agy, opencode};
 use crate::layout::sidebar;
 use crate::sessions::parking::find_card_workspace;
 use crate::sessions::starting_values::{
-    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic, start_session,
+    SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic,
+    start_program_in_place,
 };
 use crate::shared::Outcome;
 use crate::shared::events::{self, Event, EventKind, StartSource};
@@ -32,13 +33,25 @@ pub struct LaunchRequest {
     pub cwd: PathBuf,
 }
 
-/// Who picks the new session's model and place.
-pub enum LaunchMode {
-    /// A hub starts a worker on this model, in `--workspace` or by the
-    /// sidebar rule. The model holds its effort, such as
+/// What `--harness` and `--model` ask the worker to run.
+#[derive(Clone)]
+pub enum WorkerStart {
+    /// Runs OpenCode on a model that holds its effort, such as
     /// `github-copilot/claude-sonnet-5#high`.
+    OpenCode { model: String },
+    /// Runs Antigravity on a model such as `gemini-4-neon-high`, or on
+    /// its default model when `None`. It starts with no approval or
+    /// folder trust prompt, as `agy::build_start` says, and gets its
+    /// title through `/rename`. Its card gets no session link, since
+    /// Herdr reports no session ID for an Antigravity pane.
+    Agy { model: Option<String> },
+}
+
+/// Who picks the new session's program, model and place.
+pub enum LaunchMode {
+    /// A hub starts a worker in `--workspace` or by the sidebar rule.
     Worker {
-        model: String,
+        start: WorkerStart,
         workspace: Option<String>,
     },
     /// A worker starts its own successor, in a new tab beside it on its
@@ -48,19 +61,21 @@ pub enum LaunchMode {
 
 /// Starts the worker NAME and gives it its handoff. Its session title
 /// is NAME and then its card's title, or without a card its handoff's
-/// heading, as `make_session_title` says. A `worker_added`
-/// line in the run's log makes the watch watch it, and a successor's
-/// line makes the watch stop watching its caller. A worker with a
-/// card also gets a `Handoff PATH` note and its session on the card.
-/// Every start adds a line to `notes.md`. A card ready to start moves
-/// into progress before the start, so the work limit is checked
-/// first. A successor opens beside its caller, and the caller's "needs
+/// heading, as `make_session_title` says. A `worker_added` line in
+/// the run's log makes the watch watch it, and a successor's line
+/// makes the watch stop watching its caller. A worker with a card gets
+/// a `Handoff PATH` note, and an OpenCode worker also links its
+/// session on the card. Every start adds a line to `notes.md`. A card
+/// ready to start moves into progress before the start, so the work
+/// limit is checked first. An Antigravity worker differs as
+/// `WorkerStart::Agy` says. A successor opens beside its caller, and the caller's "needs
 /// you" mark goes once the successor has its handoff.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone` before anything changes, for a missing handoff,
-/// a running agent named NAME, or no workspace to open in. For a
+/// a running agent named NAME, no workspace to open in, or an
+/// Antigravity worker whose `cwd` is not UTF-8. For a
 /// successor, also when no agent runs the caller's session or the
 /// session has no reply to take the model from. `HubError::Card` when
 /// `Cards::move_to_active` refuses the move, also before the start. A
@@ -128,20 +143,46 @@ pub(crate) fn launch_with_source(
         _ => read_handoff_topic(&handoff),
     };
     let card = listed_card.map(|card| (card.key, card.stage));
-    let (place, model, caller) = match &request.mode {
-        LaunchMode::Worker { model, workspace } => {
+    let (place, worker_start, caller) = match &request.mode {
+        LaunchMode::Worker { start, workspace } => {
             let card_key = card.as_ref().map(|(key, _)| key);
             let place = choose_place(tools, name, workspace.as_deref(), card_key)?;
-            (place, model.clone(), None)
+            (place, start.clone(), None)
         }
         LaunchMode::Successor => {
             let (caller, model) = find_caller_and_model(tools, &agents, tools.own_session)?;
             let place = SessionPlace::Tab {
                 workspace_id: caller.workspace_id.clone(),
             };
-            (place, model, Some(caller))
+            (place, WorkerStart::OpenCode { model }, Some(caller))
         }
     };
+    let title = make_session_title(name, &topic);
+    let program_start = match &worker_start {
+        WorkerStart::OpenCode { model } => {
+            let start_request = StartRequest {
+                role: Role::Worker,
+                model: model.clone(),
+                title: title.clone(),
+            };
+            tools
+                .programs
+                .get(opencode::PROGRAM)
+                .build_start(&start_request)?
+        }
+        WorkerStart::Agy { model } => {
+            // Antigravity matches trusted folders by their text, which a
+            // lossy conversion would change.
+            let Some(folder) = request.cwd.to_str() else {
+                return Err(HubError::NotDone(format!(
+                    "agy cannot trust {}, a folder whose path is not UTF-8",
+                    request.cwd.display()
+                )));
+            };
+            agy::build_start(model.as_deref(), folder)
+        }
+    };
+    let is_agy = matches!(worker_start, WorkerStart::Agy { .. });
     let moved = match &card {
         Some((key, Stage::Todo)) => {
             tools.cards.move_to_active(key)?;
@@ -150,21 +191,7 @@ pub(crate) fn launch_with_source(
         _ => None,
     };
 
-    let start_request = StartRequest {
-        role: Role::Worker,
-        model: model.clone(),
-        title: make_session_title(name, &topic),
-    };
-    let started = start_session(
-        tools,
-        // Workers always run OpenCode.
-        opencode::PROGRAM,
-        &place,
-        name,
-        &start_request,
-        run,
-        &request.cwd,
-    );
+    let started = start_program_in_place(tools, program_start, &place, name, run, &request.cwd);
     let ids = match (started, moved) {
         (Ok(ids), _) => ids,
         (Err(error), Some(key)) => {
@@ -193,12 +220,37 @@ pub(crate) fn launch_with_source(
     };
     events::append_event(run, &added).map_err(|error| make_partly_done_error(&done, error))?;
     done.push("recorded the worker".to_owned());
+    // Antigravity has no title flag, so rename the empty session before
+    // the handoff prompt. `/rename` starts no turn, so a waiting prompt
+    // would time out. A missing title stops no work, so a failure only
+    // warns.
+    let rename_failure = if is_agy {
+        tools
+            .herdr
+            .prompt_without_wait(name, &format!("/rename {title}"))
+            .err()
+    } else {
+        None
+    };
     tools
         .herdr
         .prompt(name, &make_handoff_prompt(&handoff))
         .map_err(|error| make_partly_done_error(&done, error.into()))?;
     done.push("sent the handoff prompt".to_owned());
-    let mut lines = vec![format!("started {name} ({}) on {model}", ids.root_pane_id)];
+    let pane = &ids.root_pane_id;
+    let started_line = match &worker_start {
+        WorkerStart::OpenCode { model } => format!("started {name} ({pane}) on {model}"),
+        WorkerStart::Agy { model: Some(model) } => {
+            format!("started {name} ({pane}) in agy on {model}")
+        }
+        WorkerStart::Agy { model: None } => format!("started {name} ({pane}) in agy"),
+    };
+    let mut lines = vec![started_line];
+    if let Some(error) = rename_failure {
+        lines.push(format!(
+            "the session has no title, since /rename failed: {error}"
+        ));
+    }
     if let SessionPlace::Workspace { label } = &place {
         lines.push(format!("new workspace {label}"));
     }
@@ -215,11 +267,15 @@ pub(crate) fn launch_with_source(
             .add_note(key, &note)
             .map_err(|error| make_partly_done_error(&done, error.into()))?;
         done.push("added the card note".to_owned());
-        tools
-            .cards
-            .link_session(key, name)
-            .map_err(|error| make_partly_done_error(&done, error.into()))?;
-        done.push("linked the session".to_owned());
+        // `card link --session` reads the session ID from Herdr, which
+        // reports none for an Antigravity pane.
+        if !is_agy {
+            tools
+                .cards
+                .link_session(key, name)
+                .map_err(|error| make_partly_done_error(&done, error.into()))?;
+            done.push("linked the session".to_owned());
+        }
     }
     let note = format!(
         "started {name} ({}) from {}",
@@ -310,8 +366,8 @@ fn find_caller_and_model(
             "run hub launch --successor from an OpenCode session".to_owned(),
         ));
     };
-    // Workers always run OpenCode, so only an OpenCode caller's model can
-    // start a successor.
+    // Successors always run OpenCode, so only an OpenCode caller's model
+    // can start a successor.
     if *program != opencode::PROGRAM {
         return Err(ProgramError::NotSupported {
             program: *program,
