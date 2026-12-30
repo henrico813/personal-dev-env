@@ -17,10 +17,16 @@ use crate::shared::HubError;
 // the user. Notes for maintainers use `//`.
 //
 // A command's first `///` line is its line in `hub --help`. The
-// paragraph after it shows in `hub COMMAND --help` and says what the
+// paragraphs after it show in `hub COMMAND --help` and say what the
 // command does and when to use it. `max_term_width` makes clap wrap
 // help at 40 columns to fit a phone screen. clap splits a long example
 // at any space, so wrap examples by hand with a shell `\`.
+//
+// A step or a flag is explained in its `///` lines in the command
+// file. `docs/reference/commands.md` lists what a command prints, its
+// exit codes and the text that fits no help page, such as a config
+// file's fields. A new sentence on what a command does goes here and
+// not there.
 
 /// Watch, message and tidy a hub's sessions.
 #[derive(Parser)]
@@ -151,6 +157,10 @@ pub enum Command {
     /// blocked session or a finished one. Then it prints one line and
     /// exits. A hub keeps one running in the background and starts it
     /// again after each line. A newer one makes an older one exit.
+    ///
+    /// While it waits, it sends held messages. At most once a minute
+    /// it reads the board and finds finished sessions and the cards a
+    /// merge left open. It never closes or parks a session.
     #[command(after_help = "Example: hub next --timeout 600")]
     Next(watch::next::NextArgs),
     /// Prod workers, pass on reports
@@ -169,6 +179,9 @@ pub enum Command {
     /// first. A parked session first reopens in a new tab. Use it for
     /// every message to a session, and --file for long text. It works
     /// with --machine.
+    ///
+    /// "hub: " starts each delivered message, so the worker tells it
+    /// from the user's own words.
     #[command(after_help = "Example: hub send docs-fix \\\n  --file /tmp/msg.md")]
     Send(messages::send::SendArgs),
     /// Send a message later today
@@ -176,8 +189,9 @@ pub enum Command {
     /// Stores a message for HH:MM today, in this machine's local time.
     /// At that time hub next holds it for each session and sends it as
     /// it sends other held messages. --all means every live worker at
-    /// that time, a session on a card or that has reported. A time
-    /// already past exits 2. Delete the stored file to cancel it.
+    /// that time, a session on a card or that has reported, never a
+    /// hub. A time already past exits 2. Delete the stored file to
+    /// cancel it.
     #[command(after_help = "Example: hub at 20:00 --all \\\n  --file /tmp/resume.md")]
     At(messages::at::AtArgs),
     /// Print and archive a report
@@ -201,6 +215,11 @@ pub enum Command {
     /// fails its checks is refused with the field's name, and nothing
     /// is written. In a linked worktree, hub also records the changed
     /// files and the tree hash that git gives.
+    ///
+    /// hub finds the session that runs it by OPENCODE_SESSION_ID,
+    /// else by PI_SESSION_FILE, else by HERDR_PANE_ID. A report whose
+    /// first line is not --- has no header and is saved as plain
+    /// text.
     #[command(after_help = "Example: hub report /tmp/report.md")]
     Report(messages::report::ReportArgs),
     /// Print held messages (workers)
@@ -216,6 +235,10 @@ pub enum Command {
     /// hub watch prods the worker once PID ends, FILE changes or the
     /// deadline passes. It returns at once. A new wait replaces the
     /// old one.
+    ///
+    /// While the wait is open, hub status lists the worker as kept,
+    /// where it would otherwise list it as to-park or to-close. So
+    /// hub clean leaves its tab open.
     #[command(after_help = "Example: hub wait docs-fix \\\n  --pid 4242 --deadline 30")]
     Wait(watch::wait::WaitArgs),
     /// Add a timed line to notes.md
@@ -243,6 +266,14 @@ pub enum Command {
     /// that waits in its tab, a stalled card and a pull request to
     /// review. The hub's sidebar row shows the same count. The hub
     /// ends every message to the user with this output.
+    ///
+    /// A session question, which hub ask --session saved, is open
+    /// until hub answer ends it. New questions take numbers oldest
+    /// first, by the day asked, then card key and card number, with
+    /// undated ones last. New session questions come after them, in
+    /// the order they were saved. Since a number stays with its
+    /// question, a reply to an older message still names one
+    /// question. --run is accepted and not used.
     #[command(after_help = "Example: hub waiting")]
     Waiting(decisions::waiting::WaitingArgs),
     /// List or change the rules
@@ -253,6 +284,11 @@ pub enum Command {
     /// add, change, end and import with no RUN ask the user first.
     /// A rule ends at the tag at its end, as below. A rule with no
     /// tag, or whose end cannot be checked, stays.
+    ///
+    /// The numbers count the live rules from 1 in the order of
+    /// rules.md. Any change to the list can move them, so run hub
+    /// rules again before you use a number. A card tag also ends its
+    /// rule when the card is dropped.
     #[command(after_help = "Example: hub rules end 2
 
 End tags, a date the rule holds through,
@@ -289,6 +325,11 @@ a merge, a done card, or never
     /// --session NAME FILE, for a question no card can hold, it saves
     /// the question for that session and prints its wait ID, such as
     /// sq:7.
+    ///
+    /// A card can hold several open questions. FILE may end with a
+    /// Depends on line. hub board --json gives the question's parts
+    /// without that line. The herdr-hub skill shows a whole file under
+    /// Questions for the user.
     #[command(after_help = "Example: hub ask DEMO-KB-007 question.md")]
     Ask(decisions::ask::AskArgs),
     /// Save the user's answer
@@ -300,6 +341,10 @@ a merge, a done card, or never
     /// Decisions. With --wait ID ANSWER, logs the answer to a
     /// session question and ends its wait. With --wait ID --drop
     /// REASON, ends it with no answer. Run it when the user answers.
+    ///
+    /// A held pick is answered by the Q number hub waiting shows. In
+    /// KEY Q3 ANSWER, the number may be 3, Q3 or q3, and the command
+    /// needs no Herdr pane.
     #[command(after_help = "Example: hub answer Q2 \"A\"")]
     Answer(decisions::answer::AnswerArgs),
     /// List, add and change picks
@@ -310,6 +355,9 @@ a merge, a done card, or never
     /// hub picks alone lists the picks as P1 to P9. A held pick, one with
     /// a Held line too, waits on the user, so hub waiting lists it with
     /// the questions.
+    ///
+    /// No hub command adds a Held line to a pick; card edit or a hand
+    /// edit does.
     #[command(after_help = "Example: hub picks")]
     Picks(decisions::picks::PicksArgs),
     /// Save that the user is away
@@ -326,6 +374,9 @@ a merge, a done card, or never
     /// Saves that the user is here and prints the picks that went ahead
     /// without the user, as hub picks does. Run it only when the user
     /// says they are back.
+    ///
+    /// The ended away period is saved in away.json, which keeps the
+    /// 60 newest ended periods.
     #[command(after_help = "Example: hub back")]
     Back(presence::back::BackArgs),
     /// Print what the user typed
@@ -336,6 +387,14 @@ a merge, a done card, or never
     /// sessions, hub and watch messages and each session's first prompt
     /// are left out. A hub runs it before it lists a question as
     /// waiting, since the user may have answered in another chat.
+    ///
+    /// Subagent sessions are left out because their parent agent
+    /// types their later prompts. Older hub and watch messages, which
+    /// start "From the hub" or "Your context is about", are left out
+    /// too. hub brief uses the same rule for its "Check first" line.
+    /// Pi's sessions come from ~/.pi/agent/sessions, and a session
+    /// file not changed since TIME is skipped. Sessions on another PC
+    /// are not read.
     #[command(after_help = "Example: hub typed --since 2026-12-16")]
     Typed(history::typed::TypedArgs),
     /// Count last week's messages
@@ -345,6 +404,8 @@ a merge, a done card, or never
     /// the messages `hub typed` prints. Each number has its baseline
     /// beside it when ~/.config/hub/week-baselines sets one. A timer
     /// runs `hub week --send` on Mondays at 09:00.
+    ///
+    /// It reads only this machine's sessions.
     #[command(after_help = "Example: hub week --send")]
     Week(history::week::WeekArgs),
     /// Print a session as JSON
@@ -353,6 +414,11 @@ a merge, a done card, or never
     /// tool calls and subagents, from any program hub reads. Without
     /// --session it reads the session it runs in. session-review's
     /// scripts read it.
+    ///
+    /// It finds that session from OPENCODE_SESSION_ID or
+    /// PI_SESSION_FILE. When neither is set, as in a command a Pi
+    /// tool runs, it asks Herdr which session runs in the
+    /// HERDR_PANE_ID pane.
     #[command(after_help = "Example: hub transcript")]
     Transcript(history::transcript::TranscriptArgs),
     /// Print a day's model steps
@@ -360,6 +426,12 @@ a merge, a done card, or never
     /// Prints one line of JSON for each model step saved on DATE, a
     /// local day, in every OpenCode and Pi session on this machine,
     /// oldest first. session-review's day review reads it.
+    ///
+    /// A forked session's copies of its parent's steps are left out,
+    /// so each step counts once. A Pi session file not changed since
+    /// that day is skipped. hub keeps nothing. It reads each
+    /// program's own data, so a day is there only as long as the
+    /// program keeps it.
     #[command(after_help = "Example: hub usage --date 2026-12-16")]
     Usage(history::usage::UsageArgs),
     /// Start the next hub
@@ -368,6 +440,13 @@ a merge, a done card, or never
     /// model rules.md names for it, and gives it the handoff file. Then
     /// it checks the reasoning effort of its first reply. Run it when
     /// hub next or hub status says hand off now.
+    ///
+    /// Run it in the hub's own pane. The next hub starts with HUB_RUN
+    /// set to the run folder. Its session title is NAME and then the
+    /// heading of the handoff file. While the user is away, the file
+    /// gains a section that gives the time and says to run hub back
+    /// only on the user's word. hub handoff also moves the hubs to
+    /// the top of the sidebar, as hub gather does.
     #[command(
         after_help = "Example: hub handoff kanban-hub-14 \\\n  /tmp/hub-14.md --harness regent"
     )]
@@ -379,6 +458,12 @@ a merge, a done card, or never
     /// its worker, as hub launch does. It refuses a card that is not
     /// todo, has no criteria, waits on another card, or whose project
     /// has no row in hub-projects.toml. Run it to start a todo card.
+    ///
+    /// The handoff also takes the card's title, its linked plans and
+    /// the project's row. The same card and row always give the same
+    /// text. The worker is named after the key and the role, such as
+    /// demo-kb-007-impl, and opens in the folder the row's repo names. A
+    /// start never replaces a handoff file that holds other text.
     #[command(after_help = "Example: hub start DEMO-KB-007 --dry-run")]
     Start(sessions::start::StartArgs),
     /// Start a worker from a handoff
@@ -389,6 +474,20 @@ a merge, a done card, or never
     /// todo card moves to active first. Run it to start a worker from
     /// a handoff that is already written. A worker passes --successor
     /// to start its own next session.
+    ///
+    /// The worker starts in the current folder. It opens in a new tab
+    /// of the workspace whose label starts with the card's key, else
+    /// in a new workspace such as demo-kb-007 impl. A name such as
+    /// merge-553, whose key no card has, starts work with no card.
+    /// That work opens in the hub's workspace, so run hub launch in
+    /// the hub's own pane. After the start, hub watch watches the
+    /// worker.
+    ///
+    /// The worker's session title is NAME and then the card's title,
+    /// as in demo-kb-007-impl Retry failed uploads. Work with no card
+    /// takes the first heading of the handoff file instead. So typing
+    /// NAME into the session search of OpenCode or Pi finds the
+    /// session.
     #[command(
         after_help = "Example: hub launch demo-kb-007-impl \\\n  /tmp/impl.md \\\n  --model anthropic/claude-sonnet-5#high"
     )]
@@ -400,7 +499,14 @@ a merge, a done card, or never
     /// handoff named, or an auto hub such as auto-hub-2. It writes the
     /// handoff for NAME's session review, so hub clean closes NAME once
     /// it is idle. When NAME is a worker that hub launch did not
-    /// start, hub watch watches it from now on.
+    /// start, hub watch watches it from now on. A report NAME wrote
+    /// before the adopt still counts, so hub watch does not prod it.
+    ///
+    /// Run it in the hub's own pane. For an auto hub, the handoff also
+    /// names its run, the one run folder whose event log names NAME as
+    /// its hub. When none or more than one does, it names no run, and
+    /// hub clean closes only NAME's tab. hub adopt also moves the hubs
+    /// to the top of the sidebar, as hub gather does.
     #[command(after_help = "Example: hub adopt kanban-hub-3")]
     Adopt(sessions::adopt::AdoptArgs),
     /// Close and park finished tabs
@@ -420,6 +526,12 @@ a merge, a done card, or never
     /// again once the user leaves.
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
+    ///
+    /// In a workspace that closes with an auto hub, each agent is
+    /// judged by its own state, and a tab of shells that run nothing
+    /// closes. When hub cannot tell its own pane, or cannot read Herdr
+    /// or the run folder, no workspace closes this way, and only the
+    /// adopted auto hub's own tab closes.
     #[command(after_help = "Example: hub clean --dry-run")]
     Clean(sessions::clean::CleanArgs),
     /// Close one tab, keep its ID
@@ -428,6 +540,10 @@ a merge, a done card, or never
     /// clean. It saves the session's ID, adds it to its card and closes
     /// its tab. A later hub send reopens it. A session in another state
     /// stays, and the reason prints.
+    ///
+    /// The saved ID is the session NAME was launched as, from the
+    /// card's Log, even when a nested opencode run made Herdr show
+    /// another. hub clean parks the same way.
     #[command(after_help = "Example: hub park docs-fix")]
     Park(sessions::park::ParkArgs),
     /// Close one worker's tab now
@@ -455,6 +571,14 @@ a merge, a done card, or never
     /// second flag replaces the reason. The wait and its mark stay
     /// until hub unflag ends the wait, also after the session works
     /// again. With --machine it needs a name and only sets the mark.
+    ///
+    /// The wait's ID is flag:NAME. A second flag keeps the old reason
+    /// in the log session-waits-log.jsonl. For a worker on this
+    /// machine, it then sets the mark of every worker there. A
+    /// blocked session and one with a saved wait are marked, and any
+    /// other mark is cleared. A hub's own row is marked and cleared
+    /// only by hub flag and hub unflag. Without --machine it also
+    /// sets the agent list as hub restore does.
     #[command(after_help = "Example: hub flag docs-fix \\\n  --why \"review the plan\"")]
     Flag(layout::flag::FlagArgs),
     /// Clear the "needs you" mark
@@ -464,6 +588,12 @@ a merge, a done card, or never
     /// user's answer. It refuses without --why, and ends no
     /// question. It works for a session that is gone. With
     /// --machine it only removes the mark.
+    ///
+    /// A mark with no saved wait is cleared as well. For a worker on
+    /// this machine, it then sets every worker's mark as hub flag
+    /// does. So the mark stays on a session that is blocked or still
+    /// asks a question. Without --machine it also sets the agent
+    /// list as hub restore does, unless the session is gone.
     #[command(after_help = "Example: hub unflag docs-fix \\\n  --why \"answered\"")]
     Unflag(layout::unflag::UnflagArgs),
     /// Is an OpenCode session alive
@@ -490,6 +620,9 @@ a merge, a done card, or never
     /// after the one you look at, in sidebar order, wrapping to the
     /// first. A hub is an agent whose name ends in -hub-N. In Herdr,
     /// the prefix key then shift+h runs `hub go`.
+    ///
+    /// With a name, hub go does what the g key does in regent's /q
+    /// list.
     #[command(after_help = "Example: hub go docs-fix")]
     Go(layout::go::GoArgs),
     /// Put hubs at the sidebar top
@@ -513,11 +646,21 @@ a merge, a done card, or never
     /// Put back hubs and desk
     ///
     /// Sets the agent list again on this machine. It shows the front
-    /// hub, then the agents on the desk in tab order, then the sessions
+    /// hubs, then the agents on the desk in tab order, then the sessions
     /// that wait on the user. It moves no workspace. The pde.hub Herdr
     /// plugin runs it when Herdr starts, when it detects an agent and
     /// when a pane or tab moves, and hub watch runs it every 5
     /// seconds.
+    ///
+    /// The list is headed go to, and the desk's board comes before
+    /// the desk's agents. Each run folder without approved.md gives
+    /// one front hub. That is the live agent that last ran hub next
+    /// or hub watch start in the folder. The agent counts only when
+    /// it has no name, or a hub's name that is not an auto hub's.
+    /// The front hubs show in the order their run folders were made,
+    /// oldest first. When no folder gives one, the front hub is the
+    /// live kanban-hub-N with the highest N. The plugin passes
+    /// --start-board only when Herdr starts.
     #[command(after_help = "Example: hub restore")]
     Restore(layout::restore::RestoreArgs),
     /// Cards, sessions and gauges
@@ -525,6 +668,13 @@ a merge, a done card, or never
     /// --print, --dump and --control each draw
     /// a new board, not the one that listens.
     /// --json prints one read for the Pi hub.
+    ///
+    /// Its WAITING ON YOU rows come from every
+    /// hub on this machine that Herdr lists,
+    /// auto hubs included. That is each
+    /// ~/.local/state/herdr-hub.* folder that
+    /// hub watch start named a hub for. The
+    /// board ignores HUB_RUN.
     // The parent Cli sets max_term_width, and clap does not re-wrap this
     // subcommand's help by a subcommand-level one, so use term_width: its
     // built-in -h line otherwise reaches 40 columns.
@@ -684,8 +834,8 @@ mod tests {
     /// Each visible command, at any depth, needs a paragraph for its
     /// `--help` and an example of itself. Without them the user guesses
     /// from a one-line summary. An example copied from another command
-    /// would show the wrong usage. `hub rules prune` has only its
-    /// summary and is the one command left out.
+    /// would show the wrong usage. `hub rules prune` has no example
+    /// and is the one command left out.
     #[test]
     fn command_help_has_long_text_and_example() {
         let hub = Cli::command();

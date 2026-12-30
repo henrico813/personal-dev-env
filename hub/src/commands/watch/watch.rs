@@ -22,6 +22,8 @@ pub enum WatchStep {
     /// Names the hub in this pane as the run's hub, so the watch serves
     /// the run, and starts the watch when none runs on this machine.
     /// Run it once when the hub starts.
+    ///
+    /// Run it in the hub's own pane.
     #[command(after_help = "Example: hub watch start")]
     Start {
         #[command(flatten)]
@@ -41,6 +43,14 @@ pub enum WatchStep {
     /// it ended, such as job clean ok. It exits 0 however the job
     /// ends. The watch starts it for each due job. Run it by hand to
     /// try a job.
+    ///
+    /// The job's command gets this command's environment, with
+    /// HUB_JOB=NAME added and HERDR_PANE_ID removed. It runs in a
+    /// process group of its own. A job past its timeout gets SIGTERM.
+    /// When hub watch job itself gets SIGINT, SIGTERM or SIGHUP, as
+    /// from Ctrl-C or an install that restarts the watch, it passes
+    /// that signal on to the job. Either way, a job that still runs
+    /// 10 seconds later gets SIGKILL.
     #[command(after_help = "Example: hub watch job clean")]
     Job {
         /// The job's name in the job file

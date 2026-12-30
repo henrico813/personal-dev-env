@@ -20,9 +20,15 @@ pub struct BoardArgs {
     #[arg(long, hide = true)]
     pub control: bool,
     /// One read as JSON
+    ///
+    /// The Pi hub's board strip, answer screen, /board, /qr, /ql and
+    /// /qt read it. It draws nothing, so it takes no --size.
     #[arg(long)]
     pub json: bool,
     /// With --json, list every todo card
+    ///
+    /// Without it, --json lists only the first 20. Pi's /qt reads
+    /// it.
     // clap drops `requires` when a flag that excludes --json is
     // given, so each such flag is named here.
     #[arg(
@@ -32,9 +38,21 @@ pub struct BoardArgs {
     )]
     pub todo: bool,
     /// Also take steps from --send
+    ///
+    /// It shows the live board. The steps come over board.sock in
+    /// ~/.local/state/pde/hub. The socket works on Linux and macOS,
+    /// not Windows. A step an agent sends does not count as the
+    /// user's input, so SINCE YOU LEFT still counts from the user's
+    /// last key or tap.
     #[arg(long, conflicts_with = "output")]
     pub listen: bool,
     /// Do one step, print JSON
+    ///
+    /// Run it from another terminal. It does the step on the board
+    /// that listens and prints the screen that follows as one JSON
+    /// line. A step is tap ID, tap COLUMN ROW, press KEY, wheel up or
+    /// wheel down. KEY is enter, esc, space, tab, up, down, pageup,
+    /// pagedown, ctrl-c or one character, such as q.
     #[arg(
         long,
         value_name = "STEP",
