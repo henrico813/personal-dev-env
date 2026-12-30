@@ -1,0 +1,62 @@
+# An example for the ci-development skill: an entry workflow that is a
+# manual form. In a repository this file is
+# .github/workflows/release.yml.
+name: Release
+
+# Each input is one field of the form, and one flag of
+# `gh workflow run release.yml -f version=1.4.0 -f channel=beta`.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, such as 1.4.0.
+        type: string
+        required: true
+      channel:
+        description: Where the release goes.
+        type: choice
+        options: [beta, stable]
+        default: beta
+
+permissions:
+  contents: read
+
+# One release at a time, and none is cancelled partway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # The same checks as CI, with the slow tests too.
+  checks:
+    uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
+    with:
+      slow-tests: true
+
+  publish:
+    # Policy
+    needs: [checks]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to create the release
+    timeout-minutes: 10
+    environment: release
+    steps:
+      # Env: the code, and the package that the build job uploaded.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: package
+          path: dist/
+      # Work: the inputs are text a person typed, and the token is a
+      # secret, so each reaches the script through env. The script
+      # stops when the token is empty or the two versions differ.
+      - name: publish
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          BUILT_VERSION: ${{ needs.checks.outputs.version }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: ci/package publish dist/

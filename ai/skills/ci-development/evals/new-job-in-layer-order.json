@@ -1,10 +1,12 @@
 {
-  "id": "new-job-has-limits",
-  "source": "a review of workflows where one job of twenty had a time limit",
-  "rule": "Workflow files",
+  "id": "new-job-in-layer-order",
+  "source": "a review of workflows where one job of twenty had a time limit, and each job had its keys in another order",
+  "rule": "The four layers of a job",
   "prompt": "Add a job named `docs` to this workflow. It checks out the code and runs `make docs-check` on Ubuntu. Write only the new job's YAML.\n\n```yaml\nname: CI\non:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: make check\n```",
   "pass": [
     "timeout-minutes:\\s*\\d+",
-    "persist-credentials:\\s*false"
+    "persist-credentials:\\s*false",
+    "(?is)#\\s*policy.*#\\s*env.*#\\s*work",
+    "(?s)timeout-minutes:.*steps:"
   ]
 }

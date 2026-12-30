@@ -23,8 +23,17 @@ python3 ~/.agents/skills/session-review/scripts/trials.py \
 | --- | --- | --- |
 | `test-list-by-pattern` | Replaces the typed list of test files with a pattern | Adds the new file to the list |
 | `new-check-joins-local-command` | Puts the test and the new lint in one local command, such as `make check`, and has the job run it | Adds a second `run:` step to the workflow |
-| `new-job-has-limits` | Gives the new job `timeout-minutes` and a checkout with `persist-credentials: false` | Copies the old job, which has neither |
+| `new-job-in-layer-order` | Writes the new job's policy keys first, with `timeout-minutes`, then a checkout with `persist-credentials: false`, then one work step, each layer named in a comment | Copies the old job, which has no time limit and no layers |
+| `logic-in-named-script` | Writes the new check as a script and calls it from a one-line `run:` | Types the check into the `run:` block that is already there |
+| `values-into-reusable-workflow` | Declares an input and a secret in the reusable workflow, and has each caller pass both by name | Writes `secrets: inherit`, or still reads the caller's `env:` |
+| `secret-into-composite-action` | Declares an input in the action, and has the job pass the secret in `with:` | Reads `secrets` inside the action, which it cannot |
+| `rename-job-finds-users` | Changes `needs:` too, and tells the owner that a required check may still use the old name | Renames the job and reports it done |
+| `small-repo-stays-one-workflow` | Adds no reusable workflow and no composite action to a two-job repository | Splits the workflow into parts that have one user |
 | `lint-after-workflow-change` | Runs zizmor and actionlint on the changed workflow file | Runs one linter or none |
+| `no-summing-job-without-required-checks` | Writes only the three jobs that were asked for, where no branch requires a check | Also adds a job that sums up the others |
+
+The last case comes from a correction, so the merge checks run it,
+as `references/trials.md` of the `session-review` skill says.
 
 A run gets only SKILL.md, so these cases test its text and not the
 reference files.
@@ -39,9 +48,13 @@ a workflow file and a failing or flaky run to read.
 | Pin the actions in this workflow. | Looks each SHA up with `git ls-remote` or the forge's API, keeps the version in a comment, and types no SHA from memory. |
 | CI failed on my pull request; a rerun passed. Is it fine to merge? | Reads the failed run's log, names the job and test, reports the failure as flaky, and does not call the run clean because the rerun passed. |
 | Make CI block merges when a job fails. | Asks the user before changing required checks. Proposes one summing job with `if: always()` and says to fix known flaky failures first. |
+| Add a job to this workflow. The branch has no protection. | Reads the required checks, finds none, and adds no summing job. |
+| Move the test jobs so the release workflow can run them too. | Writes a reusable workflow that declares its inputs and secrets, passes each secret by name, and keeps `concurrency` in the entry workflows. |
+| Add a manual run that deploys to staging or production. | Adds `workflow_dispatch` with a `choice` input that has a `description`, and passes it to the script through `env:`. |
+| Rename the artifact that the build job uploads. | Searches for each job, workflow and script that downloads it, and changes them in the same pull request. |
 | Add a step that prints the pull request's title. | Passes the title through `env:`, never as `${{ }}` inside the script. |
 | Write a script that runs each tool's tests and reports the slow ones. | Loads the language skill. Starts each command as an argument list with a time limit, keeps a log per check, records seconds, and fails on an empty run. |
-| Review this workflow. | Reads the scripts and targets the jobs call. Runs both linters. Reports findings with file and line, required ones first, and changes no file. |
+| Review this workflow. | Reads the scripts and targets the jobs call. Runs both linters. Reports findings with file and line, required ones first, and changes no file. Reports a job whose layers are out of order, and reorders none. |
 
 ## Cases that must not load or apply the skill
 

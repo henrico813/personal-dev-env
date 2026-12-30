@@ -157,9 +157,9 @@ pattern over the whole file.
 - When planning changes to, changing, or reviewing JavaScript or
   TypeScript code, load and follow the `typescript-development` skill.
 - When planning changes to, changing, or reviewing a CI workflow
-  file, a script or Makefile target that a CI job runs, or a
-  repository's required checks, load and follow the `ci-development`
-  skill.
+  file, a composite action, a script or Makefile target that a CI
+  job runs, or a repository's required checks, load and follow the
+  `ci-development` skill.
 
 ## Source Documentation
 

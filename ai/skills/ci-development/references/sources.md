@@ -8,12 +8,15 @@ where the two differ.
 ## Contents
 
 - The guides
+- Parts
+- What passes between parts
 - Pinning
 - Token rights
 - Untrusted text and triggers
 - Secrets
 - Time limits and replaced runs
 - Required checks
+- Results
 - Reruns
 - Speed, order and caches
 - The build is a command in the repository
@@ -37,6 +40,18 @@ where the two differ.
   <https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets>
 - GitHub contexts: "Contexts reference",
   <https://docs.github.com/en/actions/reference/workflows-and-actions/contexts>
+- GitHub reuse: "Reusing workflow configurations", the page that
+  compares reusable workflows with composite actions,
+  <https://docs.github.com/en/actions/concepts/workflows-and-actions/reusing-workflow-configurations>
+- GitHub reuse reference: the reference page of the same name,
+  <https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations>
+- GitHub syntax: "Workflow syntax for GitHub Actions",
+  <https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax>
+- GitHub metadata: "Metadata syntax reference", for `action.yml`,
+  <https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax>
+- GitHub expressions: "Evaluate expressions in workflows and
+  actions",
+  <https://docs.github.com/en/actions/reference/workflows-and-actions/expressions>
 - gh: the manual of GitHub's command-line tool, at
   <https://cli.github.com/manual/gh_run_rerun> and
   <https://cli.github.com/manual/gh_run_view>
@@ -66,6 +81,46 @@ where the two differ.
 - Dukes: Tyler Dukes, "GitHub Actions Style Guide", one person's
   guide,
   <https://tydukes.github.io/coding-style-guide/02_language_guides/github_actions>
+
+## Parts
+
+- GitHub reuse: "composite actions combine multiple steps that you
+  can then run within a job step, just like any other action."
+- GitHub reuse, on composite actions: "Logged as one step even if it
+  contains multiple steps".
+- GitHub reuse, on what each can read: reusable workflows "Can use
+  secrets", and composite actions "Cannot use secrets".
+- GitHub reuse: "Each reusable workflow is a single file in the
+  `.github/workflows` directory of a repository".
+- GitHub metadata, on `shell` in a composite action's step:
+  "Required if `run` is set."
+- GitHub reuse reference lists the keys a calling job may use. The
+  list has `with`, `secrets`, `needs`, `if`, `permissions` and
+  `concurrency`, and has no `runs-on`, `timeout-minutes` or `steps`.
+
+## What passes between parts
+
+- GitHub syntax: "Each `run` keyword represents a new process and
+  shell in the runner environment."
+- GitHub syntax, on job outputs: "Outputs containing secrets are
+  redacted on the runner and not sent to GitHub Actions."
+- GitHub reuse reference: "Any environment variables set in an `env`
+  context defined at the workflow level in the caller workflow are
+  not propagated to the called workflow."
+- GitHub reuse reference: "The `GITHUB_TOKEN` permissions passed from
+  the caller workflow can be only downgraded (not elevated) by the
+  called workflow."
+- GitHub reuse reference, on concurrency: "A called workflow uses
+  the name of its caller workflow in ${{ github.workflow }}, so
+  using this context as the value of
+  `jobs.<job_id>.concurrency.group` in both caller and called
+  workflows will cause the caller workflow to be cancelled when the
+  called workflow runs."
+- zizmor, on `secrets-inherit`: "In general, secrets: inherit should
+  be replaced with a secrets: block that explicitly forwards each
+  secret actually needed by the reusable workflow."
+- zizmor, on `github-env`: "Detects dangerous writes to the
+  GITHUB_ENV and GITHUB_PATH environment variables."
 
 ## Pinning
 
@@ -151,6 +206,14 @@ where the two differ.
   dependent job is skipped and may not block merging". Its fix: "Use
   always() with needs for required checks that depend on other
   jobs."
+- GitHub checks, on a required check that no run reports: the pull
+  request "is blocked with "Waiting for status to be reported.""
+
+## Results
+
+- GitHub expressions: "If you want to run a job or step regardless
+  of its success or failure, use the recommended alternative:
+  `if: ${{ !cancelled() }}`".
 
 ## Reruns
 
@@ -228,14 +291,25 @@ where the two differ.
 These rules come from reviews of real repositories, not from a
 guide. Most name the failure they fixed there:
 
+- Workflows are organized like code: five parts, names that others
+  depend on, stated ways for a value to pass, four layers in each
+  job, and scripts named for their work. GitHub's docs describe
+  each part and what passes between them, as "Parts" and "What
+  passes between parts" quote. The comparison with code, the fixed
+  order of a job and the rule to use the smallest part are this
+  skill's own.
+- A renamed job, artifact, workflow file or input breaks its users
+  with no error in the changed file, so its users are found first.
+
 - A job runs one command that also runs locally. Most failed runs in
   one review were format errors that a local run catches.
 - Tests are found by a pattern, and a runner refuses an empty run. A
   typed list of test files had dropped a file, and the job still
   passed.
-- One summing job is the required check, in place of a list of job
-  names. A pull request had merged with a failed job, because no
-  check was required.
+- Where a branch requires checks, one summing job is the required
+  check, in place of a list of job names. A pull request had merged
+  with a failed job, because no check was required. A repository
+  that requires no check gets no summing job.
 - A flaky failure is reported, and a passing second run does not
   replace it. A flaky test had failed the default branch's run with
   no change to the code.

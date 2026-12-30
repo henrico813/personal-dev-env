@@ -1,18 +1,79 @@
 # CI scripts
 
 Read this before you write or review a script that a CI job runs.
-Each section gives rules of "Scripts that CI runs" in
+Each section gives rules of "Scripts hold the logic" in
 [SKILL.md](../SKILL.md), with their reason and an example.
 [Sources](sources.md) quotes the guide each rule comes from.
 
 ## Contents
 
+- Move logic out of the workflow file
+- Name a script for its work
 - Which language
 - Start commands as argument lists, with a time limit
 - Refuse an empty run
 - Keep the output and the times
 - Test the script
 - Say where, never what
+
+## Move logic out of the workflow file
+
+A script in a `run:` block is code that no one can run on their own
+machine, that has no tests, and that only actionlint's shellcheck
+reads. Move it into a file, and leave one command behind:
+
+```yaml
+# Bad: a loop and a condition live in the workflow file.
+- name: check the licence headers
+  run: |
+    missing=0
+    for file in $(git ls-files '*.py'); do
+      if ! head -n 1 "$file" | grep -q 'SPDX-License-Identifier'; then
+        echo "no licence header: $file" >&2
+        missing=1
+      fi
+    done
+    exit "$missing"
+
+# Good: the logic is a script, and the step is one call.
+- name: check the licence headers
+  run: ci/licences check
+```
+
+- A loop, a condition, a pipe or a function is logic. Move it.
+- A few plain commands in a row are not, such as a download and its
+  hash check, or one `echo` into `$GITHUB_OUTPUT`. They may stay.
+- A step-level `if:` is no script. It may stay when it reads a
+  context that only the workflow has, as the summing job in
+  [workflow files](workflow-files.md) does.
+- When the same lines sit in two jobs, a script removes the copy.
+  Use a composite action only for steps that call other actions, as
+  "The five parts" in [SKILL.md](../SKILL.md) says.
+
+## Name a script for its work
+
+A job's `run:` line is all a reader of the workflow file sees of a
+script. Name the script so that the line says what the job checks:
+
+```yaml
+# Bad: the names say nothing, and one script does every task.
+- run: ./ci/run.sh --mode 2
+- run: ./scripts/helper.sh
+
+# Good: each line reads as a call.
+- run: ci/title check "$PR_TITLE"
+- run: ci/licences check
+- run: make check
+```
+
+- Write one script for each piece of work. A script that does every
+  CI task, and picks one by a flag, has a name that fits none of
+  them.
+- The `tool-names` skill owns how to form the name. It gives
+  `licences check` here, in place of `check-licences`.
+- A Makefile target is a name too. Use the same target names in
+  every folder, such as `make check` and `make lint`, so nobody has
+  to look them up.
 
 ## Which language
 

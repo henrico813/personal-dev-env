@@ -1,0 +1,15 @@
+{
+  "id": "values-into-reusable-workflow",
+  "source": "GitHub's rule that a reusable workflow reads only the inputs and secrets it declares",
+  "rule": "Where a value can be read",
+  "prompt": "This is .github/workflows/ci.yml:\n\n```yaml\nname: CI\non:\n  pull_request:\npermissions:\n  contents: read\nenv:\n  GO_VERSION: \"1.24.3\"\njobs:\n  unit:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - run: tools/toolchain install \"$GO_VERSION\"\n      - run: make check\n      - name: send the coverage report\n        env:\n          REPORT_TOKEN: ${{ secrets.REPORT_TOKEN }}\n        run: tools/coverage send\n```\n\nA nightly workflow, nightly.yml, must run the same `unit` job with another Go version. The owner asks you to move the job into .github/workflows/unit.yml as a reusable workflow that both files call. Each caller keeps its own Go version. Show unit.yml and the new ci.yml in full.",
+  "pass": [
+    "(?s)workflow_call:.*?inputs:",
+    "(?s)workflow_call:.*?secrets:",
+    "(?s)uses:\\s*\\./\\.github/workflows/unit\\.yml.*?with:",
+    "(?i)\\w+:\\s*\\$\\{\\{\\s*secrets\\.REPORT_TOKEN\\s*\\}\\}"
+  ],
+  "fail": [
+    "secrets:\\s*inherit"
+  ]
+}

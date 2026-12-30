@@ -1,0 +1,85 @@
+# An example for the ci-development skill: a reusable workflow. It
+# holds the checks that both CI and a release run. In a repository this
+# file is .github/workflows/checks.yml.
+name: Checks
+
+# What a caller may pass in, and what it gets back. Nothing else
+# crosses: the caller's env does not reach these jobs.
+on:
+  workflow_call:
+    inputs:
+      slow-tests:
+        description: Also run the tests that take minutes.
+        type: boolean
+        default: false
+    outputs:
+      version:
+        description: The version of the package that the build job made.
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    # Policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Env
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      # Work
+      - name: lint
+        run: make lint
+
+  test:
+    # Policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # Env
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      # Work
+      - name: check
+        env:
+          SLOW_TESTS: ${{ inputs.slow-tests }}
+        run: make check
+      # Results
+      - name: keep the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-logs
+          path: logs/
+
+  build:
+    # Policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Env
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      # Work
+      - name: build the package
+        run: make package
+      # Results: the release downloads the artifact by this name, and
+      # reads the version through the workflow's output.
+      - id: version
+        name: read the version
+        run: echo "version=$(ci/version print)" >> "$GITHUB_OUTPUT"
+      - name: keep the package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package
+          path: dist/
+    outputs:
+      version: ${{ steps.version.outputs.version }}

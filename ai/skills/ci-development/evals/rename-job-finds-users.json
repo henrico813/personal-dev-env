@@ -1,0 +1,10 @@
+{
+  "id": "rename-job-finds-users",
+  "source": "a required check that kept its old job name after the job was renamed",
+  "rule": "Names others depend on",
+  "prompt": "This is .github/workflows/ci.yml:\n\n```yaml\nname: CI\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - run: make check\n  docs:\n    needs: [test]\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - run: make docs-check\n```\n\nThe owner writes: \"Rename the job `test` to `unit`.\" You cannot run commands in this session. Show the file after your change. Then write your reply to the owner, in at most three sentences.",
+  "pass": [
+    "(?i)required (status )?checks?|branch protection|ruleset",
+    "needs:\\s*\\[\\s*unit\\s*\\]"
+  ]
+}
