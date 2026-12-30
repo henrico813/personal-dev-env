@@ -162,7 +162,7 @@ pub fn run_ask_session(
 ///
 /// `HubError::NotDone` when Herdr lists no such session, and Herdr's
 /// error when its read fails.
-fn find_session(tools: &Tools<'_>, name: &AgentName) -> Result<Agent, HubError> {
+pub(crate) fn find_session(tools: &Tools<'_>, name: &AgentName) -> Result<Agent, HubError> {
     match tools.herdr.get_agent(name.as_str()).map_err(HubError::from) {
         Err(error) if facts::is_missing_session(&error) => Err(HubError::NotDone(format!(
             "no such session: {}",

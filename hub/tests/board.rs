@@ -5,14 +5,16 @@ use std::io::Write;
 use std::time::{Duration, SystemTime};
 
 use hub::board::{self, Hubs, ScreenSize};
+use hub::commands::ask::run_ask_session;
+use hub::commands::flag::run_flag;
 use hub::external::cards::{CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
-use hub::shared::HubError;
+use hub::shared::{AgentName, HubError};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use common::{ListedFacts, TestTools, make_agent};
+use common::{ListedFacts, QUESTION, TestTools, make_agent, make_time_1830};
 
 /// The phone's screen size.
 const PHONE: ScreenSize = ScreenSize {
@@ -1128,6 +1130,75 @@ fn board_json_carries_away_since() {
     let board = print_json(&test_tools);
 
     assert_eq!(board["away_since"], "2026-12-14T17:51:00+00:00");
+}
+
+/// `/q` answers a session question from this reply alone. Without its
+/// choices and recommendation the phone shows a title the user cannot
+/// answer with a key.
+#[test]
+fn board_json_splits_each_session_question() {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Idle));
+    let name: AgentName = "docs-fix".parse().unwrap();
+    run_ask_session(
+        &test_tools.tools(),
+        &name,
+        QUESTION,
+        None,
+        &make_time_1830(),
+    )
+    .unwrap();
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        reply["session_questions"],
+        json!([{
+            "id": "sq:1",
+            "session": "docs-fix",
+            "title": "Deploy tonight?",
+            "text": ["Deploy the new model tonight?"],
+            "choices": [
+                {"label": "A", "text": "Deploy from the branch."},
+                {"label": "B", "text": "Wait until you return."},
+            ],
+            "recommended": "A",
+            "recommended_why": "since you test in the morning.",
+            "if_no_reply": "B.",
+        }])
+    );
+}
+
+/// `session_questions` lists what `hub answer --wait` can answer, and it
+/// refuses a flag's ID. A flag listed there is a question no answer ends.
+#[test]
+fn board_json_session_questions_skip_flags() {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent("docs-fix", AgentStatus::Idle));
+    let name: AgentName = "docs-fix".parse().unwrap();
+    let now = make_time_1830();
+    run_flag(
+        &test_tools.tools(),
+        Some(&name),
+        "review the plan",
+        true,
+        None,
+        &now,
+    )
+    .unwrap();
+    run_ask_session(&test_tools.tools(), &name, QUESTION, None, &now).unwrap();
+
+    let reply = print_json(&test_tools);
+
+    let questions = reply["session_questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 1, "{questions:?}");
+    assert_eq!(questions[0]["id"], "sq:1");
 }
 
 /// A board whose cards give five different steps: a question, a

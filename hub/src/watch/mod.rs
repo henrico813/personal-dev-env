@@ -20,8 +20,9 @@
 //! Its parts live beside it. `events` keeps its own kinds of line in
 //! the run's log, `wait` keeps workers' waits, `handoff_ask` asks for
 //! handoffs, `stall` finds a stalled auto run for the watch and for
-//! `hub auto now`, `update` reads the update's result, `jobs` runs the
-//! job file's jobs,
+//! `hub auto now`, `update` reads the update's result, `notices` tells
+//! the phone of new waits while the user is away, `jobs` runs the job
+//! file's jobs,
 //! and `background`, `process` and `phone` start the watch, check a PID
 //! and alert the phone.
 
@@ -29,6 +30,7 @@ pub mod background;
 mod events;
 pub(crate) mod handoff_ask;
 pub mod jobs;
+mod notices;
 mod phone;
 mod process;
 pub(crate) mod stall;
@@ -85,6 +87,9 @@ const JOBS_EVERY: Duration = Duration::from_secs(60);
 /// How often the watch sets and clears the "needs you" marks, so a
 /// mark with no wait behind it is gone within two minutes.
 const MARKS_EVERY: Duration = Duration::from_secs(60);
+
+/// How often the watch looks for new waits to tell the phone of.
+const NOTICES_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the phone hears again of a stall that lasts.
 const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
@@ -267,6 +272,8 @@ pub fn run_watch(
     let mut last_marks_sync: Option<Instant> = None;
     // Kept until the next sync, so a failure that lasts is logged once.
     let mut marks_failure: Option<String> = None;
+    let mut last_notice_check: Option<Instant> = None;
+    let mut notice_failure: Option<String> = None;
     let mut last_jobs_check: Option<Instant> = None;
     let mut job_failures = Vec::new();
     let mut jobs_memory = JobsMemory::default();
@@ -316,6 +323,19 @@ pub fn run_watch(
         ) {
             failures.push(error.to_string());
         }
+        if last_notice_check.is_none_or(|checked| checked.elapsed() >= NOTICES_EVERY) {
+            notice_failure = notices::notify_new_waits(
+                tools,
+                &options.runs_folder,
+                &options.notifier,
+                &mut backoff,
+                &now,
+            )
+            .err()
+            .map(|error| format!("wait notice not sent: {error}"));
+            last_notice_check = Some(Instant::now());
+        }
+        failures.extend(notice_failure.iter().cloned());
         // A lasting failure, such as Herdr being down, would otherwise
         // fill the log every few seconds.
         for failure in failures

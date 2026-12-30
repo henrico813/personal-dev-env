@@ -24,7 +24,7 @@ use crate::shared::away::{self, SavedTime};
 use crate::shared::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
-use crate::shared::waits::Wait;
+use crate::shared::waits::{SessionWait, Wait};
 use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
@@ -45,6 +45,9 @@ struct BoardJson {
     waits: Vec<Wait>,
     /// Every waiting question, newest asked first, undated last.
     questions: Vec<QuestionJson>,
+    /// Each saved session question, oldest first, which `/q` answers
+    /// through `hub answer --wait`.
+    session_questions: Vec<SessionQuestionJson>,
     /// Each session that waits on the user in its tab, by name, as
     /// `BoardReading.waiting` holds them. The strip counts them in
     /// `waiting_count`, not on their own.
@@ -141,6 +144,20 @@ struct QuestionJson {
     recommended_why: String,
     if_no_reply: Option<String>,
     asked_on: Option<Date>,
+}
+
+/// One question a session asked with `hub ask --session`, such as
+/// `sq:7` from `docs-fix`, split as a card question is.
+#[derive(Debug, Serialize)]
+struct SessionQuestionJson {
+    id: String,
+    session: String,
+    title: String,
+    text: Vec<String>,
+    choices: Vec<ChoiceLine>,
+    recommended: Option<String>,
+    recommended_why: String,
+    if_no_reply: Option<String>,
 }
 
 /// One session that waits in its tab, such as name `docs-fix` with why
@@ -249,6 +266,11 @@ fn build_board_json(
         questions: questions
             .into_iter()
             .map(|question| build_question(queue, question))
+            .collect(),
+        session_questions: queue
+            .session_questions
+            .iter()
+            .map(build_session_question)
             .collect(),
         waiting_sessions: queue
             .waiting
@@ -372,5 +394,25 @@ fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson
         recommended_why,
         if_no_reply: parts.if_no_reply,
         asked_on: question.asked_on,
+    }
+}
+
+/// Returns one saved session question with its lines split into parts,
+/// as `build_question` splits a card question.
+fn build_session_question(record: &SessionWait) -> SessionQuestionJson {
+    let parts = split_question(&record.list_question_lines());
+    let (recommended, recommended_why) = match &parts.recommended_line {
+        Some(line) => find_recommended(line, &parts.choices),
+        None => (None, String::new()),
+    };
+    SessionQuestionJson {
+        id: record.id.clone(),
+        session: record.session.clone(),
+        title: record.text.clone(),
+        text: parts.text,
+        choices: parts.choices,
+        recommended,
+        recommended_why,
+        if_no_reply: parts.if_no_reply,
     }
 }

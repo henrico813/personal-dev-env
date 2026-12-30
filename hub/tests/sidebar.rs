@@ -3,7 +3,7 @@ mod common;
 mod go {
     use hub::commands::sidebar::run_go;
     use hub::external::herdr::{Agent, AgentStatus};
-    use hub::shared::Tools;
+    use hub::shared::{AgentName, Tools};
 
     use super::common::{InMemoryHerdr, TestTools, make_agent, make_workspaces};
 
@@ -43,10 +43,36 @@ mod go {
                 ..test_tools.tools()
             };
 
-            run_go(&tools).unwrap();
+            run_go(&tools, None).unwrap();
 
             assert_eq!(*herdr.focused.borrow(), [expected], "{case_name}");
         }
+    }
+
+    /// `g` on a wait in `/q` runs `hub go <name>` to reach the session
+    /// that waits. Showing the next hub instead leaves the user on the
+    /// wrong tab.
+    #[test]
+    fn run_go_shows_named_session_tab() {
+        let herdr = InMemoryHerdr {
+            agents: vec![
+                make_agent("kanban-hub-13", AgentStatus::Idle),
+                make_agent("docs-fix", AgentStatus::Blocked),
+            ],
+            workspaces: make_workspaces(&["w1"]),
+            ..InMemoryHerdr::default()
+        };
+        let test_tools = TestTools::new();
+        let tools = Tools {
+            herdr: &herdr,
+            ..test_tools.tools()
+        };
+        let name: AgentName = "docs-fix".parse().unwrap();
+
+        let outcome = run_go(&tools, Some(&name)).unwrap();
+
+        assert_eq!(*herdr.focused.borrow(), ["docs-fix"]);
+        assert_eq!(outcome.lines, ["showing docs-fix"]);
     }
 }
 

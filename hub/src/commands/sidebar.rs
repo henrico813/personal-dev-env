@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::Outcome;
+use super::ask::find_session;
 use crate::external::herdr::{
     Agent, AgentStatus, Herdr, HerdrError, NewPlace, PaneDestination, Workspace,
 };
@@ -61,9 +62,20 @@ enum Writes {
     MissingOnly,
 }
 
-/// Shows the hub after the one the user looks at, in sidebar order,
-/// wrapping to the first.
-pub fn run_go(tools: &Tools<'_>) -> Result<Outcome, HubError> {
+/// Shows the tab of the session `name`. With no name, shows the hub
+/// after the one the user looks at, in sidebar order, wrapping to the
+/// first.
+///
+/// # Errors
+///
+/// `HubError::NotDone` when Herdr lists no session `name`, or when no
+/// hub is running.
+pub fn run_go(tools: &Tools<'_>, name: Option<&AgentName>) -> Result<Outcome, HubError> {
+    if let Some(name) = name {
+        let session = find_session(tools, name)?;
+        tools.herdr.focus_agent(&session.name)?;
+        return Ok(Outcome::from_line(format!("showing {}", session.name)));
+    }
     let agents = tools.herdr.list_agents()?;
     let workspaces = tools.herdr.list_workspaces()?;
     let hubs = list_hubs(&agents, &workspaces);

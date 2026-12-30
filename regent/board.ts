@@ -26,6 +26,22 @@ export interface Question {
   asked_on: string | null;
 }
 
+/**
+ * One question a session asked with `hub ask --session`, such as `sq:7`
+ * from `pr-143-review`, split into parts as a card question is.
+ */
+export interface SessionQuestion {
+  /** The wait's ID, which `hub answer --wait` takes. */
+  id: string;
+  session: string;
+  title: string;
+  text: string[];
+  choices: Choice[];
+  recommended: string | null;
+  recommended_why: string;
+  if_no_reply: string | null;
+}
+
 /** One session that waits in its own tab, such as `docs-fix` with why `blocked`. */
 export interface WaitingSession { name: string; why: string }
 
@@ -92,6 +108,8 @@ export interface BoardEvent { time: string; text: string }
 export interface Board {
   read_at: string;
   questions: Question[];
+  /** Each saved session question, which `/q` answers with `hub answer --wait`. */
+  session_questions: SessionQuestion[];
   /** The sessions that are blocked or marked "needs you", by name. */
   waiting_sessions: WaitingSession[];
   /** How many waits the wait list holds, which the hub's sidebar row shows. */
@@ -147,6 +165,8 @@ export interface BoardState {
   stopped: boolean;
   /** Questions saved in this session, with the save time in ms. */
   hidden: Map<QuestionId, number>;
+  /** Waits answered or ended here since the last read started, by wait ID such as `sq:7`, with the hide time in ms. */
+  hiddenWaits: Map<string, number>;
   /** The open `/q` screen, which redraws from each new read, or null. */
   screen: { refresh(): void } | null;
   /** Called after each good or failed read. */
@@ -209,7 +229,7 @@ const WAITS_PROBLEM = "waits:";
 
 /** The fields `parseBoard` checks, with the kind each must be. */
 const REQUIRED_FIELDS = {
-  read_at: "string", questions: "array", waiting_sessions: "array", active: "object",
+  read_at: "string", questions: "array", session_questions: "array", waiting_sessions: "array", active: "object",
   in_review: "object", events: "array", problems: "array", waiting_count: "number",
   waits: "array", pending_approvals: "array", todo: "object", blocked_count: "number",
   draft_count: "number", cards: "array",
@@ -217,13 +237,13 @@ const REQUIRED_FIELDS = {
 
 /** The lists whose rows `parseBoard` checks one by one, each with its check. */
 const ROW_CHECKS: Record<string, (value: unknown) => boolean> = {
-  questions: isQuestion, waits: isWait, pending_approvals: isPendingApproval, cards: isCardRow,
+  questions: isQuestion, session_questions: isSessionQuestion, waits: isWait, pending_approvals: isPendingApproval, cards: isCardRow,
 };
 
 /** Makes an empty state. */
 export function makeBoardState(onRead: (state: BoardState) => void, now = Date.now): BoardState {
   const flags = { running: false, again: false, stopped: false };
-  return { last: null, error: null, ...flags, hidden: new Map(), screen: null, onRead, now };
+  return { last: null, error: null, ...flags, hidden: new Map(), hiddenWaits: new Map(), screen: null, onRead, now };
 }
 
 /**
@@ -282,6 +302,17 @@ export async function showWaitingCount(exec: Exec, state: BoardState): Promise<v
 /** Hides `question` from every read that started before now. */
 export function hideSaved(state: BoardState, question: Question): void {
   state.hidden.set(formatQuestionId(question), state.now());
+  hideWait(state, `${question.key}:${question.card_number}`);
+}
+
+/** Hides the wait with ID `waitId`, such as `flag:docs-fix`, from every read that started before now. */
+export function hideWait(state: BoardState, waitId: string): void {
+  state.hiddenWaits.set(waitId, state.now());
+}
+
+/** Returns true when `wait` was answered or ended since the last read started. */
+export function isWaitHidden(state: BoardState, wait: Wait): boolean {
+  return state.hiddenWaits.has(wait.id);
 }
 
 /** Returns the last read's questions minus those hidden since a save. */
@@ -312,17 +343,15 @@ export function describeNoBoard(state: BoardState): string {
 }
 
 /**
- * Returns the last read without the waits of questions answered since
- * it started, and with `waiting_count` lowered by their number, or null
+ * Returns the last read without the waits answered or ended since it
+ * started, and with `waiting_count` lowered by their number, or null
  * before the first read. The strip and `/board` draw from it, so both
  * count the same waits.
  */
 export function makeVisibleBoard(state: BoardState): Board | null {
   const board = state.last;
   if (board === null) return null;
-  const answered = board.questions.filter((question) => state.hidden.has(formatQuestionId(question)));
-  const answeredIds = new Set(answered.map((question) => `${question.key}:${question.card_number}`));
-  const waits = board.waits.filter((wait) => !answeredIds.has(wait.id));
+  const waits = board.waits.filter((wait) => !isWaitHidden(state, wait));
   const hiddenCount = board.waits.length - waits.length;
   return { ...board, waits, waiting_count: Math.max(0, board.waiting_count - hiddenCount) };
 }
@@ -411,6 +440,9 @@ function takeReply(state: BoardState, run: ExecResult, startedAt: number): ReadR
   // This read started after those saves, so its list shows the truth.
   for (const [id, savedAt] of state.hidden) {
     if (savedAt < startedAt) state.hidden.delete(id);
+  }
+  for (const [id, hiddenAt] of state.hiddenWaits) {
+    if (hiddenAt < startedAt) state.hiddenWaits.delete(id);
   }
   return { kind: "read", board };
 }
@@ -520,6 +552,17 @@ function isQuestion(value: unknown): value is Question {
   const hasChoices = Array.isArray(choices) && choices.every(isChoice);
   const hasFields = isText(fields.recommended) && typeof fields.recommended_why === "string" && isText(fields.if_no_reply);
   return hasNames && typeof card_number === "number" && hasLines && hasChoices && hasFields;
+}
+
+/** Returns true when `value` has every session question field `/q` reads. */
+function isSessionQuestion(value: unknown): value is SessionQuestion {
+  if (typeof value !== "object" || value === null) return false;
+  const fields: Record<string, unknown> = { ...value };
+  const { id, session, title, text, choices } = fields;
+  const hasNames = [id, session, title].every((name) => typeof name === "string");
+  const hasChoices = Array.isArray(choices) && choices.every(isChoice);
+  const hasFields = isOptionalText(fields.recommended) && typeof fields.recommended_why === "string" && isOptionalText(fields.if_no_reply);
+  return hasNames && isStringArray(text) && hasChoices && hasFields;
 }
 
 /** Returns true for a choice such as `{"label": "A", "text": "keep them"}`. */

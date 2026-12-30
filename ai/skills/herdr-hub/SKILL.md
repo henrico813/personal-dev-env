@@ -393,8 +393,8 @@ its first line through its last, not quoted, with no text after it,
 since a question higher up the chat goes unseen. Never restate a
 card's question in your own words.
 
-The one exception is a hub whose prompt says its screen shows the
-questions. It follows "A screen that shows the questions" in
+The one exception is a hub whose prompt says its screen shows all that
+waits on the user. It follows "A screen that shows the questions" in
 [hub-brief.md](references/hub-brief.md) instead. That file also covers
 what both print, `hub typed`, the question file and what `hub ask`
 refuses.
