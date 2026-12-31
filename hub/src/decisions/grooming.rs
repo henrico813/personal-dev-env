@@ -149,8 +149,9 @@ pub fn run_groom(
 }
 
 /// Grooms each project whose row lists goals, fewest waiting
-/// proposals first and ties by name, and all of them share one
-/// allowance. A project that fails leaves the others to go on.
+/// proposals first, and all of them share one allowance. The sort
+/// is stable, so ties keep name order. A project that fails leaves
+/// the others to go on.
 ///
 /// # Errors
 ///
@@ -159,7 +160,7 @@ pub fn run_groom(
 /// before any model runs. When a project failed,
 /// `HubError::PartlyDone` with the other projects' lines, or
 /// `HubError::NotDone` when no project has lines, since a `PartlyDone`
-/// with none would print `hub: , but ...`.
+/// with no lines would print `hub: , but ...`.
 fn groom_every_project(
     tools: &Tools<'_>,
     options: &GroomOptions<'_>,
