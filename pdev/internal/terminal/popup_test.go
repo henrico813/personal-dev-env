@@ -204,7 +204,7 @@ func TestPopupDiscardsEarlyInput(t *testing.T) {
 	// Start the popup in the background; it blocks until it gets an answer.
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(
+		choice, _, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
 			buildCommandRecord("add comment"),
@@ -237,7 +237,7 @@ func TestPopupDismissesWithoutAnswer(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(
+		choice, _, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
 			buildCommandRecord("add comment"),
@@ -275,7 +275,7 @@ func TestPopupIgnoresEscKey(t *testing.T) {
 			approvaltest.SetPopupSize(t, terminal, 37, 14)
 			result := make(chan string, 1)
 			go func() {
-				choice, _ := AskPopup(
+				choice, _, _ := AskPopup(
 					approvaltest.PopupTerminal(t, terminal),
 					terminal,
 					buildCommandRecord("add comment"),
@@ -310,7 +310,7 @@ func TestPopupRejectsLoneY(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(
+		choice, _, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
 			buildCommandRecord("add comment"),
@@ -351,7 +351,7 @@ func TestPopupTapApproves(t *testing.T) {
 	_, layout := PopupScreen(View{Request: buildCommandRecord("add comment")}, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(
+		choice, _, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
 			buildCommandRecord("add comment"),
@@ -386,7 +386,7 @@ func TestPopupRedrawsWhenResized(t *testing.T) {
 	approvaltest.SetPopupSize(t, terminal, 37, 14)
 	result := make(chan string, 1)
 	go func() {
-		choice, _ := AskPopup(
+		choice, _, _ := AskPopup(
 			approvaltest.PopupTerminal(t, terminal),
 			terminal,
 			buildCommandRecord("add rules"),

@@ -47,7 +47,7 @@ esac`)
 	dismissRequest(rec.ID)
 	dismissed := otherMachineLines()
 	callsAfterDismiss, _ := os.ReadFile(log)
-	saveAnswer(rec.ID, approval.ChoiceNo)
+	saveAnswer(rec.ID, approval.ChoiceNo, approval.AnsweredTerminal)
 	answered := otherMachineLines()
 
 	if want := []string{"Office: 1 waiting in", "  notes"}; !slices.Equal(waiting, want) {

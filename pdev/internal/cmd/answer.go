@@ -6,7 +6,9 @@ import (
 	"pdev/internal/approval"
 )
 
-func saveAnswer(id, choice string) int {
+// Saves choice on request id, with via, an approval.Answered value such as
+// "popup key", and ends its phone question.
+func saveAnswer(id, choice, via string) int {
 	lockFile, err := approval.Lock(id)
 	if err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
@@ -21,7 +23,7 @@ func saveAnswer(id, choice string) int {
 		return 0
 	}
 	ask := rec.MoshiPID
-	if _, err := recordAnswer(rec, choice); err != nil {
+	if _, err := recordAnswer(rec, choice, via); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed
 	}
@@ -29,12 +31,12 @@ func saveAnswer(id, choice string) int {
 	return 0
 }
 
-// recordAnswer saves choice on a pending record that the caller has locked and
-// loaded. It clears the phone question's PID, starts the runner on approval,
-// and clears the pane marker. saveAnswer then ends the phone question;
-// moshiAsk must not, because that question is the caller.
-func recordAnswer(rec *approval.Record, choice string) (*approval.Record, error) {
+// Saves choice and via on a locked, loaded pending record, starts the runner
+// on approval and clears the pane marker; it leaves the phone question
+// running, since moshiAsk, which calls it, is that question.
+func recordAnswer(rec *approval.Record, choice, via string) (*approval.Record, error) {
 	rec.MoshiPID = 0
+	rec.AnsweredVia = via
 	rec.State = approval.StateDeclined
 	if choice == approval.ChoiceYes {
 		rec.State = approval.StateApproved

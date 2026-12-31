@@ -45,9 +45,10 @@ func approvePopup(id string) int {
 		}
 	}
 	for {
-		switch choice := popupAnswer(rec, queuePosition(rec.ID), terminal.PopupSettle); choice {
+		choice, via := popupAnswer(rec, queuePosition(rec.ID), terminal.PopupSettle)
+		switch choice {
 		case approval.ChoiceYes, approval.ChoiceNo:
-			if code := saveAnswer(rec.ID, choice); code != 0 {
+			if code := saveAnswer(rec.ID, choice, via); code != 0 {
 				return code
 			}
 		case approval.ChoiceDismiss:
@@ -103,18 +104,19 @@ func dismissRequest(id string) {
 // Tests point these at a pseudo-terminal.
 var popupIn, popupOut = os.Stdin, os.Stdout
 
-// A terminal error closes the popup without an answer; the request keeps
+// Returns the popup's choice and, for a yes or no, where it came from. A
+// terminal error closes the popup without an answer; the request keeps
 // waiting for one on the phone or in a terminal.
-func popupAnswer(rec *approval.Record, queue string, settle time.Duration) string {
+func popupAnswer(rec *approval.Record, queue string, settle time.Duration) (choice, via string) {
 	stillWaiting := func() bool {
 		current, err := approval.LoadRecord(rec.ID)
 		return err == nil && current.State == approval.StatePending && !approval.Expired(current)
 	}
-	choice, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle, stillWaiting)
+	choice, via, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle, stillWaiting)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return choice
+	return choice, via
 }
 
 // Opens the popup on the oldest pending request, including dismissed ones.

@@ -194,8 +194,9 @@ through a shim fails at once instead of spinning.
 | Esc or an arrow key | Nothing; Esc interrupts the agent and Up recalls its history, so neither dismisses |
 
 Only the press of a left-button tap counts. Input typed before the screen
-draws is discarded, and taps and Enter are ignored for 600 ms after each
-request appears, while the popup shows `one moment...`. The popup
+draws is discarded, and taps and every key but `q` and `g` are ignored
+for 2 s after each request appears, so keys typed for an agent cannot
+answer, while the popup shows `one moment...`. The popup
 redraws when its size changes. The first line shows the queue position, such
 as `1 of 2`; after an answer or dismissal the popup moves to the oldest
 request still waiting. It moves on the same way, saving nothing, once the
@@ -484,6 +485,7 @@ optional. Every tool's record has them:
 | `moshi_pid`, `runner_pid` (optional) | Process IDs of the running phone question and runner |
 | `dismissed` (optional) | Dismissed from the popup |
 | `moshi_error` (optional) | Why the last phone question ended without an answer; cleared when a new one starts |
+| `answered_via` (optional) | Where the answer came from: `popup key`, `popup tap`, `terminal` or `phone` |
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |

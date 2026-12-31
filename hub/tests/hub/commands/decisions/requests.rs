@@ -106,6 +106,31 @@ fn run_requests_shows_state_and_filing_session() {
     );
 }
 
+/// Two requests were declined that nobody remembered declining, and
+/// nothing said where the answers came from. A row must give the
+/// `answered_via` pdev saves, in the text and the JSON.
+#[test]
+fn run_requests_names_answer_source() {
+    let (test_tools, requests) = make_tools_with_live_agents();
+    write_request(
+        &requests,
+        "aa0001",
+        "declined",
+        SignedDuration::from_mins(3),
+        json!({"pane_id": "w1:demo-kb-007-impl", "answered_via": "popup key"}),
+    );
+
+    let text = run_requests(&test_tools.tools(), false, NOW.parse().unwrap()).unwrap();
+    let json_line = run_requests(&test_tools.tools(), true, NOW.parse().unwrap()).unwrap();
+
+    assert_eq!(
+        text.lines[1],
+        "Aaa0001  demo-kb-007-impl  declined (popup key)  3m   merge #20, demo/app"
+    );
+    let reply: Value = serde_json::from_str(&json_line.lines[0]).unwrap();
+    assert_eq!(reply["requests"][0]["answered_via"], "popup key");
+}
+
 /// A running session's finished request from over a day ago, a closed
 /// session's finished request, and a run that died weeks ago would
 /// bury the requests a hub must act on, so they do not show beside

@@ -89,6 +89,10 @@ pub struct SavedRequest {
     /// What the request changes, from the `card` object in its file,
     /// such as `merge #15, demo/app`. A request with no card shows `-`.
     pub summary: String,
+    /// Where pdev's answer came from, such as `popup key` or `phone`,
+    /// from `answered_via`. `None` before an answer, and for files
+    /// saved by a pdev that did not record it.
+    pub answered_via: Option<String>,
     pub source: RequestSource,
 }
 
@@ -230,6 +234,7 @@ fn parse_request(raw: &Value, path: &Path, now: Timestamp) -> Option<SavedReques
         may_be_open: has_newer_version && !is_old,
         changed,
         summary: describe_approval_card(&raw["card"]),
+        answered_via: read_text("answered_via"),
         source: RequestSource {
             pane_id: read_text("pane_id"),
             session_id: read_text("session_id"),

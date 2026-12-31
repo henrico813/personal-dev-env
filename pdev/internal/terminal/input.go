@@ -27,9 +27,8 @@ const (
 	keyDelete    = 0x7f
 )
 
-// handle applies one key or tap to the view. It returns the popup's choice, or
-// approval.ChoiceNone with redraw set when the view changed. settling ignores
-// taps and Enter.
+// Applies one key or tap, returning the choice, or ChoiceNone and whether to
+// redraw; while settling, only q and g count.
 func (v *View) handle(in popupInput, layout Layout, settling bool) (choice string, redraw bool) {
 	switch b := in.b; {
 	case b == keyEscape:
@@ -72,11 +71,15 @@ func (v *View) handle(in popupInput, layout Layout, settling bool) (choice strin
 		return approval.ChoiceDismiss, false
 	case b == 'g':
 		return approval.ChoiceFocus, false
+	case settling:
+		// A popup that opens in front takes keys typed for an agent, and a
+		// "no" kept from them would decline once the pause ends.
+		return approval.ChoiceNone, false
 	case b == keyBackspace || b == keyDelete:
 		if len(v.typed) > 0 {
 			v.typed = v.typed[:len(v.typed)-1]
 		}
-		v.notice, v.selected = keyNotice(settling), ""
+		v.notice, v.selected = "", ""
 		return approval.ChoiceNone, true
 	case b >= ' ' && b <= '~': // Printable ASCII.
 		v.typed += string(b)
@@ -84,19 +87,10 @@ func (v *View) handle(in popupInput, layout Layout, settling bool) (choice strin
 		if len(v.typed) > 8 {
 			v.typed = v.typed[len(v.typed)-8:]
 		}
-		v.notice, v.selected = keyNotice(settling), ""
+		v.notice, v.selected = "", ""
 		return approval.ChoiceNone, true
 	}
 	return approval.ChoiceNone, false
-}
-
-// A typed key clears other notices, but the pause notice stays until the
-// pause ends, or Enter after a fast "yes" would do nothing with no hint why.
-func keyNotice(settling bool) string {
-	if settling {
-		return SettleNotice
-	}
-	return ""
 }
 
 // One key, or an escape sequence and its parsed mouse report.

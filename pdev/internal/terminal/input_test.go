@@ -6,12 +6,9 @@ import (
 	"pdev/internal/approval"
 )
 
-// The tap rules decide whether a stray tap answers a request. Accidental phone
-// taps decided two requests in live use, so one tap only selects a button and
-// a second tap on the same button answers. A tap's release is not a second
-// tap. For 600 ms after each request appears, taps and Enter are ignored and
-// "one moment..." stays shown, even while keys are typed, so a fast "yes"
-// and Enter that does nothing still says why.
+// Accidental phone taps decided two requests, so one tap only selects a button
+// and a second tap on it, not its release, answers. For 2 s after a request
+// appears, taps and keys are ignored while "one moment..." shows.
 func TestPopupAppliesTapAndSettleRules(t *testing.T) {
 	_, layout := PopupScreen(View{Request: &approval.Record{}}, 37, 14)
 	press := popupInput{b: keyEscape, isMouse: true, mouse: mouseReport{x: 10, y: layout.ApproveTop, press: true}}
@@ -56,5 +53,21 @@ func TestPopupAppliesTapAndSettleRules(t *testing.T) {
 				t.Fatalf("choice = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A popup that opened in front of a user typing to an agent declined two
+// requests nobody declined. Keys typed during the pause must not count once
+// it ends, so "no" typed then and Enter after it answers nothing.
+func TestPopupDropsKeysTypedWhileSettling(t *testing.T) {
+	_, layout := PopupScreen(View{Request: &approval.Record{}}, 37, 14)
+	v := &View{notice: SettleNotice}
+	v.handle(popupInput{b: 'n'}, layout, true)
+	v.handle(popupInput{b: 'o'}, layout, true)
+
+	got, _ := v.handle(popupInput{b: '\r'}, layout, false)
+
+	if got != approval.ChoiceNone {
+		t.Fatalf("Enter after the pause answered %q from keys typed during it", got)
 	}
 }

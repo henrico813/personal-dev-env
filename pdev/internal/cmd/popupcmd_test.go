@@ -61,6 +61,11 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	if second.State != approval.StateApproved {
 		t.Fatalf("second request = %#v; want approved", second)
 	}
+	// A decline nobody remembers making was untraceable, so each answer
+	// saves where it came from.
+	if second.AnsweredVia != approval.AnsweredPopupTap {
+		t.Errorf("answered via %q, want %q", second.AnsweredVia, approval.AnsweredPopupTap)
+	}
 }
 
 // Saves two pending requests, oldest first, and points the popup at a new

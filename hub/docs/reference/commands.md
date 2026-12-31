@@ -787,6 +787,7 @@ Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ projec
 | One row per request | Newest change first: each live session's requests changed in the last day, and every open request whatever its session. |
 | SESSION | `-` when no live session filed the request. |
 | AGE | Counts from the last change. |
+| `STATE (VIA)` | After an answer, where it came from, such as `declined (popup key)`: `popup key`, `popup tap`, `terminal` or `phone`. Files from an older pdev have none. `--json` gives it under the `answered_via` key, or `null`. |
 | SUMMARY | From the `card` object every tool saves in its request file: the tool's label when the card has one, the action and its target, then the place. A card with a label and no action shows `Tracker, PROJ project`. It is `-` for a file with no card or an empty one. `--json` gives it under the `summary` key. |
 | `No requests from live sessions in the last day.` | There are no rows. |
 | `requests: N files did not parse` | A last line, which names unreadable files. |
