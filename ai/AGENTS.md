@@ -17,7 +17,10 @@
   line under about 35 characters, with a `cd` as its own command.
   When the steps don't fit, put them in a new script in the home
   folder, named so it replaces no file there, and give
-  `bash ~/<name>.sh`. Never put a secret value in the script.
+  `bash ~/<name>.sh`. Never put a secret value in the script. When a
+  script changes the user's login, token or setting, make it check the
+  change and print `ok` or `missing`, so the user sees it worked before
+  saying done.
 - Keep steps the user runs by hand to a few plain commands. When a
   change needs a migration, make `pde-installer install` do it. For a
   one-time change, a backup and a one-line restore command are
@@ -51,6 +54,10 @@
   form of the `status-updates` skill. Never use a tool that shows the
   user a question with clickable choices, such as `question`; the
   user cannot answer one on a phone.
+- Stop a background command you started by the PID saved from `$!`.
+  Never run `pkill -f` with a pattern that matches your own shell's
+  command line, or kill PIDs from a matching `pgrep -f`, since that
+  kills your own shell.
 - Before you offer to write a wrapper script, read the `--help` of
   the installed tools. One of them may already do the job.
 
@@ -84,7 +91,8 @@
   or to plan something, build it on the local model and test it for
   real, load and follow the `delegate` skill. The subagent loads the
   skill for the task itself, such as `create-plan` or
-  `implement-plan`; review its work with `review-plan` when it applies.
+  `implement-plan`; have a fresh agent review its work with
+  `review-plan` when it applies.
 - When the user says "put this in my notes", or asks to add something
   to the daily note, without naming another note, load and follow the
   `obsidian-daily-note` skill. Do not ask which notes they mean, even

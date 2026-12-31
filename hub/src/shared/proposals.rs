@@ -135,9 +135,8 @@ pub struct ProposalLock {
 }
 
 /// The proposal files, the declines file and the follow-up notes
-/// file of this PC.
+/// file of this PC, under `~/.local/state/pde/hub`.
 pub struct ProposalStore {
-    /// `~/.local/state/pde/hub`.
     folder: PathBuf,
 }
 

@@ -61,3 +61,20 @@ function describeMore(above: number, below: number): string {
   const down = below > 0 ? `↓ ${below} below` : "";
   return [up, down].filter(Boolean).join("  ");
 }
+
+/** Pi's overlay place for a screen in the bottom half of the pane, as /artifacts shows. */
+export const BOTTOM_HALF = {
+  overlay: true,
+  overlayOptions: { anchor: "bottom-left", width: "100%", maxHeight: "50%", margin: 0 },
+} as const;
+
+/** Like `BOTTOM_HALF`, but the screen may grow up past half, as /qq does to show 5 questions. */
+export const BOTTOM_GROWING = {
+  overlay: true,
+  overlayOptions: { anchor: "bottom-left", width: "100%", maxHeight: "100%", margin: 0 },
+} as const;
+
+/** Returns the rows of the bottom half of a pane `rows` tall. */
+export function countHalfRows(rows: number): number {
+  return Math.floor(rows / 2);
+}

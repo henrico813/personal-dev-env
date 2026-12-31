@@ -14,7 +14,8 @@
 //! of each auto run that stalls. It puts back the hubs and the desk
 //! that a Herdr restart dropped from the sidebar's "go to" list, on
 //! this machine in every check and on saved machines every 5 minutes.
-//! Once a minute it starts the jobs of the job file that are due. A
+//! Once a minute it starts the jobs of the job file that are due, and
+//! writes the faults it finds to `faults.json` for the board. A
 //! thread of its own probes the network share the share file names,
 //! and clears it when it hangs.
 //!
@@ -29,9 +30,11 @@
 //! and `phone` start the watch, check a PID and alert the phone.
 //! `auto::stall` finds a stalled auto run for the watch and for
 //! `hub auto now`.
+//! `faults` finds the faults that the board shows.
 
 pub mod background;
 mod events;
+pub mod faults;
 pub(crate) mod handoff_asks;
 pub mod jobs;
 pub mod news;
@@ -100,6 +103,10 @@ const MARKS_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the watch looks for new waits to tell the phone of.
 const NOTICES_EVERY: Duration = Duration::from_secs(60);
+
+/// How often the watch writes `faults.json`. The board reads a file
+/// older than 3 minutes as a stopped watcher.
+const FAULTS_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the phone hears again of a stall that lasts.
 const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
@@ -241,6 +248,9 @@ pub(crate) struct HubRuns {
     /// Runs whose hub Herdr no longer lists, such as a hub that ended or
     /// handed off to a hub in a new run folder.
     pub gone: Vec<RunFolder>,
+    /// The hub name of every run whose log was read, live or gone. A hub
+    /// that `hub watch start` named need not end in `-hub-N`.
+    pub hubs: BTreeSet<String>,
     /// A line for each run folder whose log cannot be read.
     pub failures: Vec<String>,
 }
@@ -312,6 +322,8 @@ pub fn run_watch(
     let mut marks_failure: Option<String> = None;
     let mut last_notice_check: Option<Instant> = None;
     let mut notice_failure: Option<String> = None;
+    let mut last_fault_pass: Option<Instant> = None;
+    let mut fault_failures = Vec::new();
     let mut last_jobs_check: Option<Instant> = None;
     let mut job_failures = Vec::new();
     let mut jobs_memory = JobsMemory::default();
@@ -401,6 +413,12 @@ pub fn run_watch(
             last_notice_check = Some(Instant::now());
         }
         failures.extend(notice_failure.iter().cloned());
+        if last_fault_pass.is_none_or(|passed| passed.elapsed() >= FAULTS_EVERY) {
+            fault_failures = faults::save_found_faults(tools, &options.runs_folder, &now)
+                .unwrap_or_else(|error| vec![format!("faults not saved: {error}")]);
+            last_fault_pass = Some(Instant::now());
+        }
+        failures.extend(fault_failures.iter().cloned());
         // A lasting failure, such as Herdr being down, would otherwise
         // fill the log every few seconds.
         for failure in failures
@@ -962,7 +980,9 @@ pub(crate) fn find_hub_runs(runs_folder: &Path, agents: &[Agent]) -> Result<HubR
     let mut failures = Vec::new();
     let mut live = Vec::new();
     let mut gone = Vec::new();
+    let mut hubs = BTreeSet::new();
     for watched in find_watched_runs(runs_folder, agents, &mut failures)? {
+        hubs.extend(watched.watch.hub.clone());
         if watched.hub.is_some() {
             live.push(watched.run);
         } else {
@@ -972,6 +992,7 @@ pub(crate) fn find_hub_runs(runs_folder: &Path, agents: &[Agent]) -> Result<HubR
     Ok(HubRuns {
         live,
         gone,
+        hubs,
         failures,
     })
 }
