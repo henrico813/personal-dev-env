@@ -138,15 +138,14 @@ Record fields are listed in the [reference](../reference/requests.md#files).
 
 Herdr shows one popup at a time. An approval popup opens in the
 workspace in front of you, and once you switch away you no longer see
-it. Until you answer or close it, Herdr refuses every other popup, so
-later requests appear nowhere.
+it. Until you answer or close it, Herdr refuses every other popup. A
+new request closes an approval popup you cannot see, but another tool's
+popup, or Settings, still holds later requests.
 
-Press Ctrl+b and then `a`. If an approval popup is open, Herdr moves to
-its workspace and a notification says
-`Approval waiting: answer the popup in NAME`.
-Answer there; the popup then moves on to the next waiting request. A
-new request shows the same notification instead of
-`Answer the popup in NAME`.
+Press Ctrl+b and then `a`. If an approval popup is open, Ctrl+b a closes
+it and opens the inbox in front of you. The closed popup's requests stay
+pending and show there. A new request also closes an approval popup in a
+workspace you are not looking at, and opens its own in front of you.
 
 If it says `POPUP is open in NAME. Close it, then press Ctrl+b a`,
 another PDE tool's popup, such as comment review, holds Herdr, and
