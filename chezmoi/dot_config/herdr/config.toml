@@ -31,6 +31,14 @@ type = "shell"
 command = 'PATH="$HOME/.local/bin:$PATH" hub go'
 description = "show the next hub"
 
+# Finds the desk by its label, not its place in the list. With no desk it
+# does nothing, and on the desk it focuses the desk again.
+[[keys.command]]
+key = "prefix+d"
+type = "shell"
+command = '''PATH="$HOME/.local/bin:$PATH"; id=$(herdr workspace list | python3 -Ic 'import json,sys; print(next((w["workspace_id"] for w in json.load(sys.stdin)["result"]["workspaces"] if w["label"]=="desk"),""))') && [ -n "$id" ] && herdr workspace focus "$id" >/dev/null'''
+description = "show the desk"
+
 [theme]
 name = "vesper"
 auto_switch = false
