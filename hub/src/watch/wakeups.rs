@@ -300,10 +300,9 @@ pub(super) fn start_scan_when_idle(
 /// take a wakeup, so it reads no board, only the cards that local
 /// sessions and saved waits name. A scan that read every log, and every
 /// card when a run is open, writes what no open run can take to
-/// `wake-faults.json`. Any other scan writes no file, so the last
-/// file's faults stand until it is 15 minutes old. A short card list
-/// hides some faults, and an unread run may be open or own a worker,
-/// which would make a fault false.
+/// `wake-faults.json`. Any other scan writes no file, since a short
+/// card list hides some faults and an unread run may be open or own a
+/// worker. The last file's faults then age out.
 ///
 /// # Errors
 ///

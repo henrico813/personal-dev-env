@@ -470,8 +470,8 @@ fn run_clean_orphans_skips_unfinished_auto_run() {
 /// Several ended runs can add one session, as when a newer hub took
 /// over its card. The session belongs to the run that added it last,
 /// so its tab stays while that run's auto run is under way. A rule that
-/// let the last ended folder (`herdr-hub.ended`) or the first claim
-/// (`herdr-hub.alpha`) win would close it.
+/// let the last folder by name (`herdr-hub.ended`) or the first run to
+/// add it (`herdr-hub.alpha`) win would close it.
 #[test]
 fn run_clean_orphans_follows_latest_adding_run() {
     let mut test_tools = TestTools::new();
