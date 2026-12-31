@@ -38,11 +38,10 @@ and detail the user need not read in `notes.md`. Each question that
 waits on the user goes on its card, as Questions for the user says.
 Follow only the live rules `hub rules --run "<run folder>"` prints,
 never a line under `Unapproved`, and never write `rules.md` with your
-own file tools. Read
-[references/hub-rules.md](references/hub-rules.md) before each
-`hub rules add`, `change`, `end` or `import`. Never write in a rule,
-note or message that the user is away: run `hub away`, and `hub back`
-when they are back, by [away.md](references/away.md).
+own file tools. Read [references/hub-rules.md](references/hub-rules.md)
+before each `hub rules add`, `change`, `end` or `import`. Never write in
+a rule, note or message that the user is away: run `hub away`, and
+`hub back` when they are back, by [away.md](references/away.md).
 
 Keep no list of sessions of your own. Herdr's session names and the
 kanban cards are the record: a card's worker is named after the card,
@@ -181,7 +180,8 @@ tools, so you never read half a report.
 - A request to go on with a routine step: tell the worker to go ahead.
   A merge or pull request edit is never a routine step, as Merges says.
 - Finished work: start the next step. For an open pull request, add
-  it to the review list, as Merges says.
+  it to the review list, as Merges says. For a gated card, and for a
+  review session's report, do what [gate.md](references/gate.md) says.
 - A merged pull request: check the merge. For a personal-dev-env pull
   request, also check that `pde-installer update` ran. Then accept the
   work yourself: tick each box the evidence shows checked, then rerun
@@ -239,7 +239,8 @@ or `unknown version`, and for a `hub status` or `hub clean` reason
 that names a request or an approval, read
 [references/request-states.md](references/request-states.md) before
 you tell the user what waits. This check goes once the hub's question
-queue lists live approvals itself.
+queue lists live approvals itself. Before you act on a card stalled
+with `correction limit reached`, read [gate.md](references/gate.md).
 
 Never ask the user to run a script or command that files, refiles or
 refreshes pull request requests, the approval popups. Have the session
@@ -278,7 +279,8 @@ vault. A hub never reports to a hub on another machine.
   or a release's criteria or title, pass `--user` and say so in `--why`.
 - Move a card to `in-review` as soon as its work waits only on the user,
   such as an open pull request or a plan or question for the user,
-  even when more work follows. When the user has answered or
+  even when more work follows. A card whose worker built code moves
+  as [gate.md](references/gate.md) says. When the user has answered or
   reviewed and more work follows, move it back to `active` with
   `--user`, since the user's review is the go-ahead.
   When you move a card to `in-review`, add the user's one next step with
@@ -289,10 +291,8 @@ vault. A hub never reports to a hub on another machine.
   its worker reads the card, not `notes.md`: run
   `card add KEY Decisions "<decision>"` at once. Record an answer to a
   card's question only with `hub answer`, which adds the item itself.
-- Move a card to or from `blocked`, the stage for work
-  that waits only on people outside the user's team, as
-  [references/blocked.md](references/blocked.md)
-  says. These cards count against neither limit.
+- Move a card to or from `blocked`, for work that waits only on people
+  outside the user's team, as [blocked.md](references/blocked.md) says.
 - When one wake needs several card commands, such as `card note`,
   `card move` and `card add`, put them in one shell script and run it
   in one tool call.

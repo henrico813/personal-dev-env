@@ -82,7 +82,9 @@ Everything else it handles itself or leaves alone.
   cards in its next situation report. It moves `todo -> active`
   when a worker starts,
   `active -> in-review` when a worker reports ready with a PR or other
-  evidence, `active -> todo` when work is paused, with `--why`
+  evidence, unless the worker built code in a project with a check
+  profile, `active -> todo`
+  when work is paused, with `--why`
   naming its handoff, and `todo -> draft` when a card has a gap.
 - The staff agent moves a card to `blocked` when its work
   waits only on people outside the team, with `--why` naming them,
@@ -93,9 +95,17 @@ Everything else it handles itself or leaves alone.
   `active` when the outside reviewers ask for changes.
 - Before `active -> in-review`, the staff agent checks the work itself,
   not only the report. The PR or branch must exist, and its tests must
-  pass.
-- Workers never edit a card. They write a report file, and the staff
-  agent copies what matters into the card.
+  pass. In a project with a check profile, the staff agent never
+  makes that move for a card whose worker built code. The card's
+  worker runs `hub gate promote`, which moves the card only once the
+  checks and a recorded review passed, and then adds the card's
+  `next:` note, as `references/gate.md` of the `herdr-hub` skill
+  says. A card with nothing built, such as a plan that waits for
+  review, still moves with `card move`, as that page says.
+- Apart from that move and its note, a worker edits a card only as
+  its own skill says, such as an auto run's milestone notes and
+  ticked criteria. Workers write the rest in a report file, and the
+  staff agent copies what matters into the card.
 
 ## Where its knowledge lives
 ---
@@ -127,7 +137,7 @@ when it is missing, then renames the report to `report-<name>.read`.
 | Make a card | `card new DevEnv "Retry failed uploads"` |
 | See the board | `card board`, `card list --stage active` |
 | Find text | `card grep "nobs" --section Context` |
-| Move a card | `card move KEY in-review --why "PR #450 open"` |
+| Move a card | `card move KEY in-review --why "plan waits for review"` |
 | Fix one item | `card show KEY --section "Acceptance Criteria"`, then `card edit KEY "Acceptance Criteria" N "new text"`, `N --remove` or `N --tick` |
 | Attach a photo or file | `card attach KEY ~/photo.jpg` |
 | Record a question or answer | `card add KEY "Open Questions" "..."`, then `hub answer KEY N "..."` |
