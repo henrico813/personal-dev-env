@@ -4,7 +4,7 @@
 `s` key on a card's details page in `hub board` does the same. This
 page explains what the feature is, why it exists, which outside idea it
 follows and why `hub` needs it. For the board keys, read
-[hub commands](../reference/commands.md#board).
+[hub full help](../reference/full-help.md#hub-board).
 
 ## What it is
 

@@ -6,7 +6,7 @@ user decided. It holds each
 list, records answers and picks, and changes a rule only after the
 user approves. This page explains how its parts work together and
 where its code is. For what each command prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -135,4 +135,4 @@ and `hub/tests/hub/decisions/`.
 - [Presence](presence.md), which says whether the user is away.
 - [Layout](layout.md), whose `hub flag` and `hub unflag` save and end
   a flag wait.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.

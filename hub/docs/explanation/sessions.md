@@ -5,7 +5,7 @@ The sessions capability starts each
 out what state every session is in, and closes or parks the ones whose
 work is over. This page explains how its parts work together and where
 its code is. For what each command prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -113,4 +113,4 @@ review. The tests are in `hub/tests/hub/commands/sessions/` and
 - [Board](board.md), which shows every session and can start the tidy
   pass.
 - [Layout](layout.md), which keeps the desk and the sidebar.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.

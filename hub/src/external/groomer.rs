@@ -56,10 +56,10 @@ pub trait Groomer {
     fn suggest(&self, request: &GroomRequest) -> Result<String, GroomerError>;
 }
 
-/// Runs the groomer as `opencode run` in a folder of its own.
+/// Runs the groomer as `opencode run` in a folder of its own, made
+/// under `work_root` (`~/.local/state/pde/hub`).
 pub struct OpenCodeGroomer {
     program: PathBuf,
-    /// Where each session's folder is made, `~/.local/state/pde/hub`.
     work_root: PathBuf,
 }
 
@@ -131,9 +131,11 @@ fn run_session(
     fs::read_to_string(&reply_file).map(Ok)
 }
 
-/// Builds `PROGRAM run` for one session in `folder`. An inherited
-/// `OPENCODE_CONFIG_CONTENT`, or a variable that skips the folder's
-/// config file, cannot replace the permission rules.
+/// Builds `PROGRAM run` for one session in `folder`. It removes
+/// `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_CONFIG_PROJECT_DISABLE`,
+/// since either makes OpenCode skip the folder's config file. OpenCode
+/// reads `OPENCODE_CONFIG_CONTENT` after that file, so the command sets
+/// it to the same rules and no inherited value replaces them.
 fn build_session_command(program: &Path, folder: &Path, request: &GroomRequest) -> Command {
     let mut command = Command::new(program);
     command
@@ -142,11 +144,8 @@ fn build_session_command(program: &Path, folder: &Path, request: &GroomRequest) 
         .arg(&request.message)
         .current_dir(folder)
         .stdin(Stdio::null())
-        // Either variable makes OpenCode skip the folder's config file.
         .env_remove("OPENCODE_DISABLE_PROJECT_CONFIG")
         .env_remove("OPENCODE_CONFIG_PROJECT_DISABLE")
-        // OpenCode reads this text after the folder's config file, so an
-        // inherited value would override the folder's rules.
         .env("OPENCODE_CONFIG_CONTENT", READ_ONLY_CONFIG);
     command
 }

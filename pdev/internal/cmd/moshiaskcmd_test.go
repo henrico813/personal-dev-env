@@ -92,7 +92,7 @@ func TestAnsweredRequestStopsPhoneAsk(t *testing.T) {
 	waitForFile(t, ready)
 
 	// Answer as the popup does; that must stop the ask.
-	saveAnswer(rec.ID, approval.ChoiceYes)
+	saveAnswer(rec.ID, approval.ChoiceYes, "")
 
 	waitForFile(t, stopped)
 }
@@ -131,7 +131,7 @@ func TestPhoneWaitsForPopupInHerdr(t *testing.T) {
 			approvaltest.Replace(t, &waitBeforePhone, func(d time.Duration) {
 				waited = d
 				if tc.popupAnswers {
-					saveAnswer(rec.ID, approval.ChoiceNo)
+					saveAnswer(rec.ID, approval.ChoiceNo, "")
 				}
 			})
 
@@ -208,7 +208,7 @@ func TestLateYesKeepsDeclinedRequest(t *testing.T) {
 	}
 	discardStderr(t)
 
-	saveAnswer(approvaltest.MakeRecordID("declined"), approval.ChoiceYes)
+	saveAnswer(approvaltest.MakeRecordID("declined"), approval.ChoiceYes, "")
 
 	got, err := approval.LoadRecord(approvaltest.MakeRecordID("declined"))
 	if err != nil {
@@ -230,7 +230,7 @@ func TestApprovalRestartsDeadRunner(t *testing.T) {
 		name   string
 		answer func(id string)
 	}{
-		{name: "terminal", answer: func(id string) { saveAnswer(id, approval.ChoiceYes) }},
+		{name: "terminal", answer: func(id string) { saveAnswer(id, approval.ChoiceYes, "") }},
 		{name: "phone", answer: func(id string) { moshiAsk([]string{id}) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

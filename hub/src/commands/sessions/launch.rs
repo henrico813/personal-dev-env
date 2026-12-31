@@ -27,10 +27,19 @@ pub struct LaunchArgs {
     /// The worker's model, required for opencode
     ///
     /// For opencode it holds the effort, such as provider/model#high.
-    /// For agy it is a name that agy models lists, and without it agy
-    /// runs its default model.
+    /// For agy it is a name that agy models lists, such as
+    /// claude-opus-5-5-high. Without it, the routing script picks an
+    /// agy worker's model for --kind.
     #[arg(long, required_unless_present_any = ["successor", "harness"])]
     pub model: Option<String>,
+    /// The job kind an agy worker's model is picked for
+    ///
+    /// The routing script is pde_route.py of the model-routing skill,
+    /// asked with --start agy-cli. The launch stops when it finds no
+    /// model. The default is orchestrator, the kind hub start uses for
+    /// an impl worker.
+    #[arg(long, conflicts_with_all = ["model", "successor"])]
+    pub kind: Option<String>,
     /// Open in the workspace with this label, made when missing
     #[arg(long, value_name = "LABEL")]
     pub workspace: Option<String>,
@@ -64,7 +73,7 @@ pub fn run(args: &LaunchArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hu
         LaunchMode::Successor
     } else {
         LaunchMode::Worker {
-            start: choose_worker_start(args.harness, args.model.clone())?,
+            start: choose_worker_start(args.harness, args.model.clone(), args.kind.clone())?,
             workspace: args.workspace.clone(),
         }
     };
@@ -78,16 +87,24 @@ pub fn run(args: &LaunchArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hu
 }
 
 /// Returns what `hub launch` starts a worker in. Clap lets
-/// `--harness opencode` through with no `--model`, so this refuses it.
+/// `--harness opencode` through with no `--model`, and `--kind` without
+/// `--harness agy`, so this refuses both.
 fn choose_worker_start(
     harness: Option<WorkerHarness>,
     model: Option<String>,
+    kind: Option<String>,
 ) -> Result<WorkerStart, HubError> {
     match (harness.unwrap_or(WorkerHarness::OpenCode), model) {
+        (WorkerHarness::OpenCode, _) if kind.is_some() => {
+            Err(HubError::Usage("--kind needs --harness agy".to_owned()))
+        }
         (WorkerHarness::OpenCode, Some(model)) => Ok(WorkerStart::OpenCode { model }),
         (WorkerHarness::OpenCode, None) => Err(HubError::Usage(
             "--model is required for an OpenCode worker".to_owned(),
         )),
-        (WorkerHarness::Agy, model) => Ok(WorkerStart::Agy { model }),
+        (WorkerHarness::Agy, model) => Ok(WorkerStart::Agy {
+            model,
+            kind: kind.unwrap_or_else(|| "orchestrator".to_owned()),
+        }),
     }
 }

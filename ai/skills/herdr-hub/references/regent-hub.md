@@ -20,7 +20,7 @@ folder written out in full, and add no `&` yourself. Regent restarts it
 only when it ends with no news, at most 3 times a minute. So start it
 again after each news line, as an OpenCode hub does. When regent gives
 up, `hub next` prints `hub next stopped with no news after 3 restarts in
-a minute`, which [hub-next-lines.md](hub-next-lines.md) explains.
+a minute`, which SKILL.md's Wake on news covers.
 
 ## Card reviewers
 

@@ -2,6 +2,7 @@
 //! decides questions, picks, rules, approval requests and
 //! proposals.
 
+pub mod adapters;
 pub mod asking;
 pub mod briefing;
 pub mod grooming;
