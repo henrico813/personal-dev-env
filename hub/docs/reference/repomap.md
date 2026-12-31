@@ -52,6 +52,7 @@ src/
 │   │   └── waiting.rs           Reads the flags of `hub waiting`.
 │   ├── history/
 │   │   ├── mod.rs               Lists the command files of the history capability.
+│   │   ├── timeline.rs          Reads the flags of `hub timeline`.
 │   │   ├── transcript.rs        Reads the flags of `hub transcript`.
 │   │   ├── typed.rs             Reads the flags of `hub typed`.
 │   │   ├── usage.rs             Reads the flags of `hub usage`.
@@ -129,6 +130,8 @@ src/
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
 ├── history/
+│   ├── card_events.rs           Builds one card's timeline of Log lines and events.
+│   ├── card_history.rs          Does the work of `hub timeline`.
 │   ├── mod.rs                   Reads what the user and sessions did before now.
 │   ├── model_steps.rs           Does the work of `hub usage`.
 │   ├── session_messages.rs      Does the work of `hub transcript`.
@@ -177,7 +180,8 @@ src/
 │   ├── parked_records.rs        Keeps the parked records.
 │   ├── proposals.rs             Keeps each groomer proposal until the user decides it.
 │   ├── run_folder.rs            Names the files in the hub's run folder.
-│   └── run_folder_search.rs     Finds the run folder a command works on.
+│   ├── run_folder_search.rs     Finds the run folder a command works on.
+│   └── wakeups.rs               Names the changes a scan tells a hub session of.
 ├── watch/
 │   ├── background.rs            Starts a program that outlives the command that started it.
 │   ├── events.rs                Keeps what the watch did in the run's `events.jsonl`.
@@ -190,7 +194,8 @@ src/
 │   ├── process.rs               Tells whether a process still runs, for `hub wait --pid`.
 │   ├── share.rs                 Clears a network share that hangs, for `hub watch`.
 │   ├── update.rs                Tells the phone when `pde-installer update` fails or skips.
-│   └── wake_after_job.rs        Does the work of `hub wait`.
+│   ├── wake_after_job.rs        Does the work of `hub wait`.
+│   └── wakeups.rs               Finds each wakeup and hands it to the run that owns it.
 ├── lib.rs                       Lists each folder of `src/` except `bin/` as a module.
 └── main.rs                      Runs one hub command and exits with its code.
 ```

@@ -83,7 +83,10 @@ fn format_requests_text(
     lines
 }
 
-/// Writes the same rows as one JSON object, with the full ID.
+/// Writes the same rows as one JSON object, with the full ID. A row's
+/// `time_left` is the span before a pending request expires, such as
+/// `3h55m`. It is null for any other request, and when the last change
+/// is unknown.
 fn format_requests_json(
     rows: &[(Option<&str>, SavedRequest)],
     problem: Option<String>,
@@ -99,6 +102,7 @@ fn format_requests_json(
                 "state": request.state,
                 "age": format_age(request, now),
                 "changed": request.changed.map(|changed| changed.to_string()),
+                "time_left": request.find_time_left(now).map(format_span),
                 "summary": request.summary,
             })
         })

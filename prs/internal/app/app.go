@@ -78,6 +78,7 @@ var numberPattern = regexp.MustCompile(`^[0-9]+$`)
 //	prs NUM        one PR's summary screen, from the current folder's repo
 //	prs REPO NUM   the same for any repo, such as prs owner/app 12
 //	prs status     the current folder's repo's open PRs, in Markdown
+//	prs refresh    saves a fresh PR list, with no screen
 func Run(
 	args []string,
 	stdin io.Reader,
@@ -128,6 +129,9 @@ func Run(
 	if len(args) == 0 {
 		return a.pickPullRequest()
 	}
+	if len(args) == 1 && args[0] == "refresh" {
+		return a.refreshSavedList(refreshRetryPause)
+	}
 	if run, ok := hiddenCommands[args[0]]; ok {
 		// A command typed by hand without its arguments gets empty ones
 		// rather than a crash.
@@ -155,7 +159,7 @@ func Run(
 		}
 	}
 	if len(args) != 2 || !numberPattern.MatchString(args[1]) {
-		a.printError("usage: prs [status | NUMBER | OWNER/REPO NUMBER]")
+		a.printError("usage: prs [status | refresh | NUMBER | OWNER/REPO NUMBER]")
 		return 2
 	}
 	return a.openSummaryAlone(

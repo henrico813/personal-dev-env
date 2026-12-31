@@ -225,3 +225,33 @@ fn run_requests_json_gives_summary_key() {
     let listed: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
     assert_eq!(listed["requests"][0]["summary"], "merge #20, demo/app");
 }
+
+/// Regent's approval list shows how long each pending request has
+/// before it expires, from `time_left`. A request the user already
+/// approved no longer waits on them, so it gives null. A reader of
+/// the JSON would otherwise take it for one that still waits.
+#[test]
+fn run_requests_json_gives_pending_time_left() {
+    let (test_tools, requests) = make_tools_with_live_agents();
+    let from_008 = json!({"session_id": "ses_008"});
+    write_request(
+        &requests,
+        "aa0004",
+        "pending",
+        SignedDuration::from_mins(5),
+        from_008.clone(),
+    );
+    write_request(
+        &requests,
+        "aa0005",
+        "approved",
+        SignedDuration::from_mins(9),
+        from_008,
+    );
+
+    let outcome = run_requests(&test_tools.tools(), true, NOW.parse().unwrap()).unwrap();
+
+    let listed: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
+    assert_eq!(listed["requests"][0]["time_left"], "3h55m");
+    assert_eq!(listed["requests"][1]["time_left"], Value::Null);
+}

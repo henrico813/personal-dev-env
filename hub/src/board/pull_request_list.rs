@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::Path;
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// One open pull request from the cache, such as `app #301`.
@@ -96,6 +97,13 @@ pub(crate) fn read_pull_requests(path: &Path) -> Option<Vec<PullRequestLine>> {
     Some(lines.collect())
 }
 
+/// Returns when `prs` got the list at `path` from GitHub, or `None`
+/// when the file is missing, does not parse or names no time.
+pub(crate) fn read_fetch_time(path: &Path) -> Option<Timestamp> {
+    let list: FetchedList = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    list.fetched_at
+}
+
 /// Returns `Fails` when any check failed, else `Running` while any has
 /// not finished, else `Pass`.
 fn decide_check_result(checks: &[Check]) -> CheckResult {
@@ -115,6 +123,14 @@ fn decide_check_result(checks: &[Check]) -> CheckResult {
 #[serde(rename_all = "camelCase")]
 struct PrList {
     pull_requests: Vec<PullRequest>,
+}
+
+/// The time in `list.json`, such as
+/// `{"fetchedAt": "2026-12-14T18:30:00.5-08:00"}`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FetchedList {
+    fetched_at: Option<Timestamp>,
 }
 
 #[derive(Deserialize)]

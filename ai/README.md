@@ -34,6 +34,7 @@ capability within layer rules,
 `card` command keeps,
 `nix-development` for Nix code,
 `python-development` for Python code, `rust-development` for Rust code,
+`terraform-development` for Terraform and OpenTofu code,
 `typescript-development` for JavaScript and TypeScript code,
 and `ci-development` for CI workflow files and the scripts CI runs.
 Shared workflow skills include `create-plan` for implementation proposals,
