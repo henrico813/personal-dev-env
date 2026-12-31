@@ -1846,6 +1846,7 @@ pub(super) mod tests {
             approvals: Vec::new(),
             waits: Vec::new(),
             session_questions: Vec::new(),
+            base_checks: Default::default(),
         }
     }
 

@@ -12,7 +12,9 @@ file. `pde-installer install full` writes `github.json`, which names
 `pde-gh-write` files pull request writes under. It also writes
 `hub-rules.json`, which names `~/.local/bin/hub` as the adapter of
 `hub-rules`, the tool `hub rules add`, `change` and `end` file a
-change to a hub's `rules.md` under. And it writes `terms.json`, which
+change to a hub's `rules.md` under. `hub auto approve` files the start
+of an auto run under the same tool, with the action `start-auto-run`.
+And it writes `terms.json`, which
 names `~/.local/bin/terms`, a link to the checkout's `ci/terms`, as
 the adapter of `terms`, the tool an agent files a change to the
 privacy scan's block or allow list under.

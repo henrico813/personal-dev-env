@@ -7,6 +7,7 @@ the first sentence of the file's `//!` comment.
 ```text
 src/
 ├── auto/
+│   ├── approval_adapter.rs      Holds the adapter of the action `start-auto-run`.
 │   ├── mod.rs                   Works approved cards without the user, in auto runs.
 │   └── stall.rs                 Tells whether an approved auto run has stalled.
 ├── bin/
@@ -97,10 +98,11 @@ src/
 │   └── mod.rs                   Holds one folder per capability.
 ├── decisions/
 │   ├── rules/
-│   │   ├── approval_adapter.rs  Does the work of `hub approval`.
+│   │   ├── approval_adapter.rs  Holds the adapter of the tool `hub-rules`.
 │   │   ├── change.rs            Asks the user before a rule changes.
 │   │   ├── import.rs            Does the work of `hub rules import`.
 │   │   └── mod.rs               Does the work of `hub rules` and `hub rules prune`.
+│   ├── adapters.rs              Runs `hub approval`, the adapter of the tool `hub-rules`.
 │   ├── asking.rs                Does the work of `hub ask` and `hub answer`.
 │   ├── briefing.rs              Prints the briefing, everything that waits on the user.
 │   ├── mod.rs                   Keeps what the user decides and what waits on the user.
@@ -121,7 +123,7 @@ src/
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.
 │   ├── cards.rs                 Calls the `card` command and reads what it prints.
-│   ├── git.rs                   Finds a card's linked worktrees and their unsaved work.
+│   ├── git.rs                   Finds a card's worktrees, unsaved work and merge state.
 │   ├── github.rs                Calls `gh` to learn whether a pull request merged.
 │   ├── mod.rs                   Holds one module per external system capabilities share.
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.

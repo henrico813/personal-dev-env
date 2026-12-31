@@ -38,6 +38,18 @@ and the events since the last visit. The session facts come from the
 [sessions](sessions.md) capability and the wait list from
 [decisions](decisions.md).
 
+For each active or in-review card whose worker runs on this PC, the
+read also asks git how the card's branch stands against the
+repository's default branch. `read_base_check` in `board/queue.rs`
+finds the card's worktree, and `read_merge_tree_state` in
+`external/git.rs` compares the two from local refs, with no fetch. Page 5 shows the
+result as `behind` or `conflict (N files)` with the card's pull
+request, [card state](card-state.md) turns it into a step, and the
+[watch](watch.md) scan hands the rebase to the card's hub. In a large
+repository the check costs about 30 ms of git calls per card, and one
+`git worktree list` per repository. Its `git merge-tree` writes loose
+objects that `git gc` prunes, and changes no branch, index or file.
+
 `derive_card_state` in `board/card_state.rs` then works out each
 card's state and next step. It uses only the facts the reading already
 holds, and reads no file and no clock. `board/groups.rs` sorts the

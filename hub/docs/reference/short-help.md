@@ -28,7 +28,7 @@ one used last.
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
   rules*   List or change the rules
-  approval Check or write a rule change
+  approval Check or write an approval
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -566,7 +566,7 @@ not from --run.
 ## hub approval
 
 ```text
-Check or write a rule change
+Check or write an approval
 
 Usage: hub approval <STEP>
 
@@ -1041,8 +1041,8 @@ Commands:
            todo.md
   check    Compare run.md against the
            todo cards
-  approve  Save run.md with the user's
-           reply
+  approve  Ask the user to approve
+           run.md
   now      Write and print brief-now.md
   help     Print this message or the
            help of the given
@@ -1092,28 +1092,19 @@ Example: hub auto check --run /tmp/run2
 ## hub auto approve
 
 ```text
-Save run.md with the user's reply
+Ask the user to approve run.md
 
-Usage: hub auto approve [OPTIONS] <NUMBER> <REPLY>
-
-Arguments:
-  <NUMBER>  The run's number
-  <REPLY>   The user's reply, word for
-            word
+Usage: hub auto approve [OPTIONS]
 
 Options:
       --run <DIR>
           The auto run's folder
-      --given
-          The reply is the user's own
-          words naming exactly the run's
-          cards, not `approve run N`
   -h, --help
           Print help (see more with
           '--help')
 
-Example: hub auto approve 2 \
-  "approve run 2" --run /tmp/run2
+Example: hub auto approve \
+  --run ~/.local/state/herdr-hub.a2
 ```
 
 ## hub auto now

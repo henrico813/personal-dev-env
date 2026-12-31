@@ -156,7 +156,7 @@ one used last.
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
   rules*   List or change the rules
-  approval Check or write a rule change
+  approval Check or write an approval
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -330,6 +330,28 @@ pub enum Command {
     /// NAME once for an owed report, then NAME stayed idle for 10 more
     /// minutes without reporting. next skips this line once NAME has
     /// reported.
+    ///
+    /// rebase needed DEMO-12: behind by 3 (hub 131k) means the branch
+    /// of card DEMO-12 lacks 3 commits of the repository's default
+    /// branch. A branch stacked on another card's branch is also
+    /// compared with the default branch, not with its parent branch. A
+    /// branch whose text conflicts with the default branch prints
+    /// rebase needed DEMO-12: conflict (2 files), where 2 counts the
+    /// files in conflict. The line comes only while the card's worker
+    /// runs on this PC, since the check reads that worker's worktree.
+    /// The hub of the card's worker gets one line each time the default
+    /// branch's newest commit changes, so no hub is woken twice for one
+    /// commit. The check reads local refs and never runs git fetch, so
+    /// a board read moves no ref and changes no worktree. It sees a
+    /// remote commit only after a fetch in any worktree of the
+    /// repository. A conflict that no rebase can settle, such as a
+    /// binary file, prints no line. The card's next step is then
+    /// resolve_conflict, and it shows in hub waiting. What a hub does
+    /// with the line is in the herdr-hub skill's rebase.md. While no
+    /// open run has the card's worker, as while its hub's pane
+    /// restarts, the line waits for one. With --json, news is
+    /// rebase_needed, name the card and detail the words after the
+    /// colon.
     ///
     /// not sent NAME: REASON means a held message did not arrive.
     ///
@@ -1226,19 +1248,22 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules(decisions::rules::RulesArgs),
-    /// Check or write a rule change
+    /// Check or write an approval
     ///
     /// The adapter that request, pdev's approval program, starts for a
-    /// change to rules.md. hub rules add, change, end and import file
-    /// such a change, so no person or agent types this command. With
-    /// prepare, it checks the change, which arrives as JSON on
+    /// change to rules.md or the start of an auto run. hub rules add,
+    /// change, end and import, and hub auto approve, file such a
+    /// request, so no person or agent types this command. With
+    /// prepare, it checks the request, which arrives as JSON on
     /// standard input, and builds the card the user reads. With run,
     /// it writes the change after the user's yes. The registry file
-    /// hub-rules.json in
-    /// ~/.config/pde/approval-adapters.d/ names hub as the adapter, as
-    /// pdev/docs/reference/adapter-registry.md says.
+    /// hub-rules.json in ~/.config/pde/approval-adapters.d/ names hub
+    /// as the adapter of both, as
+    /// pdev/docs/reference/adapter-registry.md says. Hub picks the
+    /// adapter by the call's action. The rules actions come first, and
+    /// the action start-auto-run follows at the end.
     ///
-    /// The commands send the change on standard input, so no request
+    /// The rules commands send the change on standard input, so no request
     /// file stays in the run folder. pdev starts hub approval prepare
     /// to check the change and build the card, asks the user, then
     /// starts hub approval run once after a yes. prepare checks each
@@ -1335,6 +1360,38 @@ a merge, a done card, or never
     ///
     /// Exit 2 prints no reply. The standard-input call is not pdev's
     /// JSON or its protocol is not 1.
+    ///
+    /// hub auto approve files an auto run under the tool hub-rules, with
+    /// the action start-auto-run. Its request file is one JSON object
+    /// with run_md, the whole text of run.md, and asked, the time of
+    /// the ask. request answers the same bytes with a saved result for
+    /// 4 hours, so the time makes each new ask a new request.
+    ///
+    /// For that action, prepare refuses a folder that is no herdr-hub.*
+    /// folder right in ~/.local/state, a run folder that holds
+    /// approved.md, a run_md that is not the text of the folder's
+    /// run.md, and a run.md with no # Auto run N title, no Run tier:
+    /// line that names T1, T2 or T3, or no card under ## Run. It does
+    /// not read the board, since card list can take longer than the 15
+    /// seconds pdev gives prepare. hub auto approve checks the cards'
+    /// stages before it files the request.
+    ///
+    /// The card has the label Hub, the action start auto run and the
+    /// run's number as its target. It has no place, since the number
+    /// names the run. Its subject holds the tier, the count and the key
+    /// of each card under ## Run, such as T1, 2 cards: DEMO-007,
+    /// DEMO-011, and is asked on the phone. The popup's preview shows
+    /// one row for each card, cut to 37 characters with ... at its end.
+    /// The preview holds four rows. When the run has more cards, the
+    /// fourth row reads (N more cards; v shows all). The full text is
+    /// run.md in DIR, then run.md whole.
+    ///
+    /// run repeats every check of prepare. It then writes approved.md,
+    /// which holds # Auto run N approved, an Approved: line with the
+    /// time, an Approval request: line with the request's ID, and the
+    /// text of run.md. It replies approved run N: K cards. When a check
+    /// fails, it writes nothing and replies with a nonzero exit and
+    /// unchanged.
     #[command(after_help = "Example: hub approval prepare \\\n  < call.json")]
     Approval(decisions::approval::ApprovalArgs),
     /// Put a question on a card
@@ -2322,21 +2379,65 @@ a merge, a done card, or never
     ///
     /// hub auto check prints run N: K cards to run when run.md passes.
     ///
-    /// hub auto approve N REPLY prints approved run N: K cards and
-    /// saves approved.md when REPLY is approve run N. With --given,
-    /// REPLY must name exactly the cards under ## Run.
+    /// hub auto approve prints approved run N: K cards when the user
+    /// said yes and approved.md is saved, or when the run folder
+    /// already holds approved.md for the same run.md.
     ///
     /// hub auto now writes and prints brief-now.md. It prints Auto run
     /// N, one line per card, and Questions for you: N. A card with an
     /// open question gets (needs you). Each open question on a card
     /// under ## Run gets a line - KEY Q3, asked DATE TITLE.
     ///
-    /// Exit 3, one line per problem: check found problems in run.md.
-    ///
-    /// Exit 3, a hub: line with the reason: approve approved nothing.
+    /// Exit 3, one line per problem: check found problems in run.md,
+    /// such as no Run tier: line that names T1, T2 or T3.
     ///
     /// Exit 3, the run is not approved; start nothing: now ran before
     /// the run was approved.
+    ///
+    /// hub auto approve asks the user to approve run.md. It checks the
+    /// list as hub auto check does and files it with request, the
+    /// program of pdev, the approval gate. The user answers in the
+    /// Herdr popup, on the phone, or in a terminal with pde-pr-approve
+    /// ID. The card shows the run's tier and cards, as hub approval
+    /// --help says. After a yes, hub approval run writes approved.md,
+    /// and the command prints approved run N: K cards. For a new
+    /// request it first reads the board with card list, which can take
+    /// half a minute. It then waits up to 90 seconds for the answer,
+    /// and prints one line that starts with hub: for each exit but 0.
+    ///
+    /// approve exit 1: the approval program is missing, failed or was
+    /// stopped. Do what the line says.
+    ///
+    /// approve exit 2: run.md fails its check, the request was refused,
+    /// or approved.md holds another list than run.md. The user was
+    /// asked nothing. Fix what the line names.
+    ///
+    /// approve exit 3: the user has not answered yet. Run the command
+    /// again later, or when the user says they answered. Never answer
+    /// the request yourself. When request printed the request's ID, the
+    /// line gives the pde-pr-approve ID command for a user whom no
+    /// popup or phone question reached. Nothing wakes the hub when the
+    /// user answers later.
+    ///
+    /// approve exit 4: the user said no. Ask the user what to change in
+    /// run.md.
+    ///
+    /// approve exit 5: the user said yes, but approved.md was not
+    /// written, such as when run.md changed after the user was asked.
+    /// Do what the line says.
+    ///
+    /// approve exit 6: the write of approved.md was cut off. Run the
+    /// command again.
+    ///
+    /// While an answer is not read, the command keeps its request as
+    /// approval-request.json in the run folder, and hands it to request
+    /// on standard input. A rerun for the same run.md hands over the
+    /// same bytes and reads that answer. An edited run.md, and a rerun
+    /// after exit 2, 4, 5 or 6, asks the user again, so it takes no
+    /// --retry as the rules commands do. When the run folder holds
+    /// approved.md, the command asks nothing. It prints the approval
+    /// when approved.md ends with the text of run.md, and exits 2 when
+    /// run.md was edited after the yes.
     #[command(after_help = "Example: hub auto check --run /tmp/run2")]
     Auto(auto::auto::AutoArgs),
     /// Mark a pane "needs you"
@@ -2756,8 +2857,13 @@ a merge, a done card, or never
     /// line below.
     ///
     /// Page 5 lists IN REVIEW cards, each with its pull request line
-    /// below, then OTHER PULL REQUESTS, failing ones first. A pull
-    /// request label is the project of a read card whose prs link names
+    /// below, then OTHER PULL REQUESTS, failing ones first. A card
+    /// whose branch is behind the default branch, or conflicts with it,
+    /// adds behind or conflict (2 files) to its pull request line, such
+    /// as Demo #301 pass, behind. Under OTHER PULL REQUESTS the words
+    /// show on a line below the card's pull request. Only an active or
+    /// in-review card with a running worker on this PC is checked. A
+    /// pull request label is the project of a read card whose prs link names
     /// the same repository, or the repository name after /, such as
     /// app. Passing pull requests without a card share a row. The IN
     /// REVIEW heading shows its limit. The OTHER PULL REQUESTS heading
@@ -2920,8 +3026,9 @@ a merge, a done card, or never
     /// events lists the five newest SINCE YOU LEFT rows across all
     /// events, each with time and text.
     ///
-    /// problems lists faults and any questions: or cards: line for a
-    /// failed card read.
+    /// problems lists faults, any questions: or cards: line for a
+    /// failed card read, and a git: line when git fails to check a
+    /// card's branch.
     ///
     /// away_since is the time from away.json, such as
     /// 2026-12-14T17:51:00+00:00, or null.
@@ -2962,17 +3069,22 @@ a merge, a done card, or never
     /// resolve_conflict, reapprove_card, review_refinement, review_pr,
     /// fix_ci, rebase_pr, wait_worker, start_worker, pick_up,
     /// wait_card, add_criteria or wait_external. No read gives
-    /// resolve_conflict, reapprove_card, review_refinement or rebase_pr
-    /// yet. Readers show unknown words as text.
+    /// reapprove_card or review_refinement yet. Readers show unknown
+    /// words as text.
     ///
-    /// next_detail describes the step, such as PR #336 fails or waits
-    /// on DEMO-1, or is null. For review_pr without an open pull
+    /// next_detail describes the step, such as PR #336 fails, PR #336,
+    /// behind, waits on DEMO-1 or conflict (1 file), binary, or is
+    /// null. For review_pr without an open pull
     /// request, it holds the hub's free-text next note.
     ///
     /// needs_owner is true when the step belongs to the user.
     ///
     /// work_summary is a worker status line, else the first todo
     /// criterion, else null.
+    ///
+    /// merge_tree is behind or conflict (2 files) for a card whose
+    /// branch is behind the default branch or conflicts with it, else
+    /// null.
     ///
     /// Pending request fields:
     ///

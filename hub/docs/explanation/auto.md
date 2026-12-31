@@ -19,10 +19,9 @@ run the fourth.
 2. `hub auto check` checks the auto run's list of cards, `run.md`,
    against the cards' stages. It prints how many cards will run, or
    one line per problem.
-3. `hub auto approve` saves the user's approval. It saves nothing
-   unless the user's reply is `approve run N` for this auto run. With
-   `--given`, the reply passes instead when it names every card under
-   `## Run` and no other card.
+3. `hub auto approve` asks the user to approve `run.md` with an
+   approval request. Only the user's yes in the Herdr popup, on the
+   phone or with `pde-pr-approve` saves `approved.md`.
 4. `hub auto now` writes and prints the auto run's status brief: one
    line per card, and each open question on a card of the auto run.
 

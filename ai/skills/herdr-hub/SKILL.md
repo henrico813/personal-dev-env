@@ -74,8 +74,9 @@ close or park them, and `parked` has no tab but can reopen. CTX is the
 session's context size, `-` when it cannot be read. A last `no session:`
 line names the active and in-review cards no session works on.
 
-Run `hub status` at the start and on each turn. Read its counts line
-and its `unread` line each time; never list the run folder. When you
+Run `hub status` at the start and before answering on each turn, since
+`hub next` can stop without notice. Read its counts and `unread` lines
+each time; never list the run folder. When you
 need a count or summary of a folder's contents that `hub status` does
 not cover, hand it to a worker as a `model-routing` `local-script` job
 instead of running `ls` directly. Before you tell the user a
@@ -120,10 +121,8 @@ At the start, run this once in your own pane:
 
 It names you as the run's hub and starts `hub watch` when none runs
 on this machine. Read [references/hub-watch.md](references/hub-watch.md)
-when a worker got a reminder or `hub next` printed `missed report`. When
-`hub watch start` exits 3, tell the user its reason once, and go on
-with `hub next`. An auto hub, which never messages the user, lists the
-reason in its end brief instead.
+on exit 3, a worker reminder, `missed report` or before setting up a
+wake.
 
 Keep one `hub next` running in the background at all times, started
 once the first session works. In a regent hub, run it as
@@ -174,6 +173,7 @@ are off by default. Most lines end with your own context, such as
   [request-states.md](references/request-states.md) says.
 - `capacity available`: start a card as Cards says. An auto hub
   starts only its own run's next card, as `auto-run` says.
+- `rebase needed`: act as [rebase.md](references/rebase.md) says.
 - `card open after merge <KEY>: <why>`: for unticked criteria, tick
   each one the merged pull request, the card's notes or the worker's
   report shows was checked, as
@@ -193,9 +193,8 @@ are off by default. Most lines end with your own context, such as
 - `replaced by a newer hub next`: start nothing.
 - `hub next stopped with no news` (regent hubs only): start it again
   once, and tell the user if it stops again.
-
-- `to-close <names>: <why>; run hub clean`, or the same with `to-park`:
-  those sessions finished. Run `hub clean` as Cleanup says.
+- `to-close <names>: <why>; run hub clean`, or the same with
+  `to-park`: those sessions finished. Run `hub clean` as Cleanup says.
 - `timed message to <N> sessions: <path>`: nothing to do.
 
 `hub next --help` says what each line means. For a session on
@@ -229,6 +228,8 @@ tools, so you never read half a report.
   `--update`, so start no other session to check either.
 - Status-only news, such as a passed rehearsal: send the worker
   nothing, and tell the user nothing about it.
+- A claim that something cannot be done: have another worker check it
+  from a different source before you pass it on to the user.
 - A change of owner: note it on the card with `card note`, and tell
   each session whose work changes.
 
@@ -269,22 +270,21 @@ When a session is `blocked`, read what it asks with
 the user which session waits, what it asks and your recommendation.
 The user answers in that session's pane; never answer it yourself.
 
-The `status-updates` skill says to look up an approval's state now
-before you list it as waiting. Look up any tool's request with
-`hub requests`, even to repeat a line from a handoff or your notes.
-Only state `pending` waits on the user. For state `needs a newer hub`
-or `unknown version`, and for a `hub status` or `hub clean` reason
-that names a request or an approval, read
-[references/request-states.md](references/request-states.md) before
-you tell the user what waits. This check goes once the hub's question
-queue lists live approvals itself.
+Before listing an approval as waiting, check its live state with
+`hub requests` per `status-updates`, even from a handoff or notes;
+only `pending` waits. For `needs a newer hub`, `unknown version`, or a
+`hub status` or `hub clean` reason naming a request or approval, read
+[request-states.md](references/request-states.md) first.
 
+Before a worker sends its first approval request, tell the user who
+approves it and when, per `pull-request`.
 Never ask the user to run a script or command that files, refiles or
 refreshes pull request requests, the approval popups. Have the session
 that owns the request file it again: the card's worker, the auto run's
 hub, or a new worker. The user only approves the popup, since running
 such a script wastes their time on a step a session can do. A script
-that changes the user's login, token or setting is a different case.
+that changes the user's login, token or setting is a different case;
+see `ai/AGENTS.md`.
 
 ## Cards
 
@@ -294,9 +294,8 @@ vault. A hub never reports to a hub on another machine.
 - Every session doing real work holds a card, even a short research
   card. A short chat holds none. A card is one piece of work, so
   sessions on the same work share one card, and its `sessions` list
-  keeps each of them. For a `card` command or flag this skill does not
-  show, run `card --help` or `card <command> --help` for its arguments
-  or flags. Do not guess; a wrong flag fails or writes the wrong card.
+  keeps each of them. For any other `card` command or flag, run
+  `card --help` or `card <command> --help`; never guess.
 - Start a session for a research request at once. That session makes
   its card with `card research`, as `card-writing` says. A research
   card is never released, so it needs no criteria from the user.
@@ -374,9 +373,10 @@ It logs each to `notes.md`. A parked session's ID is kept, and a
 message sent to it with `hub send` reopens it in a new tab. Run
 `hub park <name>` to park one `to-park` session now.
 Never close a `kept` session; its WHY says what closing would lose.
-`hub clean` never closes a worker whose handoff paused its card, since
-its card is back in todo. Close its tab yourself once you have read
-that report. Never ask the user to close a worker.
+`hub clean` skips a worker whose handoff paused its card, since its
+card is back in todo. Confirm it is idle and its handoff lists anything
+unsaved (or holds nothing unsaved when finished), then close its tab
+yourself. Never ask the user to close a worker.
 
 ## Questions for the user
 
@@ -444,24 +444,25 @@ Each card's worker opens its own pull request by `pull-request`. Keep
 one list of the pull requests that wait for the user's review, in
 `<run folder>/reviews.md`, and bring the whole list to the user in
 one message, each with the checks list ending its Testing section, as
-`git-messages` item 5 says. List one only after its reviews, tests and
-tries ran; a `not run` line stays only when its reason shows the check
-cannot apply. Otherwise send it back to its worker, and name it in
-that message with the check it waits on. Name there too each `review`
-card in `card board` with no entry, and give it a `next:` card note,
-even when you also message its worker, so it is not silently stuck.
+`git-messages` item 5 says. List one only after its reviews, tries and
+tests covering its main new part ran; a `not run` line stays only when
+its reason shows the check cannot apply. Otherwise send it back to its
+worker, and tell the user in that message what it waits on. Name there
+too each `review` card in `card board` with no entry, and give it a
+`next:` card note, even when you also message its worker, so it is not
+silently stuck.
 
-A merge or pull request edit request is never a routine step. A
-worker sends an edit request after you say the user reviewed the pull
-request, and a merge request after you say the user asked to merge
-it, as `ai/AGENTS.md` says. Then take it off the list. The worker
-merges and reports once it has merged. Do not message a parked worker
-to merge, since a message reopens it; hand its merge to a merge worker
-as [references/merge-worker.md](references/merge-worker.md) says.
+Approving a pull request's text before it opens lets the worker open
+it only; list the open pull request for review. A merge or edit
+request is never routine: a worker sends an edit request after you say
+the user reviewed the open pull request, and a merge request only
+after you say the user asked to merge, per `ai/AGENTS.md`. Then drop
+it from the list; the worker merges and reports once done. Never
+message a parked worker to merge, since that reopens it; hand it to
+a merge worker per [merge-worker.md](references/merge-worker.md).
 
-The first message that shows the user a pull request or a research
-note says each item in
-[references/first-message.md](references/first-message.md).
+The first message showing the user a pull request or research note
+says each item in [first-message.md](references/first-message.md).
 
 Never read a research note in full. Have a `local-read` job quote it,
 check the quotes with `check_quotes.py`, read only the sections that
@@ -485,10 +486,9 @@ push a conflict merge only after the `pull-request` privacy review.
 ## Hand off the hub
 
 When you hand the hub to a new session, write its handoff with
-`herdr-handoff`. Read
-[references/hand-off-hub.md](references/hand-off-hub.md) for the
-handoff command, naming, and what it checks before and after. A
-regent hub also reads regent-hub.md's Hand off first.
+`herdr-handoff` and read [hand-off-hub.md](references/hand-off-hub.md)
+for the command, naming and checks. A regent hub also reads
+`regent-hub.md`'s Hand off first.
 
 ## Rules
 

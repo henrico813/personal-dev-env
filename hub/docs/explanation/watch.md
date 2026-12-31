@@ -32,9 +32,9 @@ job file that is due.
 
 It wakes hubs on changes. Once a minute the watch starts a scan,
 `hub watch wake`, which reads the board. It tells the hub that owns a
-failed check or a finished request once, and every hub of a freed
-worker slot. Each such change is a wakeup, and the hub's `hub next`
-prints it.
+failed check, a finished request or a needed rebase once, and every
+hub of a freed worker slot. Each such change is a wakeup, and the
+hub's `hub next` prints it.
 
 It reaches the phone. The watch sends one notice that names the waits
 that came in while the user is away. It also sends one for a failed or
@@ -79,24 +79,27 @@ the board. `ScanReads` notes whether it read every log and every card,
 and whether the list is fresh.
 
 Each kind of wakeup is a `WakeupSource` listed in `SOURCES`: finished
-requests, failed checks and the freed slot. A source first says
-whether it can trust this scan's reads. A failed check needs every
-card, every log and a list saved in the last 30 minutes. A source left
-out keeps its saved state for a later scan. Each other source finds
-its wakeups and names the runs that get each. `find_owning_run` gives
-the run that had the session, and `find_reading_run` passes its lines
-to a run that adopted it. The scan keeps the first wakeup of each ID
-that an open run takes, and records those in `wakeups.json`. Only then
-does it append a `wakeup_handed` line to each run's log, so a failed
-append loses a line and never prints one twice.
+requests, failed checks, the freed slot and needed rebases. A source
+first says whether it can trust this scan's reads. A failed check
+needs every card, every log and a list saved in the last 30 minutes. A
+needed rebase needs every card and every log, and comes from the
+branch check that [board](board.md#how-the-parts-work-together)
+explains. A source left out keeps its saved state for a later scan.
+Each other source finds its wakeups and names the runs that get each.
+`find_owning_run` gives the run that had the session, and
+`find_reading_run` passes its lines to a run that adopted it. The scan
+keeps the first wakeup of each ID that an open run takes, and records
+those in `wakeups.json`. Only then does it append a `wakeup_handed`
+line to each run's log, so a failed append loses a line and never
+prints one twice.
 
 To add a kind of wakeup, add a `Wakeup` value and its ID in
 `shared/wakeups.rs`, and its line in `format_wakeup_line` and its JSON
 fields in `describe_wakeup`, both in `watch/news.rs`. Then add a type
 in `watch/wakeups.rs` that implements `WakeupSource`, and list it in
 `SOURCES`. Override `is_kept_past_age` only when the source drops its
-own entries, as failed checks do; the scan cuts every other entry
-after 7 days. Add its line to the help of `Next` in
+own entries, as failed checks and needed rebases do; the scan cuts
+every other entry after 7 days. Add its line to the help of `Next` in
 `src/commands/cli.rs`, which `make docs` copies into
 [hub full help](../reference/full-help.md#hub-next), and to the
 herdr-hub skill's Wake on news section.

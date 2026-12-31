@@ -13,12 +13,9 @@
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::LazyLock;
 
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -29,6 +26,9 @@ use super::approval_adapter::{
 };
 use super::import::find_unapproved_rules;
 use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, read_sorted_rules};
+use crate::decisions::adapters::{
+    ProgramResult, describe_wait, join_program_lines, run_request_program,
+};
 use crate::external::requests::REQUEST_EXPIRY;
 use crate::sessions::facts;
 use crate::shared::Outcome;
@@ -36,19 +36,14 @@ use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
 use crate::shared::{HubError, Tools};
 
 /// The tool name pdev finds the adapter `hub approval` by.
-const RULES_TOOL: &str = "hub-rules";
+pub(crate) const RULES_TOOL: &str = "hub-rules";
 /// Goes before the tool's name, and asks again after a run that failed and
 /// changed nothing.
 const RETRY_OPTION: &str = "--retry";
-/// The path `request` reads its own standard input by, in place of a file.
-const STANDARD_INPUT: &str = "/dev/stdin";
 
 /// Takes the place of `ASK_AGAIN` after a write that failed. A plain rerun
 /// reads the saved failure again, so only `--retry` asks again.
 const ASK_AGAIN_WITH_RETRY: &str = "Then run this command with --retry, which asks the user again.";
-
-/// A request's ID as pdev prints it, the 64 hex digits of a SHA-256.
-static REQUEST_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[0-9a-f]{64}\b").unwrap());
 
 /// One command that asks the user to change a rule. A `number` is the
 /// rule's number in the list that `hub rules` prints.
@@ -140,16 +135,6 @@ struct AskRefusal {
     is_rule_gone: bool,
 }
 
-/// What the approval program left when it ended.
-struct ProgramResult {
-    /// `None` when a signal stopped the program.
-    code: Option<i32>,
-    /// After a yes, holds the line that `hub approval run` printed.
-    stdout: String,
-    /// Worded for a caller that ran the program by hand.
-    stderr: String,
-}
-
 /// Asks the user to add, change or end a rule, and prints the answer. The
 /// rule changes only when the user says yes, and `hub approval` writes it.
 /// A `change` or `end` first prints the rule its number names.
@@ -220,8 +205,8 @@ pub fn run_rule_change(
             (exit_with(2, next_step), true)
         }
         Some(3) => {
-            let request_id = find_request_id(&result.stderr);
-            (exit_with(3, describe_wait(request_id.as_deref())), false)
+            let next_step = describe_wait(&result.stderr, "a change to the hub's rules");
+            (exit_with(3, next_step), false)
         }
         Some(4) => (
             exit_with(
@@ -593,10 +578,8 @@ fn describe_earlier_ask(
 }
 
 /// Runs `request [--retry] hub-rules ACTION /dev/stdin` in the run folder
-/// and writes `filed` to its standard input. `request` reads that path as
-/// its file, so no request file is left in the run folder, even when this
-/// command is killed. `request` finds an earlier request by the action, these
-/// bytes and the folder it runs in.
+/// with `filed` on its standard input, so no request file is left in the
+/// run folder, even when this command is killed.
 ///
 /// # Errors
 /// Returns `HubError::Exited` with code 1 when the program cannot start.
@@ -607,70 +590,13 @@ fn send_ask_to_program(
     action: ApprovalAction,
     filed: &str,
 ) -> Result<ProgramResult, HubError> {
-    let mut command = Command::new(program);
     // `request` takes `--retry` only before the tool's name.
-    if retry {
-        command.arg(RETRY_OPTION);
-    }
-    let started = command
-        .args([RULES_TOOL, action.as_str(), STANDARD_INPUT])
-        .current_dir(run.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    let output = started.and_then(|mut child| {
-        // A program that ends without reading fails this write, and its exit
-        // code then says what happened.
-        if let Some(mut input) = child.stdin.take() {
-            let _ = input.write_all(filed.as_bytes());
-        }
-        child.wait_with_output()
-    });
-    let output = output.map_err(|source| {
-        let is_missing = source.kind() == io::ErrorKind::NotFound;
-        let what = if is_missing {
-            "the approval program is not installed".to_owned()
-        } else {
-            format!("the approval program cannot start ({})", source.kind())
-        };
-        HubError::Exited {
-            code: 1,
-            next_step: format!(
-                "{what}; ask the user to run pde-installer install. Then run this same \
-                 command again."
-            ),
-        }
-    })?;
-    Ok(ProgramResult {
-        code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
-}
-
-/// Returns the ID of the request that the approval program named on its
-/// standard error, which is the SHA-256 that pdev names the request by.
-fn find_request_id(stderr: &str) -> Option<String> {
-    REQUEST_ID
-        .find(stderr)
-        .map(|found| found.as_str().to_owned())
-}
-
-/// Says what the agent does while the user has not answered. Hub cannot
-/// tell whether a popup or a phone question reached the user, so it always
-/// passes on the command the user answers with in a terminal.
-fn describe_wait(request_id: Option<&str>) -> String {
-    let wait = "the user has not answered yet. Nothing changes until the user says yes. \
-                Run this same command again later to read the answer. If no popup or \
-                phone question reached the user,";
-    match request_id {
-        Some(id) => format!(
-            "{wait} tell them to answer in a terminal with pde-pr-approve {id}. Never \
-             run that command yourself, since only the user answers."
-        ),
-        None => format!("{wait} tell them that a change to the hub's rules waits for an answer."),
-    }
+    let retry_option = retry.then_some(RETRY_OPTION);
+    let args: Vec<&str> = retry_option
+        .into_iter()
+        .chain([RULES_TOOL, action.as_str()])
+        .collect();
+    run_request_program(program, &args, run.path(), filed)
 }
 
 /// Says why a write after a yes failed and what the agent does now.
@@ -723,12 +649,7 @@ fn describe_program_failure(code: i32, stderr: &str) -> String {
 /// nothing for a reason that names the approval program or its tool name.
 /// Such a reason tells its reader to file a request, which no agent does.
 fn quote_for_user(reason: &str) -> String {
-    let lines: Vec<&str> = reason
-        .lines()
-        .map(|line| line.strip_prefix("request: ").unwrap_or(line).trim())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let reason = replace_refused_characters(&lines.join(" "));
+    let reason = replace_refused_characters(&join_program_lines(reason));
     let has_no_reason = reason.is_empty();
     let names_program = reason.to_lowercase().contains("request");
     let names_tool = reason.contains(RULES_TOOL);
