@@ -383,9 +383,9 @@ yourself. Never ask the user to close a worker.
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
 to the card's Open Questions with a card number and the date. Have
-each card draft, yours or another session's, reviewed as `card-writing`
-says before a question asks the user to make it. A regent hub starts
-the reviewers as regent-hub.md's Card reviewers says.
+each card draft, yours or another session's, reviewed by your own
+subagents, as `card-writing` says, before a question asks the user to
+make it. A regent hub follows regent-hub.md's Card reviewers.
 
 No agent answers a question for the user. While the user is away,
 read [away.md](references/away.md) first: `hub ask` with no `--wait`
