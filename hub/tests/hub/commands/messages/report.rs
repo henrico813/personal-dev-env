@@ -724,7 +724,6 @@ fn run_report_saves_notes_under_card_project() {
 #[test]
 fn run_report_cardless_note_uses_repo_project() {
     let mut test_tools = make_tools_for_session("merge-553");
-    // The board holds no `MERGE-553`, so the name gives no card.
     add_card(&mut test_tools, "DEMO-7", "Other");
     let main_checkout = make_card_repo(&test_tools.path().join("repo"));
     let row = format!("[project.Demo]\nrepo = '{}'\n", main_checkout.display());

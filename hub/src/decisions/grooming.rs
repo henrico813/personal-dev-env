@@ -121,8 +121,9 @@ impl TakenTargets {
 ///
 /// The groomer also gets the project's follow-up notes that no run has
 /// consumed. The run marks them consumed last, after every save, so a
-/// run that stops early leaves them for the next one. A dry run marks
-/// none.
+/// run that stops early leaves them for the next one. It marks only
+/// the notes it listed before the groomer started, so a note saved
+/// meanwhile waits for the next run. A dry run marks none.
 ///
 /// # Errors
 ///
@@ -202,9 +203,6 @@ pub fn run_groom(
         taken.add_proposal(proposal);
     }
     let declines = store.read_declines()?;
-    // Listed before the groomer starts, and only these are marked at
-    // the end. A note that a report saves meanwhile waits for the next
-    // run.
     let follow_ups = store.list_unconsumed_follow_ups(project)?;
     let request = GroomRequest {
         model: ask_script_for_model(tools, JOB_KIND)?,
@@ -263,7 +261,6 @@ pub fn run_groom(
     if marks_notes {
         let read_ids: Vec<String> = follow_ups.into_iter().map(|note| note.id).collect();
         let marked = store.mark_follow_ups_consumed(&read_ids);
-        // The proposals are saved already, so the error lists them.
         marked.map_err(|error| HubError::PartlyDone {
             done: if lines.is_empty() {
                 "no proposal saved".to_owned()

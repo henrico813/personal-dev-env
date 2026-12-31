@@ -290,7 +290,8 @@ pub(crate) fn read_project_row(file: &Path, project: &str) -> Result<Option<Proj
 /// the folder `repo`, or `None` when the file or such a row is
 /// missing. It skips a row whose `repo` is relative, which
 /// `read_project_row` refuses, so that row never hides another
-/// project's row.
+/// project's row. A relative `repo` would resolve against the folder
+/// `hub` runs in.
 ///
 /// # Errors
 ///
@@ -312,8 +313,6 @@ pub(crate) fn find_project_by_repo(file: &Path, repo: &Path) -> Result<Option<St
     let resolve_links = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
     let wanted_repo = resolve_links(repo);
     for (name, row) in parsed.project {
-        // `read_project_row` refuses a relative `repo`, which would
-        // resolve against the folder `hub` runs in.
         if !row.repo.is_absolute() {
             continue;
         }

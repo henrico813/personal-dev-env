@@ -139,8 +139,9 @@ pub fn run_read(
 /// `facts::find_own_agent`, and `HubError::NotDone` when Herdr's name
 /// is not an agent name. `HubError::PartlyDone` when the report was
 /// written and its event was not, or when both were and its follow-up
-/// notes were not saved. The second exits 1, and its text says to
-/// send the report again once, which saves the notes.
+/// notes were not saved. The second exits 1 whatever the cause, since
+/// exit 3 would say nothing was written. Its text says to send the
+/// report again once, which saves the notes.
 pub fn run_report(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -205,7 +206,6 @@ pub fn run_report(
         let saved = save_follow_up_notes(tools, &name, &request.folder, &notes, now);
         let notes_line = saved.map_err(|error| HubError::PartlyDone {
             done: report_line,
-            // Exit 1 whatever the cause, since exit 3 says nothing was written.
             error: Box::new(HubError::Exited {
                 code: 1,
                 next_step: format!(
