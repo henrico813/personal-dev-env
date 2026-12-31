@@ -104,14 +104,15 @@ pub fn add_worker(run_path: &Path, name: &str) {
 }
 
 /// Watch options that read the test's run folders and send phone
-/// notifications to the stand-in program `notifier`.
+/// notifications to the stand-in program `notifier`. The program is
+/// `true`, so whatever the watch starts in the background ends at once.
 pub fn make_options(test_tools: &TestTools, notifier: &Path, checks: usize) -> WatchOptions {
     WatchOptions {
         poll: Duration::ZERO,
         checks: Some(checks),
         runs_folder: test_tools.path().to_owned(),
         notifier: notifier.to_owned(),
-        program: test_tools.path().join("hub"),
+        program: PathBuf::from("true"),
         jobs: JobPaths {
             job_file: test_tools.path().join("hub-jobs.toml"),
             folder: test_tools.state_folder().join("hub/jobs"),
@@ -121,6 +122,48 @@ pub fn make_options(test_tools: &TestTools, notifier: &Path, checks: usize) -> W
             clear_log: test_tools.path().join("share-clear.log"),
         },
     }
+}
+
+/// A job's `idle_for` guard counts from when the last worker stopped.
+/// A hub that waits in `hub next` shows as working, so counting it
+/// would keep every `idle_for` job from running.
+#[test]
+fn check_once_counts_time_without_work() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    add_worker(run.path(), WORKER);
+    let hub = test_tools.herdr.agents.last_mut().unwrap();
+    hub.status = AgentStatus::Working;
+    let worker = make_agent(WORKER, AgentStatus::Working);
+    test_tools.herdr.agents.push(worker);
+    let worker = test_tools.herdr.agents.len() - 1;
+    let notifier = test_tools.path().join("moshi-hook");
+    let options = make_options(&test_tools, &notifier, 1);
+    let mut clock = IdleClock::default();
+    let mut backoff = PhoneBackoff::default();
+    let start = make_time(NOW);
+
+    // The worker works, then is idle in two checks 20 minutes apart,
+    // while the hub works in all three.
+    let checks = [
+        (0, AgentStatus::Working),
+        (1, AgentStatus::Idle),
+        (21, AgentStatus::Idle),
+    ];
+    let mut times_without_work = Vec::new();
+    for (minute, worker_status) in checks {
+        test_tools.herdr.agents[worker].status = worker_status;
+        let now = start
+            .checked_add(SignedDuration::from_mins(minute))
+            .unwrap();
+        let tools = test_tools.tools();
+        check_once(&tools, &options, &mut clock, &mut backoff, &now).unwrap();
+        times_without_work.push(clock.count_time_without_work(now.timestamp()));
+    }
+
+    let twenty_minutes = SignedDuration::from_mins(20);
+    let expected = [None, Some(SignedDuration::ZERO), Some(twenty_minutes)];
+    assert_eq!(times_without_work, expected);
 }
 
 /// Runs one check at each of these minutes after `start`, with one

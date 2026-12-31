@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,4 +180,160 @@ func TestPickPullRequestRefreshesOnSignal(t *testing.T) {
 	if !refreshed {
 		t.Error("r did not start a second list query")
 	}
+}
+
+// A hub reads the saved list for failed checks while the screen is closed,
+// so prs refresh must save what GitHub lists and say nothing.
+func TestRefreshSavesListWithoutScreen(t *testing.T) {
+	output := runPRs(
+		t,
+		"works",
+		"refresh",
+	)
+
+	store, err := cache.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.ReadList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output != "" {
+		t.Errorf(
+			"prs refresh printed %q, want nothing",
+			output,
+		)
+	}
+	isListedPR := func() bool {
+		hasOnePullRequest := len(list.PullRequests) == 1
+		return hasOnePullRequest && list.PullRequests[0].Number == listedPR.Number
+	}
+	if !isListedPR() {
+		t.Errorf(
+			"saved list holds %v, want pull request %d",
+			list.PullRequests,
+			listedPR.Number,
+		)
+	}
+	if time.Since(list.FetchedAt) > time.Minute {
+		t.Errorf(
+			"saved list is stamped %v, want now",
+			list.FetchedAt,
+		)
+	}
+}
+
+// A failed fetch must not save an empty list with a new time, or a hub
+// would take every failing check as fixed and report it again later.
+// It must exit 1 with the reason, since the exit code raises the job's alert.
+func TestRefreshFailsKeepingOldList(t *testing.T) {
+	fetchedAt := time.Date(
+		2026,
+		10,
+		31,
+		9,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
+	store := saveList(
+		t,
+		cache.List{
+			FetchedAt:    fetchedAt,
+			PullRequests: []github.PullRequest{listedPR},
+		},
+	)
+	useGH(
+		t,
+		"fail",
+	)
+
+	code, output := runRefreshWithoutPause(store)
+
+	list, err := store.ReadList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 {
+		t.Errorf(
+			"prs refresh exited %d, want 1",
+			code,
+		)
+	}
+	if !strings.Contains(
+		output,
+		failedReason,
+	) {
+		t.Errorf(
+			"prs refresh printed %q, want the reason %q",
+			output,
+			failedReason,
+		)
+	}
+	isKept := list.FetchedAt.Equal(fetchedAt) && len(list.PullRequests) == 1
+	if !isKept {
+		t.Errorf(
+			"saved list is %v, want the old one kept",
+			list,
+		)
+	}
+}
+
+// One brief gh failure, as on a network drop, must not fail the timed job,
+// since each failed run sends the user a phone alert.
+func TestRefreshSavesListAfterFailedFetch(t *testing.T) {
+	store := saveList(
+		t,
+		cache.List{},
+	)
+	useGH(
+		t,
+		"fail-once",
+	)
+	t.Setenv(
+		"GH_FAILED",
+		filepath.Join(
+			t.TempDir(),
+			"failed",
+		),
+	)
+
+	code, output := runRefreshWithoutPause(store)
+
+	list, err := store.ReadList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 {
+		t.Errorf(
+			"prs refresh exited %d and printed %q, want 0",
+			code,
+			output,
+		)
+	}
+	if len(list.PullRequests) != 1 {
+		t.Errorf(
+			"saved list holds %v, want pull request %d",
+			list.PullRequests,
+			listedPR.Number,
+		)
+	}
+}
+
+// Runs prs refresh on store with no pause before its retry, and returns
+// its exit code and what it printed.
+func runRefreshWithoutPause(store cache.Store) (
+	int,
+	string,
+) {
+	var output bytes.Buffer
+	a := &prsApp{
+		stdout: &output,
+		stderr: &output,
+		store:  store,
+	}
+	code := a.refreshSavedList(0)
+	return code, output.String()
 }

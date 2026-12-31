@@ -215,6 +215,9 @@ It prints one line, or two with a warning, and exits 0. Each report version, blo
 | `report NAME (hub 131k)` | NAME wrote a report. |
 | `missed report NAME (hub 131k)` | The report waited 10 minutes with no `next` line. |
 | `blocked NAME (hub 131k)` | NAME waits for the user. |
+| `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that card DEMO-12 links turned to fails. |
+| `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. |
+| `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. |
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
@@ -981,12 +984,15 @@ card list shows no KEY, so no card is linked
 | `hub watch runs; it watches the workers of NAME` | `watch start` found a watch that runs on this machine. |
 | `job clean ok` | `watch job clean` ran the job. The last word says how it ended. A run past its timeout ends `timed_out`, and one whose runner got a signal is recorded as `interrupted`. |
 | `job NAME already runs` | `watch job NAME` found the job running. |
+| `a scan already runs` | `watch wake` found another scan running. |
 
 | Exit | Line | When |
 | --- | --- | --- |
 | 3 | `hub watch reads only DIR/herdr-hub.* folders` | `watch start` with any other run folder. |
 | 3 | `hub watch run did not start: REASON` | `watch start` could not start the watch. |
 | 0 | `job NAME` and how it ended | `watch job`, however the job ends. |
+| 0 | nothing, or `a scan already runs` | `watch wake`, also when Herdr or the board read fails. |
+| 1 | `hub: REASON` | `watch wake` could not read or write a file of its own, list the runs folder, read the request folder or write a run's log. |
 
 The watch is one program per machine, outside every chat. Every 5
 seconds it reads each `~/.local/state/herdr-hub.*` run that has a
@@ -1056,11 +1062,12 @@ machines' agents through its own filter.
 
 The watch also runs the jobs in `~/.config/pde/hub-jobs.toml`.
 chezmoi installs that file from `chezmoi/dot_config/pde/hub-jobs.toml`
-with one job, `clean`, which runs `hub clean --open-runs` every 30
-minutes. An edit to the installed file is lost at the next
-`pde-installer install`, so edit the repository's copy and install
-it. The watch reads the file again each minute, so a change needs no
-restart. Each `[[job]]` table has these fields, and no others:
+with two jobs. `prs` runs `prs refresh` every 10 minutes, and `clean`
+runs `hub clean --open-runs` every 30 minutes. An edit to the
+installed file is lost at the next `pde-installer install`, so edit
+the repository's copy and install it. The watch reads the file again
+each minute, so a change needs no restart. Each `[[job]]` table has
+these fields, and no others:
 
 - `name`: 1 to 32 lowercase letters, digits and hyphens. No two jobs
   may share a name.
@@ -1068,9 +1075,41 @@ restart. Each `[[job]]` table has these fields, and no others:
   as `24h`, since `1d` does not parse.
 - `run`: the program and its arguments, run with no shell. The
   watch's runs look the program up on the `hub-watch` unit's `PATH`,
-  `~/.local/bin:/usr/local/bin:/usr/bin:/bin`, so a program in any
-  other folder needs its full path.
+  `~/.local/bin:~/.local/share/aquaproj-aqua/bin:/usr/local/bin:/usr/bin:/bin`,
+  so a program in any other folder needs its full path. The `gh` in
+  `~/.local/bin` is a wrapper that runs aqua's `gh`.
 - `timeout`: how long a run may take, `10m` when left out.
+- `idle_for`: optional. The watch starts the job only after no
+  session on this PC has worked for this long, such as `1h`. Hub
+  sessions do not count, but every other session on this PC does,
+  also one that no hub started.
+  The count starts again when the watch restarts, and when a check
+  fails, as it does while Herdr cannot list its agents.
+- `quiet_hours`: optional. The watch does not start the job between
+  these two local times, such as `"22:00-07:00"`.
+- `when_away`: optional. With `true`, the watch starts the job only
+  while the user is away.
+
+A job the watch holds back stays due, and starts in the first minute
+each key it names allows. `hub watch job NAME` runs it at once.
+This job runs once a day, on an idle PC, in the daytime, while the
+user is away:
+
+```toml
+[[job]]
+name = "tidy"
+every = "24h"
+run = ["hub", "clean", "--open-runs"]
+idle_for = "1h"
+quiet_hours = "22:00-07:00"
+when_away = true
+```
+
+An older `hub` treats the three keys as unknown fields, and an older
+`prs` has no `refresh`. To go back to an older version, install it as
+usual and change nothing by hand. `pde-installer install` runs
+`chezmoi apply --force`, which puts back that version's job file,
+with no `prs` job and none of the three keys.
 
 A file that does not parse, an unknown field, a bad value or a name
 that comes twice stops every job, not just one. The watch log says
@@ -1104,7 +1143,9 @@ The runner's files are in `~/.local/state/pde/hub/jobs/`:
 The first run that does not end `ok` sends the phone
 `hub job NAME failed`, and the first `ok` run after that sends
 `hub job NAME works again`. A job that keeps failing sends nothing
-more.
+more. `prs refresh` tries a failed fetch once more after 5 seconds, so
+a brief GitHub or network failure sends nothing. A longer outage
+still sends `hub job prs failed`, then `hub job prs works again`.
 
 The watch also clears a network share that hangs, when
 `~/.config/pde/hub-share.toml` names a probe and a clear command.

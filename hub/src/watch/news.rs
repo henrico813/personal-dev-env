@@ -32,6 +32,7 @@ use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::{
     FinishedSession, MergeWait, MinuteMark, RecordedHub, ReportFile, RunFolder,
 };
+use crate::shared::wakeups::Wakeup;
 use crate::shared::{HubError, Tools};
 
 /// A report younger than this may still be half written by hand, so
@@ -78,6 +79,12 @@ enum News {
     ProdUnanswered {
         name: String,
         since: Timestamp,
+    },
+    /// A change a scan found and handed to this run, with the ID
+    /// its `wakeup_told` event names.
+    Wakeup {
+        id: String,
+        wakeup: Wakeup,
     },
     NotSent {
         name: String,
@@ -408,7 +415,8 @@ fn forget_left_sessions(
 /// Picks the most urgent news in a fixed order, or `None` when nothing
 /// is new. A message that was not sent or is unsure comes first, since
 /// nothing prints it again. Then come an old hub's review start,
-/// reports, blocked states, unanswered prods, timed messages held, the
+/// reports, blocked states, the oldest wakeup a scan handed over,
+/// unanswered prods, timed messages held, the
 /// hub's own handoff, the `card board` counts crossing their limit,
 /// finished sessions not listed yet, cards a merge left open for a
 /// reason not printed yet and older hubs left without a handoff.
@@ -442,6 +450,12 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
         return Some(News::Blocked {
             name: agent.name.clone(),
             state_seq: agent.state_seq,
+        });
+    }
+    if let Some((id, wakeup)) = facts.memory.untold_wakeups.first() {
+        return Some(News::Wakeup {
+            id: id.clone(),
+            wakeup: wakeup.clone(),
         });
     }
     let memory = facts.memory;
@@ -566,6 +580,7 @@ fn record_news(news: &News) -> Option<EventKind> {
             name: name.clone(),
             since: *since,
         }),
+        News::Wakeup { id, .. } => Some(EventKind::WakeupTold { id: id.clone() }),
         News::Timed { id, .. } => Some(EventKind::TimedTold { id: id.clone() }),
         News::HubHandOff { session, .. } => Some(EventKind::HubContextTold {
             session: session.id.clone(),
@@ -630,6 +645,7 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
         News::Report { name, .. } => format!("report {name} {hub}"),
         News::Blocked { name, .. } => format!("blocked {name} {hub}"),
         News::ProdUnanswered { name, .. } => format!("no report from {name} after a prod {hub}"),
+        News::Wakeup { wakeup, .. } => format!("{} {hub}", format_wakeup_line(wakeup)),
         News::Timed { file, sessions, .. } => {
             let sessions = match sessions {
                 1 => "1 session".to_owned(),
@@ -670,6 +686,56 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
     }
 }
 
+/// Writes a handed wakeup as the start of its line, such as
+/// `pr check failed DEMO-12 PR #498`,
+/// `request finished A0016cd declined: merge #20, demo/app` or
+/// `capacity available: 2 of 3 active, 4 ready`.
+fn format_wakeup_line(wakeup: &Wakeup) -> String {
+    match wakeup {
+        Wakeup::PrCheckFailed { card, pr, .. } => format!("pr check failed {card} PR #{pr}"),
+        Wakeup::RequestFinished {
+            ref_id,
+            state,
+            summary,
+        } => format!("request finished {ref_id} {state}: {summary}"),
+        Wakeup::CapacityAvailable {
+            active,
+            limit,
+            ready_todo,
+        } => format!("capacity available: {active} of {limit} active, {ready_todo} ready"),
+    }
+}
+
+/// Returns a handed wakeup's JSON word, name and detail, such as
+/// `pr_check_failed`, `DEMO-12` and `demo/app#498`.
+fn describe_wakeup(wakeup: &Wakeup) -> (&'static str, Option<String>, Option<String>) {
+    match wakeup {
+        Wakeup::PrCheckFailed { card, repo, pr } => (
+            "pr_check_failed",
+            Some(card.clone()),
+            Some(format!("{repo}#{pr}")),
+        ),
+        Wakeup::RequestFinished {
+            ref_id,
+            state,
+            summary,
+        } => (
+            "request_finished",
+            Some(ref_id.clone()),
+            Some(format!("{state}: {summary}")),
+        ),
+        Wakeup::CapacityAvailable {
+            active,
+            limit,
+            ready_todo,
+        } => (
+            "capacity_available",
+            None,
+            Some(format!("{active} of {limit} active, {ready_todo} ready")),
+        ),
+    }
+}
+
 /// Writes news as one JSON object with the same facts, such as
 /// `{"news":"report","name":"docs-fix","detail":null,"hub_context_tokens":131204,"hub_warning":null}`.
 fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&str>) -> String {
@@ -680,6 +746,7 @@ fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&s
         News::Report { name, .. } => ("report", Some(name.clone()), None),
         News::Blocked { name, .. } => ("blocked", Some(name.clone()), None),
         News::ProdUnanswered { name, .. } => ("prod_unanswered", Some(name.clone()), None),
+        News::Wakeup { wakeup, .. } => describe_wakeup(wakeup),
         News::Timed { file, .. } => ("timed_message", None, Some(file.display().to_string())),
         News::NotSent { name, reason } => ("not_sent", Some(name.clone()), Some(reason.clone())),
         News::Unsure { name, reason } => ("unsure", Some(name.clone()), Some(reason.clone())),
