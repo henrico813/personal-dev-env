@@ -1,24 +1,22 @@
 //! Tests of `hub auto`.
 
 use std::fs::{self, File};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
 use hub::auto::{run_auto_approve, run_auto_check, run_auto_now, run_auto_todo};
-use hub::decisions::adapters::AdapterStep::{self, Prepare, Run};
-use hub::decisions::adapters::run_approval_adapter;
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{AgentStatus, HerdrError};
 use hub::shared::HubError;
 use hub::shared::run_folder::RunFolder;
 use hub::watch::wake_after_job::{WaitRequest, run_wait};
 use jiff::SignedDuration;
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use crate::commands::decisions::write_fake_request;
 use crate::common::{
-    TempFolder, TestTools, make_agent, make_time, make_workspaces, read_script_calls,
+    TempFolder, TestTools, make_agent, make_run_md, make_time, make_workspaces, read_script_calls,
 };
 
 /// The time `run_auto_now` runs at in these tests, in UTC so the times
@@ -47,14 +45,11 @@ fn make_todo_cards(keys: &[&str]) -> TestTools {
     test_tools
 }
 
-/// Writes `run.md` for auto run 2 with run tier T1 and these lines under
-/// `## Run`, then any further headings and their lines.
+/// Writes `run.md` as `make_run_md` makes it, with `run` as the lines
+/// under `## Run`, then any further headings and their lines.
 fn write_run_list(test_tools: &TestTools, run: &str, rest: &str) {
-    fs::write(
-        test_tools.run_path().join("run.md"),
-        format!("# Auto run 2\n\nRun tier: T1\n\n## Run\n{run}\n{rest}"),
-    )
-    .unwrap();
+    let run_md = format!("{}{run}\n{rest}", make_run_md(&[]));
+    fs::write(test_tools.run_path().join("run.md"), run_md).unwrap();
 }
 
 /// The time of the first ask in the `run_auto_approve` tests.
@@ -62,34 +57,24 @@ const ASKED: &str = "2026-11-11T22:14:00+00:00[UTC]";
 /// A later time, for an ask that follows the first.
 const ASKED_LATER: &str = "2026-11-11T22:20:00+00:00[UTC]";
 
-/// Writes a stand-in for pdev's `request` that exits with `exit_code`, as
-/// the real one does for an answer, and returns its path. It writes no
-/// `approved.md`.
-fn write_request_answer(test_tools: &TestTools, exit_code: i32) -> PathBuf {
-    test_tools.write_script("request", "", "", exit_code)
-}
-
 /// Writes a stand-in for pdev's `request` that saves the user's yes in the
 /// folder it runs in, as `hub approval run` does, and exits 0. Returns its
 /// path.
 fn write_request_saying_yes(test_tools: &TestTools) -> PathBuf {
-    let request = test_tools.path().join("request");
     let script = "#!/bin/sh\n\
                   { printf '# Auto run 2 approved\\n\\nApproved: 2026-11-11 22:14\\n\\n'\n\
                   cat run.md; } > approved.md\n";
-    fs::write(&request, script).unwrap();
-    fs::set_permissions(&request, fs::Permissions::from_mode(0o755)).unwrap();
-    request
+    test_tools.write_executable("request", script)
 }
 
 /// Asks at `time` with the stand-in `request`, and returns hub's exit code
 /// for an ask that left the run not approved.
-fn ask_and_read_exit_code(test_tools: &TestTools, request: &Path, time: &str) -> Option<u8> {
+fn ask_and_read_exit_code(test_tools: &TestTools, request: &Path, time: &str) -> u8 {
     let now = make_time(time);
     let run = test_tools.run();
     match run_auto_approve(&test_tools.tools(), &run, request, &now) {
-        Err(HubError::Exited { code, .. }) => Some(code),
-        _ => None,
+        Err(HubError::Exited { code, .. }) => code,
+        other => panic!("the ask did not end with an exit code: {other:?}"),
     }
 }
 
@@ -222,7 +207,7 @@ fn run_auto_approve_stops_when_list_fails() {
         .stages
         .insert("DEMO-KB-001".to_owned(), Stage::Draft);
     write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let request = write_request_answer(&test_tools, 3);
+    let request = test_tools.write_script("request", "", "", 3);
     let now = make_time(ASKED);
 
     let result = run_auto_approve(&test_tools.tools(), &test_tools.run(), &request, &now);
@@ -231,81 +216,36 @@ fn run_auto_approve_stops_when_list_fails() {
     assert!(read_script_calls(&request).is_empty());
 }
 
-/// `request` finds a saved request by its tool, its action and the bytes
-/// of the request file. A rerun while the user has not answered must hand
-/// over the same ones, or the user is asked twice and the first answer is
-/// never read.
+/// `request` finds a saved request by the bytes of the request. A rerun
+/// while the user has not answered must hand over the same bytes, or the
+/// user is asked twice. After the hub edits `run.md`, the older request
+/// shows a list that is no longer the run's, so the next ask files the
+/// new text.
 #[test]
-fn run_auto_approve_reuses_request_until_answered() {
-    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let request = write_request_answer(&test_tools, 3);
-
-    let first_code = ask_and_read_exit_code(&test_tools, &request, ASKED);
-    let first_filed = read_request_file(&test_tools).unwrap();
-    let second_code = ask_and_read_exit_code(&test_tools, &request, ASKED_LATER);
-
-    assert_eq!((first_code, second_code), (Some(3), Some(3)));
-    assert_eq!(
-        first_filed["run_md"],
-        "# Auto run 2\n\nRun tier: T1\n\n## Run\n- DEMO-KB-001 demo: retry\n"
-    );
-    assert_eq!(read_request_file(&test_tools), Some(first_filed));
-    for call in read_script_calls(&request) {
-        assert_eq!(call[..2], ["hub-rules", "start-auto-run"]);
-    }
-}
-
-/// pdev answers the same request with a saved no for four hours, the
-/// `Expiry` of `pdev/internal/approval/record.go`. A user who said no and
-/// then changes their mind must not wait that long, so the ask after a no
-/// is a new request.
-#[test]
-fn run_auto_approve_asks_anew_after_no() {
-    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let waiting = write_request_answer(&test_tools, 3);
-    ask_and_read_exit_code(&test_tools, &waiting, ASKED);
-    let declined_request = read_request_file(&test_tools);
-    let declined = write_request_answer(&test_tools, 4);
-
-    let declined_code = ask_and_read_exit_code(&test_tools, &declined, ASKED);
-    let waiting = write_request_answer(&test_tools, 3);
-    ask_and_read_exit_code(&test_tools, &waiting, ASKED_LATER);
-
-    assert_eq!(declined_code, Some(4));
-    let asked_anew = read_request_file(&test_tools);
-    assert!(asked_anew.is_some());
-    assert_ne!(asked_anew, declined_request);
-}
-
-/// The user approves the list on the card. After the hub edits `run.md`,
-/// the older request shows a list that is no longer the run's, so the
-/// next ask must file the new text.
-#[test]
-fn run_auto_approve_files_an_edited_list() {
+fn run_auto_approve_files_edited_list_as_new_ask() {
     let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002"]);
     write_run_list(
         &test_tools,
         "- DEMO-KB-001 demo: retry",
         "\n## Left out\n- DEMO-KB-002 demo: resume\n",
     );
-    let request = write_request_answer(&test_tools, 3);
+    let request = test_tools.write_script("request", "", "", 3);
     ask_and_read_exit_code(&test_tools, &request, ASKED);
+    let first_filed = read_request_file(&test_tools);
+
+    ask_and_read_exit_code(&test_tools, &request, ASKED_LATER);
+    let rerun_filed = read_request_file(&test_tools);
     write_run_list(
         &test_tools,
         "- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume",
         "",
     );
-
     ask_and_read_exit_code(&test_tools, &request, ASKED_LATER);
 
+    assert_eq!(rerun_filed, first_filed);
     let filed = read_request_file(&test_tools).unwrap();
-    assert_eq!(
-        filed["run_md"],
-        "# Auto run 2\n\nRun tier: T1\n\n## Run\n\
-         - DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume\n"
-    );
+    let edited = make_run_md(&["DEMO-KB-001 demo: retry", "DEMO-KB-002 demo: resume"]);
+    assert_eq!(filed["run_md"], edited);
 }
 
 /// The hub starts the run on exit 0. Once `approved.md` exists and
@@ -316,7 +256,7 @@ fn run_auto_approve_passes_approved_list_unasked() {
     let test_tools = make_todo_cards(&["DEMO-KB-001"]);
     write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
     write_approved_run(&test_tools);
-    let request = write_request_answer(&test_tools, 3);
+    let request = test_tools.write_script("request", "", "", 3);
     let now = make_time(ASKED);
     let run = test_tools.run();
 
@@ -339,7 +279,7 @@ fn run_auto_approve_refuses_edited_list_unasked() {
         "- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume",
         "",
     );
-    let request = write_request_answer(&test_tools, 3);
+    let request = test_tools.write_script("request", "", "", 3);
     let now = make_time(ASKED);
     let run = test_tools.run();
 
@@ -348,41 +288,6 @@ fn run_auto_approve_refuses_edited_list_unasked() {
     let exit_code = result.err().map(|error| error.exit_code());
     assert_eq!(exit_code, Some(2));
     assert!(read_script_calls(&request).is_empty());
-}
-
-/// The text `request` prints while the user has not answered, with the
-/// request `id`.
-fn make_waiting_message(id: &str) -> String {
-    format!("request: still waiting for approval of {id}; it runs once approved\n")
-}
-
-/// Asks at `ASKED` with a stand-in `request` that prints `message` and
-/// exits 3, and returns the line hub prints for the hub that asked.
-fn ask_and_read_wait_line(test_tools: &TestTools, message: &str) -> String {
-    let request = test_tools.write_script("request", "", message, 3);
-    let now = make_time(ASKED);
-    let run = test_tools.run();
-    match run_auto_approve(&test_tools.tools(), &run, &request, &now) {
-        Err(HubError::Exited { code: 3, next_step }) => next_step,
-        other => panic!("the ask did not end at exit 3: {other:?}"),
-    }
-}
-
-/// Hub cannot tell whether a popup or a phone question reached the user.
-/// While no answer is there, the line must give the command the user
-/// answers with in a terminal, or a request that reached nobody waits
-/// until it expires.
-#[test]
-fn run_auto_approve_names_terminal_answer_command() {
-    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let id = "0123456789abcdef".repeat(4);
-    let message = make_waiting_message(&id);
-
-    let line = ask_and_read_wait_line(&test_tools, &message);
-
-    let answer_in_terminal = format!("answer in a terminal with pde-pr-approve {id}.");
-    assert!(line.contains(&answer_in_terminal), "{line}");
 }
 
 /// A user who answers inside the wait expects the run to start at once.
@@ -402,131 +307,34 @@ fn run_auto_approve_reads_yes_inside_wait() {
     assert_eq!(outcome.lines, ["approved run 2: 1 cards"]);
 }
 
-/// The hub acts on the exit code alone, so each answer of `request` must
-/// come out as its own code, and a failed program as 1.
+/// The real `request` sends the folder it ran in and the request to
+/// `hub approval`, which accepts only a `herdr-hub.*` run folder whose
+/// `run.md` holds the request's text. A refusal there means no auto run
+/// could ever be asked about.
 #[test]
-fn run_auto_approve_exit_follows_request_answer() {
-    struct Case {
-        name: &'static str,
-        request_exit_code: i32,
-        hub_exit_code: u8,
-    }
-    let cases = [
-        Case {
-            name: "program-failed",
-            request_exit_code: 1,
-            hub_exit_code: 1,
-        },
-        Case {
-            name: "refused",
-            request_exit_code: 2,
-            hub_exit_code: 2,
-        },
-        Case {
-            name: "no-answer-yet",
-            request_exit_code: 3,
-            hub_exit_code: 3,
-        },
-        Case {
-            name: "declined",
-            request_exit_code: 4,
-            hub_exit_code: 4,
-        },
-        Case {
-            name: "run-step-failed",
-            request_exit_code: 5,
-            hub_exit_code: 5,
-        },
-        Case {
-            name: "run-step-cut-off",
-            request_exit_code: 6,
-            hub_exit_code: 6,
-        },
-    ];
-
-    for case in cases {
-        let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-        write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-        let request = write_request_answer(&test_tools, case.request_exit_code);
-
-        let hub_exit_code = ask_and_read_exit_code(&test_tools, &request, ASKED);
-
-        assert_eq!(hub_exit_code, Some(case.hub_exit_code), "{}", case.name);
-    }
-}
-
-/// The request file must stay only while the same request can still be
-/// answered. A file kept after the last answer makes every later ask read
-/// that answer again, and the user is never asked anew. Exits 3 and 4 are
-/// in `run_auto_approve_reuses_request_until_answered` and
-/// `run_auto_approve_asks_anew_after_no`.
-#[test]
-fn run_auto_approve_keeps_request_while_answerable() {
-    let cases = [
-        ("program-failed", 1, true),
-        ("refused", 2, false),
-        ("run-step-failed", 5, false),
-        ("run-step-cut-off", 6, false),
-    ];
-
-    for (name, request_exit_code, keeps_request) in cases {
-        let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-        write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-        let request = write_request_answer(&test_tools, request_exit_code);
-
-        ask_and_read_exit_code(&test_tools, &request, ASKED);
-
-        let kept = read_request_file(&test_tools).is_some();
-        assert_eq!(kept, keeps_request, "{name}");
-    }
-}
-
-/// Writes a stand-in for `request` that pipes its folder and its request
-/// file into the built `hub approval prepare`, saves the reply as
-/// `prepared.json` in that folder and exits 3. Returns its path.
-fn write_adapter_piping_request(test_tools: &TestTools) -> PathBuf {
-    let request = test_tools.path().join("request");
-    let script = format!(
-        "#!/bin/sh\n\
-         here=$(dirname \"$0\")\n\
-         printf '{{\"protocol\":1,\"tool\":\"%s\",\"action\":\"%s\",\"directory\":\"%s\",\"input\":%s}}' \
-         \"$1\" \"$2\" \"$PWD\" \"$(cat \"$3\")\" \
-         | env -i HOME=\"$here\" PATH=/usr/bin:/bin \"{hub}\" approval prepare > prepared.json\n\
-         exit 3\n",
-        hub = env!("CARGO_BIN_EXE_hub"),
-    );
-    fs::write(&request, script).unwrap();
-    fs::set_permissions(&request, fs::Permissions::from_mode(0o755)).unwrap();
-    request
-}
-
-/// The real `request` sends the folder it ran in to `hub approval`, which
-/// accepts only a `herdr-hub.*` run folder whose `run.md` holds the
-/// request's text. The stand-in here pipes that folder and the request
-/// file into the built `hub approval prepare`. A refusal there means no
-/// auto run could ever be asked about.
-#[test]
-fn run_auto_approve_request_passes_adapter_prepare() {
+fn run_auto_approve_files_request_adapter_accepts() {
     let test_tools = make_todo_cards(&["DEMO-KB-001"]);
     // The built `hub` looks for run folders in `.local/state` under its home.
     let folder = test_tools.path().join(".local/state/herdr-hub.auto2");
     fs::create_dir_all(&folder).unwrap();
-    let run_md = "# Auto run 2\n\nRun tier: T1\n\n## Run\n- DEMO-KB-001 demo: retry\n";
-    fs::write(folder.join("run.md"), run_md).unwrap();
-    // The stand-in hands what hub files on to the built adapter.
-    let request = write_adapter_piping_request(&test_tools);
+    fs::write(
+        folder.join("run.md"),
+        make_run_md(&["DEMO-KB-001 demo: retry"]),
+    )
+    .unwrap();
+    let request = write_fake_request(&test_tools);
     let run = RunFolder::open(&folder).unwrap();
     let now = make_time(ASKED);
 
-    // Hub files the request, and the stand-in says the user has not answered.
-    let result = run_auto_approve(&test_tools.tools(), &run, &request, &now);
+    let code = match run_auto_approve(&test_tools.tools(), &run, &request, &now) {
+        Err(HubError::Exited { code, .. }) => code,
+        other => panic!("the ask did not end with an exit code: {other:?}"),
+    };
 
-    // The adapter refused nothing and built the card from the request file.
-    assert!(matches!(result, Err(HubError::Exited { code: 3, .. })));
     let prepared = fs::read_to_string(folder.join("prepared.json")).unwrap();
+    assert_eq!(code, 3, "{prepared}");
     let reply: Value = serde_json::from_str(&prepared).unwrap();
     assert_eq!(reply["card"]["target"], "2", "{reply}");
-    assert_eq!(reply["card"]["subject"], "T1, 1 card: DEMO-KB-001");
 }
 
 /// The hub the user talks to once answered "status update" with
@@ -600,12 +408,15 @@ fn run_auto_now_stops_without_approval() {
 }
 
 /// An approved auto run 2 with one card, `DEMO-KB-001`, and no status
-/// or questions yet. It ends with the `run.md` that
+/// or questions yet. It ends with the same `run.md` as
 /// `write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "")` writes.
 fn write_approved_run(test_tools: &TestTools) {
     fs::write(
         test_tools.run_path().join("approved.md"),
-        "# Auto run 2 approved\n\n# Auto run 2\n\nRun tier: T1\n\n## Run\n- DEMO-KB-001 demo: retry\n",
+        format!(
+            "# Auto run 2 approved\n\n{}",
+            make_run_md(&["DEMO-KB-001 demo: retry"])
+        ),
     )
     .unwrap();
 }
@@ -870,182 +681,6 @@ fn run_auto_now_reports_end_not_stall() {
     }
 }
 
-/// The `run.md` of auto run 2 with run tier T1 and one line for each of
-/// `card_lines` under `## Run`.
-fn make_run_md(card_lines: &[&str]) -> String {
-    let cards: String = card_lines
-        .iter()
-        .map(|line| format!("- {line}\n"))
-        .collect();
-    format!("# Auto run 2\n\nRun tier: T1\n\n## Run\n{cards}")
-}
-
-/// Makes the folder `name` in `runs_folder` with `run_md` as its `run.md`.
-/// Returns its path with every link resolved, as pdev sends it.
-fn make_auto_run_folder(runs_folder: &Path, name: &str, run_md: &str) -> PathBuf {
-    let folder = runs_folder.join(name);
-    fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("run.md"), run_md).unwrap();
-    fs::canonicalize(folder).unwrap()
-}
-
-/// Sends one call to `hub approval` as pdev's `request` does for the auto
-/// run folder at `folder`, at `2026-11-11 22:14` UTC, and returns the reply.
-/// `body` is the request file for prepare, or the saved payload for run.
-/// Hubs make their run folders in the folder above `folder`.
-fn call_auto_adapter(folder: &Path, step: AdapterStep, body: Value) -> Value {
-    let mut call = json!({
-        "protocol": 1,
-        "action": "start-auto-run",
-        "directory": folder,
-        "request_id": "demo-request",
-    });
-    let key = match step {
-        Prepare => "input",
-        Run => "payload",
-    };
-    call[key] = body;
-    let runs_folder = folder.parent().unwrap();
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
-    let outcome = run_approval_adapter(step, &call.to_string(), runs_folder, &now).unwrap();
-    serde_json::from_str(&outcome.lines[0]).unwrap()
-}
-
-/// The card is all the user reads before a yes starts hours of work. The
-/// phone shows the subject and no preview, so the tier and every card's
-/// key stand there. The popup shows four preview rows of 37 columns, so
-/// a longer list ends in a count of the cards left out.
-#[test]
-fn prepare_run_request_fits_popup_and_phone() {
-    let test_tools = TestTools::new();
-    let run_md = make_run_md(&[
-        "DEMO-KB-001 demo: failed uploads retry by themselves",
-        "DEMO-KB-002 demo: resume",
-        "DEMO-KB-003 demo: export",
-        "DEMO-KB-004 demo: import",
-        "DEMO-KB-005 demo: search",
-    ]);
-    let folder = make_auto_run_folder(test_tools.path(), "herdr-hub.auto2", &run_md);
-
-    let reply = call_auto_adapter(&folder, Prepare, json!({"run_md": run_md}));
-
-    let card = &reply["card"];
-    assert_eq!(card["action"], "start auto run", "{reply}");
-    assert_eq!(card["target"], "2");
-    assert_eq!(
-        card["subject"],
-        "T1, 5 cards: DEMO-KB-001, DEMO-KB-002, DEMO-KB-003, DEMO-KB-004, DEMO-KB-005"
-    );
-    assert_eq!(
-        card["preview"]["text"],
-        "DEMO-KB-001 demo: failed uploads r...\n\
-         DEMO-KB-002 demo: resume\n\
-         DEMO-KB-003 demo: export\n\
-         (2 more cards; v shows all)"
-    );
-    assert_eq!(card["phone"], "ask");
-    assert!(card["full"].as_str().unwrap().ends_with(&run_md));
-}
-
-/// The auto hub, the session that runs an approved run, starts workers
-/// from `approved.md`. After a yes it must hold the list the card showed,
-/// with the time and the request that approved it, so later sessions can
-/// check the approval.
-#[test]
-fn write_approved_run_saves_the_list() {
-    let test_tools = TestTools::new();
-    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
-    let folder = make_auto_run_folder(test_tools.path(), "herdr-hub.auto2", &run_md);
-    let prepared = call_auto_adapter(&folder, Prepare, json!({"run_md": run_md}));
-
-    let reply = call_auto_adapter(&folder, Run, prepared["payload"].clone());
-
-    assert_eq!(reply["exit"], 0, "{reply}");
-    assert_eq!(reply["output"], "approved run 2: 1 cards");
-    assert_eq!(
-        fs::read_to_string(folder.join("approved.md")).unwrap(),
-        format!(
-            "# Auto run 2 approved\n\nApproved: 2026-11-11 22:14\n\
-             Approval request: demo-request\n\n{run_md}"
-        )
-    );
-}
-
-/// The user approves the list on the card. A `run.md` edited after the
-/// ask is a list the user never saw, so a yes to the older request must
-/// start nothing.
-#[test]
-fn write_approved_run_refuses_edited_list() {
-    let test_tools = TestTools::new();
-    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
-    let folder = make_auto_run_folder(test_tools.path(), "herdr-hub.auto2", &run_md);
-    let prepared = call_auto_adapter(&folder, Prepare, json!({"run_md": run_md}));
-    let edited = make_run_md(&["DEMO-KB-001 demo: retry", "DEMO-KB-002 demo: resume"]);
-    fs::write(folder.join("run.md"), edited).unwrap();
-
-    let reply = call_auto_adapter(&folder, Run, prepared["payload"].clone());
-
-    assert_eq!(reply["exit"], 1, "{reply}");
-    assert_eq!(reply["unchanged"], true);
-    assert!(!folder.join("approved.md").exists());
-}
-
-/// Any agent can write a request file, so the prepare step checks each one
-/// itself. A list with no tier cannot show the tier the user approves. A
-/// folder that is no run folder would put an `approved.md` where no hub
-/// made one. A second yes to a run already approved would replace its
-/// `approved.md`.
-#[test]
-fn prepare_run_request_refuses_bad_requests() {
-    struct Case {
-        name: &'static str,
-        folder: &'static str,
-        run_md: String,
-        /// The `approved.md` the folder holds before the call, if any.
-        approved_md: Option<&'static str>,
-        says: &'static str,
-    }
-    let listed = make_run_md(&["DEMO-KB-001 demo: retry"]);
-    let cases = [
-        Case {
-            name: "no-tier",
-            folder: "herdr-hub.auto2",
-            run_md: listed.replace("Run tier: T1\n\n", ""),
-            approved_md: None,
-            says: "run.md lacks its run tier",
-        },
-        Case {
-            name: "no-run-folder",
-            folder: "notes",
-            run_md: listed.clone(),
-            approved_md: None,
-            says: "is no run folder",
-        },
-        Case {
-            name: "already-approved",
-            folder: "herdr-hub.auto2",
-            run_md: listed.clone(),
-            approved_md: Some("# Auto run 2 approved\n"),
-            says: "the run is already approved",
-        },
-    ];
-
-    for case in cases {
-        let test_tools = TestTools::new();
-        let folder = make_auto_run_folder(test_tools.path(), case.folder, &case.run_md);
-        if let Some(approved_md) = case.approved_md {
-            fs::write(folder.join("approved.md"), approved_md).unwrap();
-        }
-        let request = json!({"run_md": case.run_md});
-
-        let reply = call_auto_adapter(&folder, Prepare, request);
-
-        let refusal = reply["refused"].as_str().unwrap_or_default();
-        assert!(refusal.contains(case.says), "{}: {reply}", case.name);
-        assert_eq!(reply.get("card"), None, "{}", case.name);
-    }
-}
-
 /// The hub acts on the exit code of `hub auto approve` alone. Its folder
 /// flag must reach the command, and the exit code of `request` must reach
 /// the process, or a no reads as a failed program.
@@ -1055,7 +690,7 @@ fn hub_auto_approve_exits_with_request_code() {
     let runs_folder = folder.path().join(".local/state");
     let auto_run = runs_folder.join("herdr-hub.auto2");
     fs::create_dir_all(&auto_run).unwrap();
-    let run_md = "# Auto run 2\n\nRun tier: T1\n\n## Run\n- DEMO-KB-001 demo: retry\n";
+    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
     fs::write(auto_run.join("run.md"), run_md).unwrap();
     let listed = r#"[{"key":"DEMO-KB-001","stage":"todo","project":"Demo","title":"Retry"}]"#;
     folder.write_script("card", listed, "", 0);

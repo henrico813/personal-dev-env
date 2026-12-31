@@ -1060,6 +1060,11 @@ impl TestTools {
         self.folder.write_script(name, stdout, stderr, exit_code)
     }
 
+    /// Writes a program as `TempFolder::write_executable` does.
+    pub fn write_executable(&self, name: &str, body: &str) -> PathBuf {
+        self.folder.write_executable(name, body)
+    }
+
     /// The state folder that stands in for `~/.local/state/pde`.
     pub fn state_folder(&self) -> &Path {
         &self.state_folder
@@ -1227,6 +1232,16 @@ fn open_session_table(path: &Path) -> Connection {
 /// A fixed local time, such as `2026-11-11T22:14:00+00:00[UTC]`.
 pub fn make_time(text: &str) -> Zoned {
     text.parse().unwrap()
+}
+
+/// The `run.md` of auto run 2 with run tier T1 and one line for each of
+/// `card_lines` under `## Run`, such as `DEMO-KB-001 demo: retry`.
+pub fn make_run_md(card_lines: &[&str]) -> String {
+    let cards: String = card_lines
+        .iter()
+        .map(|line| format!("- {line}\n"))
+        .collect();
+    format!("# Auto run 2\n\nRun tier: T1\n\n## Run\n{cards}")
 }
 
 /// The clock at `18:30` on the day of the away samples, in which the
@@ -1413,9 +1428,16 @@ impl TempFolder {
             out = script.with_extension("out").display(),
             err = script.with_extension("err").display(),
         );
-        fs::write(&script, body).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        script
+        self.write_executable(name, &body)
+    }
+
+    /// Writes `body` as the program `name` in this folder, such as a
+    /// stand-in shell script, and returns its path.
+    pub fn write_executable(&self, name: &str, body: &str) -> PathBuf {
+        let program = self.path.join(name);
+        fs::write(&program, body).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        program
     }
 }
 
