@@ -1,5 +1,6 @@
-//! Reads what the board shows, through the same steps as `run_status`,
-//! into plain values the screen draws. Read `read_board_reading` first.
+//! Reads what the board shows into plain values. It goes through the
+//! same steps as `run_status`, and the screen draws the values. Read
+//! `read_board_reading` first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,18 +12,30 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
-use super::away::{self, AwayEvent};
+use super::card_state::{CardFacts, CardState, PullRequestFact, WorkerFact, derive_card_state};
 use super::machine::{self, Gauges};
-use super::pull_requests::{PullRequestLine, read_pull_requests};
+use super::pull_request_list::{CheckResult, PullRequestLine, read_pull_requests};
 use super::seen;
-use crate::commands::auto;
-use crate::external::cards::{CardBoardCounts, CardKey, CardNote, ListedCard, Stage};
+use super::since_events::{self, AwayEvent};
+use crate::auto;
+use crate::auto::stall;
+use crate::decisions::question_numbers::{NumberFile, read_batch};
+use crate::decisions::questions::{OpenQuestion, split_open_items};
+use crate::decisions::request_match::is_request_from;
+use crate::decisions::waits::{
+    Fault, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers, list_waits,
+    read_pane_lines, read_session_waits, set_gone_sessions,
+};
+use crate::external::cards::{
+    CardBoardCounts, CardError, CardKey, CardList, CardNote, ListedCard, Stage,
+};
 use crate::external::herdr::Agent;
-use crate::shared::lifecycle::{self, Lifecycle, describe_why};
-use crate::shared::questions::{OpenQuestion, read_open_questions};
+use crate::external::requests::SavedRequest;
+use crate::sessions::facts;
+use crate::sessions::lifecycle::{self, Lifecycle, describe_why};
 use crate::shared::run_folder::RunFolder;
-use crate::shared::{HubError, Tools, events, facts, format_span};
-use crate::watch::{self, stall};
+use crate::shared::{HubError, Tools, events, format_span};
+use crate::watch;
 
 /// How long a worker counts as working after its status file last
 /// changed, even while Herdr shows it idle.
@@ -79,8 +92,9 @@ pub(crate) struct BoardReading {
     /// shows the first one's facts and y in the clean dialog cleans in
     /// it, and the others add when each session finished.
     pub runs: Vec<PathBuf>,
-    /// What `Cards::read_cards` gave for each open card a session, a
-    /// parked record or a report names.
+    /// What `Cards::read_cards` gave for each active and in-review
+    /// card, and for each other open card a session, a parked record
+    /// or a report names.
     /// The details page reads any other card when it opens, as it does
     /// for every card of a saved read, which leaves these out.
     #[serde(skip)]
@@ -93,6 +107,18 @@ pub(crate) struct BoardReading {
     /// The active and in-review counts and limits `card board` gave, or
     /// `None` when it failed.
     pub board: Option<CardBoardCounts>,
+    /// Every pending approval request, in the request folder's order.
+    /// A read saved before this field holds none.
+    #[serde(default)]
+    pub approvals: Vec<ApprovalLine>,
+    /// Everything that waits on the user, in list order, as
+    /// `list_waits` gives it. A read saved before this field holds none.
+    #[serde(default)]
+    pub waits: Vec<Wait>,
+    /// The saved session questions the wait list was read from, oldest
+    /// first, so the board reply can give their choices.
+    #[serde(default)]
+    pub session_questions: Vec<SessionWait>,
 }
 
 /// One card and the sessions that work on it.
@@ -105,6 +131,25 @@ pub(crate) struct CardLine {
     pub title: String,
     /// The names of running sessions whose card this is.
     pub workers: Vec<String>,
+    /// The card's readiness and next step, worked out at the read.
+    /// `None` only in a read saved before this field.
+    #[serde(default)]
+    pub state: Option<CardState>,
+}
+
+/// One pending approval request, such as `A0016cd` for `app #20 merge`.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ApprovalLine {
+    /// The short reference `SavedRequest::reference` gives.
+    pub reference: String,
+    pub id: String,
+    /// The repository and `gh pr` action.
+    pub summary: String,
+    /// The running session that filed it, or `None` when it is gone.
+    pub session: Option<String>,
+    /// How long until it expires, such as `3h12m`, or `None` when no
+    /// time of its last change can be read.
+    pub time_left: Option<String>,
 }
 
 /// One session that waits on the user, and why.
@@ -167,21 +212,37 @@ pub(crate) struct WorkerStatus {
     pub age: String,
 }
 
-/// Reads the cards, sessions and questions once. Times print in
-/// `time_zone`. With no hub running, the board reading holds the cards,
-/// their open questions and, once a board saved a time, the SINCE YOU
-/// LEFT events of hubs that are gone.
+/// Reads the cards, sessions and questions once, with one `card list`
+/// call. Times print in `time_zone`. With no hub running, the reading
+/// still holds the cards, their questions and steps, the pending
+/// approvals and the SINCE YOU LEFT events of hubs that are gone.
 ///
 /// # Errors
 ///
 /// `HubError::Herdr` when Herdr cannot list the agents, and
 /// `HubError::File` when the runs folder or a run folder file cannot be
 /// read. A failed `Cards` or OpenCode read becomes a problem line
-/// instead.
+/// instead, and so does a request folder that cannot be read.
 pub(crate) fn read_board_reading(
     tools: &Tools<'_>,
     hubs: &Hubs,
     time_zone: &TimeZone,
+) -> Result<BoardReading, HubError> {
+    read_reading_with_cards(tools, hubs, time_zone, None)
+}
+
+/// Reads as `read_board_reading` does, on the cards in `listed` when a
+/// caller already ran `card list`, such as `hub waiting`. With `None`
+/// it lists them itself.
+///
+/// # Errors
+///
+/// As `read_board_reading`.
+pub(crate) fn read_reading_with_cards(
+    tools: &Tools<'_>,
+    hubs: &Hubs,
+    time_zone: &TimeZone,
+    listed: Option<Result<CardList, CardError>>,
 ) -> Result<BoardReading, HubError> {
     let started = Instant::now();
     let now = Timestamp::now().to_zoned(time_zone.clone());
@@ -225,35 +286,47 @@ pub(crate) fn read_board_reading(
         away_runs.extend(&gone);
     }
     let away_feed = machine::read_feed(&away_runs, time_zone);
-    let away_events = away::read_events(&away_runs, &away_feed, time_zone)?;
-    let questions = read_open_questions(tools.cards).unwrap_or_else(|error| {
-        problems.push(format!("questions: {error}"));
-        Vec::new()
-    });
-    let Some(first_run) = runs.first() else {
-        let cards = tools.cards.list_cards().unwrap_or_else(|error| {
-            problems.push(format!("cards: {error}"));
+    let away_events = since_events::read_events(&away_runs, &away_feed, time_zone)?;
+    // One `card list` call serves the questions and the cards, since
+    // it is the slowest part of a read on a large board.
+    let listed = listed.unwrap_or_else(|| tools.cards.list_cards_and_skipped());
+    let questions = match &listed {
+        Ok(list) => split_open_items(&list.cards).questions,
+        Err(error) => {
+            problems.push(format!("questions: {error}"));
             Vec::new()
-        });
-        faults.extend(find_stalled_runs(
-            &all_runs, &agents, &cards, &questions, &now,
-        ));
+        }
+    };
+    let Some(first_run) = runs.first() else {
+        let cards = match listed {
+            Ok(list) => {
+                problems.extend(list.describe_skipped());
+                list.cards
+            }
+            Err(error) => {
+                problems.push(format!("cards: {error}"));
+                Vec::new()
+            }
+        };
+        let run_stalls =
+            add_run_stall_faults(&all_runs, &agents, &cards, &questions, &now, &mut faults);
+        let pending = read_pending_requests(tools, now.timestamp(), &mut problems);
         let card_keys = cards.iter().map(|card| card.key.clone()).collect();
-        let cards = cards
-            .into_iter()
-            .filter(|card| is_on_board(card.stage))
-            .map(|card| CardLine {
-                key: card.key,
-                stage: card.stage,
-                project: card.project,
-                title: card.title,
-                workers: Vec::new(),
-            });
-        return Ok(BoardReading {
+        // No hub runs, so no card has a worker and no request has a
+        // card.
+        let sources = StateSources {
+            workers: BTreeMap::new(),
+            requests: BTreeMap::new(),
+            pull_requests: pull_requests.as_deref(),
+            run_stalls,
+        };
+        let mut notes = BTreeMap::new();
+        let cards = build_card_lines(tools, cards, sources, &mut notes, &mut problems);
+        let reading = BoardReading {
             read_at: format_read_time(time_zone),
             read_on: now.date(),
             took: started.elapsed(),
-            cards: cards.collect(),
+            cards,
             card_keys,
             questions,
             waiting: Vec::new(),
@@ -262,11 +335,15 @@ pub(crate) fn read_board_reading(
             events: away_events,
             no_hub: true,
             runs: Vec::new(),
-            notes: BTreeMap::new(),
+            notes,
             problems: [faults, problems].concat(),
             pull_requests,
             board,
-        });
+            approvals: list_approvals(&pending, &agents, now.timestamp()),
+            waits: Vec::new(),
+            session_questions: Vec::new(),
+        };
+        return Ok(add_wait_list(tools, reading, &agents, now.timestamp()));
     };
     // Sessions come from Herdr for the whole machine, so one run's facts
     // cover every hub's workers. A worker reports only to its own hub,
@@ -276,56 +353,74 @@ pub(crate) fn read_board_reading(
     for run in &runs[1..] {
         memory.add_finish_times(events::load_memory(run)?);
     }
-    let mut collected = facts::collect_session_facts(tools, first_run, &memory, now.timestamp())?;
+    let mut collected = facts::collect_session_facts_with_cards(
+        tools,
+        first_run,
+        &memory,
+        now.timestamp(),
+        listed,
+    )?;
     let mut reported = BTreeSet::new();
     for run in &runs {
         reported.extend(run.list_reported_names()?.any);
     }
-    for facts in &mut collected.sessions {
-        facts.reports.ever_reported |= reported.contains(&facts.name);
+    for session in &mut collected.sessions {
+        session.reports.ever_reported |= reported.contains(&session.name);
     }
     problems.extend(collected.problems);
-    let mut workers: BTreeMap<CardKey, Vec<String>> = BTreeMap::new();
+    let pending = read_pending_requests(tools, now.timestamp(), &mut problems);
+    let mut workers: BTreeMap<CardKey, Vec<WorkerFact>> = BTreeMap::new();
+    let mut requests: BTreeMap<CardKey, Vec<SavedRequest>> = BTreeMap::new();
     let mut waiting = Vec::new();
     let mut sessions = Vec::new();
-    for facts in &collected.sessions {
-        let verdict = lifecycle::decide_lifecycle(facts);
+    for session in &collected.sessions {
+        let verdict = lifecycle::decide_lifecycle(session);
         let mut row = SessionRow::new(
-            facts.name.clone(),
+            session.name.clone(),
             verdict.state,
             match verdict.state {
                 Lifecycle::Kept(reason) => reason.label().to_owned(),
-                _ => describe_why(facts, &verdict, time_zone),
+                _ => describe_why(session, &verdict, time_zone),
             },
-            facts.card.as_ref().map(|card| card.stage),
-            facts.context_tokens,
+            session.card.as_ref().map(|card| card.stage),
+            session.context_tokens,
         );
-        if let Some((line, age)) = read_status_file(&runs, &facts.name, now.timestamp()) {
+        if let Some((line, age)) = read_status_file(&runs, &session.name, now.timestamp()) {
             row.working |= age < FRESH_STATUS;
             row.status = Some(WorkerStatus {
                 line,
                 age: format_span(age),
             });
         }
-        sessions.push(row);
-        if let Some(card) = &facts.card
+        let tab_wait = session.agent.as_ref().and_then(lifecycle::find_tab_wait);
+        if let Some(card) = &session.card
             && is_worker(verdict.state)
         {
             workers
                 .entry(card.key.clone())
                 .or_default()
-                .push(facts.name.clone());
+                .push(WorkerFact {
+                    name: session.name.clone(),
+                    working: row.working,
+                    status_line: row.status.as_ref().map(|status| status.line.clone()),
+                    tab_wait,
+                });
         }
-        let waits_in_tab = facts
-            .agent
-            .as_ref()
-            .and_then(lifecycle::find_tab_wait)
-            .is_some();
-        if waits_in_tab {
+        if let (Some(card), Some(agent)) = (&session.card, &session.agent) {
+            let filed = pending
+                .iter()
+                .filter(|request| is_request_from(agent, &request.source));
+            requests
+                .entry(card.key.clone())
+                .or_default()
+                .extend(filed.cloned());
+        }
+        sessions.push(row);
+        if tab_wait.is_some() {
             waiting.push(SessionLine {
-                name: facts.name.clone(),
-                why: describe_why(facts, &verdict, time_zone),
-                card: facts
+                name: session.name.clone(),
+                why: describe_why(session, &verdict, time_zone),
+                card: session
                     .card
                     .as_ref()
                     .map(|card| format!("{} {}", card.key.as_str(), card.stage.as_str())),
@@ -334,31 +429,28 @@ pub(crate) fn read_board_reading(
     }
     waiting.sort_by(|left, right| left.name.cmp(&right.name));
     sessions.sort_by(|left, right| left.name.cmp(&right.name));
-    faults.extend(find_stalled_runs(
+    let run_stalls = add_run_stall_faults(
         &all_runs,
         &agents,
         &collected.cards,
         &questions,
         &now,
-    ));
+        &mut faults,
+    );
     let card_keys = collected
         .cards
         .iter()
         .map(|card| card.key.clone())
         .collect();
-    let cards = collected
-        .cards
-        .into_iter()
-        .filter(|card| is_on_board(card.stage))
-        .map(|card| CardLine {
-            workers: workers.remove(&card.key).unwrap_or_default(),
-            key: card.key,
-            stage: card.stage,
-            project: card.project,
-            title: card.title,
-        })
-        .collect();
-    Ok(BoardReading {
+    let sources = StateSources {
+        workers,
+        requests,
+        pull_requests: pull_requests.as_deref(),
+        run_stalls,
+    };
+    let mut notes = collected.notes;
+    let cards = build_card_lines(tools, collected.cards, sources, &mut notes, &mut problems);
+    let reading = BoardReading {
         read_at: format_read_time(time_zone),
         read_on: now.date(),
         took: started.elapsed(),
@@ -371,35 +463,276 @@ pub(crate) fn read_board_reading(
         events: away_events,
         no_hub: false,
         runs: runs.iter().map(|run| run.path().to_owned()).collect(),
-        notes: collected.notes,
+        notes,
         problems: [faults, problems].concat(),
         pull_requests,
         board,
+        approvals: list_approvals(&pending, &agents, now.timestamp()),
+        waits: Vec::new(),
+        session_questions: Vec::new(),
+    };
+    Ok(add_wait_list(tools, reading, &agents, now.timestamp()))
+}
+
+/// Returns `reading` with its wait list and session questions filled.
+/// When a file the list needs cannot be read, both stay empty and a
+/// problem line says why, since a list that left waits out would give
+/// a wrong count.
+fn add_wait_list(
+    tools: &Tools<'_>,
+    mut reading: BoardReading,
+    agents: &[Agent],
+    now: Timestamp,
+) -> BoardReading {
+    match list_board_waits_and_questions(tools, &reading, agents, now) {
+        Ok((waits, session_questions)) => {
+            reading.waits = waits;
+            reading.session_questions = session_questions;
+        }
+        Err(error) => reading.problems.push(format!("waits: {error}")),
+    }
+    reading
+}
+
+/// Returns the wait list of `reading` and the saved session questions.
+/// It reads the saved session waits and each blocked pane's newest line
+/// here, and the Q numbers `hub waiting` saved, giving no new one.
+///
+/// # Errors
+///
+/// `HubError::File` when the session waits or the Q numbers cannot be
+/// read.
+fn list_board_waits_and_questions(
+    tools: &Tools<'_>,
+    reading: &BoardReading,
+    agents: &[Agent],
+    now: Timestamp,
+) -> Result<(Vec<Wait>, Vec<SessionWait>), HubError> {
+    let mut session_waits = read_session_waits(tools.state_folder)?.waits;
+    set_gone_sessions(tools, &mut session_waits, Some(agents));
+    let batch = read_batch(tools.state_folder, NumberFile::Questions)?;
+    let numbers = list_wait_numbers(&batch, &reading.questions, &session_waits);
+    let pane_lines = read_pane_lines(tools.herdr, agents, &session_waits);
+    let watch_stopped = reading
+        .problems
+        .iter()
+        .any(|problem| problem == WATCH_STOPPED);
+    let faults: Vec<Fault> = watch_stopped
+        .then(|| Fault {
+            id: "fault:watcher".to_owned(),
+            text: WATCH_STOPPED.to_owned(),
+            session: None,
+            answer_with: "hub watch start".to_owned(),
+        })
+        .into_iter()
+        .collect();
+    let waits = list_waits(&WaitFacts {
+        cards: &reading.cards,
+        questions: &reading.questions,
+        approvals: &reading.approvals,
+        session_waits: &session_waits,
+        agents,
+        faults: &faults,
+        pane_lines: &pane_lines,
+        numbers: &numbers,
+        now,
+    });
+    session_waits.retain(|wait| wait.kind == SessionWaitKind::Question);
+    Ok((waits, session_waits))
+}
+
+/// What the board read gathered about the cards' sessions, pull
+/// requests and runs, for `build_card_lines`.
+struct StateSources<'a> {
+    workers: BTreeMap<CardKey, Vec<WorkerFact>>,
+    /// The pending requests each card's running sessions filed.
+    requests: BTreeMap<CardKey, Vec<SavedRequest>>,
+    pull_requests: Option<&'a [PullRequestLine]>,
+    /// Why each card of a stalled auto run waits.
+    run_stalls: BTreeMap<CardKey, String>,
+}
+
+/// Returns the cards the board shows, each with the state
+/// `derive_card_state` gives it. Runs `card show` for each active and
+/// in-review card that `notes` lacks, and adds each note it reads to
+/// `notes` and each failure to `problems`.
+fn build_card_lines(
+    tools: &Tools<'_>,
+    cards: Vec<ListedCard>,
+    mut sources: StateSources<'_>,
+    notes: &mut BTreeMap<CardKey, CardNote>,
+    problems: &mut Vec<String>,
+) -> Vec<CardLine> {
+    let all_keys: BTreeSet<CardKey> = cards.iter().map(|card| card.key.clone()).collect();
+    let list_keys_in = |stage: Stage| -> BTreeSet<CardKey> {
+        let in_stage = cards.iter().filter(|card| card.stage == stage);
+        in_stage.map(|card| card.key.clone()).collect()
+    };
+    // A dropped card never gets done, so a card that depends on one
+    // gets `check_stalled` for the user, not `wait_card`.
+    let done_keys = list_keys_in(Stage::Done);
+    let dropped_keys = list_keys_in(Stage::Dropped);
+    let failed_keys = read_missing_notes(tools, &cards, notes, problems);
+    let on_board = cards.into_iter().filter(|card| is_on_board(card.stage));
+    on_board
+        .map(|card| {
+            let workers = sources.workers.remove(&card.key).unwrap_or_default();
+            let requests = sources.requests.remove(&card.key).unwrap_or_default();
+            let note = notes.get(&card.key);
+            let pull_request = find_pull_request(note, sources.pull_requests);
+            let state = derive_card_state(&CardFacts {
+                listed: &card,
+                note,
+                note_read_failed: failed_keys.contains(&card.key),
+                workers: &workers,
+                requests: &requests,
+                pull_request: pull_request.as_ref(),
+                run_stall: sources.run_stalls.get(&card.key).map(String::as_str),
+                all_keys: &all_keys,
+                done_keys: &done_keys,
+                dropped_keys: &dropped_keys,
+            });
+            CardLine {
+                workers: workers.into_iter().map(|worker| worker.name).collect(),
+                key: card.key,
+                stage: card.stage,
+                project: card.project,
+                title: card.title,
+                state: Some(state),
+            }
+        })
+        .collect()
+}
+
+/// Reads the note of each active and in-review card that `notes`
+/// lacks, adds it to `notes`, and returns the keys `card` failed on.
+/// It reads no todo card's note, since `card list` gives every fact a
+/// todo card's state needs and a board can hold hundreds of them.
+fn read_missing_notes(
+    tools: &Tools<'_>,
+    cards: &[ListedCard],
+    notes: &mut BTreeMap<CardKey, CardNote>,
+    problems: &mut Vec<String>,
+) -> BTreeSet<CardKey> {
+    let in_work = cards
+        .iter()
+        .filter(|card| matches!(card.stage, Stage::Active | Stage::InReview));
+    let missing: Vec<CardKey> = in_work
+        .filter(|card| !notes.contains_key(&card.key))
+        .map(|card| card.key.clone())
+        .collect();
+    let mut failed_keys = BTreeSet::new();
+    for (key, note) in missing.iter().zip(tools.cards.read_cards(&missing)) {
+        match note {
+            Ok(note) => {
+                notes.insert(key.clone(), note);
+            }
+            Err(error) => {
+                facts::add_problem_once(problems, format!("cards: {error}"));
+                failed_keys.insert(key.clone());
+            }
+        }
+    }
+    failed_keys
+}
+
+/// Returns the open pull request that decides the card's step, a
+/// failing one among its `prs:` links first, else the newest link's.
+/// `None` when no link names an open pull request.
+fn find_pull_request(
+    note: Option<&CardNote>,
+    pull_requests: Option<&[PullRequestLine]>,
+) -> Option<PullRequestFact> {
+    let newest_links = note?.prs.iter().rev();
+    let open = pull_requests?;
+    let linked: Vec<&PullRequestLine> = newest_links
+        .filter_map(|link| open.iter().find(|line| line.is_named_by(link)))
+        .collect();
+    let failing = linked.iter().find(|line| line.check == CheckResult::Fails);
+    let line = failing.or(linked.first())?;
+    Some(PullRequestFact {
+        number: line.number,
+        checks: line.check,
     })
 }
 
-/// Returns a fault row for each run in `runs` that `stall` judges
-/// stalled, as the watch's phone alert does, such as
-/// `auto run 3 stalled since 12:52: DEMO-KB-001, not started (0 of 1
-/// cards done)`. A run that cannot be read gives a `stall:` row.
-fn find_stalled_runs(
+/// Returns every pending request. A folder that cannot be read,
+/// or files that do not parse, become one `requests:` problem line.
+fn read_pending_requests(
+    tools: &Tools<'_>,
+    now: Timestamp,
+    problems: &mut Vec<String>,
+) -> Vec<SavedRequest> {
+    let saved = match tools.requests.list_saved_requests(now) {
+        Ok(saved) => saved,
+        Err(error) => {
+            facts::add_problem_once(problems, format!("requests: {error}"));
+            return Vec::new();
+        }
+    };
+    if saved.bad_files > 0 {
+        let line = format!("requests: {} files did not parse", saved.bad_files);
+        facts::add_problem_once(problems, line);
+    }
+    let is_pending = |request: &SavedRequest| request.state == "pending";
+    saved.requests.into_iter().filter(is_pending).collect()
+}
+
+/// Returns one line per pending request, with the session among
+/// `agents` that filed it.
+fn list_approvals(pending: &[SavedRequest], agents: &[Agent], now: Timestamp) -> Vec<ApprovalLine> {
+    pending
+        .iter()
+        .map(|request| {
+            let mut filers = agents
+                .iter()
+                .filter(|agent| is_request_from(agent, &request.source));
+            ApprovalLine {
+                reference: request.reference(),
+                id: request.id.clone(),
+                summary: request.summary.clone(),
+                session: filers.next().map(|agent| agent.name.clone()),
+                time_left: request.find_time_left(now).map(format_span),
+            }
+        })
+        .collect()
+}
+
+/// One stalled run's fault row, and why each of its cards waits.
+struct RunStall {
+    row: String,
+    waiting: Vec<(CardKey, String)>,
+}
+
+/// Adds one row to `faults` per stalled run, such as `auto run 3
+/// stalled since 12:52: DEMO-KB-001, not started (0 of 1 cards done)`,
+/// or a `stall:` row for a run that cannot be read. Returns why each
+/// card of a stalled run waits, such as `not started`.
+fn add_run_stall_faults(
     runs: &[&RunFolder],
     agents: &[Agent],
     cards: &[ListedCard],
     questions: &[OpenQuestion],
     now: &Zoned,
-) -> Vec<String> {
-    runs.iter()
-        .filter_map(|run| {
-            describe_run_stall(run, agents, cards, questions, now)
-                .unwrap_or_else(|error| Some(format!("stall: {error}")))
-        })
-        .collect()
+    faults: &mut Vec<String>,
+) -> BTreeMap<CardKey, String> {
+    let mut reasons = BTreeMap::new();
+    for run in runs {
+        match describe_run_stall(run, agents, cards, questions, now) {
+            Ok(Some(stall)) => {
+                faults.push(stall.row);
+                reasons.extend(stall.waiting);
+            }
+            Ok(None) => {}
+            Err(error) => faults.push(format!("stall: {error}")),
+        }
+    }
+    reasons
 }
 
-/// Returns the fault row of one run approved in the last
-/// `STALL_ALERT_MAX_AGE`, or `None` while it makes progress or once it
-/// has ended.
+/// Returns the fault row and waiting cards of one run approved in the
+/// last `STALL_ALERT_MAX_AGE`, or `None` while it makes progress or
+/// once it has ended.
 ///
 /// # Errors
 ///
@@ -410,7 +743,7 @@ fn describe_run_stall(
     cards: &[ListedCard],
     questions: &[OpenQuestion],
     now: &Zoned,
-) -> Result<Option<String>, HubError> {
+) -> Result<Option<RunStall>, HubError> {
     let Some(approved_text) = run.read_file_if_exists("approved.md")? else {
         return Ok(None);
     };
@@ -441,7 +774,10 @@ fn describe_run_stall(
         || "an auto run".to_owned(),
         |number| format!("auto run {number}"),
     );
-    Ok(Some(format!("{name} stalled {}", stall.describe(now))))
+    Ok(Some(RunStall {
+        row: format!("{name} stalled {}", stall.describe(now)),
+        waiting: stall.waiting,
+    }))
 }
 
 /// Tells whether the board shows cards in this stage.

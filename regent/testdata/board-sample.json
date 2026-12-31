@@ -1,6 +1,17 @@
 {
   "read_at": "15:06",
-  "waiting_count": 14,
+  "waiting_count": 9,
+  "waits": [
+    {"id": "apv:A1c57b6", "kind": "approval", "number": null, "text": "demo #358 merge (3h12m left)", "card": null, "session": "demo-12-impl", "asked_at": null, "answer_with": "/q"},
+    {"id": "DEMO-102:1", "kind": "question", "number": 1, "text": "Old logs: delete them each night?", "card": "DEMO-102", "session": null, "asked_at": "2026-12-03T00:00:00Z", "answer_with": "/q"},
+    {"id": "DEMO-31:3", "kind": "question", "number": 2, "text": "Push now?", "card": "DEMO-31", "session": null, "asked_at": "2026-12-14T00:00:00Z", "answer_with": "/q"},
+    {"id": "sq:7", "kind": "session_question", "number": 3, "text": "Title ok?", "card": null, "session": "pr-143-review", "asked_at": "2026-12-14T18:00:00Z", "answer_with": "/q"},
+    {"id": "flag:docs-fix", "kind": "tab", "number": null, "text": "needs the API key", "card": null, "session": "docs-fix", "asked_at": "2026-12-14T18:30:00Z", "answer_with": "go docs-fix"},
+    {"id": "blocked:p3:12", "kind": "tab", "number": null, "text": "blocked, waits for you in its tab", "card": null, "session": "infra-notes", "asked_at": null, "answer_with": "go infra-notes"},
+    {"id": "card:DEMO-7", "kind": "card", "number": null, "text": "Slow import", "card": "DEMO-7", "session": null, "asked_at": null, "answer_with": "no report for 2h"},
+    {"id": "review:DEMO-14", "kind": "review", "number": null, "text": "review PR #348", "card": "DEMO-14", "session": null, "asked_at": null, "answer_with": "PR #348"},
+    {"id": "review:DEMO-15", "kind": "review", "number": null, "text": "review PR #351", "card": "DEMO-15", "session": null, "asked_at": null, "answer_with": "PR #351"}
+  ],
   "questions": [
     {
       "key": "DEMO-102", "card_title": "Keep the log folder small", "card_number": 1,
@@ -12,14 +23,50 @@
       ],
       "recommended": "B", "recommended_why": "since nobody reads logs that old.",
       "if_no_reply": "keep them.", "asked_on": "2026-12-03"
+    },
+    {
+      "key": "DEMO-31", "card_title": "Nightly push", "card_number": 3,
+      "title": "Push now?",
+      "text": ["The nightly push is ready a day early."],
+      "choices": [
+        {"label": "A", "text": "push it now"},
+        {"label": "B", "text": "wait for tonight"}
+      ],
+      "recommended": "B", "recommended_why": "since nobody waits for it.",
+      "if_no_reply": "wait for tonight.", "asked_on": "2026-12-14"
+    }
+  ],
+  "session_questions": [
+    {
+      "id": "sq:7", "session": "pr-143-review", "title": "Title ok?",
+      "text": ["The pull request title is: Show every wait in one list."],
+      "choices": [{"label": "A", "text": "keep it"}, {"label": "B", "text": "shorten it"}],
+      "recommended": "A", "recommended_why": "it names the change", "if_no_reply": null
     }
   ],
   "waiting_sessions": [
-    {"name": "demo-118-impl", "why": "blocked"},
+    {"name": "infra-notes", "why": "blocked"},
     {"name": "docs-fix", "why": "needs you, hand off"}
   ],
-  "active": {"count": 26, "limit": 16, "working": 2},
-  "in_review": {"count": 6, "limit": 12, "failing": 1},
+  "active": {"count": 3, "limit": 2, "working": 1},
+  "in_review": {"count": 3, "limit": 12, "failing": 1},
   "events": [{"time": "15:05", "text": "DEMO-118 Faster search: report"}],
-  "problems": []
+  "problems": [],
+  "pending_approvals": [
+    {"ref": "A1c57b6", "id": "0d4c1c57b6", "summary": "demo #358 merge", "session": "demo-12-impl", "time_left": "3h12m"}
+  ],
+  "todo": {"count": 3, "ready": 2, "queued": 0, "items": ["DEMO-20", "DEMO-21", "DEMO-22"]},
+  "blocked_count": 1,
+  "draft_count": 5,
+  "cards": [
+    {"key": "DEMO-118", "project": "Demo", "title": "Faster search", "stage": "active", "readiness": "in_progress", "waiting_on": null, "next": "wait_worker", "next_detail": null, "needs_owner": false, "work_summary": "tests pass"},
+    {"key": "DEMO-7", "project": "Demo", "title": "Slow import", "stage": "active", "readiness": "in_progress", "waiting_on": null, "next": "check_stalled", "next_detail": "no report for 2h", "needs_owner": true, "work_summary": null},
+    {"key": "DEMO-9", "project": "Demo", "title": "Log cleanup", "stage": "active", "readiness": "in_progress", "waiting_on": null, "next": "start_worker", "next_detail": null, "needs_owner": false, "work_summary": null},
+    {"key": "DEMO-12", "project": "Demo", "title": "Search filters", "stage": "in-review", "readiness": "in_review", "waiting_on": null, "next": "fix_ci", "next_detail": "PR #336 fails", "needs_owner": false, "work_summary": null},
+    {"key": "DEMO-14", "project": "Demo", "title": "Import retries", "stage": "in-review", "readiness": "in_review", "waiting_on": null, "next": "review_pr", "next_detail": "PR #348", "needs_owner": true, "work_summary": null},
+    {"key": "DEMO-15", "project": "Demo", "title": "Dark theme", "stage": "in-review", "readiness": "in_review", "waiting_on": null, "next": "review_pr", "next_detail": "PR #351", "needs_owner": true, "work_summary": null},
+    {"key": "DEMO-20", "project": "Demo", "title": "Export to CSV", "stage": "todo", "readiness": "ready", "waiting_on": null, "next": "pick_up", "next_detail": null, "needs_owner": false, "work_summary": "The export button saves a CSV file"},
+    {"key": "DEMO-21", "project": "Demo", "title": "Sort by date", "stage": "todo", "readiness": "ready", "waiting_on": null, "next": "pick_up", "next_detail": null, "needs_owner": false, "work_summary": "The list sorts by date"},
+    {"key": "DEMO-22", "project": "Demo", "title": "Share a search", "stage": "todo", "readiness": "waiting_on", "waiting_on": "DEMO-20", "next": "wait_card", "next_detail": "waits on DEMO-20", "needs_owner": false, "work_summary": "A link opens the same search"}
+  ]
 }

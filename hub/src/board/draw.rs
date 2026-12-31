@@ -1,6 +1,6 @@
-//! Draws the list pages 1, 3 and 5 and the details page, and lists
-//! the elements each holds, drawn or hidden. Read `draw_list` and
-//! `build_list_elements` first.
+//! Draws the board's list pages and its details page. The list pages
+//! are 1, 3, 5 and 6. It also lists the elements each page holds,
+//! drawn or hidden. Read `draw_list` and `build_list_elements` first.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -11,9 +11,9 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use super::elements::{
     Action, Element, HiddenBy, Kind, Place, build_back_element, build_text_element,
 };
-use super::groups::{Group, Item, Status, Target};
+use super::groups::{FilterAndSort, Group, Item, Sort, Status, Target};
 use super::panels::Panel;
-use super::pull_requests::CheckResult;
+use super::pull_request_list::CheckResult;
 use super::queue::{BoardReading, NO_HUB};
 use super::view::{Details, Line};
 use crate::external::cards::CardBoardCounts;
@@ -27,6 +27,10 @@ const COUNT_GAP: &str = " · ";
 /// The details page's bottom line.
 const BACK_HINT: &str = "tap or q to go back";
 
+/// The bottom line of a todo card's details page, where s starts the
+/// card.
+const START_BACK_HINT: &str = "s start  tap or q to go back";
+
 /// The most columns an item's tag takes, so tags line up. A longer tag
 /// is cut without a `~`; 7 keeps `see tab` and labels such as `Demo`
 /// whole.
@@ -34,10 +38,12 @@ const TAG_WIDTH: usize = 7;
 
 /// What a list page shows.
 pub(super) struct ListScreen<'a> {
-    /// Page 1, 3 or 5, which names the breadcrumb.
+    /// Page 1, 3, 5 or 6, which names the breadcrumb.
     pub panel: Panel,
     pub groups: &'a [(Group, Vec<Item>)],
     pub lines: &'a [Line],
+    /// The project filter and the sort that page 6's top line names.
+    pub filter_and_sort: &'a FilterAndSort,
     /// The read the counts come from, or `None` before the first read.
     pub queue: Option<&'a BoardReading>,
     /// The bottom line's end, such as `read 10:42 0.6s`.
@@ -56,7 +62,7 @@ pub(super) fn draw_list(
     list: &mut ListState,
 ) {
     let [top, middle, bottom] = split_screen(area);
-    frame.render_widget(format_breadcrumb_line(screen), top);
+    frame.render_widget(format_breadcrumb_line(screen, usize::from(top.width)), top);
     let width = usize::from(middle.width);
     let items: Vec<ListItem> = screen
         .lines
@@ -73,21 +79,30 @@ pub(super) fn draw_list(
 
 /// Draws an item's details page, wrapped to the width and scrolled
 /// down `details.scroll` lines. The scroll stops where the last line
-/// shows at the bottom, so a flick never leaves an empty page.
+/// shows at the bottom, so a flick never leaves an empty page. A todo
+/// card's start note stays in its own rows above the hint, so it
+/// shows however far a long card is scrolled.
 pub(super) fn draw_details(frame: &mut Frame, details: &mut Details) {
     let [top, middle, bottom] = split_screen(frame.area());
+    let [page, note_rows] = split_details_middle(details, middle);
     let bold = Style::new().add_modifier(Modifier::BOLD);
     frame.render_widget(TextLine::styled("< back", bold), top);
-    let wrapped = wrap_details(details, middle);
+    let wrapped = wrap_details(details, page);
     details.scroll = details
         .scroll
-        .min(wrapped.len().saturating_sub(usize::from(middle.height)));
-    let shown: Vec<TextLine> = select_shown_detail_lines(details, middle)
+        .min(wrapped.len().saturating_sub(usize::from(page.height)));
+    let shown: Vec<TextLine> = select_shown_detail_lines(details, page)
         .into_iter()
         .map(TextLine::from)
         .collect();
-    frame.render_widget(Paragraph::new(shown), middle);
-    frame.render_widget(Paragraph::new(BACK_HINT).style(pick_dim_style()), bottom);
+    frame.render_widget(Paragraph::new(shown), page);
+    let note: Vec<TextLine> = wrap_start_note(details, middle.width)
+        .into_iter()
+        .map(TextLine::from)
+        .collect();
+    frame.render_widget(Paragraph::new(note), note_rows);
+    let hint = pick_details_hint(details);
+    frame.render_widget(Paragraph::new(hint).style(pick_dim_style()), bottom);
 }
 
 /// Returns a list page's elements as `draw_list` drew them in
@@ -181,10 +196,12 @@ pub(super) fn measure_width(text: &str) -> u16 {
 }
 
 /// Returns the details page's elements as `draw_details` drew them in
-/// `area`, with the lines scrolled off hidden. A tap anywhere on the
-/// page goes back, so each says so.
+/// `area`, with the lines scrolled off hidden. The rows of a todo
+/// card's start note are `note:N`. A tap anywhere on the page goes
+/// back, so each says so.
 pub(super) fn build_details_elements(details: &Details, area: Rect) -> Vec<Element> {
     let [top, middle, bottom] = split_screen(area);
+    let [page, note_rows] = split_details_middle(details, middle);
     let add_back_tap = |element: Element| Element {
         tap: Some("back"),
         action: Action::Back,
@@ -194,18 +211,36 @@ pub(super) fn build_details_elements(details: &Details, area: Rect) -> Vec<Eleme
         kind: Kind::Back,
         ..build_text_element("back", "< back", top)
     })];
-    for (number, text) in wrap_details(details, middle).iter().enumerate() {
+    for (number, text) in wrap_details(details, page).iter().enumerate() {
         let id = format!("line:{number}");
-        let element = match find_row_or_scroll(number, details.scroll, middle) {
-            Ok(row) => build_text_element(&id, text, Rect { y: row, ..middle }),
+        let element = match find_row_or_scroll(number, details.scroll, page) {
+            Ok(row) => build_text_element(&id, text, Rect { y: row, ..page }),
             Err(step) => {
-                build_text_element(&id, text, middle).hide(HiddenBy::Scroll, step.to_owned())
+                build_text_element(&id, text, page).hide(HiddenBy::Scroll, step.to_owned())
             }
         };
         elements.push(add_back_tap(element));
     }
-    elements.push(add_back_tap(build_text_element("hint", BACK_HINT, bottom)));
+    let note = wrap_start_note(details, middle.width);
+    let note_ys = note_rows.y..note_rows.bottom();
+    for (number, (text, y)) in note.iter().zip(note_ys).enumerate() {
+        let id = format!("note:{number}");
+        let element = build_text_element(&id, text, Rect { y, ..note_rows });
+        elements.push(add_back_tap(element));
+    }
+    let hint = pick_details_hint(details);
+    elements.push(add_back_tap(build_text_element("hint", hint, bottom)));
     elements
+}
+
+/// Returns the details page's bottom line, which names s only on a
+/// todo card's page.
+fn pick_details_hint(details: &Details) -> &'static str {
+    if details.start.is_some() {
+        START_BACK_HINT
+    } else {
+        BACK_HINT
+    }
 }
 
 /// Returns the top line's area, the middle and the bottom line's area.
@@ -225,6 +260,26 @@ fn wrap_details(details: &Details, middle: Rect) -> Vec<String> {
         .iter()
         .flat_map(|line| wrap_text(line, usize::from(middle.width)))
         .collect()
+}
+
+/// Returns a todo card's start note, such as `reading the model` or
+/// why the card did not start, wrapped to `width` columns. A page
+/// with no note gives no lines.
+fn wrap_start_note(details: &Details, width: u16) -> Vec<String> {
+    let note = details
+        .start
+        .as_ref()
+        .and_then(|offer| offer.note.as_deref());
+    note.map_or_else(Vec::new, |note| wrap_text(note, usize::from(width)))
+}
+
+/// Returns `middle` split into the rows of the page's scrolled lines
+/// and, under them, the rows of the start note. The page keeps at
+/// least one row, and all of them when there is no note.
+fn split_details_middle(details: &Details, middle: Rect) -> [Rect; 2] {
+    let note_rows = wrap_start_note(details, middle.width).len();
+    let note_rows = u16::try_from(note_rows).unwrap_or(u16::MAX);
+    Layout::vertical([Constraint::Min(1), Constraint::Length(note_rows)]).areas(middle)
 }
 
 /// Returns the row that line `index` is drawn on in `middle` with line
@@ -454,14 +509,14 @@ pub(super) fn count_failing_prs(queue: Option<&BoardReading>) -> usize {
         .count()
 }
 
-/// Returns a list page's top line, its breadcrumb and then page 1's
-/// waiting count or page 3's ACTIVE counts.
-fn format_breadcrumb_line(screen: &ListScreen<'_>) -> TextLine<'static> {
+/// Returns a list page's top line, the breadcrumb and then page 1's
+/// waiting count, page 3's ACTIVE counts or page 6's filter and sort.
+/// Only page 6 reads `width`, to cut its project name so the line fits.
+fn format_breadcrumb_line(screen: &ListScreen<'_>, width: usize) -> TextLine<'static> {
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    let mut spans = vec![
-        Span::styled(format_page_title(screen.panel), bold),
-        Span::raw(BACK_GAP),
-    ];
+    let title = format_page_title(screen.panel);
+    let room = width.saturating_sub(title.chars().count() + BACK_GAP.len());
+    let mut spans = vec![Span::styled(title, bold), Span::raw(BACK_GAP)];
     match screen.panel {
         Panel::Waiting => spans.push(Span::styled(
             find_group_items(screen.groups, Group::NeedsYou)
@@ -474,9 +529,33 @@ fn format_breadcrumb_line(screen: &ListScreen<'_>) -> TextLine<'static> {
             screen.queue.and_then(|queue| queue.board.as_ref()),
             screen.color,
         )),
+        Panel::Queue => {
+            let words = format_filter_and_sort(screen.filter_and_sort, room);
+            spans.push(Span::raw(words));
+        }
         Panel::Since | Panel::Machine | Panel::Review => {}
     }
     TextLine::from(spans)
+}
+
+/// Returns page 6's filter and sort in `room` columns, such as
+/// `[DevEnv]  needs-you first`, or `all  in-progress first` with no
+/// filter. A project's name is cut to the room left beside the longer
+/// sort name, so the name keeps its width when `o` changes the sort.
+fn format_filter_and_sort(shown: &FilterAndSort, room: usize) -> String {
+    let sort_room = [Sort::InProgressFirst, Sort::NeedsYouFirst]
+        .map(|sort| sort.as_words().len())
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    let filter = match &shown.project {
+        None => "all".to_owned(),
+        Some(project) => {
+            let around_name = "[]".len() + BACK_GAP.len() + sort_room;
+            format!("[{}]", fit_text(project, room.saturating_sub(around_name)))
+        }
+    };
+    format!("{filter}{BACK_GAP}{}", shown.sort.as_words())
 }
 
 /// Returns one list line, `width` columns wide.
@@ -741,7 +820,7 @@ pub(super) fn pick_dim_style() -> Style {
 
 /// Splits `text` into lines of at most `width` characters, at spaces
 /// where it can and inside a word longer than `width`.
-fn wrap_text(text: &str, width: usize) -> Vec<String> {
+pub(super) fn wrap_text(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     // Splitting at single spaces keeps double spaces inside a line.

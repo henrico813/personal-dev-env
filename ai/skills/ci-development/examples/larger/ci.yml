@@ -1,0 +1,58 @@
+# An example for the ci-development skill: an entry workflow. It starts
+# on a push to main and on each pull request, and holds no logic. In a
+# repository this file is .github/workflows/ci.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The default policy of every job in this file. The workflow it calls
+# states its own, and cannot widen this one.
+permissions:
+  contents: read
+
+# Set here only. Inside a reusable workflow, github.workflow holds this
+# workflow's name, so a group there would cancel this run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # Policy: a call to the reusable workflow, with no steps here.
+    uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository]
+
+  title:
+    # Policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Env
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Work
+      - name: check the title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ci/title check "$PR_TITLE"
+
+  # Only for a repository whose branch requires checks: this is then
+  # the one job name that branch protection uses. A repository that
+  # requires no check leaves this job out.
+  ci-ok:
+    # Policy
+    if: always()
+    needs: [checks, title]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Work
+      - name: fail when a needed job failed or was cancelled
+        if: >-
+          ${{ contains(needs.*.result, 'failure')
+          || contains(needs.*.result, 'cancelled') }}
+        run: exit 1

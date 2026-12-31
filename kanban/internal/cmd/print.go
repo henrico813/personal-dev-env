@@ -27,6 +27,12 @@ type cardReply struct {
 	PRs           []string        `json:"prs"`
 	Sessions      []string        `json:"sessions"`
 	OpenQuestions []questionReply `json:"open_questions"`
+
+	// The facts a caller reads before it starts a todo card.
+	HasCriteria    bool     `json:"has_criteria"`
+	FirstCriterion string   `json:"first_criterion"`
+	DependsOn      []string `json:"depends_on"`
+	CriteriaSHA256 string   `json:"criteria_sha256"`
 	// Why the newest card merged left this open card in its stage, or "".
 	MergeWait string `json:"merge_wait"`
 }
@@ -56,6 +62,7 @@ func describeCard(c card.Card) cardReply {
 	for _, question := range card.ListQuestions(c.Text) {
 		questions = append(questions, questionReply(question))
 	}
+	firstCriterion, hasCriteria := c.FindFirstCriterion()
 	return cardReply{
 		Key:           c.CardKey,
 		Title:         c.ReadTitle(),
@@ -67,7 +74,12 @@ func describeCard(c card.Card) cardReply {
 		PRs:           fields["prs"].AsList(),
 		Sessions:      fields["sessions"].AsList(),
 		OpenQuestions: questions,
-		MergeWait:     card.ReadMergeWait(c.Text),
+
+		HasCriteria:    hasCriteria,
+		FirstCriterion: firstCriterion,
+		DependsOn:      fields["depends_on"].AsList(),
+		CriteriaSHA256: c.HashCriteria(),
+		MergeWait:      card.ReadMergeWait(c.Text),
 	}
 }
 

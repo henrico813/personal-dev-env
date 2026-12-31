@@ -1,6 +1,7 @@
-//! Finds the run folder a command works on, and lists the
+//! Finds the run folder a command works on. It also lists the
 //! `herdr-hub.*` folders for that search and for `hub watch`. Read
-//! `find_run_folder` first, whose tests are in `tests/cli.rs`.
+//! `find_run_folder` first, whose tests are in
+//! `tests/hub/shared/run_folder_search.rs`.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -181,9 +182,19 @@ pub(crate) fn is_run_folder_in(path: &Path, runs_folder: &Path) -> bool {
     has_run_name && is_in_runs_folder
 }
 
+/// Returns `path` with every link resolved when it is a `herdr-hub.*`
+/// folder right in `runs_folder`, whose links are resolved too. Returns
+/// `None` for a missing folder or one elsewhere, so a `herdr-hub.*` link
+/// to a folder elsewhere is refused.
+pub(crate) fn resolve_run_folder_in(path: &Path, runs_folder: &Path) -> Option<PathBuf> {
+    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
+    let resolved = fs::canonicalize(path).ok()?;
+    is_run_folder_in(&resolved, &runs_folder).then_some(resolved)
+}
+
 /// Returns when the run's `events.jsonl` last changed, or `None` when
 /// the run has none.
-fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {
+pub(crate) fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {
     let path = run.path().join("events.jsonl");
     match fs::metadata(&path).and_then(|metadata| metadata.modified()) {
         Ok(modified) => Ok(Some(modified)),

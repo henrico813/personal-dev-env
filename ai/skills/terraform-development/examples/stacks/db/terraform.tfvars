@@ -1,0 +1,2 @@
+network_cidr = "192.0.2.0/24"
+ipv4_gateway = "192.0.2.1"

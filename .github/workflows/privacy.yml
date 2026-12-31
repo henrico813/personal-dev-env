@@ -30,6 +30,7 @@ jobs:
         env:
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
           PRIVATE_PATTERNS: ${{ secrets.PRIVATE_PATTERNS }}
+          PRIVATE_ALLOWED: ${{ secrets.PRIVATE_ALLOWED }}
         run: bash ci/scan tree
       # The text goes through env, so a title cannot run as shell code.
       - name: scan commits and pull request text
@@ -37,6 +38,7 @@ jobs:
         env:
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
           PRIVATE_PATTERNS: ${{ secrets.PRIVATE_PATTERNS }}
+          PRIVATE_ALLOWED: ${{ secrets.PRIVATE_ALLOWED }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           TITLE: ${{ github.event.pull_request.title }}

@@ -1,6 +1,7 @@
-//! Keeps the hub's memory as one append-only log, `events.jsonl`, and
-//! folds it into a `Memory` value. Read `append_event` and
-//! `load_memory` first. Each line is one JSON object, such as
+//! Keeps the hub's memory as one append-only log. The log is
+//! `events.jsonl`, and this file folds it into a `Memory` value. Read
+//! `append_event` and `load_memory` first. Each line is one JSON object,
+//! such as
 //! `{"at":"2026-11-11T03:14:40Z","event":"read","name":"docs-fix","archive":"report-docs-fix.2214.read"}`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,13 +13,20 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::HubError;
-use super::messages::MessageId;
 use super::run_folder::RunFolder;
+use super::wakeups::Wakeup;
 use crate::external::cards::{CardBoardCounts, CardKey};
+use crate::external::git::ChangedFile;
 use crate::external::programs::SessionRef;
 
 /// The longest reason a line keeps, so each line stays one small write.
 const REASON_LIMIT: usize = 300;
+
+/// A message's file name without its state, such as
+/// `docs-fix.20261110-221502.1`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct MessageId(pub(crate) String);
 
 /// One line of the event log.
 #[derive(Serialize, Deserialize)]
@@ -149,17 +157,22 @@ pub(crate) enum EventKind {
     },
     /// A parked NAME started again in a new tab.
     Reopened { name: String, session: String },
-    /// `run_launch` started the worker NAME, or `run_adopt` took it on,
-    /// so the watch watches it and it owes a report. `after` is the
-    /// worker that started NAME as its successor, which the watch then
-    /// stops watching. `owed_from` is the newest report an adopted
-    /// worker wrote before the adopt, which still counts.
+    /// `run_launch` or `run_start` started the worker NAME, or
+    /// `run_adopt` took it on, so the watch watches it and it owes a
+    /// report. `after` is the worker that started NAME as its
+    /// successor, which the watch then stops watching. `owed_from` is
+    /// the newest report an adopted worker wrote before the adopt,
+    /// which still counts.
     WorkerAdded {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owed_from: Option<Timestamp>,
+        /// What started the worker. A line written before this field
+        /// existed has none and reads as `launch`.
+        #[serde(default)]
+        source: StartSource,
     },
     /// The watch prodded NAME once for the report it owes since
     /// `since`, and NAME sat idle 10 more minutes without it. The next
@@ -181,6 +194,77 @@ pub(crate) enum EventKind {
     },
     /// `run_next` printed the line for the timed message `id`.
     TimedTold { id: String },
+    /// `run_report` saved NAME's report, with the fields of its header
+    /// when it has one. `files`, `tree_hash` and `dirty` come from git,
+    /// never from the header, and `tree_hash` is missing outside a
+    /// linked worktree and when git failed.
+    ReportRecorded {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<ReportStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        #[serde(default)]
+        checks: Vec<CheckRun>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<ReportReview>,
+        #[serde(default)]
+        files: Vec<ChangedFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree_hash: Option<String>,
+        /// Without a `tree_hash`, `files` is empty and `dirty` is
+        /// false, and neither says anything about the worktree.
+        #[serde(default)]
+        dirty: bool,
+    },
+    /// A scan found `wakeup` and handed it to this run. `id` is what
+    /// `Wakeup::make_id` gives, and `run_next` prints it once.
+    WakeupHanded { id: String, wakeup: Wakeup },
+    /// `run_next` printed the handed wakeup `id`.
+    WakeupTold { id: String },
+}
+
+/// The result a session gives in its report's header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReportStatus {
+    /// Work goes on.
+    Checkpoint,
+    Completed,
+    /// The session waits for an answer.
+    NeedsInput,
+    Blocked,
+}
+
+/// One check a session ran, with the exit code it reports.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct CheckRun {
+    pub cmd: String,
+    pub exit: i32,
+}
+
+/// A reviewer's verdict in a report's header.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ReportReview {
+    pub verdict: ReviewVerdict,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The reviewer's count named `p0`, 0 when left out. It is saved
+    /// as given, and nothing here gives it a meaning.
+    #[serde(default)]
+    pub p0: u32,
+    /// The reviewer's count named `p1`, saved as `p0` is.
+    #[serde(default)]
+    pub p1: u32,
+}
+
+/// What a reviewer decided.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReviewVerdict {
+    Approved,
+    ChangesRequested,
+    Blocked,
 }
 
 /// Which command delivered a message.
@@ -190,6 +274,19 @@ pub(crate) enum Via {
     Send,
     Next,
     Inbox,
+}
+
+/// What started a worker, written in snake case, such as `start`.
+/// `hub launch` and `hub adopt` write `launch`, `hub start` writes
+/// `start`, and no command writes `queue` yet, which is for the
+/// pickup queue.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StartSource {
+    #[default]
+    Launch,
+    Start,
+    Queue,
 }
 
 /// A held timed message whose line `run_next` has not printed.
@@ -255,11 +352,19 @@ pub(crate) struct Memory {
     pub unadopted_seen: BTreeSet<(String, String)>,
     /// Each worker the watch watches, by name.
     pub workers: BTreeMap<String, AddedWorker>,
+    /// Each worker a successor replaced, by name, with when it was
+    /// added, so the run still owns the requests it filed before.
+    pub replaced_workers: BTreeMap<String, AddedWorker>,
     /// The `since` of each name's last unanswered prod.
     pub unanswered: BTreeMap<String, Timestamp>,
     /// The `since` of each name's last unanswered prod `run_next`
     /// printed.
     pub unanswered_told: BTreeMap<String, Timestamp>,
+    /// Each wakeup a scan handed this run whose line `run_next` has
+    /// not printed, oldest first, with its ID. A change handed twice
+    /// before its line printed is listed twice, and one `wakeup_told`
+    /// drops both.
+    pub untold_wakeups: Vec<(String, Wakeup)>,
 }
 
 impl Memory {
@@ -285,7 +390,8 @@ fn keep_later_times(times: &mut BTreeMap<String, Timestamp>, other: BTreeMap<Str
     }
 }
 
-/// A worker that `run_launch` or `run_adopt` added to the run.
+/// A worker that `run_launch`, `run_start` or `run_adopt` added to
+/// the run.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AddedWorker {
     /// When the run added it.
@@ -428,9 +534,12 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 name,
                 after,
                 owed_from,
+                ..
             } => {
-                if let Some(after) = after {
-                    memory.workers.remove(&after);
+                if let Some(after) = after
+                    && let Some(replaced) = memory.workers.remove(&after)
+                {
+                    memory.replaced_workers.insert(after, replaced);
                 }
                 let added = AddedWorker {
                     at: event.at,
@@ -444,13 +553,20 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             EventKind::UnansweredTold { name, since } => {
                 memory.unanswered_told.insert(name, since);
             }
+            EventKind::WakeupHanded { id, wakeup } => {
+                memory.untold_wakeups.push((id, wakeup));
+            }
+            EventKind::WakeupTold { id } => {
+                memory.untold_wakeups.retain(|(untold, _)| *untold != id);
+            }
             EventKind::Held { .. }
             | EventKind::Unsure { .. }
             | EventKind::NotSent { .. }
             | EventKind::Moved { .. }
             | EventKind::Parked { .. }
             | EventKind::Reopened { .. }
-            | EventKind::Closed { .. } => {}
+            | EventKind::Closed { .. }
+            | EventKind::ReportRecorded { .. } => {}
         }
     }
     memory

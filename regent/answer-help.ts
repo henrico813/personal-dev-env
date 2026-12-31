@@ -1,24 +1,26 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql` and the board
- * strip's legend. Kept apart from `answer-path.ts`, which needs Pi,
- * so plain `node --test` can load them.
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board`
+ * and the board strip's legend. Kept apart from `answer-path.ts`, which
+ * needs Pi, so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
-    usage: "answer questions, one a screen",
-    title: "/q: answer waiting questions, one a screen",
+    usage: "go through all that waits, one a screen",
+    title: "/q: all that waits on you, one a screen",
     rows: [
-      { term: "", text: "Pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept." },
+      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval, which /qa runs in this pane." },
       { term: "a b c", text: "pick that choice" },
       { term: "1 2 3", text: "pick by place, so 2 picks b" },
       { term: "Enter", text: "pick the (rec) choice, or save a pick" },
       { term: "t", text: "type an answer" },
-      { term: "h l", text: "previous or next question; Left and Right do too" },
+      { term: "g", text: "go to the session's tab, with hub go" },
+      { term: "x", text: "end a flag wait; Enter runs hub unflag, Esc keeps it" },
+      { term: "h l", text: "previous or next wait; Left and Right do too" },
       { term: "j k", text: "scroll the question; Up and Down do too" },
       { term: "r", text: "read the board again" },
       { term: "?", text: "close, and print this help" },
@@ -30,12 +32,12 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "pick a question from a list, then answer it",
     title: "/qq: pick a question from a list, then answer it",
     rows: [
-      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it." },
+      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it. The list then shows again with the questions that still wait. Esc or No on a question goes back to the list too. A line that starts not saved: says why an answer was kept. The list follows the board while it is open. With no question it says so and stays open. /q shows the other waits." },
       { term: "j k", text: "pick a question" },
       { term: "Up Down", text: "pick a question" },
       { term: "Enter", text: "answer it" },
       { term: "?", text: "close, and print this help" },
-      { term: "Esc", text: "go back" },
+      { term: "Esc", text: "go back to the list, or close" },
     ],
   },
   {
@@ -43,7 +45,7 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list the in-review cards",
     title: "/qr: list the in-review cards",
     rows: [
-      { term: "", text: "Enter shows a card's details and its newest next step. Esc goes back from details, or closes the list." },
+      { term: "", text: "Enter shows a card's details and its next step, in the hub's words. Esc goes back from details, or closes the list. A red line on top says when the list is old or may lack cards, such as board not read since 15:06: no vault." },
       { term: "j k", text: "move through the cards" },
       { term: "g G", text: "first or last card" },
       { term: "Enter", text: "show a card's details" },
@@ -57,7 +59,7 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list the active cards",
     title: "/ql: list the active cards",
     rows: [
-      { term: "", text: "Enter shows a card's details and its newest next step. Esc goes back from details, or closes the list." },
+      { term: "", text: "Enter shows a card's details and its next step, in the hub's words. Esc goes back from details, or closes the list. A red line on top says when the list is old or may lack cards, such as board not read since 15:06: no vault." },
       { term: "j k", text: "move through the cards" },
       { term: "g G", text: "first or last card" },
       { term: "Enter", text: "show a card's details" },
@@ -67,11 +69,47 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
-    command: "qu",
-    usage: "list all that waits on you",
-    title: "/qu: list all that waits on you",
+    command: "qt",
+    usage: "list the todo cards and start one",
+    title: "/qt: list the todo cards and start one",
     rows: [
-      { term: "", text: "Lists the approval requests that wait on you, each in-review card's next step, how many questions wait, and each session that waits in its tab with why. Each line is cut at 40 columns." },
+      { term: "", text: 'Each row starts with the readiness hub gives the card. "rdy" is ready, "wait" waits on another card, and "crit" needs criteria. s reads the model, which can take a minute, and shows a confirm line with the card, project and model. Only Enter on that line starts the card, and only a second after the line shows.' },
+      { term: "j k", text: "move through the cards" },
+      { term: "g G", text: "first or last card" },
+      { term: "Enter", text: "show a card's project and first criterion; on the confirm line, start the card" },
+      { term: "s", text: "read the model and ask to start the card" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "cancel, go back, or close" },
+    ],
+  },
+  {
+    command: "qa",
+    usage: "list the approval requests and open one",
+    title: "/qa: list approval requests, open one",
+    rows: [
+      { term: "", text: "Each row is a pending request's time left, such as 3h12m, then its summary. The line under the list names the selected request and the session that filed it. Enter hands this pane to pde-pr-approve, which shows the request, then asks you to type yes or no. Regent passes only the ID and never answers for you. Then the list is read again, with a line if the command failed, and closes when nothing is pending." },
+      { term: "j k", text: "move through the requests" },
+      { term: "g G", text: "first or last request" },
+      { term: "Enter", text: "run pde-pr-approve for the request" },
+      { term: "r", text: "read the requests again" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "close" },
+    ],
+  },
+  {
+    command: "board",
+    usage: "show all that waits and every card in work",
+    title: "/board: all that waits, every card in work",
+    rows: [
+      { term: "", text: "Prints four blocks from the last board read at once, with no command run. NEEDS YOU lists what waits on you, with reviews as one row, ACTIVE and IN REVIEW each card with its next step, and QUEUE the first ready cards. Each line is cut at 40 columns. /qt, which the last QUEUE row names, lists every todo card. A ref row that counts proposals, with /qg to open them, comes later." },
+      { term: "", text: "A NEEDS YOU row starts with ! for a fault, apv for an approval, Q3 for question 3, tab for a session that waits in its tab, card for a card whose step is yours or rev for reviews. The words below start a card's row." },
+      { term: "wkr", text: "a worker holds the card" },
+      { term: "none", text: "no worker holds it; start one" },
+      { term: "!", text: "on a card, its pull request fails a check" },
+      { term: "ok", text: "its pull request waits for review" },
+      { term: "you", text: "the step is yours; the hub's word for it, such as check_stalled, follows" },
+      { term: "-", text: "the step is an agent's, also in the hub's word" },
+      { term: "rdy", text: "a todo card ready to start" },
     ],
   },
   {
@@ -83,17 +121,18 @@ export const ANSWER_HELP: HelpSection[] = [
   {
     title: "Board strip, row 1:",
     rows: [
-      { term: `/q ${paint("waits", "3")}`, text: "questions that wait on you, the ones /q lists" },
-      { term: `tab ${paint("waits", "2")}`, text: "sessions that wait in their tabs, blocked or marked needs you; /qu names them" },
+      { term: `${paint("waits", "9")} wait /q`, text: "all that waits on you, such as questions, approvals and sessions in their tabs; /board lists each" },
+      { term: "apv 1", text: "approval requests that wait, shown above 0; /qa lists them" },
       { term: "act 5/8", text: "ACTIVE: 5 cards, max 8" },
       { term: "rev 6/6", text: "IN REVIEW: 6, max 6" },
       { term: paint("problem", "!"), text: "a pull request fails a check" },
-      { term: "", text: "From 80 columns it uses hub board's words, such as active 5, max 8 and in review 6, max 6, and nothing waits on you when both counts are 0." },
+      { term: "q 12", text: "todo cards ready to start" },
+      { term: "", text: "A row too wide for the screen drops /q, then the dots, then the limits. From 80 columns it uses hub board's words when they fit, such as 2 wait on you (/q) and 12 ready." },
     ],
   },
   {
     title: "Board strip, row 2:",
-    rows: [{ term: "", text: "a failed read or the first problem, in red; else the newest waiting question; else the read time." }],
+    rows: [{ term: "", text: "a failed read or the first problem, in red; else the newest wait, such as tab docs-fix needs the API key; else the read time." }],
   },
   {
     title: "Board strip, rows 3 to 6:",

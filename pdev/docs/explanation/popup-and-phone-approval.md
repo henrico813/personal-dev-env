@@ -38,7 +38,9 @@ another user or without your login to the tool.
 ## The First Answer Wins
 
 You can answer in the popup, on the phone, or with `pde-pr-approve ID` in
-a terminal. Each one saves your answer only if the request is still
+a terminal. In a hub that runs in Regent, `/qa` runs that command in
+the chat's pane and passes it only the ID, so you still type the
+answer yourself. Each way saves your answer only if the request is still
 waiting. It checks while holding the request's lock (see
 [Why a request runs only once](request-flow.md#why-a-request-runs-only-once)),
 so two answers cannot both be saved. The popup checks each second that

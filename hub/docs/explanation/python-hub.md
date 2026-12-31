@@ -11,7 +11,7 @@ for people and skills that used the Python one.
 - These commands exit 3, not 2, when they stop, so a script can tell
   a stop from a mistyped command: `go` and `gather` when no hub runs,
   `read` with no unread report, `handoff`, `brief` for an incomplete
-  decision entry, and `auto check`, `auto approve` and `auto now`.
+  decision entry, and `auto check` and `auto now`.
 - `hub --machine LABEL alive` exits 2 with
   `alive works on this machine only`, the same words as `go`.
 
@@ -149,14 +149,22 @@ for people and skills that used the Python one.
 
 ## The sidebar and the screen
 
-- `desk` and `board` are new. [hub commands](../reference/commands.md)
-  describes them.
+- `desk` and `board` are new. `hub desk --help` and
+  `hub board --help` describe them.
 - `gather` also cuts Herdr's agent list down to the hubs and the
   sessions that wait on the user. The Python `gather` only moved
   hubs.
 - `hub flag` on a working session marks it on idle and done, so
   "needs you" shows once it stops. The Python hub marked the working
   state, which showed "needs you" while the session still worked.
+- `hub flag` and `hub unflag` need `--why`. `hub flag` saves its
+  one line as a flag wait, in one file for every hub on this PC, and
+  `hub waiting` prints it until `hub unflag` ends the wait. The
+  Python hub set only the mark, so the next hub session could not
+  tell why a session waited.
+- `ask --session` and `answer --wait` are new. They save and answer
+  a session question, one that no card can hold.
+  `hub ask --help` and `hub answer --help` describe them.
 
 ## hub status
 

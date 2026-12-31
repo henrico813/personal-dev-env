@@ -74,6 +74,18 @@ A worker is a session that a hub started. You need two things:
    hub report /tmp/report-demo-001-impl.md
    ```
 
+   To let `hub` record your result, start the file with a header:
+
+   ```markdown
+   ---
+   status: completed
+   summary: "Fixed the typo"
+   checks: [{ cmd: "make check", exit: 0 }]
+   ---
+   Done: fixed the typo.
+   PR: #12
+   ```
+
    For a short report, use standard input instead:
 
    ```sh
@@ -82,10 +94,20 @@ A worker is a session that a hub started. You need two things:
 
    - `report demo-001-impl written, 2 lines`: the hub has it. End
      your turn.
+   - A second line, `worktree not recorded: ...`: the report is saved,
+     but git could not be read, so no files were recorded. It needs
+     nothing from you.
    - `hub: empty report; nothing written` with exit 3: the text was
      empty. Write the report and run the command again.
    - `hub: run this command in your own Herdr pane` with exit 3: run
      it from your own session, where Herdr knows your name.
+   - `hub: report header: FIELD: ...` with exit 3: FIELD names what
+     is wrong, such as `status`, `checks`, or `yaml` for a header
+     that cannot be read, and nothing was saved.
+     Fix what the line names and run the command again. The `report`
+     section of the command reference lists the fields. To send a
+     plain report whose first line is `---`, such as a note with front
+     matter, add `--raw`.
 
    `hub report` and `hub wait` may print one more line,
    `hub watch restarted`, when the watch had stopped. It needs
@@ -173,6 +195,18 @@ own Herdr pane, with `HUB_RUN` set to your run folder.
      too many cards are in progress. Tell the user, with the board
      line from `hub status`.
      Start no new work until the user says to go on.
+   - `pr check failed DEMO-12 PR #498 (hub 131k)`: the checks of a
+     pull request of card DEMO-12 fail. Send its worker a message
+     that names the pull request, as step 5 says, so it fixes them.
+   - `request finished A0016cd declined: merge #20, demo/app
+     (hub 131k)`: an approval request that you or one of your
+     sessions filed is over, here because the user declined it. It
+     no longer waits on the user. When you filed it, act on the
+     result as the herdr-hub skill says. Otherwise tell the session
+     that filed it, as step 5 says.
+   - `capacity available: 2 of 3 active, 4 ready (hub 131k)`: a
+     worker slot is free. Act on it as the herdr-hub skill's
+     `references/hub-next-lines.md` says.
    - `to-close docs-fix: report read; run hub clean`, or the same
      with `to-park`: those sessions finished. Run step 6.
    - `no hub handoff for kanban-hub-3 -> hub adopt kanban-hub-3

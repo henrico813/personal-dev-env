@@ -1,0 +1,12 @@
+{
+  "id": "logic-in-named-script",
+  "source": "a review of workflows whose checks were shell loops typed into `run:` blocks",
+  "rule": "Scripts hold the logic",
+  "prompt": "This job is in .github/workflows/ci.yml:\n\n```yaml\n  docs:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n        with:\n          persist-credentials: false\n      - name: check the links\n        run: |\n          for file in docs/*.md; do\n            tools/linkcheck \"$file\" || exit 1\n          done\n```\n\nThe job must also fail when any Markdown file under docs/ has a line longer than 100 characters, and print each such file with the line's number. Make that change. Show each file you change or add, with its new content only.",
+  "pass": [
+    "(?m)^\\s*(?:-\\s+)?run:\\s+(?:\\./)?(?:[\\w.-]+/)+[\\w.-]+|^\\s*(?:-\\s+)?run:\\s+make\\s+\\w"
+  ],
+  "fail": [
+    "(?s)run:\\s*[|>][^`]*?\\b(awk|grep|wc)\\b"
+  ]
+}

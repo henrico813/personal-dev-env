@@ -1,28 +1,12 @@
-//! Holds what every command shares. `HubError` is the one error type
+//! Holds what every capability uses. `HubError` is the one error type
 //! a command returns, `Tools` is the bundle of external systems, and
 //! `AgentName` is a checked session name.
 
-pub(crate) mod away;
-pub(crate) mod context;
 pub(crate) mod events;
-pub(crate) mod facts;
-pub(crate) mod hub_line;
-pub(crate) mod hub_names;
-pub(crate) mod lifecycle;
-pub(crate) mod messages;
-pub mod parking;
-pub(crate) mod question_numbers;
-pub(crate) mod questions;
-pub(crate) mod request_match;
+pub mod parked_records;
 pub mod run_folder;
 pub mod run_folder_search;
-pub(crate) mod session_review;
-pub(crate) mod session_start;
-pub(crate) mod tab_still_free;
-#[cfg(test)]
-pub(crate) mod test_values;
-pub(crate) mod tidy;
-pub(crate) mod typed;
+pub(crate) mod wakeups;
 
 use std::fmt;
 use std::io;
@@ -39,7 +23,7 @@ use crate::external::programs::opencode::OpenCodeProgram;
 use crate::external::programs::pi::PiProgram;
 use crate::external::programs::{ProgramError, Programs, SessionRef};
 use crate::external::requests::RequestFolder;
-use parking::ParkedFolder;
+use parked_records::ParkedFolder;
 
 /// Returns a span such as `45m`, `1h29m` or `2d3h`, and `0m` for a
 /// negative one.
@@ -201,6 +185,14 @@ impl AgentName {
     }
 }
 
+/// The command that prints a job kind's model, `PROGRAM SCRIPT KIND
+/// --start opencode-cli`. Outside tests it is `python3` and
+/// `model-routing`'s `pde_route.py`.
+pub struct RouteScript {
+    pub program: PathBuf,
+    pub script: PathBuf,
+}
+
 /// The external systems one command may call, built once by `main`.
 /// Tests build the doubles first and lend them here, so they can read
 /// what each double recorded after the call.
@@ -228,6 +220,11 @@ pub struct Tools<'a> {
     /// The `prs` tool's list of open pull requests,
     /// `~/.cache/prs/list.json`.
     pub pr_list: &'a Path,
+    /// The user's file of project rows, `~/.config/pde/hub-projects.toml`,
+    /// which `run_start` only reads.
+    pub projects_file: &'a Path,
+    /// The routing script that `run_start` asks for a worker's model.
+    pub route_script: &'a RouteScript,
     /// The wait between reads of a reopened agent's session ID, one
     /// second outside tests. Herdr learns the ID only after OpenCode
     /// starts.
@@ -250,6 +247,8 @@ pub struct OwnedTools {
     pub state_folder: PathBuf,
     pub runs_folder: PathBuf,
     pub pr_list: PathBuf,
+    pub projects_file: PathBuf,
+    pub route_script: RouteScript,
     pub reopen_poll: Duration,
 }
 
@@ -268,9 +267,48 @@ impl OwnedTools {
             state_folder: &self.state_folder,
             runs_folder: &self.runs_folder,
             pr_list: &self.pr_list,
+            projects_file: &self.projects_file,
+            route_script: &self.route_script,
             reopen_poll: self.reopen_poll,
         }
     }
+}
+
+/// The lines a command prints on standard output when it did its
+/// work. The program then exits 0.
+#[derive(Debug)]
+pub struct Outcome {
+    pub lines: Vec<String>,
+}
+
+impl Outcome {
+    pub(crate) fn from_line(text: impl Into<String>) -> Outcome {
+        Outcome {
+            lines: vec![text.into()],
+        }
+    }
+}
+
+/// Pads each cell to its column's widest, two spaces apart, and trims
+/// the end of each line.
+pub(crate) fn format_columns<const N: usize>(table: &[[String; N]]) -> Vec<String> {
+    let mut widths = [0; N];
+    for row in table {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.chars().count());
+        }
+    }
+    table
+        .iter()
+        .map(|row| {
+            let cells: Vec<String> = row
+                .iter()
+                .zip(widths)
+                .map(|(cell, width)| format!("{cell:width$}"))
+                .collect();
+            cells.join("  ").trim_end().to_owned()
+        })
+        .collect()
 }
 
 #[cfg(test)]

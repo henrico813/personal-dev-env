@@ -1,16 +1,175 @@
 #!/usr/bin/env bash
-# Keeps the owner's lists that ci/scan blocks: private names under
-# private_terms, and topic regexes under private_patterns.
+# Keeps the owner's lists that ci/scan reads: private names under
+# private_terms, topic regexes under private_patterns, and whole words
+# the scan lets pass under allowed_terms.
 # The lists stay encrypted with sops, and this command never prints them.
 #
-#   ci/terms edit   # edit the lists, one name or regex per item
-#   ci/terms push   # copy them to the PRIVATE_TERMS and PRIVATE_PATTERNS secrets
+#   ci/terms edit              # edit the lists, one name or regex per item
+#   ci/terms push              # copy them to the repository's CI secrets
+#   ci/terms approval prepare  # pdev runs these two for `request terms`
+#   ci/terms approval run
+#
+# The installer links this file as ~/.local/bin/terms. An agent asks for
+# one change with `request terms add FILE` or `request terms remove FILE`,
+# where FILE holds {"list": "block", "term": "..."}. The list "block" is
+# private_terms, and "allow" is allowed_terms.
 #
 # A regex must work in both Go (RE2) and jq, so it has no lookaround.
 set -euo pipefail
 
 terms_file=${PDE_PRIVATE_TERMS_FILE:-$HOME/.config/pde/private-terms.sops.yaml}
 age_keys=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
+
+# Copies each list to its secret in the repository REPO, or in the
+# current folder's repository when REPO is empty. gh refuses an empty
+# secret, so an empty allow list deletes PRIVATE_ALLOWED instead.
+push_lists() {
+    local repo_args=() plain allowed names
+    [[ -z ${1:-} ]] || repo_args=(--repo "$1")
+    # Each step returns on failure, since set -e is off when a caller
+    # tests this function's status.
+    plain=$(sops --decrypt --output-type json "$terms_file") || return
+    jq -r '.private_terms[]' <<<"$plain" | gh secret set PRIVATE_TERMS "${repo_args[@]}" || return
+    jq -r '.private_patterns[]' <<<"$plain" | gh secret set PRIVATE_PATTERNS "${repo_args[@]}" || return
+    allowed=$(jq -r '.allowed_terms // [] | .[]' <<<"$plain") || return
+    if [[ -n $allowed ]]; then
+        printf '%s\n' "$allowed" | gh secret set PRIVATE_ALLOWED "${repo_args[@]}"
+    else
+        names=$(gh secret list "${repo_args[@]}" --json name --jq '.[].name') || return
+        if grep -qx PRIVATE_ALLOWED <<<"$names"; then
+            gh secret delete PRIVATE_ALLOWED "${repo_args[@]}"
+        fi
+    fi
+}
+
+# Replaces the list file with the JSON document PLAIN, encrypted for the
+# same age recipients as before, so another PC's key still opens it.
+write_lists() {
+    local recipients new
+    recipients=$(grep -oE 'age1[0-9a-z]{58}' "$terms_file" | sort -u | paste -sd , -)
+    [[ -n $recipients ]] || return 1
+    # mktemp's file is private, and a failed encrypt leaves the old list.
+    new=$(mktemp "$terms_file.XXXXXX") || return 1
+    # --config /dev/null skips the .sops.yaml of the requester's folder.
+    if ! sops --config /dev/null --encrypt --age "$recipients" --input-type json \
+        --output-type yaml /dev/stdin <<<"$1" >"$new"; then
+        rm -f "$new"
+        return 1
+    fi
+    mv "$new" "$terms_file"
+}
+
+# Prints the reply that refuses a request, with the reason the agent fixes.
+refuse() {
+    jq -nc --arg reason "$1" '{protocol: 1, refused: $reason}'
+}
+
+# Checks one requested change and prints its payload and card, or a
+# refusal. It reads the lists but changes nothing, since the user has
+# not said yes yet.
+prepare_change() {
+    local action list term key repo plain is_listed count target risk
+    action=$(jq -r '.action' <<<"$1")
+    list=$(jq -r '.input.list? // ""' <<<"$1")
+    term=$(jq -r '.input.term? // "" | strings | gsub("^\\s+|\\s+$"; "")' <<<"$1")
+    case $list in
+    block) key=private_terms ;;
+    allow) key=allowed_terms ;;
+    *) refuse 'the request needs "list": "allow" or "block"'; return ;;
+    esac
+    case $action in
+    # Short targets keep the popup header whole beside "! 1 of 9".
+    add) target="to $list" ;;
+    remove) target="from $list" ;;
+    *) refuse "the action must be add or remove"; return ;;
+    esac
+    # 37 characters fit one line of the phone card.
+    if [[ -z $term || $term == *$'\n'* || ${#term} -gt 37 || $term == *"'''"* ]]; then
+        refuse 'the request needs "term": one line of 1 to 37 characters, without three single quotes'
+        return
+    fi
+    if ! repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null); then
+        refuse "file the request from a checkout of the GitHub repository whose CI scan uses the lists"
+        return
+    fi
+    if ! plain=$(sops --decrypt --output-type json "$terms_file" 2>/dev/null); then
+        refuse "cannot open the lists at $terms_file; the user runs terms edit once to make them"
+        return
+    fi
+    is_listed=$(jq --arg key "$key" --arg term "$term" \
+        'any(.[$key] // [] | .[]; ascii_downcase == ($term | ascii_downcase))' <<<"$plain")
+    if [[ $action == add && $is_listed == true ]]; then
+        refuse "the $list list already holds this term"
+        return
+    fi
+    if [[ $action == remove && $is_listed == false ]]; then
+        refuse "the $list list does not hold this term"
+        return
+    fi
+    # CI fails without any block term, and gh cannot set an empty secret.
+    count=$(jq --arg key "$key" '.[$key] // [] | length' <<<"$plain")
+    if [[ $action == remove && $list == block && $count == 1 ]]; then
+        refuse "the block list must keep at least one term"
+        return
+    fi
+    # Both of these let more text through the scan.
+    case $action-$list in
+    add-allow | remove-block) risk=high ;;
+    *) risk=normal ;;
+    esac
+    jq -nc --arg action "$action" --arg list "$list" --arg term "$term" \
+        --arg repo "$repo" --arg target "$target" --arg risk "$risk" --arg file "${terms_file/#$HOME/\~}" '{
+        protocol: 1,
+        payload: {action: $action, list: $list, term: $term, repo: $repo},
+        card: {
+            tool: "Terms", action: $action, target: $target,
+            where: $repo, subject: $term,
+            preview: {text: "A yes changes the list on this PC\nand copies the lists to this\nrepository'"'"'s CI secrets."},
+            full: "Terms: \($action) \($target) list\nRepository:\n\($repo)\nTerm:\n\($term)\n\nA yes changes the \($list) list in\n\($file)\nand copies the lists to the\nPRIVATE_TERMS, PRIVATE_PATTERNS and\nPRIVATE_ALLOWED secrets of\n\($repo).\n",
+            risk: $risk, phone: "ask"
+        }}'
+}
+
+# Makes the approved change and pushes the lists. A failed push after the
+# file changed is not marked unchanged, since the list did change.
+run_change() {
+    local action list term repo key plain changed output summary
+    action=$(jq -r '.payload.action' <<<"$1")
+    list=$(jq -r '.payload.list' <<<"$1")
+    term=$(jq -r '.payload.term' <<<"$1")
+    repo=$(jq -r '.payload.repo' <<<"$1")
+    key=private_terms
+    [[ $list == block ]] || key=allowed_terms
+    # Two approved requests can run at once, and each rewrites the file.
+    exec 9>"$terms_file.lock"
+    if ! flock -w 60 9; then
+        jq -nc '{protocol: 1, exit: 1, unchanged: true, output: "terms: another change still holds the list lock\n"}'
+        return
+    fi
+    if ! plain=$(sops --decrypt --output-type json "$terms_file" 2>/dev/null); then
+        jq -nc --arg out "terms: cannot open $terms_file" '{protocol: 1, exit: 1, unchanged: true, output: ($out + "\n")}'
+        return
+    fi
+    changed=$(jq --arg key "$key" --arg term "$term" --arg action "$action" '
+        (.[$key] // []) as $old
+        | ($term | ascii_downcase) as $low
+        | .[$key] = if $action == "add" then
+              (if any($old[]; ascii_downcase == $low) then $old else $old + [$term] end)
+          else [$old[] | select(ascii_downcase != $low)] end' <<<"$plain") || changed=""
+    if [[ -z $changed ]] || ! write_lists "$changed"; then
+        jq -nc --arg out "terms: cannot write $terms_file" '{protocol: 1, exit: 1, unchanged: true, output: ($out + "\n")}'
+        return
+    fi
+    if ! output=$(push_lists "$repo" 2>&1); then
+        jq -nc --arg out "terms: changed the $list list, but copying it to the secrets of $repo failed; run terms push there. $output" \
+            '{protocol: 1, exit: 1, output: ($out + "\n")}'
+        return
+    fi
+    summary="added the term to"
+    [[ $action == add ]] || summary="removed the term from"
+    jq -nc --arg out "terms: $summary the $list list and updated the secrets of $repo" \
+        '{protocol: 1, exit: 0, output: ($out + "\n")}'
+}
 
 case ${1:-} in
 edit)
@@ -20,7 +179,7 @@ edit)
         # mktemp's file is private, and a failed encrypt leaves no empty list.
         new=$(mktemp "$terms_file.XXXXXX")
         trap 'rm -f "$new"' EXIT
-        printf 'private_terms: []\nprivate_patterns: []\n' |
+        printf 'private_terms: []\nprivate_patterns: []\nallowed_terms: []\n' |
             sops --encrypt --age "$recipient" --input-type yaml \
                 --output-type yaml /dev/stdin >"$new"
         mv "$new" "$terms_file"
@@ -29,13 +188,21 @@ edit)
     exec sops "$terms_file"
     ;;
 push)
-    sops --decrypt --extract '["private_terms"]' --output-type json "$terms_file" |
-        jq -r '.[]' | gh secret set PRIVATE_TERMS
-    sops --decrypt --extract '["private_patterns"]' --output-type json "$terms_file" |
-        jq -r '.[]' | gh secret set PRIVATE_PATTERNS
+    push_lists
+    ;;
+approval)
+    message=$(cat)
+    case ${2:-} in
+    prepare) prepare_change "$message" ;;
+    run) run_change "$message" ;;
+    *)
+        printf 'usage: terms approval prepare | run\n' >&2
+        exit 2
+        ;;
+    esac
     ;;
 *)
-    printf 'usage: terms edit | push\n' >&2
+    printf 'usage: terms edit | push | approval prepare | approval run\n' >&2
     exit 2
     ;;
 esac

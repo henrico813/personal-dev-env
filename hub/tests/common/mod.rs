@@ -6,13 +6,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::process::{Child, Command, Stdio};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use hub::commands::next::{NextOptions, run_next};
 use hub::external::cards::{
-    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
+    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardList, CardNote, Cards,
+    ListedCard, SkippedNote, Stage,
 };
 use hub::external::github::PullRequests;
 use hub::external::herdr::{
@@ -26,9 +26,10 @@ use hub::external::programs::{
     SessionStep, SessionTimes, StartRequest, Transcript, UserMessage,
 };
 use hub::external::requests::RequestFolder;
-use hub::shared::Tools;
-use hub::shared::parking::ParkedFolder;
+use hub::shared::parked_records::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
+use hub::shared::{RouteScript, Tools};
+use hub::watch::news::{NextOptions, run_next};
 use jiff::{Timestamp, Zoned};
 use rusqlite::Connection;
 use serde_json::Value;
@@ -67,8 +68,8 @@ pub struct InMemoryHerdr {
     /// returns are added, such as a shell the user opened meanwhile.
     /// A returned pane replaces the listed pane with its ID.
     pub on_list_panes: Option<Box<dyn Fn() -> Vec<Pane>>>,
-    /// The panes whose shell runs nothing. `read_process_info` names the
-    /// test process as their shell, and it starts no job of its own.
+    /// The panes whose shell runs nothing. `read_process_info` names
+    /// `QUIET_SHELL` as their shell, a process that starts no job.
     pub quiet_shells: Vec<String>,
     /// The panes whose shell has a program in front, such as an editor.
     /// `read_process_info` gives them a process group in front that is
@@ -116,6 +117,9 @@ pub struct InMemoryHerdr {
     /// Each `prompt` call, as the agent name and the text, failed ones
     /// included.
     pub prompts: RefCell<Vec<(String, String)>>,
+    /// Each `prompt` and `prompt_without_wait` call in call order, as
+    /// the method name, agent name and text.
+    pub prompt_order: RefCell<Vec<(&'static str, String, String)>>,
     /// The agent name of each `press_enter` call.
     pub pressed: RefCell<Vec<String>>,
     /// Each `create_workspace` call.
@@ -165,6 +169,14 @@ impl InMemoryHerdr {
         }
         let closed = self.closed_tabs.borrow();
         agents.retain(|agent| !closed.contains(&agent.tab_id));
+        // As in Herdr, a pane reads as unmarked after `clear_marks`.
+        let cleared = self.cleared.borrow();
+        for agent in &mut agents {
+            if cleared.contains(&agent.pane_id) {
+                agent.marked = false;
+                agent.marked_on_idle_or_done = false;
+            }
+        }
         agents
     }
 
@@ -218,10 +230,22 @@ impl Herdr for InMemoryHerdr {
         self.prompts
             .borrow_mut()
             .push((name.to_owned(), text.to_owned()));
+        self.prompt_order
+            .borrow_mut()
+            .push(("prompt", name.to_owned(), text.to_owned()));
         if let Some(on_prompt) = &self.on_prompt {
             on_prompt();
         }
         self.take_failure("prompt")
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.prompt_order.borrow_mut().push((
+            "prompt_without_wait",
+            name.to_owned(),
+            text.to_owned(),
+        ));
+        self.take_failure("prompt_without_wait")
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
@@ -358,7 +382,7 @@ impl Herdr for InMemoryHerdr {
     /// Fails for a pane in neither `quiet_shells` nor `program_in_front`.
     fn read_process_info(&self, pane_id: &str) -> Result<ProcessInfo, HerdrError> {
         let is_listed = |panes: &[String]| panes.iter().any(|listed| listed == pane_id);
-        let shell_pid = std::process::id();
+        let shell_pid = QUIET_SHELL.id();
         let foreground_group = if is_listed(&self.quiet_shells) {
             shell_pid
         } else if is_listed(&self.program_in_front) {
@@ -492,6 +516,10 @@ impl Herdr for &InMemoryHerdr {
         (**self).prompt(name, text)
     }
 
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        (**self).prompt_without_wait(name, text)
+    }
+
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
         (**self).read_screen(name)
     }
@@ -616,6 +644,9 @@ impl Herdr for &InMemoryHerdr {
 pub struct InMemoryCards {
     /// Each card's stage, as `Cards::list_cards` gives it.
     pub stages: BTreeMap<String, Stage>,
+    /// The readiness facts `Cards::list_cards` gives, by card key. A
+    /// card not here has no criteria and depends on no card.
+    pub listed_facts: BTreeMap<String, ListedFacts>,
     /// The keys of cards ready to start, in the order
     /// `Cards::list_todo` gives.
     pub todo: Vec<String>,
@@ -623,6 +654,13 @@ pub struct InMemoryCards {
     /// as `CardCli` does for a missing card. `list_cards` gives a
     /// card's sessions and open questions from here too.
     pub card_notes: BTreeMap<String, CardNote>,
+    /// The key of each `read_card` call.
+    pub reads: RefCell<Vec<String>>,
+    /// How many times `list_cards` ran.
+    pub list_calls: Cell<usize>,
+    /// Only `list_cards_and_skipped` gives these, and `list_cards`
+    /// leaves them out, as with `CardCli`.
+    pub skipped: Vec<SkippedNote>,
     /// What `Cards::read_card` gives for a card once any entry was
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
@@ -667,6 +705,15 @@ pub struct InMemoryCards {
     pub remove_error: Option<String>,
 }
 
+/// One card's readiness facts in `card list --json`, such as a first
+/// criterion of `The list shows ready cards` and no dependency.
+#[derive(Clone, Default)]
+pub struct ListedFacts {
+    /// Empty for a card with no criteria.
+    pub first_criterion: String,
+    pub depends_on: Vec<String>,
+}
+
 impl InMemoryCards {
     /// Returns the failure `read_error` sets, if any.
     fn check_read_error(&self) -> Result<(), CardError> {
@@ -692,12 +739,14 @@ impl PullRequests for InMemoryPullRequests {
 
 impl Cards for InMemoryCards {
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError> {
+        self.list_calls.set(self.list_calls.get() + 1);
         self.check_read_error()?;
         Ok(self
             .stages
             .iter()
             .map(|(key, stage)| {
                 let note = self.card_notes.get(key).cloned().unwrap_or_default();
+                let facts = self.listed_facts.get(key).cloned().unwrap_or_default();
                 ListedCard {
                     key: key.parse().unwrap(),
                     stage: *stage,
@@ -705,10 +754,20 @@ impl Cards for InMemoryCards {
                     title: note.title,
                     sessions: note.sessions,
                     open_questions: note.open_questions,
+                    has_criteria: !facts.first_criterion.is_empty(),
+                    first_criterion: facts.first_criterion,
+                    depends_on: facts.depends_on,
                     merge_wait: self.merge_waits.get(key).cloned(),
                 }
             })
             .collect())
+    }
+
+    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
+        Ok(CardList {
+            cards: self.list_cards()?,
+            skipped: self.skipped.clone(),
+        })
     }
 
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError> {
@@ -716,6 +775,7 @@ impl Cards for InMemoryCards {
     }
 
     fn read_card(&self, key: &CardKey) -> Result<CardNote, CardError> {
+        self.reads.borrow_mut().push(key.as_str().to_owned());
         self.check_read_error()?;
         let after_write = self.notes_after_write.get(key.as_str());
         let has_written = !self.writes.borrow().is_empty();
@@ -723,7 +783,7 @@ impl Cards for InMemoryCards {
             .filter(|_| has_written)
             .or_else(|| self.card_notes.get(key.as_str()))
             .cloned()
-            .ok_or_else(|| CardError::Failed(format!("card: no card {}", key.as_str())))
+            .ok_or_else(|| CardError::NoCard(key.clone()))
     }
 
     fn read_board(&self) -> Result<CardBoard, CardError> {
@@ -898,10 +958,12 @@ impl Program for InMemoryProgram {
 /// `~/.local/state`. The folder holds the run folder `run`; the state
 /// folder `state`, with its request folder `approval` and parked folder
 /// `hub/parked`; the OpenCode database `opencode.db`; the `regent` and
-/// `pi` commands and `pi-sessions` folder of the Pi adapter; and the
-/// `prs` tool's list `prs/list.json`. The request and parked folders,
-/// the commands, the sessions folder and the list do not exist until a
-/// test writes them. A test that uses
+/// `pi` commands and `pi-sessions` folder of the Pi adapter; the
+/// `prs` tool's list `prs/list.json`; and the routing script `route`
+/// and the projects file `hub-projects.toml` that `run_start` reads.
+/// The request and parked folders, the commands, the sessions folder,
+/// the list, the routing script and the projects file do not exist
+/// until a test writes them. A test that uses
 /// it must not make another `TempFolder`. Its own `TempFolder` already
 /// holds the process lock, so a second one would wait for it forever.
 pub struct TestTools {
@@ -913,6 +975,11 @@ pub struct TestTools {
     /// The own session, as its program's variable gives it.
     pub own_session: Option<SessionRef>,
     pub pr_list: PathBuf,
+    /// Where a test writes its `[project.NAME]` rows.
+    pub projects_file: PathBuf,
+    /// Runs the script `route` with `sh`, which a test writes with
+    /// `write_script("route", ...)`.
+    pub route_script: RouteScript,
     opencode: OpenCodeProgram,
     pi: PiProgram,
     requests: RequestFolder,
@@ -935,6 +1002,11 @@ impl TestTools {
             own_pane: None,
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
+            projects_file: folder.path().join("hub-projects.toml"),
+            route_script: RouteScript {
+                program: PathBuf::from("sh"),
+                script: folder.path().join("route"),
+            },
             opencode: OpenCodeProgram::new(folder.path().join("opencode.db")),
             pi: PiProgram::new(
                 folder.path().join("regent"),
@@ -962,6 +1034,8 @@ impl TestTools {
             state_folder: &self.state_folder,
             runs_folder: self.folder.path(),
             pr_list: &self.pr_list,
+            projects_file: &self.projects_file,
+            route_script: &self.route_script,
             reopen_poll: Duration::ZERO,
         }
     }
@@ -984,6 +1058,11 @@ impl TestTools {
     /// Writes a stand-in program as `TempFolder::write_script` does.
     pub fn write_script(&self, name: &str, stdout: &str, stderr: &str, exit_code: i32) -> PathBuf {
         self.folder.write_script(name, stdout, stderr, exit_code)
+    }
+
+    /// Writes a program as `TempFolder::write_executable` does.
+    pub fn write_executable(&self, name: &str, body: &str) -> PathBuf {
+        self.folder.write_executable(name, body)
     }
 
     /// The state folder that stands in for `~/.local/state/pde`.
@@ -1155,6 +1234,16 @@ pub fn make_time(text: &str) -> Zoned {
     text.parse().unwrap()
 }
 
+/// The `run.md` of auto run 2 with run tier T1 and one line for each of
+/// `card_lines` under `## Run`, such as `DEMO-KB-001 demo: retry`.
+pub fn make_run_md(card_lines: &[&str]) -> String {
+    let cards: String = card_lines
+        .iter()
+        .map(|line| format!("- {line}\n"))
+        .collect();
+    format!("# Auto run 2\n\nRun tier: T1\n\n## Run\n{cards}")
+}
+
 /// The clock at `18:30` on the day of the away samples, in which the
 /// user went away at `17:51`. Its offset zone needs no time zone files.
 pub fn make_time_1830() -> Zoned {
@@ -1165,6 +1254,48 @@ pub fn make_time_1830() -> Zoned {
 pub fn read_events(run_path: &Path) -> Vec<Value> {
     let log = fs::read_to_string(run_path.join("events.jsonl")).unwrap_or_default();
     log.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// A question file that passes the checks of `hub ask`, titled
+/// `Deploy tonight?`.
+pub const QUESTION: &str = "## Deploy tonight?\n\
+                            \n\
+                            Deploy the new model tonight?\n\
+                            \n\
+                            - A. Deploy from the branch.\n\
+                            - B. Wait until you return.\n\
+                            \n\
+                            Recommended: A, since you test in the morning.\n\
+                            If no reply: B.\n";
+
+/// Returns the records of the session waits file in `state_folder`,
+/// oldest first, or none when no wait was ever saved.
+pub fn read_saved_waits(state_folder: &Path) -> Vec<Value> {
+    let Ok(text) = fs::read_to_string(state_folder.join("hub/session-waits.json")) else {
+        return Vec::new();
+    };
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file["waits"].as_array().unwrap().clone()
+}
+
+/// Returns whether the session waits file says the first pass of
+/// `sync_marks` ran. A missing file says it did not.
+pub fn read_migrated(test_tools: &TestTools) -> bool {
+    let path = test_tools.state_folder().join("hub/session-waits.json");
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file["migrated"].as_bool().unwrap()
+}
+
+/// Returns each line of the wait log in `state_folder` as JSON.
+pub fn read_wait_log(state_folder: &Path) -> Vec<Value> {
+    let log = fs::read_to_string(state_folder.join("hub/session-waits-log.jsonl"));
+    log.unwrap_or_default()
+        .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
@@ -1210,6 +1341,7 @@ pub fn make_agent(name: &str, status: AgentStatus) -> Agent {
         workspace_id: "w1".to_owned(),
         focused: false,
         marked: false,
+        marked_on_idle_or_done: false,
         state_seq: 1,
         folders: Vec::new(),
         machine: None,
@@ -1234,6 +1366,18 @@ pub fn make_workspaces(ids: &[&str]) -> Vec<Workspace> {
         })
         .collect()
 }
+
+/// A process that starts nothing, standing in for a quiet shell. The
+/// test process cannot stand in itself, since a program another test
+/// started in the background is its child and looks like a shell job.
+/// It ends when the tests end and its input closes.
+static QUIET_SHELL: LazyLock<Child> = LazyLock::new(|| {
+    Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+});
 
 /// Lets one test at a time write scripts and start processes, because a
 /// process started while another test's script is open for writing keeps
@@ -1284,9 +1428,16 @@ impl TempFolder {
             out = script.with_extension("out").display(),
             err = script.with_extension("err").display(),
         );
-        fs::write(&script, body).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        script
+        self.write_executable(name, &body)
+    }
+
+    /// Writes `body` as the program `name` in this folder, such as a
+    /// stand-in shell script, and returns its path.
+    pub fn write_executable(&self, name: &str, body: &str) -> PathBuf {
+        let program = self.path.join(name);
+        fs::write(&program, body).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        program
     }
 }
 

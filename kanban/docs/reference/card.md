@@ -12,10 +12,10 @@ A card is the note `500 Zettelkasten/Projects/<Project>/<KEY>
 <Title>.md`. The key is the project code, a hyphen and a number of at
 least three digits, such as `PDEV-516`. A plan written for a card
 takes the card's key, so the two notes share a key. `card` counts a
-note as a card only when its `type` field is `card`. The hub and
-sweep read a new key only when its project code has exactly four
-characters, as `PDEV` has. The project code comes from a line in the
-project folder's `AGENTS.md`:
+note as a card only when its `type` field is `card`. The hub reads
+a new key only when its project code has exactly four characters, as
+`PDEV` has. The project code comes from a line in the project
+folder's `AGENTS.md`:
 
 ```markdown
 Project code: `PDEV`
@@ -50,17 +50,27 @@ named vault. The shape of the key and the file name comes from the
 | `card edit KEY SECTION N --tick` or `--untick` | Ticks or unticks item N's checkbox and keeps its words. Refuses an item with no checkbox or a box already in that state. Logs the item's words. |
 | `card set KEY title VALUE` | Changes the title heading and renames the file. Refuses a title that breaks a [title rule](#title-rules). |
 | `card set KEY kind VALUE` | Changes the kind. |
+| `card set KEY --depends-on KEYS` | Replaces `depends_on` with KEYS, the cards KEY waits for. KEYS is a list of card keys split by commas or spaces, such as `DEMO-1,DEMO-2`. `card set` writes each key in upper case and keeps a repeated key once. An empty KEYS removes the field. `card set` does not look the keys up; `card check` reports a key that names no card and a card that depends on itself. |
 | `card link KEY PLAN` | Adds `[[PLAN]]` to `plans`. |
 | `card link KEY URL` | Adds a pull request URL to `prs`. |
 | `card link KEY --session [AGENT]` | Adds a Herdr agent's session to `sessions` and logs it. Without AGENT, it uses the agent in the current pane. Refuses a session already on another card, unless this card holds it too. A session that serves a second card, such as a merge worker's, logs its work there with `card note KEY2 TEXT` instead. |
 | `card merged URL` | Moves each open card whose `prs` holds URL to `done`, or logs why it stays. See [Moves](#moves). |
 | `card delete KEY --user` | Deletes the note. Use `dropped` instead to keep a record. |
-| `card check [--json]` | Lists cards with a broken layout, an unknown stage or kind, a key two cards share, a note with a card name and a `stage` field but no `type`, a session two cards share, or an open card whose title breaks a [title rule](#title-rules). Exits 1 when it finds one. |
+| `card check [--json]` | Lists cards with a broken layout, an unknown stage or kind, a key two cards share, a note with a card name and a `stage` field but no `type`, a session two cards share, a `depends_on` key that names no card, a card whose `depends_on` keys lead back to itself, or an open card whose title breaks a [title rule](#title-rules). Exits 1 when it finds one. |
 | `card name RULE VALUE...` | Prints the name a naming rule makes. The VALUEs fill the rule's fields in order, and the last field takes the rest: `card name branch feat retry uploads` prints `feat/retry-uploads`. Refuses a name the rule would not read back, such as one with an unknown branch type. Needs no vault. |
 | `card template` | Prints the Obsidian template, `001.09 Zettel-Kanban.md`. |
 
 `--user` records that the user decided. The tool cannot tell who
 types, so an agent passes it only when the user said so.
+
+A read on the vault's network share can hang. When a command looks
+for cards, it gives each note 5 seconds, then goes on without it and
+prints `card: skipped "PATH": no answer in 5s` on stderr. After 3 such
+notes the command fails, since the whole share likely gives no answer.
+`card show KEY` and the other commands that take one KEY fail when
+that card's note gave no answer, and name the note. Only this search
+is guarded. A command that changes a card, such as `card move`, then
+reads and writes that card's note itself, and can still hang on it.
 
 An **item** of a section is a line that is not blank or indented,
 with the indented lines right after it. `card edit` refuses an item
@@ -250,6 +260,10 @@ Each card is an object like this:
       "lines": ["- A. The old one.", "Recommended: A"]
     }
   ],
+  "has_criteria": true,
+  "first_criterion": "A failed upload retries.",
+  "depends_on": ["DEMO-12"],
+  "criteria_sha256": "5e1f…",
   "merge_wait": ""
 }
 ```
@@ -259,6 +273,23 @@ each with its Q number, the day it was asked or `null`, the words of
 its first line after the `Q3 asked DATE: ` head, and its later lines
 without their indent.
 
+`has_criteria` is true when Acceptance Criteria has at least one
+checkbox with words, ticked or not, which is what the move from
+`draft` to `todo` asks for. A card adopted into `active` and then
+moved back to `todo` can have none. `first_criterion` is the first
+such checkbox's words, or empty. `depends_on` lists the card keys in
+the card's `depends_on` frontmatter field, and is `[]` on a card
+without it. `criteria_sha256` is the SHA-256, as 64 lower-case hex
+characters, of `## Context`, the Context text,
+`## Acceptance Criteria` and the Acceptance Criteria text, each on
+its own lines and each text without the blank lines around it. It
+changes when the words of either section change, a ticked box
+included. It never changes with the Log or with a blank line at a
+section's start or end. `card` ends a section at the next line that
+starts with `# ` or `## `, even inside a code block, so these facts
+leave out the text after such a line. Every card object carries
+these four fields, in `card list`, `card show` and `card board`.
+
 `merge_wait` says why the newest `card merged` left an open card in
 its stage, such as `"3 unticked in Acceptance Criteria"`. It is `""`
 for a card no merge left open, and for a done or dropped card. A
@@ -267,7 +298,7 @@ hands the card to the user.
 
 | Command | JSON |
 | --- | --- |
-| `card list --json` | A list of card objects, in the same order and with the same filters as the text. |
+| `card list --json` | A list of card objects, in the same order and with the same filters as the text. After them, each note that gave no answer adds an object with only `key`, `project` and `skipped`, the note's path. The stage and kind filters keep these, since the stage is unknown. |
 | `card show KEY --json` | One card object plus `sections`, which maps each section name to its text: the seven layout sections, then each other `##` heading of the card in file order. A section the card lacks maps to `""`. With `--section S`, `sections` holds only S. |
 | `card board --json` | `counts` per stage, `limits` for `active` and `in-review`, an `in-review` list of card objects oldest first, and a `blocked` list of card objects, longest wait first, each with `days` and `reason`. |
 | `card check --json` | `cards`, the number of cards read, and `problems`, one line per problem as the text prints it. |
@@ -322,6 +353,7 @@ topics:
 | `plans` | Links to plan notes, added by `card link`. |
 | `prs` | Pull request URLs, added by `card link`. |
 | `sessions` | The agent sessions that worked on the card, as `KIND SESSION_ID`, added by `--session`. |
+| `depends_on` | The keys of the cards that must be done before this one starts, written by `card set KEY --depends-on KEYS`. `card` only stores and checks the keys. List items must be indented, as Obsidian and `card` write them; `card` reads no item that starts at the line's first column. Only a card that waits for another has this field, so the sample above leaves it out. |
 | `topics` | A link to the project, and any other topics. |
 
 The key has no field. `card` reads it from the file name, and the

@@ -1,6 +1,7 @@
-//! Turns Herdr's JSON answers into the hub's types, such as `Agent`.
-//! The parent module gets the answers from Herdr, so a test can call
-//! a parser here with a sample answer and no running Herdr.
+//! Turns Herdr's JSON answers into the hub's types. `Agent` is one
+//! such type. The parent module gets the answers from Herdr, so a
+//! test can call a parser here with a sample answer and no running
+//! Herdr.
 
 use std::path::PathBuf;
 
@@ -83,6 +84,11 @@ pub(super) fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, H
         }
     };
     let status_word = raw["agent_status"].as_str().unwrap_or_default();
+    let labels = &raw["state_labels"];
+    let marked = is_mark_label(&labels[status_word]);
+    let marked_on_idle_or_done = ["idle", "done"]
+        .iter()
+        .any(|state| is_mark_label(&labels[*state]));
     let mut folders: Vec<PathBuf> = ["cwd", "foreground_cwd"]
         .into_iter()
         .filter_map(|field| raw[field].as_str())
@@ -107,10 +113,8 @@ pub(super) fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, H
         focused: raw["focused"]
             .as_bool()
             .ok_or_else(|| make_missing_field_error("focused"))?,
-        marked: matches!(
-            raw["state_labels"][status_word].as_str(),
-            Some(NEEDS_YOU | NEEDS_YOU_AWAY)
-        ),
+        marked,
+        marked_on_idle_or_done,
         state_seq: raw["state_change_seq"]
             .as_u64()
             .ok_or_else(|| make_missing_field_error("state_change_seq"))?,
@@ -118,6 +122,11 @@ pub(super) fn parse_agent(raw: &Value, machine: Option<&str>) -> Result<Agent, H
         machine: machine.map(str::to_owned),
         go_to: raw["tokens"][GO_TO_TOKEN].as_str().map(str::to_owned),
     })
+}
+
+/// Tells whether a state's label is the mark, with or without `away`.
+fn is_mark_label(label: &Value) -> bool {
+    matches!(label.as_str(), Some(NEEDS_YOU | NEEDS_YOU_AWAY))
 }
 
 /// Turns `pane list`'s result into panes. A pane whose `agent` is null
@@ -289,6 +298,27 @@ mod tests {
         let agent = parse_agent(&raw, None).unwrap();
 
         assert!(!agent.marked);
+    }
+
+    /// A flag set by hand marks idle and done and stays there while the
+    /// pane works or is blocked, so missing it the hub would save no
+    /// wait for the flag. A mark on blocked alone is the watcher's and
+    /// must not count.
+    #[test]
+    fn parse_agent_reads_idle_or_done_mark() {
+        let answer: Value = serde_json::from_str(AGENT_LIST).unwrap();
+        // The sample labels only `idle` as needs you.
+        let mut working = answer["result"]["agents"][0].clone();
+        working["agent_status"] = Value::from("working");
+        let mut blocked_only = working.clone();
+        blocked_only["state_labels"]["idle"] = Value::Null;
+        blocked_only["state_labels"]["blocked"] = Value::from("needs you");
+
+        let working = parse_agent(&working, None).unwrap();
+        let blocked_only = parse_agent(&blocked_only, None).unwrap();
+
+        assert!(working.marked_on_idle_or_done);
+        assert!(!blocked_only.marked_on_idle_or_done);
     }
 
     /// A flagged front hub reads `needs you, away` while the user is

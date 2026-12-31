@@ -98,14 +98,26 @@ fi
 grep -qxF 'private-term text:3' "$tmp/out" || fail "missed the name in pull request text"
 ! grep -qiE 'zorblax|quill' "$tmp/out" || fail "the output repeats a private name"
 
+# The owner can accept a whole word that holds a term. That word passes,
+# but another term on its line still fails, and an allowed word never
+# hides personal data or a topic.
+printf 'Title\n\nthe Zorblaxian rules\nzorblaxian and zorblax\nmail %s\nthe moonbase plan\n' "$personal" >"$tmp/pr.md"
+if (cd "$repo" && PRIVATE_ALLOWED=$'zorblaxian\nmoonbase\n'"$personal" bash ci/scan text "$tmp/pr.md") >"$tmp/out" 2>&1; then
+    fail "a term beside an allowed word must fail"
+fi
+! grep -qxF 'private-term text:3' "$tmp/out" || fail "flagged an allowed word"
+grep -qxF 'private-term text:4' "$tmp/out" || fail "missed a term beside an allowed word"
+grep -qxF 'personal-email text:5' "$tmp/out" || fail "an allowed word hid personal data"
+grep -qxF 'private-topic text:6' "$tmp/out" || fail "an allowed word hid a topic"
+
 # A phrase can hint at a private topic without any private name, in any
 # spelling the topic pattern allows.
 printf 'Title\n\nAdd the Moon_Base setting\nfor moon camps\n' >"$tmp/pr.md"
 if (cd "$repo" && bash ci/scan text "$tmp/pr.md") >"$tmp/out" 2>&1; then
     fail "a topic phrase in pull request text must fail"
 fi
-grep -qxF 'private-term text:3' "$tmp/out" || fail "missed the topic in snake case"
-grep -qxF 'private-term text:4' "$tmp/out" || fail "missed the topic with a space"
+grep -qxF 'private-topic text:3' "$tmp/out" || fail "missed the topic in snake case"
+grep -qxF 'private-topic text:4' "$tmp/out" || fail "missed the topic with a space"
 ! grep -qi 'moon' "$tmp/out" || fail "the output repeats a topic phrase"
 
 # A bad commit range fails as a scan error, not as a clean scan.

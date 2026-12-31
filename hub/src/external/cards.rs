@@ -1,16 +1,17 @@
-//! Calls the `card` command, which keeps kanban cards in the vault,
-//! and reads what it prints. Read the `Cards` trait first. This is the
-//! only file that reads card output.
+//! Calls the `card` command and reads what it prints. `card` keeps
+//! kanban cards in the vault. Read the `Cards` trait first. This is
+//! the only file that reads card output.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io;
+use std::io::{self, Read};
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::str::FromStr;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, mpsc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use jiff::civil::Date;
 use regex::Regex;
@@ -46,12 +47,31 @@ pub(crate) const OPEN_QUESTIONS: &str = "Open Questions";
 /// how many of those the vault's helper takes at once.
 const MAX_PARALLEL_SHOWS: usize = 8;
 
+/// How long the hub waits for one `card` call. A `card list --json` of
+/// about 3000 notes took 71 seconds on a busy share, so the limit
+/// leaves room for that, and a call stuck for good no longer stops
+/// the hub.
+const CARD_CALL_LIMIT: Duration = Duration::from_secs(300);
+
+/// How often `CardCli` checks whether a `card` call has ended.
+const CARD_CALL_POLL: Duration = Duration::from_millis(20);
+
 /// Calls the `card` command. `CardCli` runs the real one; tests use
 /// `InMemoryCards` from `tests/common`.
 pub trait Cards {
     /// Returns every card from one `card list --json` call, in its
     /// order.
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError>;
+    /// Returns what `list_cards` does, with the notes `card` skipped. A
+    /// caller that acts on a card's absence, such as by closing its
+    /// worker, reads `skipped`. This default skips no note.
+    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
+        let cards = self.list_cards()?;
+        Ok(CardList {
+            cards,
+            skipped: Vec::new(),
+        })
+    }
     /// Returns the keys of cards ready to start, in `card list` order.
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError>;
     /// Returns a card's title, project, stage, session IDs, open
@@ -98,13 +118,23 @@ pub trait Cards {
 #[derive(Clone)]
 pub struct CardCli {
     program: PathBuf,
+    call_limit: Duration,
 }
 
 impl CardCli {
     /// Runs `program`, which `main` gives as `card` and adapter tests
     /// give as a script path, so no test changes `PATH`.
     pub fn new(program: PathBuf) -> CardCli {
-        CardCli { program }
+        CardCli {
+            program,
+            call_limit: CARD_CALL_LIMIT,
+        }
+    }
+
+    /// Returns this `CardCli` with another limit per call, so a test of
+    /// a `card` that never ends takes a second and not a minute.
+    pub fn with_call_limit(self, call_limit: Duration) -> CardCli {
+        CardCli { call_limit, ..self }
     }
 
     /// Runs `card` with `args` and returns what it printed.
@@ -113,16 +143,74 @@ impl CardCli {
     }
 
     /// Runs `card` with `args` and returns its output, whatever its
-    /// exit code.
+    /// exit code. A call still running after `call_limit` is killed and
+    /// fails with the command it ran.
     fn run_card_unchecked(&self, args: &[&str]) -> Result<Output, CardError> {
-        Command::new(&self.program)
+        let mut child = Command::new(&self.program)
             .args(args)
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|error| match error.kind() {
                 io::ErrorKind::NotFound => CardError::NotInstalled,
                 _ => CardError::Failed(format!("cannot run card: {error}")),
-            })
+            })?;
+        let stdout = read_pipe_in_background(child.stdout.take());
+        let stderr = read_pipe_in_background(child.stderr.take());
+        let deadline = Instant::now() + self.call_limit;
+        loop {
+            let ended = match child.try_wait() {
+                Ok(ended) => ended,
+                Err(error) => {
+                    kill_without_waiting(child);
+                    return Err(CardError::Failed(format!("cannot wait for card: {error}")));
+                }
+            };
+            if let Some(status) = ended {
+                // `card` gives its own children other pipes, so both
+                // pipes close when `card` ends.
+                return Ok(Output {
+                    status,
+                    stdout: stdout.recv().unwrap_or_default(),
+                    stderr: stderr.recv().unwrap_or_default(),
+                });
+            }
+            if Instant::now() >= deadline {
+                kill_without_waiting(child);
+                return Err(CardError::Failed(format!(
+                    "card {} gave no answer in {:?}",
+                    args.join(" "),
+                    self.call_limit
+                )));
+            }
+            thread::sleep(CARD_CALL_POLL);
+        }
     }
+}
+
+/// Reads a pipe to its end on a thread of its own, so a `card` that
+/// fills one pipe never waits on the hub reading the other.
+fn read_pipe_in_background(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            // A read error keeps what was read, as a cut-off output.
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        let _ = sender.send(bytes);
+    });
+    receiver
+}
+
+/// Kills `card` and reaps it on a thread of its own. A process stuck in
+/// the kernel never ends, and waiting for it would stop the hub.
+fn kill_without_waiting(mut child: Child) {
+    let _ = child.kill();
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
 }
 
 /// Returns what `card` printed, or its standard error as the failure.
@@ -138,10 +226,30 @@ fn read_card_output(output: Output) -> Result<String, CardError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Turns the failure `card: no card KEY` into `CardError::NoCard`, so a
+/// command can refuse an unknown key. Any other failure stays as it is.
+fn name_unknown_card(error: CardError, key: &CardKey) -> CardError {
+    let unknown_key = format!("no card {}", key.as_str());
+    match error {
+        CardError::Failed(message) if message.ends_with(&unknown_key) => {
+            CardError::NoCard(key.clone())
+        }
+        other => other,
+    }
+}
+
 impl Cards for CardCli {
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError> {
         let printed = self.run_card(&["list", "--json"])?;
         parse_card_list(&printed)
+    }
+
+    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
+        let printed = self.run_card(&["list", "--json"])?;
+        Ok(CardList {
+            cards: parse_card_list(&printed)?,
+            skipped: parse_skipped_notes(&printed)?,
+        })
     }
 
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError> {
@@ -153,7 +261,9 @@ impl Cards for CardCli {
     }
 
     fn read_card(&self, key: &CardKey) -> Result<CardNote, CardError> {
-        let printed = self.run_card(&["show", key.as_str(), "--json"])?;
+        let printed = self
+            .run_card(&["show", key.as_str(), "--json"])
+            .map_err(|error| name_unknown_card(error, key))?;
         parse_card_note(&printed)
     }
 
@@ -278,7 +388,7 @@ impl CardKey {
     }
 
     /// Returns every key named in free text, in any case, that `board`
-    /// holds, such as the user's own words approving an auto run.
+    /// holds. A session's report is such text.
     pub(crate) fn find_all_in_text(text: &str, board: &BTreeSet<CardKey>) -> Vec<CardKey> {
         KEY_IN_TEXT
             .find_iter(text)
@@ -407,10 +517,44 @@ pub struct ListedCard {
     pub sessions: Vec<String>,
     /// The Open Questions items, in note order.
     pub open_questions: Vec<OpenItem>,
+    /// True when Acceptance Criteria holds at least one criterion.
+    pub has_criteria: bool,
+    /// The first criterion's text, or empty without one.
+    pub first_criterion: String,
+    /// The `depends_on` keys as the card gives them, such as `DEMO-1`.
+    /// A key may name no card, so each stays text until it is looked up.
+    pub depends_on: Vec<String>,
     /// Why the newest `card merged` left this open card in its stage,
     /// such as `3 unticked in Acceptance Criteria`. `None` for a card
     /// no merge left open.
     pub merge_wait: Option<String>,
+}
+
+/// A note `card` left out because its read gave no answer, as on a
+/// stuck network share. Its file name holds `key`, so the card may
+/// still exist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedNote {
+    pub key: CardKey,
+    pub path: String,
+}
+
+/// What `card list --json` gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CardList {
+    pub cards: Vec<ListedCard>,
+    pub skipped: Vec<SkippedNote>,
+}
+
+impl CardList {
+    /// Returns one problem line per skipped note, such as
+    /// `cards: skipped /v/Demo/DEMO-KB-007 Retry.md, no answer`.
+    pub fn describe_skipped(&self) -> Vec<String> {
+        self.skipped
+            .iter()
+            .map(|note| format!("cards: skipped {}, no answer", note.path))
+            .collect()
+    }
 }
 
 /// One Open Questions item, as `card` numbers and dates it.
@@ -441,10 +585,19 @@ pub struct CardNote {
     /// The Log's `session: NAME (kind ID)` lines, oldest first, which
     /// `card link --session` writes for each new session.
     pub logged_sessions: Vec<LoggedSession>,
+    /// The Log's dated lines, oldest first.
+    pub log: Vec<LogLine>,
     /// The Open Questions items, in note order.
     pub open_questions: Vec<OpenItem>,
     /// The bullets of Context and Acceptance Criteria, in note order.
     pub criteria: Vec<String>,
+    /// The text under the Context heading, without the `---` line
+    /// each section starts with.
+    pub context: String,
+    /// The text under the Acceptance Criteria heading.
+    pub acceptance_criteria: String,
+    /// The text under the Decisions heading.
+    pub decisions: String,
     /// The front matter's plan notes, such as `DEMO-12 Retry uploads`.
     pub plans: Vec<String>,
     /// The front matter's pull request links.
@@ -453,6 +606,11 @@ pub struct CardNote {
     /// #498`, which the hub writes when it hands the card to the user
     /// for review.
     pub next_step: Option<String>,
+    /// The path in the newest Log line that holds `paused; handoff
+    /// <path>` in any letter case, such as `- 2026-11-10 todo: by
+    /// worker-1. Paused; handoff /h/demo-1.md`. `None` when there is no
+    /// such line or a later move to `active` resumed the work.
+    pub paused_handoff: Option<String>,
 }
 
 /// One Log line `session: NAME (kind ID)`, a session Herdr showed for
@@ -461,6 +619,15 @@ pub struct CardNote {
 pub struct LoggedSession {
     pub name: String,
     pub session_id: String,
+}
+
+/// One dated Log line, such as `- 2026-11-10 active: by worker-1`. The
+/// Log keeps a day and no time of day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogLine {
+    pub day: Date,
+    /// The words after the day, such as `active: by worker-1`.
+    pub text: String,
 }
 
 /// What `card board` gives. `board_over` and `board_under` events
@@ -544,6 +711,8 @@ pub fn format_days(days: u32) -> String {
 #[derive(Debug)]
 pub enum CardError {
     NotInstalled,
+    /// `card show` found no card with this key.
+    NoCard(CardKey),
     /// `card` exited nonzero, with its standard error, or printed text
     /// the hub cannot read.
     Failed(String),
@@ -554,6 +723,8 @@ impl fmt::Display for CardError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CardError::NotInstalled => formatter.write_str("the card command is not installed"),
+            // The words `card` itself prints for an unknown key.
+            CardError::NoCard(key) => write!(formatter, "card: no card {}", key.as_str()),
             CardError::Failed(message) => formatter.write_str(message),
         }
     }
@@ -577,9 +748,14 @@ struct CardJson {
     /// Entries such as `opencode ses_0a1b2c3d4e5f`, with the ID last.
     sessions: Vec<String>,
     open_questions: Vec<OpenItem>,
+    has_criteria: bool,
+    first_criterion: String,
+    depends_on: Vec<String>,
     /// Empty for a card no merge left open.
     merge_wait: String,
     sections: BTreeMap<String, String>,
+    /// The path of a note `card` could not read, or empty.
+    skipped: String,
 }
 
 /// Reads `card list --json`. A card whose key or stage this hub does
@@ -596,7 +772,27 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
                 title: card.title,
                 sessions: read_session_ids(&card.sessions),
                 open_questions: card.open_questions,
+                has_criteria: card.has_criteria,
+                first_criterion: card.first_criterion,
+                depends_on: card.depends_on,
                 merge_wait: Some(card.merge_wait).filter(|why| !why.is_empty()),
+            })
+        })
+        .collect())
+}
+
+/// Reads the entries of `card list --json` that name a note `card`
+/// could not read. They have no stage, so `parse_card_list` leaves
+/// them out.
+fn parse_skipped_notes(text: &str) -> Result<Vec<SkippedNote>, CardError> {
+    let entries: Vec<CardJson> = parse_json(text)?;
+    Ok(entries
+        .into_iter()
+        .filter(|card| !card.skipped.is_empty())
+        .filter_map(|card| {
+            Some(SkippedNote {
+                key: card.key.parse().ok()?,
+                path: card.skipped,
             })
         })
         .collect())
@@ -605,6 +801,7 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
 /// Reads `card show --json`, taking criteria from the `- ` lines of Context
 /// and Acceptance Criteria. The Log gives the logged sessions and the
 /// newest `next: ` line, such as `- 2026-11-11 note (hub): next: review PR #498`.
+/// The Log also gives the handoff of an unresumed pause note.
 fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
     let card: CardJson = parse_json(text)?;
     let mut criteria = Vec::new();
@@ -618,19 +815,35 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         );
     }
     let mut logged_sessions = Vec::new();
+    let mut log_lines = Vec::new();
     let mut next_step = None;
+    let mut paused_handoff = None;
     let log = card.sections.get("Log").map_or("", String::as_str);
     for line in log.lines() {
-        let Some((_, words)) = line
+        let Some((day, words)) = line
             .strip_prefix("- ")
             .and_then(|entry| entry.split_once(' '))
         else {
             continue;
         };
+        if let Ok(day) = day.parse::<Date>() {
+            log_lines.push(LogLine {
+                day,
+                text: words.to_owned(),
+            });
+        }
         // A `card note` line reads `note (who): next: ...`.
         let text = words.split_once("): ").map_or(words, |(_, text)| text);
         if let Some(step) = text.strip_prefix("next: ") {
             next_step = Some(step.trim().to_owned());
+        }
+        // A move to active, such as `active: by worker-1`, resumes
+        // paused work.
+        if words.starts_with("active: ") {
+            paused_handoff = None;
+        }
+        if let Some(path) = find_paused_handoff(words) {
+            paused_handoff = Some(path);
         }
         logged_sessions.extend(parse_logged_session(words));
     }
@@ -651,9 +864,33 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         prs: card.prs,
         open_questions: card.open_questions,
         logged_sessions,
+        log: log_lines,
         criteria,
+        context: read_section_text(&card.sections, "Context"),
+        acceptance_criteria: read_section_text(&card.sections, "Acceptance Criteria"),
+        decisions: read_section_text(&card.sections, "Decisions"),
         next_step,
+        paused_handoff,
     })
+}
+
+/// Returns the path after `paused; handoff ` in a Log line's words, in
+/// any letter case, such as `/h/demo-1.md` from
+/// `todo: by worker-1. Paused; handoff /h/demo-1.md`.
+fn find_paused_handoff(words: &str) -> Option<String> {
+    const PAUSE_NOTE: &str = "paused; handoff ";
+    // ASCII lowercasing keeps byte offsets, so `start` also indexes `words`.
+    let start = words.to_ascii_lowercase().find(PAUSE_NOTE)? + PAUSE_NOTE.len();
+    let path = words[start..].trim();
+    let has_path = !path.is_empty();
+    has_path.then(|| path.to_owned())
+}
+
+/// Returns the text under the heading `name`, such as `Context`,
+/// without the `---` line a card's section starts with.
+fn read_section_text(sections: &BTreeMap<String, String>, name: &str) -> String {
+    let text = sections.get(name).map_or("", String::as_str).trim();
+    text.strip_prefix("---").unwrap_or(text).trim().to_owned()
 }
 
 /// Reads JSON that `card` printed, or fails with the reason.
@@ -803,9 +1040,8 @@ mod tests {
         }
     }
 
-    /// The hub reads card keys from the user's own approval words and
-    /// from reports. A word such as `ISO-8601` read as a key names a
-    /// card the run lacks, which blocks the approval, but a card that
+    /// The hub reads card keys from reports. A word such as `ISO-8601`
+    /// read as a key names a card the board lacks, but a card that
     /// really has such a key must still count.
     #[test]
     fn find_all_in_text_keeps_board_keys() {
@@ -938,10 +1174,11 @@ mod tests {
     }
 
     /// The AI model sorts cards ready to start from `run_auto_todo`'s
-    /// text alone. A title, project or criterion read wrong, or a Log
-    /// line read as a criterion, sorts the card on wrong facts.
+    /// text, and `run_start` copies a card's sections into its worker's
+    /// handoff. A title, project, criterion or section read wrong, or a
+    /// Log line read as a criterion, gives both wrong facts.
     #[test]
-    fn parse_card_note_reads_title_project_criteria() {
+    fn parse_card_note_reads_title_project_sections() {
         let card_show = r#"{
             "key": "DEMO-KB-001",
             "title": "Retry failed uploads",
@@ -950,6 +1187,7 @@ mod tests {
             "sections": {
                 "Context": "---\n\n- Uploads fail on a slow link.",
                 "Acceptance Criteria": "---\n\n- [ ] A failed upload retries.",
+                "Decisions": "---\n\n- Retry three times.",
                 "Log": "---\n\n- 2026-11-10 todo: by the user"
             }
         }"#;
@@ -966,15 +1204,21 @@ mod tests {
                     "- Uploads fail on a slow link.".to_owned(),
                     "- [ ] A failed upload retries.".to_owned(),
                 ],
+                context: "- Uploads fail on a slow link.".to_owned(),
+                acceptance_criteria: "- [ ] A failed upload retries.".to_owned(),
+                decisions: "- Retry three times.".to_owned(),
+                log: vec![LogLine {
+                    day: jiff::civil::date(2026, 11, 10),
+                    text: "todo: by the user".to_owned(),
+                }],
                 ..CardNote::default()
             }
         );
     }
 
-    /// The board tells the user what to do next on each card needing
-    /// the user's review, from these links and Log lines. A link read
-    /// from the wrong list, or an older `next:` line winning, sends the
-    /// user to the wrong plan or PR.
+    /// The details page lists the pull request links, and a card in
+    /// review with no open pull request shows the newest `next:` line.
+    /// An older `next:` line winning sends the user to work already done.
     #[test]
     fn parse_card_note_reads_plans_prs_next() {
         let card_show = r#"{
@@ -1016,19 +1260,77 @@ mod tests {
         );
     }
 
-    /// Every session's lifecycle starts from its card's stage, and the
-    /// hub lists each Open Questions item from this one call. A stage
-    /// read wrong gives sessions the wrong state, and an item's number
-    /// or date read wrong sends the user's answer to another question.
-    /// A card in a stage this hub does not know must not fail the list.
+    /// The timeline prints these lines by day. A line with no date, such
+    /// as one a person typed, has no place in time order and is left out.
     #[test]
-    fn parse_card_list_reads_stages_and_questions() {
+    fn parse_card_note_keeps_dated_log_lines() {
+        let card_show = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by the user\n- no date here\n- 2026-11-12 note (hub): next: review PR #498"
+            }
+        }"#;
+
+        let note = parse_card_note(card_show).unwrap();
+
+        let lines: Vec<(String, &str)> = note
+            .log
+            .iter()
+            .map(|line| (line.day.to_string(), line.text.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("2026-11-10".to_owned(), "todo: by the user"),
+                ("2026-11-12".to_owned(), "note (hub): next: review PR #498"),
+            ]
+        );
+    }
+
+    /// A pause note that outlived a move to active would make `hub start`
+    /// refuse a card whose work has resumed.
+    #[test]
+    fn parse_card_note_active_move_clears_pause() {
+        let resumed = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 active: by demo-hub"
+            }
+        }"#;
+
+        let note = parse_card_note(resumed).unwrap();
+
+        assert_eq!(note.paused_handoff, None);
+    }
+
+    /// `hub start` must name the newest pause note's handoff in any letter
+    /// case, or the hub resumes the card from a stale handoff.
+    #[test]
+    fn parse_card_note_uses_newest_pause_note() {
+        let paused_again = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by worker-1. paused; handoff /h/one.md\n- 2026-11-11 note (worker-2): Paused; handoff /h/two.md\n- 2026-11-12 draft: by user for the user\n- 2026-11-12 todo: by user for the user"
+            }
+        }"#;
+
+        let note = parse_card_note(paused_again).unwrap();
+
+        assert_eq!(note.paused_handoff.as_deref(), Some("/h/two.md"));
+    }
+
+    /// Session lifecycles, the question list and each todo card's
+    /// readiness all come from this one call. A fact read wrong marks a
+    /// waiting card ready or sends an answer to another question. A card
+    /// in a stage this hub does not know must not fail the list.
+    #[test]
+    fn parse_card_list_reads_each_card_field() {
         let card_list = r#"[
             {
                 "key": "DEMO-KB-004",
                 "stage": "active",
                 "project": "Demo",
                 "title": "Fix the docs",
+                "has_criteria": true,
+                "first_criterion": "The docs build",
+                "depends_on": ["DEMO-KB-002"],
                 "sessions": ["opencode ses_1"],
                 "open_questions": [
                     {"number": 3, "asked": "2026-11-25", "text": "Deploy tonight?", "lines": ["- A. Yes"]},
@@ -1062,6 +1364,9 @@ mod tests {
                         lines: Vec::new(),
                     },
                 ],
+                has_criteria: true,
+                first_criterion: "The docs build".to_owned(),
+                depends_on: vec!["DEMO-KB-002".to_owned()],
                 merge_wait: None,
             }]
         );

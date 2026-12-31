@@ -61,6 +61,18 @@ read_patterns() {
     fi
 }
 
+# Prints the whole words the owner accepts even though a private term
+# matches them, such as a longer word that holds a private name. CI
+# passes them in PRIVATE_ALLOWED. Elsewhere they sit in the sops file
+# under allowed_terms, which an older file may not have yet.
+read_allowed() {
+    if [[ -n ${PRIVATE_ALLOWED:-} ]]; then
+        printf '%s\n' "$PRIVATE_ALLOWED"
+    elif [[ -f $terms_file ]]; then
+        sops --decrypt --output-type json "$terms_file" | jq -r '.allowed_terms // [] | .[]' || return
+    fi
+}
+
 # Joins the terms into one case-insensitive pattern. Each term matches
 # inside longer words too, and a space matches any run of spaces or line
 # breaks, so a wrapped name is still found.
@@ -75,9 +87,11 @@ terms=$(read_terms | build_pattern) ||
 # Patterns are regexes already, so only blank lines are dropped.
 topics=$(read_patterns | sed '/^[[:space:]]*$/d' | paste -sd '|' -) ||
     { printf 'scan: cannot read the topic patterns\n' >&2; exit 2; }
+allowed=$(read_allowed | build_pattern) ||
+    { printf 'scan: cannot read the allowed terms\n' >&2; exit 2; }
 pattern=$terms
 [[ -z $topics ]] || pattern=${pattern:+$pattern|}$topics
-if [[ $pattern == *"'''"* ]]; then
+if [[ $pattern$allowed == *"'''"* ]]; then
     printf 'scan: a private term holds three single quotes, which the rules cannot hold\n' >&2
     exit 2
 fi
@@ -96,9 +110,22 @@ fi
 config=$work/gitleaks.toml
 {
     printf '[extend]\npath = "%s/.gitleaks.toml"\n' "$repo"
-    if [[ -n $pattern ]]; then
+    if [[ -n $terms ]]; then
         printf '\n[[rules]]\nid = "private-term"\n'
-        printf "regex = '''(?i)(?:%s)'''\n" "$pattern"
+        # The match is the whole word around a term, so an allowed word
+        # drops only its own finding and not another term on the line.
+        printf "regex = '''(?i)[\\\\w-]*(?:%s)[\\\\w-]*'''\n" "$terms"
+        if [[ -n $allowed ]]; then
+            printf '[[rules.allowlists]]\nregexTarget = "match"\n'
+            printf "regexes = ['''(?i)^(?:%s)$''']\n" "$allowed"
+        fi
+    fi
+    # Topics get their own rule, so no allowed word can hide a hint.
+    if [[ -n $topics ]]; then
+        printf '\n[[rules]]\nid = "private-topic"\n'
+        printf "regex = '''(?i)(?:%s)'''\n" "$topics"
+    fi
+    if [[ -n $pattern ]]; then
         # File and folder names go public too.
         printf '\n[[rules]]\nid = "private-term-path"\n'
         printf "path = '''(?i)(?:%s)'''\n" "$pattern"

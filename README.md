@@ -116,6 +116,9 @@ Vibe binaries plus repo-managed AI config.
 | Model routing | `ai/skills/model-routing/` | `~/.agents/skills/model-routing/` | Shared table of job kinds and their models, the script that picks and logs each agent's model, and how local jobs are checked |
 | Code documentation | `ai/skills/code-documentation/` | `~/.agents/skills/code-documentation/` | Proportional source and test explanations |
 | Tool names | `ai/skills/tool-names/` | `~/.agents/skills/tool-names/` | Names for new commands, scripts and programs in whole words, with no dash inside a name |
+| Hub map | `ai/skills/hub-map/` | `~/.agents/skills/hub-map/` | Locate commands, capabilities, types, tests and docs in `hub/` |
+| Hub change | `ai/skills/hub-change/` | `~/.agents/skills/hub-change/` | Plan, make or review changes to what existing `hub` code does, and run `make check` |
+| Hub organize | `ai/skills/hub-organize/` | `~/.agents/skills/hub-organize/` | Add, move or rename a `hub` file, folder, command or capability within layer rules |
 | Plain direct English | `ai/skills/plain-direct-english/` | `~/.agents/skills/plain-direct-english/` | Clear sentences in comments, docs and other prose, and breakdowns of hard ones |
 | Status updates | `ai/skills/status-updates/` | `~/.agents/skills/status-updates/` | Status updates, recaps and questions a new reader understands on a phone |
 | Skill fix skill | `ai/skills/skill-fix/` | `~/.agents/skills/skill-fix/` | Writes your corrections into a skill's text as commits you review in one fix pull request per PC |
@@ -126,7 +129,9 @@ Vibe binaries plus repo-managed AI config.
 | Nix development | `ai/skills/nix-development/` | `~/.agents/skills/nix-development/` | Shared Nix development guidance |
 | Python development | `ai/skills/python-development/` | `~/.agents/skills/python-development/` | Shared Python development guidance |
 | Rust development | `ai/skills/rust-development/` | `~/.agents/skills/rust-development/` | Shared Rust development guidance |
+| Terraform development | `ai/skills/terraform-development/` | `~/.agents/skills/terraform-development/` | Shared Terraform and OpenTofu development guidance |
 | TypeScript development | `ai/skills/typescript-development/` | `~/.agents/skills/typescript-development/` | Shared JavaScript and TypeScript development guidance |
+| CI development | `ai/skills/ci-development/` | `~/.agents/skills/ci-development/` | Shared guidance for CI workflow files, the scripts CI runs and the checks that gate a merge |
 | Pull request | `ai/skills/pull-request/` | `~/.agents/skills/pull-request/` | Pull-request procedure |
 | Git messages | `ai/skills/git-messages/` | `~/.agents/skills/git-messages/` | Shared commit and PR guidance |
 | Obsidian Zettel | `ai/skills/obsidian-zettel/` | `~/.agents/skills/obsidian-zettel/` | Template-aligned vault note creation |
@@ -238,9 +243,15 @@ needs that key added before local scans check topics.
   needs gitleaks from the aqua profile, and checks private names only where the
   sops list exists. If `core.hooksPath` is set to `.git/hooks`, which pre-commit
   refuses, first run `git config --unset core.hooksPath`.
-- Edit the private names and topic regexes with `ci/terms edit`, then copy
-  them to CI's `PRIVATE_TERMS` and `PRIVATE_PATTERNS` secrets with
-  `ci/terms push`.
+- Edit the private names, topic regexes and allowed words with
+  `ci/terms edit`, then copy them to CI's `PRIVATE_TERMS`,
+  `PRIVATE_PATTERNS` and `PRIVATE_ALLOWED` secrets with `ci/terms push`.
+  An allowed word is a whole word the scan lets pass even though it holds
+  a private name.
+- An agent changes one block or allow list term with `request terms add`
+  or `request terms remove`. The full profile links `ci/terms` as
+  `~/.local/bin/terms`, its approval adapter. A yes in the Herdr popup or
+  on the phone changes the list and pushes the secrets.
 
 ## Requirements
 

@@ -1,9 +1,10 @@
-//! The board's page as a list of elements, each with its id, text,
-//! place and what a tap on it does. A tap on the live screen finds its
-//! element here, and `hub board --dump`, `--send` and `--control` print
-//! the same list, so an agent taps what the user taps. The list also
-//! holds what the page does not draw, such as rows scrolled off or the
-//! cards of a folded group, each with the step that shows it.
+//! Holds a board page as a list of elements. Each element has its id,
+//! text, place and what a tap on it does. A tap on the live screen
+//! finds its element here, and `hub board --dump`, `--send` and
+//! `--control` print the same list, so an agent taps what the user
+//! taps. The list also holds what the page does not draw, such as rows
+//! scrolled off or the cards of a folded group, each with the step that
+//! shows it.
 //!
 //! `build_text_element` and `build_back_element` make the elements
 //! that the page builders in the other board files start from.
@@ -18,7 +19,7 @@ use super::panels::Panel;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Element {
     /// Stays the same across reads, such as `card:DEMO-KB-007` or
-    /// `group:todo`.
+    /// `group:idle`.
     pub id: String,
     pub kind: Kind,
     /// The words as drawn, or as they would be drawn, with the end
@@ -56,7 +57,7 @@ pub(crate) struct Place {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Hiding {
     pub hidden_by: HiddenBy,
-    /// A step to send as it is, such as `tap group:todo`. One step
+    /// A step to send as it is, such as `tap group:idle`. One step
     /// may only bring the element closer, such as one page of scroll.
     pub show: String,
 }
@@ -146,8 +147,9 @@ pub(crate) struct ScreenDump {
     /// The step that led here, or nothing for the first screen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
-    /// `list`, `details`, `confirm` for the clean dialog, `clean` for
-    /// its output, or `quit` once the board has quit.
+    /// `list`, `details`, `confirm` for the clean dialog and the start
+    /// dialog, `clean` for the clean pass's output, or `quit` once the
+    /// board has quit.
     pub page: &'static str,
     pub elements: Vec<Element>,
     /// The screen as text, one string per row.

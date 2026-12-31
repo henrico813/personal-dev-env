@@ -1,39 +1,47 @@
-//! Runs `hub watch`, one program per machine that runs outside every
-//! chat and watches every run on this machine whose log names a hub,
-//! and `hub wait`, which a worker uses to wait on a long job. Read
-//! `run_watch`, then `check_once`. The watch does only what the hub
-//! never does. It prods a worker whose wait ended, and an idle worker
-//! that owes its run a report, once per owed report. It marks
-//! a blocked worker "needs you". A prod is a line
-//! the watch has Herdr type into a worker's pane. A report that waits 10 minutes with no
-//! `run_next` line goes back to the hub, as a line its next `run_next`
-//! call prints, and to the user's phone only when the hub is gone. It also
-//! asks each idle session past the handoff point to hand off, with or
-//! without a hub. The watch never types into a hub's pane, so the
-//! user's own chat gets nothing from it. The phone also hears of each
-//! new failed or skipped `pde-installer update`, and of each auto run
-//! that stalls. It puts back the hubs and the desk that a Herdr restart
-//! dropped from the sidebar's "go to" list, on this machine in every
-//! check and on saved machines every 5 minutes. Once a minute it starts
-//! the jobs of the job file that are due.
+//! Does the work of `hub watch`. `hub watch` is one program per machine
+//! that runs outside every chat and watches every run on this machine
+//! whose log names a hub. Read `run_watch`, then `check_once`. The
+//! watch does only what the hub never does. It prods a worker whose
+//! wait ended, and an idle worker that owes its run a report, once per
+//! owed report. It marks a blocked worker "needs you". A prod is a line
+//! the watch has Herdr type into a worker's pane. A report that waits
+//! 10 minutes with no `run_next` line goes back to the hub, as a line
+//! its next `run_next` call prints, and to the user's phone only when
+//! the hub is gone. It also asks each idle session past the handoff
+//! point to hand off, with or without a hub. The watch never types into
+//! a hub's pane, so the user's own chat gets nothing from it. The phone
+//! also hears of each new failed or skipped `pde-installer update`, and
+//! of each auto run that stalls. It puts back the hubs and the desk
+//! that a Herdr restart dropped from the sidebar's "go to" list, on
+//! this machine in every check and on saved machines every 5 minutes.
+//! Once a minute it starts the jobs of the job file that are due. A
+//! thread of its own probes the network share the share file names,
+//! and clears it when it hangs.
 //!
 //! Its parts live beside it. `events` keeps its own kinds of line in
-//! the run's log, `wait` keeps workers' waits, `handoff_ask` asks for
-//! handoffs, `stall` finds a stalled auto run for the watch and for
-//! `hub auto now`, `update` reads the update's result, `jobs` runs the
-//! job file's jobs,
-//! and `background`, `process` and `phone` start the watch, check a PID
-//! and alert the phone.
+//! the run's log, `wake_after_job` keeps workers' waits,
+//! `handoff_asks` asks for handoffs, `news` finds what `hub next`
+//! prints, `update` reads the update's result, `notices` tells the
+//! phone of new waits while the user is away, `wakeups` hands each
+//! run its failed checks, finished requests and freed slots in a
+//! scan the watch starts each minute, `jobs` runs the job file's
+//! jobs, `share` clears a hung share, and `background`, `process`
+//! and `phone` start the watch, check a PID and alert the phone.
+//! `auto::stall` finds a stalled auto run for the watch and for
+//! `hub auto now`.
 
 pub mod background;
 mod events;
-pub(crate) mod handoff_ask;
+pub(crate) mod handoff_asks;
 pub mod jobs;
+pub mod news;
+mod notices;
 mod phone;
 mod process;
-pub(crate) mod stall;
+pub mod share;
 mod update;
-pub mod wait;
+pub mod wake_after_job;
+pub mod wakeups;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -45,19 +53,24 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jiff::{SignedDuration, Timestamp, Zoned};
 
-use crate::commands::{Outcome, auto, sidebar};
+use crate::auto::{self, stall};
+use crate::decisions::questions::read_open_questions;
+use crate::decisions::waits::sync_marks_now;
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::Program;
+use crate::layout::sidebar;
+use crate::messages::queue::{self, Delivery, MessageCounts, Target};
+use crate::presence::away_file;
+use crate::sessions::{facts, hub_names};
+use crate::shared::Outcome;
 use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
-use crate::shared::messages::{self, Delivery, MessageCounts, Target};
-use crate::shared::questions::read_open_questions;
 use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames, RunFolder};
 use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in, list_run_folders};
 use crate::shared::{HubError, Tools};
-use crate::shared::{facts, hub_names};
 use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
-use jobs::{JobPaths, JobsMemory};
-use wait::WaitFile;
+use jobs::{JobFacts, JobPaths, JobsMemory};
+use share::SharePaths;
+use wake_after_job::WaitFile;
 
 pub use phone::PhoneBackoff;
 pub(crate) use phone::send_phone_notification;
@@ -81,6 +94,12 @@ const REMOTE_RESTORE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// How often the watch starts the jobs that are due.
 const JOBS_EVERY: Duration = Duration::from_secs(60);
+/// How often the watch sets and clears the "needs you" marks, so a
+/// mark with no wait behind it is gone within two minutes.
+const MARKS_EVERY: Duration = Duration::from_secs(60);
+
+/// How often the watch looks for new waits to tell the phone of.
+const NOTICES_EVERY: Duration = Duration::from_secs(60);
 
 /// How often the phone hears again of a stall that lasts.
 const STALL_ALERT_EVERY: SignedDuration = SignedDuration::from_mins(60);
@@ -95,6 +114,8 @@ pub(crate) const STALL_ALERT_MAX_AGE: SignedDuration = SignedDuration::from_hour
 const WATCH_FOLDER: &str = "hub";
 const LOCK_FILE: &str = "watch.lock";
 const LOG_FILE: &str = "watch.log";
+/// Gets the output of each `hub watch wake` the watch starts.
+const WAKE_LOG_FILE: &str = "wake.log";
 
 /// Starts each prod, so a worker tells it from a person's message.
 pub(crate) const PROD_PREFIX: &str = "hub watch: ";
@@ -119,6 +140,9 @@ pub struct WatchOptions {
     pub program: PathBuf,
     /// The job file and the folder where each job's runs are kept.
     pub jobs: JobPaths,
+    /// Where the share check reads its file and writes the clear
+    /// command's output.
+    pub share: SharePaths,
 }
 
 /// How `hub watch start` names its hub and starts the watch, built by
@@ -139,9 +163,18 @@ pub struct WatchStart {
 pub struct IdleClock {
     since: BTreeMap<String, (u64, Timestamp)>,
     context: BTreeMap<String, (u64, Option<u64>)>,
+    /// Since when no worker has worked, or `None` while one works or
+    /// before the first check. A job's `idle_for` counts from it.
+    no_work_since: Option<Timestamp>,
 }
 
 impl IdleClock {
+    /// Returns how long no worker has worked at `now`, or `None` while
+    /// one works or before the first check.
+    pub fn count_time_without_work(&self, now: Timestamp) -> Option<SignedDuration> {
+        self.no_work_since.map(|since| now.duration_since(since))
+    }
+
     /// Starts the clock of each agent that became idle or done, and
     /// forgets each agent that works, is blocked or is gone.
     fn update(&mut self, agents: &[Agent], now: Timestamp) {
@@ -177,6 +210,17 @@ impl IdleClock {
         self.context
             .insert(agent.name.clone(), (agent.state_seq, tokens));
         Ok(tokens)
+    }
+
+    /// Starts the count of time without work when no worker works, and
+    /// ends it when one does. The caller leaves hubs out, since a hub
+    /// that waits in `hub next` shows as working.
+    fn record_worker_activity(&mut self, is_any_working: bool, now: Timestamp) {
+        self.no_work_since = if is_any_working {
+            None
+        } else {
+            self.no_work_since.or(Some(now))
+        };
     }
 
     /// Tells whether the agent has sat in its present idle state for
@@ -226,13 +270,18 @@ struct RunWorkers {
 /// Takes the watch lock, then runs `check_once` and passes on the last
 /// update's result every `poll`. Each check also sets this machine's
 /// sidebar rows again, and fills in those of saved machines in the
-/// first check and every `REMOTE_RESTORE_EVERY` after. It removes old
-/// job runs once at start, and starts the due jobs in the first check
-/// and every `JOBS_EVERY` after. A second watch, such as one systemd
-/// started while `restart_stopped_watch` started another, waits here
-/// and takes over if the first ends. Each failure goes to `log` once
-/// while it lasts, and the next check runs, so a Herdr or file failure
-/// never ends the watch.
+/// first check and every `REMOTE_RESTORE_EVERY` after. It sets and
+/// clears the "needs you" marks from the wait list in the first check
+/// and every `MARKS_EVERY` after. It removes old job runs once at
+/// start, and starts the due jobs in the first check and every
+/// `JOBS_EVERY` after, each only while its guards hold. It starts
+/// the share check on a thread of its own and logs its lines. It
+/// starts `hub watch wake` as a child each minute, once the last one
+/// ended. A second watch, such as one systemd started while
+/// `restart_stopped_watch` started another, waits here and takes over
+/// if the first ends. Each failure goes to `log` once while it
+/// lasts, and the next check runs, so a Herdr or file failure never
+/// ends the watch.
 ///
 /// # Errors
 ///
@@ -258,15 +307,28 @@ pub fn run_watch(
     if let Err(error) = jobs::prune_old_runs(&options.jobs.folder, Timestamp::now()) {
         let _ = writeln!(log, "hub watch: {error}");
     }
+    let mut last_marks_sync: Option<Instant> = None;
+    // Kept until the next sync, so a failure that lasts is logged once.
+    let mut marks_failure: Option<String> = None;
+    let mut last_notice_check: Option<Instant> = None;
+    let mut notice_failure: Option<String> = None;
     let mut last_jobs_check: Option<Instant> = None;
     let mut job_failures = Vec::new();
     let mut jobs_memory = JobsMemory::default();
+    let share_lines =
+        share::watch_share_in_background(options.share.clone(), options.notifier.clone());
+    let mut wake_scan = None;
     let mut checks = 0;
     while options.checks.is_none_or(|limit| checks < limit) {
         let now = Zoned::now();
         let mut failures = match check_once(tools, options, &mut clock, &mut backoff, &now) {
             Ok(failures) => failures,
-            Err(error) => vec![error.to_string()],
+            Err(error) => {
+                // A check that failed read no worker, so it cannot say
+                // that none works.
+                clock.no_work_since = None;
+                vec![error.to_string()]
+            }
         };
         if let Err(error) = sidebar::sync_go_to_list(tools) {
             failures.push(format!("could not restore the sidebar: {error}"));
@@ -276,19 +338,45 @@ pub fn run_watch(
             last_remote_restore = Some(Instant::now());
         }
         failures.extend(remote_failures.iter().cloned());
+        if last_marks_sync.is_none_or(|synced| synced.elapsed() >= MARKS_EVERY) {
+            marks_failure = sync_marks_now(tools, now.timestamp())
+                .err()
+                .map(|error| format!("marks not synced: {error}"));
+            last_marks_sync = Some(Instant::now());
+        }
+        failures.extend(marks_failure.iter().cloned());
         if last_jobs_check.is_none_or(|checked| checked.elapsed() >= JOBS_EVERY) {
             // Read the time again, since the check and the sidebar
             // restore may have taken seconds since `now`.
+            let jobs_now = Zoned::now();
+            let no_work_for = clock.count_time_without_work(jobs_now.timestamp());
+            let away = away_file::read_away(tools.state_folder).state;
+            let facts = JobFacts {
+                local_time: jobs_now.time(),
+                no_work_for,
+                user_away: away.since.is_some(),
+            };
             job_failures = jobs::start_due_jobs(
                 &options.jobs,
                 &options.program,
                 &options.notifier,
-                Timestamp::now(),
+                jobs_now.timestamp(),
+                &facts,
                 &mut jobs_memory,
             );
             last_jobs_check = Some(Instant::now());
         }
         failures.extend(job_failures.iter().cloned());
+        failures.extend(share::take_share_lines(&share_lines));
+        // The scan reads the whole board, which can take over a
+        // minute, so it runs as a child and no check waits for it.
+        let wake_log = folder.join(WAKE_LOG_FILE);
+        failures.extend(wakeups::start_scan_when_idle(
+            &options.program,
+            &wake_log,
+            &mut wake_scan,
+            Instant::now(),
+        ));
         // The update's notice needs no Herdr, so it goes out while Herdr
         // is down too.
         if let Err(error) = update::pass_on_update_result(
@@ -300,6 +388,19 @@ pub fn run_watch(
         ) {
             failures.push(error.to_string());
         }
+        if last_notice_check.is_none_or(|checked| checked.elapsed() >= NOTICES_EVERY) {
+            notice_failure = notices::notify_new_waits(
+                tools,
+                &options.runs_folder,
+                &options.notifier,
+                &mut backoff,
+                &now,
+            )
+            .err()
+            .map(|error| format!("wait notice not sent: {error}"));
+            last_notice_check = Some(Instant::now());
+        }
+        failures.extend(notice_failure.iter().cloned());
         // A lasting failure, such as Herdr being down, would otherwise
         // fill the log every few seconds.
         for failure in failures
@@ -320,10 +421,10 @@ pub fn run_watch(
 /// lists Herdr's agents once and reads each run, passing on missed
 /// reports. In each run whose hub runs, it prods workers whose wait
 /// ended. Then it checks each worker in the run that claims it, the
-/// last run whose `hub launch` or `hub adopt` added it. It marks a
-/// claimed blocked worker "needs you" and prods a claimed idle one that
-/// owes a report, but only while the claiming run's hub runs. A wait
-/// open in any run keeps a worker from that prod. Last, it
+/// last run whose `hub start`, `hub launch` or `hub adopt` added it.
+/// It marks a claimed blocked worker "needs you" and prods a claimed
+/// idle one that owes a report, but only while the claiming run's hub
+/// runs. A wait open in any run keeps a worker from that prod. Last, it
 /// asks idle sessions past the handoff point to hand off, whether or
 /// not a run claims them, but only when every run log was read.
 /// Returns each failure, most of them led by their run folder, so one
@@ -392,6 +493,13 @@ pub fn check_once(
         .iter()
         .filter_map(|watched| watched.watch.hub.as_deref())
         .collect();
+    let is_any_worker_working = agents.iter().any(|agent| {
+        let has_hub_name = hub_names::is_hub_name(&agent.name);
+        let is_named_hub = hubs.contains(agent.name.as_str());
+        let is_working = agent.status == AgentStatus::Working;
+        !has_hub_name && !is_named_hub && is_working
+    });
+    clock.record_worker_activity(is_any_worker_working, now.timestamp());
     for agent in agents
         .iter()
         .filter(|agent| !hub_names::is_hub_name(&agent.name) && !hubs.contains(agent.name.as_str()))
@@ -436,7 +544,7 @@ pub fn check_once(
     // name, and the ask must never go to a hub's pane.
     if every_run_read {
         let held: Vec<_> = read_runs.iter().map(|(_, workers)| &workers.held).collect();
-        let asked = handoff_ask::ask_for_handoffs(
+        let asked = handoff_asks::ask_for_handoffs(
             tools,
             &agents,
             &hubs,
@@ -462,7 +570,7 @@ fn prod_waits_and_read_run(
     now: &Zoned,
     failures: &mut Vec<String>,
 ) -> Result<RunWorkers, HubError> {
-    let held = messages::count_messages(&watched.run)?;
+    let held = queue::count_messages(&watched.run)?;
     let open_waits = prod_ended_waits(tools, &watched.run, agents, &held, prodded, now, failures)?;
     let reported = watched.run.list_reported_names()?;
     Ok(RunWorkers {
@@ -475,13 +583,13 @@ fn prod_waits_and_read_run(
 /// Returns what a run whose hub is gone says about its workers, with
 /// every wait counted as open, and prods nobody.
 fn read_run_claims(watched: &WatchedRun) -> Result<RunWorkers, HubError> {
-    let open_waits = wait::list_waits(&watched.run)?
+    let open_waits = wake_after_job::list_waits(&watched.run)?
         .into_iter()
         .map(|wait| wait.name)
         .collect();
     Ok(RunWorkers {
         reported: watched.run.list_reported_names()?,
-        held: messages::count_messages(&watched.run)?,
+        held: queue::count_messages(&watched.run)?,
         open_waits,
     })
 }
@@ -569,7 +677,7 @@ fn prod_ended_waits(
     failures: &mut Vec<String>,
 ) -> Result<BTreeSet<String>, HubError> {
     let mut open = BTreeSet::new();
-    for wait in wait::list_waits(run)? {
+    for wait in wake_after_job::list_waits(run)? {
         match prod_if_wait_ended(tools, run, agents, held, prodded, &wait, now) {
             Ok(false) => {}
             Ok(true) => {
@@ -602,7 +710,7 @@ fn prod_if_wait_ended(
         // Herdr can leave a worker out of its list for a moment, as
         // after a restart, so its wait stays until its deadline.
         if now.timestamp() >= wait.deadline {
-            wait::remove_wait_if_unchanged(run, wait)?;
+            wake_after_job::remove_wait_if_unchanged(run, wait)?;
         }
         return Ok(false);
     };
@@ -613,7 +721,7 @@ fn prod_if_wait_ended(
     // Removing first means a removal that keeps failing cannot prod the
     // worker at every check. The worker may have written a newer wait
     // since the list.
-    wait::remove_wait_if_unchanged(run, wait)?;
+    wake_after_job::remove_wait_if_unchanged(run, wait)?;
     let text = format!("your wait ended, since {why}. Check the job and go on.");
     if prod_worker(tools, agent, held_count, &text)? {
         record_prod(run, agent, &format!("wait ended, {why}"), now)?;
@@ -628,10 +736,11 @@ fn count_held(held: &BTreeMap<String, MessageCounts>, name: &str) -> usize {
 }
 
 /// Returns when the report NAME owes the run became due, or `None` when
-/// it owes none. A report becomes due when `hub launch` or `hub adopt`
-/// adds the worker, and again when a message reaches it. A report
-/// written since then pays it, as does one an adopted worker wrote
-/// before the adopt. A name the run never added owes none.
+/// it owes none. A report becomes due when `hub start`, `hub launch`
+/// or `hub adopt` adds the worker, and again when a message reaches
+/// it. A report written since then pays it, as does one an adopted
+/// worker wrote before the adopt. A name the run never added owes
+/// none.
 fn find_owed_since(
     run: &RunFolder,
     memory: &Memory,
@@ -653,7 +762,7 @@ fn find_owed_since(
 /// not while the user is in the worker's pane, or while the hub holds
 /// a message for it.
 fn can_prod_now(agent: &Agent, held_count: usize) -> bool {
-    messages::choose_delivery(&Target::Live(agent.clone()), held_count) == Delivery::Now
+    queue::choose_delivery(&Target::Live(agent.clone()), held_count) == Delivery::Now
 }
 
 /// Has Herdr type the prod into the worker's pane, only when a held
@@ -682,7 +791,7 @@ fn prod_worker(
                 ..
             } = error
             {
-                messages::submit_pasted_text(tools.herdr, &agent.name);
+                queue::submit_pasted_text(tools.herdr, &agent.name);
             }
             Ok(true)
         }
@@ -960,6 +1069,22 @@ fn find_watched_runs(
     }
     runs.sort_by(|left, right| left.run.path().cmp(right.run.path()));
     Ok(runs)
+}
+
+/// Returns the name each run in `runs_folder` gives its hub. A hub
+/// that `hub watch start` named need not end in `-hub-N`.
+///
+/// # Errors
+///
+/// `HubError::File` when the folder or a run's log cannot be read.
+pub(crate) fn list_run_hubs(runs_folder: &Path) -> Result<BTreeSet<String>, HubError> {
+    let mut hubs = BTreeSet::new();
+    for run in list_run_folders(runs_folder)? {
+        if let Some(hub) = load_watch_memory(&run)?.hub {
+            hubs.insert(hub);
+        }
+    }
+    Ok(hubs)
 }
 
 /// Tells whether Herdr shows the agent idle or done.

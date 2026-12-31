@@ -17,6 +17,7 @@ To learn to use it, read [the documentation](docs/README.md).
 make build   # target/release/hub
 make check   # format, lint and test, as CI does
 make test
+make docs    # rewrite the generated pages
 ```
 
 ## Versions and releases
@@ -43,10 +44,10 @@ these rules, so an agent sees and taps exactly what the user does.
   scrolled off, the cards of a folded group and the cards behind
   `+ N more` have `hidden` true, `hidden_by` (`scroll`, `fold` or
   `more`) and `show`, the step to send next, such as
-  `tap group:todo` or `press pagedown`. An agent sends `show` and
+  `tap group:idle` or `press pagedown`. An agent sends `show` and
   finds the element in the reply until `hidden` is false. A far row
   can take many sends, and `show` can change on the way, such as
-  from `press pagedown` to `tap group:todo`. The cards of a folded
+  from `press pagedown` to `tap group:idle`. The cards of a folded
   group or behind `+ N more` come right after that line.
 - A tap finds the drawn element under it in that list. The live
   screen, `--send` and `--control` use the same lookup. `tap ID` on a

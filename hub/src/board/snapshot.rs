@@ -1,4 +1,4 @@
-//! Saves each read of the live board, so the next board draws the last
+//! Saves each read of the live board. The next board draws the last
 //! one at once while its own first read runs.
 
 use std::fs;

@@ -125,7 +125,7 @@ function formatRows(rows: HelpRow[], width: number): string[] {
  * `indent`. A word too long for one line is split, since Pi stops on a
  * line wider than the screen.
  */
-function wrapWords(text: string, width: number, indent: string): string[] {
+export function wrapWords(text: string, width: number, indent: string): string[] {
   const room = Math.max(1, width - indent.length);
   const words = text.split(" ").flatMap((word) => word.match(new RegExp(`.{1,${room}}`, "g")) ?? [word]);
   const lines: string[] = [];

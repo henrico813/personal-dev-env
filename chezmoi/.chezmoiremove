@@ -26,6 +26,7 @@
 # Only full installs these, so client removes what a full install left.
 .agents/skills/auto-run
 .agents/skills/card-writing
+.agents/skills/ci-development
 .agents/skills/cleanup-plan
 .agents/skills/code-documentation
 .agents/skills/comment-review
@@ -36,6 +37,9 @@
 .agents/skills/go-development
 .agents/skills/herdr-handoff
 .agents/skills/herdr-hub
+.agents/skills/hub-change
+.agents/skills/hub-map
+.agents/skills/hub-organize
 .agents/skills/implement-plan
 .agents/skills/nix-development
 .agents/skills/pull-request
@@ -48,6 +52,7 @@
 .agents/skills/skill-development
 .agents/skills/skill-lessons
 .agents/skills/tech-debt
+.agents/skills/terraform-development
 .agents/skills/tool-names
 .agents/skills/typescript-development
 .config/opencode/commands/cleanup_plan.md
@@ -113,3 +118,7 @@ Projects/CLAUDE.md
 .agents/skills/plain-direct-english/reference
 # herdr-hub renamed this file to blocked.md.
 .agents/skills/herdr-hub/references/waiting-on-others.md
+# Full installs no longer run the hourly lost-work list.
+.config/systemd/user/pde-sweep.service
+.config/systemd/user/pde-sweep.timer
+.local/bin/pde-sweep

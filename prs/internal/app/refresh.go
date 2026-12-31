@@ -108,12 +108,12 @@ func (r *refresher) refreshList(
 	ctx context.Context,
 	old cache.List,
 ) cache.List {
-	list, err := fetchList(ctx)
+	list, err := fetchAndSaveList(
+		ctx,
+		r.store,
+	)
 	if ctx.Err() != nil {
 		return old
-	}
-	if err == nil {
-		err = r.store.WriteList(list)
 	}
 	if err != nil {
 		r.writeState(old.FetchedAt)

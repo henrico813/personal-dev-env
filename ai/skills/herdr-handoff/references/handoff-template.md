@@ -9,6 +9,17 @@ it speaks to the new session as "you". One exception: leave `<file>`
 in the `hub report` bullet as it is. The new session puts its report
 file there each time.
 
+`hub start` writes a todo card's handoff from its own text, in
+`hub/src/sessions/starting.rs`. Four of that text's five Coordination
+bullets reword rules below: report only to the hub; use no
+question tool, with who a message comes from and what to report
+from the pane; send edit and merge requests only after the hub
+says so; and never close your own tab, with the unsaved check.
+The fifth is its own: the worker files a wait with `hub ask` or
+`hub flag` before it goes idle on something only the user can
+settle. It leaves out the rest, the long-job `hub wait` included.
+When you change one of those rules here, change it there too.
+
 ## Contents
 
 The outline's parts, in order: the title and opening lines, The
@@ -100,8 +111,8 @@ instead, as Coordination says.
   `hub report --run "<run folder>" <file>`, then end your turn. The
   command finds your agent name itself and replaces
   `report-<your agent name>.md` in <run folder> whole with <file>.
-  Never prompt "<this session's agent name>"; it learns of your
-  report when your turn ends.
+  Never prompt "<this session's agent name>" or wait for the user in
+  your own pane; it learns of your report when your turn ends.
 - <When this session keeps nothing and no hub runs: leave out the
   `hub report` bullet above, and say the new session asks the user in
   its own pane.>

@@ -12,7 +12,12 @@ file. `pde-installer install full` writes `github.json`, which names
 `pde-gh-write` files pull request writes under. It also writes
 `hub-rules.json`, which names `~/.local/bin/hub` as the adapter of
 `hub-rules`, the tool `hub rules add`, `change` and `end` file a
-change to a hub's `rules.md` under.
+change to a hub's `rules.md` under. `hub auto approve` files the start
+of an auto run under the same tool, with the action `start-auto-run`.
+And it writes `terms.json`, which
+names `~/.local/bin/terms`, a link to the checkout's `ci/terms`, as
+the adapter of `terms`, the tool an agent files a change to the
+privacy scan's block or allow list under.
 
 Each file has the same form. This complete file, saved as
 `tracker.json`, registers the tool `tracker`:
@@ -89,7 +94,7 @@ when:
 
 pdev never writes these files, and a request never names its program.
 The installer of a tool's adapter writes the tool's file, as
-`pde-installer` does for `github` and `hub-rules`, or you write it by
+`pde-installer` does for `github`, `hub-rules` and `terms`, or you write it by
 hand.
 
 The code is in `internal/approval/registry.go`.

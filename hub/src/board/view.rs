@@ -1,9 +1,9 @@
-//! Keeps what the board shows and changes it on keys, wheel turns and
-//! taps. The board opens on the glance page, and one view at a time
-//! opens over it. Nothing here touches the terminal, so `--print`,
-//! `--dump`, `--control` and the tests draw the same frame the user
-//! sees. Read `Board::show_reading`, `Board::handle_input` and
-//! `Board::render` first.
+//! Keeps what the board shows and changes it on input. Input is keys,
+//! wheel turns and taps. The board opens on the glance page, and one
+//! view at a time opens over it. Nothing here touches the terminal,
+//! so `--print`, `--dump`, `--control` and the tests draw the same
+//! frame the user sees. Read `Board::show_reading`,
+//! `Board::handle_input` and `Board::render` first.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,18 +19,18 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{ListState, Paragraph};
 
-use super::away;
 use super::draw::{self, ListScreen};
 use super::elements::{
     self, Action, Element, Kind, ScreenDump, build_back_element, build_text_element,
 };
 use super::glance::{self, Glance};
-use super::groups::{self, Group, Item, Target};
+use super::groups::{self, FilterAndSort, Group, Item, Target};
 use super::panels::{self, GLANCE_HELP, Panel, PanelText, WIDE_COLUMNS};
 use super::queue::{BoardReading, NO_HUB};
 use super::sessions::{self, SessionGroup};
 use super::since;
-use crate::external::cards::{CardKey, CardNote};
+use super::since_events;
+use crate::external::cards::{CardKey, CardNote, Stage};
 
 /// How many items an open group shows before its `+ N more` line.
 /// WAITING ON YOU and IN REVIEW show `LONG_GROUP_LIMIT`, so a phone
@@ -41,16 +41,25 @@ const LONG_GROUP_LIMIT: usize = 6;
 /// How many lines one wheel turn moves.
 const WHEEL_STEP: isize = 3;
 
-/// How long input must pause before Enter jumps or y cleans, so a
-/// held key never acts.
+/// How long input must pause before Enter jumps or starts a card, or
+/// y cleans, so a held key never acts.
 const REST: Duration = Duration::from_millis(700);
 
-/// How long the clean dialog must be open before y runs the clean
-/// pass, so a y typed ahead never closes sessions.
+/// How long the clean or start dialog must be open before y or Enter
+/// acts, so a key typed ahead closes no session and starts no card.
 const CONFIRM_WAIT: Duration = Duration::from_secs(1);
 
 /// The clean dialog's bottom line.
 const CONFIRM_HINT: &str = "y close and park  n cancel";
+
+/// The start dialog's top line.
+const START_TITLE: &str = "start a worker";
+
+/// The start dialog's bottom line.
+const START_HINT: &str = "Enter / Esc";
+
+/// What a todo card's details page shows while its model is read.
+const READING_MODEL: &str = "reading the model";
 
 /// What the board does after one input.
 #[derive(Debug, PartialEq, Eq)]
@@ -58,7 +67,7 @@ pub(crate) enum Step {
     Stay,
     /// Read the hub's state again now.
     Refresh,
-    /// Read this card's note for the open details page.
+    /// Read this card's note and timeline for the open details page.
     ReadCard(CardKey),
     /// Show this session in Herdr, through `Herdr::focus_agent`.
     Jump(String),
@@ -68,6 +77,20 @@ pub(crate) enum Step {
     Clean {
         runs: Vec<PathBuf>,
         names: Vec<String>,
+    },
+    /// Read the model that would start this todo card's worker, in
+    /// the one run of `runs` that is not an auto run, and answer
+    /// through `Board::show_start_preview`.
+    PreviewStart {
+        runs: Vec<PathBuf>,
+        key: CardKey,
+    },
+    /// Start this card's worker on `model`, both of which the start
+    /// dialog showed, in `run`, where that model was read.
+    StartCard {
+        run: PathBuf,
+        key: CardKey,
+        model: String,
     },
     Quit,
 }
@@ -138,6 +161,45 @@ enum Page {
     /// The clean pass's lines, or `cleaning` until they come. Keys and
     /// taps act as on a details page.
     Cleaned(Details),
+    /// The start dialog. `--dump` names it `confirm` and its rows
+    /// `confirm:N`, as it does the clean dialog's.
+    Start(StartDialog),
+}
+
+/// The run and the model a todo card's worker would start with, which
+/// `read_start_model` reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartPlan {
+    /// The one running hub's folder that is not an auto run.
+    pub run: PathBuf,
+    /// The model `hub start` picks there, such as `fast-model`.
+    pub model: String,
+}
+
+/// The start dialog, which opens on a todo card's details page once s
+/// has read the model. It keeps the card, the project and the model
+/// it shows, and the run, so a read while it is open cannot change
+/// what Enter starts.
+struct StartDialog {
+    /// When the model's answer opened it, for `CONFIRM_WAIT`.
+    opened: Instant,
+    /// The run the worker starts in, the one the model was read in.
+    run: PathBuf,
+    key: CardKey,
+    project: String,
+    model: String,
+}
+
+/// What s needs on a todo card's details page.
+pub(super) struct StartOffer {
+    key: CardKey,
+    project: String,
+    /// True from s until the model's answer comes, so a second s asks
+    /// nothing and a late answer for another page is dropped.
+    is_reading_model: bool,
+    /// The line pinned above the page's hint, `reading the model` or
+    /// why the card did not start.
+    pub note: Option<String>,
 }
 
 /// The clean dialog c opens. It keeps the list c made, so a read
@@ -155,14 +217,27 @@ struct Confirm {
     names: Vec<String>,
 }
 
+/// What the board read for one card's details page.
+pub(crate) struct CardReading {
+    pub note: CardNote,
+    /// The Log and event lines `hub timeline` prints, oldest first.
+    /// Empty when the last 7 days hold nothing, and the one line
+    /// `could not read the timeline: REASON` when the timeline could
+    /// not be built.
+    pub timeline: Vec<String>,
+}
+
 /// A full-screen page about one item.
 pub(super) struct Details {
     /// The page's lines, not yet wrapped.
     pub lines: Vec<String>,
     /// How many wrapped lines are scrolled off the top.
     pub scroll: usize,
-    /// The card whose note is being read for this page.
+    /// The card whose note and timeline are being read for this page.
     reading: Option<CardKey>,
+    /// What s starts from this page, or `None` when the page is not a
+    /// todo card's.
+    pub start: Option<StartOffer>,
 }
 
 /// What the screen shows, and which line is chosen.
@@ -172,6 +247,8 @@ pub(crate) struct Board {
     open: BTreeSet<Group>,
     /// Open groups that show every item, past `GROUP_LIMIT`.
     shown_in_full: BTreeSet<Group>,
+    /// Page 6's project filter and sort, which `f` and `o` change.
+    filter_and_sort: FilterAndSort,
     lines: Vec<Line>,
     list: ListState,
     page: Page,
@@ -227,11 +304,13 @@ impl Board {
                 Group::NeedsYou,
                 Group::Working,
                 Group::NoWorker,
-                Group::Todo,
+                Group::Ready,
+                Group::WaitingOnDep,
                 Group::InReview,
                 Group::OtherPrs,
             ]),
             shown_in_full: BTreeSet::new(),
+            filter_and_sort: FilterAndSort::default(),
             lines: Vec::new(),
             list: ListState::default(),
             page: Page::List,
@@ -266,7 +345,7 @@ impl Board {
         };
         self.status = format!("read {} {:.1}s", queue.read_at, queue.took.as_secs_f32());
         self.rebuild_keeping_choice(|board| {
-            board.groups = groups::build_groups(&queue);
+            board.groups = build_page_groups(&queue, &board.filter_and_sort);
             // A session gone since the last read can no longer be jumped to.
             board.chosen_session = board
                 .chosen_session
@@ -316,6 +395,16 @@ impl Board {
         self.list.select((!self.lines.is_empty()).then_some(place));
     }
 
+    /// Lists the groups again from the read the board holds, after `f`
+    /// or `o` changed page 6's filter or sort.
+    fn relist_groups(&mut self) {
+        self.rebuild_keeping_choice(|board| {
+            if let Some(queue) = &board.queue {
+                board.groups = build_page_groups(queue, &board.filter_and_sort);
+            }
+        });
+    }
+
     /// Marks the board as reading, until the next `show_reading`.
     pub(crate) fn note_reading(&mut self) {
         self.status = "reading".to_owned();
@@ -328,7 +417,54 @@ impl Board {
             lines,
             scroll: 0,
             reading: None,
+            start: None,
         });
+    }
+
+    /// Shows a start's lines on their own page, over any page open,
+    /// since the user asked for them with Enter.
+    pub(crate) fn show_start_output(&mut self, lines: Vec<String>) {
+        self.page = Page::Details(Details {
+            lines,
+            scroll: 0,
+            reading: None,
+            start: None,
+        });
+    }
+
+    /// Opens the start dialog at `now` with the run and model read for
+    /// `key`, or shows on the card's details page why it cannot start.
+    /// An answer for a page the user already left is dropped.
+    pub(crate) fn show_start_preview(
+        &mut self,
+        key: &CardKey,
+        plan: Result<StartPlan, String>,
+        now: Instant,
+    ) {
+        let Page::Details(Details {
+            start: Some(offer), ..
+        }) = &mut self.page
+        else {
+            return;
+        };
+        let is_awaited = offer.is_reading_model && offer.key == *key;
+        if !is_awaited {
+            return;
+        }
+        offer.is_reading_model = false;
+        match plan {
+            Ok(plan) => {
+                let dialog = StartDialog {
+                    opened: now,
+                    run: plan.run,
+                    key: offer.key.clone(),
+                    project: offer.project.clone(),
+                    model: plan.model,
+                };
+                self.page = Page::Start(dialog);
+            }
+            Err(reason) => offer.note = Some(reason),
+        }
     }
 
     /// Shows `text` at the end of the bottom line, until the next read.
@@ -336,9 +472,12 @@ impl Board {
         self.status = text;
     }
 
-    /// Fills the open details page with the card note it asked for. A
-    /// note for a page the user already left is dropped.
-    pub(crate) fn show_card_note(&mut self, key: &CardKey, note: Result<CardNote, String>) {
+    /// Fills the open details page with the card reading it asked
+    /// for, which is the card's own lines and then its timeline under
+    /// `TIMELINE`. A reading for a page the user already left is
+    /// dropped. After a failed read the page keeps the note the board's
+    /// reading holds.
+    pub(crate) fn show_card_reading(&mut self, key: &CardKey, read: Result<CardReading, String>) {
         let Page::Details(details) = &mut self.page else {
             return;
         };
@@ -348,15 +487,24 @@ impl Board {
         details.reading = None;
         let found = self.queue.iter().find_map(|queue| {
             let card = queue.cards.iter().find(|card| card.key == *key)?;
-            Some((card, &queue.sessions))
+            Some((card, &queue.sessions, queue.notes.get(key)))
         });
-        if let Some((card, sessions)) = found {
-            details.lines = groups::describe_card(card, sessions, note.as_ref().ok());
+        if let Some((card, sessions, held_note)) = found {
+            let read_note = read.as_ref().ok().map(|read| &read.note);
+            details.lines = groups::describe_card(card, sessions, read_note.or(held_note));
         }
-        if let Err(reason) = note {
-            details
+        match read {
+            Ok(read) => {
+                details.lines.push(String::new());
+                details.lines.push("TIMELINE".to_owned());
+                if read.timeline.is_empty() {
+                    details.lines.push("nothing in the last 7 days".to_owned());
+                }
+                details.lines.extend(read.timeline);
+            }
+            Err(reason) => details
                 .lines
-                .push(format!("could not read the card: {reason}"));
+                .push(format!("could not read the card: {reason}")),
         }
     }
 
@@ -368,8 +516,8 @@ impl Board {
     }
 
     /// Does what `handle_input` does for an input that came at `now`.
-    /// Enter on the sessions panel and y in the dialog act only after
-    /// `REST`.
+    /// Enter on the sessions panel, y in the clean dialog and Enter in
+    /// the start dialog act only after `REST`.
     pub(crate) fn handle_input_at(&mut self, input: &Event, now: Instant) -> Step {
         let rested = self
             .last_input
@@ -388,7 +536,7 @@ impl Board {
     }
 
     /// Draws the open page over the whole frame. That page is a details
-    /// page, the clean dialog, the open view or the glance page.
+    /// page, the clean or start dialog, the open view or the glance page.
     pub(crate) fn render(&mut self, frame: &mut Frame) {
         let was_wide = self.area.width >= WIDE_COLUMNS;
         self.area = frame.area();
@@ -399,6 +547,10 @@ impl Board {
         }
         if let Page::Confirm(_) = self.page {
             self.draw_confirm(frame);
+            return;
+        }
+        if let Page::Start(_) = self.page {
+            self.draw_start_dialog(frame);
             return;
         }
         match self.view {
@@ -439,9 +591,12 @@ impl Board {
         if let Page::Confirm(_) = self.page {
             return self.build_confirm_elements();
         }
+        if let Page::Start(_) = self.page {
+            return self.build_start_dialog_elements();
+        }
         match self.view {
             None => glance::build_glance_elements(self.area, &self.build_glance()),
-            Some(panel @ (Panel::Waiting | Panel::Active | Panel::Review)) => {
+            Some(panel @ (Panel::Waiting | Panel::Active | Panel::Review | Panel::Queue)) => {
                 draw::build_list_elements(&self.build_list_screen(panel), self.area, &self.list)
             }
             Some(panel) => self.build_view_elements(panel),
@@ -455,7 +610,7 @@ impl Board {
         let page = match self.page {
             Page::List => "list",
             Page::Details(_) => "details",
-            Page::Confirm(_) => "confirm",
+            Page::Confirm(_) | Page::Start(_) => "confirm",
             Page::Cleaned(_) => "clean",
         };
         ScreenDump {
@@ -522,8 +677,8 @@ impl Board {
     }
 
     /// Returns the events SINCE YOU LEFT shows.
-    fn select_away_events<'a>(&self, queue: &'a BoardReading) -> &'a [away::AwayEvent] {
-        away::find_events_since(&queue.events, self.since)
+    fn select_away_events<'a>(&self, queue: &'a BoardReading) -> &'a [since_events::AwayEvent] {
+        since_events::find_events_since(&queue.events, self.since)
     }
 
     /// Returns page 2's lines, `width` columns wide, each with the row
@@ -577,17 +732,18 @@ impl Board {
         })
     }
 
-    /// Draws `panel`'s page over the whole frame. Pages 1, 3 and 5 are
-    /// lists. Pages 2 and 4 have the breadcrumb on top and the bottom
+    /// Draws `panel`'s page over the whole frame. Pages 1, 3, 5 and 6
+    /// are lists. Pages 2 and 4 have the breadcrumb on top and the bottom
     /// hint, with page 4's fault and gauge rows above its sessions.
     fn draw_view(&mut self, frame: &mut Frame, panel: Panel) {
-        if let Panel::Waiting | Panel::Active | Panel::Review = panel {
+        if let Panel::Waiting | Panel::Active | Panel::Review | Panel::Queue = panel {
             // Built field by field, since `self.list` is borrowed
             // mutably beside it.
             let screen = ListScreen {
                 panel,
                 groups: &self.groups,
                 lines: &self.lines,
+                filter_and_sort: &self.filter_and_sort,
                 queue: self.queue.as_ref(),
                 status: &self.status,
                 color: self.color,
@@ -745,12 +901,15 @@ impl Board {
             lines: help.iter().map(|line| (*line).to_owned()).collect(),
             scroll: 0,
             reading: None,
+            start: None,
         });
     }
 
-    /// Quits, asks for a read, moves the choice or acts on it. Enter on
-    /// the sessions panel and y in the clean dialog act only when
-    /// `rested`, and `now` times the clean dialog.
+    /// Quits, asks for a read, moves the choice or acts on it, and on
+    /// page 6 moves the project filter on with f or switches the sort
+    /// with o. Enter on the sessions panel, y in the clean dialog and
+    /// Enter in the start dialog act only when `rested`, and `now`
+    /// times both dialogs.
     fn handle_key(&mut self, key: &KeyEvent, now: Instant, rested: bool) -> Step {
         let ctrl_c =
             key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
@@ -759,6 +918,9 @@ impl Board {
         }
         if let Page::Confirm(_) = self.page {
             return self.answer_confirm(key, now, rested);
+        }
+        if let Page::Start(_) = self.page {
+            return self.answer_start_dialog(key, now, rested);
         }
         if key.code == KeyCode::Char('r') {
             return Step::Refresh;
@@ -770,6 +932,7 @@ impl Board {
                     self.page = Page::List;
                     Step::Stay
                 }
+                KeyCode::Char('s') => self.ask_start_preview(),
                 KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
                 KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
                 KeyCode::PageDown => self.scroll(page_size),
@@ -777,6 +940,7 @@ impl Board {
                 _ => Step::Stay,
             };
         }
+        let on_queue_page = self.view == Some(Panel::Queue);
         match key.code {
             KeyCode::Tab => {
                 match self
@@ -788,8 +952,20 @@ impl Board {
                 }
                 return Step::Stay;
             }
-            KeyCode::Char(digit @ '1'..='5') => {
+            KeyCode::Char(digit @ '1'..='6') => {
                 self.open_view(Panel::ALL[usize::from(digit as u8 - b'1')]);
+                return Step::Stay;
+            }
+            KeyCode::Char('f') if on_queue_page => {
+                if let Some(queue) = &self.queue {
+                    self.filter_and_sort.show_next_project(queue);
+                }
+                self.relist_groups();
+                return Step::Stay;
+            }
+            KeyCode::Char('o') if on_queue_page => {
+                self.filter_and_sort.toggle_sort();
+                self.relist_groups();
                 return Step::Stay;
             }
             KeyCode::Char('?') => {
@@ -811,7 +987,7 @@ impl Board {
             // The glance page picks its lines as the list pages do. Esc
             // on it does nothing, since a phone's Esc is easy to hit by
             // mistake.
-            None | Some(Panel::Waiting | Panel::Active | Panel::Review) => {}
+            None | Some(Panel::Waiting | Panel::Active | Panel::Review | Panel::Queue) => {}
             Some(Panel::Since) => {
                 match key.code {
                     KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
@@ -855,7 +1031,7 @@ impl Board {
     /// fold row folds or unfolds, a session row only chooses, and the
     /// bar jumps. Any tap on another page goes back to the list.
     fn tap(&mut self, column: u16, row: u16) -> Step {
-        if let Page::Details(_) | Page::Cleaned(_) | Page::Confirm(_) = self.page {
+        if let Page::Details(_) | Page::Cleaned(_) | Page::Confirm(_) | Page::Start(_) = self.page {
             self.page = Page::List;
             return Step::Stay;
         }
@@ -958,9 +1134,9 @@ impl Board {
         }
     }
 
-    /// Opens an item's details page. A card whose note the read did
-    /// not get shows what `Cards::list_cards` gave, and asks for its
-    /// note.
+    /// Opens an item's details page. A card's page asks for a read of
+    /// its note and timeline. Until the answer comes it shows the note
+    /// the board's reading holds, or what `Cards::list_cards` gave.
     fn open_details(&mut self, group: Group, index: usize) -> Step {
         let (Some(queue), Some(item)) = (&self.queue, self.find_item(group, index)) else {
             return Step::Stay;
@@ -971,18 +1147,64 @@ impl Board {
         };
         let note = card.and_then(|key| queue.notes.get(key));
         let mut lines = groups::describe_item(queue, item.target, note);
-        let reading = card.filter(|_| note.is_none()).cloned();
+        let reading = card.cloned();
         if reading.is_some() {
+            let waiting = if note.is_some() {
+                "reading the timeline"
+            } else {
+                "reading the card"
+            };
             lines.push(String::new());
-            lines.push("reading the card".to_owned());
+            lines.push(waiting.to_owned());
         }
+        let todo_card = match item.target {
+            Target::Card(at) => Some(&queue.cards[at]).filter(|card| card.stage == Stage::Todo),
+            _ => None,
+        };
+        let start = todo_card.map(|card| StartOffer {
+            key: card.key.clone(),
+            project: card.project.clone(),
+            is_reading_model: false,
+            note: None,
+        });
         let step = reading.clone().map_or(Step::Stay, Step::ReadCard);
         self.page = Page::Details(Details {
             lines,
             scroll: 0,
             reading,
+            start,
         });
         step
+    }
+
+    /// Asks for the model that would start the open page's todo card,
+    /// and sends the reading's runs for the reader to pick one from.
+    /// With no hub running the page says so and nothing is asked, and
+    /// a second s while the answer is awaited does nothing.
+    fn ask_start_preview(&mut self) -> Step {
+        let Page::Details(Details {
+            start: Some(offer), ..
+        }) = &mut self.page
+        else {
+            return Step::Stay;
+        };
+        if offer.is_reading_model {
+            return Step::Stay;
+        }
+        let runs = self
+            .queue
+            .as_ref()
+            .map_or_else(Vec::new, |queue| queue.runs.clone());
+        if runs.is_empty() {
+            offer.note = Some(NO_HUB.to_owned());
+            return Step::Stay;
+        }
+        offer.is_reading_model = true;
+        offer.note = Some(READING_MODEL.to_owned());
+        Step::PreviewStart {
+            runs,
+            key: offer.key.clone(),
+        }
     }
 
     /// Moves the choice `steps` lines down, or up when negative,
@@ -1010,7 +1232,7 @@ impl Board {
     fn scroll(&mut self, steps: isize) -> Step {
         match &mut self.page {
             Page::List => match self.view {
-                None | Some(Panel::Waiting | Panel::Active | Panel::Review) => {
+                None | Some(Panel::Waiting | Panel::Active | Panel::Review | Panel::Queue) => {
                     self.move_choice(steps);
                 }
                 Some(Panel::Machine) => {
@@ -1025,7 +1247,7 @@ impl Board {
             Page::Details(details) | Page::Cleaned(details) => {
                 details.scroll = details.scroll.saturating_add_signed(steps);
             }
-            Page::Confirm(_) => {}
+            Page::Confirm(_) | Page::Start(_) => {}
         }
         Step::Stay
     }
@@ -1072,8 +1294,7 @@ impl Board {
             self.page = Page::List;
             return Step::Stay;
         }
-        let open_for = now.saturating_duration_since(confirm.opened);
-        if open_for < CONFIRM_WAIT || !rested {
+        if !is_confirm_ready(confirm.opened, now, rested) {
             return Step::Stay;
         }
         let names = confirm.names.clone();
@@ -1122,6 +1343,78 @@ impl Board {
             rows.push(format!("+ {more} more"));
         }
         (confirm.title.clone(), rows)
+    }
+
+    /// Asks on Enter for the start of the dialog's card on the model
+    /// the dialog shows, in the run that model was read in. Enter
+    /// counts once the dialog has been open `CONFIRM_WAIT` and no
+    /// input came in the `REST` before it, since the dialog opens up
+    /// to a minute after s, over a page where Enter goes back. An
+    /// Enter sooner does nothing, and any other key closes the dialog.
+    fn answer_start_dialog(&mut self, key: &KeyEvent, now: Instant, rested: bool) -> Step {
+        let Page::Start(dialog) = &self.page else {
+            return Step::Stay;
+        };
+        if key.code != KeyCode::Enter {
+            self.page = Page::List;
+            return Step::Stay;
+        }
+        if !is_confirm_ready(dialog.opened, now, rested) {
+            return Step::Stay;
+        }
+        let step = Step::StartCard {
+            run: dialog.run.clone(),
+            key: dialog.key.clone(),
+            model: dialog.model.clone(),
+        };
+        let starting = format!("starting {}", dialog.key.as_str());
+        self.show_start_output(vec![starting]);
+        step
+    }
+
+    /// Draws the start dialog over the whole frame.
+    fn draw_start_dialog(&self, frame: &mut Frame) {
+        let [top, middle, bottom] = draw::split_screen(frame.area());
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        frame.render_widget(Paragraph::new(START_TITLE).style(bold), top);
+        let shown: Vec<ratatui::text::Line> = self
+            .format_start_question(middle.width)
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        frame.render_widget(Paragraph::new(shown), middle);
+        frame.render_widget(Paragraph::new(START_HINT).style(bold), bottom);
+    }
+
+    /// Returns the start dialog's elements as `draw_start_dialog` drew
+    /// them.
+    fn build_start_dialog_elements(&self) -> Vec<Element> {
+        let [top, middle, bottom] = draw::split_screen(self.area);
+        let rows = self.format_start_question(middle.width);
+        let mut elements = vec![build_text_element("title", START_TITLE, top)];
+        elements.extend(rows.iter().zip(middle.y..middle.bottom()).enumerate().map(
+            |(number, (row, y))| {
+                build_text_element(&format!("confirm:{number}"), row, Rect { y, ..middle })
+            },
+        ));
+        elements.push(build_text_element("hint", START_HINT, bottom));
+        elements
+    }
+
+    /// Returns the start dialog's question, such as `Start DEMO-12 in
+    /// Demo on fast-model?`, wrapped to `width` columns, so a long
+    /// model name moves to the next line and is never cut.
+    fn format_start_question(&self, width: u16) -> Vec<String> {
+        let Page::Start(dialog) = &self.page else {
+            return Vec::new();
+        };
+        let question = format!(
+            "Start {} in {} on {}?",
+            dialog.key.as_str(),
+            dialog.project,
+            dialog.model
+        );
+        draw::wrap_text(&question, usize::from(width))
     }
 
     /// Chooses the session `steps` rows down the sessions view, or up
@@ -1257,6 +1550,7 @@ impl Board {
             panel,
             groups: &self.groups,
             lines: &self.lines,
+            filter_and_sort: &self.filter_and_sort,
             queue: self.queue.as_ref(),
             status: &self.status,
             color: self.color,
@@ -1306,6 +1600,22 @@ impl Board {
     }
 }
 
+/// Returns whether a dialog opened at `opened` may act on the key that
+/// came at `now`. It must have been open `CONFIRM_WAIT` and the input
+/// must be `rested`, so a key typed ahead or held confirms nothing.
+fn is_confirm_ready(opened: Instant, now: Instant, rested: bool) -> bool {
+    let open_for = now.saturating_duration_since(opened);
+    open_for >= CONFIRM_WAIT && rested
+}
+
+/// Returns every page's groups from `queue`, with page 6's three
+/// filtered and sorted as `shown` says.
+fn build_page_groups(queue: &BoardReading, shown: &FilterAndSort) -> Vec<(Group, Vec<Item>)> {
+    let mut all = groups::build_groups(queue);
+    all.extend(groups::build_queue_groups(queue, shown));
+    all
+}
+
 /// Returns `area` split into its top `rows` rows and the rest, which
 /// keeps at least one row.
 fn split_rows_off_top(area: Rect, rows: usize) -> [Rect; 2] {
@@ -1324,13 +1634,26 @@ pub(super) mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
-    use crate::board::away::AwayEvent;
+    use crate::board::card_state::{CardState, NextStep, Readiness};
     use crate::board::machine::{Gauges, Usage};
-    use crate::board::pull_requests::{CheckResult, PullRequestLine};
+    use crate::board::pull_request_list::{CheckResult, PullRequestLine};
     use crate::board::queue::{CardLine, SessionLine, SessionRow};
+    use crate::board::since_events::AwayEvent;
+    use crate::decisions::questions::OpenQuestion;
     use crate::external::cards::Stage;
-    use crate::shared::lifecycle::{KeptReason, Lifecycle};
-    use crate::shared::questions::OpenQuestion;
+    use crate::sessions::lifecycle::{KeptReason, Lifecycle};
+
+    /// The state of a todo card with `readiness`, whose next step is
+    /// `next`.
+    fn make_todo_state(readiness: Readiness, next: NextStep) -> CardState {
+        CardState {
+            readiness,
+            next,
+            next_detail: None,
+            needs_owner: next.needs_owner(),
+            work_summary: None,
+        }
+    }
 
     /// A board reading with five cards in progress, one needing the user's
     /// review, a question, a session that waits on the user as the
@@ -1355,6 +1678,14 @@ pub(super) mod tests {
             project: "Demo".to_owned(),
             title: title.to_owned(),
             workers: workers.iter().map(|name| (*name).to_owned()).collect(),
+            state: None,
+        };
+        let reviewed_state = CardState {
+            readiness: Readiness::InReview,
+            next: NextStep::ReviewPr,
+            next_detail: Some("PR #301".to_owned()),
+            needs_owner: true,
+            work_summary: None,
         };
         let reviewed_note = CardNote {
             title: "Retry a failed upload twice, then show the error".to_owned(),
@@ -1394,13 +1725,19 @@ pub(super) mod tests {
                     &[],
                 ),
                 make_card("DEMO-KB-005", Stage::Active, "Rotate the backup keys", &[]),
-                make_card(
-                    "DEMO-KB-010",
-                    Stage::InReview,
-                    "Retry a failed upload twice, then show the error",
-                    &["docs-fix"],
-                ),
-                make_card("DEMO-KB-020", Stage::Todo, "Sort ready cards", &[]),
+                CardLine {
+                    state: Some(reviewed_state),
+                    ..make_card(
+                        "DEMO-KB-010",
+                        Stage::InReview,
+                        "Retry a failed upload twice, then show the error",
+                        &["docs-fix"],
+                    )
+                },
+                CardLine {
+                    state: Some(make_todo_state(Readiness::Ready, NextStep::PickUp)),
+                    ..make_card("DEMO-KB-020", Stage::Todo, "Sort ready cards", &[])
+                },
                 make_card("OPS-KB-001", Stage::Draft, "Watch the disks", &[]),
             ],
             // Cards 004 and 005 are done, and `make_fold_reading` names them.
@@ -1506,6 +1843,9 @@ pub(super) mod tests {
             problems: Vec::new(),
             pull_requests: None,
             board: None,
+            approvals: Vec::new(),
+            waits: Vec::new(),
+            session_questions: Vec::new(),
         }
     }
 
@@ -1555,13 +1895,14 @@ pub(super) mod tests {
 
     /// The phone's first screen, 40 by 16, must show with no key
     /// pressed what waits on the user, what happened since the last
-    /// visit, what is at work and what is in review, in that order,
-    /// with each block's key. A fault comes first, so the user sees a
-    /// stopped watcher before trusting the rows below it. A block cut
-    /// off, or a fold row that miscounts, hides work from the user.
+    /// visit, what is at work, what is in review and how many todo
+    /// cards can start, in that order, with each block's key. A fault
+    /// comes first, so the user sees a stopped watcher before trusting
+    /// the rows below it. A block cut off, or a fold row or a QUEUE
+    /// count that miscounts, hides work from the user.
     #[test]
     fn render_lines_glance_shows_faults_then_blocks() {
-        let mut queue = make_sample_reading();
+        let mut queue = make_queue_reading();
         queue.problems = vec!["hub watcher stopped".to_owned()];
         let mut board = Board::new(false);
         board.show_reading(Ok(queue));
@@ -1583,7 +1924,7 @@ pub(super) mod tests {
             " DEMO-KB-004 Lint every Dockerfile in t~",
             "   + 3 more, none at work",
             "IN REVIEW  1                         [5]",
-            "",
+            "QUEUE  3 todo · 2 ready              [6]",
             "4 sessions and machine            ? help",
         ];
         assert_eq!(lines, expected);
@@ -1850,7 +2191,7 @@ pub(super) mod tests {
         board.handle_input(&press(KeyCode::PageDown));
         let cells = render_cells(&mut board);
 
-        let style = find_words_cell_style(&cells, "IN REVIEW");
+        let style = find_words_cell_style(&cells, "QUEUE");
         assert!(style.add_modifier.contains(Modifier::REVERSED));
     }
 
@@ -1992,12 +2333,11 @@ pub(super) mod tests {
         assert_eq!(hidden, expected);
     }
 
-    /// The user reads page 3 on a phone, 40 by 16. The cards at work
-    /// come first, then those with no worker, while idle cards and
-    /// drafts stay folded. A card whose worker waits on the user is
-    /// idle, since no worker is at work on it. A row cut without
-    /// `~`, a wrong word, or a group out of order hides what the user
-    /// looks for.
+    /// Page 3 on a phone, 40 by 16, must list the cards at work, then
+    /// those with no worker, then the idle cards folded, a card whose
+    /// worker waits on the user among them, and no todo or draft card,
+    /// since page 6 lists those. A row cut without `~`, a wrong word or
+    /// a group out of order hides what the user looks for.
     #[test]
     fn render_lines_groups_folds_and_cuts_rows() {
         let mut board = make_active_board();
@@ -2012,9 +2352,9 @@ pub(super) mod tests {
             " none DEMO-KB-004 Lint every Do~ Demo",
             " none DEMO-KB-005 Rotate the ba~ Demo",
             "> IDLE 2",
-            "v UP NEXT 1",
-            " none DEMO-KB-020 Sort ready ca~ Demo",
-            "> DRAFT 1",
+            "",
+            "",
+            "",
             "",
             "",
             "",
@@ -2046,22 +2386,22 @@ pub(super) mod tests {
     /// the rest, or the cards past the first four cannot be reached.
     #[test]
     fn handle_input_taps_fold_and_show_more() {
-        let (mut board, lines) = draw_active_page(make_many_ready_reading(), 16);
+        let (mut board, lines) = draw_queue_page(make_many_ready_reading());
 
-        board.handle_input(&tap_on(&lines, "v WORKING"));
+        board.handle_input(&tap_on(&lines, "v READY"));
         let folded = board.render_lines(40, 16);
-        board.handle_input(&tap_on(&folded, "> WORKING"));
+        board.handle_input(&tap_on(&folded, "> READY"));
         let opened = board.render_lines(40, 16);
         board.handle_input(&tap_on(&opened, "+ 1 more"));
         let in_full = board.render_lines(40, 16);
 
-        assert_eq!(folded[1..3], ["> WORKING 1", "v NO WORKER 2"]);
+        assert_eq!(folded[1..3], ["> READY 5", "v WAITING ON DEP 0"]);
         assert_eq!(opened, lines);
-        assert_eq!(in_full[12], " none DEMO-KB-024 Ready card 24  Demo");
+        assert_eq!(in_full[6], " none DEMO-KB-024 Ready card 24  Demo");
     }
 
-    /// `make_sample_reading` with four more cards ready to start, so UP
-    /// NEXT holds five and page 3 at 40x16 shows four with `+ 1 more`.
+    /// `make_sample_reading` with four more cards ready to start, so
+    /// READY holds five and page 6 at 40x16 shows four with `+ 1 more`.
     fn make_many_ready_reading() -> BoardReading {
         let mut queue = make_sample_reading();
         queue.cards.extend((21..=24).map(|number| CardLine {
@@ -2070,8 +2410,216 @@ pub(super) mod tests {
             project: "Demo".to_owned(),
             title: format!("Ready card {number}"),
             workers: Vec::new(),
+            state: Some(make_todo_state(Readiness::Ready, NextStep::PickUp)),
         }));
         queue
+    }
+
+    /// Returns a board that shows `queue` with page 6 open, drawn once
+    /// at 40 by 16.
+    fn draw_queue_page(queue: BoardReading) -> (Board, Vec<String>) {
+        let mut board = Board::new(false);
+        board.show_reading(Ok(queue));
+        board.render_lines(40, 16);
+        board.handle_input(&press(KeyCode::Char('6')));
+        let lines = board.render_lines(40, 16);
+        (board, lines)
+    }
+
+    /// `make_sample_reading` with two more todo cards, so page 6 has a
+    /// row in each group and a second project, `apps`, which sorts
+    /// before `Demo` only when case is ignored. APPS-KB-002 can start
+    /// and has a question for the user, and DEMO-KB-021, after it in
+    /// the read, waits on DEMO-KB-001.
+    fn make_queue_reading() -> BoardReading {
+        let make_todo_card = |key: &str, project: &str, title: &str, state| CardLine {
+            key: key.parse().unwrap(),
+            stage: Stage::Todo,
+            project: project.to_owned(),
+            title: title.to_owned(),
+            workers: Vec::new(),
+            state: Some(state),
+        };
+        let waiting = Readiness::WaitingOn("DEMO-KB-001".to_owned());
+        let mut queue = make_sample_reading();
+        queue.cards.extend([
+            make_todo_card(
+                "APPS-KB-002",
+                "apps",
+                "Page on a full disk",
+                make_todo_state(Readiness::Ready, NextStep::AnswerQuestion),
+            ),
+            make_todo_card(
+                "DEMO-KB-021",
+                "Demo",
+                "Cache the search index",
+                make_todo_state(waiting, NextStep::WaitCard),
+            ),
+        ]);
+        queue
+    }
+
+    /// Page 6 must list every todo and draft card under READY, WAITING
+    /// ON DEP or DRAFT, with the card each waiting card waits on. A
+    /// group left off the page, or listed out of order, hides the cards
+    /// the user came to start.
+    #[test]
+    fn render_lines_queue_page_lists_three_groups() {
+        let (_, lines) = draw_queue_page(make_queue_reading());
+
+        let expected = [
+            "< 6 QUEUE  all  in-progress first",
+            "v READY 2",
+            " none DEMO-KB-020 Sort ready ca~ Demo",
+            " you  APPS-KB-002 Page on a ful~ apps",
+            "v WAITING ON DEP 1",
+            " none DEMO-KB-021 Cache the sea~ Demo",
+            "   waits on DEMO-KB-001",
+            "> DRAFT 1",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "esc back  ? help  read 10:42 0.6s",
+        ];
+        assert_eq!(lines, expected);
+    }
+
+    /// `f` must show one project's cards at a time, in name order
+    /// whatever the letter case, name that project on the top line, and
+    /// come back to all after the last project. A filter that hides
+    /// nothing, skips a project or never returns leaves the user
+    /// reading every project's cards, or none.
+    #[test]
+    fn handle_input_f_cycles_project_filter() {
+        let (mut board, _) = draw_queue_page(make_queue_reading());
+        let mut screens = Vec::new();
+
+        for _ in 0..3 {
+            board.handle_input(&press(KeyCode::Char('f')));
+            screens.push(board.render_lines(40, 16));
+        }
+
+        let tops: Vec<&str> = screens.iter().map(|lines| lines[0].as_str()).collect();
+        let expected_tops = [
+            "< 6 QUEUE  [apps]  in-progress first",
+            "< 6 QUEUE  [Demo]  in-progress first",
+            "< 6 QUEUE  all  in-progress first",
+        ];
+        assert_eq!(tops, expected_tops);
+        let expected_apps_rows = [
+            "v READY 1",
+            " you  APPS-KB-002 Page on a ful~ apps",
+            "v WAITING ON DEP 0",
+            "> DRAFT 0",
+        ];
+        assert_eq!(screens[0][1..5], expected_apps_rows);
+    }
+
+    /// `o` must put the cards that wait on the user first in their
+    /// group, name the sort on the top line, and give the first order
+    /// back on a second press. A sort that is inverted, or that cannot
+    /// be undone, hides the cards the user has to act on.
+    #[test]
+    fn handle_input_o_puts_owner_cards_first() {
+        let (mut board, lines) = draw_queue_page(make_queue_reading());
+
+        board.handle_input(&press(KeyCode::Char('o')));
+        let owner_first = board.render_lines(40, 16);
+        board.handle_input(&press(KeyCode::Char('o')));
+        let restored = board.render_lines(40, 16);
+
+        let expected = [
+            "< 6 QUEUE  all  needs-you first",
+            "v READY 2",
+            " you  APPS-KB-002 Page on a ful~ apps",
+            " none DEMO-KB-020 Sort ready ca~ Demo",
+        ];
+        assert_eq!(owner_first[..4], expected);
+        assert_eq!(restored, lines);
+    }
+
+    /// A phone shows 40 columns and the terminal cuts a longer line
+    /// without a mark. A long project name must be cut with `~` so the
+    /// top line still names the sort, and so must a long title and a
+    /// long `depends_on` text.
+    #[test]
+    fn render_lines_queue_page_fits_40_columns() {
+        let waiting = Readiness::WaitingOn("the card that moves every disk check".to_owned());
+        let mut queue = make_sample_reading();
+        queue.cards = vec![CardLine {
+            key: "OBS-KB-001".parse().unwrap(),
+            stage: Stage::Todo,
+            project: "Observability".to_owned(),
+            title: "Alert when a disk fills up".to_owned(),
+            workers: Vec::new(),
+            state: Some(make_todo_state(waiting, NextStep::WaitCard)),
+        }];
+        let (mut board, _) = draw_queue_page(queue);
+
+        board.handle_input(&press(KeyCode::Char('f')));
+        let lines = board.render_lines(40, 16);
+
+        let expected = [
+            "< 6 QUEUE  [Observa~]  in-progress first",
+            "v READY 0",
+            "v WAITING ON DEP 1",
+            " none OBS-KB-001 Alert when a d~ Observa",
+            "   waits on the card that moves every d~",
+        ];
+        assert_eq!(lines[..5], expected);
+    }
+
+    /// A row opens its card by the card's place in the read, not by the
+    /// row's place after the sort. A tap that used the row's place
+    /// would open another card's details.
+    #[test]
+    fn handle_input_sorted_queue_tap_opens_row() {
+        let (mut board, _) = draw_queue_page(make_queue_reading());
+        board.handle_input(&press(KeyCode::Char('o')));
+        let sorted = board.render_lines(40, 16);
+
+        board.handle_input(&tap_on(&sorted, "APPS-KB-002"));
+        let details = board.render_lines(40, 16);
+
+        assert_eq!(details[1], "Page on a full disk");
+    }
+
+    /// Agents step through pages 1 to 5 with Tab and expect the first
+    /// screen after page 5. Page 6 opens only with `6` and from the
+    /// first screen, so Tab must leave it out.
+    #[test]
+    fn handle_input_tab_skips_queue_page() {
+        let mut board = make_sample_board();
+        let first_screen = board.render_lines(40, 16)[0].clone();
+        let mut tops = Vec::new();
+
+        for _ in 0..6 {
+            board.handle_input(&press(KeyCode::Tab));
+            tops.push(board.render_lines(40, 16)[0].clone());
+        }
+
+        assert_eq!(tops[4], "< 5 IN REVIEW AND PULL REQUESTS");
+        assert_eq!(tops[5], first_screen);
+    }
+
+    /// The board reads again while page 6 is open. A read that listed
+    /// the page with no filter would show every project's cards under a
+    /// top line that still names one project.
+    #[test]
+    fn show_reading_keeps_project_filter() {
+        let (mut board, _) = draw_queue_page(make_queue_reading());
+        board.handle_input(&press(KeyCode::Char('f')));
+        board.handle_input(&press(KeyCode::Char('f')));
+
+        board.show_reading(Ok(make_queue_reading()));
+        let lines = board.render_lines(40, 16);
+
+        assert_eq!(lines[0], "< 6 QUEUE  [Demo]  in-progress first");
+        assert_eq!(lines[1], "v READY 1");
     }
 
     /// Returns a board that shows `queue` with page 3 open, drawn once
@@ -2090,12 +2638,12 @@ pub(super) mod tests {
     /// different card than the one they tapped.
     #[test]
     fn handle_input_scrolled_tap_opens_drawn_row() {
-        let (mut board, _) = draw_active_page(make_sample_reading(), 8);
+        let (mut board, _) = draw_active_page(make_sample_reading(), 7);
         board.handle_input(&press(KeyCode::PageDown));
-        let scrolled = board.render_lines(40, 8);
+        let scrolled = board.render_lines(40, 7);
 
         board.handle_input(&tap_on(&scrolled, "DEMO-KB-005"));
-        let details = board.render_lines(40, 8);
+        let details = board.render_lines(40, 7);
 
         assert_eq!(scrolled[1], " run  DEMO-KB-001 Faster search  Demo");
         assert_eq!(details[1], "Rotate the backup keys");
@@ -2103,16 +2651,17 @@ pub(super) mod tests {
 
     /// The row cuts a card to one line, so its details page is where
     /// the user sees who works on it, what to do next and its pull
-    /// request. The read already holds this card's note, so opening the
-    /// page must not read the note again and make the user wait.
+    /// request. The board's reading already holds this card's note, so
+    /// the page must show it at once. Opening must still ask for a
+    /// read, which alone builds the timeline, and say that it waits.
     #[test]
-    fn handle_input_tap_shows_details_without_reading() {
+    fn handle_input_tap_shows_details_while_reading() {
         let (mut board, lines) = open_sample_page('5');
 
         let step = board.handle_input(&tap_on(&lines, "DEMO-KB-010"));
         let details = board.render_lines(40, 16);
 
-        assert_eq!(step, Step::Stay);
+        assert_eq!(step, Step::ReadCard("DEMO-KB-010".parse().unwrap()));
         let expected = [
             "< back",
             "Retry a failed upload twice, then show",
@@ -2120,18 +2669,19 @@ pub(super) mod tests {
             "",
             "DEMO-KB-010  in-review  Demo",
             "by docs-fix",
-            "next: merge after the checks pass",
+            "next: review_pr (PR #301)",
             "https://github.com/demo/app/pull/301",
             "",
             "- [ ] A failed upload retries.",
         ];
         assert_eq!(details[..10], expected);
+        assert!(details.contains(&"reading the timeline".to_owned()));
     }
 
-    /// The read gets the note only of cards a session, a parked
-    /// record or a report names, to stay fast. Any other card's page
-    /// must ask for its note and then show it, or cards not yet
-    /// started never show their criteria.
+    /// A fresh read holds no note for a todo, blocked or draft card that
+    /// no session, parked record or report names, and a saved read holds
+    /// none. Such a card's page must ask for its note and then show it,
+    /// or cards not yet started never show their criteria.
     #[test]
     fn handle_input_unread_card_loads_its_note() {
         let (mut board, lines) = open_sample_page('3');
@@ -2145,7 +2695,11 @@ pub(super) mod tests {
 
         let step = board.handle_input(&tap_on(&lines, "Faster search"));
         let reading = board.render_lines(40, 16);
-        board.show_card_note(&key, Ok(note));
+        let read = CardReading {
+            note,
+            timeline: Vec::new(),
+        };
+        board.show_card_reading(&key, Ok(read));
         let filled = board.render_lines(40, 16);
 
         assert_eq!(step, Step::ReadCard(key));
@@ -2154,6 +2708,25 @@ pub(super) mod tests {
             filled[4..7],
             ["by api-build", "", "- Search takes under a second.",]
         );
+    }
+
+    /// Every card's page asks for a read, and reading a card can
+    /// fail, such as when it times out. The page must keep the note it
+    /// already showed, or a failed read wipes the card's pull request
+    /// and criteria off the screen.
+    #[test]
+    fn show_card_reading_keeps_note_after_failure() {
+        let (mut board, lines) = open_sample_page('5');
+        let key: CardKey = "DEMO-KB-010".parse().unwrap();
+        board.handle_input(&tap_on(&lines, "DEMO-KB-010"));
+
+        board.show_card_reading(&key, Err("card timed out".to_owned()));
+        let details = board.render_lines(40, 40);
+
+        let held_criterion = "- [ ] A failed upload retries.".to_owned();
+        let failure = "could not read the card: card timed out".to_owned();
+        assert!(details.contains(&held_criterion), "got {details:?}");
+        assert!(details.contains(&failure), "got {details:?}");
     }
 
     /// The board's dump and control modes show agents the elements, not
@@ -2185,9 +2758,6 @@ pub(super) mod tests {
             "card:DEMO-KB-004",
             "card:DEMO-KB-005",
             "group:idle",
-            "group:todo",
-            "card:DEMO-KB-020",
-            "group:draft",
             "hint",
         ];
         assert_eq!(ids, expected);
@@ -2213,9 +2783,15 @@ pub(super) mod tests {
     fn dump_lists_hidden_cards_with_show_steps() {
         let (mut board, _) = draw_active_page(make_many_ready_reading(), 16);
 
-        let dump = serde_json::to_value(board.dump(40, 16, None)).unwrap();
+        let active = serde_json::to_value(board.dump(40, 16, None)).unwrap();
+        board.handle_input(&press(KeyCode::Char('6')));
+        let queue = serde_json::to_value(board.dump(40, 16, None)).unwrap();
 
-        let elements = dump["elements"].as_array().unwrap();
+        // Page 3's elements, then page 6's.
+        let elements: Vec<&serde_json::Value> = [&active, &queue]
+            .into_iter()
+            .flat_map(|dump| dump["elements"].as_array().unwrap())
+            .collect();
         // Each hidden element with the element before it.
         let hidden: Vec<[&serde_json::Value; 4]> = elements
             .windows(2)
@@ -2238,7 +2814,7 @@ pub(super) mod tests {
                 "fold",
                 "tap group:idle",
             ],
-            ["more:todo", "card:DEMO-KB-024", "more", "tap more:todo"],
+            ["more:ready", "card:DEMO-KB-024", "more", "tap more:ready"],
             ["group:draft", "card:OPS-KB-001", "fold", "tap group:draft"],
         ];
         assert_eq!(hidden, expected);
@@ -2266,8 +2842,8 @@ pub(super) mod tests {
             (hiding.hidden_by.word(), hiding.show.as_str())
         };
         assert_eq!(read_hiding("group:working"), ("scroll", "press pageup"));
-        assert_eq!(read_hiding("group:draft"), ("scroll", "press pagedown"));
-        assert_eq!(read_hiding("card:OPS-KB-001"), ("fold", "press pagedown"));
+        assert_eq!(read_hiding("group:idle"), ("scroll", "press pagedown"));
+        assert_eq!(read_hiding("card:DEMO-KB-002"), ("fold", "press pagedown"));
     }
 
     /// Raw mode turns Ctrl-C into a key, so a board that misses it
@@ -2428,7 +3004,7 @@ pub(super) mod tests {
         assert!(opened.iter().any(|line| line.starts_with("docs-fix ")));
     }
 
-    /// Keys 1 to 5 open each page full screen, under a breadcrumb that
+    /// Keys 1 to 6 open each page full screen, under a breadcrumb that
     /// names it. A key that missed a page would hide the sessions or
     /// gauges from a phone user, who has no wide screen to see them on.
     #[test]
@@ -2436,7 +3012,7 @@ pub(super) mod tests {
         let mut board = make_sample_board();
         let mut tops = Vec::new();
 
-        for digit in ['1', '2', '3', '4', '5'] {
+        for digit in ['1', '2', '3', '4', '5', '6'] {
             board.handle_input(&press(KeyCode::Char(digit)));
             tops.push(board.render_lines(40, 16)[0].clone());
         }
@@ -2447,6 +3023,7 @@ pub(super) mod tests {
             "< 3 ACTIVE  5 · 1 working",
             "< 4 SESSIONS AND MACHINE",
             "< 5 IN REVIEW AND PULL REQUESTS",
+            "< 6 QUEUE  all  in-progress first",
         ];
         assert_eq!(tops, expected);
     }
@@ -2523,8 +3100,9 @@ pub(super) mod tests {
     }
 
     /// From 100 columns WAITING ON YOU sits left of ACTIVE, with a `│`
-    /// between them. A block drawn over another would hide what the
-    /// user opened a wide screen to see.
+    /// between them, and QUEUE ends the right column. A block drawn
+    /// over another, or left out, would hide what the user opened a
+    /// wide screen to see.
     #[test]
     fn render_lines_wide_glance_shows_two_columns() {
         let mut board = make_sample_board();
@@ -2545,6 +3123,7 @@ pub(super) mod tests {
             read_columns(&lines[2]),
             ["blocked-fix see tab", "DEMO-KB-001 Faster search"]
         );
+        assert_eq!(read_columns(&lines[9])[1], "QUEUE 1 todo · 1 ready [6]");
     }
 
     /// From 100 columns the bottom line lists every page's key. Without
@@ -2557,7 +3136,7 @@ pub(super) mod tests {
 
         assert_eq!(
             lines[15],
-            "1 waiting  2 since  3 active  4 sessions and machine  5 review  ? help  q quit"
+            "1 waiting  2 since  3 active  4 sessions and machine  5 review  6 queue  ? help  q quit"
         );
     }
 
@@ -2810,5 +3389,274 @@ pub(super) mod tests {
                 names: vec!["old-search".to_owned(), "ship-docs".to_owned()],
             }
         );
+    }
+
+    /// A model name as long as the ones the routing script prints.
+    const LONG_MODEL: &str = "claude-code/claude-fable-5-2#high";
+
+    /// Returns the sample board with the details page of its one todo
+    /// card open, and that card's key.
+    fn open_todo_card_details() -> (Board, CardKey) {
+        let (mut board, lines) = open_sample_page('6');
+        board.handle_input(&tap_on(&lines, "DEMO-KB-020"));
+        (board, "DEMO-KB-020".parse().unwrap())
+    }
+
+    /// Returns the sample board with its todo card's details page
+    /// open and filled with a note of 20 criteria, so the page is
+    /// longer than a 40x16 screen, and that card's key.
+    fn open_long_todo_card_details() -> (Board, CardKey) {
+        let (mut board, key) = open_todo_card_details();
+        let note = CardNote {
+            title: "Sort ready cards".to_owned(),
+            project: "Demo".to_owned(),
+            criteria: (1..=20)
+                .map(|number| format!("- Criterion {number}."))
+                .collect(),
+            ..CardNote::default()
+        };
+        let read = CardReading {
+            note,
+            timeline: Vec::new(),
+        };
+        board.show_card_reading(&key, Ok(read));
+        (board, key)
+    }
+
+    /// Returns the sample board with the start dialog open for its todo
+    /// card on `LONG_MODEL` in `/runs/sample`, that card's key, and
+    /// the instant the dialog opened.
+    fn open_start_dialog() -> (Board, CardKey, Instant) {
+        let (mut board, key) = open_todo_card_details();
+        board.handle_input(&press(KeyCode::Char('s')));
+        let plan = StartPlan {
+            run: PathBuf::from("/runs/sample"),
+            model: LONG_MODEL.to_owned(),
+        };
+        let opened = Instant::now();
+        board.show_start_preview(&key, Ok(plan), opened);
+        (board, key, opened)
+    }
+
+    /// Only a todo card can start, so s must ask for the model of the
+    /// open todo card, with the reading's runs, and do nothing on
+    /// another card's page. An s that acted on an active card would
+    /// start a second worker on it.
+    #[test]
+    fn handle_input_s_previews_only_todo_cards() {
+        let (mut todo_board, key) = open_todo_card_details();
+        let (mut active_board, lines) = open_sample_page('3');
+        active_board.handle_input(&tap_on(&lines, "DEMO-KB-001"));
+
+        let todo_step = todo_board.handle_input(&press(KeyCode::Char('s')));
+        let active_step = active_board.handle_input(&press(KeyCode::Char('s')));
+
+        assert_eq!(
+            todo_step,
+            Step::PreviewStart {
+                runs: vec![PathBuf::from("/runs/sample")],
+                key,
+            }
+        );
+        assert_eq!(active_step, Step::Stay);
+    }
+
+    /// The model read can take a minute, so the user may press s again.
+    /// That s must ask nothing, or each press runs another dry run,
+    /// which calls the routing script's model again.
+    #[test]
+    fn handle_input_s_while_reading_asks_nothing() {
+        let (mut board, _) = open_todo_card_details();
+        board.handle_input(&press(KeyCode::Char('s')));
+
+        let second_step = board.handle_input(&press(KeyCode::Char('s')));
+
+        assert_eq!(second_step, Step::Stay);
+    }
+
+    /// The board reads again every 10 seconds, and while the dialog is
+    /// open a read can find another hub's run. Enter must start the
+    /// card on the model the dialog shows, in the run that model was
+    /// read in, or the user starts a worker they did not confirm.
+    #[test]
+    fn handle_input_enter_starts_what_dialog_showed() {
+        let (mut board, key, opened) = open_start_dialog();
+        let mut later = make_sample_reading();
+        later.runs = vec![PathBuf::from("/runs/other")];
+
+        board.show_reading(Ok(later));
+        let step = board.handle_input_at(&press(KeyCode::Enter), opened + CONFIRM_WAIT);
+
+        assert_eq!(
+            step,
+            Step::StartCard {
+                run: PathBuf::from("/runs/sample"),
+                key,
+                model: LONG_MODEL.to_owned(),
+            }
+        );
+    }
+
+    /// The dialog opens up to a minute after s, over a details page
+    /// where Enter goes back. An Enter typed to leave as the dialog
+    /// opens must start nothing, and so must a held Enter, whose
+    /// repeats never leave the `REST` between them.
+    #[test]
+    fn handle_input_enter_waits_on_start_dialog() {
+        let millis = Duration::from_millis;
+        let cases = [
+            ("enter-too-soon", vec![millis(900)], false),
+            ("held-enter", vec![millis(500), millis(1000)], false),
+            ("enter-after-wait", vec![CONFIRM_WAIT], true),
+        ];
+
+        for (name, presses, starts) in cases {
+            let (mut board, key, opened) = open_start_dialog();
+
+            let mut step = Step::Stay;
+            for after in presses {
+                step = board.handle_input_at(&press(KeyCode::Enter), opened + after);
+            }
+
+            let expected = if starts {
+                Step::StartCard {
+                    run: PathBuf::from("/runs/sample"),
+                    key,
+                    model: LONG_MODEL.to_owned(),
+                }
+            } else {
+                Step::Stay
+            };
+            let page = if starts { "details" } else { "confirm" };
+            assert_eq!(step, expected, "{name}");
+            assert_eq!(board.dump(40, 16, None).page, page, "{name}");
+        }
+    }
+
+    /// Enter is the only way to start a card. Esc, any other key and a
+    /// tap must close the dialog and start nothing, or a stray touch
+    /// on a phone starts a worker.
+    #[test]
+    fn handle_input_start_dialog_closes_without_enter() {
+        let dialog = open_start_dialog().0.render_lines(40, 16);
+        let inputs = [
+            ("Esc", press(KeyCode::Esc)),
+            ("n", press(KeyCode::Char('n'))),
+            ("y", press(KeyCode::Char('y'))),
+            ("s", press(KeyCode::Char('s'))),
+            ("space", press(KeyCode::Char(' '))),
+            ("tap", tap_on(&dialog, "Enter / Esc")),
+        ];
+
+        for (name, input) in inputs {
+            let (mut board, _, _) = open_start_dialog();
+            board.render_lines(40, 16);
+
+            let step = board.handle_input(&input);
+
+            assert_eq!(step, Step::Stay, "{name}");
+            assert_eq!(board.dump(40, 16, None).page, "list", "{name}");
+        }
+    }
+
+    /// When the hub refuses the card, such as one another session
+    /// just started, the user must read why above the hint, on a card
+    /// longer than the screen too. A refusal below the last row shown
+    /// looks as if s did nothing.
+    #[test]
+    fn show_start_preview_shows_a_refusal() {
+        let (mut board, key) = open_long_todo_card_details();
+        let refusal = "DEMO-KB-020 not todo (active): only a todo card starts";
+        board.handle_input(&press(KeyCode::Char('s')));
+
+        board.show_start_preview(&key, Err(refusal.to_owned()), Instant::now());
+        let dump = board.dump(40, 16, None);
+
+        assert_eq!(dump.page, "details");
+        assert_eq!(
+            dump.lines[13..],
+            [
+                "DEMO-KB-020 not todo (active): only a",
+                "todo card starts",
+                "s start  tap or q to go back",
+            ]
+        );
+    }
+
+    /// The model takes up to a minute to read, and a card with many
+    /// criteria fills the screen. `reading the model` must show above
+    /// the hint without a scroll, or s looks as if it did nothing.
+    #[test]
+    fn render_lines_long_card_shows_model_read() {
+        let (mut board, _) = open_long_todo_card_details();
+
+        board.handle_input(&press(KeyCode::Char('s')));
+        let lines = board.render_lines(40, 16);
+
+        assert!(lines[13].starts_with("- Criterion"), "{}", lines[13]);
+        assert_eq!(
+            lines[14..],
+            ["reading the model", "s start  tap or q to go back"]
+        );
+    }
+
+    /// The model takes up to a minute to read, and the user can leave
+    /// the card's page meanwhile. The late answer must open no dialog,
+    /// or an Enter typed for another page starts the card.
+    #[test]
+    fn show_start_preview_drops_a_late_model() {
+        let (mut board, key) = open_todo_card_details();
+        board.handle_input(&press(KeyCode::Char('s')));
+        board.handle_input(&press(KeyCode::Char('q')));
+
+        let plan = StartPlan {
+            run: PathBuf::from("/runs/sample"),
+            model: LONG_MODEL.to_owned(),
+        };
+        board.show_start_preview(&key, Ok(plan), Instant::now());
+
+        assert_eq!(board.dump(40, 16, None).page, "list");
+    }
+
+    /// This model name is 33 columns and a phone has 40, so the
+    /// question does not fit one line. It must wrap whole, or the
+    /// user confirms a model they cannot read.
+    #[test]
+    fn render_lines_start_dialog_wraps_long_model() {
+        let (mut board, _, _) = open_start_dialog();
+
+        let lines = board.render_lines(40, 16);
+
+        assert_eq!(
+            lines[..3],
+            [
+                "start a worker",
+                "Start DEMO-KB-020 in Demo on",
+                "claude-code/claude-fable-5-2#high?",
+            ]
+        );
+        assert_eq!(lines[15], "Enter / Esc");
+    }
+
+    /// The user can press s on one todo card, leave, and press s on
+    /// another before the first model comes. The first card's model
+    /// must not open the dialog on this page, or Enter starts this
+    /// card on a model read for another.
+    #[test]
+    fn show_start_preview_drops_another_cards_model() {
+        let (mut board, _) = open_todo_card_details();
+        board.handle_input(&press(KeyCode::Char('s')));
+        let other_key: CardKey = "DEMO-KB-001".parse().unwrap();
+
+        let plan = StartPlan {
+            run: PathBuf::from("/runs/sample"),
+            model: LONG_MODEL.to_owned(),
+        };
+        board.show_start_preview(&other_key, Ok(plan), Instant::now());
+        let dump = board.dump(40, 16, None);
+
+        assert_eq!(dump.page, "details");
+        let shows_reading = dump.lines.iter().any(|line| line == READING_MODEL);
+        assert!(shows_reading, "{:?}", dump.lines);
     }
 }
