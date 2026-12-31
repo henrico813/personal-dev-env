@@ -107,9 +107,8 @@ struct WakeupFile {
 struct HandedWakeup {
     id: String,
     at: Timestamp,
-    /// Set when a needed rebase was saved because no run could take
-    /// it, such as `"no_hub_since": "2026-12-14T18:30:00Z"`. Only a
-    /// rebase sets it.
+    /// When a rebase was first saved with no run to take it, such as
+    /// `"no_hub_since": "2026-12-14T18:30:00Z"`. Only a rebase sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     no_hub_since: Option<Timestamp>,
 }

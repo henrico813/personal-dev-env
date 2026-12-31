@@ -958,7 +958,7 @@ mod git {
     use std::path::Path;
 
     use hub::external::git::{
-        MergeTreeState, Unsaved, check_merge_tree, check_unsaved, find_card_worktrees,
+        MergeTreeState, Unsaved, check_unsaved, find_card_worktrees, read_merge_tree_state,
     };
 
     use super::common::{TempFolder, commit_file, make_card_repo, run_git};
@@ -1021,7 +1021,7 @@ mod git {
     /// rebased, and a binary conflict read as text would send a hub to
     /// a rebase it cannot finish.
     #[test]
-    fn check_merge_tree_classifies_branch_against_base() {
+    fn read_merge_tree_state_classifies_branches() {
         struct Case {
             name: &'static str,
             /// Each file committed on the base alone.
@@ -1075,7 +1075,7 @@ mod git {
                 commit_file(&worktree, name, content);
             }
 
-            let state = check_merge_tree(&worktree, "base").unwrap();
+            let state = read_merge_tree_state(&worktree, "base").unwrap();
 
             assert_eq!(state, case.expected, "{}", case.name);
         }

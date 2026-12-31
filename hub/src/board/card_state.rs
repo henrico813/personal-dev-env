@@ -404,7 +404,7 @@ mod tests {
         }
 
         /// Sets how the card's branch stands against its base.
-        fn with_merge_tree(mut self, state: MergeTreeState) -> Sample {
+        fn set_merge_tree(mut self, state: MergeTreeState) -> Sample {
             self.merge_tree = Some(state);
             self
         }
@@ -579,14 +579,14 @@ mod tests {
                 "behind-idle-worker",
                 in_review()
                     .with_checks(CheckResult::Pass)
-                    .with_merge_tree(MergeTreeState::CleanBehind { commits: 3 })
+                    .set_merge_tree(MergeTreeState::CleanBehind { commits: 3 })
                     .with_worker(false, None),
                 (NextStep::ReviewPr, Some("PR #7, behind")),
             ),
             (
                 "text-conflict",
                 in_review()
-                    .with_merge_tree(MergeTreeState::TextConflict {
+                    .set_merge_tree(MergeTreeState::TextConflict {
                         files: vec!["one.txt".into(), "two.txt".into()],
                     })
                     .with_worker(true, None),
@@ -596,7 +596,7 @@ mod tests {
                 "structural-before-fails",
                 in_review()
                     .with_checks(CheckResult::Fails)
-                    .with_merge_tree(make_binary_conflict()),
+                    .set_merge_tree(make_binary_conflict()),
                 (NextStep::ResolveConflict, Some("conflict (1 file), binary")),
             ),
         ];
@@ -730,7 +730,7 @@ mod tests {
                 "active-structural",
                 Sample::new(Stage::Active)
                     .with_worker(false, None)
-                    .with_merge_tree(make_binary_conflict()),
+                    .set_merge_tree(make_binary_conflict()),
                 (NextStep::ResolveConflict, Some("conflict (1 file), binary")),
             ),
             (
