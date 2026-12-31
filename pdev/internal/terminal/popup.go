@@ -257,8 +257,17 @@ func AskPopup(
 	// it waits.
 	want := make(chan struct{})
 	inputs := make(chan popupInput)
-	defer close(want)
-	go readPopupInput(in, want, inputs)
+	readerDone := make(chan struct{})
+	defer func() {
+		// Wait for the reader to stop, or it may still use the terminal
+		// after the caller closes it.
+		close(want)
+		<-readerDone
+	}()
+	go func() {
+		defer close(readerDone)
+		readPopupInput(in, want, inputs)
+	}()
 	var checks <-chan time.Time
 	if stillWaiting != nil {
 		ticker := time.NewTicker(requestCheckInterval)
