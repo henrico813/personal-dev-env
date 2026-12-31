@@ -163,7 +163,22 @@ def summarize_files(number: int, out: Path) -> list[str]:
     Returns:
         A count line, then at most ``FILES_SHOWN`` file names.
     """
-    files = run("gh", "pr", "diff", str(number), "--name-only").splitlines()
+    try:
+        listing = run("gh", "pr", "diff", str(number), "--name-only")
+    except subprocess.CalledProcessError as error:
+        # gh pr diff fails with HTTP 406 too_large past 20000 lines.
+        # The files API has no line limit and lists up to 3000 files.
+        if "too_large" not in (error.stderr or ""):
+            raise
+        listing = run(
+            "gh",
+            "api",
+            f"repos/{{owner}}/{{repo}}/pulls/{number}/files",
+            "--paginate",
+            "--jq",
+            ".[].filename",
+        )
+    files = listing.splitlines()
     (out / "files.txt").write_text("".join(f"{name}\n" for name in files))
     return [
         f"files: {len(files)}, all in {out / 'files.txt'}",
