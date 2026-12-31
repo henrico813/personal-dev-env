@@ -1,9 +1,9 @@
-//! Keeps what the board shows and changes it on keys, wheel turns and
-//! taps. The board opens on the glance page, and one view at a time
-//! opens over it. Nothing here touches the terminal, so `--print`,
-//! `--dump`, `--control` and the tests draw the same frame the user
-//! sees. Read `Board::show_reading`, `Board::handle_input` and
-//! `Board::render` first.
+//! Keeps what the board shows and changes it on input. Input is keys,
+//! wheel turns and taps. The board opens on the glance page, and one
+//! view at a time opens over it. Nothing here touches the terminal,
+//! so `--print`, `--dump`, `--control` and the tests draw the same
+//! frame the user sees. Read `Board::show_reading`,
+//! `Board::handle_input` and `Board::render` first.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,7 +19,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{ListState, Paragraph};
 
-use super::away;
 use super::draw::{self, ListScreen};
 use super::elements::{
     self, Action, Element, Kind, ScreenDump, build_back_element, build_text_element,
@@ -30,6 +29,7 @@ use super::panels::{self, GLANCE_HELP, Panel, PanelText, WIDE_COLUMNS};
 use super::queue::{BoardReading, NO_HUB};
 use super::sessions::{self, SessionGroup};
 use super::since;
+use super::since_events;
 use crate::external::cards::{CardKey, CardNote, Stage};
 
 /// How many items an open group shows before its `+ N more` line.
@@ -655,8 +655,8 @@ impl Board {
     }
 
     /// Returns the events SINCE YOU LEFT shows.
-    fn select_away_events<'a>(&self, queue: &'a BoardReading) -> &'a [away::AwayEvent] {
-        away::find_events_since(&queue.events, self.since)
+    fn select_away_events<'a>(&self, queue: &'a BoardReading) -> &'a [since_events::AwayEvent] {
+        since_events::find_events_since(&queue.events, self.since)
     }
 
     /// Returns page 2's lines, `width` columns wide, each with the row
@@ -1607,14 +1607,14 @@ pub(super) mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
-    use crate::board::away::AwayEvent;
     use crate::board::card_state::{CardState, NextStep, Readiness};
     use crate::board::machine::{Gauges, Usage};
-    use crate::board::pull_requests::{CheckResult, PullRequestLine};
+    use crate::board::pull_request_list::{CheckResult, PullRequestLine};
     use crate::board::queue::{CardLine, SessionLine, SessionRow};
+    use crate::board::since_events::AwayEvent;
+    use crate::decisions::questions::OpenQuestion;
     use crate::external::cards::Stage;
-    use crate::shared::lifecycle::{KeptReason, Lifecycle};
-    use crate::shared::questions::OpenQuestion;
+    use crate::sessions::lifecycle::{KeptReason, Lifecycle};
 
     /// The state of a todo card with `readiness`, whose next step is
     /// `next`.

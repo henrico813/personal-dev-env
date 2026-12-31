@@ -1,5 +1,5 @@
-//! Reads `/proc` to tell whether a shell runs a job, such as an editor
-//! stopped with Ctrl-Z. Herdr shows only the process in front.
+//! Reads `/proc` to tell whether a shell runs a job. An editor stopped
+//! with Ctrl-Z is such a job. Herdr shows only the process in front.
 
 use std::fs;
 use std::io;

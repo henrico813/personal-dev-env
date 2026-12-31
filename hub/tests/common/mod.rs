@@ -6,11 +6,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::process::{Child, Command, Stdio};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use hub::commands::next::{NextOptions, run_next};
 use hub::external::cards::{
     BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardList, CardNote, Cards,
     ListedCard, SkippedNote, Stage,
@@ -27,9 +26,10 @@ use hub::external::programs::{
     SessionStep, SessionTimes, StartRequest, Transcript, UserMessage,
 };
 use hub::external::requests::RequestFolder;
-use hub::shared::parking::ParkedFolder;
+use hub::shared::parked_records::ParkedFolder;
 use hub::shared::run_folder::RunFolder;
 use hub::shared::{RouteScript, Tools};
+use hub::watch::news::{NextOptions, run_next};
 use jiff::{Timestamp, Zoned};
 use rusqlite::Connection;
 use serde_json::Value;
@@ -68,8 +68,8 @@ pub struct InMemoryHerdr {
     /// returns are added, such as a shell the user opened meanwhile.
     /// A returned pane replaces the listed pane with its ID.
     pub on_list_panes: Option<Box<dyn Fn() -> Vec<Pane>>>,
-    /// The panes whose shell runs nothing. `read_process_info` names the
-    /// test process as their shell, and it starts no job of its own.
+    /// The panes whose shell runs nothing. `read_process_info` names
+    /// `QUIET_SHELL` as their shell, a process that starts no job.
     pub quiet_shells: Vec<String>,
     /// The panes whose shell has a program in front, such as an editor.
     /// `read_process_info` gives them a process group in front that is
@@ -117,6 +117,9 @@ pub struct InMemoryHerdr {
     /// Each `prompt` call, as the agent name and the text, failed ones
     /// included.
     pub prompts: RefCell<Vec<(String, String)>>,
+    /// Each `prompt` and `prompt_without_wait` call in call order, as
+    /// the method name, agent name and text.
+    pub prompt_order: RefCell<Vec<(&'static str, String, String)>>,
     /// The agent name of each `press_enter` call.
     pub pressed: RefCell<Vec<String>>,
     /// Each `create_workspace` call.
@@ -227,10 +230,22 @@ impl Herdr for InMemoryHerdr {
         self.prompts
             .borrow_mut()
             .push((name.to_owned(), text.to_owned()));
+        self.prompt_order
+            .borrow_mut()
+            .push(("prompt", name.to_owned(), text.to_owned()));
         if let Some(on_prompt) = &self.on_prompt {
             on_prompt();
         }
         self.take_failure("prompt")
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.prompt_order.borrow_mut().push((
+            "prompt_without_wait",
+            name.to_owned(),
+            text.to_owned(),
+        ));
+        self.take_failure("prompt_without_wait")
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
@@ -367,7 +382,7 @@ impl Herdr for InMemoryHerdr {
     /// Fails for a pane in neither `quiet_shells` nor `program_in_front`.
     fn read_process_info(&self, pane_id: &str) -> Result<ProcessInfo, HerdrError> {
         let is_listed = |panes: &[String]| panes.iter().any(|listed| listed == pane_id);
-        let shell_pid = std::process::id();
+        let shell_pid = QUIET_SHELL.id();
         let foreground_group = if is_listed(&self.quiet_shells) {
             shell_pid
         } else if is_listed(&self.program_in_front) {
@@ -499,6 +514,10 @@ impl Herdr for &InMemoryHerdr {
 
     fn prompt(&self, name: &str, text: &str) -> Result<(), HerdrError> {
         (**self).prompt(name, text)
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        (**self).prompt_without_wait(name, text)
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
@@ -1332,6 +1351,18 @@ pub fn make_workspaces(ids: &[&str]) -> Vec<Workspace> {
         })
         .collect()
 }
+
+/// A process that starts nothing, standing in for a quiet shell. The
+/// test process cannot stand in itself, since a program another test
+/// started in the background is its child and looks like a shell job.
+/// It ends when the tests end and its input closes.
+static QUIET_SHELL: LazyLock<Child> = LazyLock::new(|| {
+    Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+});
 
 /// Lets one test at a time write scripts and start processes, because a
 /// process started while another test's script is open for writing keeps

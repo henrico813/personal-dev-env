@@ -1,6 +1,6 @@
-//! Calls Herdr, the terminal program that runs the sessions, through
-//! the `herdr` command and its socket. Read the `Herdr` trait first.
-//! Tests use an in-memory double in its place.
+//! Calls Herdr through the `herdr` command and its socket. Herdr is
+//! the terminal program that runs the sessions. Read the `Herdr`
+//! trait first. Tests use an in-memory double in its place.
 
 mod answers;
 
@@ -28,7 +28,7 @@ const NEEDS_YOU: &str = "needs you";
 const NEEDS_YOU_AWAY: &str = "needs you, away";
 /// The pane token that keeps the front hubs and the desk at the top of
 /// the filtered agent list. Herdr sorts its values as text, and
-/// `commands::sidebar` picks values that sort in the user's order.
+/// `layout::sidebar` picks values that sort in the user's order.
 const GO_TO_TOKEN: &str = "go_to";
 /// The pane token that keeps a flagged session in the agent filter.
 const NEEDS_YOU_TOKEN: &str = "needs_you";
@@ -51,6 +51,9 @@ pub trait Herdr {
     /// Submits text and waits up to 30 seconds until the agent works
     /// or blocks.
     fn prompt(&self, name: &str, text: &str) -> Result<(), HerdrError>;
+    /// Submits text without waiting for a state change, for commands
+    /// such as `/rename` that start no turn.
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError>;
     /// Returns the visible part of the agent's terminal.
     fn read_screen(&self, name: &str) -> Result<String, HerdrError>;
     /// Sends one Enter key press to the agent.
@@ -247,6 +250,10 @@ impl Herdr for HerdrCli {
             PROMPT_TIME_LIMIT_MS,
         ];
         self.run_herdr(&args).map(drop)
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.run_herdr(&["agent", "prompt", name, text]).map(drop)
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {

@@ -37,6 +37,9 @@
 .agents/skills/go-development
 .agents/skills/herdr-handoff
 .agents/skills/herdr-hub
+.agents/skills/hub-change
+.agents/skills/hub-map
+.agents/skills/hub-organize
 .agents/skills/implement-plan
 .agents/skills/nix-development
 .agents/skills/pull-request

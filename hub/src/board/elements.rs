@@ -1,9 +1,10 @@
-//! The board's page as a list of elements, each with its id, text,
-//! place and what a tap on it does. A tap on the live screen finds its
-//! element here, and `hub board --dump`, `--send` and `--control` print
-//! the same list, so an agent taps what the user taps. The list also
-//! holds what the page does not draw, such as rows scrolled off or the
-//! cards of a folded group, each with the step that shows it.
+//! Holds a board page as a list of elements. Each element has its id,
+//! text, place and what a tap on it does. A tap on the live screen
+//! finds its element here, and `hub board --dump`, `--send` and
+//! `--control` print the same list, so an agent taps what the user
+//! taps. The list also holds what the page does not draw, such as rows
+//! scrolled off or the cards of a folded group, each with the step that
+//! shows it.
 //!
 //! `build_text_element` and `build_back_element` make the elements
 //! that the page builders in the other board files start from.

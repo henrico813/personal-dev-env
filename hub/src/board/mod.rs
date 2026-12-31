@@ -1,8 +1,8 @@
-//! Runs `hub board`, a full-screen view of the user's cards,
-//! sessions and machine gauges, sized for a phone first. It opens on a
-//! first screen of what waits on the user, what happened since the
-//! last visit, what is at work, what is in review and how many todo
-//! cards can start. Read `run_board` and `print_board` first,
+//! Does the work of `hub board`. The board is a full-screen view of the
+//! user's cards, sessions and machine gauges, sized for a phone first.
+//! It opens on a first screen of what waits on the user, what happened
+//! since the last visit, what is at work, what is in review and how
+//! many todo cards can start. Read `run_board` and `print_board` first,
 //! `control.rs` for the JSON that agents read, `board_json.rs` for the
 //! one read `--json` prints, and `listen.rs` for the socket an agent
 //! drives the live board through.
@@ -22,7 +22,6 @@
 //! thread also runs a jump to a session, the clean pass after c and
 //! y, and a todo card's start after s and Enter.
 
-mod away;
 mod board_json;
 pub(crate) mod card_state;
 mod control;
@@ -33,11 +32,12 @@ mod groups;
 mod listen;
 mod machine;
 mod panels;
-mod pull_requests;
+mod pull_request_list;
 pub(crate) mod queue;
 mod seen;
 mod sessions;
 mod since;
+mod since_events;
 mod snapshot;
 mod terminal;
 mod view;
@@ -58,8 +58,9 @@ use jiff::tz::TimeZone;
 use serde::Deserialize;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-use crate::commands::{Outcome, clean, start};
 use crate::external::cards::{CardCli, CardKey, CardNote, Cards};
+use crate::sessions::{closing, starting};
+use crate::shared::Outcome;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, OwnedTools, Tools};
 use listen::StepListener;
@@ -108,7 +109,7 @@ enum Job {
     },
     /// Pick the one run of these that is not an auto run, and read
     /// there the model that would start this card's worker, with a
-    /// dry run of `start::run_start`.
+    /// dry run of `starting::run_start`.
     PreviewStart { runs: Vec<PathBuf>, key: CardKey },
     /// Start this card's worker on this model in this run.
     StartCard {
@@ -138,7 +139,7 @@ enum Reply {
 /// auto run, which the board never starts a card in.
 const ONLY_AUTO_RUNS: &str = "only auto runs running; use hub start --run DIR";
 
-/// The line a dry run of `start::run_start` prints, such as
+/// The line a dry run of `starting::run_start` prints, such as
 /// `{"handoff":"PATH","model":"MODEL"}`. The board reads only the
 /// model.
 #[derive(Deserialize)]
@@ -472,8 +473,8 @@ pub fn read_start_model(
     key: &CardKey,
 ) -> Result<StartPlan, String> {
     let run = pick_start_run(runs)?;
-    let options = start::StartOptions {
-        role: start::Role::Impl,
+    let options = starting::StartOptions {
+        role: starting::Role::Impl,
         model: None,
         dry_run: true,
         json: true,
@@ -522,8 +523,8 @@ pub fn start_confirmed_card(
     key: &CardKey,
     model: String,
 ) -> Vec<String> {
-    let options = start::StartOptions {
-        role: start::Role::Impl,
+    let options = starting::StartOptions {
+        role: starting::Role::Impl,
         model: Some(model),
         dry_run: false,
         json: false,
@@ -532,18 +533,18 @@ pub fn start_confirmed_card(
         .unwrap_or_else(|reason| vec![format!("start failed: {reason}")])
 }
 
-/// Runs `start::run_start` for `key` in `run` with `options`, and
+/// Runs `starting::run_start` for `key` in `run` with `options`, and
 /// returns its lines or the error's text.
 fn run_card_start(
     tools: &Tools<'_>,
     time_zone: &TimeZone,
     run: &Path,
     key: &CardKey,
-    options: &start::StartOptions,
+    options: &starting::StartOptions,
 ) -> Result<Vec<String>, String> {
     let now = Timestamp::now().to_zoned(time_zone.clone());
     let started = RunFolder::open(run)
-        .and_then(|folder| start::run_start(tools, &folder, key, options, &now));
+        .and_then(|folder| starting::run_start(tools, &folder, key, options, &now));
     started
         .map(|outcome| outcome.lines)
         .map_err(|error| error.to_string())
@@ -562,7 +563,7 @@ fn clean_listed_sessions(
     let opened: Result<Vec<RunFolder>, HubError> =
         runs.iter().map(|run| RunFolder::open(run)).collect();
     let cleaned = opened.and_then(|opened| match opened.split_first() {
-        Some((run, other_runs)) => clean::run_clean_listed(tools, run, other_runs, names, &now),
+        Some((run, other_runs)) => closing::run_clean_listed(tools, run, other_runs, names, &now),
         None => Err(HubError::NotDone("no hub running".to_owned())),
     });
     cleaned.map_or_else(

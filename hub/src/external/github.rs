@@ -1,5 +1,6 @@
-//! Calls `gh`, GitHub's command, to learn whether a pull request
-//! merged. `hub rules` uses it for rules that end at a merge.
+//! Calls `gh` to learn whether a pull request merged. `gh` is
+//! GitHub's command. `hub rules` uses it for rules that end at a
+//! merge.
 
 use std::path::PathBuf;
 use std::process::Command;

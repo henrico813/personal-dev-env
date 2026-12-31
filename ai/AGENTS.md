@@ -128,6 +128,15 @@
   follow the `skill-fix` skill.
 - Before naming or renaming a command, subcommand, script, program
   or package, load and follow the `tool-names` skill.
+- When locating code, tests or docs in personal-dev-env's `hub/`
+  crate, load and follow the `hub-map` skill.
+- When planning, making or reviewing a change to what existing code
+  in personal-dev-env's `hub/` crate does, load and follow the
+  `hub-change` skill.
+- When planning, making or reviewing a change that adds, moves or
+  renames a file, folder, command or capability in personal-dev-env's
+  `hub/` crate, or that fixes a `tests/layers.rs` failure there, load
+  and follow the `hub-organize` skill.
 - When delegating domain work, include an `Applicable skills:` line in the
   delegation prompt with each skill's exact name. Require the subagent to load
   available skills before working and to report required skills that are

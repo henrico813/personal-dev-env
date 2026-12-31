@@ -1,9 +1,9 @@
-//! Runs `hub board --dump` and `hub board --control`, which show the
-//! board to an agent as JSON. `--control` reads one step per line, such
-//! as `tap card:DEMO-KB-007` or `press esc`, and prints the screen after
-//! each, so an agent can tap what the user taps without a phone. Tests
-//! use it, and an agent drives the board the user watches through
-//! `answer_sent_step`. Read `control_board` first.
+//! Shows the board to an agent as JSON. It does the work of
+//! `hub board --dump` and `hub board --control`. `--control` reads one
+//! step per line, such as `tap card:DEMO-KB-007` or `press esc`, and
+//! prints the screen after each, so an agent can tap what the user taps
+//! without a phone. Tests use it, and an agent drives the board the
+//! user watches through `answer_sent_step`. Read `control_board` first.
 
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ use super::elements::ScreenDump;
 use super::queue::{Hubs, read_board_reading};
 use super::seen::Visits;
 use super::view::{Board, Step};
-use crate::commands::Outcome;
+use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
 
 /// What the clean output page shows under `--control`.

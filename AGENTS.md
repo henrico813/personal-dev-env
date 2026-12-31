@@ -12,6 +12,7 @@ your machines and work out of every file, commit and pull request.
   the app whose config it changes, such as
   `fix(i3): ...` for a change under `chezmoi/dot_config/i3/`. Use the
   `chezmoi` scope only for chezmoi itself or its templates.
+- Before you read or change `hub/`, read `hub/AGENTS.md`.
 
 ## New skills
 

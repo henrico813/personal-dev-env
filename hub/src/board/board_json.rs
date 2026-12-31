@@ -1,9 +1,10 @@
-//! Prints `hub board --json`, one board read trimmed to what the Pi
-//! hub's board strip and answer screen show. Read `print_board_json`
-//! first, which reads through `read_board_reading` and takes each
-//! count from the code that draws the board's headings, so the JSON
-//! and the board never disagree. Each card's next step comes from the
-//! state the read worked out, as the card details page prints it.
+//! Prints `hub board --json` for the Pi hub. It is one board read
+//! trimmed to what the Pi hub's board strip and answer screen show.
+//! Read `print_board_json` first, which reads through
+//! `read_board_reading` and takes each count from the code that draws
+//! the board's headings, so the JSON and the board never disagree.
+//! Each card's next step comes from the state the read worked out, as
+//! the card details page prints it.
 
 use std::cmp::Reverse;
 use std::io;
@@ -18,13 +19,13 @@ use super::draw::{count_active, count_failing_prs, count_in_review};
 use super::groups;
 use super::queue::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
 use super::since;
-use crate::commands::Outcome;
-use crate::external::cards::Stage;
-use crate::shared::away::{self, SavedTime};
-use crate::shared::questions::{
+use crate::decisions::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
-use crate::shared::waits::{SessionWait, Wait};
+use crate::decisions::waits::{SessionWait, Wait};
+use crate::external::cards::Stage;
+use crate::presence::away_file::{self, SavedTime};
+use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
@@ -213,7 +214,7 @@ pub fn print_board_json(
     every_todo: bool,
 ) -> Result<Outcome, HubError> {
     let queue = read_board_reading(tools, hubs, time_zone)?;
-    let away_since = away::read_away(tools.state_folder).state.since;
+    let away_since = away_file::read_away(tools.state_folder).state.since;
     let reply = build_board_json(&queue, away_since, every_todo);
     let line =
         serde_json::to_string(&reply).map_err(|error| wrap_output_error(io::Error::from(error)))?;

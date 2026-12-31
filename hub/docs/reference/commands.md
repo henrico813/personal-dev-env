@@ -1,8 +1,13 @@
 # hub commands
 
-`hub --help` lists the commands, and `hub COMMAND --help` gives each
-one's flags and an example. This page adds what each one prints and
-when it exits with a code other than 0.
+`hub COMMAND --help` says what a command does, when to run it and
+what its flags mean, with an example. `hub --help` lists the commands,
+and [hub flags](flags.md) lists every command's flags. This page
+starts with the facts that hold for every command: the exit codes, the
+run folder, `--machine` and the environment variables. Then it lists,
+as tables, what each command prints and its exit codes. Below a
+command's tables it keeps what does not fit a help page, such as the
+fields of a config file.
 
 ## Exit codes
 
@@ -82,12 +87,6 @@ take it. The others exit 2 with `COMMAND works on this machine only`.
 
 ### report
 
-`hub report [--run DIR] [--raw] [FILE]` writes `report-NAME.md` whole, from
-FILE, or from standard input when FILE is `-` or left out. NAME is
-the agent name Herdr gives the session that runs it, found by
-`OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`, else by
-`HERDR_PANE_ID`.
-
 A report may start with a header, which is YAML between a first line
 of `---` and the next `---` line:
 
@@ -109,33 +108,22 @@ checks: [{ cmd: "make check", exit: 0 }]
 | `follow_up_notes` | At most 3 notes, each with a `note` and a `file`. They are checked and not put in the event |
 
 Any other field must be YAML the parser accepts. It stays in the
-file and is otherwise ignored. A report whose first line is not `---`
-has no header and is saved as plain text.
+file and is otherwise ignored.
 
-A report whose first line is `---` is always read as a header. With no
-closing `---` line it is refused as
-`report header: ---: no closing line`, and YAML that cannot be read is
-refused as `report header: yaml: PROBLEM`.
+| Line | When |
+| --- | --- |
+| `report NAME written, N lines` | The report is saved. |
+| `worktree not recorded: REASON` | Added when git fails. The report is still saved, and its event has no tree hash. |
+| `hub watch restarted` | Added when the run has a hub and no watch runs. |
+| `hub watch did not restart: REASON` | Added when that restart fails. |
 
-`--raw` does not read the header, so a bad header is saved as plain
-text. The event has no status, summary, checks or review. Use it for a plain report
-whose first line is `---`, such as a note with front matter.
+Each saved report adds a `report_recorded` event to `events.jsonl` with the header's fields. With `--raw` the event has no status, summary, checks or review. When the command runs in a linked worktree, the event also holds what git gives, which no header can set:
 
-Each saved report adds a `report_recorded` event to `events.jsonl`
-with the header's fields. When the command runs in a linked worktree,
-the event also holds what git gives, which no header can set:
-
-- `files`: each file that differs from the merge base with the
-  default branch, uncommitted and untracked files included.
-- `tree_hash`: the tree hash of `HEAD`.
-- `dirty`: true when uncommitted or untracked files exist.
-
-The default branch is the remote's `HEAD`, else local `main`, else
-`master`. No fetch runs.
-
-`tree_hash` is missing outside a linked worktree and when git failed.
-`files` is then empty and `dirty` is false, and neither says anything
-about the worktree.
+| Field | Holds |
+| --- | --- |
+| `files` | Each file that differs from the merge base with the default branch, uncommitted and untracked files included. The default branch is the remote's `HEAD`, else local `main`, else `master`. No fetch runs. |
+| `tree_hash` | The tree hash of `HEAD`. It is missing outside a linked worktree and when git failed. `files` is then empty and `dirty` is false, and neither says anything about the worktree. |
+| `dirty` | True when uncommitted or untracked files exist. |
 
 A complete example is in `hub/tests/samples/report-with-header.md`,
 with the event it produces in
@@ -145,58 +133,41 @@ with the event it produces in
 {"at":"2026-12-14T18:30:00Z","event":"report_recorded","name":"docs-fix","status":"completed","summary":"Fixed the report header check","checks":[{"cmd":"make check","exit":0}],"review":{"verdict":"approved","commit":"1a2b3c4","p0":0,"p1":1},"files":[],"dirty":false}
 ```
 
-- Prints `report NAME written, N lines`.
-- Exits 3 with `report header: FIELD: PROBLEM` for a header that
-  fails its checks, such as an unknown `status` word, and writes
-  nothing. `--raw` sends the same text as a plain report.
-- Adds `worktree not recorded: REASON` when git fails. The report is
-  still saved, and its event has no tree hash.
-- Exits 3 with `empty report; nothing written` for empty text.
-- Exits 3 with `run this command in your own Herdr pane` outside
-  Herdr, or with `HERDR_PANE_ID names NAME, which runs another
-  OpenCode session` when no agent runs that session. The line names
-  the pane's program, such as `Pi`, or none for a program `hub` does
-  not read.
-- Exits 2 with `no file FILE; hub report takes no name, so pass FILE
-  or -` when FILE is missing and holds no `/`, as in the old form
-  `hub report NAME`.
-- Adds `hub watch restarted` when the run has a hub and no watch
-  runs, or `hub watch did not restart: REASON`.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `report header: FIELD: PROBLEM` | A header fails its checks, such as an unknown `status` word. Nothing is written. `--raw` sends the same text as a plain report. |
+| 3 | `report header: ---: no closing line` | The first line is `---` and no closing `---` line follows. A report whose first line is `---` is always read as a header. |
+| 3 | `report header: yaml: PROBLEM` | The header's YAML cannot be read. |
+| 3 | `empty report; nothing written` | The text is empty. |
+| 3 | `run this command in your own Herdr pane` | Outside Herdr. |
+| 3 | `HERDR_PANE_ID names NAME, which runs another OpenCode session` | No agent runs that session. The line names the pane's program, such as `Pi`, or none for a program `hub` does not read. |
+| 2 | `no file FILE; hub report takes no name, so pass FILE or -` | FILE is missing and holds no `/`, as in the old form `hub report NAME`. |
 
 ### inbox
 
-`hub inbox [--run DIR] NAME` prints the messages held for NAME and
-counts each as delivered, so `next` never sends them.
-
-- Prints `no held messages for NAME`, or `N held messages for NAME`
-  followed by a `--- HH:MM` line and the text of each message.
+| Line | When |
+| --- | --- |
+| `no held messages for NAME` | The hub holds none. |
+| `N held messages for NAME` | It holds some. A `--- HH:MM` line and the text of each message follow. |
 
 ### wait
 
-`hub wait [--run DIR] NAME (--pid PID | --file PATH) --deadline
-MINUTES` saves a wait in `waits/NAME.json` and returns at once. The
-watch prods NAME once the process ends, the file changes or the
-deadline passes. A new wait replaces the old one.
+| Line | When |
+| --- | --- |
+| `hub watch prods NAME once pid PID ends or at HH:MM; end your turn now` | The wait is saved in `waits/NAME.json`. With `--file` the line reads `PATH changes` in place of `pid PID ends`. |
+| `hub watch restarted`, `hub watch did not restart: REASON` | Added as [report](#report) adds them. |
+| `hub watch: your wait ended, since pid 4242 ended. Check the job and go on.` | The prod NAME gets later. It starts with `hub watch: `. |
+| STATE `kept`, WHY `waits on a job` | What `status` shows for NAME while the wait is open. |
 
-- Prints `hub watch prods NAME once pid PID ends or at HH:MM; end
-  your turn now`, or the same with `PATH changes`.
-- Exits 2 with an `error:` line unless exactly one of `--pid` and
-  `--file` is given.
-- Adds the same watch line as `report`.
-- While the wait is open, `status` shows a NAME it would list
-  `to-park` or `to-close` as `kept`, WHY `waits on a job`, so `clean`
-  leaves it open.
-
-The prod starts with `hub watch: `, such as
-`hub watch: your wait ended, since pid 4242 ended. Check the job and
-go on.`
+| Exit | Line | When |
+| --- | --- | --- |
+| 2 | An `error:` line | Unless exactly one of `--pid` and `--file` is given. |
 
 ## Commands for the hub
 
 ### status
 
-`hub status [--run DIR] [--json]` prints the hub's line, the board,
-the count per state, the unread reports and one row per session:
+Output:
 
 ```text
 hub kanban-hub-18 131k, user away since 17:51, watch running, hub next running
@@ -218,96 +189,48 @@ demo-081-auto         parked    -     since 11-10 22:41
 no session: DEMO-KB-004 active
 ```
 
-- The hub's line adds `: hand off now` after its context at 150k or
-  more.
-- `user here` or `user away since 17:51` is the away state that
-  `hub away` and `hub back` save. On another day the time carries its
-  date, as in `user away since 2026-12-13 17:51`. When
-  `~/.local/state/pde/away.json` cannot be read the line says
-  `user here`, and a line at the end of the output, after a blank
-  line, reads
-  `away: away.json could not be read, so the user counts as here:
-  REASON`.
-- The pde-away plugin for OpenCode tells each session that the user
-  is away, which is the away line. It saves the start time of that
-  away period in `~/.local/state/pde/away-shown.json`. From ten
-  minutes after the user went away, a line in the same place reads
-  `away: no OpenCode session got the away line for 17:51; check the
-  pde-away plugin` when that file names another start time or cannot
-  be read. With no such file, as when the plugin is not installed, the
-  line never shows.
-- `watch` is this machine's `hub watch`, the one `watch start`
-  checks. `hub next` is a `next` waiting for this run folder. Either
-  can read `stopped`, as in `watch stopped, hub next stopped`. A
-  `next` ends after each line, so the hub starts a new one right after.
-- The board line is `board: REASON` when `card` fails.
-- The `blocked` line shows only when a card is in that
-  stage, which waits on people outside the team and has no limit.
-  `hub next` never counts these cards.
-- STATE is one of `working`, `hub` (waits on the hub), `flagged`
-  (waits on the user), `kept` (finished, but WHY says what keeps it
-  open), `to-close`, `to-park` and `parked` (no tab, can reopen). A
-  session whose todo, active, in-review or blocked card has an open
-  question is `flagged`, with WHY `open question`. A pick with no
-  `Held:` line, which [picks](#picks) describes, does not count, since
-  its work goes on without the user. An idle session whose card's work
-  goes on and that never reported is `hub`, with WHY `never reported`,
-  since the hub adopts it.
-- `no session:` names active and in-review cards that no session works
-  on.
-- `--json` prints the same facts as one JSON object, except the away
-  state, which `hub board --json` gives as `away_since`.
+| Line or column | What it says |
+| --- | --- |
+| `hub NAME 131k, ...` | The hub's own line. It adds `: hand off now` after its context at 150k or more. |
+| `user here`, `user away since 17:51` | The away state that `hub away` and `hub back` save. On another day the time carries its date, as in `user away since 2026-12-13 17:51`. |
+| `watch running`, `hub next running` | `watch` is this machine's `hub watch`, the one `watch start` checks. `hub next` is a `next` waiting for this run folder. Either can read `stopped`, as in `watch stopped, hub next stopped`. A `next` ends after each line, so the hub starts a new one right after. |
+| `board active 5 of 16, ...` | The board line. It is `board: REASON` when `card` fails. |
+| `blocked 1, oldest 8 days` | Shows only when a card is in that stage, which waits on people outside the team and has no limit. `hub next` never counts these cards. |
+| `open 6: ...` | The count of sessions per state. |
+| `unread 2: NAMES` | The sessions whose reports are unread. |
+| STATE | One of `working`, `hub` (waits on the hub), `flagged` (waits on the user), `kept` (finished, but WHY says what keeps it open), `to-close`, `to-park` and `parked` (no tab, can reopen). |
+| STATE `flagged`, WHY `open question` | A session whose todo, active, in-review or blocked card has an open question. A pick with no `Held:` line, which [picks](#picks) describes, does not count, since its work goes on without the user. |
+| STATE `hub`, WHY `never reported` | An idle session whose card's work goes on and that never reported, since the hub adopts it. |
+| `no session:` | Names active and in-review cards that no session works on. |
+| `away: away.json could not be read, so the user counts as here: REASON` | A line at the end of the output, after a blank line, when `~/.local/state/pde/away.json` cannot be read. The hub's line then says `user here`. |
+| `away: no OpenCode session got the away line for 17:51; check the pde-away plugin` | A line in the same place, from ten minutes after the user went away. The pde-away plugin for OpenCode tells each session that the user is away, which is the away line, and saves the start time of that away period in `~/.local/state/pde/away-shown.json`. The line shows when that file names another start time or cannot be read. With no such file, as when the plugin is not installed, the line never shows. |
+| `--json` | The same facts as one JSON object, except the away state, which `hub board --json` gives as `away_since`. |
 
 ### next
 
-`hub next [--run DIR] [--timeout SECONDS] [--json]
-[--start-reviews]` waits until something needs the hub, prints one
-line, or two with a warning, and exits 0. While it waits, it sends held messages. At most
-once a minute it reads the board and finds finished sessions and the
-cards a merge left open. It never closes or parks a session.
+It prints one line, or two with a warning, and exits 0. Each report version, blocked state, timed message and board crossing prints once.
 
-- `report NAME (hub 131k)`: NAME wrote a report.
-- `missed report NAME (hub 131k)`: the report waited 10 minutes with
-  no `next` line.
-- `blocked NAME (hub 131k)`: NAME waits for the user.
-- `no report from NAME after a prod (hub 131k)`: the watch prodded
-  NAME once for a report it owes, and NAME sat idle 10 more minutes
-  without it. `next` skips the line once NAME has reported since.
-- `not sent NAME: REASON (hub 131k)`: a held message did not arrive.
-- `unsure NAME: REASON (hub 131k)`: a held message may have arrived.
-- `timed message to N sessions: PATH (hub 131k)`: a message stored
-  with `at` reached its time and is held for each session. PATH is
-  the `--file` given to `at`.
-- `board over its limit: active 18 of 16, in-review 18 of 12 (hub 131k)`:
-  active or in-review holds more cards than its limit.
-- `hand off now: hub at 152k`: the hub should hand off now.
-- `to-close NAMES: WHY; run hub clean`, or the same with `to-park`:
-  sessions that finished, listed once.
-- `card open after merge KEY: WHY (hub 131k)`: `card merged` left
-  card KEY in its stage, and WHY is its reason, such as
-  `3 unticked in Acceptance Criteria`. Each card prints once for each
-  WHY. A new run prints it again until the card closes or gets a
-  `next:` note.
-- `no hub handoff for OLD -> hub adopt OLD (hub 131k)`: an older hub
-  of the run is open, and no `handoff` named it. Each hub sees this
-  once for each such OLD.
-- `review started NAME (hub 131k)`, or
-  `review not started for OLD: REASON; start it from FILE with
-  herdr-handoff (hub 131k)`: only with `--start-reviews`, the session
-  review of an old hub whose tab closed.
-- `replaced by a newer hub next`: another `next` took over.
-- `timeout (hub 131k)`: nothing came before `--timeout`.
-
-Each report version, blocked state, timed message and board crossing
-prints once.
-`(hub -)` means the hub's context is unknown. When Herdr gives the
-hub's pane no name, as it can after the hub's OpenCode restarts, a
-second line follows every news line:
-`hub pane has no name -> herdr agent rename PANE NAME`. `hub status`
-prints the same line with its problems. The context is still read
-by pane ID. `hub handoff`, `hub adopt` and `hub watch start` stop
-with that line until the pane has a name again. `--json` prints one object with the same facts, the
-second line as `hub_warning`:
+| Line | When |
+| --- | --- |
+| `report NAME (hub 131k)` | NAME wrote a report. |
+| `missed report NAME (hub 131k)` | The report waited 10 minutes with no `next` line. |
+| `blocked NAME (hub 131k)` | NAME waits for the user. |
+| `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
+| `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
+| `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
+| `timed message to N sessions: PATH (hub 131k)` | A message stored with `at` reached its time and is held for each session. PATH is the `--file` given to `at`. |
+| `board over its limit: active 18 of 16, in-review 18 of 12 (hub 131k)` | Active or in-review holds more cards than its limit. |
+| `hand off now: hub at 152k` | The hub should hand off now. |
+| `to-close NAMES: WHY; run hub clean` | Sessions that finished, listed once. The same line names `to-park` sessions. |
+| `card open after merge KEY: WHY (hub 131k)` | `card merged` left card KEY in its stage, and WHY is its reason, such as `3 unticked in Acceptance Criteria`. Each card prints once for each WHY. A new run prints it again until the card closes or gets a `next:` note. |
+| `no hub handoff for OLD -> hub adopt OLD (hub 131k)` | An older hub of the run is open, and no `handoff` named it. Each hub sees this once for each such OLD. |
+| `review started NAME (hub 131k)` | With `--start-reviews`, the session review of an old hub whose tab closed has started. |
+| `review not started for OLD: REASON; start it from FILE with herdr-handoff (hub 131k)` | Only with `--start-reviews`, when that review could not start. |
+| `replaced by a newer hub next` | Another `next` took over. |
+| `timeout (hub 131k)` | Nothing came before `--timeout`. |
+| `(hub -)` | In place of `(hub 131k)` when the hub's context is unknown. |
+| `hub pane has no name -> herdr agent rename PANE NAME` | A second line after every news line, when Herdr gives the hub's pane no name, as it can after the hub's OpenCode restarts. `hub status` prints the same line with its problems. The context is still read by pane ID. `hub handoff`, `hub adopt` and `hub watch start` stop with that line until the pane has a name again. |
+| `--json` | One object with the same facts, the second line as `hub_warning`. |
 
 ```json
 {"news":"report","name":"docs-fix","detail":null,"hub_context_tokens":131204,"hub_warning":null}
@@ -315,58 +238,62 @@ second line as `hub_warning`:
 
 ### send
 
-`hub send [--run DIR] NAME (MESSAGE | --file PATH)` sends now when
-the session can take it, and otherwise holds the message for `next`.
-Each delivered message starts with `hub: `, so the worker tells it
-from the user's own words.
+| Line | When |
+| --- | --- |
+| `sent NAME` | Delivered. |
+| `held NAME: WHY` | Held. WHY is `it is blocked`, `the user is in its pane`, `1 older message waits`, `KIND takes messages when idle` or `its state is unknown`. |
+| `reopening NAME; held until it starts` | NAME was parked. |
+| `sent OTHER (NAME handed off to it)` | NAME handed off on its card. |
 
-- `sent NAME`: delivered.
-- `held NAME: WHY`: held, where WHY is `it is blocked`,
-  `the user is in its pane`, `1 older message waits`,
-  `KIND takes messages when idle` or `its state is unknown`.
-- `reopening NAME; held until it starts`: NAME was parked.
-- `sent OTHER (NAME handed off to it)`: NAME handed off on its card.
-- Exits 1 with `not sent NAME: REASON`, or with
-  `unsure NAME: REASON; see sends/FILE` when it may have arrived.
+| Exit | Line | When |
+| --- | --- | --- |
+| 1 | `not sent NAME: REASON` | The message did not arrive. |
+| 1 | `unsure NAME: REASON; see sends/FILE` | The message may have arrived. |
 
 ### at
 
-`hub at [--run DIR] HH:MM (--to NAME... | --all) --file PATH` stores
-the message in `timed/` for HH:MM today, in this machine's local
-time. At that time, `next` holds it for each session and sends it as
-it sends other held messages. `--all` means every live worker found
-at that time: a session on a card or that has reported, never a hub.
-Deleting the stored file cancels the message.
+| Line | When |
+| --- | --- |
+| `at 20:00 to NAMES: FILE` | Stored for the named sessions. FILE is the stored file, in `timed/`. |
+| `at 20:00 to every live worker: FILE` | Stored with `--all`. |
 
-- `at 20:00 to NAMES: FILE`, or `at 20:00 to every live worker: FILE`:
-  stored, where FILE is the stored file.
-- Exits 2 with `20:00 has passed today; give a later time` for a time
-  not after now.
+| Exit | Line | When |
+| --- | --- | --- |
+| 2 | `20:00 has passed today; give a later time` | The time is not after now. |
 
 ### read
 
-`hub read [--run DIR] NAME [--note TEXT [--card [KEY]]]` prints
-NAME's report, renames it to `report-NAME.HHMM.read`, and ends with
-`unread: NAMES` or `unread: -`.
+| Line | When |
+| --- | --- |
+| The report's text | NAME has an unread report. The file is then renamed to `report-NAME.HHMM.read`. |
+| `unread: NAMES`, `unread: -` | The last line, which names the other unread reports. |
 
-- `--note TEXT` adds a timed line to `notes.md`.
-- `--card` also adds the note to the card's Log, with the key in
-  NAME or the KEY given.
-- Exits 3 with `no unread report from NAME`.
-- Exits 2 with `NAME holds no card key; pass --card KEY`.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no unread report from NAME` | NAME has no unread report. |
+| 2 | `NAME holds no card key; pass --card KEY` | `--card` gives no KEY and NAME holds none. |
 
 ### note
 
-`hub note [--run DIR] TEXT` adds `- HHMM TEXT` to `notes.md`, after a
-date heading on the day's first line. Prints `noted HHMM`.
+| Line | When |
+| --- | --- |
+| `noted HHMM` | The line `- HHMM TEXT` is added to `notes.md`, after a date heading on the day's first line. |
 
 ### rules
 
-`hub rules [--run DIR]` prints each line of `rules.md` but the rules
-that ended, then `N live rules, M ended`. A rule is a line of
-`rules.md` that starts with `- `. The list shows each live rule as its
-number, a dot and its text, such as `2. keep app logs for a day`, and
-any other line, such as a heading, as it is.
+| Line | When |
+| --- | --- |
+| `2. keep app logs for a day` | A live rule: its number, a dot and its text. A rule is a line of `rules.md` that starts with `- `. |
+| Any other line of `rules.md`, such as a heading | Printed as it is. A rule that ended is left out. |
+| `N live rules, M ended` | After the lines of `rules.md` and the unapproved rules. |
+| `unchecked, REASON: RULE` | After the count, for a rule whose end cannot be checked, such as when `gh` fails, the pull request closed without a merge, or the tag is unknown. The rule stays live. |
+| `moved N ended rules to rules-archive.md; M live rules left` | `hub rules prune` moved the ended rules. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 1 | A `hub: ` line that gives the reason | `prune` finds a link at `rules-archive.md` or `rules.md.lock`. It moves no rule. |
+| 2 | A `hub: ` line that gives the reason | `prune` finds `rules-approved.json` damaged. It moves no rule. |
+| 2 | A line that shows the right form | RULE starts with `- ` or with a space, or is empty. `hub` writes the `- ` itself. |
 
 A rule is live only when the user approved it, which
 `rules-approved.json` records by hash. The rules with no approval
@@ -392,49 +319,6 @@ When a rule has no approval and `rules-adopt-pending` is damaged,
 `hub rules` exits 2, and its
 line says to ask the user to delete the file and then run
 `hub rules import`.
-
-The numbers count the live rules from 1 in the order of `rules.md`.
-Unapproved rules take no number. Any change to the list can move them,
-so run `hub rules` again before you use a number.
-
-A rule ends at a tag at the end of its line:
-
-- `(until: 2026-11-25)` ends after that day.
-- `(until: pr owner/name#39 merged)` ends when `gh` says it merged.
-- `(until: card DEMO-KB-007 done)` ends when the card is done or
-  dropped.
-- `(until: never)` never ends.
-
-A rule with no tag stays live. A rule whose end cannot be checked,
-such as when `gh` fails, the pull request closed without a merge, or
-the tag is unknown, stays live, and a line
-`unchecked, REASON: RULE` follows the count.
-
-`hub rules prune` appends the ended rules to `rules-archive.md`,
-rewrites `rules.md` without them, and prints
-`moved N ended rules to rules-archive.md; M live rules left`. It
-also takes their hashes out of `rules-approved.json`. When that file
-is damaged, `prune` exits 2 and moves no rule.
-`prune` opens `rules-archive.md` and `rules.md.lock` without following
-a link. When one it opens is a link, it exits 1 and moves no rule.
-
-Three commands change a rule, and each asks the user first:
-
-| Command | After the user's yes |
-| --- | --- |
-| `hub rules add "RULE"` | RULE is appended to `rules.md`. |
-| `hub rules change N "RULE"` | Rule N moves to `rules-archive.md` and RULE is appended, so it gets the last number. |
-| `hub rules end N` | Rule N moves to `rules-archive.md`. |
-
-RULE is the rule's text as the list shows it, with no leading `- `,
-and it may end in a tag:
-
-```sh
-hub rules add "keep app logs (until: never)"
-```
-
-`hub` writes the `- `. A RULE that starts with `- ` or with a space,
-or an empty one, exits 2 and shows the right form.
 
 `change` and `end` look N up in the live rules and first print the
 rule it names, as `rule 2 is: keep app logs for a day`. A number with
@@ -511,13 +395,11 @@ approved `add` or `change` records the hash of its new line in
 `rules-approved.json`, and an approved `change` or `end` takes the
 hash of the old line out.
 
-With no RUN, `hub rules import` asks the user once to approve every
-rule that `rules.md` holds with no hash, such as one written by hand.
-A rule that ended and is not pruned yet counts too. The card shows
-each such line with two spaces before it, and the yes changes no line
-of `rules.md`. The yes also removes `rules-adopt-pending`, since the
-hashes now keep those rules live. The exits, the rerun and `--retry`
-are the ones above.
+With no RUN, `hub rules import` also asks about a rule that ended and
+is not pruned yet. The card shows each line it asks about with two
+spaces before it, and the yes changes no line of `rules.md`. The yes
+also removes `rules-adopt-pending`, since the hashes now keep those
+rules live. The exits, the rerun and `--retry` are the ones above.
 Exit 0 prints `approved; recorded the approval of N lines of
 rules.md`. The command exits 2 and asks nothing when every rule has a
 hash, when `rules-approved.json` is damaged, and when one of the rules
@@ -547,11 +429,33 @@ of either is damaged, and with `--retry`.
 
 ### approval
 
+| Part of the card | What it shows |
+| --- | --- |
+| Label | `Hub` |
+| Action | The action in words, such as `add rules`. |
+| Place | `FOLDER/rules.md`, where FOLDER is the run folder's name. |
+| Full text | It starts with `rules.md in DIR`, the run folder's whole path. Then it shows the change as a diff with each line whole: `-` before a removed line, `+` before an added line and two spaces before an adopted line. |
+| Preview in the popup | The same diff in rows of at most 37 characters. A row that goes on with the line of the row above starts with `.. `. The preview holds three rows. When the diff needs more, the third row reads `(N more rows; v shows all)`. |
+| Subject | One line of at most 37 characters is the card's subject and is asked on the phone. Any other change has a count as its subject, such as `2 new lines`, and is answered in the Herdr popup or a terminal. |
+
+| Reply of `run` | When |
+| --- | --- |
+| `approved; added N lines to rules.md`, `approved; replaced N lines in rules.md`, `approved; moved N lines to rules-archive.md` or `approved; recorded the approval of N lines of rules.md` | `run` repeated every check of `prepare` and then wrote only the payload. The line names the action. After its write it records the hash of each `add` and `adopt` line in `rules-approved.json` and takes the hash of each `remove` line out. |
+| A nonzero `exit` and `unchanged`, with the reason `prepare` gives | `prepare` would refuse the action, the form of a line, the folder or one of the five files. Nothing is written. |
+| A nonzero `exit` and `unchanged`, with a reason that names both paths | The folder's resolved path is not the one the payload holds. Nothing is written. |
+| A nonzero `exit` and `unchanged`, with `rules.md changed after the user was asked; ask again` | `rules.md` lacks a `remove` or `adopt` line, holds one more than once, or already holds an `add` line. Nothing is written. |
+| A nonzero `exit` and `unchanged` | The payload is not one that `prepare` returned, such as a list, or `rules-approved.json` is damaged. Nothing is written. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 0 | One JSON reply on standard output | Either step read its call. `pdev/docs/reference/request-command.md` lists the fields of each call and reply. |
+| 2 | No reply | The call on standard input is not the JSON pdev sends, or its `protocol` is not 1. |
+
 `hub approval prepare|run` is the approval adapter of the tool
 `hub-rules`, which a registry file names, as
-`pdev/docs/reference/adapter-registry.md` says. `hub --help` does not
-list it, since no person and no agent types it. `hub rules add`,
-`change`, `end` and `import` file their change under that tool with
+`pdev/docs/reference/adapter-registry.md` says. No person and no
+agent types it. `hub rules add`, `change`, `end` and `import` file
+their change under that tool with
 `request`, the program of pdev, the approval gate. They hand the
 change over on standard input, so no request file is left in the run
 folder. pdev then starts `hub approval prepare` to check the change
@@ -596,90 +500,11 @@ and the payload hold the resolved path, so the card names the folder
 that `run` writes to. The path above the run folder's name may hold
 any character, such as a character outside ASCII.
 
-The card has the label `Hub`, the action in words, such as
-`add rules`, and the place `FOLDER/rules.md`, where FOLDER is the run
-folder's name. Its full text starts with `rules.md in DIR`, the run
-folder's whole path. Then it shows the change as a diff with each line
-whole: `-` before a removed line, `+` before an added line and two
-spaces before an adopted line.
-
-The popup's preview shows the same diff in rows of at most 37
-characters. A row that goes on with the line of the row above starts
-with `.. `. The preview holds three rows. When the diff needs more,
-the third row reads `(N more rows; v shows all)`.
-
-One line of at most 37 characters is the card's subject and is asked
-on the phone. Any other change has a count as its subject, such as
-`2 new lines`, and is answered in the Herdr popup or a terminal.
-
-`run` repeats every check of `prepare` and then writes only the
-payload. It replies with a line that names the action, one of
-`approved; added N lines to rules.md`,
-`approved; replaced N lines in rules.md`,
-`approved; moved N lines to rules-archive.md` and
-`approved; recorded the approval of N lines of rules.md`. After its
-write it records the hash of each `add` and `adopt` line in
-`rules-approved.json` and takes the hash of each `remove` line out.
-It writes nothing, and
-replies with a nonzero `exit` and `unchanged`, when:
-
-- `prepare` would refuse the action, the form of a line, the folder
-  or one of the five files. The reason is the one `prepare` gives.
-- The folder's resolved path is not the one the payload holds. The
-  reason names both paths.
-- `rules.md` lacks a `remove` or `adopt` line, holds one more than
-  once, or already holds an `add` line. The reason is
-  `rules.md changed after the user was asked; ask again`.
-- The payload is not one that `prepare` returned, such as a list.
-- `rules-approved.json` is damaged.
-
 `run` follows no symbolic link at `rules-archive.md`, at
 `rules.md.lock` or at the temporary file it writes `rules.md` through.
 A link put at the first two after the checks stops the run.
 
-Both steps exit 0 with one JSON reply on standard output. They exit 2
-with no reply when the call on standard input is not the JSON pdev
-sends or its `protocol` is not 1.
-`pdev/docs/reference/request-command.md` lists the fields of each call
-and reply.
-
 ### brief
-
-`hub brief [--run DIR]` prints what waits on the user. The first line
-is `board active 5 of 16, in-review 19 of 12; 2 questions`, or
-`board: REASON`. Then come one line per pending request of any tool,
-oldest first, such as `approval A0016cd 1h12m left merge #515, demo/app`,
-then `reviews.md` and one section per open question, or
-`Nothing waits on the user.` It reads no session wait, which only
-`hub waiting` prints. The text after the time left comes from
-the `card` object in the request's file, as `hub requests` shows it.
-A pending request does not show
-once it expires, four hours after its last change. Nor does a request
-in state `needs a newer hub` or `unknown version`, which
-[requests](#requests) explains. A line
-`requests: 2 files need a newer hub` counts the files in state
-`needs a newer hub` that changed in the last four hours. Update `hub`
-to read them. A
-question's section starts
-`Question KEY Q3, asked 2026-11-25: TITLE`, where Q3 is the card
-number, or `undated` in place of the date, then its lines as `hub ask` saved them. Right
-under the title, a `Check first: the user wrote in NAME TIME` line
-names each session on the card where someone typed a message on or
-after the day the question was asked, other than `hub send` messages,
-watch prods, their older `From the hub` and `Your context is about`
-forms, and the session's first prompt. NAME is the Herdr name,
-or the session ID when Herdr does not list it. When
-`card` cannot list the questions, the board line ends
-`questions unread`, a `questions: REASON` section follows, and the
-brief never says that nothing waits.
-A pick is an Open Questions item with a `Pick:` line right under its
-title, which names the choice its work goes on with. A `Pick:` line
-that names no choice's label leaves the item a question. A pick gets no
-section unless its item has a `Held:` line too, since its work goes on
-without the user. `hub picks` shows the picks that have no section.
-When cards are blocked, the board line is followed by
-`blocked 2, oldest 8 days`, and the brief ends with a list
-the user need not act on:
 
 ```text
 Blocked (no action needed)
@@ -688,395 +513,193 @@ Blocked (no action needed)
   platform team's review
 ```
 
+| Line | When |
+| --- | --- |
+| `board active 5 of 16, in-review 19 of 12; 2 questions` | The first line. |
+| `board: REASON` | The first line when the board cannot be read. |
+| `blocked 2, oldest 8 days` | After the board line, when cards are blocked. The brief then ends with the list above, which the user need not act on. |
+| `approval A0016cd 1h12m left merge #515, demo/app` | One line per pending request of any tool, oldest first. The text after the time left comes from the `card` object in the request's file, as `hub requests` shows it. A pending request does not show once it expires, four hours after its last change. Nor does a request in state `needs a newer hub` or `unknown version`, which [requests](#requests) explains. |
+| `requests: 2 files need a newer hub` | Counts the files in state `needs a newer hub` that changed in the last four hours. Update `hub` to read them. |
+| The lines of `reviews.md` | After the request lines. |
+| `Question KEY Q3, asked 2026-11-25: TITLE` | Starts one section per open question, where Q3 is the card number. An undated item has `undated` in place of the date. Its lines follow as `hub ask` saved them. |
+| `Check first: the user wrote in NAME TIME` | Right under the title, for each session on the card where someone typed a message on or after the day the question was asked. `hub send` messages, watch prods, their older `From the hub` and `Your context is about` forms, and the session's first prompt do not count. NAME is the Herdr name, or the session ID when Herdr does not list it. |
+| `Nothing waits on the user.` | No request, review or question waits. |
+| A board line that ends `questions unread`, then a `questions: REASON` section | `card` cannot list the questions. The brief then never says that nothing waits. |
+| No section | A pick, since its work goes on without the user; `hub picks` shows it. A pick whose item has a `Held:` line too gets a section. A `Pick:` line that names no choice's label leaves the item a question. |
+| No line | A session wait, which only `hub waiting` prints. |
+
 ### waiting
 
-`hub waiting [--run DIR] [--json] [--set-count N]` prints everything
-that waits on the user, each wait once. The user reads it at the end
-of every hub message. It prints the wait list that `hub board --json`
-gives as `waits`. The first line counts the waits by kind, as in
-`5 wait on you: 1 approval, 2 questions, 2 tabs.`, and it counts held
-questions too. With no wait it reads `Nothing waits on you.` The waits
-follow in the list's order. Faults come first, then approvals, then
-every wait older than a day, the oldest first. The rest follow by
-kind, which is questions, tabs, cards and reviews, the oldest first
-within a kind.
+| Line | When |
+| --- | --- |
+| `5 wait on you: 1 approval, 2 questions, 2 tabs.` | The first line. It counts the waits by kind, held questions too. Each wait is listed once. |
+| `Nothing waits on you.` | The first line with no wait. |
+| `**Q3. TITLE (KEY, asked 2026-11-25)**` | Starts a question's block, then its lines as `hub ask` saved them. An undated item has `undated` in place of `asked DATE`. |
+| `**Q4. TITLE (docs-fix, asked 2026-12-24)**` | A session question, which names its session in place of KEY. Once its session is gone it reads `(docs-fix, session gone, asked 2026-12-24)`. |
+| `!   hub watcher stopped (hub watch start)` | A fault, with the command that fixes it in the brackets. |
+| `apv A1c57b6 pde #165 merge (3h12m left) /q` | An approval. |
+| `tab docs-fix: review the plan (go docs-fix, 3h)` | A session that waits in its tab. A flag wait shows the reason `hub flag --why` saved and how long ago, as `3h`, `40m` or `2d`. A blocked session with no flag wait shows the newest line of its pane, or `blocked, waits for you in its tab` when that cannot be read. A session whose card has an open question has no line, since the question covers it. |
+| A tab line that starts with `! ` | A flag wait saved more than a day ago. |
+| A tab line that ends `(session gone)` in place of `(go NAME)` | Herdr lists no session of that name and none is parked under it. When Herdr cannot list the sessions, a session counts as gone only if the last mark pass saved it as gone. A session whose parked record cannot be opened does not count as gone; one whose record does not parse does. A flag wait stays listed after its tab closes, until `hub unflag` ends it. |
+| `card DEMO-12: TITLE (DETAIL)` | A card whose next step is the user's, such as a stalled one. |
+| `rev DEMO-12 review PR #498` | A pull request to review. |
+| `Held: N questions, shown once Q1 to Q9 are answered.` | Past Q9, above `Reply like`. It counts the rest. |
+| `- sq:12 (docs-fix) TITLE` | Under the `Held:` line, for a held session question. It has no number to answer by, so the line gives its wait ID for `hub answer --wait`. |
+| ``Reply like `Q3A`.`` | After the last wait, with the first question's number. |
+| `2 picks went ahead without you.` | After the waits. A pick goes on without the user, so it is not listed; `hub picks` lists it. |
+| `Went ahead on A. Waits for you: PARTS.` | A held pick is listed as a question, with its `Pick:` and `Held:` lines printed as this one line. The `Held:` line names the parts of its work that wait for the user. |
+| `Waits for you: REASON.` | A question that `hub ask --wait REASON` filed has a `Held:` line and no `Pick:` line. It is listed as a question, with that line printed as this one line. `hub board --json` puts the same line first in the question's `text`. |
+| `You are away since 17:51. Say "back" when you are back.` | While the user is away, after the waits and the picks line. |
+| `Sessions could not be read: REASON` | After the `You are away` line, when the board cannot be read, as when Herdr cannot list the sessions. The list then holds only the questions and the saved session waits. |
+| `Question numbers could not be saved: REASON` | The only line, when `~/.local/state/pde/questions.json`, which keeps the numbers, cannot be locked, read or written. |
+| `Questions could not be read: REASON` | The only line, when `card` cannot list the questions. Nothing changes. |
+| `Session waits could not be read: REASON` | The only line, when `~/.local/state/pde/hub/session-waits.json` cannot be read. No question numbers are given. The file is one for every hub on this PC, so a wait that one hub saved prints in the next. |
+| `Sidebar count not set: REASON` | A last line, when the sidebar row could not be labeled. |
+| `{"waiting_count":N,"waits":[...]}` | With `--json`, the same list as one line, with the fields that `hub board --json` gives each wait under `waits`. It gives the question numbers and sets the sidebar count as it does without `--json`. |
+| Nothing, or one `Sidebar count not set:` line | With `--set-count N`. It reads no card and gives no question numbers. |
 
-A question prints as a block. An open question is an
-item under Open Questions on a todo, active, in-review or blocked
-card; draft, done and dropped cards are never listed. A session
-question, which `hub ask --session` saved for a session, is open
-until `hub answer` ends it. New questions take numbers oldest first, by the day
-asked, then card key and card number, with undated items last. New
-session questions come after them, in the order they were saved.
-Each starts `**Q3. TITLE (KEY, asked 2026-11-25)**`, or
-`undated` in place of `asked DATE`, then its lines as `hub ask` saved
-them. A `Reply like `Q3A`.` line, with the first question's
-number, follows the last wait. A session question names its session in place
-of KEY, as in `**Q4. TITLE (docs-fix, asked 2026-12-24)**`, or
-`(docs-fix, session gone, asked 2026-12-24)` once its session is
-gone.
+The waits follow the first line in this order: faults, then approvals, then every wait older than a day, the oldest first. The rest follow by kind, which is questions, tabs, cards and reviews, the oldest first within a kind. The question numbers and the `Reply like` line cover questions only, and the sidebar count covers every wait.
 
-Every other wait prints as one line:
-
-- A fault, such as `!   hub watcher stopped (hub watch start)`, with
-  the command that fixes it in the brackets.
-- An approval, such as `apv A1c57b6 pde #165 merge (3h12m left) /q`.
-- A session that waits in its tab, such as
-  `tab docs-fix: review the plan (go docs-fix, 3h)`. A flag wait
-  shows the reason `hub flag --why` saved and how long ago, as `3h`,
-  `40m` or `2d`. A blocked session with no flag wait shows the newest
-  line of its pane, or `blocked, waits for you in its tab` when that
-  cannot be read. A session whose card has an open question has no
-  line, since the question covers it.
-- A card whose next step is the user's, such as a stalled one, as
-  `card DEMO-12: TITLE (DETAIL)`.
-- A pull request to review, such as `rev DEMO-12 review PR #498`.
-
-A flag wait saved more than a day ago starts with `! `. A gone session's line
-ends `(session gone)` in place of `(go NAME)`. A session is gone when
-Herdr lists no session of that name and none is parked under it. When
-Herdr cannot list the sessions, a session counts as gone only if the
-last mark pass saved it as gone. A session whose
-parked record cannot be opened does not count as gone either; one
-whose record does not parse does. A flag wait stays listed after its
-tab closes, until `hub unflag` ends it.
-
-Session waits are read from
-`~/.local/state/pde/hub/session-waits.json`, one file for every hub
-on this PC, so a wait that one hub saved prints in the next.
-
-When the board cannot be read, as when Herdr cannot list the
-sessions, the list holds only the questions and the saved session
-waits. One `Sessions could not be read:` line then follows the
-`You are away` line. The question numbers and the `Reply like` line
-cover questions only, and the sidebar count covers every wait.
-
-- The number is a question number, Q1 to Q9, kept in
-  `~/.local/state/pde/questions.json`, so every hub on this PC shows
-  the same one. Numbers start again at Q1 only once no numbered
-  question waits, so a reply to an older message still names one
-  question. `--run` is accepted and not used.
-- Past Q9, a `Held: N questions, shown once Q1 to Q9 are answered.`
-  line above `Reply like` counts the rest. A held session question
-  has no number to answer by, so a line under it gives its wait ID,
-  as `- sq:12 (docs-fix) TITLE`, for `hub answer --wait`.
-- A pick, an item with a `Pick:` line right under its title, goes on
-  without the user, so it is not listed. One line after the waits
-  counts the picks, such as `2 picks went ahead without you.`, and
-  `hub picks` lists them.
-- A held pick is a pick whose card item has a `Held:` line of its own,
-  which names the parts of its work that wait for the user. A
-  `card edit` or a hand edit puts that line on a pick. A
-  held pick is listed as a question, with its `Pick:` and
-  `Held:` lines printed as one line,
-  `Went ahead on A. Waits for you: PARTS.`
-- A question asked with `hub ask --wait REASON` has a `Held:` line and
-  no `Pick:` line. It is listed as a question, with that line printed
-  as `Waits for you: REASON.` `hub board --json` puts the same line
-  first in the question's `text`.
-- When `questions.json` cannot be locked, read or written, it prints
-  only `Question numbers could not be saved: REASON`.
-- It labels the front hub's sidebar row `hub busy, N for you` or
-  `hub free, N for you`, where N is the first line's number, or plain
-  `hub busy` and `hub free` when nothing waits. When that fails, a last line starts
-  `Sidebar count not set:`.
-- While the user is away, the row reads `hub free, away, 2 for you`,
-  and a line after the waits and the picks line reads
-  `You are away since 17:51. Say "back" when you are back.`
-- When `card` cannot list the questions, it prints only
-  `Questions could not be read: REASON` and changes nothing.
-- When `session-waits.json` cannot be read, it prints only
-  `Session waits could not be read: REASON` and gives no question
-  numbers.
-- With `--set-count N` it labels only the sidebar row, with N and,
-  while the user is away, the word `away`. It reads
-  no card, gives no question numbers and prints nothing, or one
-  `Sidebar count not set:` line. regent runs it after each board read.
-- With `--json` it prints the same list as one JSON line,
-  `{"waiting_count":N,"waits":[...]}`, with the fields that
-  `hub board --json` gives each wait. It gives the question numbers
-  and sets the sidebar count as it does without `--json`.
+| Sidebar row of the front hub | When |
+| --- | --- |
+| `hub busy, N for you` or `hub free, N for you` | N is the first line's number. |
+| `hub busy` or `hub free` | Nothing waits. |
+| `hub free, away, 2 for you` | The user is away. |
 
 ### ask
 
-`hub ask KEY FILE` puts the question in FILE on card KEY. It adds the
-question as one item at the end of the card's Open Questions, where
-`card` gives it the next card number and today's date, so `hub brief`,
-`hub waiting` and `hub board` show it. A card can hold several open
-questions. Prints `KEY asks 'TITLE'`. FILE starts with `## TITLE`,
-then the question, two or more `- ` choices, a `Recommended:` line,
-an `If no reply:` line and an optional `Depends on:` line, as
-herdr-hub's Questions for the user shows.
+| Line | When |
+| --- | --- |
+| `KEY asks 'TITLE'` | The question is the last item of the card's Open Questions, with the next card number and today's date. With `--wait REASON`, here or away, a `Held: REASON` line, such as `Held: merge`, stands right under the title. It keeps the reason on the card, so `hub away` never lists the question and `hub picks add` refuses it. |
+| `KEY asks 'TITLE', and goes on with pick A` | The question is a pick, with `--pick`, or while the user is away without `--wait`. A `Pick: A` line stands right under the title, where A is the choice label the `Recommended:` line starts with, in its exact letter case, followed by `,`, `.`, `:`, `)` or the line's end. The work goes on with A until the user answers. |
+| `The user is away, so the work goes` and `on with A until the user answers.` | Two more lines, while the user is away, when the question became a pick without `--pick`. |
+| `The user is away, but this waits.` and `Recommended: names no single choice.` | Two more lines, while the user is away, without `--pick` or `--wait`, when the `Recommended:` line names no single choice. The question waits. |
+| `The user is away, but this waits, as` and `it asks about a merge.` | Two more lines with `--wait` while the user is away. The second names REASON, such as `a merge` for `merge`. Each line that `hub ask` adds while the user is away fits a 37-column phone card; with `--pick` it adds none. |
+| `NAME asks 'TITLE' (wait sq:7)` | With `--session`, where `sq:7` is the wait's ID. The question is kept in `~/.local/state/pde/hub/session-waits.json`. |
+| `Marks not synced: REASON` | A last line with `--session`, when the marks could not be set. The command still exits 0. |
 
-While the user is away, `hub ask KEY FILE` makes the question a pick
-when the `Recommended:` line starts with a choice's label, in its
-exact letter case, followed by `,`, `.`, `:`, `)` or the line's end.
-It adds a `Pick: A` line right under the title, where A is that
-label. The work goes on with A until the user answers. The printed
-line ends `, and goes on with pick A`, and two more lines read
-`The user is away, so the work goes` and
-`on with A until the user answers.` Each added line fits a 37-column
-phone card. When the `Recommended:` line names no single choice, the
-question waits, and the two lines read
-`The user is away, but this waits.` and
-`Recommended: names no single choice.`
-
-`hub ask --wait REASON KEY FILE` keeps the question waiting while the
-user is away, for a question the user must decide. REASON is one of
-`merge`, `approval`, `delete`, `secret`, `data-shape` or `rule`, and
-the last line names it, such as `it asks about a merge.` after
-`The user is away, but this waits, as`. Here or away, it adds a
-`Held: REASON` line right under the title, such as `Held: merge`. The
-line keeps the reason on the card, so `hub away` never lists the
-question and `hub picks add` refuses it.
-
-`hub ask --pick KEY FILE` makes the question a pick while the user is
-here too, but only for a card on a live auto run. A run is live while
-Herdr lists its hub, and its cards stand under `## Run` in its
-`approved.md`. With `--pick`, no second line is printed.
-
-`hub ask --session NAME FILE` saves the question in FILE as a session
-question of the session NAME, for a question no card can hold. FILE
-has the same form as for a card. Prints
-`NAME asks 'TITLE' (wait sq:7)`, where `sq:7` is the wait's ID. The
-question is kept in `~/.local/state/pde/hub/session-waits.json`, and
-`hub waiting` lists it in every hub on this PC until `hub answer`
-ends it. It then sets the marks as `hub flag` does, so a worker that
-asks is marked "needs you" until its question ends. When that fails,
-a last line starts `Marks not synced:` and the command still exits 0.
-
-- Exits 3 with `the question must start with a ## title line`, with
-  `question 'TITLE': PROBLEMS` when FILE lacks the question, two or
-  more `- ` choices, `Recommended:` or `If no reply:`, and with
-  `KEY is in STAGE; the hub lists questions only on todo, active,
-  in-review or blocked cards` for a draft, done or dropped card, and
-  with `KEY already asks 'TITLE' as QN` when an open question on the
-  card has the same title. None writes to the card.
-- Exits 3 with `question 'TITLE': has a Pick: or Held: line; remove
-  it and pass --pick to make a pick` when FILE has a `Pick:` or
-  `Held:` line.
-- With `--pick`, exits 3 with `question 'TITLE': the Recommended: line
-  names no single choice, so it cannot be a pick; ask it without
-  --pick` unless the `Recommended:` line starts with a choice's label
-  as above.
-- Exits 2 with both `--pick` and `--wait`.
-- Exits 3 with `The user is here: ask a plain question. Picks are for
-  auto runs and for while the user is away.` when KEY, with --pick, is
-  a card on no live auto run while the user is here. An `away.json`
-  that cannot be read counts as here. With --pick while the user is
-  here, it exits 1 when Herdr cannot list the agents, or when the runs
-  folder or a run's `approved.md` cannot be read. A run whose
-  `events.jsonl` cannot be read counts as not live. Neither exit
-  writes to the card.
-- With `--session`, FILE is checked as for a card, and no stage is
-  checked. A FILE that lacks a part exits 3 with
-  `question lacks choices or a recommendation: PROBLEMS`, which
-  names each missing part as for a card. Exits 3 with
-  `no such session: NAME` when Herdr lists no session NAME, and with
-  `NAME already asks 'TITLE' as sq:7` when the session has an open
-  question with the same title. Exits 2 with `--pick`, and with
-  `hub ask takes KEY FILE, or --session NAME FILE` when a KEY is
-  given too. Exits 1 when Herdr cannot list its sessions, or when
-  `session-waits.json` cannot be read or written. A file that cannot
-  be read is never replaced. None saves a question.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `the question must start with a ## title line` | FILE has no title line. The card is not changed. |
+| 3 | `question 'TITLE': PROBLEMS` | FILE lacks the question, two or more `- ` choices, `Recommended:` or `If no reply:`. The card is not changed. |
+| 3 | `KEY is in STAGE; the hub lists questions only on todo, active, in-review or blocked cards` | The card is draft, done or dropped. The card is not changed. |
+| 3 | `KEY already asks 'TITLE' as QN` | An open question on the card has the same title. The card is not changed. |
+| 3 | `question 'TITLE': has a Pick: or Held: line; remove it and pass --pick to make a pick` | FILE has a `Pick:` or `Held:` line. |
+| 3 | `question 'TITLE': the Recommended: line names no single choice, so it cannot be a pick; ask it without --pick` | With `--pick`, unless the `Recommended:` line starts with a choice's label as the pick row above says. |
+| 2 | An `error:` line | `--pick` with `--wait`. The card is not changed. |
+| 3 | `The user is here: ask a plain question. Picks are for auto runs and for while the user is away.` | With `--pick`, when KEY is a card on no live auto run while the user is here. An `away.json` that cannot be read counts as here, and a run whose `events.jsonl` cannot be read counts as not live. The card is not changed. |
+| 1 | A `hub: ` line that gives the reason | With `--pick` while the user is here, when Herdr cannot list the agents, or the runs folder or a run's `approved.md` cannot be read. The card is not changed. |
+| 3 | `question lacks choices or a recommendation: PROBLEMS` | With `--session`, FILE lacks a part, named as for a card. FILE is checked as for a card, and no stage is checked. No question is saved. |
+| 3 | `no such session: NAME` | With `--session`, Herdr lists no session NAME. No question is saved. |
+| 3 | `NAME already asks 'TITLE' as sq:7` | With `--session`, the session has an open question with the same title. No question is saved. |
+| 2 | An `error:` line | `--session` with `--pick`. No question is saved. |
+| 2 | `hub ask takes KEY FILE, or --session NAME FILE` | `--session` with a KEY too. No question is saved. |
+| 1 | A `hub: ` line that gives the reason | With `--session`, Herdr cannot list its sessions, or `session-waits.json` cannot be read or written. A file that cannot be read is never replaced. No question is saved. |
 
 ### answer
 
-`hub answer Q2 ANSWER` records the user's reply to question number
-Q2 on the card that holds it, the same way `hub answer KEY N ANSWER`
-does, and prints the echo, such as
-`Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night`.
-A bare choice label, such as `A`, shows with its choice's text.
+| Line | When |
+| --- | --- |
+| `Q2 (DEMO-102) Old logs: delete them? -> A: delete them each night` | The echo of `hub answer Q2 ANSWER`. A bare choice label, such as `A`, shows with its choice's text. |
+| `Q2 (docs-fix) Deploy tonight? -> A: Deploy from the branch.` | Q2 is a session question, so the echo names the session in place of a card. Its wait ends as with `--wait`. |
+| An echo that ends `(same as the pick)`, `(differs from the pick, A)` or `(the pick was A)` | The item of a Q or P answer is a pick, so the hub sees whether the work must change. The second ending is for another choice, and the third for any other answer, such as `B, but test first`. |
+| `KEY Q3 answered 'TITLE': ANSWER` | `hub answer KEY N ANSWER` moved the item to Decisions, as the table below shows. |
+| `sq:7 (docs-fix) Deploy tonight? -> A` | `hub answer --wait ID ANSWER` added the answer to the log `session-waits-log.jsonl`, beside `session-waits.json`, and removed the wait. |
+| `sq:7 (docs-fix) Deploy tonight? dropped: REASON` | `hub answer --wait ID --drop REASON` logged REASON and ended the question with no answer. |
+| `Marks not synced: REASON` | A last line with `--wait`, when the marks could not be set as `hub flag` sets them. The command still exits 0. |
 
-- Exits 3, changing nothing, when no question holds that number, or
-  its card or `session-waits.json` no longer has it open under the
-  title the user saw.
-- When Q2 is a session question, it ends the wait as
-  `hub answer --wait` does, and the echo names the session in place
-  of a card, such as
-  `Q2 (docs-fix) Deploy tonight? -> A: Deploy from the branch.`
+| What `hub answer KEY N ANSWER` writes | Where |
+| --- | --- |
+| `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an undated item, then the item's lines, and `Answer: ANSWER` last | The card's Decisions. |
+| Nothing; item QN is removed | The card's Open Questions. `card` logs the removal as done by `hub`. |
 
-`hub answer P2 ANSWER` does the same for pick number P2 from
-`hub picks`. When the item is a pick, the echo of a Q or P answer
-ends with how the answer compares to it, so the hub sees whether the
-work must change. The ending is `(same as the pick)`,
-`(differs from the pick, A)` for another choice, or
-`(the pick was A)` for any other answer, such as `B, but test first`.
-
-- Exits 3, changing nothing, when no pick holds P2, its card no longer
-  has it open, or the item now waits on the user, as a question or a
-  held pick. A held pick is answered by the Q number `hub waiting`
-  shows.
-
-`hub answer KEY N ANSWER` adds card number N of card KEY to its
-Decisions as `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an
-undated item, then its lines and `Answer: ANSWER` last. Then it
-removes item QN from Open Questions. N is `3`, `Q3` or `q3`. Prints
-`KEY Q3 answered 'TITLE': ANSWER`.
-
-- Exits 3, changing nothing, with
-  `the answer must be one line of text` when ANSWER is empty or has a
-  line break, and with `KEY has no open question QN`.
-- Needs no Herdr pane: `card` logs the removal from Open Questions
-  by `hub`.
-- When the second read or the removal fails, or QN changed since the
-  hub read the card, the error says the answer was added, and the
-  question stays open. A hand edit can give a hand-typed item a new
-  number, so find its number with `card show KEY`, then run
-  `card edit KEY "Open Questions" Q4 --remove` with its number in
-  place of `Q4`. Never run `hub answer` for it again, since that adds
-  a second answer.
-
-`hub answer --wait ID ANSWER` answers the session question with the
-wait ID that `hub ask --session` printed, such as `sq:7`. It adds the
-answer to the log `session-waits-log.jsonl`, beside
-`session-waits.json`, and then removes the wait, so no answer is lost
-when the second step fails. Prints
-`sq:7 (docs-fix) Deploy tonight? -> A`.
-`hub answer --wait ID --drop REASON` ends the question with no
-answer, logs REASON, and prints the same line ending
-`dropped: REASON` in place of `-> A`.
-
-- It needs no Herdr to end the question, so it works once the
-  session is gone. It sends the session nothing. It then sets the
-  marks as `hub flag` does, so the session's mark goes when nothing
-  else of it waits. When that fails, a last line starts
-  `Marks not synced:` and the command still exits 0.
-- Exits 3, changing nothing, with
-  `ID is not a session question; end a flag with hub unflag <name> --why`
-  for an ID that does not start with `sq:`, with
-  `no session question ID waits; run hub waiting for the open ones`
-  when no wait has the ID, and with
-  `the answer must be one line of text` or
-  `the drop reason must be one line of text` when it is blank or has
-  a line break.
-- Exits 2 with `hub answer --wait ID takes ANSWER, or --drop REASON`
-  when both or neither is given.
+| Exit | Line | When | Next step |
+| --- | --- | --- | --- |
+| 3 | A `hub: ` line that gives the reason | No question holds the number Q2, or its card or `session-waits.json` no longer has it open under the title the user saw. Nothing changes. | |
+| 3 | A `hub: ` line that gives the reason | No pick holds P2, its card no longer has it open, or the item now waits on the user, as a question or a held pick. Nothing changes. | |
+| 3 | `the answer must be one line of text` | ANSWER is empty or has a line break. Nothing changes. | |
+| 3 | `KEY has no open question QN` | The card has no such open item. Nothing changes. | |
+| The failed step's | An error that says the answer was added | The second read or the removal failed, or QN changed since the hub read the card. The question stays open. | A hand edit can give a hand-typed item a new number, so find its number with `card show KEY`, then run `card edit KEY "Open Questions" Q4 --remove` with its number in place of `Q4`. Never run `hub answer` for it again, since that adds a second answer. |
+| 3 | `ID is not a session question; end a flag with hub unflag <name> --why` | With `--wait`, the ID does not start with `sq:`. Nothing changes. | |
+| 3 | `no session question ID waits; run hub waiting for the open ones` | With `--wait`, no wait has the ID. Nothing changes. | |
+| 3 | `the answer must be one line of text` or `the drop reason must be one line of text` | With `--wait`, it is blank or has a line break. Nothing changes. | |
+| 2 | `hub answer --wait ID takes ANSWER, or --drop REASON` | With `--wait`, both or neither is given. | |
 
 ### picks
 
-A pick is an Open Questions item with a `Pick:` line right under its
-title, which names the choice its work goes on with.
-`hub picks` prints the picks that went ahead without the user. The
-first line counts them, such as `2 picks went ahead without you.`
-Each pick follows as `**P1. TITLE (KEY, asked 2026-12-14)**`, a
-`Went ahead on A.` line and its question. A
-``Reply like `P1B` to change one, or `P1A` to keep it.`` line ends
-the list. With no pick it prints only
-`No pick went ahead without you.` A held pick is left out, since
-`hub waiting` lists it.
+| Line | When |
+| --- | --- |
+| `2 picks went ahead without you.` | The first line. It counts the picks. A held pick is left out, since `hub waiting` lists it. |
+| `**P1. TITLE (KEY, asked 2026-12-14)**` | Starts each pick, then a `Went ahead on A.` line and its question. |
+| `Went ahead on B. A hub changed the pick from A.` | In place of `Went ahead on A.`, when a hub changed the pick. |
+| ``Reply like `P1B` to change one, or `P1A` to keep it.`` | Ends the list. |
+| `No pick went ahead without you.` | The only line with no pick. |
+| `Not shown: N picks, shown once P1 to P9 are answered.` | Past P9. It counts the rest. |
+| `Picks could not be read: REASON` | The only line, when the cards cannot be read. |
+| `Pick numbers could not be saved: REASON` | The only line, when `~/.local/state/pde/picks.json`, which keeps the numbers P1 to P9 as `hub waiting` keeps Q numbers, cannot be locked, read or written. |
+| `KEY Q3 'TITLE' goes on with pick A` | `hub picks add KEY Q3` made open question Q3 a pick with the label its `Recommended:` line starts with. |
+| `KEY Q3 'TITLE' now goes on with pick B, changed from A` | `hub picks change KEY Q3 B REASON` added `Pick: B` right under the title of pick Q3. |
+| `pick-changed: Q3 from A to B by NAME: REASON` | The note `change` adds to the card's Log, where NAME is the caller's Herdr name. |
 
-- The numbers P1 to P9 are kept in `~/.local/state/pde/picks.json`,
-  as `hub waiting` keeps Q numbers. Past P9, a
-  `Not shown: N picks, shown once P1 to P9 are answered.` line counts
-  the rest.
-- When a hub changed a pick, its line reads
-  `Went ahead on B. A hub changed the pick from A.`
-- When the cards cannot be read, it prints only
-  `Picks could not be read: REASON`. When `picks.json` cannot be
-  locked, read or written, it prints only
-  `Pick numbers could not be saved: REASON`.
-
-`hub picks add KEY Q3` turns open question Q3 into a pick with the
-label its `Recommended:` line starts with, and prints
-`KEY Q3 'TITLE' goes on with pick A`. It exits 3, changing nothing,
-when the card has no open Q3, the item has a `Pick:` line already, or
-the `Recommended:` line names no single choice. It also exits 3 with
-`KEY Q3 waits for the user: REASON. It cannot be a pick.` when the
-item has a `Held:` line, as `hub ask --wait` adds. While the user is here
-it follows the rule of `hub ask --pick`: only a card on a live auto
-run takes a pick.
-
-`hub picks change KEY Q3 B REASON` adds `Pick: B` right under the
-title of pick Q3, then the Log note
-`pick-changed: Q3 from A to B by NAME: REASON`, where NAME is the
-caller's Herdr name. The old `Pick: A` line stays below the new one,
-and the first `Pick:` line is the pick. It prints
-`KEY Q3 'TITLE' now goes on with pick B, changed from A`.
-
-- Exits 3, changing nothing, outside a named Herdr pane, or when
-  REASON is empty or has a line break. It does the same when the card
-  has no open Q3, Q3 is no pick, B is the pick already, or B is no
-  choice's exact label.
-- Exits 3, changing nothing, with `KEY is on no live auto run's list:
-  only an auto hub changes a pick.` when no run whose hub Herdr lists
-  has KEY under `## Run` in its `approved.md`. This holds whether the
-  user is here or away. Exits 1 when Herdr cannot list the agents, or
-  when the runs folder or a run's `approved.md` cannot be read.
-- Exits 1 when the `Pick:` line was added and the Log note failed.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | A `hub: ` line that gives the reason | `add`: the card has no open Q3, the item has a `Pick:` line already, or the `Recommended:` line names no single choice. Nothing changes. |
+| 3 | `KEY Q3 waits for the user: REASON. It cannot be a pick.` | `add`: the item has a `Held:` line, as `hub ask --wait` adds. Nothing changes. |
+| As [ask](#ask) with `--pick` | As [ask](#ask) with `--pick` | `add`, while the user is here, for a card on no live auto run. |
+| 3 | A `hub: ` line that gives the reason | `change` outside a named Herdr pane, or REASON is empty or has a line break. Nothing changes. |
+| 3 | A `hub: ` line that gives the reason | `change`: the card has no open Q3, Q3 is no pick, B is the pick already, or B is no choice's exact label. Nothing changes. |
+| 3 | `KEY is on no live auto run's list: only an auto hub changes a pick.` | `change`: no run whose hub Herdr lists has KEY under `## Run` in its `approved.md`, whether the user is here or away. Nothing changes. |
+| 1 | A `hub: ` line that gives the reason | `change`: Herdr cannot list the agents, or the runs folder or a run's `approved.md` cannot be read. |
+| 1 | A `hub: ` line that gives the reason | `change`: the `Pick:` line was added and the Log note failed. |
 
 ### away
 
-`hub away` saves that the user is away in
-`~/.local/state/pde/away.json`, which every hub on this PC reads, and
-prints `Away since 17:51.` A hub runs it only on the user's word.
-When the user is away already, it prints `Already away since 17:51.`
-and keeps the first time.
+| Line | When |
+| --- | --- |
+| `Away since 17:51.` | The away state is saved in `~/.local/state/pde/away.json`, which every hub on this PC reads. |
+| `Already away since 17:51.` | The user is away already. The first time is kept. |
+| `away.json could not be read and was replaced; its earlier periods are lost.` | Added when `away.json` cannot be read. The file is replaced. |
+| `Questions that can go on as picks:` | Starts a list of each open question that `hub picks add` can turn into a pick: a question with no `Held:` line whose `Recommended:` line names one choice. One line follows per question, such as `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`. With no such question there is no list. |
+| `For each one that need not wait, run` and `hub picks add KEY Q<n>.` | The two lines that end the list. |
+| `Open questions could not be read: REASON` | In place of the list, when the cards cannot be read. The command still exits 0. |
+| The word `away` on a sidebar row | The row of the first front hub, the hub the "go to" list shows first, as `hub waiting` labels it. A flagged first front hub then reads `needs you, away`. |
+| `Sidebar not set: REASON` | A last line, when the label write fails. The command still exits 0. |
 
-- When `away.json` cannot be read, it replaces the file and adds
-  `away.json could not be read and was replaced; its earlier periods
-  are lost.`
-- It then lists each open question that `hub picks add` can turn into
-  a pick: a question with no `Held:` line whose `Recommended:` line
-  names one choice. The list starts `Questions that can go on as
-  picks:`, has one line per question, such as
-  `- DEMO-KB-007 Q3 Deploy tonight? (pick A)`, and ends with two
-  lines, `For each one that need not wait, run` and
-  `hub picks add KEY Q<n>.` With no such
-  question it prints no list. When the cards cannot be read, it
-  prints `Open questions could not be read: REASON` and still exits 0.
-- It labels the sidebar row of the first front hub, the hub the
-  "go to" list shows first, with the word `away`, as `hub waiting`
-  does. A flagged first front hub then reads `needs you, away`. When
-  the label write fails, a last line starts `Sidebar not set:`, and
-  it still exits 0.
-- Exits 1 when `away.json` cannot be written.
+| Exit | Line | When |
+| --- | --- | --- |
+| 1 | A `hub: ` line that gives the reason | `away.json` cannot be written. |
 
 ### back
 
-`hub back` ends the away period and saves it in `away.json`, which
-keeps the 60 newest ended periods. It prints what `hub picks` prints,
-so the user reads what went ahead without them. A hub runs it only on
-the user's word. It takes the word `away` off the first front hub's
-sidebar row, with a last `Sidebar not set:` line when that fails.
+| Line | When |
+| --- | --- |
+| What `hub picks` prints | The away period ended, so the user reads what went ahead without them. |
+| `The user is here.` | The user is here, or `away.json` cannot be read. Nothing is written. |
+| No word `away` on the sidebar row | The row of the first front hub loses it. |
+| `Sidebar not set: REASON` | A last line, when that label write fails. |
 
-- While the user is here, or when `away.json` cannot be read, it
-  prints `The user is here.` and writes nothing.
-- Exits 1 when `away.json` cannot be written.
+| Exit | Line | When |
+| --- | --- | --- |
+| 1 | A `hub: ` line that gives the reason | `away.json` cannot be written. |
 
 ### typed
-
-`hub typed --since TIME` prints each message the user typed in any
-top-level OpenCode or Pi session on this PC at or after TIME, oldest
-first, one line each, as local time, session ID and text. A Pi
-session's ID is the path of its session file:
 
 ```text
 2026-12-16 09:14 ses_0a1b2c3d4e5f keep the old logs
 2026-12-16 11:02 ses_9f8e7d6c5b4a Q2A
 ```
 
-A message's line breaks print as spaces. Subagent sessions are left
-out, since their parent agent types their later prompts. Hub and
-watch messages, their older `From the hub` and `Your context is
-about` forms, and each session's first prompt are left out too, by
-the same rule as `hub brief`'s `Check first` line. With no message
-it prints only `The user typed nothing since 2026-12-16 00:00.`
+| Line | When |
+| --- | --- |
+| `2026-12-16 09:14 ses_0a1b2c3d4e5f keep the old logs` | One line per message: local time, session ID and text. A Pi session's ID is the path of its session file. A message's line breaks print as spaces. |
+| `The user typed nothing since 2026-12-16 00:00.` | The only line with no message. |
 
-- TIME is a local date, which means its midnight, such as
-  `2026-12-16`, or a local date and time, such as `2026-12-16T09:00`
-  or `2026-12-16 09:00`, the form each line starts with.
-- Exits 2 when TIME is neither, and 1 when the OpenCode database or
-  Pi's sessions folder cannot be read.
-- Pi's sessions come from `~/.pi/agent/sessions`, and a session file
-  not changed since TIME is skipped. Sessions on another PC are not
-  read.
+| Exit | Line | When |
+| --- | --- | --- |
+| 2 | `'TIME' is not a date such as 2026-12-16 or 2026-12-16T09:00` | TIME is neither a local date nor a local date and time. |
+| 1 | A `hub: ` line that gives the reason | The OpenCode database or Pi's sessions folder cannot be read. |
 
 ### week
-
-`hub week [--send]` prints three numbers for last week, Monday to
-Sunday in local time, each beside the user's own baseline when one
-is set:
 
 ```text
 Median of 3 active days:
@@ -1085,13 +708,21 @@ Median of 3 active days:
 Longest gap 111 min (base 60)
 ```
 
-- An active day has 20 or more of the messages `hub typed` prints.
-  Each number is the median over last week's active days.
-- The half-hours run from a day's first message to its last, and the
-  share counts those that hold a message.
-- The longest gap is the longest time from one message to the next
-  on one active day.
-- With no active day it prints only `No active day last week.`
+| Line | When |
+| --- | --- |
+| `Median of 3 active days:` | An active day has 20 or more of the messages `hub typed` prints. Each number is the median over last week's active days, Monday to Sunday in local time. |
+| `30 messages a day (base 100)` | The messages of an active day. Without a baselines file the lines have no `(base ...)` part. |
+| `40% of half-hours active (base 50%)` | The half-hours run from a day's first message to its last, and the share counts those that hold a message. |
+| `Longest gap 111 min (base 60)` | The longest time from one message to the next on one active day. |
+| `No active day last week.` | The only line with no active day. |
+| `Your messages last week` | The title of the phone notice that `--send` sends with `moshi-hook notify`. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 0 | `No active day last week.` | The OpenCode database is missing, which counts as no messages. `--send` sends the line. |
+| 1 | An error that names the file and line | The OpenCode database cannot be read, or the baselines file cannot be read or has a wrong line. Nothing is sent. |
+| 3 | A `hub: ` line that gives the reason | The phone notice was not sent. |
+
 - The baselines come from `$XDG_CONFIG_HOME/hub/week-baselines`,
   else `~/.config/hub/week-baselines`. The installer does not write
   this file, and without it the lines have no `(base ...)` part. It
@@ -1104,80 +735,46 @@ Longest gap 111 min (base 60)
   gap_minutes = 60
   ```
 
-- `--send` also sends the lines to the phone with `moshi-hook
-  notify`, titled `Your messages last week`. The `hub-week.timer`
-  user unit runs `hub week --send` on Mondays at 09:00, and at the
-  next start after a missed Monday. A failed run tries again 10
-  minutes later, and the unit gives up after 3 runs within an hour.
-  A run can fail after the phone got the notice, so the phone can
-  get it up to 3 times.
-- Exits 1 when the OpenCode database cannot be read, or when the
-  baselines file cannot be read or has a wrong line. The error names
-  the file and line, and nothing is sent. A missing database counts
-  as no messages: it sends `No active day last week.` and exits 0.
-  Exits 3 when the phone notice was not sent.
-- Pi messages are not counted yet, and it reads only the sessions
-  stored where it runs.
+- The `hub-week.timer` user unit runs `hub week --send` on Mondays at 09:00, and at the next start after a missed Monday. A failed run tries again 10 minutes later, and the unit gives up after 3 runs within an hour. A run can fail after the phone got the notice, so the phone can get it up to 3 times.
 
 ### transcript
-
-`hub transcript [--session ID [--program NAME]]` prints one line of
-JSON with a session's messages, which `session-review`'s scripts
-read. ID is an OpenCode session ID or the path of a Pi session file,
-which may be relative. NAME, `opencode` or `pi`, names the program
-when the ID's shape cannot tell it. Without NAME, such an ID exits 2
-with `hub knows no program whose session IDs look like ID; pass
---program`. Without `--session` it reads the
-session it runs in: from `OPENCODE_SESSION_ID` or `PI_SESSION_FILE`,
-else from Herdr's record of the `HERDR_PANE_ID` pane, since Pi sets
-no variable for the commands its tools run.
 
 ```json
 {"program":"pi","session":"/srv/demo/.pi/agent/sessions/--srv-demo--/2026-12-16T09-00-00-000Z_0a1b.jsonl","context_tokens":41200,"title":"demo-hub","entries":[...],"subagents":[]}
 ```
 
-- `entries` holds each user message, reply and compaction in the
-  order the program saved them. A reply has its provider, model,
-  tokens and tool calls, each call with its input, its output and
-  `is_error`. A failed call's output is its error message.
-- `subagents` holds each OpenCode subagent with its replies' models
-  and tokens. hub reads no Pi subagents.
-- `context_tokens` is the context by the program's own count, as
-  `hub status` shows it.
-- Exits 3 when no session is named and none is found, and 1 when the
-  named session is not on this machine or the program's data cannot
-  be read.
+| Field | What it holds |
+| --- | --- |
+| `entries` | Each user message, reply and compaction in the order the program saved them. A reply has its provider, model, tokens and tool calls, each call with its input, its output and `is_error`. A failed call's output is its error message. |
+| `subagents` | Each OpenCode subagent with its replies' models and tokens. hub reads no Pi subagents. |
+| `context_tokens` | The context by the program's own count, as `hub status` shows it. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 2 | `hub knows no program whose session IDs look like ID; pass --program` | The shape of ID cannot tell its program, and `--program` is not given. |
+| 3 | A `hub: ` line that gives the reason | No session is named and none is found. |
+| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, or the program's data cannot be read. |
 
 ### usage
-
-`hub usage --date DATE` prints one line of JSON for each model step
-saved on DATE, a local day, in every OpenCode and Pi session on this
-PC, oldest first. `session-review`'s day review reads it.
 
 ```json
 {"program":"opencode","session":"ses_0a1b","title":"Fix login","at_ms":1797440400000,"provider":"claude-code","model":"claude-opus-5-5","tokens":{"input":3,"output":20,"reasoning":5,"cache_read":900,"cache_write":40}}
 ```
 
-- `program` is `opencode` or `pi`, and `at_ms` is the step's time in
-  milliseconds since 1970.
-- `tokens.input` leaves out cache reads, which `cache_read` counts.
-  Pi counts reasoning in `output`, so its `reasoning` is 0.
-- A provider or model the program did not save is `?`, and a title
-  it did not save is `null`.
-- A forked session's copies of its parent's steps are left out, so
-  each step counts once.
-- A Pi session file not changed since that day is skipped.
-- hub keeps nothing. It reads each program's own data, so a day is
-  there only as long as the program keeps it.
-- Exits 2 when DATE is not a date such as `2026-12-16`.
+| Field | What it holds |
+| --- | --- |
+| `program` | `opencode` or `pi`. |
+| `at_ms` | The step's time in milliseconds since 1970. |
+| `tokens.input` | The input tokens without cache reads, which `cache_read` counts. |
+| `tokens.reasoning` | 0 for Pi, which counts reasoning in `output`. |
+| `provider`, `model` | `?` when the program did not save it. |
+| `title` | `null` when the program did not save it. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 2 | `'DATE' is not a date such as 2026-12-16` | DATE has another form. |
 
 ### requests
-
-`hub requests [--json]` reads every approval request file and
-prints one row per request, newest change first: each live session's
-requests changed in the last day, and every open request whatever
-its session. SESSION is `-` when no live session filed it, and AGE
-counts from the last change.
 
 ```text
 REF      SESSION           STATE    AGE    SUMMARY
@@ -1185,157 +782,88 @@ Aaa0004  demo-008-impl     pending  5m     merge #20, demo/app
 Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ project
 ```
 
-STATE is the file's `state`, or `expired` for a pending or approved
-request four hours after its last change, when it can no longer
-run. A file whose version is a whole number larger than the one this
-hub knows shows `needs a newer hub`, at any age. A newer pdev wrote it
-and may still answer or run it. The hub cannot tell whether it waits,
-so it never counts the file as open. `hub clean` keeps the session
-that filed it for four hours after the file's last change, with the
-reason `request needs a newer hub`. Update `hub` to read its state.
-A file with no version, or with any other version, shows
-`unknown version`. No pdev answers or runs such a file, and the hub
-never counts it as open. `hub clean` keeps the session that filed it
-for only an hour after the file's last change, as it does for a
-request that ran. SUMMARY comes from the
-`card` object every tool saves in its
-request file: the tool's label when the card has one, the action and
-its target, then the place. A card with a label and no action shows
-`Tracker, PROJ project`. It is `-` for a file with no card or an
-empty one. `--json` gives it under the `summary` key. Only `pending`
-waits on the user. A `running` request
-that old is a run that died; it shows only as a live session's
-request. With no rows it prints
-`No requests from live sessions in the last day.` A last line
-`requests: N files did not parse` names unreadable files.
+| Line or column | When |
+| --- | --- |
+| One row per request | Newest change first: each live session's requests changed in the last day, and every open request whatever its session. |
+| SESSION | `-` when no live session filed the request. |
+| AGE | Counts from the last change. |
+| SUMMARY | From the `card` object every tool saves in its request file: the tool's label when the card has one, the action and its target, then the place. A card with a label and no action shows `Tracker, PROJ project`. It is `-` for a file with no card or an empty one. `--json` gives it under the `summary` key. |
+| `No requests from live sessions in the last day.` | There are no rows. |
+| `requests: N files did not parse` | A last line, which names unreadable files. |
+
+| STATE | When |
+| --- | --- |
+| The file's `state` | No case below holds. |
+| `expired` | A pending or approved request four hours after its last change, when it can no longer run. |
+| `running`, four hours after its last change | A run that died. It shows only as a live session's request. |
+| `needs a newer hub` | The file's version is a whole number larger than the one this hub knows, at any age. A newer pdev wrote it and may still answer or run it. The hub cannot tell whether it waits, so it never counts the file as open. `hub clean` keeps the session that filed it for four hours after the file's last change, with the reason `request needs a newer hub`. Update `hub` to read its state. |
+| `unknown version` | The file has no version, or any other version. No pdev answers or runs such a file, and the hub never counts it as open. `hub clean` keeps the session that filed it for only an hour after the file's last change, as it does for a request that ran. |
 
 ### handoff
 
-`hub handoff [--run DIR] [--harness opencode|regent] NAME FILE`
-starts the next hub, named NAME, in a new tab with `HUB_RUN` set,
-and gives it FILE to follow. Run it in the hub's own pane.
-`--harness opencode` starts OpenCode on the last `--model '...'`
-in a live rule of `rules.md`. `--harness regent` starts Pi through
-`regent` on the last `--regent-model '...'` in a live rule, such as
-`--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`, where the
-part after `#` is Pi's thinking level. Without `--harness`, the next
-hub runs in the program this hub runs in. Prints:
+Output:
 
 ```text
 started NAME on MODEL; its first reply ran at EFFORT
 review handoff PATH
 ```
 
-The first line depends on the next hub. When it is a regent hub, the
-line reads `started NAME in regent on MODEL; ...`. The second line
-reads `no session review: hub cannot read this hub's session` when
-this hub runs in a program hub cannot read, such as Claude Code.
+| Line | When |
+| --- | --- |
+| `started NAME on MODEL; its first reply ran at EFFORT` | The next hub started. For a regent hub the line reads `started NAME in regent on MODEL; ...`. |
+| `review handoff PATH` | The handoff of this hub's session review is written. A review session's title comes from it, as [launch](#launch) says for a worker with no card. |
+| `no session review: hub cannot read this hub's session` | In place of the line above, when this hub runs in a program hub cannot read, such as Claude Code. |
+| `warning: N live rules, over 40; run hub rules prune and ask the user which to end` | Added when `hub rules` would count more than 40. |
+| `could not put the hubs on top: REASON; hub gather tries again` | Added when the hubs could not move to the top of the sidebar. |
+| `## The user is away` | A section the handoff file gains while the user is away. It gives the time with its date. |
 
-The next hub's session title is NAME and then the heading of FILE,
-and a review session's title comes from its review handoff the same
-way, as [launch](#launch) says for a worker with no card.
-
-- Exits 3 before it starts anything when no live rule names a model
-  for the harness, the `--regent-model` line names no thinking level,
-  FILE does not exist, or it runs outside the hub's pane. When only an
-  unapproved rule names the model, the line says to run `hub rules import`.
-- Exits 3 before it starts anything with `pi does not list the model
-  MODEL; run hub rules add with a --regent-model rule that names a model pi lists`, or with
-  `regent: FILE is missing; run pde-installer install` when the
-  regent copy or the Claude bridge is missing.
-- Exits 1 before it starts anything when `regent --pi-args` or
-  `pi --list-models` fails for another reason.
-- Exits 3 with `started NAME, but REASON` when a step after the start
-  failed. Do not run it again, since the next hub already runs.
-- While the user is away, FILE gains a `## The user is away` section,
-  which gives the time with its date and says to run `hub back` only
-  on the user's word.
-- Adds `warning: N live rules, over 40; run hub rules prune and ask
-  the user which to end` when `hub rules` would count more than 40.
+| Exit | Line | When | Next step |
+| --- | --- | --- | --- |
+| 3 | A line that names the cause | Before it starts anything, when no live rule names a model for the harness, the handoff file does not exist, or it runs outside the hub's pane. | When only an unapproved rule names the model, the line says to run `hub rules import`. |
+| 3 | A line that names the rule | Before it starts anything, when the `--regent-model` line names no thinking level, the `#medium` of `--regent-model 'claude-bridge/claude-sonnet-5-5#medium'`. | |
+| 3 | `pi does not list the model MODEL; run hub rules add with a --regent-model rule that names a model pi lists` | Before it starts anything. | |
+| 3 | `regent: FILE is missing; run pde-installer install` | Before it starts anything, when the regent copy or the Claude bridge is missing. | |
+| 1 | The tool's message | Before it starts anything, when `regent --pi-args` or `pi --list-models` fails for another reason. | |
+| 3 | `started NAME, but REASON` | A step after the start failed. | Do not run it again, since the next hub already runs. |
 
 ### adopt
 
-`hub adopt [--run DIR] OLD` takes over OLD, an older hub of the run
-that no `handoff` named, or an auto run's hub, such as `auto-hub-2`,
-once its run is over. It writes OLD's review handoff and records a
-handoff, so `clean` closes OLD once it is idle. For an auto hub, the
-handoff also names its run, the one `~/.local/state/herdr-hub.*`
-folder whose event log names OLD as its hub. When none or more than
-one does, it names no run, and `clean` closes only OLD's tab. Run it
-in the hub's own pane. Prints `adopted OLD; hub clean closes its tab
-once it is idle, then hub next --start-reviews starts review-OLD`.
-When hub cannot read OLD's session, it writes no review handoff and
-prints `adopted OLD; hub clean closes its tab once it is idle`, then
-`no session review: hub cannot read this hub's session`.
+| Line | When |
+| --- | --- |
+| `adopted OLD; hub clean closes its tab once it is idle, then hub next --start-reviews starts review-OLD` | OLD is a hub, and its review handoff is written. |
+| `adopted OLD; hub clean closes its tab once it is idle` | OLD is a hub whose session hub cannot read, so no review handoff is written. The next line says so. |
+| `no session review: hub cannot read this hub's session` | After the line above. |
+| `adopted worker NAME; hub watch watches it now` | NAME is not a hub. |
+| `could not put the hubs on top: REASON; hub gather tries again` | Added when the hubs could not move to the top of the sidebar. |
 
-- Exits 3 with `OLD is not an auto hub or an older hub left without
-  hub handoff`.
-- Exits 3 with `OLD has sent no end brief to this run folder yet`
-  for an auto hub with no `report-OLD` file, read or unread, in the
-  run folder.
-
-`hub adopt [--run DIR] NAME`, for a NAME that is not a hub, records
-NAME as a worker of the run, so the watch watches it. Run it for a
-worker that `launch` did not start. A report NAME wrote before the
-adopt still counts. Prints `adopted worker NAME; hub watch watches it
-now`.
-
-`handoff` and `adopt` also move the hubs to the top of the sidebar,
-as `gather` does. When that fails, they add
-`could not put the hubs on top: REASON; hub gather tries again`.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `OLD is not an auto hub or an older hub left without hub handoff` | OLD is a hub that `adopt` cannot take over. |
+| 3 | `OLD has sent no end brief to this run folder yet` | OLD is an auto hub with no `report-OLD` file, read or unread, in the run folder. |
 
 ### start
 
-`hub start [--run DIR] KEY [--role impl|plan] [--model MODEL]
-[--dry-run] [--json]` starts the worker of the todo card KEY with no
-handoff written by hand. It writes the handoff from the card's title,
-Context, Acceptance Criteria, Decisions and linked plans, and from
-the row of the card's project in `hub-projects.toml`. The handoff
-goes to `~/.local/state/pde/handoffs/YYYYMMDD-<key>-<role>.md`, and
-the same card and row always give the same text. The rest is what
-`launch` does, with the worker named after the key and the role, such
-as `demo-007-impl`, in the folder the row's `repo` names. Prints
-`wrote PATH` for the handoff, then the lines of `launch`.
+| Line | When |
+| --- | --- |
+| `wrote PATH` | The handoff is written. PATH is `~/.local/state/pde/handoffs/YYYYMMDD-<key>-<role>.md`. The lines of [launch](#launch) follow. |
+| The handoff's text | With `--dry-run`. |
+| `{"handoff":"PATH","model":"MODEL"}` | With `--dry-run --json`, as one line. |
 
-`--role impl`, the default, tells the worker to build the card and
-open its pull request. `--role plan` tells it to write the card's
-plan and build nothing. The model comes from `pde_route.py`, the
-script of the `model-routing` skill, which is asked for the job kind
-`orchestrator` for `impl` and `plan-write` for `plan`. `--model MODEL`
-skips the script.
+It exits before it moves the card or starts a worker. The first seven rows are checked in this order:
 
-`--dry-run` prints the handoff. It moves no card, writes no handoff,
-starts no worker and runs no routing script. With `--json` it prints
-one line instead, such as `{"handoff":"PATH","model":"MODEL"}`, and
-`--json` alone is a usage mistake. `--dry-run --json` asks the
-routing script unless `--model` gives the model. The script logs its
-pick and sends the model a one-line job, so it can take a minute. A
-dry run still finds the run folder.
-
-It exits 3 before it moves the card or starts a worker, with the
-first of these lines that fits:
-
-- `no card KEY` when `card list` holds no such card.
-- `KEY not todo (STAGE): only a todo card starts`.
-- `KEY no criteria: add a checkbox under Acceptance Criteria`.
-- `KEY waits on DEP: finish DEP or take it out of depends_on` when
-  DEP, an entry of its `depends_on`, is a card that is not done or
-  was dropped, or names no card.
-- `KEY paused; handoff PATH: start it from that handoff with hub launch`
-  when the newest `paused; handoff PATH` line in the card's Log, in
-  any letter case, has no later move to `active`.
-- `KEY project not mapped: add [project.NAME] to FILE` when the
-  projects file has no row for the card's project.
-- `KEY handoff exists: move PATH away or start with hub launch` when
-  a file at the handoff's path holds other text, such as a handoff
-  written by hand. A start never replaces a file, and it keeps one
-  that already holds the same text. A dry run does not look for the
-  file.
-
-It also exits 3 for a key too long for a worker's name. It exits 1
-with `FILE: REASON` when the projects file does not parse or the
-row's `repo` is not an existing folder, and with `SCRIPT: REASON`
-when the routing script fails.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no card KEY` | `card list` holds no such card. |
+| 3 | `KEY not todo (STAGE): only a todo card starts` | The card is in another stage. |
+| 3 | `KEY no criteria: add a checkbox under Acceptance Criteria` | The card has no criteria. |
+| 3 | `KEY waits on DEP: finish DEP or take it out of depends_on` | DEP, an entry of its `depends_on`, is a card that is not done or was dropped, or names no card. |
+| 3 | `KEY paused; handoff PATH: start it from that handoff with hub launch` | The newest `paused; handoff PATH` line in the card's Log, in any letter case, has no later move to `active`. |
+| 3 | `KEY project not mapped: add [project.NAME] to FILE` | The projects file has no row for the card's project. |
+| 3 | `KEY handoff exists: move PATH away or start with hub launch` | A file at the handoff's path holds other text, such as a handoff written by hand. A start keeps a file that already holds the same text. A dry run does not look for the file. |
+| 3 | A line that names the key | The key is too long for a worker's name. |
+| 2 | An `error:` line | `--json` without `--dry-run`. |
+| 1 | `FILE: REASON` | The projects file does not parse, or the row's `repo` is not an existing folder. |
+| 1 | `SCRIPT: REASON` | The routing script fails. |
 
 Once the handoff is written, it fails as `launch` does, and the
 handoff file stays. `launch` refuses before the move when a live
@@ -1393,21 +921,7 @@ every project.
 
 ### launch
 
-`hub launch [--run DIR] NAME HANDOFF --model MODEL [--workspace LABEL]`
-starts a worker named NAME on MODEL in the current folder, prompts it
-to read HANDOFF, and records the start. A card key at the start of
-NAME, such as `demo-007-impl`, makes it that card's worker when
-`card list` holds that card. A name such as `merge-553` whose key no
-card has starts work with no card, with a warning line. The
-worker opens in a new tab of the workspace whose label starts with
-the key, else in a new workspace such as `demo-007 impl`. Work
-with no card opens in the hub's workspace, so run it in the hub's
-own pane. `--workspace LABEL` opens it in that workspace, and makes
-the workspace if none has that label. A todo card moves to active
-first, so `card` checks the active limit before anything starts. After
-the start, the run's log records the worker, so the watch watches it.
-The card gets a `Handoff PATH` note and the worker's session, and
-`notes.md` gets a line. Prints:
+Output:
 
 ```text
 started NAME (PANE) on MODEL
@@ -1415,54 +929,40 @@ new workspace LABEL
 card list shows no KEY, so no card is linked
 ```
 
-The second line comes only when it made a workspace, and the third
-only when NAME holds a key that no card has.
+| Line or text | When |
+| --- | --- |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
+| `new workspace LABEL` | Only when it made a workspace. |
+| `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
+| `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
+| `Handoff PATH` | A note the card gets, with the worker's session. An agy worker's card gets no session, since Herdr reports no session ID for agy. `notes.md` gets a line too. |
+| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, Pi as `--name`, and agy as `/rename`, sent before the handoff prompt. |
 
-The worker's session gets a title, which its program's session list
-shows and searches. The title is NAME and then the card's title, as
-in `demo-007-impl Retry failed uploads`. Work with no card takes the
-first `# ` heading of HANDOFF instead, without a leading `Handoff:`.
-The words after NAME end at the last whole word within 48
-characters, and a HANDOFF with no heading gives NAME alone. So typing
-NAME into the session search of OpenCode or Pi finds the session.
-OpenCode takes the title as `--title` of PDE's `opencode` launcher,
-and Pi as `--name`.
-
-- Exits 3 before it changes anything when HANDOFF does not exist, a
-  live agent is named NAME, or work with no card runs outside the
-  hub's pane.
-- Exits 1 with `card`'s message, and changes nothing, when `card`
-  refuses the move to active, such as past the active limit.
-- A failure after the move begins `moved KEY to active, but REASON`.
-  One after the start begins `started NAME` and lists each later step
-  that finished, such as `started NAME, sent the handoff prompt,
-  added the card note, but REASON`, so the hub does the rest by hand.
-  Running it again after a start refuses, since NAME already runs.
-
-`hub launch [--run DIR] NAME HANDOFF --successor` is how a worker
-starts its own successor when `hub watch` asks it to hand off. NAME
-opens in a new tab of the caller's workspace, on the model and effort
-of the caller's newest reply, and the caller's "needs you" mark goes.
-The caller is the agent whose session runs the command, found by
-`OPENCODE_SESSION_ID`, else by Pi's `PI_SESSION_FILE`. The card steps
-and `notes.md` line are the same. The watch stops watching the
-caller, since NAME owes its report now. `--successor` takes no
-`--model` or `--workspace`.
-
-- Exits 3 before it changes anything outside OpenCode, or when no
-  live agent runs the caller's session or that session has no reply
-  to take its model from. A Pi caller gets `hub cannot launch a
-  successor from a Pi session yet`.
+| Exit | Line | When | Next step |
+| --- | --- | --- | --- |
+| 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
+| 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
+| The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
+| The failed step's | `started NAME, sent the handoff prompt, added the card note, but REASON` | A failure after the start. The line lists each later step that finished. | The hub does the rest by hand. Running it again refuses, since NAME already runs. |
+| 3 | A line that names the cause | With `--successor`, before it changes anything, outside OpenCode, or when no live agent runs the caller's session or that session has no reply to take its model from. | |
+| 3 | `hub cannot launch a successor from a Pi session yet` | With `--successor`, for a Pi caller. | |
+| 2 | An `error:` line | `--successor` with `--harness`, `--model` or `--workspace`. | |
 
 ### watch
 
-`hub watch start [--run DIR]` names this hub as the run's hub and
-starts the watch when none runs on this machine. Run it once in the
-hub's own pane. Prints `hub watch started; it watches the workers of
-NAME`, or `hub watch runs; it watches the workers of NAME`.
+| Line | When |
+| --- | --- |
+| `hub watch started; it watches the workers of NAME` | `watch start` started the watch. |
+| `hub watch runs; it watches the workers of NAME` | `watch start` found a watch that runs on this machine. |
+| `job clean ok` | `watch job clean` ran the job. The last word says how it ended. A run past its timeout ends `timed_out`, and one whose runner got a signal is recorded as `interrupted`. |
+| `job NAME already runs` | `watch job NAME` found the job running. |
 
-- Exits 3 with `hub watch reads only DIR/herdr-hub.* folders` for any
-  other run folder, or `hub watch run did not start: REASON`.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `hub watch reads only DIR/herdr-hub.* folders` | `watch start` with any other run folder. |
+| 3 | `hub watch run did not start: REASON` | `watch start` could not start the watch. |
+| 0 | `job NAME` and how it ended | `watch job`, however the job ends. |
 
 The watch is one program per machine, outside every chat. Every 5
 seconds it reads each `~/.local/state/herdr-hub.*` run that has a
@@ -1563,17 +1063,6 @@ watch starts at most 2 jobs in one check, and the rest at the next
 minute. When it starts, the watch removes the runs that started more
 than 90 days ago from `runs.jsonl`.
 
-`hub watch job NAME` runs one job now and prints how it ended, such
-as `job clean ok`. It exits 0 however the job ends. When the job
-already runs, it prints `job NAME already runs`. The job's command gets the
-runner's environment with `HUB_JOB=NAME` added and `HERDR_PANE_ID`
-removed. It runs in a process group of its own. A run past its
-timeout gets SIGTERM, then SIGKILL 10 seconds later, and ends
-`timed_out`. When the runner gets SIGINT, SIGTERM or SIGHUP, as from
-Ctrl-C or an install that restarts the watch, it passes the signal on
-to the job, sends SIGKILL 10 seconds later, and records the run as
-`interrupted`.
-
 The runner's files are in `~/.local/state/pde/hub/jobs/`:
 
 - `runs.jsonl` gets one line per run, with `job`, `by` (`watch` or
@@ -1595,520 +1084,337 @@ more.
 
 ### clean
 
-`hub clean [--run DIR] [--dry-run]` closes the tab of each `to-close`
-session and parks each `to-park` session. It acts only on tabs that
-hold a session of DIR's run: those `start` or `launch` started from
-DIR, those that reported to DIR, and the old hubs DIR handed off from. A
-tab with none of them stays open, except in a finished auto run's
-workspace, as the next paragraph says. A finished `to-close` session of
-another run closes with a tab it shares with DIR's sessions, and the
-`closed` line names it. Any other agent there keeps the tab. Another
-run's sessions get no `parked` line, and a `kept` line only when the
-planned close of a tab they share stops. Only `clean` and `park`
-close tabs.
+| Line | When |
+| --- | --- |
+| `closed NAME: WHY` | A `to-close` session's tab closed. A finished `to-close` session of another run that shares the tab is named here too. |
+| `parked NAME: KEY in-review` | A `to-park` session is parked. Another run's sessions get no `parked` line. |
+| `closed pane PANE-ID: run over` | A tab of shells that run nothing closed. The line names each pane, such as `closed pane P1, pane P2: run over`. |
+| `closed workspace LABEL: run over` | The workspace closed. |
+| `forgot NAME` | A parked session is live again. |
+| `kept NAME: WHY` | For each kept session, and for a finished one whose tab also holds other work, with `its tab holds other work`. In a closing workspace, an agent that is not finished gets one too, such as `kept NAME: working`. Another run's session gets one only when the planned close of a tab it shares stops. |
+| `kept pane PANE-ID: WHY` | A pane keeps a tab of a closing workspace open. WHY is `shell in use`, `agent with no name` or `focused`. |
+| `kept workspaces of OLD: WHY` | Clean cannot tell which workspaces of OLD's run may close, such as `this hub's pane is unknown`. |
+| `nothing to close` | Nothing changed. |
+| `kept every session: REASON` | `card` or a request file cannot be read. |
+| `would close`, `would park`, `would forget` | With `--dry-run`, which changes nothing. |
 
-When an auto hub that DIR adopted is `to-close`, every tab in its
-workspace, and in the workspace of each session its run's `notes.md`
-says it started, may change too. A workspace that holds this hub's
-own pane or another hub that stays open is left out, and so is the
-user's `desk` workspace. Each agent there is judged by its own
-state. A tab of shells that run nothing closes. Herdr closes the
-workspace with its last tab. A pane that keeps one of those tabs
-open gets a `kept` line. Without `HERDR_PANE_ID`, or when Herdr or
-the run folder cannot be read, no workspace closes this way, and only
-the old hub's tab closes.
+With `--open-runs` it prints each run folder, then that run's lines:
 
-- `closed NAME: WHY` and `parked NAME: KEY in-review`.
-- `closed pane PANE-ID: run over` for a tab of shells that run
-  nothing, naming each pane, such as
-  `closed pane P1, pane P2: run over`, and
-  `closed workspace LABEL: run over` once the workspace closed.
-- `forgot NAME`: a parked session that is live again.
-- `kept NAME: WHY` for each kept session, and for a finished one
-  whose tab also holds other work, with `its tab holds other work`.
-  In a closing workspace, an agent that is not finished gets one too,
-  such as `kept NAME: working`.
-- `kept pane PANE-ID: WHY` for a pane that keeps a tab of a closing
-  workspace open: `shell in use`, `agent with no name` or `focused`.
-- `kept workspaces of OLD: WHY` when clean cannot tell which
-  workspaces of OLD's run may close, such as
-  `this hub's pane is unknown`.
-- `nothing to close` when nothing changed.
-- `kept every session: REASON` when `card` or a request file cannot
-  be read.
-- `--dry-run` prints `would close`, `would park` and `would forget`
-  and changes nothing.
+| Line | When |
+| --- | --- |
+| `no open hub` | No run has an open hub. |
+| `skipped DIR: why` | The run folder's log cannot be read. It is left alone, since its hub is unknown. |
+| `skipped DIR: hub NAME belongs to a newer run` | Another run folder named the same hub later. |
+| `skipped DIR: auto run under way` | DIR is an auto run, a run folder with `approved.md`, whose auto hub has not written its end brief, `report-auto-hub-N.md`. |
 
-`hub clean --open-runs [--dry-run]` cleans each run whose hub this
-machine's Herdr lists now, as that hub would from its own pane, and
-leaves the runs of hubs that ended. It prints each run folder, then
-that run's lines, or `no open hub`. A run folder whose log cannot be
-read prints `skipped DIR: why` and is left alone, since its hub is
-unknown. When two run folders name the same hub, the one that named
-it last is that hub's run, and the other prints
-`skipped DIR: hub NAME belongs to a newer run`. An
-auto run, a run folder with `approved.md`, prints
-`skipped DIR: auto run under way` and is left alone until its auto hub
-writes its end brief, `report-auto-hub-N.md`. A run that fails does
-not stop the others. The command then exits with the
-failure, after the other runs' lines.
+| Exit | When |
+| --- | --- |
+| The failed run's exit code | With `--open-runs`, a run failed. The command exits after the other runs' lines. |
 
 ### park
 
-`hub park [--run DIR] NAME` parks one `to-park` session: it saves a
-record, adds the session to its card and closes its tab. Prints
-`parked NAME on KEY`.
+| Line | When |
+| --- | --- |
+| `parked NAME on KEY` | The session is parked. |
 
-- Exits 3 with `no session NAME`, or `NAME stays: REASON`.
-- The record keeps the session NAME was launched as, from the
-  card's Log, even when a nested `opencode run` made Herdr show
-  another. `clean` parks the same way.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no session NAME` | The run has no such session. |
+| 3 | `NAME stays: REASON` | The session is not `to-park`. |
+
+### stop
+
+| Line | When |
+| --- | --- |
+| `stopped NAME, session saved on KEY` | The worker's session is saved on its card KEY, and its tab closed. |
+| `stopped NAME, no card` | The worker has no card, and its tab closed. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no live session NAME` | The run has no running session NAME. |
+| 3 | `NAME stays: it is a hub` | NAME is a hub. |
+| 3 | `NAME stays: working, add --force to stop it` | The worker is in its turn, and `--force` is not given. |
+| 3 | `NAME stays: its card cannot be read` | `card` cannot read the worker's card. |
+| 3 | `NAME stays: its tab holds other work` | Another pane of the tab runs something. |
 
 ### board
 
-`hub board` opens on its first screen, sized for a 40x16 phone
-screen. A red `!` row names each fault on top, then five blocks
-follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE, IN REVIEW and QUEUE.
-Each block's heading ends in the key of its page, such as `[3]`.
-Below 100 columns the blocks stack and show 3, 1, 2, 0 and 0 rows;
-from 100 columns WAITING ON YOU and SINCE YOU LEFT sit left of
-ACTIVE, IN REVIEW and QUEUE, and show 6, 7, 2, 6 and 0 rows. When
-the other blocks are full, a 40x16 screen has no row left for the
-QUEUE heading, and moving the choice down scrolls to it. A block
-with more rows ends in a dim fold row that sums up the rest, such as
-`+ run 24 hub and 2 old questions`, `+ 1 report`,
-`+ 3 more, 1 at work` or `+ 2 more`. WAITING ON YOU's fold row names
-an auto run's hub by its run, and calls a question not asked today
-old. The top line says how long the user was away, then the
-board's status, such as `away 1h29m · read 10:42 0.6s`.
+`hub board` opens on its first screen, sized for a 40x16 phone screen:
 
-- A fault is `hub watcher stopped` while a hub runs and no
-  `hub watch` does, `auto run N stalled since ...` for a run
-  approved in the last 24 hours that has stalled, as `hub watch`
-  tells the phone, or a source the read could not get.
-- WAITING ON YOU shows one row per card that waits on the user,
-  with its open questions and waiting sessions on that one row. Its
-  tag is `answer` when the card has an open question, and `see tab`
-  when only a worker waits in its tab. The questions are the ones
-  `hub waiting` lists. Rows with a question asked today come first,
-  then `see tab` rows, then older questions, newest first. A
-  waiting session with no card key has its own row,
-  `Hub of auto run 24` for an auto run's hub, else its session name.
-  The heading counts the rows. With no hub running, the block shows
-  `no hub running`.
-- SINCE YOU LEFT shows one row per card that changed after the time
-  the board last saved, newest first, such as
-  ` 10:40 DEMO-KB-001 Faster search  report`. The row ends in its
-  newest event's word: `report` for a worker report, `new worker`
-  for a launch and `finished` for a parked worker. Any other event,
-  such as a closed session or the hub's own note, shows
-  its own text. Events that name an auto run's hub share a row named
-  `Hub of auto run 24`, and other events with no card share one
-  `hub` row.
-  The heading reads `SINCE YOU LEFT AT 19:07  7 cards`, or
-  `SINCE YOU LEFT  newest` when no board has saved a time yet. Once
-  a time is saved, the block also reads runs whose hub has ended,
-  so what a hub did before it ended still shows.
-- ACTIVE shows the active cards: those with a worker at work, then
-  those with no worker, then the idle ones. Its heading counts them
-  against the active limit from `card board`, then the cards at
-  work, such as `23, max 16 · 2 working`. The count turns yellow over
-  the limit, and `max` is left out when `card board` gave no limits.
-- From 100 columns each WAITING ON YOU row has a dim line below it
-  with its question or why its tab waits. Each ACTIVE row has one
-  with its card's newest event since your visit, such as
-  `19:43: new worker`. A row with neither has no such line.
-- IN REVIEW counts the cards in review the same way, then the pull
-  requests with a failed check, such as `13, max 12 · 1 PR fails`.
-  Below 100 columns it shows only its heading.
-- QUEUE shows only its heading, with how many cards are todo and how
-  many of those are ready to start, such as `118 todo · 12 ready`.
-  Page 6's project filter does not change the two counts.
-- A row starts with its status word: `you` waits on the user, `run`
-  a worker is at work on it, `idle` it has a worker and none is at
-  work, `none` it has no worker and `rev` to review. Page 5's pull
-  request rows have no status word and end in their check word. A
-  worker is at work while Herdr shows it working, or for 30 minutes
-  after its `status-NAME.md` in a live hub's run folder last changed.
-  A card whose worker waits on the user is not at work, so ACTIVE and
-  page 3 list it with the idle cards. The first screen's
-  WAITING ON YOU and ACTIVE rows leave the status word out, and
-  ACTIVE rows also the project label.
-- A row about a card starts with its card key, the ID at the start
-  of the card's name, such as `DEMO-KB-001`. An event and a waiting
-  session have no card field, so the board takes the card key from
-  the first word that holds the key of a card on the board, such as
-  `DEMO-KB-001` from the session name `demo-kb-001-build`.
-- Keys 1 to 6 open the pages, each under a breadcrumb such as
-  `< 3 ACTIVE`: 1 WAITING ON YOU, 2 SINCE YOU LEFT, 3 ACTIVE,
-  4 SESSIONS AND MACHINE, 5 IN REVIEW AND PULL REQUESTS and 6 QUEUE.
-  Tab steps through pages 1 to 5 and back to the first screen, and
-  leaves page 6 out. A tap on the
-  breadcrumb, Esc or q goes back, and the first screen chooses again
-  the row it had. ? opens the help of the first screen or of the open
-  page. r reads again, and q quits from the first screen. Ctrl-C
-  quits from anywhere. The board also reads again every 10 seconds.
-- The first screen picks rows as pages 1, 3, 5 and 6 do: j, k, the
-  up and down arrows, the page keys or the wheel move the choice,
-  drawn reversed across the row, and Enter, space or a tap acts on
-  it. From 100 columns, h, l or the left and right arrows move the
-  choice to the nearest row in the other column. It starts on the
-  first row, and a column scrolls to keep the choice in view when
-  its rows do not fit, such as below fault rows. A WAITING ON YOU,
-  ACTIVE or IN REVIEW row, or its dim line, opens its details. A
-  block's heading opens its page, a fault row page 4 and a SINCE YOU
-  LEFT row page 2. A fold row opens its block's page with every row
-  the fold row sums up shown, so on page 3 IDLE opens. Those rows stay
-  shown when the page opens again, as after `+ N more` on a page.
-  Blank lines and a dim row such as `nothing new` cannot be chosen.
-  From 100 columns the choice runs down the left column, then the
-  right. A new read or visit time keeps the chosen row when it is
-  still there.
-- Below 100 columns the first screen's bottom line reads
-  `4 sessions and machine` with `? help` at its right end. From 100
-  columns it lists each page's key, help and quit:
-  `1 waiting  2 since  3 active  4 sessions and machine  5 review  6 queue  ? help  q quit`.
-  On pages 1 to 6 the bottom line reads `esc back  ? help` and the
-  status. On a details page and a help page it reads
-  `tap or q to go back`, and on a todo card's details page
-  `s start  tap or q to go back`.
-- `NO_COLOR` turns colors off. Each color means one thing: cyan at
-  work, magenta waits on you, green ready for review, passing,
-  finished or ok, yellow held up, such as Blocked, `none` or a
-  question's age, and red a problem. So the `answer` and `see tab`
-  tags are magenta, `fails` is red and `pass` green, and the event
-  words `new worker` and `finished` are cyan and green. `idle`, fold
-  marks, event times and the Idle and Draft counts are dim. Group
-  names are bold in the default color, and their counts take the
-  color. Page 4's session rows keep the default color.
-- Pages 1, 3, 5 and 6 list cards by group. An open group shows four
-  rows, six in WAITING ON YOU and IN REVIEW, then `+ N more`. Page 1
-  has no group heading. A tap on a heading folds or opens it, and a
-  tap on a row opens its details. j, k, the arrow and page keys or
-  the wheel move the choice, and Enter or space acts on it.
-- Page 1 lists the WAITING ON YOU rows, each with a line below.
-  For a question that line gives the oldest question's age, how many
-  more there are and the newest question, such as
-  `16 days old, +3 questions: Who updates the docs?`; for a tab it
-  says why the worker waits. With a card in review, the page ends in
-  `then: review N cards`, which opens page 5. The rows come from
-  every hub on this machine that Herdr lists: each
-  `~/.local/state/herdr-hub.*` folder whose hub `hub watch start`
-  named, auto runs included. The board ignores `HUB_RUN`.
-- Page 2 lists the SINCE YOU LEFT cards, such as
-  `> DEMO-KB-001 Faster search  report`. A tap on a row shows its
-  events, one line each with its time and word, such as
-  `   10:40 report`, and the row then ends in its event count. Another
-  tap hides them. j, k, the page keys or the wheel scroll the page.
-- Page 3 lists WORKING, NO WORKER, IDLE and BLOCKED, and its
-  breadcrumb carries the ACTIVE counts. BLOCKED starts folded and
-  shows only when it holds a card. IDLE is folded below 100 columns
-  and open from 100, and a tap folds or opens it until the width
-  crosses 100 again. The todo and draft cards are on page 6, so
-  page 3 has no `group:todo`, `more:todo`, `group:draft` or
-  `more:draft`.
-- Page 4 shows the faults as red `!` rows, or a green
-  `hub watcher ok` row when there is none. Then come the file-watch
-  slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`)
-  and the sessions, grouped as `hub clean` decides: NEEDS YOU,
-  AT WORK OR WAITING ON THE HUB, then one fold row for the rest,
-  such as
-  `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the
-  AT WORK OR WAITING ON THE HUB heading also counts the sessions at
-  work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at
-  40 columns it has no room. A tap on the fold row
-  shows or hides those three groups. Each session row shows the
-  name, a context bar full at 150K tokens, the context in thousands
-  and why the session is in its group, such as `unpushed review`. A
-  why too long for the row goes on the line below it. j, k, the
-  arrow and page keys move the choice. A tap on a row only chooses
-  it; the bar at the bottom then reads `-> jump to NAME`, and a tap
-  on it shows that session in Herdr. Enter also jumps, but only
-  after 0.7 seconds with no input, so a stray Enter after a tap does
-  not jump. A failed jump shows `jump failed: REASON` on the bottom
-  line.
-- Page 5 lists IN REVIEW, each card with its pull request's line
-  below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS,
-  failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged
-  `fails`, `running` or `pass`. A pull request's label is the
-  project of a card the read got whose `prs:` link names the same
-  repository, else the repository name after `/`, such as `app`.
-  Passing pull requests of no card share one row, such as
-  `+ 2 pass, no card: #48 #52`. The pull requests come only from the
-  `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card
-  only when the card's `prs:` link names the same repository and
-  number. The read gets the note of every active and in-review
-  card, so each in-review card whose link names an open pull
-  request shows its line. A card whose note cannot be read shows no
-  pull request line, and its pull request is listed under OTHER
-  PULL REQUESTS. The IN REVIEW heading adds its limit,
-  such as `, max 12`, and the OTHER PULL REQUESTS heading its failing
-  count, such as ` · 1 failing`.
-- Page 6 lists the todo and draft cards in three groups. READY holds
-  the todo cards that can start. WAITING ON DEP holds the todo cards
-  held back by a card in `depends_on`, each with a line below such
-  as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no
-  acceptance criteria, then the draft cards, and starts folded. A
-  row starts with `you` when its card's next step is the user's.
-  f shows one project at a time, each project with a todo or draft
-  card in turn, then all again. A card with no project shows only
-  under `all`. o switches the sort between `in-progress first`, the
-  order `card list` gives, and `needs-you first`, which puts the
-  `you` rows on top of each group. The top line names both, such as
-  `< 6 QUEUE  all  in-progress first` or
-  `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project
-  name with `~`. f and o do nothing on the other pages and on the
-  first screen, and a new board starts on `all` and
-  `in-progress first`. The element ids are `group:ready`,
-  `group:waiting-on-dep` and `group:draft` on the headings,
-  `more:ready`, `more:waiting-on-dep` and `more:draft` on the
-  `+ N more` rows, and `card:KEY` on a card's row, such as
-  `card:DEMO-KB-007`. The filter and the sort have no element. Read
-  them from `lines[0]`, the top line in the JSON that `--dump` and
-  `--send` print.
-- A card's details page lists its open questions under the title,
-  and each worker's status line with its age, such as
-  `api-build 12m ago: tests pass`. It prints the step that `--json`
-  gives as `next`, such as `next: review_pr (PR #498)`, or
-  `next: pick_up` when the step has no detail. A waiting session's
-  page adds its own status line. A question's page shows
-  `KEY Q3, asked DATE` and how many days ago it was asked. A details
-  page scrolls with j, k, the page keys or the wheel, and any tap,
-  Enter, space, q or Esc goes back.
-- c, from the first screen or any page, lists the SAFE TO CLOSE
-  sessions, each marked `close` or `park`, and ends in `+ N more`
-  when they do not fit. The list does not change while it is
-  open. y, once the list has been open 1 second and no key came
-  for 0.7 seconds, closes and parks the listed sessions,
-  from any hub, and shows its output, with a `kept` line for any
-  it now keeps. Any other key or a tap cancels. With nothing
-  to close or no hub running, c says so and changes nothing.
-- s, on a todo card's details page, reads the model a worker of the
-  card would run on, and the page shows `reading the model` above
-  its bottom line meanwhile. The board then asks
-  `Start KEY in PROJECT on MODEL?`. Enter starts the worker in the
-  folder of the one running hub that is not an auto run, as
-  `hub start --run DIR KEY --model MODEL` does, and shows its
-  output. Enter counts once the question has shown for 1 second
-  and no key came for 0.7 seconds. Any other key or a tap cancels.
-  With none or several such hubs, s says so and starts nothing.
-  When the card cannot start, the page shows the reason above its
-  bottom line. Under `--control`, s starts nothing and says so.
-- A visit is one stretch of the user using the board, ended by
-  10 quiet minutes with no key or tap. The board saves the time
-  of the user's latest key or tap in
-  `~/.local/state/pde/hub/board-seen`, so the next board's
-  SINCE YOU LEFT lists what came after that time. Taps while the
-  user reads do not start a new visit. The live board writes the
-  file at most once a minute, and once more as it quits. `--print`,
-  `--dump`, `--control` and `--json` read that time but never write
-  it, so an agent's look at the board does not hide news from the
-  user.
-- The live board saves each read in
-  `~/.local/state/pde/hub/board-snapshot.json`. A new board draws
-  the saved read at once, with `saved HH:MM · reading` on top,
-  until its own first read lands. `--print`, `--dump` and
-  `--control` neither save nor load it.
-- `--print` prints one screen as text, and `--dump` prints its
-  elements as one JSON line. Both draw a new board, starting on
-  the first screen, at `--size`, default 40x16.
-- `--json` prints one read as one JSON line, for the Pi hub's
-  board strip, answer screen, `/board`, `/qr`, `/ql` and `/qt`.
-  It holds `read_at`,
-  `waits`, the wait list `hub waiting` prints, each wait with its
-  `id`, `kind`, `number`, `text`, `card`, `session`, `asked_at` and
-  `answer_with`, which is a command or key, or for a card the step's
-  detail, `waiting_count`, the list's length and the strip's first
-  number,
-  `waiting_sessions` with the `name` and `why` of each session that
-  waits in its tab, each waiting question split into `text`,
-  `choices`, `recommended`, `recommended_why` and `if_no_reply`,
-  `session_questions`, each question saved with `hub ask --session`,
-  oldest first, with its `id`, `session` and `title` and the same
-  split parts,
-  the ACTIVE and IN REVIEW counts with their limits, the five
-  newest SINCE YOU LEFT rows over all events, `problems`, and
-  `away_since`, the time the user went away as `away.json` saves it,
-  such as `2026-12-14T17:51:00+00:00`, or null. Its
-  counts are the ones the headings show. A failed `card` read of
-  questions or cards still exits 0, with a `questions:` or
-  `cards:` line in `problems`. When `card board` fails, both
-  limits are null. It draws nothing, so it takes no `--size`.
-- `--json` also lists the cards. `cards` holds each active and
-  in-review card, then the first 20 todo cards, ready ones first,
-  each with `key`, `project`, `title`, `stage`, `readiness`,
-  `waiting_on`, `next`, `next_detail`, `needs_owner` and
-  `work_summary`. `stage` is `card`'s word, such as `in-review`
-  with a hyphen. `readiness` is one of `ready`, `waiting_on`,
-  `needs_criteria`, `in_progress`, `in_review` and
-  `blocked_external`. `waiting_on` is the key or text of
-  `depends_on` that the card waits on, and null unless `readiness`
-  is `waiting_on`. `work_summary` is a worker's status line, else
-  a todo card's first criterion, else null.
-- `next` is the card's next step, worked out on each read, as one
-  of `approve_request`, `answer_question`, `check_stalled`,
-  `resolve_conflict`, `reapprove_card`, `review_refinement`,
-  `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`,
-  `start_worker`, `pick_up`, `wait_card`, `add_criteria` and
-  `wait_external`. No read gives `resolve_conflict`,
-  `reapprove_card`, `review_refinement` or `rebase_pr` yet. A
-  reader that meets a word it does not know shows it as text.
-  `needs_owner` is true when the step is the user's. `next_detail`
-  says what the step is about, such as `PR #336 fails` or
-  `waits on DEMO-1`, or is null. For `review_pr` with no open
-  pull request it is the hub's own `next:` note, which is free
-  text.
-- `todo` holds `count`, `ready`, `queued`, which is 0 until a
-  pickup queue exists, and `items`, the keys of the listed todo
-  cards. `count` and `ready` cover every todo card, while `items`
-  holds at most 20 keys. `ready` counts the cards whose
-  `readiness` is `ready`. `blocked_count` and `draft_count` count
-  the blocked and the draft cards, which `cards` does not list. A
-  todo card's facts come from `card list`, so the read adds no
-  `card show` for one. It still reads the note of a todo card that
-  a session, a parked record or a report names.
-- `pending_approvals` lists each pending request with `ref`,
-  `id`, `summary`, `session` and `time_left`. `ref` is the short
-  name `hub requests` prints, such as `A0016cd`, and `summary` is
-  the repository with the action, such as `app #20 merge`.
-  `session` is the name of the running session that filed the
-  request, or null when no running session did. `time_left` is
-  how long until the request expires, such as `3h12m`, or null
-  when the hub cannot read when the request last changed.
-- `--todo`, with `--json`, lists every todo card in `cards` and
-  `todo.items`, not only the first 20. It fails without `--json`,
-  and with `--print`, `--dump`, `--control`, `--listen` or
-  `--send`. Pi's `/qt` reads it.
-- The first screen's element ids are `status`, `fault:N`, and for
-  each block `block:SLUG` on its heading, `SLUG:N` on its rows and
-  `more:SLUG` on its fold row, where SLUG is `waiting`, `since`,
-  `active`, `review` or `queue`. The QUEUE block has only
-  `block:queue`, since it has no rows and no fold row. The chosen row
-  is `chosen`, and a tap on a row does what Enter on it does. The
-  bottom line holds `open:SLUG`, with `machine` for page 4, and
-  `help`. A row the fold row sums up comes hidden, with its page's
-  key as the step that shows it, such as `press 3`. A row scrolled
-  off comes hidden with `press pageup` or `press pagedown`, as on the
-  list pages.
-- `--listen` shows the live board and also takes steps from
-  `board.sock` in `~/.local/state/pde/hub`. From another
-  terminal, `hub board --send 'STEP'` does one step on it and
-  prints the screen that follows as one JSON line. It exits 2
-  when the board cannot follow the step, and 3 when no board
-  listens. A step an agent sends and a window resize do not count
-  as the user's input, so they do not move the saved time. The
-  socket works on Linux and macOS, not Windows.
-- A step is `tap ID`, `tap COLUMN ROW`, `press KEY`, `wheel up` or
-  `wheel down`. KEY is `enter`, `esc`, `space`, `tab`, `up`,
-  `down`, `pageup`, `pagedown`, `ctrl-c` or one character, such as
-  `q`. The hidden `--control`, which tests use, takes the same
-  steps but never jumps or cleans, reads no model and starts no
-  card.
+| Part | What it shows |
+| --- | --- |
+| Top line | How long the user was away, then the board's status, such as `away 1h29m · read 10:42 0.6s`. A new board draws the saved read at once, with `saved HH:MM · reading` on top, until its own first read lands. |
+| `!` row, in red | One fault each, on top. A fault is `hub watcher stopped` while a hub runs and no `hub watch` does, `auto run N stalled since ...` for a run approved in the last 24 hours that has stalled, as `hub watch` tells the phone, or a source the read could not get. |
+| Block | Five blocks follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE, IN REVIEW and QUEUE. Each block's heading ends in the key of its page, such as `[3]`. |
+| Fold row, dim | A block with more rows ends in one that sums up the rest, such as `+ run 24 hub and 2 old questions`, `+ 1 report`, `+ 3 more, 1 at work` or `+ 2 more`. WAITING ON YOU's fold row names an auto run's hub by its run, and calls a question not asked today old. |
+| Dim line below a row | From 100 columns each WAITING ON YOU row has one with its question or why its tab waits. Each ACTIVE row has one with its card's newest event since your visit, such as `19:43: new worker`. A row with neither has no such line. |
+| Bottom line | Below 100 columns, `4 sessions and machine` with `? help` at its right end. From 100 columns, each page's key, help and quit: `1 waiting  2 since  3 active  4 sessions and machine  5 review  6 queue  ? help  q quit`. |
+
+Below 100 columns the blocks stack. From 100 columns WAITING ON YOU and SINCE YOU LEFT sit left of ACTIVE, IN REVIEW and QUEUE. When the other blocks are full, a 40x16 screen has no row left for the QUEUE heading, and moving the choice down scrolls to it.
+
+| Block | Rows below 100 columns | Rows from 100 | Heading | Rows |
+| --- | --- | --- | --- | --- |
+| WAITING ON YOU | 3 | 6 | Counts the rows. | One row per card that waits on the user, with its open questions and waiting sessions on that one row. Its tag is `answer` when the card has an open question, and `see tab` when only a worker waits in its tab. The questions are the ones `hub waiting` lists. Rows with a question asked today come first, then `see tab` rows, then older questions, newest first. A waiting session with no card key has its own row, `Hub of auto run 24` for an auto run's hub, else its session name. With no hub running, the block shows `no hub running`. |
+| SINCE YOU LEFT | 1 | 7 | `SINCE YOU LEFT AT 19:07  7 cards`, or `SINCE YOU LEFT  newest` when no board has saved a time yet. | One row per card that changed after the time the board last saved, newest first, such as ` 10:40 DEMO-KB-001 Faster search  report`. The row ends in its newest event's word: `report` for a worker report, `new worker` for a launch and `finished` for a parked worker. Any other event, such as a closed session or the hub's own note, shows its own text. Events that name an auto run's hub share a row named `Hub of auto run 24`, and other events with no card share one `hub` row. Once a time is saved, the block also reads runs whose hub has ended, so what a hub did before it ended still shows. |
+| ACTIVE | 2 | 2 | Counts the active cards against the active limit from `card board`, then the cards at work, such as `23, max 16 · 2 working`. The count turns yellow over the limit, and `max` is left out when `card board` gave no limits. | The active cards: those with a worker at work, then those with no worker, then the idle ones. |
+| IN REVIEW | 0 | 6 | Counts the cards in review the same way, then the pull requests with a failed check, such as `13, max 12 · 1 PR fails`. | Below 100 columns it shows only its heading. |
+| QUEUE | 0 | 0 | How many cards are todo and how many of those are ready to start, such as `118 todo · 12 ready`. Page 6's project filter does not change the two counts. | It shows only its heading. |
+
+A row starts with its status word, then its card key:
+
+| In a row | Meaning |
+| --- | --- |
+| `you` | The card waits on the user. |
+| `run` | A worker is at work on it. A worker is at work while Herdr shows it working, or for 30 minutes after its `status-NAME.md` in a live hub's run folder last changed. |
+| `idle` | It has a worker and none is at work. A card whose worker waits on the user is not at work, so ACTIVE and page 3 list it with the idle cards. |
+| `none` | It has no worker. |
+| `rev` | It is to review. |
+| No status word | Page 5's pull request rows, which end in their check word. The first screen's WAITING ON YOU and ACTIVE rows leave the status word out, and ACTIVE rows also the project label. |
+| Card key | The ID at the start of the card's name, such as `DEMO-KB-001`. An event and a waiting session have no card field, so the board takes the card key from the first word that holds the key of a card on the board, such as `DEMO-KB-001` from the session name `demo-kb-001-build`. |
+
+`NO_COLOR` turns colors off. Each color means one thing:
+
+| Color | Meaning | Shown in it |
+| --- | --- | --- |
+| Cyan | At work | The event word `new worker`. |
+| Magenta | Waits on you | The `answer` and `see tab` tags. |
+| Green | Ready for review, passing, finished or ok | `pass` and the event word `finished`. |
+| Yellow | Held up | Blocked, `none` or a question's age. |
+| Red | A problem | `fails`. |
+| Dim | | `idle`, fold marks, event times and the Idle and Draft counts. |
+| Default | | Group names, in bold; their counts take the color. Page 4's session rows. |
+
+Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 1, 3, 5 and 6 list cards by group. An open group shows four rows, six in WAITING ON YOU and IN REVIEW, then `+ N more`. Page 1 has no group heading.
+
+| Key | Page | What it shows |
+| --- | --- | --- |
+| 1 | WAITING ON YOU | The WAITING ON YOU rows, each with a line below. For a question that line gives the oldest question's age, how many more there are and the newest question, such as `16 days old, +3 questions: Who updates the docs?`; for a tab it says why the worker waits. With a card in review, the page ends in `then: review N cards`, which opens page 5. |
+| 2 | SINCE YOU LEFT | The SINCE YOU LEFT cards, such as `> DEMO-KB-001 Faster search  report`. A tap on a row shows its events, one line each with its time and word, such as `   10:40 report`, and the row then ends in its event count. Another tap hides them. |
+| 3 | ACTIVE | WORKING, NO WORKER, IDLE and BLOCKED, and its breadcrumb carries the ACTIVE counts. BLOCKED starts folded and shows only when it holds a card. IDLE is folded below 100 columns and open from 100, and a tap folds or opens it until the width crosses 100 again. The todo and draft cards are on page 6, so page 3 has no `group:todo`, `more:todo`, `group:draft` or `more:draft`. |
+| 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
+| 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
+| 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
+| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
+
+Page 5's pull requests come only from the `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card only when the card's `prs:` link names the same repository and number. The read gets the note of every active and in-review card, so each in-review card whose link names an open pull request shows its line. A card whose note cannot be read shows no pull request line, and its pull request is listed under OTHER PULL REQUESTS.
+
+| Key | Where | What it does |
+| --- | --- | --- |
+| 1 to 6 | | Opens that page. |
+| Tab | | Steps through pages 1 to 5 and back to the first screen, and leaves page 6 out. |
+| Esc, q or a tap on the breadcrumb | A page | Goes back, and the first screen chooses again the row it had. |
+| q | The first screen | Quits. |
+| Ctrl-C | Anywhere | Quits. |
+| ? | The first screen or a page | Opens the help of the first screen or of the open page. |
+| r | | Reads again. The board also reads again every 10 seconds. |
+| j, k, the up and down arrows, the page keys or the wheel | The first screen and pages 1, 3, 5 and 6 | Move the choice, drawn reversed across the row. The choice starts on the first row, and a column scrolls to keep the choice in view when its rows do not fit, such as below fault rows. Blank lines and a dim row such as `nothing new` cannot be chosen. A new read or visit time keeps the chosen row when it is still there. |
+| h, l or the left and right arrows | The first screen, from 100 columns | Move the choice to the nearest row in the other column. From 100 columns the choice runs down the left column, then the right. |
+| Enter, space or a tap | The first screen | Acts on the chosen row. A WAITING ON YOU, ACTIVE or IN REVIEW row, or its dim line, opens its details. A block's heading opens its page, a fault row page 4 and a SINCE YOU LEFT row page 2. A fold row opens its block's page with every row the fold row sums up shown, so on page 3 IDLE opens. Those rows stay shown when the page opens again, as after `+ N more` on a page. |
+| Enter, space or a tap | Pages 1, 3, 5 and 6 | A tap on a heading folds or opens it, and a tap on a row opens its details. Enter or space acts on the chosen row. |
+| j, k, the page keys or the wheel | Page 2 and a details page | Scroll the page. |
+| Any tap, Enter, space, q or Esc | A details page | Goes back. |
+| j, k, the arrow and page keys | Page 4 | Move the choice. |
+| A tap on a row, then on the bottom bar | Page 4 | The tap only chooses the row; the bar at the bottom then reads `-> jump to NAME`, and a tap on it shows that session in Herdr. A failed jump shows `jump failed: REASON` on the bottom line. |
+| Enter | Page 4 | Also jumps, but only after 0.7 seconds with no input, so a stray Enter after a tap does not jump. |
+| f | Page 6 | Shows one project at a time, each project with a todo or draft card in turn, then all again. |
+| o | Page 6 | Switches the sort between `in-progress first`, the order `card list` gives, and `needs-you first`, which puts the `you` rows on top of each group. f and o do nothing on the other pages and on the first screen, and a new board starts on `all` and `in-progress first`. |
+| c | The first screen or any page | Lists the SAFE TO CLOSE sessions, each marked `close` or `park`, and ends in `+ N more` when they do not fit. The list does not change while it is open. With nothing to close or no hub running, c says so and changes nothing. |
+| y | The list c opens | Once the list has been open 1 second and no key came for 0.7 seconds, closes and parks the listed sessions, from any hub, and shows its output, with a `kept` line for any it now keeps. Any other key or a tap cancels. |
+| s | A todo card's details page | Reads the model a worker of the card would run on, and the page shows `reading the model` above its bottom line meanwhile. The board then asks `Start KEY in PROJECT on MODEL?`. With none or several running hubs that are not auto runs, s says so and starts nothing. When the card cannot start, the page shows the reason above its bottom line. Under `--control`, s starts nothing and says so. |
+| Enter | The question s asks | Starts the worker in the folder of the one running hub that is not an auto run, as `hub start --run DIR KEY --model MODEL` does, and shows its output. Enter counts once the question has shown for 1 second and no key came for 0.7 seconds. Any other key or a tap cancels. |
+
+| Screen | Bottom line |
+| --- | --- |
+| Pages 1 to 6 | `esc back  ? help` and the status. |
+| A details page and a help page | `tap or q to go back` |
+| A todo card's details page | `s start  tap or q to go back` |
+
+| File in `~/.local/state/pde/hub` | What the board keeps in it |
+| --- | --- |
+| `board-seen` | The time of the user's latest key or tap, so the next board's SINCE YOU LEFT lists what came after that time. A visit is one stretch of the user using the board, ended by 10 quiet minutes with no key or tap. Taps while the user reads do not start a new visit. The live board writes the file at most once a minute, and once more as it quits. `--print`, `--dump`, `--control` and `--json` read that time but never write it, so an agent's look at the board does not hide news from the user. A window resize does not move the saved time. |
+| `board-snapshot.json` | Each read of the live board. `--print`, `--dump` and `--control` neither save nor load it. |
+
+| With | It prints |
+| --- | --- |
+| `--print` | One screen as text. |
+| `--dump` | The screen's elements as one JSON line. |
+| `--send 'STEP'` | The screen that follows the step, as one JSON line. |
+| `--json` | One read as one JSON line. A failed `card` read of questions or cards still exits 0, with a `questions:` or `cards:` line in `problems`. |
+
+The fields of `--json`:
+
+| Field | Holds |
+| --- | --- |
+| `read_at` | The time of the read, such as `15:06`. |
+| `waits` | The wait list `hub waiting` prints, each wait with its `id`, `kind`, `number`, `text`, `card`, `session`, `asked_at` and `answer_with`, which is a command or key, or for a card the step's detail. |
+| `questions` | Each waiting question, newest asked first and undated last, with its `key`, `card_title`, `card_number`, `title` and `asked_on`, and split into `text`, `choices`, `recommended`, `recommended_why` and `if_no_reply`. |
+| `waiting_count` | The list's length and the strip's first number. |
+| `waiting_sessions` | The `name` and `why` of each session that waits in its tab. |
+| `session_questions` | Each question saved with `hub ask --session`, oldest first, with its `id`, `session` and `title` and the same split parts. |
+| `active` and `in_review` | The numbers the ACTIVE and IN REVIEW headings show. Each holds `count` and `limit`, `active` holds `working` too and `in_review` holds `failing`. When `card board` fails, both limits are null. |
+| `events` | The five newest SINCE YOU LEFT rows over all events, each with `time` and `text`. |
+| `problems` | The faults, and a `questions:` or `cards:` line for a failed `card` read. |
+| `away_since` | The time the user went away as `away.json` saves it, such as `2026-12-14T17:51:00+00:00`, or null. |
+| `cards` | Each active and in-review card, then the first 20 todo cards, ready ones first, or every todo card with `--todo`. |
+| `todo` | `count`, `ready`, `queued`, which is 0 until a pickup queue exists, and `items`, the keys of the listed todo cards. `count` and `ready` cover every todo card, while `items` holds at most 20 keys, or every key with `--todo`. `ready` counts the cards whose `readiness` is `ready`. |
+| `blocked_count` and `draft_count` | The blocked and the draft cards, which `cards` does not list. |
+| `pending_approvals` | Each pending request with `ref`, `id`, `summary`, `session` and `time_left`. |
+
+A todo card's facts come from `card list`, so the read adds no `card show` for one. It still reads the note of a todo card that a session, a parked record or a report names.
+
+| Field of a card | Holds |
+| --- | --- |
+| `key`, `project`, `title` | The card's key, project and title. |
+| `stage` | `card`'s word, such as `in-review` with a hyphen. |
+| `readiness` | One of `ready`, `waiting_on`, `needs_criteria`, `in_progress`, `in_review` and `blocked_external`. |
+| `waiting_on` | The key or text of `depends_on` that the card waits on, and null unless `readiness` is `waiting_on`. |
+| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `resolve_conflict`, `reapprove_card`, `review_refinement` or `rebase_pr` yet. A reader that meets a word it does not know shows it as text. |
+| `next_detail` | What the step is about, such as `PR #336 fails` or `waits on DEMO-1`, or null. For `review_pr` with no open pull request it is the hub's own `next:` note, which is free text. |
+| `needs_owner` | True when the step is the user's. |
+| `work_summary` | A worker's status line, else a todo card's first criterion, else null. |
+
+| Field of a pending request | Holds |
+| --- | --- |
+| `ref` | The short name `hub requests` prints, such as `A0016cd`. |
+| `id` | The request's ID. |
+| `summary` | The repository with the action, such as `app #20 merge`. |
+| `session` | The name of the running session that filed the request, or null when no running session did. |
+| `time_left` | How long until the request expires, such as `3h12m`, or null when the hub cannot read when the request last changed. |
+
+The element ids that `--dump` and `--send` print:
+
+| Element id | Element |
+| --- | --- |
+| `status` | The first screen's top line. |
+| `fault:N` | A fault row. |
+| `block:SLUG` | A block's heading, where SLUG is `waiting`, `since`, `active`, `review` or `queue`. The QUEUE block has only `block:queue`, since it has no rows and no fold row. |
+| `SLUG:N` | A block's row. |
+| `more:SLUG` | A block's fold row. |
+| `chosen` | The chosen row. A tap on a row does what Enter on it does. |
+| `open:SLUG` | On the bottom line, with `machine` for page 4. |
+| `help` | On the bottom line. |
+| `group:ready`, `group:waiting-on-dep` and `group:draft` | Page 6's headings. |
+| `more:ready`, `more:waiting-on-dep` and `more:draft` | Page 6's `+ N more` rows. |
+| `card:KEY` | A card's row on page 6, such as `card:DEMO-KB-007`. |
+| None | Page 6's filter and sort. Read them from `lines[0]`, the top line in the JSON. |
+
+A row the fold row sums up comes hidden, with its page's key as the step that shows it, such as `press 3`. A row scrolled off comes hidden with `press pageup` or `press pagedown`, as on the list pages.
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 2 | A `hub: ` line that gives the reason | With `--send`, the board cannot follow the step. |
+| 3 | `no board listens; start hub board --listen` | With `--send`, no board listens. |
+| 2 | An `error:` line | `--todo` without `--json`, or with `--print`, `--dump`, `--control`, `--listen` or `--send`. |
 
 "Screens agents can see and tap" in the [README](../../README.md)
 describes the element JSON and the rules every such screen follows.
+
 ### auto
 
-The steps of an auto run, in order. Each takes `--run DIR`.
+| Step | Line | When |
+| --- | --- | --- |
+| `hub auto todo` | The todo cards | They are also written to `todo.md`. |
+| `hub auto todo` | `No todo cards.` | No card is todo. |
+| `hub auto check` | `run N: K cards to run` | `run.md` passed the check. |
+| `hub auto approve N REPLY` | `approved run N: K cards` | REPLY is `approve run N`, so `approved.md` is saved. With `--given`, REPLY must name exactly the cards under `## Run`. |
+| `hub auto now` | `Auto run N`, one line per card and `Questions for you: N` | Written to `brief-now.md` and printed. A card with an open question gets `(needs you)`. |
+| `hub auto now` | `- KEY Q3, asked DATE TITLE` | One for each open question on a card under `## Run`. |
 
-- `hub auto todo` writes the todo cards to `todo.md` and prints
-  them, or `No todo cards.`
-- `hub auto check` checks `run.md` and prints
-  `run N: K cards to run`. Exits 3 with one line per problem.
-- `hub auto approve N REPLY` saves `approved.md` when REPLY is
-  `approve run N`, and prints `approved run N: K cards`. With
-  `--given`, REPLY must name exactly the cards under `## Run`. Exits 3
-  when nothing was approved.
-- `hub auto now` writes and prints `brief-now.md`: `Auto run N`, one
-  line per card and `Questions for you: N`, then
-  `- KEY Q3, asked DATE TITLE` for each open question on a card under
-  `## Run`. A card with an open
-  question gets `(needs you)`. Exits 3 with
-  `the run is not approved; start nothing`.
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | One line per problem | `check` found problems in `run.md`. |
+| 3 | A `hub: ` line that gives the reason | `approve` approved nothing. |
+| 3 | `the run is not approved; start nothing` | `now` ran before the run was approved. |
 
 ## Commands for the user's screen
 
-- `hub flag [NAME] --why "TEXT"` saves a flag wait for the session
-  NAME with the one line TEXT, which says what the session waits
-  for, then marks its pane "needs you" and prints `flagged NAME`.
-  With no NAME it flags the session it runs in. The wait is kept in
-  `~/.local/state/pde/hub/session-waits.json` under the ID
-  `flag:NAME`, and `hub waiting` prints it in every hub on this PC.
-  A second flag for one session replaces the text, and the log
-  `session-waits-log.jsonl` beside the file keeps the old one.
-- `hub unflag NAME --why "REASON"` ends the flag wait, logs REASON,
-  clears the mark and prints `unflagged NAME`. It ends no session
-  question. For a session that is gone it ends the wait and adds
-  `NAME is gone, so no mark was cleared`. A mark with no saved wait
-  is cleared as well.
-- Both exit 3, changing nothing, with `flag needs --why` or
-  `unflag needs --why` when `--why` is missing or blank, and with
-  `--why must be one line` when it has a line break. Both exit 1
-  when `session-waits.json` cannot be read or written, and a file
-  that cannot be read is never replaced. When the wait was saved and
-  the mark of a hub's row then failed, or the wait was ended and the
-  clear of `hub unflag` itself failed, the reason starts
-  `hub: saved the wait flag:NAME, but` or
-  `hub: ended the wait flag:NAME, but`. With `--machine` no wait is
-  saved, so a failed mark is Herdr's own error.
-- For a worker on this PC, each then sets the mark of every worker
-  on this PC: a blocked session and one with a saved wait are marked,
-  and any other mark is cleared. So `hub unflag` leaves the mark of a
-  session that is blocked or still asks a question. When that fails,
-  the wait stays saved or ended, a last line starts
-  `Marks not synced:` and the command exits 0, since `hub watch` sets
-  the marks again each minute. A hub's own row is marked and cleared
-  only by these two commands.
-- Without `--machine`, each then sets the agent list as
-  `hub restore` does, except `hub unflag` for a session that
-  is gone, and adds
-  `could not set the go to list: REASON` when that fails. With
-  `--machine`, `hub flag` needs a NAME, exiting 3 with
-  `hub flag --machine needs a session name` without one. It sets
-  the mark, saves no wait and adds
-  `no wait saved, since the session is on another machine`, and
-  `hub unflag` only clears the mark.
-- `hub alive SESSION` prints an OpenCode session's activity, such as
-  `42 messages, newest 14:05:09, last tool bash, working`. The last
-  word is `working`, `finished` or `stopped`. Exits 1 with
-  `no OpenCode session SESSION on this machine`. A Pi session, given
-  as the absolute path of its `.jsonl` file, exits 3 with
-  `hub cannot read the activity of a Pi session yet`. A SESSION of
-  neither shape exits 2 with
-  `hub knows no program whose session IDs look like SESSION`.
-- `hub go` shows the next hub in the sidebar and prints
-  `showing NAME`. `hub go NAME` shows the tab of the session NAME
-  instead, as regent's `/q` does on `g`, and exits 3 with
-  `no such session: NAME` when Herdr has none. `hub gather` moves
-  the hubs' workspaces, and the desk, to the top of the sidebar,
-  sets Herdr's agent list as `hub restore` does, and prints
-  `at the top: IDS` with the workspace IDs. Both exit 3 with
-  `no hub is running`.
-- `hub desk` makes the `desk` workspace when it is missing, with
-  `hub board` in its first tab and a shell in its second, and moves
-  it below the kanban hubs. It prints `made desk: board, then shell`
-  or `desk is open`.
-- `hub desk add NAME` moves NAME's pane into the desk as its last
-  tab and prints `NAME is on the desk`. `hub desk rm NAME` moves it
-  into a new workspace named NAME and prints `NAME is off the desk`.
-  `hub desk move NAME N` makes it the Nth agent on the desk and
-  prints `NAME is at place N on the desk`. Each exits 3 with
-  `no desk is open; hub desk makes one`, and `rm` and `move` with
-  `NAME is not on the desk`. `move` exits 2 with
-  `the place must be 1 to COUNT`.
-- `hub restore [--start-board]` sets the agent list, headed
-  `go to`, on this machine: the front hubs, the desk's board and
-  agents in tab order, then only the sessions that wait on the user.
-  Each run folder without `approved.md` gives one front hub: the live
-  agent that last ran `hub next` or `hub watch start` there, when it
-  has no name or a hub name other than an auto hub's. They show in
-  the order their run folders were made, oldest first. With none, the
-  front hub is the live `kanban-hub-N` with the highest N. It moves
-  no workspace. With
-  `--start-board`, it also runs `hub board` in the desk's first pane
-  when that pane's shell runs nothing. It prints
-  `changed: NAMES` with each pane whose tag it changed and `desk`, or
-  `nothing changed`, then `started the board in the desk` or
-  `could not start the board: REASON`. The `pde.hub` Herdr plugin
-  runs it with `--start-board` when Herdr starts, and without it each
-  time Herdr detects an agent or moves a pane or tab.
+### flag
+
+| Line | When |
+| --- | --- |
+| `flagged NAME` | The flag wait is saved with the one line TEXT, and the pane is marked "needs you". The wait is kept in `~/.local/state/pde/hub/session-waits.json`, and `hub waiting` prints it in every hub on this PC. |
+| `Marks not synced:` starts a last line | Setting the mark of every worker on this PC failed. The wait stays saved and the command exits 0, since `hub watch` sets the marks again each minute. |
+| `could not set the go to list: REASON` | Setting the agent list failed. |
+| `no wait saved, since the session is on another machine` | With `--machine`, which sets the mark and saves no wait. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `flag needs --why` | `--why` is missing or blank. Nothing changes. |
+| 3 | `--why must be one line` | `--why` has a line break. Nothing changes. |
+| 3 | `hub flag --machine needs a session name` | `--machine` with no NAME. |
+| 1 | A `hub: ` line that gives the reason | `session-waits.json` cannot be read or written. A file that cannot be read is never replaced. |
+| The failed step's | The reason starts `hub: saved the wait flag:NAME, but` | The wait was saved and the mark of a hub's row then failed. With `--machine` no wait is saved, so a failed mark is Herdr's own error. |
+
+### unflag
+
+| Line | When |
+| --- | --- |
+| `unflagged NAME` | The flag wait is ended, REASON is logged and the mark is cleared. |
+| `NAME is gone, so no mark was cleared` | Added for a session that is gone, after its wait is ended. |
+| `Marks not synced:` starts a last line | Setting the mark of every worker on this PC failed. The wait stays ended and the command exits 0, since `hub watch` sets the marks again each minute. |
+| `could not set the go to list: REASON` | Setting the agent list failed. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `unflag needs --why` | `--why` is missing or blank. Nothing changes. |
+| 3 | `--why must be one line` | `--why` has a line break. Nothing changes. |
+| 1 | A `hub: ` line that gives the reason | `session-waits.json` cannot be read or written. A file that cannot be read is never replaced. |
+| The failed step's | The reason starts `hub: ended the wait flag:NAME, but` | The wait was ended, and then clearing the mark failed. With `--machine` no wait is ended, so a failed clear is Herdr's own error. |
+
+### alive
+
+| Line | When |
+| --- | --- |
+| `42 messages, newest 14:05:09, last tool bash, working` | The session's activity. The last word is `working`, `finished` or `stopped`. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 1 | `no OpenCode session SESSION on this machine` | The database holds no such session. |
+| 3 | `hub cannot read the activity of a Pi session yet` | SESSION is a Pi session, given as the absolute path of its `.jsonl` file. |
+| 2 | `hub knows no program whose session IDs look like SESSION` | SESSION has neither shape. |
+
+### go
+
+| Line | When |
+| --- | --- |
+| `showing NAME` | The next hub in the sidebar is shown, or with NAME the tab of that session. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no such session: NAME` | Herdr has no session NAME. |
+| 3 | `no hub is running` | No hub is running. |
+
+### gather
+
+| Line | When |
+| --- | --- |
+| `at the top: IDS` | The hubs' workspaces, and the desk, are at the top of the sidebar. IDS are the workspace IDs. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no hub is running` | No hub is running. |
+
+### desk
+
+| Step | Line | When |
+| --- | --- | --- |
+| `hub desk` | `made desk: board, then shell` | The `desk` workspace was missing, so it is made. |
+| `hub desk` | `desk is open` | The desk is there already. |
+| `hub desk add NAME` | `NAME is on the desk` | NAME's pane is the desk's last tab. |
+| `hub desk rm NAME` | `NAME is off the desk` | NAME's pane is in a new workspace named NAME. |
+| `hub desk move NAME N` | `NAME is at place N on the desk` | NAME is the Nth agent on the desk. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no desk is open; hub desk makes one` | `add`, `rm` or `move` with no desk open. |
+| 3 | `NAME is not on the desk` | `rm` or `move` names an agent that is not on the desk. |
+| 2 | `the place must be 1 to COUNT` | `move` gets a place outside 1 to COUNT. |
+
+### restore
+
+| Line | When |
+| --- | --- |
+| `changed: NAMES` | NAMES holds each pane whose tag it changed, and `desk`. |
+| `nothing changed` | It changed no tag. |
+| `started the board in the desk` | With `--start-board`, after one of the two lines above. |
+| `could not start the board: REASON` | With `--start-board`, when the board did not start. |

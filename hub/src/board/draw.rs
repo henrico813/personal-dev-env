@@ -1,6 +1,6 @@
-//! Draws the list pages 1, 3, 5 and 6 and the details page, and lists
-//! the elements each holds, drawn or hidden. Read `draw_list` and
-//! `build_list_elements` first.
+//! Draws the board's list pages and its details page. The list pages
+//! are 1, 3, 5 and 6. It also lists the elements each page holds,
+//! drawn or hidden. Read `draw_list` and `build_list_elements` first.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -13,7 +13,7 @@ use super::elements::{
 };
 use super::groups::{FilterAndSort, Group, Item, Sort, Status, Target};
 use super::panels::Panel;
-use super::pull_requests::CheckResult;
+use super::pull_request_list::CheckResult;
 use super::queue::{BoardReading, NO_HUB};
 use super::view::{Details, Line};
 use crate::external::cards::CardBoardCounts;

@@ -1,6 +1,6 @@
-//! Tells the user's phone when `pde-installer update` did not install
-//! the newest main. A timer runs the update with no one watching, and
-//! the update saves each result in `update.json` in the state folder.
+//! Tells the phone when `pde-installer update` fails or skips. A timer
+//! runs the update with no one watching, and the update saves each
+//! result in `update.json` in the state folder.
 
 use std::fs;
 use std::io;

@@ -149,8 +149,8 @@ for people and skills that used the Python one.
 
 ## The sidebar and the screen
 
-- `desk` and `board` are new. [hub commands](../reference/commands.md)
-  describes them.
+- `desk` and `board` are new. `hub desk --help` and
+  `hub board --help` describe them.
 - `gather` also cuts Herdr's agent list down to the hubs and the
   sessions that wait on the user. The Python `gather` only moved
   hubs.
@@ -164,7 +164,7 @@ for people and skills that used the Python one.
   tell why a session waited.
 - `ask --session` and `answer --wait` are new. They save and answer
   a session question, one that no card can hold.
-  [hub commands](../reference/commands.md) describes them.
+  `hub ask --help` and `hub answer --help` describe them.
 
 ## hub status
 

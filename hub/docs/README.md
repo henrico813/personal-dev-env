@@ -14,10 +14,18 @@
   and [Away mode](explanation/away-mode.md).
 - If you are an agent working as a worker or a hub, read
   [Steps for an agent](how-to/agent-steps.md).
-- To look up a command, flag, exit code or output line, read
+- To learn what a command does and when to run it, run
+  `hub COMMAND --help`.
+- To look up an exit code or output line, read
   [hub commands](reference/commands.md).
-- To learn what a saved wait is and why `hub` keeps one, read
-  [Saved waits](explanation/saved-waits.md).
+- To look up or compare the flags, values and arguments of every
+  command, read [hub flags](reference/flags.md), which `make docs`
+  writes from the code.
+- To find the source file that does a piece of the hub's work, read
+  [hub repo map](reference/repomap.md), which `make docs` writes from
+  the code.
+- To learn what a hub word means, read
+  [hub dictionary](reference/dictionary.md).
 - To learn what a report header is for and why `hub` records git facts
   with it, read [Report results](explanation/report-results.md).
 - If you used the Python hub, read
