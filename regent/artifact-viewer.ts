@@ -15,7 +15,7 @@ import { type ArtifactReader, findVaultFolder, type ListProgress, makeArtifactRe
 import type { HubPlaces } from "./artifact-sessions.ts";
 import { openArtifactScreen } from "./artifact-screen.ts";
 import { sendComment, sendDecision } from "./artifact-send.ts";
-import { type ArtifactList, countFileArtifacts, isStillDecided, keepWaitingArtifacts, type SavedDecision, type SessionArtifacts } from "./artifacts.ts";
+import { type ArtifactList, countFileArtifacts, keepWaitingArtifacts, type SavedDecision, type SessionArtifacts } from "./artifacts.ts";
 import type { Exec } from "./board.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
 import { findHubNextKeep } from "./hub-next.ts";
@@ -104,23 +104,28 @@ async function openArtifacts(ctx: ExtensionCommandContext, tools: ViewerTools): 
   // Started now, so the first read of a file does not wait for `nobs`.
   void tools.findVault();
   const store = await tools.store;
+  // Rows decided before the newest list read are hidden, so only a decision since then has a row to mark.
+  let cutoff = Date.now();
   await openArtifactScreen(ctx, {
-    readList: (show, fresh) => readWaitingList(tools, store, run, Date.now(), show, fresh),
+    readList: (show, fresh) => {
+      cutoff = Date.now();
+      return readWaitingList(tools, store, run, cutoff, show, fresh);
+    },
     load: async (artifact) =>
       artifact.source.kind === "file" ? readArtifact(artifact.source.path, await tools.findVault()) : { ok: false, message: artifact.source.reason },
     send: (target) => sendComment(target, run, tools.exec),
     decide: async (target, artifact) => {
       const result = await sendDecision(target, run, tools.exec);
-      if (result.outcome !== "sent" || artifact.source.kind !== "file") return result;
-      const failure = await store.record(artifact.source.path, target.decision);
+      const isSent = result.outcome === "sent";
+      if (!isSent) return result;
+      const failure = artifact.source.kind === "file" ? await store.record(artifact.source.path, target.decision) : null;
       showReviewCount(tools.count, store);
       return failure === null ? result : { ...result, line: `${result.line}; ${failure}` };
     },
     findMark: (artifact) => {
-      if (artifact.source.kind !== "file") return undefined;
-      const saved = store.find(artifact.source.path);
+      const saved = artifact.source.kind === "file" ? store.find(artifact.source.path) : undefined;
       if (saved === undefined) return undefined;
-      return isStillDecided(saved, artifact.source.modified) ? saved.decision : undefined;
+      return saved.at >= cutoff ? saved.decision : undefined;
     },
   });
 }
@@ -139,12 +144,8 @@ async function readWaitingList(
   show: (progress: ListProgress) => void,
   fresh: boolean,
 ): Promise<ArtifactList> {
-  const findSavedBefore = (path: string): SavedDecision | undefined => {
-    const saved = store.find(path);
-    if (saved === undefined) return undefined;
-    return saved.at < cutoff ? saved : undefined;
-  };
-  const hideDecided = (list: ArtifactList): ArtifactList => (list.ok ? { ...list, sessions: keepWaitingArtifacts(list.sessions, findSavedBefore) } : list);
+  const findSaved = (path: string): SavedDecision | undefined => store.find(path);
+  const hideDecided = (list: ArtifactList): ArtifactList => (list.ok ? { ...list, sessions: keepWaitingArtifacts(list.sessions, findSaved, cutoff) } : list);
   const list = await tools.reader.readList(run, (progress) => show({ ...progress, list: hideDecided(progress.list) }), fresh);
   tools.count.latest = list.ok ? list.sessions : null;
   showReviewCount(tools.count, store);
@@ -203,6 +204,7 @@ function showCountRow(ctx: ExtensionContext, count: ReviewCount): void {
 
 /** Works out the count from the newest list and the saved decisions, and redraws the row when it changed. */
 function showReviewCount(count: ReviewCount, store: DecisionStore): void {
+  // No cutoff, so a decision made a moment ago already lowers the count.
   const waiting = count.latest === null ? 0 : countFileArtifacts(keepWaitingArtifacts(count.latest, (path) => store.find(path)));
   const shown = waiting === 0 ? null : waiting;
   if (shown === count.shown) return;

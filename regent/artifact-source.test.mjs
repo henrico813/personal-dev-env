@@ -241,7 +241,11 @@ describe("readList sessions", () => {
   test("lists nothing for a done card", async () => {
     const run = mkdtempSync(join(ROOT, "run-"));
     writeFileSync(join(run, "report-demo-15-retry.md"), `Research note written: ${join(VAULT, "RESEARCH-Retry limits.md")}\n`);
-    const exec = fakeExec((command, args) => (command === "herdr" ? agentList("demo-15-retry") : command === "card" ? PLAN_CARD : findInVault(args)));
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList("demo-15-retry");
+      if (command === "card") return PLAN_CARD;
+      return findInVault(args);
+    });
 
     const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
 

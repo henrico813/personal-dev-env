@@ -5,9 +5,12 @@
  * picked, so it hides every row of that file. Start with
  * `openDecisionStore`.
  */
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Decision, SavedDecision } from "./artifacts.ts";
+
+/** Counts writes in this process, so two stores, as before and after a Pi reload, never share a temporary file. */
+let writeCount = 0;
 
 /** The saved decisions, and the one way to add one. */
 export interface DecisionStore {
@@ -28,10 +31,14 @@ export function findDecisionFile(stateHome: string): string {
 
 /**
  * Reads the decisions file into a store. A missing or broken file gives
- * an empty store, and the next decision writes a new file over it.
+ * an empty store, and the next decision writes a new file over it. A
+ * file that exists but cannot be read is never written over, so its
+ * decisions are not lost. Each new decision then lasts only until Pi
+ * reloads, and `record` returns why.
  */
 export async function openDecisionStore(file: string, now: () => number = Date.now): Promise<DecisionStore> {
-  const saved = parseDecisions(await readFile(file, "utf8").catch(() => ""));
+  const read = await readDecisionText(file);
+  const saved = parseDecisions(read.text);
   // Each write waits for the one before it, so an older map never lands last.
   let writing: Promise<string | null> = Promise.resolve(null);
   return {
@@ -39,10 +46,22 @@ export async function openDecisionStore(file: string, now: () => number = Date.n
     async record(path, decision) {
       const modified = await stat(path).then((info) => info.mtimeMs, () => null);
       saved.set(path, { decision, at: now(), modified });
+      if (read.failure !== null) return read.failure;
       writing = writing.then(() => writeDecisions(file, saved));
       return writing;
     },
   };
+}
+
+/** Returns the file's text, "" for a missing file, or why a file that exists could not be read. */
+async function readDecisionText(file: string): Promise<{ text: string; failure: string | null }> {
+  try {
+    return { text: await readFile(file, "utf8"), failure: null };
+  } catch (error) {
+    const code = isRecord(error) ? error["code"] : undefined;
+    const isMissing = code === "ENOENT";
+    return { text: "", failure: isMissing ? null : `cannot read the saved decisions: ${String(error)}` };
+  }
 }
 
 /** Reads the file's text into a map by path. Entries of the wrong shape are dropped. */
@@ -54,8 +73,9 @@ function parseDecisions(text: string): Map<string, SavedDecision> {
   } catch {
     return saved;
   }
-  const entries = isRecord(parsed) && isRecord(parsed["decisions"]) ? Object.entries(parsed["decisions"]) : [];
-  for (const [path, entry] of entries) {
+  const decisions = isRecord(parsed) ? parsed["decisions"] : undefined;
+  if (!isRecord(decisions)) return saved;
+  for (const [path, entry] of Object.entries(decisions)) {
     if (isSavedDecision(entry)) saved.set(path, entry);
   }
   return saved;
@@ -67,13 +87,15 @@ function parseDecisions(text: string): Map<string, SavedDecision> {
  * it failed, or null.
  */
 async function writeDecisions(file: string, saved: Map<string, SavedDecision>): Promise<string | null> {
-  const next = join(dirname(file), `.artifact-decisions.${process.pid}.json`);
+  writeCount += 1;
+  const next = join(dirname(file), `.artifact-decisions.${process.pid}.${writeCount}.json`);
   try {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(next, `${JSON.stringify({ decisions: Object.fromEntries(saved) }, null, 2)}\n`);
     await rename(next, file);
     return null;
   } catch (error) {
+    await rm(next, { force: true }).catch(() => {});
     return `cannot save the decision: ${String(error)}`;
   }
 }

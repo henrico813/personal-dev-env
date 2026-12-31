@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -27,5 +27,37 @@ describe("openDecisionStore", () => {
 
     assert.equal(failure, null);
     assert.deepEqual(reloaded.find(note), { decision: "rejected", at: 1_000, modified: statSync(note).mtimeMs });
+  });
+
+  /**
+   * A file cut short or edited by hand must not stop `/artifacts` from
+   * opening. The store starts empty, and the next decision replaces the
+   * file with a good one.
+   */
+  test("replaces a broken file with good JSON", async () => {
+    const file = join(ROOT, "broken.json");
+    writeFileSync(file, '{"decisions": {');
+    const store = await openDecisionStore(file);
+
+    const failure = await store.record(join(ROOT, "DESIGN-Retry.md"), "approved");
+
+    assert.equal(failure, null);
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).decisions[join(ROOT, "DESIGN-Retry.md")].decision, "approved");
+  });
+
+  /**
+   * A decisions file that exists but cannot be read must never be
+   * written over, or every earlier approval comes back into the list.
+   * The decision is refused with a reason the screen shows.
+   */
+  test("keeps a file it cannot read", async () => {
+    const file = join(ROOT, "unreadable");
+    mkdirSync(file);
+    const store = await openDecisionStore(file);
+
+    const failure = await store.record(join(ROOT, "DESIGN-Retry.md"), "approved");
+
+    assert.match(failure, /^cannot read the saved decisions/);
+    assert.equal(statSync(file).isDirectory(), true);
   });
 });

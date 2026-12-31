@@ -213,44 +213,47 @@ describe("makeListState", () => {
 });
 
 describe("keepWaitingArtifacts", () => {
-  /** A design doc changed at 100. */
-  const doc = (path) => ({ kind: "design", label: path, source: { kind: "file", path, modified: 100 } });
+  const path = "/vault/DESIGN-Retry.md";
+  /** One session whose one design doc file last changed at 100. */
+  const sessions = [{ name: "retry-plan", card: "DEMO-12", artifacts: [{ kind: "design", label: "Retry", source: { kind: "file", path, modified: 100 } }] }];
   const cases = [
-    { id: "approved", saved: { decision: "approved", at: 50, modified: 90 }, shown: false },
-    { id: "rejected-unchanged", saved: { decision: "rejected", at: 150, modified: 100 }, shown: false },
-    { id: "rejected-changed", saved: { decision: "rejected", at: 50, modified: 90 }, shown: true },
-    { id: "undecided", saved: undefined, shown: true },
+    { name: "hides an approved file, even changed", saved: { decision: "approved", at: 50, modified: 90 }, cutoff: undefined, kept: [] },
+    { name: "hides an unchanged rejected file", saved: { decision: "rejected", at: 150, modified: 100 }, cutoff: undefined, kept: [] },
+    { name: "shows a rejected file once changed", saved: { decision: "rejected", at: 50, modified: 90 }, cutoff: undefined, kept: [path] },
+    { name: "shows a file decided since the cutoff", saved: { decision: "approved", at: 150, modified: 100 }, cutoff: 120, kept: [path] },
   ];
-  for (const { id, saved, shown } of cases) {
+  for (const { name, saved, cutoff, kept } of cases) {
     /**
      * The list holds only what waits on the user's review. An approval
      * hides a file for good, but a file its agent changed after a
-     * rejection must come back, or the fix is never reviewed.
+     * rejection must come back, or the fix is never reviewed. A row the
+     * user decides while the screen is open must stay, with its mark.
      */
-    test(`shows ${id} file: ${shown}`, () => {
-      const sessions = [{ name: "retry-plan", card: "DEMO-12", artifacts: [doc("/vault/DESIGN-Retry.md")] }];
+    test(name, () => {
+      const waiting = keepWaitingArtifacts(sessions, () => saved, cutoff);
 
-      const kept = keepWaitingArtifacts(sessions, () => saved);
-
-      assert.equal(kept[0].artifacts.length === 1, shown);
+      assert.deepEqual(
+        waiting[0].artifacts.map((artifact) => artifact.source.path),
+        kept,
+      );
     });
   }
 });
 
 describe("refreshListState", () => {
   const cases = [
-    { id: "after a move", moved: true, label: "Cache" },
-    { id: "before a move", moved: false, label: "Retry" },
+    { name: "keeps selected note after a move", moved: true, label: "Cache" },
+    { name: "selects newest note before a move", moved: false, label: "Retry" },
   ];
-  for (const { id, moved, label } of cases) {
+  for (const { name, moved, label } of cases) {
     /**
      * Rows arrive while the user moves through the list. Once the user
      * moved, a row that lands above the selected one must not move the
      * selection to another note. Before that, the newest row must stay
      * selected, or the list opens in its middle.
      */
-    test(`keeps selection only ${id}`, () => {
-      const note = (name, modified) => ({ kind: "design", label: name, source: { kind: "file", path: `/vault/${name}.md`, modified } });
+    test(name, () => {
+      const note = (title, modified) => ({ kind: "design", label: title, source: { kind: "file", path: `/vault/${title}.md`, modified } });
       const older = { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache", 100)] };
       const list = { ...makeListState([older]), moved };
 
@@ -325,15 +328,15 @@ describe("pressScreenKey", () => {
    * artifact, or `enter` opens nothing.
    */
   test("space and b page the list", () => {
-    // A page of five rows from `retry-plan A` lands on the `cache-fix` heading.
-    const pageViewport = { ...viewport, rows: 6 };
+    // Five rows make a page of four, so from `retry-plan A` it lands on the `cache-fix` heading.
+    const pageViewport = { ...viewport, rows: 5 };
     const start = { kind: "list", list: makeLongList() };
 
     const down = pressScreenKey(start, { name: "text", text: " " }, pageViewport).screen;
     const back = pressScreenKey(down, { name: "text", text: "b" }, pageViewport).screen;
 
     assert.equal(readSelectedLabel(down), "cache-fix A");
-    assert.equal(readSelectedLabel(back), "retry-plan A");
+    assert.equal(readSelectedLabel(back), "retry-plan B");
   });
 
   /**

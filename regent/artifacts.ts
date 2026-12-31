@@ -162,13 +162,22 @@ export function isStillDecided(saved: SavedDecision, modified: number | undefine
 /**
  * Leaves out each file that a saved decision still covers, so the list
  * holds only what waits on the user's review. `findSaved` gives the
- * decision on a path, or undefined. Missing rows stay.
+ * decision on a path, or undefined. A decision made at `cutoff` or later
+ * hides nothing, so a row the user decides while the screen is open
+ * stays in view until the next list. Missing rows stay.
  */
-export function keepWaitingArtifacts(sessions: SessionArtifacts[], findSaved: (path: string) => SavedDecision | undefined): SessionArtifacts[] {
+export function keepWaitingArtifacts(
+  sessions: SessionArtifacts[],
+  findSaved: (path: string) => SavedDecision | undefined,
+  cutoff = Number.POSITIVE_INFINITY,
+): SessionArtifacts[] {
   const isWaiting = (artifact: Artifact): boolean => {
     if (artifact.source.kind !== "file") return true;
     const saved = findSaved(artifact.source.path);
-    return saved === undefined || !isStillDecided(saved, artifact.source.modified);
+    if (saved === undefined) return true;
+    const isDecidedSinceCutoff = saved.at >= cutoff;
+    const isCovered = isStillDecided(saved, artifact.source.modified);
+    return isDecidedSinceCutoff || !isCovered;
   };
   return sessions.map((session) => ({ ...session, artifacts: session.artifacts.filter(isWaiting) }));
 }
@@ -524,10 +533,10 @@ function pressListKey(shown: ListState, key: DocKey, viewport: Viewport): KeyRes
   const stay = (next: ListState, effect: Effect = NONE): KeyResult => ({ screen: { kind: "list", list: next }, effect });
   if (key.name === "escape") return stay(list, { kind: "close" });
   const stepDirection = readStepDirection(key, letter);
-  if (stepDirection !== undefined) return stay({ ...list, moved: true, selected: stepArtifactRow(list, stepDirection) });
+  if (stepDirection !== undefined) return stay(selectListRow(list, stepArtifactRow(list, stepDirection)));
   const pageDirection = PAGE_DIRECTIONS[letter ?? key.name];
   const page = Math.max(1, viewport.rows - 1);
-  if (pageDirection !== undefined) return stay({ ...list, moved: true, selected: pageArtifactRow(list, pageDirection, page) });
+  if (pageDirection !== undefined) return stay(selectListRow(list, pageArtifactRow(list, pageDirection, page)));
   if (letter === "r") {
     const failed = list.readError;
     if (failed === null) return stay(list, { kind: "reload" });
@@ -547,6 +556,12 @@ function pressListKey(shown: ListState, key: DocKey, viewport: Viewport): KeyRes
 function makeDecideEffect(session: string, artifact: Artifact, decision: Decision): Effect {
   const fileName = artifact.source.kind === "file" ? basename(artifact.source.path) : artifact.label;
   return { kind: "decide", session, artifact, target: { session, fileName, decision } };
+}
+
+/** Selects the row at `selected`. Only a real change counts as the user's move, so a key at either end keeps the newest row selected. */
+function selectListRow(list: ListState, selected: number): ListState {
+  const hasMoved = selected !== list.selected;
+  return { ...list, selected, moved: list.moved || hasMoved };
 }
 
 /** Returns the way a key moves one artifact in the list, or undefined for a key that does not. */

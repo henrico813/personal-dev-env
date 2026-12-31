@@ -176,8 +176,11 @@ function findKeyInName(name: string, board: Board | null): string | null {
  * known key with no stage is closed. Without a snapshot no card is.
  */
 function isCardClosed(card: string | null, board: Board | null): boolean {
-  if (card === null || board === null) return false;
-  return board.keys.has(card) && !board.stages.has(card);
+  if (card === null) return false;
+  if (board === null) return false;
+  const isKnown = board.keys.has(card);
+  const hasStage = board.stages.has(card);
+  return isKnown && !hasStage;
 }
 
 /** Without a snapshot every key counts, and a key with no card later gives a `card show` missing row. */

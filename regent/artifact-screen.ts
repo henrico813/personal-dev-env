@@ -60,7 +60,7 @@ export interface ScreenDeps {
   send(target: CommentTarget): Promise<SendResult>;
   /** Sends a decision on `artifact`, and saves it after a `sent` result. */
   decide(target: DecisionTarget, artifact: Artifact): Promise<SendResult>;
-  /** Returns the saved decision that still covers an artifact, which its row marks, or undefined. */
+  /** Returns the decision the user made on an artifact since the list was read, which its row marks, or undefined. */
   findMark(artifact: Artifact): Decision | undefined;
 }
 
@@ -212,9 +212,9 @@ class ArtifactScreen implements Component {
 
   /**
    * Turns a mouse wheel turn or a swipe over the screen into a `wheel`
-   * key. It claims every wheel event, so Pi never scrolls the chat under
-   * the screen. Other mouse events go back to Pi, so its text selection
-   * still works.
+   * key. It claims every wheel event over the screen, so Pi never
+   * scrolls the chat behind it. Other mouse events go back to Pi, so its
+   * text selection still works.
    */
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     if (event.type !== "wheel") return undefined;
