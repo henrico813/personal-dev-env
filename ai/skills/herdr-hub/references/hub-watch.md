@@ -1,10 +1,18 @@
 # What hub watch does
 
-Read this when you need to know what `hub watch` does, such as why a
-worker got a reminder or why `hub next` printed `missed report`.
+Read this when `hub watch start` exits 3, before setting up a wake, or
+when you need to know what `hub watch` does (a reminder or
+`missed report`).
 
-The watch runs outside every chat and never types into your pane. A
-worker that `hub start`, `hub launch` or `hub adopt` recorded owes a
+The watch runs outside every chat and never types into your pane.
+Never set up a wake that types into the hub's pane, where the user
+works, or holds news until the user leaves; news must reach the hub
+even while the user stays in its pane.
+When `hub watch start` exits 3,
+tell the user its reason once and go on with `hub next`; an auto hub
+lists the reason in its end brief instead.
+
+A worker that `hub start`, `hub launch` or `hub adopt` recorded owes a
 report from its start and from each message you send it. The watch prods
 such a worker once per report it owes, after 10 idle minutes: it types a
 reminder into the worker's own pane. It marks a blocked worker "needs

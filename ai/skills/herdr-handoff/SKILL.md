@@ -42,35 +42,8 @@ on request; here that means when the user or `hub watch` asks.
 
 ## Hand off when hub watch asks
 
-`hub watch`, run on each PC outside every chat, types an ask into
-your idle pane once your context passes 150k tokens, if you run in
-OpenCode and are not a hub. It asks again at each 20k more, in case
-you missed one. Hand off at once with no yes, as each turn past the
-limit costs more and the user may not be watching:
-
-1. Write the handoff file as Write the handoff file says.
-2. Name the new session after yours: raise the last number of your
-   name by one when it ends in a number, or add `-2` when it ends
-   with no number, so `demo-007-impl` becomes `demo-007-impl-2`
-   and `demo-007-impl-2` becomes `demo-007-impl-3`.
-3. Start it in a new tab beside yours, on your model and reasoning
-   effort, as `model-routing` says for a successor. `<folder>` is the
-   run folder your handoff names, else `~/.local/state/pde/handoffs`.
-   Always pass `--run`, since without it `hub launch` may take the
-   folder of a hub you do not work for:
-
-       hub launch <new name> <handoff path> --successor --run <folder>
-
-4. When a hub runs, report the new name and the handoff path with
-   `hub report`, as the handoff you were started from says.
-5. End your turn with one line that names the new session and its
-   handoff. On a card, `hub clean` closes your tab once the new
-   session works on the card.
-
-Just end your turn instead when you already started a successor,
-your work is done, or your card is done or dropped. When your
-brief or a skill you follow says what to do near your context limit,
-as an auto run's worker brief does, do that instead.
+Read [references/hub-watch-handoff.md](references/hub-watch-handoff.md)
+when `hub watch` types a handoff ask into your pane.
 
 ## Prepare the work for a cheaper model
 
@@ -185,7 +158,10 @@ them, and says when a dry run prints no handoff.
 6. Reread it as a reader with no earlier context. Explain each label
    and use absolute paths.
 7. Name each skill the work needs with the step that needs it, such
-   as "Load `pull-request` before you open the PR." Name a skill to
+   as "Load `pull-request` before you open the PR." Keep the user's
+   own name for the job beside its skill, such as "session review (load
+   `session-review`)", so the new session matches what the user calls
+   it. Name a skill to
    load at the start only when the first step needs it, since every
    loaded skill is re-read on each turn.
 
@@ -222,7 +198,8 @@ them, and says when a dry run prints no handoff.
   session waits on, such as a PR opening. The new session writes it
   with `hub report --run "<folder>" <file>`, as the template does.
   `hub` fills in <name> itself and replaces that file whole. Then
-  the new session ends its turn. It never prompts this session.
+  the new session ends its turn. It never prompts this session and
+  never waits for the user in its own pane.
 - When this session keeps nothing and no hub runs, the handoff names
   no report file. The new session asks the user in its own pane.
 - Learn of a report with one background command:
@@ -261,7 +238,7 @@ say.
    start.
 3. Create the new session's place, and read its pane from
    `.result.root_pane.pane_id`. `--no-focus` keeps the user's screen
-   where it was, so the new pane is not focused.
+   where it was while the session starts.
 
    Without a hub, when this session keeps nothing, make a tab on this
    machine in this session's workspace, read from
@@ -286,11 +263,16 @@ say.
    be unique among live agents:
 
        herdr agent start <name> --kind <kind> --pane <pane> \
-         --timeout 90000
+         --timeout 90000 > <start log>
 
-   For OpenCode, add `-- --auto` at the end, so the new session
+   Send its output to a start log beside the handoff file, such as
+   `~/.local/state/pde/handoffs/<name>-start.log`, and confirm the
+   agent exists with `herdr agent get <name>` before prompting it,
+   since a cut-off start may not have started the agent.
+
+   For OpenCode, add `-- --auto` before `>`, so the new session
    approves its own tool permissions instead of stopping at each one.
-   Check that `.result.argv` in the reply includes `--auto`. If it
+   Check that `.result.argv` in the start log includes `--auto`. If it
    does not, tell the user the session will stop at permission
    prompts. `--auto` still obeys rules that deny a command, and a
    pull request write still waits for the user through
@@ -376,6 +358,11 @@ say.
      `herdr agent read <name> --source recent-unwrapped --lines 80`.
    - `blocked` means it waits at an approval or a question. Those
      belong to the user, so never answer them; tell the user instead.
+
+   For a local session where the user will chat directly (unlike a
+   background worker or a `--machine` session), move the user's view to
+   its tab once it is running with `herdr tab focus <tab_id>`, using
+   `.result.agent.tab_id` from `herdr agent get <name>`.
 
 If a step times out or stalls, read `herdr agent get` and
 `herdr agent read` before trying again, since the prompt may have
@@ -485,6 +472,8 @@ or revising this skill.
 
 ## Rules
 
+- Start a new Herdr session, never a subagent; a subagent cannot be
+  watched in its own tab or outlive this session.
 - Use the `herdr` CLI, not a harness plugin, so this works in any
   agent.
 - Never close the new session's workspace, tab or agent. When a hub
