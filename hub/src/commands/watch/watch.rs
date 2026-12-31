@@ -7,6 +7,7 @@ use crate::commands::cli::RunArg;
 use crate::commands::invocation::Invocation;
 use crate::shared::{HubError, Outcome};
 use crate::watch::jobs::{self, JobPaths, RunBy};
+use crate::watch::share::SharePaths;
 use crate::watch::{self, WatchOptions, WatchStart, wakeups};
 
 #[derive(clap::Args)]
@@ -89,6 +90,10 @@ pub fn run(args: &WatchArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hub
                 notifier: PathBuf::from("moshi-hook"),
                 program: invocation.find_this_program()?,
                 jobs: find_job_paths(&invocation.home, tools.state_folder),
+                share: SharePaths {
+                    share_file: invocation.home.join(".config/pde/hub-share.toml"),
+                    clear_log: tools.state_folder.join("hub/share-clear.log"),
+                },
             };
             // The watch log, or systemd's journal, gets this output.
             watch::run_watch(tools, &options, &mut io::stderr())
