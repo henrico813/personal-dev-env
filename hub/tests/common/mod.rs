@@ -11,7 +11,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hub::external::cards::{
-    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
+    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardList, CardNote, Cards,
+    ListedCard, SkippedNote, Stage,
 };
 use hub::external::github::PullRequests;
 use hub::external::herdr::{
@@ -116,6 +117,9 @@ pub struct InMemoryHerdr {
     /// Each `prompt` call, as the agent name and the text, failed ones
     /// included.
     pub prompts: RefCell<Vec<(String, String)>>,
+    /// Each `prompt` and `prompt_without_wait` call in call order, as
+    /// the method name, agent name and text.
+    pub prompt_order: RefCell<Vec<(&'static str, String, String)>>,
     /// The agent name of each `press_enter` call.
     pub pressed: RefCell<Vec<String>>,
     /// Each `create_workspace` call.
@@ -226,10 +230,22 @@ impl Herdr for InMemoryHerdr {
         self.prompts
             .borrow_mut()
             .push((name.to_owned(), text.to_owned()));
+        self.prompt_order
+            .borrow_mut()
+            .push(("prompt", name.to_owned(), text.to_owned()));
         if let Some(on_prompt) = &self.on_prompt {
             on_prompt();
         }
         self.take_failure("prompt")
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.prompt_order.borrow_mut().push((
+            "prompt_without_wait",
+            name.to_owned(),
+            text.to_owned(),
+        ));
+        self.take_failure("prompt_without_wait")
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
@@ -500,6 +516,10 @@ impl Herdr for &InMemoryHerdr {
         (**self).prompt(name, text)
     }
 
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        (**self).prompt_without_wait(name, text)
+    }
+
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
         (**self).read_screen(name)
     }
@@ -638,6 +658,9 @@ pub struct InMemoryCards {
     pub reads: RefCell<Vec<String>>,
     /// How many times `list_cards` ran.
     pub list_calls: Cell<usize>,
+    /// Only `list_cards_and_skipped` gives these, and `list_cards`
+    /// leaves them out, as with `CardCli`.
+    pub skipped: Vec<SkippedNote>,
     /// What `Cards::read_card` gives for a card once any entry was
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
@@ -738,6 +761,13 @@ impl Cards for InMemoryCards {
                 }
             })
             .collect())
+    }
+
+    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
+        Ok(CardList {
+            cards: self.list_cards()?,
+            skipped: self.skipped.clone(),
+        })
     }
 
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError> {

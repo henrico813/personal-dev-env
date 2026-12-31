@@ -793,13 +793,23 @@ fn run_watch_wake_skips_unlinked_card() {
 
 /// Two cards can link one pull request, such as a fix and its review.
 /// The hub fixes it once, so two lines would send two workers after
-/// one failure.
+/// one failure. A card no session works on must not take the line.
 #[test]
 fn run_watch_wake_hands_shared_check_once() {
     let mut test_tools = TestTools::new();
     let run = make_run_with_card_worker(&mut test_tools);
     let link = "https://github.com/demo/app/pull/2";
     add_card_with_worker(&mut test_tools, &run, "DEMO-KB-001", &[link]);
+    // This card sorts first, links the pull request and has no worker.
+    let stages = &mut test_tools.cards.stages;
+    stages.insert("DEMO-KB-000".to_owned(), Stage::Active);
+    let note = CardNote {
+        project: "Demo".to_owned(),
+        prs: vec![link.to_owned()],
+        ..CardNote::default()
+    };
+    let notes = &mut test_tools.cards.card_notes;
+    notes.insert("DEMO-KB-000".to_owned(), note);
 
     save_pull_request_check(&test_tools, "FAILURE");
     scan_for_wakeups(&test_tools);
@@ -1404,6 +1414,31 @@ fn run_watch_wake_hands_nothing_while_locked() {
     assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
 }
 
+/// A scan saves its wakeups in `wakeups.json` before it hands any, or
+/// a failed save would print each line again at the next scan. When
+/// that file cannot be written, the scan must fail and hand nothing.
+#[test]
+fn watch_wake_hands_nothing_while_file_unwritable() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+    set_active_cards(&mut test_tools, 3);
+    scan_for_wakeups(&test_tools);
+    // The lock file exists now, so only writing `wakeups.json` fails.
+    let folder = test_tools.state_folder().join("hub");
+    let read_only = fs::Permissions::from_mode(0o555);
+    fs::set_permissions(&folder, read_only).unwrap();
+
+    set_active_cards(&mut test_tools, 2);
+    let tools = test_tools.tools();
+    let scanned = run_watch_wake(&tools, test_tools.path(), &Zoned::now(), &mut Vec::new());
+    let writable = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(&folder, writable).unwrap();
+
+    assert!(scanned.is_err());
+    assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
+}
+
 /// The watch must start `hub watch wake` by itself, or no wakeup
 /// reaches a hub.
 #[test]
@@ -1456,8 +1491,8 @@ fn read_saved_wakeups(test_tools: &TestTools) -> Vec<Value> {
 /// A hub must hear once that a card's branch fell behind each new
 /// commit of its base, or the branch drifts until it conflicts. A
 /// branch still behind the same commit a minute later must not print
-/// again. A text conflict is handed too, since the worker settles it
-/// in the rebase.
+/// again, also after a read that gave the card no check. A text
+/// conflict is handed too, since the worker settles it in the rebase.
 #[test]
 fn run_watch_wake_hands_rebase_once() {
     let mut test_tools = TestTools::new();
@@ -1469,10 +1504,21 @@ fn run_watch_wake_hands_rebase_once() {
     commit_file(&main.with_file_name("card-wt"), "notes.txt", "card\n");
 
     // Each scan is a new process that starts from the saved file. The
-    // branch is up to date, then one commit behind for two scans.
+    // branch is up to date, then one commit behind for three scans.
     scan_for_wakeups(&test_tools);
     commit_file(&main, "one.txt", "base\n");
     scan_for_wakeups(&test_tools);
+    // A blocked card gets no check, as while its worker waits to be
+    // closed, so this read does not need the handed rebase.
+    test_tools
+        .cards
+        .stages
+        .insert(WORKER_CARD.to_owned(), Stage::Blocked);
+    scan_for_wakeups(&test_tools);
+    test_tools
+        .cards
+        .stages
+        .insert(WORKER_CARD.to_owned(), Stage::Active);
     scan_for_wakeups(&test_tools);
     // The base then commits other text under the name the branch
     // added.
@@ -1575,6 +1621,29 @@ fn run_watch_wake_hands_unclaimed_rebase_later() {
     let saved = read_saved_wakeups(&test_tools);
     assert_eq!(saved.len(), 1, "{saved:?}");
     assert_eq!(saved[0].get("no_hub_since"), None);
+}
+
+/// A rebase saved for a later hub must go once the branch no longer
+/// needs it, such as after the worker merged the base in. No age cut
+/// drops a rebase, so else the entry and its stale `no_hub_since` stay
+/// in `wakeups.json` for good.
+#[test]
+fn run_watch_wake_drops_unneeded_unclaimed_rebase() {
+    let mut test_tools = TestTools::new();
+    make_watched_run(&mut test_tools);
+    let main = add_worker_in_worktree(&mut test_tools);
+    commit_file(&main, "one.txt", "base\n");
+
+    // The run's hub runs, but the run has not added the worker.
+    scan_for_wakeups(&test_tools);
+    let saved_while_behind = read_saved_wakeups(&test_tools);
+    // The base's commit is taken back, so the branch is up to date.
+    run_git(&main, &["reset", "--hard", "HEAD~1"]);
+    scan_for_wakeups(&test_tools);
+    let saved_up_to_date = read_saved_wakeups(&test_tools);
+
+    assert_eq!(saved_while_behind.len(), 1, "{saved_while_behind:?}");
+    assert_eq!(saved_up_to_date, Vec::<Value>::new());
 }
 
 /// A failed card list reads no card. The saved rebase must outlast

@@ -1,20 +1,21 @@
 /**
  * The /qq answer list. The user picks a waiting question from a list of
  * card keys and titles, picks a choice or types an answer, and confirms
- * before it saves. Start with `openAnswerList`.
+ * before it saves. The list then shows again, until Esc closes it, and
+ * follows each board read while it is open. With no question it says so
+ * and stays open. Its state and the steps of one answer are in
+ * answer-list-view.ts, where tests reach them. Start with
+ * `openAnswerList`.
  */
 import { type ExtensionCommandContext, getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { Container, decodeKittyPrintable, SelectList, Text } from "@earendil-works/pi-tui";
+import { decodeKittyPrintable, Key, matchesKey, SelectList, truncateToWidth } from "@earendil-works/pi-tui";
+import { type AnswerListView, answerFromList, drawEmptyList, drawListNote, LIST_KEYS, refreshListView } from "./answer-list-view.ts";
 import type { AnswerActions } from "./answer-screen.ts";
-import type { PickedAnswer } from "./answers.ts";
-import { type BoardState, describeNoQuestions, listVisibleQuestions, type Question } from "./board.ts";
+import type { BoardState, Question } from "./board.ts";
 import { paint } from "./colors.ts";
 
 /** Rows of the question list, so the picked row stays on a phone screen. */
 const LIST_ROWS = 5;
-
-/** The last option of the choice list, which opens a text box. */
-const TYPE_OWN = "Type an answer";
 
 /** Sent to the list as the Down and Up arrow codes, so j and k wrap at the ends as the arrows do. */
 const ARROW_FOR_KEY = new Map([
@@ -22,67 +23,92 @@ const ARROW_FOR_KEY = new Map([
   ["k", "\x1b[A"],
 ]);
 
-/** Lists the waiting questions and saves the answer to the one picked. */
+/** Lists the waiting questions and saves an answer to each one picked, until the user closes the list. */
 export async function openAnswerList(
   ctx: ExtensionCommandContext,
   state: BoardState,
   actions: AnswerActions,
 ): Promise<void> {
-  const notice = describeNoQuestions(state);
-  if (notice !== null) {
-    ctx.ui.notify(notice, "info");
-    return;
-  }
-  const question = await pickQuestion(ctx, listVisibleQuestions(state), actions);
-  if (question === null) return;
-  const pick = await pickAnswer(ctx, question);
-  if (pick === null) return;
-  const answer = pick.kind === "choice" ? `${pick.choice.label}: ${pick.choice.text}` : pick.text;
-  // Text meant for the chat can land in the answer box, so show it first.
-  if (!(await ctx.ui.confirm(`Save for ${question.key}?`, `${question.title}\n${answer}`))) return;
-  const outcome = await actions.saveAndTellHub(question, pick);
-  if (outcome.kind === "kept") ctx.ui.notify(`not saved: ${outcome.reason}`, "error");
-  if (outcome.kind === "saved-with-note") ctx.ui.notify(outcome.note, "warning");
+  const screens = {
+    pickQuestion: (view: AnswerListView) => showQuestionList(ctx, state, view, actions),
+    select: (title: string, options: string[]) => ctx.ui.select(title, options),
+    input: (title: string, placeholder: string) => ctx.ui.input(title, placeholder),
+    confirm: (title: string, message: string) => ctx.ui.confirm(title, message),
+  };
+  await answerFromList(state, screens, (question, pick) => actions.saveAndTellHub(question, pick));
 }
 
-/** Shows the questions as card key and title, a few rows at a time. `?` closes it and prints the help. */
-function pickQuestion(ctx: ExtensionCommandContext, questions: Question[], actions: AnswerActions): Promise<Question | null> {
-  const items = questions.map((question, place) => ({
+/**
+ * Shows the questions as card key and title, a few rows at a time, or
+ * why none shows. It redraws from each board read while it is open.
+ * Enter resolves with the picked question, Esc with null, and `?` with
+ * null after it prints the help.
+ */
+async function showQuestionList(
+  ctx: ExtensionCommandContext,
+  state: BoardState,
+  view: AnswerListView,
+  actions: AnswerActions,
+): Promise<Question | null> {
+  try {
+    return await ctx.ui.custom<Question | null>((tui, theme, _keybindings, done) => {
+      let list = makeSelectList(view, done);
+      state.screen = {
+        refresh(): void {
+          refreshListView(view, state);
+          list = makeSelectList(view, done);
+          tui.requestRender();
+        },
+      };
+      return {
+        render: (width: number): string[] => {
+          // A note can hold wide characters, which its wrap counts as one column each, and Pi can stop on a line wider than the screen.
+          const cut = (line: string) => truncateToWidth(line, width, "~");
+          // The note comes first, so a short screen cuts the keys and never the note.
+          const note = drawListNote(view, width, paint);
+          if (view.empty !== null) return [...note, ...drawEmptyList(view.empty, width, paint)].map(cut);
+          const heading = theme.fg("accent", `Waiting questions (${view.questions.length})`);
+          // Plain lines, not a Container of Text parts, so no padding
+          // rows push the last rows off a phone screen.
+          return [...note, heading, ...list.render(width), paint("quiet", LIST_KEYS)].map(cut);
+        },
+        invalidate(): void {},
+        handleInput(data: string): void {
+          const key = decodeKittyPrintable(data) ?? data;
+          view.note = null;
+          // The list would hide help printed into the chat, so `?` closes it first.
+          if (key === "?") {
+            done(null);
+            actions.showHelp("qq");
+          } else if (matchesKey(data, Key.escape)) {
+            // Pi may hold the first Esc as a possible sequence start,
+            // so close here instead of relying on the list's cancel.
+            done(null);
+          } else {
+            list.handleInput(ARROW_FOR_KEY.get(key) ?? data);
+          }
+          tui.requestRender();
+        },
+      };
+    });
+  } finally {
+    // A screen left here would take every later read's refresh.
+    state.screen = null;
+  }
+}
+
+/** Returns Pi's list of the view's questions, on the view's picked row. Enter calls `done` with the picked question. */
+function makeSelectList(view: AnswerListView, done: (picked: Question | null) => void): SelectList {
+  const items = view.questions.map((question, place) => ({
     value: String(place),
     label: `${question.key} ${question.title}`,
   }));
-  return ctx.ui.custom<Question | null>((tui, theme, _keybindings, done) => {
-    const container = new Container();
-    container.addChild(new Text(theme.fg("accent", `Waiting questions (${questions.length})`)));
-    const list = new SelectList(items, Math.min(items.length, LIST_ROWS), getSelectListTheme());
-    list.onSelect = (item) => done(questions[Number(item.value)] ?? null);
-    list.onCancel = () => done(null);
-    container.addChild(list);
-    container.addChild(new Text(paint("quiet", "j/k pick  Enter answer  ?  Esc")));
-    return {
-      render: (width: number) => container.render(width),
-      invalidate: () => container.invalidate(),
-      handleInput(data: string): void {
-        const key = decodeKittyPrintable(data) ?? data;
-        // The list would hide help printed into the chat, so `?` closes it first.
-        if (key === "?") {
-          done(null);
-          actions.showHelp("qq");
-        } else list.handleInput(ARROW_FOR_KEY.get(key) ?? data);
-        tui.requestRender();
-      },
-    };
-  });
-}
-
-/** Asks for one of the question's choices, or a typed answer. */
-async function pickAnswer(ctx: ExtensionCommandContext, question: Question): Promise<PickedAnswer | null> {
-  const title = `${question.key}: ${question.title}`;
-  const options = question.choices.map((choice) => `${choice.label}. ${choice.text}`);
-  const picked = options.length === 0 ? TYPE_OWN : await ctx.ui.select(title, [...options, TYPE_OWN]);
-  if (picked === undefined) return null;
-  const choice = question.choices[options.indexOf(picked)];
-  if (choice !== undefined) return { kind: "choice", choice };
-  const text = (await ctx.ui.input(title, "Your answer"))?.trim() ?? "";
-  return text === "" ? null : { kind: "typed", text };
+  const list = new SelectList(items, Math.min(items.length, LIST_ROWS), getSelectListTheme());
+  list.setSelectedIndex(view.selected);
+  list.onSelectionChange = (item) => {
+    view.selected = Number(item.value);
+  };
+  list.onSelect = (item) => done(view.questions[Number(item.value)] ?? null);
+  list.onCancel = () => done(null);
+  return list;
 }

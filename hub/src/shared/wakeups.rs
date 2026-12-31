@@ -12,8 +12,9 @@ use crate::external::git::MergeTreeState;
 /// others.
 pub(crate) const CHECK_FAILED_PREFIX: &str = "pr-check-failed:";
 
-/// The start of a needed rebase's ID. A scan whose card list failed
-/// keeps every such ID, since it cannot tell which are still needed.
+/// The start of a needed rebase's ID. A scan keeps such an ID while
+/// the card still needs that rebase, so it must tell this kind from
+/// the others.
 pub(crate) const REBASE_NEEDED_PREFIX: &str = "rebase-needed:";
 
 /// One change a hub session hears of, written with its `kind` in snake
