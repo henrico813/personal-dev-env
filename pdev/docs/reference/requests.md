@@ -128,6 +128,7 @@ Status lines on standard error:
 | `pde-gh-write: already ran ID, exit N` | A rerun of a request that ran; the saved `gh` output follows |
 | `pde-gh-write: to ask for approval again` | After `already ran` when `N` is not 0; rerun with `--retry` before `pr` to ask again |
 | `pde-gh-write: declined ID` | A rerun of a declined request; exit 4 |
+| `pde-gh-write: the user's comment:` | After `declined`, when `comment` is set; the line holds what the user typed |
 | `pde-gh-write: interrupted ID` | A rerun of an interrupted request; exit 6 |
 
 ## pde-pr-approve Exit Codes
@@ -192,6 +193,17 @@ through a shim fails at once instead of spinning.
 | `g` | Close the popup and focus the requesting agent's pane |
 | `q` | Dismiss: the request stays pending but no longer opens on its own |
 | Esc or an arrow key | Nothing; Esc interrupts the agent and Up recalls its history, so neither dismisses |
+
+After a decline, the popup asks for a comment before it saves the
+decline:
+
+| Input | Effect |
+|---|---|
+| Text, then Enter | Decline and save the text, trimmed, in `comment`; at most 200 characters |
+| Enter with nothing typed, or a tap on `[ SKIP ]` | Decline with no comment |
+| Backspace or Delete | Remove the last typed character |
+| Esc, an arrow key, or a tap elsewhere | Nothing |
+| The request is answered elsewhere or expires | Close the screen; the decline is not saved |
 
 Only the press of a left-button tap counts. Input typed before the screen
 draws is discarded, and taps and Enter are ignored for 600 ms after each
@@ -484,6 +496,7 @@ optional. Every tool's record has them:
 | `moshi_pid`, `runner_pid` (optional) | Process IDs of the running phone question and runner |
 | `dismissed` (optional) | Dismissed from the popup |
 | `moshi_error` (optional) | Why the last phone question ended without an answer; cleared when a new one starts |
+| `comment` (optional) | What the user typed in the popup after declining; reruns print it |
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |

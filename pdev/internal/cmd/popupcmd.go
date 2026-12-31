@@ -47,7 +47,12 @@ func approvePopup(id string) int {
 	for {
 		switch choice := popupAnswer(rec, queuePosition(rec.ID), terminal.PopupSettle); choice {
 		case approval.ChoiceYes, approval.ChoiceNo:
-			if code := saveAnswer(rec.ID, choice); code != 0 {
+			comment, gone := askDeclineComment(rec, choice)
+			if gone {
+				// Answered elsewhere or expired while the user typed.
+				break
+			}
+			if code := saveAnswer(rec.ID, choice, comment); code != 0 {
 				return code
 			}
 		case approval.ChoiceDismiss:
@@ -100,16 +105,29 @@ func dismissRequest(id string) {
 	}
 }
 
+// The decline is saved only after the comment, so the agent's rerun gets both
+// at once. Until then the request still waits, so a phone answer can win;
+// gone reports that. A terminal error loses only the comment.
+func askDeclineComment(rec *approval.Record, choice string) (comment string, gone bool) {
+	if choice != approval.ChoiceNo {
+		return "", false
+	}
+	comment, gone, _ = terminal.AskComment(popupIn, popupOut, func() bool { return isWaiting(rec.ID) })
+	return comment, gone
+}
+
+func isWaiting(id string) bool {
+	current, err := approval.LoadRecord(id)
+	return err == nil && current.State == approval.StatePending && !approval.Expired(current)
+}
+
 // Tests point these at a pseudo-terminal.
 var popupIn, popupOut = os.Stdin, os.Stdout
 
 // A terminal error closes the popup without an answer; the request keeps
 // waiting for one on the phone or in a terminal.
 func popupAnswer(rec *approval.Record, queue string, settle time.Duration) string {
-	stillWaiting := func() bool {
-		current, err := approval.LoadRecord(rec.ID)
-		return err == nil && current.State == approval.StatePending && !approval.Expired(current)
-	}
+	stillWaiting := func() bool { return isWaiting(rec.ID) }
 	choice, err := terminal.AskPopup(popupIn, popupOut, rec, queue, settle, stillWaiting)
 	if err != nil {
 		return ""

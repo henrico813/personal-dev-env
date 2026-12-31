@@ -140,6 +140,9 @@ func reportOrRun(id string, r approval.Runner) int {
 		return 0
 	case approval.OutcomeDeclined:
 		fmt.Fprintf(stderr, "request: declined %s\n", id)
+		if comment := approval.ReadComment(id); comment != "" {
+			fmt.Fprintf(stderr, "request: the user's comment: %s\n", comment)
+		}
 		return exitDeclined
 	case approval.OutcomeInterrupted:
 		fmt.Fprintf(stderr, "request: the run of %s was cut off or failed, so the tool may have changed; check the tool by hand. Reruns exit 6 until the request expires four hours after the run; a rerun after that asks the user again.\n", id)

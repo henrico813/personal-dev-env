@@ -23,6 +23,10 @@ safeguards are in
    Herdr moves to the agent's pane.
 4. Tap APPROVE or DECLINE, then tap the same button again. Or type `yes`
    or `no` and press Enter.
+5. After a decline, the popup asks why. Type a short comment, up to 200
+   characters, and press Enter; the agent sees it when it reruns its
+   command. To skip it, press Enter with nothing typed, or tap SKIP. The
+   phone has no comment yet; a decline there sends none.
 
 To set a request aside without answering, press `q`. It keeps
 waiting but no longer opens on its own. To bring it back, press `prefix+a`
