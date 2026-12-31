@@ -226,6 +226,18 @@ fn read_card_output(output: Output) -> Result<String, CardError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Turns the failure `card: no card KEY` into `CardError::NoCard`, so a
+/// command can refuse an unknown key. Any other failure stays as it is.
+fn name_unknown_card(error: CardError, key: &CardKey) -> CardError {
+    let unknown_key = format!("no card {}", key.as_str());
+    match error {
+        CardError::Failed(message) if message.ends_with(&unknown_key) => {
+            CardError::NoCard(key.clone())
+        }
+        other => other,
+    }
+}
+
 impl Cards for CardCli {
     fn list_cards(&self) -> Result<Vec<ListedCard>, CardError> {
         let printed = self.run_card(&["list", "--json"])?;
@@ -249,7 +261,9 @@ impl Cards for CardCli {
     }
 
     fn read_card(&self, key: &CardKey) -> Result<CardNote, CardError> {
-        let printed = self.run_card(&["show", key.as_str(), "--json"])?;
+        let printed = self
+            .run_card(&["show", key.as_str(), "--json"])
+            .map_err(|error| name_unknown_card(error, key))?;
         parse_card_note(&printed)
     }
 
@@ -571,6 +585,8 @@ pub struct CardNote {
     /// The Log's `session: NAME (kind ID)` lines, oldest first, which
     /// `card link --session` writes for each new session.
     pub logged_sessions: Vec<LoggedSession>,
+    /// The Log's dated lines, oldest first.
+    pub log: Vec<LogLine>,
     /// The Open Questions items, in note order.
     pub open_questions: Vec<OpenItem>,
     /// The bullets of Context and Acceptance Criteria, in note order.
@@ -603,6 +619,15 @@ pub struct CardNote {
 pub struct LoggedSession {
     pub name: String,
     pub session_id: String,
+}
+
+/// One dated Log line, such as `- 2026-11-10 active: by worker-1`. The
+/// Log keeps a day and no time of day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogLine {
+    pub day: Date,
+    /// The words after the day, such as `active: by worker-1`.
+    pub text: String,
 }
 
 /// What `card board` gives. `board_over` and `board_under` events
@@ -686,6 +711,8 @@ pub fn format_days(days: u32) -> String {
 #[derive(Debug)]
 pub enum CardError {
     NotInstalled,
+    /// `card show` found no card with this key.
+    NoCard(CardKey),
     /// `card` exited nonzero, with its standard error, or printed text
     /// the hub cannot read.
     Failed(String),
@@ -696,6 +723,8 @@ impl fmt::Display for CardError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CardError::NotInstalled => formatter.write_str("the card command is not installed"),
+            // The words `card` itself prints for an unknown key.
+            CardError::NoCard(key) => write!(formatter, "card: no card {}", key.as_str()),
             CardError::Failed(message) => formatter.write_str(message),
         }
     }
@@ -786,16 +815,23 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         );
     }
     let mut logged_sessions = Vec::new();
+    let mut log_lines = Vec::new();
     let mut next_step = None;
     let mut paused_handoff = None;
     let log = card.sections.get("Log").map_or("", String::as_str);
     for line in log.lines() {
-        let Some((_, words)) = line
+        let Some((day, words)) = line
             .strip_prefix("- ")
             .and_then(|entry| entry.split_once(' '))
         else {
             continue;
         };
+        if let Ok(day) = day.parse::<Date>() {
+            log_lines.push(LogLine {
+                day,
+                text: words.to_owned(),
+            });
+        }
         // A `card note` line reads `note (who): next: ...`.
         let text = words.split_once("): ").map_or(words, |(_, text)| text);
         if let Some(step) = text.strip_prefix("next: ") {
@@ -828,6 +864,7 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         prs: card.prs,
         open_questions: card.open_questions,
         logged_sessions,
+        log: log_lines,
         criteria,
         context: read_section_text(&card.sections, "Context"),
         acceptance_criteria: read_section_text(&card.sections, "Acceptance Criteria"),
@@ -1171,6 +1208,10 @@ mod tests {
                 context: "- Uploads fail on a slow link.".to_owned(),
                 acceptance_criteria: "- [ ] A failed upload retries.".to_owned(),
                 decisions: "- Retry three times.".to_owned(),
+                log: vec![LogLine {
+                    day: jiff::civil::date(2026, 11, 10),
+                    text: "todo: by the user".to_owned(),
+                }],
                 ..CardNote::default()
             }
         );
@@ -1217,6 +1258,32 @@ mod tests {
         assert_eq!(
             logged,
             [("demo-kb-001-impl", "ses_1"), ("demo-kb-001-fix", "ses_2")]
+        );
+    }
+
+    /// The timeline prints these lines by day. A line with no date, such
+    /// as one a person typed, has no place in time order and is left out.
+    #[test]
+    fn parse_card_note_keeps_dated_log_lines() {
+        let card_show = r#"{
+            "sections": {
+                "Log": "- 2026-11-10 todo: by the user\n- no date here\n- 2026-11-12 note (hub): next: review PR #498"
+            }
+        }"#;
+
+        let note = parse_card_note(card_show).unwrap();
+
+        let lines: Vec<(String, &str)> = note
+            .log
+            .iter()
+            .map(|line| (line.day.to_string(), line.text.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("2026-11-10".to_owned(), "todo: by the user"),
+                ("2026-11-12".to_owned(), "note (hub): next: review PR #498"),
+            ]
         );
     }
 

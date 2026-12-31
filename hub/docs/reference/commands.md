@@ -755,8 +755,39 @@ Longest gap 111 min (base 60)
 | Exit | Line | When |
 | --- | --- | --- |
 | 2 | `hub knows no program whose session IDs look like ID; pass --program` | The shape of ID cannot tell its program, and `--program` is not given. |
-| 3 | A `hub: ` line that gives the reason | No session is named and none is found. |
-| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, or the program's data cannot be read. |
+| 3 | A `hub: ` line that gives the reason | No session is named and none is found, or `--card` names a key no card has. |
+| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, the program's data cannot be read, or with `--card` the card cannot be read. |
+
+- `--card KEY` prints one such line for each session of the card,
+  oldest first, and nothing for a card with no sessions. A session
+  its program no longer has is left out and named on standard error.
+
+### timeline
+
+```text
+state: in_progress, next: wait_worker
+2026-12-14       active: by worker-1
+2026-12-14 09:00 merge_wait_told card=DEMO-KB-007 why=checks
+2026-12-14 09:30 delivered name=demo-kb-007-impl via=prompt
+```
+
+| Line | When |
+| --- | --- |
+| `state: in_progress, next: wait_worker` | The first line: the card's state now, as one board read gives it. It holds the `readiness` word of `hub board --json`, then the `next:` line of the card's details page. A done or dropped card has none. When the board cannot be read, as without Herdr, the line is left out and standard error says why. |
+| `2026-12-14       active: by worker-1` | One line of the card's Log: its day, a blank time, then its text. A Log line has no time, so a day's Log lines come before that day's events. |
+| `2026-12-14 09:30 delivered name=demo-kb-007-impl via=prompt` | One event about the card from a run's `events.jsonl`: its local time, its event word, then each other field as `name=value`, with a list of texts joined by commas. A field whose value is an object, null, an empty list or a list that holds anything but texts is left out. An event is about the card when its `card` field is KEY, or when it names a session of the card: one the card's Log links, or one whose name starts with the key in any case. |
+
+| With | It prints |
+| --- | --- |
+| `--json` | One JSON object per line. The state line is `{"state":CARD}`, where CARD is the card's object in the `cards` list of `hub board --json`. A Log line is `{"day":"2026-12-14","log":"active: by worker-1"}`, and an event is the object of its `events.jsonl` line, with every field. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no card KEY` | No card has KEY. |
+| 1 | A `hub: ` line that gives the reason | The card or a run folder cannot be read. |
+
+- The last 7 days are today and the 7 days before it, by local day.
+  A card with nothing in them prints only its state line.
 
 ### usage
 
@@ -1280,7 +1311,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
 | 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
 | 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
-| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
+| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. A card's page ends with a `TIMELINE` block of the Log and event lines `hub timeline KEY` prints, `nothing in the last 7 days` when it has none, or `could not read the timeline: REASON`, and `could not read the card: REASON` when `card show` fails. The board reads the card's note and timeline each time the page opens, never on its 10-second read, and the page shows `reading the timeline` meanwhile, or `reading the card` when it has no note yet. |
 
 Page 5's pull requests come only from the `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card only when the card's `prs:` link names the same repository and number. The read gets the note of every active and in-review card, so each in-review card whose link names an open pull request shows its line. A card whose note cannot be read shows no pull request line, and its pull request is listed under OTHER PULL REQUESTS.
 

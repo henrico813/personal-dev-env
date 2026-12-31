@@ -5,6 +5,7 @@
 //! the board's headings, so the JSON and the board never disagree.
 //! Each card's next step comes from the state the read worked out, as
 //! the card details page prints it.
+//! `read_card_state_lines` gives one card's state to `hub timeline`.
 
 use std::cmp::Reverse;
 use std::io;
@@ -17,13 +18,15 @@ use super::card_state::{CardState, Readiness};
 use super::control::wrap_output_error;
 use super::draw::{count_active, count_failing_prs, count_in_review};
 use super::groups;
-use super::queue::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
+use super::queue::{
+    ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading, read_reading_with_cards,
+};
 use super::since;
 use crate::decisions::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
 use crate::decisions::waits::{SessionWait, Wait};
-use crate::external::cards::Stage;
+use crate::external::cards::{CardKey, Stage};
 use crate::presence::away_file::{self, SavedTime};
 use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
@@ -219,6 +222,55 @@ pub fn print_board_json(
     let line =
         serde_json::to_string(&reply).map_err(|error| wrap_output_error(io::Error::from(error)))?;
     Ok(Outcome::from_line(line))
+}
+
+/// One card's state in the board's words, which `hub timeline` prints
+/// before the card's history.
+pub(crate) struct CardStateLines {
+    /// Such as `state: in_review, next: fix_ci (PR #2 fails)`.
+    pub text: String,
+    /// `{"state":CARD}`, where CARD is the object `cards` holds for a
+    /// card in `hub board --json`.
+    pub json: String,
+}
+
+/// Reads the board as `print_board_json` does, over every running
+/// hub, and returns the state of the card `key`. `None` for a card the
+/// board does not show, such as a done one.
+///
+/// # Errors
+///
+/// `HubError::Card` when `card list` fails, and otherwise as
+/// `print_board_json`.
+pub(crate) fn read_card_state_lines(
+    tools: &Tools<'_>,
+    key: &CardKey,
+    time_zone: &TimeZone,
+) -> Result<Option<CardStateLines>, HubError> {
+    let hubs = Hubs::Live(tools.runs_folder.to_owned());
+    // The board read turns a failed `card list` into a problem line and
+    // no cards, which would read as a done card, so this call lists the
+    // cards itself and fails.
+    let listed = tools
+        .cards
+        .list_cards_and_skipped()
+        .map_err(HubError::Card)?;
+    let queue = read_reading_with_cards(tools, &hubs, time_zone, Some(Ok(listed)))?;
+    let card = queue.cards.iter().find(|card| card.key == *key);
+    Ok(card.and_then(describe_card_state))
+}
+
+/// Returns the card's state as text and as JSON, or `None` for a card
+/// without one, which a fresh read never holds.
+fn describe_card_state(card: &CardLine) -> Option<CardStateLines> {
+    let state = card.state.as_ref()?;
+    let card_json = build_card(card)?;
+    let readiness = state.readiness.as_word();
+    let next_step = groups::format_next_step(state);
+    Some(CardStateLines {
+        text: format!("state: {readiness}, {next_step}"),
+        json: serde_json::json!({ "state": card_json }).to_string(),
+    })
 }
 
 /// Returns the trimmed read of `queue`.

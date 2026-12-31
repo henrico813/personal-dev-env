@@ -184,7 +184,7 @@ pub(crate) fn is_run_folder_in(path: &Path, runs_folder: &Path) -> bool {
 
 /// Returns when the run's `events.jsonl` last changed, or `None` when
 /// the run has none.
-fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {
+pub(crate) fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {
     let path = run.path().join("events.jsonl");
     match fs::metadata(&path).and_then(|metadata| metadata.modified()) {
         Ok(modified) => Ok(Some(modified)),

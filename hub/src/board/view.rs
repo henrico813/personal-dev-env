@@ -67,7 +67,7 @@ pub(crate) enum Step {
     Stay,
     /// Read the hub's state again now.
     Refresh,
-    /// Read this card's note for the open details page.
+    /// Read this card's note and timeline for the open details page.
     ReadCard(CardKey),
     /// Show this session in Herdr, through `Herdr::focus_agent`.
     Jump(String),
@@ -217,13 +217,23 @@ struct Confirm {
     names: Vec<String>,
 }
 
+/// What the board read for one card's details page.
+pub(crate) struct CardReading {
+    pub note: CardNote,
+    /// The Log and event lines `hub timeline` prints, oldest first.
+    /// Empty when the last 7 days hold nothing, and the one line
+    /// `could not read the timeline: REASON` when the timeline could
+    /// not be built.
+    pub timeline: Vec<String>,
+}
+
 /// A full-screen page about one item.
 pub(super) struct Details {
     /// The page's lines, not yet wrapped.
     pub lines: Vec<String>,
     /// How many wrapped lines are scrolled off the top.
     pub scroll: usize,
-    /// The card whose note is being read for this page.
+    /// The card whose note and timeline are being read for this page.
     reading: Option<CardKey>,
     /// What s starts from this page, or `None` when the page is not a
     /// todo card's.
@@ -462,9 +472,12 @@ impl Board {
         self.status = text;
     }
 
-    /// Fills the open details page with the card note it asked for. A
-    /// note for a page the user already left is dropped.
-    pub(crate) fn show_card_note(&mut self, key: &CardKey, note: Result<CardNote, String>) {
+    /// Fills the open details page with the card reading it asked
+    /// for, which is the card's own lines and then its timeline under
+    /// `TIMELINE`. A reading for a page the user already left is
+    /// dropped. After a failed read the page keeps the note the board's
+    /// reading holds.
+    pub(crate) fn show_card_reading(&mut self, key: &CardKey, read: Result<CardReading, String>) {
         let Page::Details(details) = &mut self.page else {
             return;
         };
@@ -474,15 +487,24 @@ impl Board {
         details.reading = None;
         let found = self.queue.iter().find_map(|queue| {
             let card = queue.cards.iter().find(|card| card.key == *key)?;
-            Some((card, &queue.sessions))
+            Some((card, &queue.sessions, queue.notes.get(key)))
         });
-        if let Some((card, sessions)) = found {
-            details.lines = groups::describe_card(card, sessions, note.as_ref().ok());
+        if let Some((card, sessions, held_note)) = found {
+            let read_note = read.as_ref().ok().map(|read| &read.note);
+            details.lines = groups::describe_card(card, sessions, read_note.or(held_note));
         }
-        if let Err(reason) = note {
-            details
+        match read {
+            Ok(read) => {
+                details.lines.push(String::new());
+                details.lines.push("TIMELINE".to_owned());
+                if read.timeline.is_empty() {
+                    details.lines.push("nothing in the last 7 days".to_owned());
+                }
+                details.lines.extend(read.timeline);
+            }
+            Err(reason) => details
                 .lines
-                .push(format!("could not read the card: {reason}"));
+                .push(format!("could not read the card: {reason}")),
         }
     }
 
@@ -1112,9 +1134,9 @@ impl Board {
         }
     }
 
-    /// Opens an item's details page. A card whose note the read did
-    /// not get shows what `Cards::list_cards` gave, and asks for its
-    /// note.
+    /// Opens an item's details page. A card's page asks for a read of
+    /// its note and timeline. Until the answer comes it shows the note
+    /// the board's reading holds, or what `Cards::list_cards` gave.
     fn open_details(&mut self, group: Group, index: usize) -> Step {
         let (Some(queue), Some(item)) = (&self.queue, self.find_item(group, index)) else {
             return Step::Stay;
@@ -1125,10 +1147,15 @@ impl Board {
         };
         let note = card.and_then(|key| queue.notes.get(key));
         let mut lines = groups::describe_item(queue, item.target, note);
-        let reading = card.filter(|_| note.is_none()).cloned();
+        let reading = card.cloned();
         if reading.is_some() {
+            let waiting = if note.is_some() {
+                "reading the timeline"
+            } else {
+                "reading the card"
+            };
             lines.push(String::new());
-            lines.push("reading the card".to_owned());
+            lines.push(waiting.to_owned());
         }
         let todo_card = match item.target {
             Target::Card(at) => Some(&queue.cards[at]).filter(|card| card.stage == Stage::Todo),
@@ -2624,16 +2651,17 @@ pub(super) mod tests {
 
     /// The row cuts a card to one line, so its details page is where
     /// the user sees who works on it, what to do next and its pull
-    /// request. The read already holds this card's note, so opening the
-    /// page must not read the note again and make the user wait.
+    /// request. The board's reading already holds this card's note, so
+    /// the page must show it at once. Opening must still ask for a
+    /// read, which alone builds the timeline, and say that it waits.
     #[test]
-    fn handle_input_tap_shows_details_without_reading() {
+    fn handle_input_tap_shows_details_while_reading() {
         let (mut board, lines) = open_sample_page('5');
 
         let step = board.handle_input(&tap_on(&lines, "DEMO-KB-010"));
         let details = board.render_lines(40, 16);
 
-        assert_eq!(step, Step::Stay);
+        assert_eq!(step, Step::ReadCard("DEMO-KB-010".parse().unwrap()));
         let expected = [
             "< back",
             "Retry a failed upload twice, then show",
@@ -2647,6 +2675,7 @@ pub(super) mod tests {
             "- [ ] A failed upload retries.",
         ];
         assert_eq!(details[..10], expected);
+        assert!(details.contains(&"reading the timeline".to_owned()));
     }
 
     /// A fresh read holds no note for a todo, blocked or draft card that
@@ -2666,7 +2695,11 @@ pub(super) mod tests {
 
         let step = board.handle_input(&tap_on(&lines, "Faster search"));
         let reading = board.render_lines(40, 16);
-        board.show_card_note(&key, Ok(note));
+        let read = CardReading {
+            note,
+            timeline: Vec::new(),
+        };
+        board.show_card_reading(&key, Ok(read));
         let filled = board.render_lines(40, 16);
 
         assert_eq!(step, Step::ReadCard(key));
@@ -2675,6 +2708,25 @@ pub(super) mod tests {
             filled[4..7],
             ["by api-build", "", "- Search takes under a second.",]
         );
+    }
+
+    /// Every card's page asks for a read, and reading a card can
+    /// fail, such as when it times out. The page must keep the note it
+    /// already showed, or a failed read wipes the card's pull request
+    /// and criteria off the screen.
+    #[test]
+    fn show_card_reading_keeps_note_after_failure() {
+        let (mut board, lines) = open_sample_page('5');
+        let key: CardKey = "DEMO-KB-010".parse().unwrap();
+        board.handle_input(&tap_on(&lines, "DEMO-KB-010"));
+
+        board.show_card_reading(&key, Err("card timed out".to_owned()));
+        let details = board.render_lines(40, 40);
+
+        let held_criterion = "- [ ] A failed upload retries.".to_owned();
+        let failure = "could not read the card: card timed out".to_owned();
+        assert!(details.contains(&held_criterion), "got {details:?}");
+        assert!(details.contains(&failure), "got {details:?}");
     }
 
     /// The board's dump and control modes show agents the elements, not
@@ -3363,7 +3415,11 @@ pub(super) mod tests {
                 .collect(),
             ..CardNote::default()
         };
-        board.show_card_note(&key, Ok(note));
+        let read = CardReading {
+            note,
+            timeline: Vec::new(),
+        };
+        board.show_card_reading(&key, Ok(read));
         (board, key)
     }
 
