@@ -1801,6 +1801,27 @@ fn run_watch_wake_keeps_faults_without_cards() {
     assert_eq!(read_no_hub_faults(&test_tools), [expected]);
 }
 
+/// A run whose log cannot be read may own the card's worker, so a
+/// no-hub fault from that scan may be false. The scan must leave the
+/// last `wake-faults.json` as it was, so its faults age out instead.
+#[test]
+fn run_watch_wake_unread_log_keeps_faults() {
+    let mut test_tools = TestTools::new();
+    // The run's hub runs, but the run has not added the worker.
+    make_watched_run(&mut test_tools);
+    add_failing_worker_without_hub(&mut test_tools);
+    scan_for_wakeups(&test_tools);
+    let path = test_tools.state_folder().join("hub/wake-faults.json");
+    let before = fs::read_to_string(&path).unwrap();
+    // A folder in place of a second run's log fails every read of it.
+    let unread_run = test_tools.path().join("herdr-hub.unread");
+    fs::create_dir_all(unread_run.join("events.jsonl")).unwrap();
+
+    scan_for_wakeups(&test_tools);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}
+
 /// A finished request goes only to a run that had its filer when a
 /// scan first saw it, so with none it must show as a fault naming the
 /// filer's card. The fault must end once a run adds the filer later.
