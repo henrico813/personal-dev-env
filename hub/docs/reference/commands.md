@@ -208,20 +208,16 @@ no session: DEMO-KB-004 active
 
 ### next
 
-It prints one line, or two with a warning, and exits 0. Each report
-version, blocked state, timed message and board crossing prints once.
-So does each failed check, finished request and freed slot, also
-after `hub next` or the watch restarts. `hub watch wake` finds those
-three, and [watch](#watch) lists when one comes late or not at all.
+It prints one line, or two with a warning, and exits 0. Each report version, blocked state, timed message and board crossing prints once.
 
 | Line | When |
 | --- | --- |
 | `report NAME (hub 131k)` | NAME wrote a report. |
 | `missed report NAME (hub 131k)` | The report waited 10 minutes with no `next` line. |
 | `blocked NAME (hub 131k)` | NAME waits for the user. |
-| `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that the card DEMO-12 links turned to fails. The line needs a session that still works on the card. A session that waits to be closed or parked does not count. The line comes only after the `prs` job or the `prs` screen refreshed the saved list. With `--json`, `news` is `pr_check_failed`, `name` the card and `detail` `demo/app#498`. |
-| `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. The state is `ran`, `declined`, `expired` (it waited 4 hours), `interrupted` (its run ended without pdev knowing whether the change was made), `running` (a run that died, 4 hours after its last change), `unknown version` or `needs a newer hub`. With `--json`, `news` is `request_finished`, `name` the reference and `detail` the rest of the line. |
-| `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. Every running hub gets this line. With `--json`, `news` is `capacity_available` and `detail` is `2 of 3 active, 4 ready`. |
+| `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that card DEMO-12 links turned to fails. |
+| `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. |
+| `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. |
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
@@ -1033,99 +1029,6 @@ notifications, and the watch logs `wait notice not sent` with the
 parse error. To recover, delete
 `~/.local/state/pde/hub/wait-notices.json`; the next check saves the
 waits listed then and sends nothing.
-
-`hub watch wake` runs one scan. A scan reads the board once and hands
-each running hub its wakeups, the changes its `next` prints as
-`pr check failed`, `request finished` and `capacity available`. The
-watch never scans in its own checks, since a board read can take over
-a minute on a large board. The watch starts `hub watch wake` as a
-child instead, a minute after the last scan began or when that one
-ends, whichever is later. After 10 minutes, the watch sends KILL to
-the process group of a scan that still runs. That also ends each
-program the scan runs in its group, such as a `card` that hangs on
-the network drive. The watch log then says
-`wake scan killed after 10 minutes`. The watch does not wait for the
-killed scan. A later check reaps it, and the next scan starts after
-that.
-
-With no running hub, a scan reads no board. The watch empties
-`wake.log` in its folder before it starts each scan, so the file holds
-only the last scan's output. A Herdr or board read failure leaves one line in
-`wake.log`. The error of a scan that exits 1 goes there too, and
-nothing alerts on it. When the scan must read the
-request folder and cannot, it hands no line of any kind. A run whose
-log cannot be read is left out, and the scan still exits 0. That run
-may own a check or a request, so the scan then hands only freed slots
-and writes a line to `wake.log` that names the run. It also saves no
-new waiting request, so a request filed and answered while any run's
-log cannot be read prints no line.
-
-- A failed check is a pull request that a card's note links and whose
-  checks fail in `~/.cache/prs/list.json`. The job `prs` refreshes
-  that list every 10 minutes. The `prs` screen refreshes it when it
-  opens and at each press of `r`. So the
-  line comes within about 10 minutes plus one scan, also while the
-  user is away. A job file that does not parse stops the `prs` job, so
-  the line then waits for the `prs` screen. A list that is missing or
-  more than 30 minutes old hands no failed check. The line goes to the
-  run that last added a session that still works on the card as a
-  worker, among every run the watch watches. While that run is not
-  open, as while its hub's pane restarts, the line waits. A session
-  that waits to be closed or parked does not count, so a card whose
-  worker reported gets no line until a session works on it again. A
-  pull request prints again when it fails after a read showed it not
-  failing, such as when it passed or its checks ran again. The first
-  scan after an install hands each linked pull request that already
-  fails. The `prs` list holds only the 50 pull requests updated last.
-  So a failing pull request past those 50 prints no line, and one
-  that drops out of the list and comes back still failing prints
-  again.
-- A finished request is one that a scan saw waiting and that a later
-  scan finds no longer open, in any state the `request finished` line
-  of [next](#next) lists. A request filed and answered between two
-  scans prints nothing. Each scan that sees a request waiting looks
-  for the run that owned the session that filed it, also while that
-  run is not open, and saves the first run it finds. The scan learns
-  the filer's name from Herdr, so a request whose filer's pane closed
-  before any scan saw it prints no line. Once a scan saw the filer,
-  the line goes to that run only while it is open, also after the
-  session ended or handed off. A request that a hub filed goes to
-  that hub's run, also when the hub handed off before a scan saw the
-  request, while its old pane was still open. A worker that started
-  its successor still owns the requests it filed before. While that
-  run is not open, the finished request waits. While no hub runs on
-  this PC, no scan reads the requests, so a request filed and
-  answered then prints no line.
-  Once the request has not changed for 7 days, the scan drops it with
-  no line.
-- A freed slot is an active count under its limit, when the scan
-  before saw every slot taken or a todo card became ready since. The
-  first scan saves the counts and hands nothing.
-
-When another hub took over a finished auto run with
-[adopt](#adopt), that run's failed checks and finished requests go to
-the adopting run, while it is open. The scan follows one adoption
-only. When the adopting run was itself adopted, the lines wait. A
-line handed to the auto run after its hub's last `next` and before
-the adoption stays in the auto run's log, and no hub prints it.
-
-`hub/wakeups.json` keeps what a scan needs from the one before: the
-failing pull requests it handed, the requests that waited, and the
-slot counts with the ready cards. It also keeps each finished request
-and freed slot it handed, by ID and time, as a record that no scan
-reads. So each change is handed once, even
-after the watch or `hub next` restarts. A scan saves the file before
-it hands any line, so a run whose log cannot be written loses that
-scan's lines and never gets one twice. The entry of a failing pull
-request stays while it fails, and a scan with a fresh list that no
-longer shows it failing drops it. The record of a finished request
-or a freed slot is cut after 7 days. A board read that could not list every card hands
-no failed check and no freed slot in that scan. A file that does not
-parse fails every scan, so `wake.log` shows that error, and nothing
-alerts on it. To recover, delete
-`~/.local/state/pde/hub/wakeups.json`. The next scan
-then hands each failing pull request once more, forgets the requests
-that waited and hands no freed slot.
 
 The watch also does what `hub restore` does in each check.
 Every 5 minutes it sets the missing `go_to` tags and the desk row on
