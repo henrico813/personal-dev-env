@@ -37,12 +37,10 @@ Act by the case:
   nothing, and no branch stacks on it when
   `git for-each-ref --contains HEAD refs/heads` lists only your
   branch. When both hold, rebase onto the default branch.
-  Otherwise merge the default branch in as a new commit, as the
-  Update section of the pull-request skill says. Before you push a
-  commit that settles the conflict, get the privacy review of
-  pull-request Guardrail 5, a check for private data. If you
-  already ran the branch's checks, such as its tests, run them
-  again.
+  Otherwise merge the default branch in with a merge commit. Before
+  you push a commit that settles the conflict, get the privacy
+  review of pull-request Guardrail 5. If you already ran the
+  branch's checks, such as its tests, run them again.
   ```
 
 - A text conflict in an auto run: in place of the message, the

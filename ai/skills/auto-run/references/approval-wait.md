@@ -4,8 +4,9 @@ The front hub reads this page when `hub auto approve`, which asks the
 user to approve the run, exits non-zero, when the user answers the
 briefing in chat, or when the user asks for another list or tier. The
 auto run folder is the `<run folder>` of that command. This page says
-what you do after each exit. `hub auto --help` holds the facts
-behind it, such as which requests a rerun reuses.
+what you do after each exit. For the facts behind it, such as when
+a rerun reads the same request and when it asks the user again, read
+`hub auto --help`.
 
 ## Run the command
 
