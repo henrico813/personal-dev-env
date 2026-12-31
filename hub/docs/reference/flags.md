@@ -403,10 +403,9 @@ Compare run.md against the todo cards
 
 Ask the user to approve run.md
 
-`hub auto approve [OPTIONS] --hub-run <DIR>`
+`hub auto approve [OPTIONS]`
 
 - `--run <DIR>`: The auto run's folder
-- `--hub-run <DIR>`: Your own run folder, where hub next prints a later yes
 
 ## hub auto now
 

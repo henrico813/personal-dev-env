@@ -30,7 +30,7 @@ use crate::sessions::tidy;
 use crate::shared::Outcome;
 use crate::shared::events::{self, Event, EventKind, Memory};
 use crate::shared::run_folder::{
-    APPROVED_FILE, FinishedSession, MergeWait, MinuteMark, RecordedHub, ReportFile, RunFolder,
+    FinishedSession, MergeWait, MinuteMark, RecordedHub, ReportFile, RunFolder,
 };
 use crate::shared::{HubError, Tools};
 
@@ -87,11 +87,6 @@ enum News {
         name: String,
         reason: String,
     },
-    /// The user approved the auto run in `folder` after this hub's
-    /// `hub auto approve` stopped waiting for the answer.
-    RunApproved {
-        folder: PathBuf,
-    },
     /// A timed message held for `sessions` sessions in a check.
     Timed {
         id: String,
@@ -131,8 +126,6 @@ struct NewsFacts<'a> {
     /// The old hub's session review this check started or failed to
     /// start, if any.
     review: Option<&'a ReviewStart>,
-    /// The auto runs this hub asked about that now hold an `approved.md`.
-    approved_runs: &'a [PathBuf],
     reports: &'a [ReportFile],
     agents: &'a [Agent],
     memory: &'a Memory,
@@ -234,12 +227,10 @@ fn check_for_news(
     } else {
         None
     };
-    let approved_runs = find_approved_runs(&memory);
     let outcome = queue::deliver_held_messages(tools, run, &agents, now)?;
     Ok(choose_news(&NewsFacts {
         outcome: outcome.as_ref(),
         review: review.as_ref(),
-        approved_runs: &approved_runs,
         reports: &reports,
         agents: &agents,
         memory: &memory,
@@ -248,18 +239,6 @@ fn check_for_news(
         finished: mark.as_ref().map_or(&[], |mark| &mark.finished),
         merge_waits: mark.as_ref().map_or(&[], |mark| &mark.merge_waits),
     }))
-}
-
-/// Returns each auto run this hub asked the user to approve whose folder
-/// now holds an `approved.md`. It reads the folder on every check, so a
-/// yes saved at any time is found, even one saved before this check began.
-fn find_approved_runs(memory: &Memory) -> Vec<PathBuf> {
-    memory
-        .asked_runs
-        .iter()
-        .filter(|folder| folder.join(APPROVED_FILE).is_file())
-        .cloned()
-        .collect()
 }
 
 /// Drops each unanswered prod whose worker has reported since. A report
@@ -428,12 +407,11 @@ fn forget_left_sessions(
 
 /// Picks the most urgent news in a fixed order, or `None` when nothing
 /// is new. A message that was not sent or is unsure comes first, since
-/// nothing prints it again. Then come an old hub's review start, an
-/// auto run the user approved late, reports, blocked states,
-/// unanswered prods, timed messages held, the hub's own handoff, the
-/// `card board` counts crossing their limit, finished sessions not
-/// listed yet, cards a merge left open for a reason not printed yet
-/// and older hubs left without a handoff.
+/// nothing prints it again. Then come an old hub's review start,
+/// reports, blocked states, unanswered prods, timed messages held, the
+/// hub's own handoff, the `card board` counts crossing their limit,
+/// finished sessions not listed yet, cards a merge left open for a
+/// reason not printed yet and older hubs left without a handoff.
 fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     match facts.outcome {
         Some(SendOutcome::NotSent { name, reason }) => {
@@ -452,12 +430,6 @@ fn choose_news(facts: &NewsFacts<'_>) -> Option<News> {
     }
     if let Some(review) = facts.review {
         return Some(News::Review(review.clone()));
-    }
-    // The user waits for this run to start, so it comes before the reports.
-    if let Some(folder) = facts.approved_runs.first() {
-        return Some(News::RunApproved {
-            folder: folder.clone(),
-        });
     }
     if let Some(report) = find_unannounced_reports(facts.reports, facts.memory).first() {
         return Some(News::Report {
@@ -594,9 +566,6 @@ fn record_news(news: &News) -> Option<EventKind> {
             name: name.clone(),
             since: *since,
         }),
-        News::RunApproved { folder } => Some(EventKind::AutoRunAnswerRead {
-            folder: folder.clone(),
-        }),
         News::Timed { id, .. } => Some(EventKind::TimedTold { id: id.clone() }),
         News::HubHandOff { session, .. } => Some(EventKind::HubContextTold {
             session: session.id.clone(),
@@ -670,10 +639,6 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
         }
         News::NotSent { name, reason } => format!("not sent {name}: {reason} {hub}"),
         News::Unsure { name, reason } => format!("unsure {name}: {reason} {hub}"),
-        News::RunApproved { folder } => format!(
-            "auto run approved in {}; run hub auto approve again {hub}",
-            folder.display()
-        ),
         News::HubHandOff { tokens, .. } => {
             format!("hand off now: hub at {}", format_tokens(Some(*tokens)))
         }
@@ -718,7 +683,6 @@ fn format_news_json(news: &News, hub_tokens: Option<u64>, hub_warning: Option<&s
         News::Timed { file, .. } => ("timed_message", None, Some(file.display().to_string())),
         News::NotSent { name, reason } => ("not_sent", Some(name.clone()), Some(reason.clone())),
         News::Unsure { name, reason } => ("unsure", Some(name.clone()), Some(reason.clone())),
-        News::RunApproved { folder } => ("run_approved", None, Some(folder.display().to_string())),
         News::HubHandOff { .. } => ("hand_off", None, None),
         News::BoardOver(counts) => ("board_over", None, Some(counts.to_string())),
         News::Finished { state, names, why } => {
@@ -881,7 +845,6 @@ mod tests {
         let facts = NewsFacts {
             outcome: Some(&outcome),
             review: None,
-            approved_runs: &[],
             reports: &reports,
             agents: &agents,
             memory: &memory,

@@ -10,8 +10,7 @@
 //! under `## Run` are worked.
 //!
 //! An ask is one approval request that `hub auto approve` files for
-//! `run.md`. The event log of the hub that asked records it, so that hub's
-//! `hub next` can name a later yes.
+//! `run.md`.
 //!
 //! ```text
 //! # Auto run 2
@@ -43,9 +42,7 @@ use crate::decisions::questions::read_open_questions;
 use crate::external::cards::{CardKey, CardNote, KEY_PATTERN, ListedCard, Stage};
 use crate::layout::sidebar;
 use crate::shared::Outcome;
-use crate::shared::events::{self, Event, EventKind};
 use crate::shared::run_folder::{self, APPROVED_FILE, RunFolder};
-use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 use crate::shared::{HubError, Tools};
 use crate::watch;
 
@@ -196,43 +193,34 @@ pub fn run_auto_check(tools: &Tools<'_>, run: &RunFolder) -> Result<Outcome, Hub
 /// starts `hub approval run` after a yes. Only that step writes
 /// `approved.md`, so no reply in chat approves a run.
 ///
-/// Two run folders take part. `auto_run` is the auto run's folder, which
-/// holds `run.md` and gets `approved.md`. `hub_run` is the asking hub's own
-/// run folder. Its event log gets the ask before the user is asked, so the
-/// ask outlasts a stopped command. When the yes comes after this command
-/// ended, that hub's `run_next` prints a line.
-///
 /// Until an ask's last answer is read, a rerun for the same `run.md` reads
 /// that answer and asks nothing new. An edited `run.md` and a rerun after
 /// a no are new asks.
 ///
 /// # Errors
 ///
-/// `HubError::Usage` when the user was asked nothing for one of these
-/// reasons. `hub_run` is no hub's run folder, or is the auto run's folder.
-/// `run.md` is missing or fails its check. `approved.md` holds another list
-/// than `run.md`.
+/// `HubError::Usage` when the user was asked nothing, since `run.md` is
+/// missing or fails its check, or `approved.md` holds another list than
+/// `run.md`.
 ///
 /// `HubError::Card` or `HubError::File` when the board cannot be read or the
-/// ask cannot be recorded, also before the user is asked.
+/// request file cannot be written, also before the user is asked.
 ///
 /// `HubError::Exited` when the ask left no `approved.md`. It holds what the
 /// hub does next, and its code is `RequestExit::to_hub_code`.
 pub fn run_auto_approve(
     tools: &Tools<'_>,
     auto_run: &RunFolder,
-    hub_run: &RunFolder,
     program: &Path,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    check_asking_hub_folder(auto_run, hub_run, tools.runs_folder)?;
     let failed_check = || HubError::Usage("run.md fails its check; run hub auto check".to_owned());
     let run_md = auto_run
         .read_file_if_exists("run.md")?
         .ok_or_else(failed_check)?;
     if auto_run.is_approved_auto_run()? {
         // The yes came after an earlier run of this command stopped waiting.
-        forget_ask(auto_run, hub_run, now);
+        forget_ask(auto_run);
         return read_approval(auto_run, &run_md);
     }
     let request_path = auto_run.path().join(REQUEST_FILE);
@@ -246,9 +234,6 @@ pub fn run_auto_approve(
         let request_text = serde_json::to_string(&request).expect("text always serializes");
         run_folder::write_file_whole(&request_path, &request_text)?;
     }
-    // An agent's tool can stop this command before the wait ends, so the
-    // ask goes into the log before `request` runs.
-    record_ask(auto_run, hub_run, now)?;
     // `request` takes the folder it runs in as the folder of the request.
     // `hub approval` accepts only a `herdr-hub.*` run folder whose `run.md`
     // holds the request's text.
@@ -270,51 +255,18 @@ pub fn run_auto_approve(
     let is_approved = auto_run.is_approved_auto_run()?;
     let is_ask_over = exit.is_ask_over();
     if is_approved || is_ask_over {
-        forget_ask(auto_run, hub_run, now);
+        forget_ask(auto_run);
     }
     if is_approved {
         return read_approval(auto_run, &run_md);
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    // A failed lock check counts as watched, so the line never tells the
-    // hub to start a second `hub next`.
-    let is_unwatched = matches!(hub_run.is_watcher_running(), Ok(false));
-    let next_step =
-        describe_unapproved_run(exit, stdout.trim(), &stderr, hub_run.path(), is_unwatched);
+    let next_step = describe_unapproved_run(exit, stdout.trim(), &stderr);
     Err(HubError::Exited {
         code: exit.to_hub_code(),
         next_step,
     })
-}
-
-/// Checks that the event log of `hub_run` is one a `hub next` reads. The
-/// folder must be a hub's run folder, a `herdr-hub.*` folder right in
-/// `runs_folder`, and not the auto run's own folder. Every link is resolved
-/// first, so a link to the auto run's folder is refused too.
-fn check_asking_hub_folder(
-    auto_run: &RunFolder,
-    hub_run: &RunFolder,
-    runs_folder: &Path,
-) -> Result<(), HubError> {
-    let hub_folder = resolve_run_folder_in(hub_run.path(), runs_folder).ok_or_else(|| {
-        HubError::Usage(format!(
-            "--hub-run {} is no hub's run folder; pass your own run folder, a {RUN_PREFIX}* \
-             folder in {}",
-            hub_run.path().display(),
-            runs_folder.display()
-        ))
-    })?;
-    let auto_folder =
-        fs::canonicalize(auto_run.path()).unwrap_or_else(|_| auto_run.path().to_owned());
-    if hub_folder == auto_folder {
-        return Err(HubError::Usage(
-            "--hub-run names the auto run's folder; pass your own run folder, the one \
-             your hub next watches"
-                .to_owned(),
-        ));
-    }
-    Ok(())
 }
 
 /// Checks the whole text of `run.md`, its shape as `check_run_shape` does
@@ -387,55 +339,18 @@ fn is_waiting_request(auto_run: &RunFolder, run_md: &str) -> Result<bool, HubErr
     Ok(request.is_some_and(|request| request.run_md == run_md))
 }
 
-/// Writes the ask to the event log of `hub_run`, unless the log holds it.
-/// From then on that hub's `run_next` looks for the run's `approved.md`.
-/// A failure stops the command before the user is asked, since a yes
-/// would then wake no hub.
-fn record_ask(auto_run: &RunFolder, hub_run: &RunFolder, now: &Zoned) -> Result<(), HubError> {
-    let folder = auto_run.path().to_owned();
-    if events::load_memory(hub_run)?.asked_runs.contains(&folder) {
-        return Ok(());
-    }
-    let asked = Event {
-        at: now.timestamp(),
-        kind: EventKind::AutoRunAsked { folder },
-    };
-    events::append_event(hub_run, &asked)
-}
-
-/// Ends an ask whose last answer was read. It deletes the request file and
-/// appends an answer-read event to the log of `hub_run`. That hub's
-/// `run_next` then prints no line for an answer the hub already has.
-///
-/// It reports no failure, since the answer matters more. An ask left open
-/// in the log only makes `run_next` name a run whose answer the hub has.
-fn forget_ask(auto_run: &RunFolder, hub_run: &RunFolder, now: &Zoned) {
-    // The folder holds no request file when the yes was found at the start.
+/// Ends an ask whose last answer was read, so the next run of the command
+/// files a new request. It reports no failure, since the answer matters
+/// more, and the folder holds no request file when the yes was found at
+/// the start.
+fn forget_ask(auto_run: &RunFolder) {
     let _ = fs::remove_file(auto_run.path().join(REQUEST_FILE));
-    let folder = auto_run.path().to_owned();
-    let is_recorded =
-        events::load_memory(hub_run).is_ok_and(|memory| memory.asked_runs.contains(&folder));
-    if !is_recorded {
-        return;
-    }
-    let read = Event {
-        at: now.timestamp(),
-        kind: EventKind::AutoRunAnswerRead { folder },
-    };
-    let _ = events::append_event(hub_run, &read);
 }
 
 /// Returns the line hub prints for an ask that left no `approved.md`,
 /// which says what the hub does next. `stdout` is the reason
 /// `hub approval run` gave, and `stderr` what `request` said of the ask.
-/// `hub_run` and `is_unwatched` are those of `describe_unanswered_ask`.
-fn describe_unapproved_run(
-    exit: RequestExit,
-    stdout: &str,
-    stderr: &str,
-    hub_run: &Path,
-    is_unwatched: bool,
-) -> String {
+fn describe_unapproved_run(exit: RequestExit, stdout: &str, stderr: &str) -> String {
     // `request` starts each of its lines with its name.
     let said: Vec<&str> = stderr
         .lines()
@@ -455,7 +370,7 @@ fn describe_unapproved_run(
                 .map_or(all_said.as_str(), |(_, reason)| reason);
             format!("the user was not asked, since {reason}")
         }
-        RequestExit::NoAnswerYet => describe_unanswered_ask(&said, hub_run, is_unwatched),
+        RequestExit::NoAnswerYet => describe_unanswered_ask(&said),
         RequestExit::Declined => format!(
             "the user said no, so {NOTHING_STARTS}. Ask the user what to change in \
              run.md. This command asks the user again when you run it again."
@@ -496,56 +411,20 @@ fn describe_unapproved_run(
 
 /// Says what the hub does while the user has not answered, from `said`,
 /// the lines of `request`. Hub cannot tell whether a popup or a phone
-/// question reached the user. So the line gives the command the user
-/// answers with in a terminal, and a failed phone question as `request`
-/// worded it.
-///
-/// Only the `hub next` on `hub_run`, the asking hub's run folder, prints a
-/// later yes. The line names that folder, so a hub that passed another
-/// hub's folder can tell. When `is_unwatched`, no `hub next` runs there,
-/// and the line says to start one.
-fn describe_unanswered_ask(said: &[&str], hub_run: &Path, is_unwatched: bool) -> String {
-    let hub_run = hub_run.display();
-    let no_answer = format!("the user has not answered yet, so {NOTHING_STARTS}.");
-    let start_hub_next = is_unwatched.then(|| {
-        format!(
-            "No hub next watches {hub_run}, so first start hub next --run {hub_run} in the \
-             background."
-        )
-    });
-    let wait_for_yes = format!(
-        "End your turn. The hub next on {hub_run} prints a line that starts 'auto run \
-         approved in' once the user says yes. Run this same command again then, or when \
-         the user says they answered. If that folder is not your own run folder, run \
-         this command again now with your own as --hub-run."
+/// question reached the user, so the line gives the command the user
+/// answers with in a terminal.
+fn describe_unanswered_ask(said: &[&str]) -> String {
+    let wait = format!(
+        "the user has not answered yet, so {NOTHING_STARTS}. Run this same command again \
+         later to read the answer. If no popup or phone question reached the user,"
     );
-    let request_id = said.iter().find_map(|line| find_request_id(line));
-    let answer_in_terminal = match request_id {
+    match said.iter().find_map(|line| find_request_id(line)) {
         Some(id) => format!(
-            "If no popup or phone question reached the user, tell them to answer in a \
-             terminal with pde-pr-approve {id}. Never run that command yourself, since \
-             only the user answers."
+            "{wait} tell them to answer in a terminal with pde-pr-approve {id}. Never run \
+             that command yourself, since only the user answers."
         ),
-        None => "If no popup or phone question reached the user, tell them that the start \
-                 of the auto run waits for an answer."
-            .to_owned(),
-    };
-    let phone_failure = said
-        .iter()
-        .find(|line| line.starts_with("the phone question failed"))
-        .map(|failure| format!("The approval program said: {failure}."));
-    let sentences = [
-        Some(no_answer),
-        start_hub_next,
-        Some(wait_for_yes),
-        Some(answer_in_terminal),
-        phone_failure,
-    ];
-    sentences
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ")
+        None => format!("{wait} tell them that the start of the auto run waits for an answer."),
+    }
 }
 
 /// Writes `brief-now.md`, one line per card of the run, and prints it.

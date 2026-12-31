@@ -1,11 +1,10 @@
 //! Reads the flags of `hub auto`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::auto;
 use crate::commands::cli::AutoRunArg;
 use crate::commands::invocation::Invocation;
-use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Outcome};
 
 #[derive(clap::Args)]
@@ -42,18 +41,12 @@ pub enum AutoStep {
     /// Files the checked run.md as an approval request that shows the
     /// run's cards and tier. The user answers in the Herdr popup, on
     /// the phone or with pde-pr-approve, and a yes saves approved.md.
-    /// Exit 3 means no answer yet. After a late yes, hub next in your
-    /// hub prints auto run approved. Run it right after the run's
-    /// briefing.
-    #[command(
-        after_help = "Example: hub auto approve \\\n  --run ~/.local/state/herdr-hub.a2 \\\n  --hub-run ~/.local/state/herdr-hub.c1a"
-    )]
+    /// Exit 3 means no answer yet; run it again later to read the
+    /// answer. Run it right after the run's briefing.
+    #[command(after_help = "Example: hub auto approve \\\n  --run ~/.local/state/herdr-hub.a2")]
     Approve {
         #[command(flatten)]
         run: AutoRunArg,
-        /// Your own run folder, where hub next prints a later yes
-        #[arg(long, value_name = "DIR")]
-        hub_run: PathBuf,
     },
     /// Write and print brief-now.md
     ///
@@ -75,10 +68,9 @@ pub fn run(args: &AutoArgs, invocation: &Invocation<'_>) -> Result<Outcome, HubE
         AutoStep::Todo { run } => auto::run_auto_todo(tools, &invocation.find_auto_run(run)?),
         AutoStep::Check { run } => auto::run_auto_check(tools, &invocation.find_auto_run(run)?),
         // pdev's `request` asks the user and runs `hub approval` after a yes.
-        AutoStep::Approve { run, hub_run } => auto::run_auto_approve(
+        AutoStep::Approve { run } => auto::run_auto_approve(
             tools,
             &invocation.find_auto_run(run)?,
-            &RunFolder::open(hub_run)?,
             Path::new("request"),
             now,
         ),

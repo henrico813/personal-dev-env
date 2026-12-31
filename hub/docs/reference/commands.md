@@ -218,7 +218,6 @@ It prints one line, or two with a warning, and exits 0. Each report version, blo
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
-| `auto run approved in DIR; run hub auto approve again (hub 131k)` | The user approved the auto run in DIR after this hub's `hub auto approve` ended with no answer, as at exit 3. It prints once. `hub auto approve` writes each ask to this hub's event log before it files the request. `next` reads DIR on each check, so it finds a yes saved at any time, and it skips the line once `hub auto approve` has read the answer. |
 | `timed message to N sessions: PATH (hub 131k)` | A message stored with `at` reached its time and is held for each session. PATH is the `--file` given to `at`. |
 | `board over its limit: active 18 of 16, in-review 18 of 12 (hub 131k)` | Active or in-review holds more cards than its limit. |
 | `hand off now: hub at 152k` | The hub should hand off now. |
@@ -1356,7 +1355,7 @@ describes the element JSON and the rules every such screen follows.
 | `hub auto todo` | The todo cards | They are also written to `todo.md`. |
 | `hub auto todo` | `No todo cards.` | No card is todo. |
 | `hub auto check` | `run N: K cards to run` | `run.md` passed the check. |
-| `hub auto approve --hub-run HUB_DIR` | `approved run N: K cards` | The user said yes and `approved.md` is saved, or the run folder already holds `approved.md` for the same `run.md`. |
+| `hub auto approve` | `approved run N: K cards` | The user said yes and `approved.md` is saved, or the run folder already holds `approved.md` for the same `run.md`. |
 | `hub auto now` | `Auto run N`, one line per card and `Questions for you: N` | Written to `brief-now.md` and printed. A card with an open question gets `(needs you)`. |
 | `hub auto now` | `- KEY Q3, asked DATE TITLE` | One for each open question on a card under `## Run`. |
 
@@ -1365,11 +1364,8 @@ describes the element JSON and the rules every such screen follows.
 | 3 | One line per problem | `check` found problems in `run.md`, such as no `Run tier:` line that names T1, T2 or T3. |
 | 3 | `the run is not approved; start nothing` | `now` ran before the run was approved. |
 
-`hub auto approve --hub-run HUB_DIR` asks the user to approve
-`run.md`. HUB_DIR is the run folder of the hub that asks. It must
-be a `herdr-hub.*` folder right in `~/.local/state`, and not the
-auto run's folder. The command checks the list as
-`hub auto check` does and files it with `request`, the program of
+`hub auto approve` asks the user to approve `run.md`. The command
+checks the list as `hub auto check` does and files it with `request`, the program of
 pdev, the approval gate. The user answers in the Herdr popup, on
 the phone, or in a terminal with `pde-pr-approve ID`. The card
 shows the run's tier and cards, as [approval](#approval) says.
@@ -1382,20 +1378,16 @@ one line that starts with `hub: ` for each exit but 0:
 | Exit | What happened | What to do next |
 | --- | --- | --- |
 | 1 | The approval program is missing, failed or was stopped. | Do what the line says. |
-| 2 | HUB_DIR is refused, `run.md` fails its check, the request was refused, or `approved.md` holds another list than `run.md`. The user was asked nothing. | Fix what the line names. |
-| 3 | The user has not answered yet. | End the turn. Run the command again when `hub next` prints `auto run approved`, or when the user says they answered. Never answer the request yourself. |
+| 2 | `run.md` fails its check, the request was refused, or `approved.md` holds another list than `run.md`. The user was asked nothing. | Fix what the line names. |
+| 3 | The user has not answered yet. | Run the command again later, or when the user says they answered. Never answer the request yourself. |
 | 4 | The user said no. | Ask the user what to change in `run.md`. |
 | 5 | The user said yes, but `approved.md` was not written, such as when `run.md` changed after the user was asked. | Do what the line says. |
 | 6 | The write of `approved.md` was cut off. | Run the command again. |
 
 When `request` printed the request's ID, the line for exit 3 gives
 the `pde-pr-approve ID` command for a user whom no popup or phone
-question reached. It passes on a failed phone question as `request`
-worded it. It names HUB_DIR, so
-a hub that passed another hub's folder can tell. When no `hub next`
-runs on HUB_DIR, the line also says to start one, since only
-[next](#next) prints a yes that comes later. Nothing wakes the hub
-after a no, or after the request expires with no answer.
+question reached. Nothing wakes the hub when the user answers
+later, as for the rules commands.
 
 While an answer is not read, the command keeps its request file as
 `approval-request.json` in the run folder, and a rerun for the same
