@@ -40,5 +40,5 @@ func approve(args []string) int {
 		fmt.Fprintf(stderr, "pde-pr-approve: cannot read the answer: %v\n", err)
 		return exitFailed
 	}
-	return saveAnswer(rec.ID, choice)
+	return saveAnswer(rec.ID, choice, approval.AnsweredTerminal)
 }

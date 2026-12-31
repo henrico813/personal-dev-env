@@ -61,6 +61,11 @@ func TestQueuedPopupsSettleAndStartUnselected(t *testing.T) {
 	if second.State != approval.StateApproved {
 		t.Fatalf("second request = %#v; want approved", second)
 	}
+	// A decline nobody remembers making was untraceable, so each answer
+	// saves where it came from.
+	if second.AnsweredVia != approval.AnsweredPopupTap {
+		t.Errorf("answered via %q, want %q", second.AnsweredVia, approval.AnsweredPopupTap)
+	}
 }
 
 // Saves two pending requests, oldest first, and points the popup at a new
@@ -208,6 +213,31 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 	first, err = approval.LoadRecord(approvaltest.MakeRecordID("first"))
 	if code != 0 || err != nil || first.State != approval.StatePending || first.Dismissed {
 		t.Fatalf("exit %d, first = %#v, %v; want exit 0 and first pending, not dismissed", code, first, err)
+	}
+}
+
+// A tap report cut short must not keep the popup open after its request
+// expires, since the popup waits for its reader to stop.
+func TestPopupClosesWithTapReportCutShort(t *testing.T) {
+	master, _ := queueTwoRequests(t)
+	answerElsewhere(t, approvaltest.MakeRecordID("second"), approval.StateDeclined)
+	done := make(chan int, 1)
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
+	approvaltest.ReadUntil(t, master, "Typed:")
+	approvaltest.WriteTerminal(t, master, "\x1b[<0;5")
+
+	first, err := approval.LoadRecord(approvaltest.MakeRecordID("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Updated = time.Now().Add(-5 * time.Hour)
+	if err := approval.Write(first); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the popup stayed open behind a tap report cut short")
 	}
 }
 

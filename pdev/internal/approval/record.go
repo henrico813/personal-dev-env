@@ -47,6 +47,14 @@ const (
 	ChoiceGone = "gone"
 )
 
+// Where an answer came from, saved as Record.AnsweredVia.
+const (
+	AnsweredPopupKey = "popup key" // yes or no typed in the Herdr popup
+	AnsweredPopupTap = "popup tap" // a second tap on a popup button
+	AnsweredTerminal = "terminal"  // pde-pr-approve ID
+	AnsweredPhone    = "phone"     // the Moshi question
+)
+
 // The record file format. LoadRecord refuses any other version, and the hub's
 // RECORD_VERSION in hub/src/external/requests.rs must change with it.
 const RecordVersion = 1
@@ -85,6 +93,9 @@ type Record struct {
 	// "exit status 4: moshi-hook: can't ask on your phone: ...". Cleared when
 	// a new question starts.
 	MoshiError string `json:"moshi_error,omitempty"`
+	// Where the answer came from, one of the Answered values, so a decline
+	// nobody remembers making can be traced.
+	AnsweredVia string `json:"answered_via,omitempty"`
 
 	// Who asked, shown to the approver.
 	SessionID    string `json:"session_id,omitempty"`

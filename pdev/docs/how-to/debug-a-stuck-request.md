@@ -21,7 +21,7 @@ Show the fields that matter, with `ID` replaced:
 
 ```bash
 jq '{state, created, updated, dismissed, runner_pid, moshi_pid, moshi_error,
-  gh: .payload.gh, exit_code, pane_id}' \
+  answered_via, gh: .payload.gh, exit_code, pane_id}' \
   "${XDG_STATE_HOME:-$HOME/.local/state}/pde/approval/ID.json"
 ```
 

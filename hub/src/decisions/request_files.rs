@@ -72,7 +72,7 @@ fn format_requests_text(
             [
                 request.reference(),
                 session.unwrap_or("-").to_owned(),
-                request.state.clone(),
+                format_state(request),
                 format_age(request, now),
                 request.summary.clone(),
             ]
@@ -104,10 +104,20 @@ fn format_requests_json(
                 "changed": request.changed.map(|changed| changed.to_string()),
                 "time_left": request.find_time_left(now).map(format_span),
                 "summary": request.summary,
+                "answered_via": request.answered_via,
             })
         })
         .collect();
     json!({ "requests": requests, "problems": problem.into_iter().collect::<Vec<_>>() }).to_string()
+}
+
+/// Returns the state with where its answer came from, such as
+/// `declined (popup key)`, so a decline nobody remembers can be traced.
+fn format_state(request: &SavedRequest) -> String {
+    match &request.answered_via {
+        Some(via) => format!("{} ({via})", request.state),
+        None => request.state.clone(),
+    }
 }
 
 /// Returns the time since the last change, or `-` when it is unknown.

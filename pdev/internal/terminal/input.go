@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,9 +28,8 @@ const (
 	keyDelete    = 0x7f
 )
 
-// handle applies one key or tap to the view. It returns the popup's choice, or
-// approval.ChoiceNone with redraw set when the view changed. settling ignores
-// taps and Enter.
+// Applies one key or tap, returning the choice, or ChoiceNone and whether to
+// redraw; while settling, only q and g count.
 func (v *View) handle(in popupInput, layout Layout, settling bool) (choice string, redraw bool) {
 	switch b := in.b; {
 	case b == keyEscape:
@@ -72,11 +72,15 @@ func (v *View) handle(in popupInput, layout Layout, settling bool) (choice strin
 		return approval.ChoiceDismiss, false
 	case b == 'g':
 		return approval.ChoiceFocus, false
+	case settling:
+		// A popup that opens in front takes keys typed for an agent, and a
+		// "no" kept from them would decline once the pause ends.
+		return approval.ChoiceNone, false
 	case b == keyBackspace || b == keyDelete:
 		if len(v.typed) > 0 {
 			v.typed = v.typed[:len(v.typed)-1]
 		}
-		v.notice, v.selected = keyNotice(settling), ""
+		v.notice, v.selected = "", ""
 		return approval.ChoiceNone, true
 	case b >= ' ' && b <= '~': // Printable ASCII.
 		v.typed += string(b)
@@ -84,19 +88,10 @@ func (v *View) handle(in popupInput, layout Layout, settling bool) (choice strin
 		if len(v.typed) > 8 {
 			v.typed = v.typed[len(v.typed)-8:]
 		}
-		v.notice, v.selected = keyNotice(settling), ""
+		v.notice, v.selected = "", ""
 		return approval.ChoiceNone, true
 	}
 	return approval.ChoiceNone, false
-}
-
-// A typed key clears other notices, but the pause notice stays until the
-// pause ends, or Enter after a fast "yes" would do nothing with no hint why.
-func keyNotice(settling bool) string {
-	if settling {
-		return SettleNotice
-	}
-	return ""
 }
 
 // One key, or an escape sequence and its parsed mouse report.
@@ -110,6 +105,14 @@ type popupInput struct {
 // Sends one input for each request on want and stops when want closes.
 func readPopupInput(in *os.File, want <-chan struct{}, inputs chan<- popupInput) {
 	reader := bufio.NewReader(in)
+	// Reads the rest of a tap report. A report cut short would block a plain
+	// read, and the popup waits for this reader before it returns.
+	next := func() (byte, error) {
+		if reader.Buffered() == 0 && !waitForInput(in, want) {
+			return 0, errPopupClosed
+		}
+		return reader.ReadByte()
+	}
 	for range want {
 		if reader.Buffered() == 0 && !waitForInput(in, want) {
 			return
@@ -117,7 +120,10 @@ func readPopupInput(in *os.File, want <-chan struct{}, inputs chan<- popupInput)
 		var input popupInput
 		input.b, input.err = reader.ReadByte()
 		if input.err == nil && input.b == keyEscape {
-			input.mouse, input.isMouse, input.err = readMouse(reader)
+			input.mouse, input.isMouse, input.err = readMouse(reader, next)
+			if input.err == errPopupClosed {
+				return
+			}
 		}
 		select {
 		case inputs <- input:
@@ -162,7 +168,10 @@ type mouseReport struct {
 	press        bool
 }
 
-func readMouse(r *bufio.Reader) (mouseReport, bool, error) {
+// Returned by a read that stopped because the popup closed.
+var errPopupClosed = errors.New("popup closed")
+
+func readMouse(r *bufio.Reader, next func() (byte, error)) (mouseReport, bool, error) {
 	var result mouseReport
 	// A terminal sends a whole tap report at once, so an Esc with nothing
 	// buffered behind it is the Esc key.
@@ -179,7 +188,7 @@ func readMouse(r *bufio.Reader) (mouseReport, bool, error) {
 	if _, err := r.ReadByte(); err != nil {
 		return result, false, err
 	}
-	a, err := r.ReadByte()
+	a, err := next()
 	if err != nil {
 		return result, false, err
 	}
@@ -190,7 +199,7 @@ func readMouse(r *bufio.Reader) (mouseReport, bool, error) {
 	}
 	var text []byte
 	for {
-		b, err := r.ReadByte()
+		b, err := next()
 		if err != nil {
 			return result, false, err
 		}

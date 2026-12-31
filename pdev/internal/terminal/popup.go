@@ -199,17 +199,15 @@ func enterPopup(in *os.File, out io.Writer) (old *syscall.Termios, leave func(),
 // An impatient second tap would otherwise answer the request that just
 // replaced the one it was meant for. Herdr also opens the first popup with
 // focus while the user may be typing or tapping elsewhere.
-const PopupSettle = 600 * time.Millisecond
+const PopupSettle = 2 * time.Second
 
 const SettleNotice = "one moment..."
 
 // How often the popup checks that the request it shows still waits.
 const requestCheckInterval = time.Second
 
-// Draws the popup and returns "yes" or "no" for a confirmed answer, "dismiss"
-// for q, "focus" for g, or "gone" once stillWaiting reports false. A nil
-// stillWaiting turns that check off, and taps and Enter do nothing until
-// settle has passed.
+// Returns "yes" or "no" with its approval.Answered source, or "dismiss" (q),
+// "focus" (g) or "gone" once stillWaiting, which may be nil, reports false.
 func AskPopup(
 	in *os.File,
 	out io.Writer,
@@ -217,13 +215,13 @@ func AskPopup(
 	queue string,
 	settle time.Duration,
 	stillWaiting func() bool,
-) (string, error) {
+) (string, string, error) {
 	// Throws away input typed before the draw, for each queued request too.
 	// Herdr moves the keyboard here, so keys meant for another terminal could
 	// otherwise answer.
 	old, leave, err := enterPopup(in, out)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer leave()
 	v := &View{Request: rec, Queue: queue}
@@ -259,8 +257,17 @@ func AskPopup(
 	// it waits.
 	want := make(chan struct{})
 	inputs := make(chan popupInput)
-	defer close(want)
-	go readPopupInput(in, want, inputs)
+	readerDone := make(chan struct{})
+	defer func() {
+		// Wait for the reader to stop, or it may still use the terminal
+		// after the caller closes it.
+		close(want)
+		<-readerDone
+	}()
+	go func() {
+		defer close(readerDone)
+		readPopupInput(in, want, inputs)
+	}()
 	var checks <-chan time.Time
 	if stillWaiting != nil {
 		ticker := time.NewTicker(requestCheckInterval)
@@ -284,13 +291,13 @@ func AskPopup(
 				// while less shows the details, since less runs outside this loop.
 				if !stillWaiting() {
 					mu.Lock()
-					return approval.ChoiceGone, nil
+					return approval.ChoiceGone, "", nil
 				}
 			}
 		}
 		mu.Lock()
 		if input.err != nil {
-			return "", input.err
+			return "", "", input.err
 		}
 		if input.b == 'v' {
 			// With reporting on, each tap would reach less as stray characters.
@@ -300,18 +307,22 @@ func AskPopup(
 			showDetails(rec.Card.Full)
 			old, err = setRaw(in)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			// Keys meant for less, such as a "yes" typed into its search, must not answer.
 			if err := flushInput(in); err != nil {
-				return "", err
+				return "", "", err
 			}
 			layout = drawPopup(in, out, *v)
 			continue
 		}
 		choice, redraw := v.handle(input, layout, time.Now().Before(settleUntil))
 		if choice != approval.ChoiceNone {
-			return choice, nil
+			via := approval.AnsweredPopupKey
+			if input.isMouse {
+				via = approval.AnsweredPopupTap
+			}
+			return choice, via, nil
 		}
 		if redraw {
 			layout = drawPopup(in, out, *v)

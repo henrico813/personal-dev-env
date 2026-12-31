@@ -434,6 +434,7 @@ mod tests {
             may_be_open: true,
             changed: None,
             summary: "app #7 merge".to_owned(),
+            answered_via: None,
             source: RequestSource {
                 pane_id: None,
                 session_id: None,

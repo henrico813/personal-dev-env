@@ -68,7 +68,7 @@ func moshiAsk(args []string) int {
 		return 0
 	}
 	if answer != approval.ChoiceNone && rec.State == approval.StatePending {
-		if _, err := recordAnswer(rec, answer); err != nil {
+		if _, err := recordAnswer(rec, answer, approval.AnsweredPhone); err != nil {
 			return 1
 		}
 		return 0
