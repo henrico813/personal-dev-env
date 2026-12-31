@@ -75,25 +75,28 @@ Now follow one scan. `hub watch wake` calls `run_watch_wake` in
 one change twice. It asks Herdr for its sessions and reads each run's
 log, to learn which run owns each session. When no run is open, it
 stops there. Otherwise it reads when the `prs` list was saved, then
-the board, and notes in `ScanReads` which of these reads were full.
+the board. `ScanReads` notes whether it read every log and every card,
+and whether the list is fresh.
 
 Each kind of wakeup is a `WakeupSource` listed in `SOURCES`: finished
 requests, failed checks and the freed slot. A source first says
 whether it can trust this scan's reads. A failed check needs every
-card, every log and a list saved in the last 30 minutes. A source
-left out keeps its saved state for a later scan. Each other source
-finds its wakeups and names the runs that get each. The scan keeps
-the first wakeup of each ID that an open run takes, and records
-those in `wakeups.json`. Only then does it append a `wakeup_handed`
-line to each run's log, so a failed append loses a line and never
-prints one twice.
+card, every log and a list saved in the last 30 minutes. A source left
+out keeps its saved state for a later scan. Each other source finds
+its wakeups and names the runs that get each. `find_owning_run` gives
+the run that had the session, and `find_reading_run` passes its lines
+to a run that adopted it. The scan keeps the first wakeup of each ID
+that an open run takes, and records those in `wakeups.json`. Only then
+does it append a `wakeup_handed` line to each run's log, so a failed
+append loses a line and never prints one twice.
 
 To add a kind of wakeup, add a `Wakeup` value and its ID in
-`shared/wakeups.rs`, and its line in `format_wakeup_line` in
-`watch/news.rs`. Then add a type in `watch/wakeups.rs` that implements
-`WakeupSource`, and list it in `SOURCES`. Its `is_kept_past_age`
-keeps its entries past 7 days when the source drops them itself. Add
-its line to the `next` table in
+`shared/wakeups.rs`, and its line in `format_wakeup_line` and its JSON
+fields in `describe_wakeup`, both in `watch/news.rs`. Then add a type
+in `watch/wakeups.rs` that implements `WakeupSource`, and list it in
+`SOURCES`. Override `is_kept_past_age` only when the source drops its
+own entries, as failed checks do; the scan cuts every other entry
+after 7 days. Add its line to the `next` table in
 [hub commands](../reference/commands.md#next) and to the `herdr-hub`
 skill's `references/hub-next-lines.md`.
 
@@ -144,7 +147,8 @@ that started it. The tests are in `hub/tests/hub/commands/watch/` and
 ## Related pages
 
 - [hub dictionary](../reference/dictionary.md#watch), for watcher,
-  news, minute pass, prod, idle, handoff ask and stall.
+  news, minute pass, prod, idle, handoff ask, stall, wakeup, scan and
+  wakeup source.
 - [Every wait in the question screen](question-screen.md), for the
   notices the phone gets.
 - [What changed from the Python hub](python-hub.md#hub-next), in its

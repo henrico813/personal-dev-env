@@ -1414,6 +1414,31 @@ fn run_watch_wake_hands_nothing_while_locked() {
     assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
 }
 
+/// A scan saves its wakeups in `wakeups.json` before it hands any, or
+/// a failed save would print each line again at the next scan. When
+/// that file cannot be written, the scan must fail and hand nothing.
+#[test]
+fn watch_wake_hands_nothing_while_file_unwritable() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    add_ready_card(&mut test_tools, "DEMO-KB-003");
+    set_active_cards(&mut test_tools, 3);
+    scan_for_wakeups(&test_tools);
+    // The lock file exists now, so only writing `wakeups.json` fails.
+    let folder = test_tools.state_folder().join("hub");
+    let read_only = fs::Permissions::from_mode(0o555);
+    fs::set_permissions(&folder, read_only).unwrap();
+
+    set_active_cards(&mut test_tools, 2);
+    let tools = test_tools.tools();
+    let scanned = run_watch_wake(&tools, test_tools.path(), &Zoned::now(), &mut Vec::new());
+    let writable = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(&folder, writable).unwrap();
+
+    assert!(scanned.is_err());
+    assert_eq!(read_handed_wakeups(&run), [] as [Value; 0]);
+}
+
 /// The watch must start `hub watch wake` by itself, or no wakeup
 /// reaches a hub.
 #[test]

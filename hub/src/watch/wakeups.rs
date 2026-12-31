@@ -160,8 +160,8 @@ struct Scan<'s> {
 /// A wakeup a source found, with the runs whose `hub next` prints it.
 struct FoundWakeup<'s> {
     wakeup: Wakeup,
-    /// Empty while no open run takes it. It is then not recorded, so a
-    /// later scan finds it again.
+    /// Empty while no open run takes it, and the scan then neither
+    /// records nor hands it.
     runs: Vec<&'s ScannedRun>,
 }
 
@@ -184,8 +184,8 @@ trait WakeupSource {
         file: &mut WakeupFile,
     ) -> Result<Vec<FoundWakeup<'s>>, HubError>;
 
-    /// Tells whether the saved entry `id` stays past `KEPT_FOR`, since
-    /// this source drops it itself.
+    /// Tells whether the saved entry `id` stays past `KEPT_FOR`, which
+    /// only a source that drops its own entries wants.
     fn is_kept_past_age(&self, _id: &str) -> bool {
         false
     }
@@ -338,8 +338,8 @@ fn finish_scan_without_read(log: &mut dyn Write, error: &HubError) -> Outcome {
 ///
 /// # Errors
 ///
-/// `HubError::File` when the file or the request folder cannot be read
-/// or written. Nothing is handed then.
+/// `HubError::File` when the file cannot be read or written, or a file
+/// a source reads cannot be read. Nothing is handed then.
 fn pass_on_wakeups(scan: &Scan<'_>, failures: &mut Vec<HubError>) -> Result<(), HubError> {
     let path = scan.tools.state_folder.join(FOLDER).join(FILE_NAME);
     let mut file = read_wakeup_file(&path)?.unwrap_or_default();
@@ -672,8 +672,8 @@ impl WakeupSource for FinishedRequests {
     }
 }
 
-/// A worker slot that is free while every slot was taken at the last
-/// read, or while a todo card became ready since. It saves this read's
+/// A worker slot that is free now, when every slot was taken at the
+/// last read or a todo card became ready since. It saves this read's
 /// slots and ready cards, so the first read saves them and finds
 /// nothing.
 struct FreedSlot;
