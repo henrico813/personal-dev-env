@@ -931,7 +931,7 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`. Without `--model`, MODEL is the one the routing script picks for `--kind`, `orchestrator` by default. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
 | `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
@@ -941,6 +941,8 @@ card list shows no KEY, so no card is linked
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
 | 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 2 | `--kind needs --harness agy` | `--kind` for an OpenCode worker. | |
+| 1 | The routing script's message after its path | With `--harness agy` and no `--model`, before it changes anything, when the script finds no model, such as when `agy models` lists none of the kind's models. | Launch again once a model is back, or pass `--model`. |
 | 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |

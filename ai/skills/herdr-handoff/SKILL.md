@@ -326,9 +326,9 @@ say.
    the launcher prints close names and exits, so the start fails. Read
    those names with `herdr pane read <pane>`. Without `--model`,
    OpenCode uses the `model` set in `~/.config/opencode/opencode.json`.
-   `model-routing` has no pick for `agy`, so leave out its `--model`,
-   and Antigravity runs its default model. When the user names a
-   model, put `--model <name>` after `--`; `agy models` lists names.
+   For `agy`, pick the model by `model-routing` with
+   `--start agy-cli`, and put `--model <name>` after `--`. A name the
+   user gives must be one that `agy models` lists.
 
    Give the session a title, so the user finds it by typing the
    agent's name into the program's session search. Without one, the

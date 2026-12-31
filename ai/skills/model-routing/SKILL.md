@@ -50,6 +50,10 @@ harness:
   way too.
 - `claude-agent`: Claude Code's `Agent` tool.
 - `claude-cli`: `claude --model`, from the shell or in a Herdr tab.
+- `agy-cli`: Antigravity's `agy --model`, in a Herdr tab, such as
+  `hub launch --harness agy`. The printed model holds its effort,
+  such as `claude-opus-5-5-high`, so pass it as it is. A model that
+  `agy models` does not list is skipped.
 
 The script prints one JSON line, such as:
 
