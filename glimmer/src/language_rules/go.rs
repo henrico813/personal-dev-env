@@ -9,9 +9,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 use tree_sitter::{Language, Node};
 
-use super::{LanguageRules, format_if_old_is_formatted, line_comments};
+use super::conditions::{self, PartShape, is_plain_call, list_named_children};
+use super::{LanguageRules, find_first_filled_line, format_if_old_is_formatted, line_comments};
 use crate::shared::Error;
-use crate::shared::comments::{CommentStyle, Definition, NameCheck};
+use crate::shared::comments::{BodyLines, CommentStyle, Definition, LongCondition, NameCheck};
 use crate::shared::style_rules::Rule;
 
 /// Words that mark a comment a Go linter reads, wherever they sit in it, in
@@ -137,9 +138,46 @@ impl LanguageRules for GoRules {
                 },
                 name,
                 docstring: None,
+                is_method: node.kind() == "method_declaration",
             });
         }
         definitions
+    }
+
+    fn list_long_conditions(&self, root: Node, source: &str) -> Vec<LongCondition> {
+        conditions::list_long_conditions(root, source, find_condition, read_condition_part)
+    }
+
+    /// Returns the first line inside each function, method and struct.
+    fn list_body_lines(&self, file: &Path, root: Node, source: &str) -> Vec<BodyLines> {
+        let is_test_file = file.to_string_lossy().ends_with("_test.go");
+        let mut bodies = Vec::new();
+        let mut cursor = root.walk();
+        for node in root.named_children(&mut cursor) {
+            let name = match node.kind() {
+                "function_declaration" => node
+                    .child_by_field_name("name")
+                    .map(|name| source[name.byte_range()].to_owned()),
+                "method_declaration" => name_method(node, source),
+                "type_declaration" => {
+                    bodies.extend(list_type_bodies(node, source));
+                    continue;
+                }
+                _ => continue,
+            };
+            let Some(name) = name else {
+                continue;
+            };
+            let bare_name = name.rsplit('.').next().unwrap_or(&name);
+            let is_test = is_test_file && is_test_name(bare_name);
+            if let Some(body) = node.child_by_field_name("body")
+                && !is_test
+                && !opens_with_type(body)
+            {
+                bodies.extend(read_body_lines(name, node, body, source));
+            }
+        }
+        bodies
     }
 
     fn is_generated(&self, source: &str) -> bool {
@@ -156,6 +194,9 @@ impl LanguageRules for GoRules {
             Rule::CommentColon,
             Rule::SevenWords,
             Rule::VerbFirst,
+            Rule::OneWordName,
+            Rule::LongCondition,
+            Rule::InnerComment,
         ]
     }
 
@@ -191,6 +232,99 @@ impl LanguageRules for GoRules {
     /// Returns true for a `/* */` comment and a cgo preamble.
     fn is_keep_only(&self, comment: Node, source: &str) -> bool {
         source[comment.byte_range()].starts_with("/*") || is_cgo_preamble(comment, source)
+    }
+}
+
+/// Returns the first line inside each struct a `type` declaration holds.
+fn list_type_bodies(declaration: Node, source: &str) -> Vec<BodyLines> {
+    let mut cursor = declaration.walk();
+    declaration
+        .named_children(&mut cursor)
+        .filter(|spec| spec.kind() == "type_spec")
+        .filter_map(|spec| {
+            let name = spec.child_by_field_name("name")?;
+            let body = spec
+                .child_by_field_name("type")
+                .filter(|body| body.kind() == "struct_type")?;
+            read_body_lines(source[name.byte_range()].to_owned(), spec, body, source)
+        })
+        .collect()
+}
+
+/// Returns the first line inside `body`, with the line above `code`, where a
+/// doc comment would end.
+fn read_body_lines(name: String, code: Node, body: Node, source: &str) -> Option<BodyLines> {
+    let (open, close) = (body.start_position().row, body.end_position().row);
+    Some(BodyLines {
+        name,
+        doc_end_line: code.start_position().row,
+        first_inner_line: find_first_filled_line(source, open, close)?,
+    })
+}
+
+/// Returns true when a function's first statement declares a type, whose own
+/// comment may sit on the line above it.
+fn opens_with_type(body: Node) -> bool {
+    let statements = list_named_children(body)
+        .into_iter()
+        .find(|child| child.kind() == "statement_list");
+    statements
+        .and_then(|list| {
+            list_named_children(list)
+                .into_iter()
+                .find(|statement| !statement.is_extra())
+        })
+        .is_some_and(|statement| statement.kind() == "type_declaration")
+}
+
+/// Returns the condition of an `if`, or of a `for` that runs while one holds,
+/// which is Go's `while`. A three-part or `range` loop has no such condition.
+fn find_condition(node: Node) -> Option<Node> {
+    match node.kind() {
+        "if_statement" => node.child_by_field_name("condition"),
+        "for_statement" => list_named_children(node).into_iter().find(|child| {
+            !matches!(
+                child.kind(),
+                "for_clause" | "range_clause" | "block" | "comment"
+            )
+        }),
+        _ => None,
+    }
+}
+
+/// Says what one node of a Go condition is. A `*` that reads a pointer, as in
+/// `*verbose`, counts as the plain name it reads.
+fn read_condition_part<'tree>(node: Node<'tree>, source: &str) -> PartShape<'tree> {
+    let operator = node
+        .child_by_field_name("operator")
+        .map(|operator| &source[operator.byte_range()]);
+    let operand = node.child_by_field_name("operand");
+    match (node.kind(), operator) {
+        ("binary_expression", Some("&&" | "||")) | ("parenthesized_expression", _) => {
+            PartShape::Joins(list_named_children(node))
+        }
+        ("unary_expression", Some("!" | "*")) if operand.is_some_and(is_named_part) => {
+            PartShape::Named
+        }
+        _ if is_named_part(node) => PartShape::Named,
+        _ => PartShape::Unnamed,
+    }
+}
+
+/// Returns true for a plain name, a field, or a call to one with plain
+/// arguments.
+fn is_named_part(node: Node) -> bool {
+    is_plain_name(node) || is_plain_call(node, is_plain_name)
+}
+
+/// Returns true for a name or a field of one, such as `ready` or `job.done`.
+fn is_plain_name(node: Node) -> bool {
+    match node.kind() {
+        "identifier" => true,
+        "selector_expression" => node
+            .child_by_field_name("operand")
+            .is_some_and(is_plain_name),
+        _ => false,
     }
 }
 

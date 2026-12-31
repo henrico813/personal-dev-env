@@ -532,6 +532,27 @@ impl FileComments {
         }
     }
 
+    /// Returns the file's long conditions that have a part with no name.
+    pub(crate) fn list_long_conditions(&self) -> Vec<LongCondition> {
+        match (&self.source, &self.tree, find_rules_for(&self.file)) {
+            (Some(source), Some(tree), Some(rules)) => {
+                rules.list_long_conditions(tree.root_node(), source)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Returns the first line inside each function, method and type in the
+    /// file, with the line its doc comment would end on.
+    pub(crate) fn list_body_lines(&self) -> Vec<BodyLines> {
+        match (&self.source, &self.tree, find_rules_for(&self.file)) {
+            (Some(source), Some(tree), Some(rules)) => {
+                rules.list_body_lines(&self.file, tree.root_node(), source)
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// Returns true for a file a generator wrote, whose style is not checked.
     pub(crate) fn is_generated(&self) -> bool {
         match (&self.source, find_rules_for(&self.file)) {
@@ -550,6 +571,28 @@ pub(crate) struct Definition {
     /// Holds what the docstring rules need, or `None` in a language without
     /// docstrings.
     pub(crate) docstring: Option<DocstringFacts>,
+    /// Holds true for a Go method, a Python function in a class, and a Rust
+    /// function in an `impl` or a trait.
+    pub(crate) is_method: bool,
+}
+
+/// Holds an `if`, `while` or ternary condition that joins two or more parts,
+/// with the parts to name before it. `text` holds the condition with single
+/// spaces, so the same condition at `base` counts as old.
+pub(crate) struct LongCondition {
+    pub(crate) line: usize,
+    pub(crate) end_line: usize,
+    pub(crate) text: String,
+    pub(crate) unnamed_parts: Vec<String>,
+}
+
+/// Holds the first line inside a function, method or type, and the line its
+/// doc comment would end on, which is the line above its code or the last
+/// line of a Python docstring.
+pub(crate) struct BodyLines {
+    pub(crate) name: String,
+    pub(crate) doc_end_line: usize,
+    pub(crate) first_inner_line: usize,
 }
 
 /// Says which rules a definition's name must meet.

@@ -454,12 +454,13 @@ fn passes_with_only_reported_findings() {
     assert_eq!(output.next, NextStep::MakeFeedbackRequestList);
 }
 
-/// `check_comments` must pass old Go comments and names in a changed or moved file when only the code around them changed.
-/// Otherwise touching or moving an old file would fail its untouched comments and names.
+/// `check_comments` must pass old Go comments, names and conditions in a changed or moved file when only the code around them changed.
+/// Otherwise touching or moving an old file would fail its untouched comments, names and conditions.
 #[test]
-fn passes_old_or_moved_comments_and_names() {
+fn passes_old_or_moved_comments_names_conditions() {
     let old_comment = "// This facilitates saving.\n";
     let long_name = "package review\n\n// This facilitates saving.\nfunc SaveTheAnswerToTheStoreRightNow() {}\n";
+    let old_condition = "package review\n\n// Saves the answer.\nfunc SaveAnswer(err error, first bool) {\n\t// Takes the lock first.\n\tif err != nil && first {\n\t\treturn\n\t}\n}\n";
     let cases = [
         (
             "old-comment-body-changed",
@@ -481,6 +482,20 @@ fn passes_old_or_moved_comments_and_names() {
             long_name.to_owned(),
             "answer.go",
             long_name.to_owned(),
+        ),
+        (
+            "old-condition-body-changed",
+            STORE,
+            old_condition.to_owned(),
+            STORE,
+            old_condition.replace("return", "panic(err)"),
+        ),
+        (
+            "condition-moved-to-another-file",
+            "old_answer.go",
+            old_condition.to_owned(),
+            "answer.go",
+            old_condition.to_owned(),
         ),
     ];
 

@@ -13,7 +13,9 @@ use regex::Regex;
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 
 use super::approvals::{Approvals, DecisionMatch};
-use super::comments::{self, Comment, CommentStyle, Definition, FileComments, NameCheck};
+use super::comments::{
+    self, BodyLines, Comment, CommentStyle, Definition, FileComments, LongCondition, NameCheck,
+};
 
 /// Holds what every changed file's style check shares, built once per check.
 pub(crate) struct StyleCheck<'a> {
@@ -56,6 +58,21 @@ impl<'a> StyleCheck<'a> {
         for definition in &now.list_definitions() {
             findings.extend(self.find_definition_style_issues(definition, now, changed, rules));
         }
+        let conditions = now
+            .list_long_conditions()
+            .into_iter()
+            .filter_map(|condition| {
+                self.find_unnamed_condition_parts(&condition, &now.file, changed)
+            });
+        let bodies = now
+            .list_body_lines()
+            .into_iter()
+            .filter_map(|body| self.find_comment_after_doc(&body, now, changed));
+        findings.extend(
+            conditions
+                .chain(bodies)
+                .filter(|finding| rules.contains(&finding.rule)),
+        );
         findings.sort_by_key(|finding| finding.line);
         findings
     }
@@ -216,6 +233,18 @@ impl<'a> StyleCheck<'a> {
                     }
                 }
             }
+            let is_one_word = words.len() == 1;
+            let needs_verb = definition.name_check == NameCheck::WordCountAndVerb;
+            if is_one_word && needs_verb {
+                // A method's receiver may say what its name leaves out, and an interface may require it.
+                let outcome = if definition.is_method {
+                    Outcome::Reported(ReportNote::ReportOnly)
+                } else {
+                    Outcome::Fails
+                };
+                let detail = format!("\"{}\" alone does not say what it does", words[0]);
+                broken.push((Rule::OneWordName, outcome, Some(detail)));
+            }
         }
         if let Some(docstring) = &definition.docstring
             && !docstring.own_lines.is_disjoint(changed)
@@ -274,6 +303,85 @@ impl<'a> StyleCheck<'a> {
             })
             .collect()
     }
+
+    /// Returns a failure for a long condition with a part to name, when it
+    /// sits on a changed line and its file's language held no such condition
+    /// at `base`.
+    fn find_unnamed_condition_parts(
+        &self,
+        condition: &LongCondition,
+        file: &Path,
+        changed: &BTreeSet<usize>,
+    ) -> Option<Finding> {
+        let is_changed = (condition.line..=condition.end_line).any(|line| changed.contains(&line));
+        let is_old = self.at_base.has_condition(file, &condition.text);
+        if !is_changed || is_old {
+            return None;
+        }
+        let parts: Vec<String> = condition
+            .unnamed_parts
+            .iter()
+            .map(|part| format!("`{part}`"))
+            .collect();
+        Some(Finding {
+            file: file.to_path_buf(),
+            name: None,
+            line: condition.line,
+            rule: Rule::LongCondition,
+            outcome: Outcome::Fails,
+            detail: Some(format!("name {} before the condition", parts.join(", "))),
+        })
+    }
+
+    /// Returns a finding for a comment on the first line inside a body whose
+    /// doc comment ends just above it, when either comment changed.
+    fn find_comment_after_doc(
+        &self,
+        body: &BodyLines,
+        now: &FileComments,
+        changed: &BTreeSet<usize>,
+    ) -> Option<Finding> {
+        let own_line = |comment: &&Comment| comment.style != CommentStyle::AfterCode;
+        let doc = now
+            .comments
+            .iter()
+            .filter(own_line)
+            .find(|comment| comment.end_line == body.doc_end_line)?;
+        let inner = now
+            .comments
+            .iter()
+            .filter(own_line)
+            .find(|comment| comment.line == body.first_inner_line)?;
+        let touches_change = |comment: &Comment| {
+            (comment.line..=comment.end_line).any(|line| changed.contains(&line))
+        };
+        let is_changed = touches_change(doc) || touches_change(inner);
+        let decision = self.approvals.compare(inner);
+        // Changed approved text already fails, and a note a tool reads, such as `// SAFETY:`, stays.
+        let is_rejected_elsewhere = decision == DecisionMatch::DiffersFromApproved;
+        if !is_changed || is_rejected_elsewhere || !inner.can_cut {
+            return None;
+        }
+        let is_old = [doc, inner].into_iter().all(|comment| {
+            let sentences = split_sentences(&comments::list_paragraphs(comment).join(" "));
+            self.at_base.has_sentences(&now.file, &sentences)
+        });
+        let outcome = if decision == DecisionMatch::Approved {
+            Outcome::Reported(ReportNote::Approved)
+        } else if is_old {
+            Outcome::Reported(ReportNote::Existing)
+        } else {
+            Outcome::Fails
+        };
+        Some(Finding {
+            file: now.file.clone(),
+            name: Some(body.name.clone()),
+            line: inner.line,
+            rule: Rule::InnerComment,
+            outcome,
+            detail: Some("fold it into the doc comment or docstring above, or cut it".to_owned()),
+        })
+    }
 }
 
 /// Holds one comment or name that breaks a rule.
@@ -326,6 +434,9 @@ pub enum Rule {
     CommentColon,
     SevenWords,
     VerbFirst,
+    OneWordName,
+    LongCondition,
+    InnerComment,
     Docstring,
     SummaryLine,
     TestWhy,
@@ -354,6 +465,13 @@ impl Rule {
             Self::SevenWords => "Every function name must contain at most seven words.",
             Self::VerbFirst => {
                 "In every language, start each function and method name with a verb, even one that returns a value: `count_rows`, not `row_count`."
+            }
+            Self::OneWordName => {
+                "A verb alone, such as `Process`, `Handle` or `Run`, is as vague as a bare noun."
+            }
+            Self::LongCondition => "Name each part of a long condition, in tests too.",
+            Self::InnerComment => {
+                "Do not restate or add to a doc comment in a comment inside the code it documents, such as a comment on the first line of a function's body or above a struct's first field."
             }
             Self::Docstring => {
                 "Give every function, method and class a docstring, tests and fixtures included."
@@ -494,6 +612,7 @@ pub(crate) struct TextAtBase {
     files: BTreeSet<PathBuf>,
     /// Holds the definition names of the changed files the branch deleted.
     gone_names: BTreeSet<(&'static str, String)>,
+    conditions: BTreeSet<(&'static str, String)>,
 }
 
 impl TextAtBase {
@@ -517,6 +636,9 @@ impl TextAtBase {
                 self.gone_names.insert(name.clone());
             }
             self.names.insert(name);
+        }
+        for condition in before.list_long_conditions() {
+            self.conditions.insert((language, condition.text));
         }
     }
 
@@ -545,6 +667,13 @@ impl TextAtBase {
 
     fn has_file(&self, file: &Path) -> bool {
         self.files.contains(file)
+    }
+
+    fn has_condition(&self, file: &Path, text: &str) -> bool {
+        let Some(language) = comments::find_language_name(file) else {
+            return false;
+        };
+        self.conditions.contains(&(language, text.to_owned()))
     }
 }
 
@@ -1063,7 +1192,7 @@ mod tests {
                 (
                     "verb-first",
                     "answer.go",
-                    go("func Ledger() {}\n"),
+                    go("func LedgerRows() {}\n"),
                     vec![(
                         Rule::VerbFirst,
                         Outcome::Fails,
@@ -1436,6 +1565,11 @@ mod tests {
                 let detail = format!("\"{word}\" is not an English verb");
                 vec![(Rule::VerbFirst, Outcome::Fails, detail)]
             };
+            let one_word = |word: &str| {
+                let detail = format!("\"{word}\" alone does not say what it does");
+                let outcome = Outcome::Reported(ReportNote::ReportOnly);
+                vec![(Rule::OneWordName, outcome, detail)]
+            };
             let cases = [
                 (
                     "go-constructor",
@@ -1458,7 +1592,7 @@ mod tests {
                 (
                     "go-testimony-needs-verb",
                     "answer_test.go",
-                    go("func Testimony() {}\n"),
+                    go("func TestimonyText() {}\n"),
                     not_a_verb("Testimony"),
                 ),
                 (
@@ -1478,12 +1612,224 @@ mod tests {
                     "lib.rs",
                     "struct Store {\n    root: PathBuf,\n}\n\nimpl Store {\n    fn path(&self) -> PathBuf {\n        self.root.join(\"store\")\n    }\n}\n"
                         .to_owned(),
-                    not_a_verb("path"),
+                    [not_a_verb("path"), one_word("path")].concat(),
                 ),
             ];
 
             for (case, file, source, expected) in cases {
                 assert_eq!(find_in_new_file(file, &source), expected, "{case}");
+            }
+        }
+
+        /// `find_file_style_issues` must fail a function name of one word, and only report a method's.
+        /// Otherwise a name such as `save` would say nothing at its call, or a method whose receiver or interface explains it would fail.
+        #[test]
+        fn fails_one_word_name_but_reports_methods() {
+            let fails = |word: &str| {
+                let detail = format!("\"{word}\" alone does not say what it does");
+                vec![(Rule::OneWordName, Outcome::Fails, detail)]
+            };
+            let reported = |word: &str| {
+                let detail = format!("\"{word}\" alone does not say what it does");
+                let outcome = Outcome::Reported(ReportNote::ReportOnly);
+                vec![(Rule::OneWordName, outcome, detail)]
+            };
+            let cases = [
+                (
+                    "go-function",
+                    "answer.go",
+                    "package review\n\nfunc Save() {}\n",
+                    fails("Save"),
+                ),
+                (
+                    "go-method",
+                    "answer.go",
+                    "package review\n\ntype Store struct{}\n\nfunc (s Store) Save(answer string) {}\n",
+                    reported("Save"),
+                ),
+                (
+                    "python-function",
+                    "answer.py",
+                    "def save():\n    \"\"\"Saves it.\"\"\"\n",
+                    fails("save"),
+                ),
+                (
+                    "python-method",
+                    "answer.py",
+                    "class Store:\n    \"\"\"Holds answers.\"\"\"\n\n    def save(self, answer):\n        \"\"\"Saves it.\"\"\"\n",
+                    reported("save"),
+                ),
+                (
+                    "rust-method",
+                    "lib.rs",
+                    "struct Store;\n\nimpl Store {\n    fn save(&self, answer: u8) {}\n}\n",
+                    reported("save"),
+                ),
+                ("rust-function", "lib.rs", "fn save() {}\n", fails("save")),
+            ];
+
+            for (case, file, source, expected) in cases {
+                assert_eq!(find_in_new_file(file, source), expected, "{case}");
+            }
+        }
+
+        /// `find_file_style_issues` must fail an `if`, `else if`, `elif`, `while` or ternary condition that joins a comparison, computation or call with other arguments, and pass one whose parts are names, fields, plain calls, their negations or `let` bindings.
+        /// Otherwise an agent could merge a condition the skill says to name first, or be stuck on a part no code before the condition can name.
+        #[test]
+        fn fails_long_condition_with_unnamed_part() {
+            let go = |body: &str| {
+                format!("package review\n\nfunc SaveAnswer(err error, first bool) {{\n{body}}}\n")
+            };
+            let python = |body: &str| {
+                format!("def save_answer(ready, rows):\n    \"\"\"Saves it.\"\"\"\n{body}")
+            };
+            let rust =
+                |body: &str| format!("fn save_rows(rows: &[u8], ready: bool) {{\n{body}}}\n");
+            let unnamed = |parts: &str| {
+                let detail = format!("name {parts} before the condition");
+                vec![(Rule::LongCondition, Outcome::Fails, detail)]
+            };
+            let cases = [
+                (
+                    "go-comparison",
+                    "answer.go",
+                    go("\tif err != nil && first {\n\t}\n"),
+                    unnamed("`err != nil`"),
+                ),
+                (
+                    "go-names-and-fields",
+                    "answer.go",
+                    go("\tif first && !s.closed {\n\t}\n"),
+                    vec![],
+                ),
+                (
+                    "go-one-comparison",
+                    "answer.go",
+                    go("\tif err != nil {\n\t}\n"),
+                    vec![],
+                ),
+                (
+                    "go-else-if-and-while",
+                    "answer.go",
+                    go(
+                        "\tif first {\n\t} else if first || len(rows) > 0 {\n\t}\n\tfor first && !done(rows[0]) {\n\t}\n",
+                    ),
+                    [unnamed("`len(rows) > 0`"), unnamed("`!done(rows[0])`")].concat(),
+                ),
+                (
+                    "python-elif-and-ternary",
+                    "answer.py",
+                    python(
+                        "    if ready:\n        pass\n    elif ready and len(rows) > 3:\n        pass\n    size = 1 if ready and not rows else 2\n    size = 1 if ready or rows.count(0) else 2\n",
+                    ),
+                    [unnamed("`len(rows) > 3`"), unnamed("`rows.count(0)`")].concat(),
+                ),
+                (
+                    "python-walrus-binding",
+                    "answer.py",
+                    python("    if (row := rows.pop()) and len(row) > 3:\n        pass\n"),
+                    vec![],
+                ),
+                (
+                    "rust-let-chain",
+                    "lib.rs",
+                    rust(
+                        "    if let Some(row) = rows.first() && *row > 3 {}\n    if let Some(row) = rows.first() && rows.len() > 3 {}\n    if let Some(row) = rows.first() && ready == Some(3) {}\n",
+                    ),
+                    [unnamed("`rows.len() > 3`"), unnamed("`ready == Some(3)`")].concat(),
+                ),
+                (
+                    "rust-group-and-plain-call",
+                    "lib.rs",
+                    rust(
+                        "    while ready && (state.done || rows.len() > 3) {}\n    if ready && is_full(&rows) {}\n",
+                    ),
+                    unnamed("`rows.len() > 3`"),
+                ),
+            ];
+
+            for (case, file, source, expected) in cases {
+                assert_eq!(find_in_new_file(file, &source), expected, "{case}");
+            }
+        }
+
+        /// `find_file_style_issues` must fail a comment on the first line inside a function, method, struct or class that has a doc comment or docstring, but not a nested item's or an enum variant's own doc, a note a tool reads, a test's step or a later comment.
+        /// Otherwise an agent could split what a reader needs between two comments, or be told to move a note Clippy reads.
+        #[test]
+        fn fails_comment_opening_documented_body() {
+            let detail = "fold it into the doc comment or docstring above, or cut it".to_owned();
+            let inner = vec![(Rule::InnerComment, Outcome::Fails, detail)];
+            let cases = [
+                (
+                    "go-struct-field",
+                    "answer.go",
+                    "package review\n\n// Holds one answer.\ntype Answer struct {\n\t// Holds what the user wrote.\n\tText string\n}\n",
+                    inner.clone(),
+                ),
+                (
+                    "go-no-doc-comment",
+                    "answer.go",
+                    "package review\n\ntype Answer struct {\n\t// Holds what the user wrote.\n\tText string\n}\n",
+                    vec![],
+                ),
+                (
+                    "python-after-docstring",
+                    "answer.py",
+                    "def save_answer():\n    \"\"\"Saves it.\"\"\"\n    # Takes the lock first.\n    lock()\n",
+                    inner.clone(),
+                ),
+                (
+                    "python-later-comment",
+                    "answer.py",
+                    "def save_answer():\n    \"\"\"Saves it.\"\"\"\n    lock()\n    # Writes once the lock is held.\n    write()\n",
+                    vec![],
+                ),
+                (
+                    "rust-function-under-attribute",
+                    "lib.rs",
+                    "/// Saves the answer.\n#[inline]\nfn save_answer() {\n    // Takes the lock first.\n    lock();\n}\n",
+                    inner.clone(),
+                ),
+                (
+                    "go-type-in-function",
+                    "answer.go",
+                    "package review\n\n// Saves the answer.\nfunc SaveAnswer() {\n\t// Holds one saved row.\n\ttype savedRow struct{}\n}\n",
+                    vec![],
+                ),
+                (
+                    "python-def-in-def",
+                    "answer.py",
+                    "def save_answer():\n    \"\"\"Saves it.\"\"\"\n    # Sorts the rows by time.\n    def sort_rows():\n        \"\"\"Sorts them.\"\"\"\n",
+                    vec![],
+                ),
+                (
+                    "rust-struct-in-function",
+                    "lib.rs",
+                    "/// Reads the saved status.\nfn read_status() {\n    /// Holds only the status field.\n    struct SavedStatus {\n        status: u8,\n    }\n}\n",
+                    vec![],
+                ),
+                (
+                    "rust-enum-variant",
+                    "lib.rs",
+                    "/// Says how a save ended.\nenum Saved {\n    /// Wrote every answer.\n    Done,\n}\n",
+                    vec![],
+                ),
+                (
+                    "rust-safety-note",
+                    "lib.rs",
+                    "/// Stops the child.\nfn stop_child() {\n    // SAFETY: the child is ours.\n    unsafe { kill() }\n}\n",
+                    vec![],
+                ),
+                (
+                    "rust-test-step",
+                    "lib.rs",
+                    "/// Keeps the answer.\n#[test]\nfn saves_answer() {\n    // Writes one answer.\n    save_answer();\n}\n",
+                    vec![],
+                ),
+            ];
+
+            for (case, file, source, expected) in cases {
+                assert_eq!(find_in_new_file(file, source), expected, "{case}");
             }
         }
     }
@@ -1556,6 +1902,9 @@ mod tests {
             Rule::CommentColon,
             Rule::SevenWords,
             Rule::VerbFirst,
+            Rule::OneWordName,
+            Rule::LongCondition,
+            Rule::InnerComment,
             Rule::Docstring,
             Rule::SummaryLine,
             Rule::TestWhy,

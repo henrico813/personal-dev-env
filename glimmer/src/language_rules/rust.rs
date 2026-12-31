@@ -9,11 +9,13 @@ use std::path::Path;
 
 use tree_sitter::{Language, Node};
 
+use super::conditions::{self, PartShape, is_plain_call, list_named_children};
 use super::{
-    LanguageRules, format_if_old_is_formatted, is_inside, line_comments, nodes_starting_at,
+    LanguageRules, find_first_filled_line, format_if_old_is_formatted, is_inside, line_comments,
+    nodes_starting_at,
 };
 use crate::shared::Error;
-use crate::shared::comments::{CommentStyle, Definition, NameCheck};
+use crate::shared::comments::{BodyLines, CommentStyle, Definition, LongCondition, NameCheck};
 use crate::shared::style_rules::Rule;
 
 /// Words that start a comment line a tool reads, in any case.
@@ -110,6 +112,10 @@ impl LanguageRules for RustRules {
                     name_check: choose_name_check(node, source),
                     name,
                     docstring: None,
+                    is_method: node
+                        .parent()
+                        .and_then(|list| list.parent())
+                        .is_some_and(|item| matches!(item.kind(), "impl_item" | "trait_item")),
                 });
             }
             let mut cursor = node.walk();
@@ -117,6 +123,43 @@ impl LanguageRules for RustRules {
             nodes.extend(children.into_iter().rev());
         }
         definitions
+    }
+
+    fn list_long_conditions(&self, root: Node, source: &str) -> Vec<LongCondition> {
+        conditions::list_long_conditions(root, source, find_condition, read_condition_part)
+    }
+
+    /// Returns the first line inside each function, method, struct and union.
+    fn list_body_lines(&self, _file: &Path, root: Node, source: &str) -> Vec<BodyLines> {
+        let mut bodies = Vec::new();
+        let mut nodes = vec![root];
+        while let Some(node) = nodes.pop() {
+            nodes.extend(list_named_children(node));
+            let is_function = node.kind() == "function_item";
+            let is_type = matches!(node.kind(), "struct_item" | "union_item");
+            let name = if is_function {
+                name_function(node, source).filter(|_| !is_test_function(node, source))
+            } else if is_type {
+                name_item(node, source)
+            } else {
+                None
+            };
+            let (Some(name), Some(body)) = (name, node.child_by_field_name("body")) else {
+                continue;
+            };
+            if opens_with_item(body) {
+                continue;
+            }
+            let (open, close) = (body.start_position().row, body.end_position().row);
+            if let Some(first_inner_line) = find_first_filled_line(source, open, close) {
+                bodies.push(BodyLines {
+                    name,
+                    doc_end_line: find_doc_end_line(node, source),
+                    first_inner_line,
+                });
+            }
+        }
+        bodies
     }
 
     fn style_rules(&self) -> &'static [Rule] {
@@ -127,6 +170,9 @@ impl LanguageRules for RustRules {
             Rule::StartsWithName,
             Rule::SevenWords,
             Rule::VerbFirst,
+            Rule::OneWordName,
+            Rule::LongCondition,
+            Rule::InnerComment,
         ]
     }
 
@@ -177,6 +223,102 @@ impl LanguageRules for RustRules {
             })
             .collect();
         bodies.map_or_else(Vec::new, |bodies| find_doc_test_blocks(&bodies))
+    }
+}
+
+/// Returns the line, counting from 1, just above `item` and the attributes
+/// over it, where its doc comment would end.
+fn find_doc_end_line(item: Node, source: &str) -> usize {
+    let top = successors(item.prev_named_sibling(), Node::prev_named_sibling)
+        .take_while(|node| node.kind() == "attribute_item" && !is_doc_attribute(*node, source))
+        .last()
+        .unwrap_or(item);
+    top.start_position().row
+}
+
+/// Returns the condition of an `if` or a `while`.
+fn find_condition(node: Node) -> Option<Node> {
+    match node.kind() {
+        "if_expression" | "while_expression" => node.child_by_field_name("condition"),
+        _ => None,
+    }
+}
+
+/// Says what one node of a Rust condition is. A `*` that reads a reference, as
+/// in `*done`, counts as the plain name it reads.
+fn read_condition_part<'tree>(node: Node<'tree>, source: &str) -> PartShape<'tree> {
+    let operator = node
+        .child_by_field_name("operator")
+        .map(|operator| &source[operator.byte_range()]);
+    match (node.kind(), operator) {
+        ("binary_expression", Some("&&" | "||"))
+        | ("let_chain" | "parenthesized_expression", _) => {
+            PartShape::Joins(list_named_children(node))
+        }
+        ("let_condition", _) => {
+            let pattern = node.child_by_field_name("pattern");
+            PartShape::Binds(
+                pattern.map_or_else(Vec::new, |pattern| list_bound_names(pattern, source)),
+            )
+        }
+        ("unary_expression", _) => {
+            let mark = node.child(0).map(|mark| &source[mark.byte_range()]);
+            let negates_or_reads = matches!(mark, Some("!" | "*"));
+            let reads_name = node.named_child(0).is_some_and(is_named_part);
+            if negates_or_reads && reads_name {
+                PartShape::Named
+            } else {
+                PartShape::Unnamed
+            }
+        }
+        _ if is_named_part(node) => PartShape::Named,
+        _ => PartShape::Unnamed,
+    }
+}
+
+/// Returns true when the first code in a body, past its attributes, is an item
+/// such as a nested `fn` or `struct`, whose own doc comment may sit on the
+/// line above it.
+fn opens_with_item(body: Node) -> bool {
+    list_named_children(body)
+        .into_iter()
+        .find(|child| !child.is_extra() && child.kind() != "attribute_item")
+        .is_some_and(|child| child.kind().ends_with("_item"))
+}
+
+/// Returns the names a `let` pattern binds, leaving out the type it matches,
+/// such as `Some` in `Some(row)`.
+fn list_bound_names(pattern: Node, source: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut nodes = vec![pattern];
+    while let Some(node) = nodes.pop() {
+        if node.kind() == "identifier" {
+            names.push(source[node.byte_range()].to_owned());
+        }
+        let matched_type = node.child_by_field_name("type");
+        nodes.extend(
+            list_named_children(node)
+                .into_iter()
+                .filter(|child| Some(*child) != matched_type),
+        );
+    }
+    names
+}
+
+/// Returns true for a plain name, a field, or a call to one with plain
+/// arguments.
+fn is_named_part(node: Node) -> bool {
+    is_plain_name(node) || is_plain_call(node, is_plain_name)
+}
+
+/// Returns true for a name, a path such as `Self::LIMIT`, a field of one, such
+/// as `self.done`, or a reference to one, such as `&job`.
+fn is_plain_name(node: Node) -> bool {
+    match node.kind() {
+        "identifier" | "self" | "scoped_identifier" => true,
+        "field_expression" => node.child_by_field_name("value").is_some_and(is_plain_name),
+        "reference_expression" => node.child_by_field_name("value").is_some_and(is_plain_name),
+        _ => false,
     }
 }
 
