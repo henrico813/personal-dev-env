@@ -117,6 +117,9 @@ pub struct InMemoryHerdr {
     /// Each `prompt` call, as the agent name and the text, failed ones
     /// included.
     pub prompts: RefCell<Vec<(String, String)>>,
+    /// Each `prompt` and `prompt_without_wait` call in call order, as
+    /// the method name, agent name and text.
+    pub prompt_order: RefCell<Vec<(&'static str, String, String)>>,
     /// The agent name of each `press_enter` call.
     pub pressed: RefCell<Vec<String>>,
     /// Each `create_workspace` call.
@@ -227,10 +230,22 @@ impl Herdr for InMemoryHerdr {
         self.prompts
             .borrow_mut()
             .push((name.to_owned(), text.to_owned()));
+        self.prompt_order
+            .borrow_mut()
+            .push(("prompt", name.to_owned(), text.to_owned()));
         if let Some(on_prompt) = &self.on_prompt {
             on_prompt();
         }
         self.take_failure("prompt")
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.prompt_order.borrow_mut().push((
+            "prompt_without_wait",
+            name.to_owned(),
+            text.to_owned(),
+        ));
+        self.take_failure("prompt_without_wait")
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
@@ -499,6 +514,10 @@ impl Herdr for &InMemoryHerdr {
 
     fn prompt(&self, name: &str, text: &str) -> Result<(), HerdrError> {
         (**self).prompt(name, text)
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        (**self).prompt_without_wait(name, text)
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {

@@ -257,6 +257,23 @@ mod herdr_cli {
         );
     }
 
+    /// A slash command such as `/rename` starts no turn, so `--wait`
+    /// would time out and fail an Antigravity launch.
+    #[test]
+    fn herdr_cli_prompt_without_wait_omits_wait() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("herdr", OK_ANSWER, "", 0);
+        let herdr = HerdrCli::new(script.clone(), None, folder.path().join("herdr.sock"));
+        let text = "/rename demo-kb-007-agy Retry failed uploads";
+
+        herdr.prompt_without_wait("demo-kb-007-agy", text).unwrap();
+
+        assert_eq!(
+            read_script_calls(&script),
+            [["agent", "prompt", "demo-kb-007-agy", text]]
+        );
+    }
+
     /// `run_handoff` makes a tab with `HUB_RUN` set and starts the next
     /// hub in that tab's pane. A pane ID read from the wrong field, or
     /// the model passed before `--`, starts nothing or the wrong model.

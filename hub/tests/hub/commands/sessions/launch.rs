@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use hub::external::cards::{CardNote, SkippedNote, Stage};
 use hub::external::herdr::{Agent, AgentKind, AgentStatus, HerdrCode, Workspace};
 use hub::external::programs::{SessionRef, pi};
-use hub::sessions::launching::{LaunchMode, LaunchRequest, run_launch};
+use hub::sessions::launching::{LaunchMode, LaunchRequest, WorkerStart, run_launch};
 use hub::shared::HubError;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::commands::{make_invocation, run_hub};
 use crate::common::{
@@ -93,7 +93,9 @@ fn launch_worker(
         name: worker.parse().unwrap(),
         handoff: handoff.to_owned(),
         mode: LaunchMode::Worker {
-            model: MODEL.to_owned(),
+            start: WorkerStart::OpenCode {
+                model: MODEL.to_owned(),
+            },
             workspace: workspace.map(str::to_owned),
         },
         cwd: test_tools.path().to_owned(),
@@ -530,6 +532,7 @@ fn run_launch_warns_when_card_is_missing() {
 fn run_launch_error_names_finished_steps() {
     struct Case {
         name: &'static str,
+        agy: bool,
         herdr_failure: Option<&'static str>,
         note_error: Option<&'static str>,
         link_error: Option<&'static str>,
@@ -538,6 +541,7 @@ fn run_launch_error_names_finished_steps() {
     let cases = [
         Case {
             name: "start-fails-after-move",
+            agy: false,
             herdr_failure: Some("start_agent"),
             note_error: None,
             link_error: None,
@@ -545,6 +549,7 @@ fn run_launch_error_names_finished_steps() {
         },
         Case {
             name: "card-note-fails",
+            agy: false,
             herdr_failure: None,
             note_error: Some("card: vault is offline"),
             link_error: None,
@@ -552,6 +557,7 @@ fn run_launch_error_names_finished_steps() {
         },
         Case {
             name: "session-link-fails",
+            agy: false,
             herdr_failure: None,
             note_error: None,
             link_error: Some("card: no session yet"),
@@ -568,11 +574,106 @@ fn run_launch_error_names_finished_steps() {
         test_tools.cards.note_error = case.note_error.map(str::to_owned);
         test_tools.cards.link_error = case.link_error.map(str::to_owned);
 
-        let error = launch_worker(&test_tools, "demo-kb-007-impl", &handoff, None).unwrap_err();
+        let launched = if case.agy {
+            launch_agy_worker(&test_tools, "demo-kb-007-impl", &handoff, test_tools.path())
+        } else {
+            launch_worker(&test_tools, "demo-kb-007-impl", &handoff, None)
+        };
+        let error = launched.unwrap_err();
 
         let HubError::PartlyDone { done, .. } = &error else {
             panic!("{}: expected a partly done error, got {error}", case.name);
         };
         assert_eq!(done, case.done, "{}", case.name);
     }
+}
+
+/// Runs `run_launch` for an Antigravity worker on its default model in
+/// CWD.
+fn launch_agy_worker(
+    test_tools: &TestTools,
+    worker: &str,
+    handoff: &Path,
+    cwd: &Path,
+) -> Result<Vec<String>, HubError> {
+    let request = LaunchRequest {
+        name: worker.parse().unwrap(),
+        handoff: handoff.to_owned(),
+        mode: LaunchMode::Worker {
+            start: WorkerStart::Agy { model: None },
+            workspace: None,
+        },
+        cwd: cwd.to_owned(),
+    };
+    run_launch(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &request,
+        &make_time("2026-11-11T22:14:00+00:00[UTC]"),
+    )
+    .map(|outcome| outcome.lines)
+}
+
+/// An Antigravity worker in a new folder must skip tool approval and
+/// folder trust prompts, or it waits for a person who is not there. The
+/// trusted folder must reach Antigravity unchanged, or the trust prompt
+/// comes back.
+#[test]
+fn run_launch_starts_agy_skipping_both_prompts() {
+    let (test_tools, handoff) = make_launch_tools();
+    let folder = test_tools.path().join("new-worktree");
+    fs::create_dir(&folder).unwrap();
+
+    launch_agy_worker(&test_tools, "docs-agy", &handoff, &folder).unwrap();
+
+    let started = test_tools.herdr.started.borrow();
+    assert_eq!(started[0].kind, "agy");
+    assert_eq!(
+        started[0].args[..2],
+        ["--dangerously-skip-permissions", "--settings"]
+    );
+    let settings: Value = serde_json::from_str(&started[0].args[2]).unwrap();
+    assert_eq!(
+        settings["trustedWorkspaces"],
+        json!([folder.to_str().unwrap()])
+    );
+}
+
+/// Antigravity has no title flag, so `/rename` goes first, without a
+/// wait, and the handoff prompt after it. A card's agy worker gets no
+/// session link, since Herdr reports no session ID and `card link`
+/// would fail every launch, but it still gets its card note.
+#[test]
+fn run_launch_renames_agy_skips_link() {
+    let (mut test_tools, handoff) = make_launch_tools();
+    let card = CardNote {
+        title: "Retry failed uploads".to_owned(),
+        ..CardNote::default()
+    };
+    test_tools
+        .cards
+        .card_notes
+        .insert("DEMO-KB-007".to_owned(), card);
+
+    launch_agy_worker(&test_tools, "demo-kb-007-agy", &handoff, test_tools.path()).unwrap();
+
+    let order = test_tools.herdr.prompt_order.borrow();
+    assert_eq!(
+        order[0],
+        (
+            "prompt_without_wait",
+            "demo-kb-007-agy".to_owned(),
+            "/rename demo-kb-007-agy Retry failed uploads".to_owned(),
+        )
+    );
+    assert_eq!(order[1].0, "prompt");
+    assert!(order[1].2.contains(&handoff.display().to_string()));
+    assert_eq!(
+        *test_tools.cards.notes.borrow(),
+        [(
+            "DEMO-KB-007".to_owned(),
+            format!("Handoff {}", handoff.display()),
+        )]
+    );
+    assert!(test_tools.cards.links.borrow().is_empty());
 }

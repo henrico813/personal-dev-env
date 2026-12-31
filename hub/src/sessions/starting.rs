@@ -10,7 +10,7 @@ use std::process::Command;
 use jiff::Zoned;
 use serde::Deserialize;
 
-use super::launching::{LaunchMode, LaunchRequest, launch_with_source};
+use super::launching::{LaunchMode, LaunchRequest, WorkerStart, launch_with_source};
 use crate::board::card_state::{CardFacts, Readiness, derive_card_state};
 use crate::external::cards::{CardKey, CardNote, ListedCard, Stage};
 use crate::shared::Outcome;
@@ -162,7 +162,9 @@ pub fn run_start(
         name,
         handoff,
         mode: LaunchMode::Worker {
-            model: model.clone(),
+            start: WorkerStart::OpenCode {
+                model: model.clone(),
+            },
             workspace: None,
         },
         cwd: row.repo,
