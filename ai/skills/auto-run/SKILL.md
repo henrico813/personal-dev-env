@@ -34,11 +34,14 @@ hubs follow `herdr-hub`; this skill says what differs in a run.
 The user's rules for every run:
 
 - The front hub picks the cards, and the user edits the list.
-- The run starts only when the user replies `approve run N`, where N
-  is the run's number. That reply also lets the workers push their
-  branches and file requests to open pull requests. A request is a
-  `pde-gh-write` command that opens the pull request only after the
-  user approves it in Herdr or in Moshi, the phone app that shows it.
+- The run starts only after the user approves the run's approval
+  request, which shows the run's cards and tier. The user answers it
+  in the Herdr popup, in Moshi, the phone app that shows it, or with
+  `pde-pr-approve` in a terminal. No words in chat approve a run, and
+  no agent answers that request. The yes also lets the workers push
+  their branches and file requests to open pull requests. Each of
+  those is a `pde-gh-write` command that opens the pull request only
+  after the user approves it the same way.
 - Each card stops at a pull request the user can read and review, or
   at a question for the user. The user reviews each pull request
   before it merges.
@@ -130,8 +133,8 @@ The user's rules for every run:
    know. When the user says they are away, save it with `hub away`,
    as herdr-hub's [away.md](../herdr-hub/references/away.md) says.
    Never write that they are away, or when they will be back, in a
-   file or with `hub note`. Then send the briefing, by
-   `status-updates`, as that turn's only message:
+   file or with `hub note`. Then send this briefing, by
+   `status-updates`, and go on to step 7 in the same turn:
 
        Auto run 2: 3 cards run without you.
        1. demo, DEMO-007: failed uploads retry by themselves.
@@ -154,8 +157,9 @@ The user's rules for every run:
        Merges wait for your yes after you review.
        Watch: say "status update" at any time. The end brief comes
        when every card has stopped.
-       Reply "approve run 2", or edit the list. You may say the
-       number in words, such as "approve run two".
+       Approve the run in Herdr or Moshi. The run's approval
+       request there lists these cards and the tier. To change the
+       list or the tier, tell me.
 
    For a T2 or T3 run, also say that a plan that changes what the
    user sees daily, or adds a name the user types or reads, stops as
@@ -163,46 +167,39 @@ The user's rules for every run:
    review. The user reviews each other pull request before it
    merges, as pr-loop.md's Plans that wait says.
 
-7. When the user replies, pass what they said, with the run number in
-   digits:
+7. Right after the briefing, ask the user to approve the run:
 
-       hub auto approve --run "<run folder>" N "<the user's reply>"
+       hub auto approve --run "<run folder>" \
+         --hub-run "<your run folder>"
 
-   It saves the list and the reply in `approved.md` only when the
-   reply is `approve run N`. When the user dictates the number in
-   words, such as "Approve Run twenty three." for run 23, pass
-   `approve run 23`. Never ask the user to say an approval they
-   already gave. Any reply that is not an approval, such as "go" or
-   "yes", approves nothing and exits 3: make the edits it asks for,
-   check the list again, and send the briefing again.
+   `<run folder>` is the auto run's folder. `<your run folder>` is
+   your own run folder as the front hub, where your `hub next` runs.
+   The command files the run's approval request, which shows the
+   run's number, tier and cards. The user answers it in the Herdr
+   popup, in Moshi, or in a terminal with `pde-pr-approve`. Only the
+   user's yes writes `approved.md`. Never write that file or answer
+   the request, as `ai/AGENTS.md` says of every approval request.
 
-   `approved.md` keeps run.md's whole text, so it keeps the run tier.
-   When the user asks for another tier, change the `Run tier:` line,
-   check the list again, and send the briefing again.
-
-   When the user approved the run in their own words before the
-   briefing, such as before going away, pass those words instead:
-
-       hub auto approve --run "<run folder>" --given N "<the words>"
-
-   They pass only when they name by key every card under `## Run`
-   and no other card. The check reads card keys only. The run tier
-   the user approved is the `Run tier:` line in `approved.md`. Never
-   write `approved.md` by hand; when the words fail, the run waits
-   for `approve run N`.
+   On exit 0 the user said yes, so start the run as "Start the run"
+   says. Any other exit writes no `approved.md`, so start nothing and
+   act as [references/approval-wait.md](references/approval-wait.md)
+   says. After exit 3, no answer yet, end your turn with no further
+   chat message. When the user answers the briefing in chat, such as
+   "go", run the command again to read the request's answer.
 
 ## Start the run (front hub)
 
-Once `approved.md` exists, start the auto hub, agent `auto-hub-<N>`,
-by `herdr-handoff`, in its own workspace labeled `auto run <N>`, on
-the model of the last live `--model '...'` rule that
-`hub rules --run "<your run folder>"` prints. Skip `hub launch`,
-since the auto hub owes only its end brief and must get no report
-prods. Its handoff says only: load `auto-run` and `herdr-hub`; you
-are the auto hub of run N; the run folder; the front hub's name and
-run folder; each rule that ends at a set time, with its end time;
-your live `--model` rule and any live `--regent-model` rule; and
-any other rule the user gave for this run.
+Once `approved.md` exists, check `herdr workspace list`. A workspace
+labeled `auto run <N>` means the run has started, so start nothing.
+Otherwise start the auto hub, agent `auto-hub-<N>`, by `herdr-handoff`,
+in its own workspace labeled `auto run <N>`, on the model of the last
+live `--model '...'` rule that `hub rules --run "<your run folder>"`
+prints. Skip `hub launch`, since the auto hub owes only its end brief
+and must get no report prods. Its handoff says only: load `auto-run` and
+`herdr-hub`; you are the auto hub of run N; the run folder; the front
+hub's name and run folder; each rule that ends at a set time, with its
+end time; your live `--model` rule and any live `--regent-model` rule;
+and any other rule the user gave for this run.
 
 ## During the run (front hub)
 
@@ -451,6 +448,9 @@ hub has sent its end brief; wait for that brief, then run it again.
   for the briefs of planners and reviewers.
 - [references/pitfalls.md](references/pitfalls.md): read as a worker
   when something goes wrong.
+- [references/approval-wait.md](references/approval-wait.md): read as
+  the front hub when `hub auto approve` exits non-zero, on a late yes,
+  a yes in chat, or a changed list or tier.
 - [references/evaluation.md](references/evaluation.md): read only
   when testing or revising this skill.
 

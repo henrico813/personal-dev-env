@@ -5,7 +5,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use hub::decisions::rules::AdapterStep::Run;
+use hub::decisions::adapters::AdapterStep::Run;
 use hub::decisions::rules::{RuleChange, run_rule_change, run_rules};
 use hub::external::cards::Stage;
 use hub::external::herdr::AgentStatus;

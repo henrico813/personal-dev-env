@@ -203,7 +203,7 @@ Copy old rules, or approve hand-written
 
 ## hub approval
 
-Check or write a rule change
+Check or write an approval
 
 `hub approval <STEP>`
 
@@ -401,14 +401,12 @@ Compare run.md against the todo cards
 
 ## hub auto approve
 
-Save run.md with the user's reply
+Ask the user to approve run.md
 
-`hub auto approve [OPTIONS] <NUMBER> <REPLY>`
+`hub auto approve [OPTIONS] --hub-run <DIR>`
 
-- `<NUMBER>`: The run's number
-- `<REPLY>`: The user's reply, word for word
 - `--run <DIR>`: The auto run's folder
-- `--given`: The reply is the user's own words naming exactly the run's cards, not `approve run N`
+- `--hub-run <DIR>`: Your own run folder, where hub next prints a later yes
 
 ## hub auto now
 

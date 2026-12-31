@@ -1,8 +1,11 @@
 //! Reads the flags of `hub auto`.
 
-use crate::auto::{self, AutoApproval};
+use std::path::{Path, PathBuf};
+
+use crate::auto;
 use crate::commands::cli::AutoRunArg;
 use crate::commands::invocation::Invocation;
+use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Outcome};
 
 #[derive(clap::Args)]
@@ -34,24 +37,23 @@ pub enum AutoStep {
         #[command(flatten)]
         run: AutoRunArg,
     },
-    /// Save run.md with the user's reply
+    /// Ask the user to approve run.md
     ///
-    /// Saves the checked run.md with the user's reply, once. The reply
-    /// has to be approve run N, word for word, unless --given says the
-    /// user's own words name exactly the run's cards. Run it when the
-    /// user answers the run's question.
-    #[command(after_help = "Example: hub auto approve 2 \\\n  \"approve run 2\" --run /tmp/run2")]
+    /// Files the checked run.md as an approval request that shows the
+    /// run's cards and tier. The user answers in the Herdr popup, on
+    /// the phone or with pde-pr-approve, and a yes saves approved.md.
+    /// Exit 3 means no answer yet. After a late yes, hub next in your
+    /// hub prints auto run approved. Run it right after the run's
+    /// briefing.
+    #[command(
+        after_help = "Example: hub auto approve \\\n  --run ~/.local/state/herdr-hub.a2 \\\n  --hub-run ~/.local/state/herdr-hub.c1a"
+    )]
     Approve {
         #[command(flatten)]
         run: AutoRunArg,
-        /// The reply is the user's own words naming exactly the run's
-        /// cards, not `approve run N`
-        #[arg(long)]
-        given: bool,
-        /// The run's number
-        number: u32,
-        /// The user's reply, word for word
-        reply: String,
+        /// Your own run folder, where hub next prints a later yes
+        #[arg(long, value_name = "DIR")]
+        hub_run: PathBuf,
     },
     /// Write and print brief-now.md
     ///
@@ -72,20 +74,14 @@ pub fn run(args: &AutoArgs, invocation: &Invocation<'_>) -> Result<Outcome, HubE
     match &args.step {
         AutoStep::Todo { run } => auto::run_auto_todo(tools, &invocation.find_auto_run(run)?),
         AutoStep::Check { run } => auto::run_auto_check(tools, &invocation.find_auto_run(run)?),
-        AutoStep::Approve {
-            run,
-            given,
-            number,
-            reply,
-        } => {
-            let run = invocation.find_auto_run(run)?;
-            let approval = AutoApproval {
-                number: *number,
-                reply: reply.clone(),
-                given: *given,
-            };
-            auto::run_auto_approve(tools, &run, &approval, now)
-        }
+        // pdev's `request` asks the user and runs `hub approval` after a yes.
+        AutoStep::Approve { run, hub_run } => auto::run_auto_approve(
+            tools,
+            &invocation.find_auto_run(run)?,
+            &RunFolder::open(hub_run)?,
+            Path::new("request"),
+            now,
+        ),
         AutoStep::Now { run } => auto::run_auto_now(tools, &invocation.find_auto_run(run)?, now),
     }
 }

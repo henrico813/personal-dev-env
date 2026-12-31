@@ -14,11 +14,9 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
 
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -29,6 +27,7 @@ use super::approval_adapter::{
 };
 use super::import::find_unapproved_rules;
 use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, read_sorted_rules};
+use crate::decisions::adapters::find_request_id;
 use crate::external::requests::REQUEST_EXPIRY;
 use crate::sessions::facts;
 use crate::shared::Outcome;
@@ -36,7 +35,7 @@ use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
 use crate::shared::{HubError, Tools};
 
 /// The tool name pdev finds the adapter `hub approval` by.
-const RULES_TOOL: &str = "hub-rules";
+pub(crate) const RULES_TOOL: &str = "hub-rules";
 /// Goes before the tool's name, and asks again after a run that failed and
 /// changed nothing.
 const RETRY_OPTION: &str = "--retry";
@@ -46,9 +45,6 @@ const STANDARD_INPUT: &str = "/dev/stdin";
 /// Takes the place of `ASK_AGAIN` after a write that failed. A plain rerun
 /// reads the saved failure again, so only `--retry` asks again.
 const ASK_AGAIN_WITH_RETRY: &str = "Then run this command with --retry, which asks the user again.";
-
-/// A request's ID as pdev prints it, the 64 hex digits of a SHA-256.
-static REQUEST_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[0-9a-f]{64}\b").unwrap());
 
 /// One command that asks the user to change a rule. A `number` is the
 /// rule's number in the list that `hub rules` prints.
@@ -647,14 +643,6 @@ fn send_ask_to_program(
         stdout: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
-}
-
-/// Returns the ID of the request that the approval program named on its
-/// standard error, which is the SHA-256 that pdev names the request by.
-fn find_request_id(stderr: &str) -> Option<String> {
-    REQUEST_ID
-        .find(stderr)
-        .map(|found| found.as_str().to_owned())
 }
 
 /// Says what the agent does while the user has not answered. Hub cannot

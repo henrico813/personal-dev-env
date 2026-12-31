@@ -13,10 +13,11 @@ mod waiting;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hub::decisions::rules::AdapterStep::{self, Prepare, Run};
-use hub::decisions::rules::run_approval_adapter;
+use hub::decisions::adapters::AdapterStep::{self, Prepare, Run};
+use hub::decisions::adapters::run_approval_adapter;
 use hub::external::cards::{CardKey, CardNote, OpenItem};
 use hub::external::herdr::AgentStatus;
+use jiff::Zoned;
 use serde_json::{Value, json};
 
 use crate::common::{TestTools, make_agent};
@@ -82,7 +83,7 @@ pub fn make_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
 /// Sends `call_text` to `hub approval` and returns its reply. `runs_folder`
 /// is the folder hubs make their run folders in.
 pub fn send_call(runs_folder: &Path, step: AdapterStep, call_text: &str) -> Value {
-    let outcome = run_approval_adapter(step, call_text, runs_folder).unwrap();
+    let outcome = run_approval_adapter(step, call_text, runs_folder, &Zoned::now()).unwrap();
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
 

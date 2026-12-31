@@ -148,6 +148,14 @@ pub(crate) enum EventKind {
         #[serde(default)]
         hub: String,
     },
+    /// The hub whose event log this is asks the user, with
+    /// `run_auto_approve`, to approve the auto run in `folder`. It is
+    /// written before the user is asked.
+    AutoRunAsked { folder: PathBuf },
+    /// The hub whose event log this is learned the answer for the auto run
+    /// in `folder`. `run_auto_approve` read it, or `run_next` printed that
+    /// the run is approved.
+    AutoRunAnswerRead { folder: PathBuf },
     /// NAME's tab `tab` closed after its parked record was saved.
     Parked {
         name: String,
@@ -344,6 +352,9 @@ pub(crate) struct Memory {
     /// that hub, already named as left without a handoff. Each new hub
     /// hears once of every old hub still open.
     pub unadopted_seen: BTreeSet<(String, String)>,
+    /// The folder of each auto run this hub asked the user to approve,
+    /// until the hub learns the answer.
+    pub asked_runs: BTreeSet<PathBuf>,
     /// Each worker the watch watches, by name.
     pub workers: BTreeMap<String, AddedWorker>,
     /// The `since` of each name's last unanswered prod.
@@ -515,6 +526,12 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             }
             EventKind::UnadoptedHubSeen { old, hub } => {
                 memory.unadopted_seen.insert((hub, old));
+            }
+            EventKind::AutoRunAsked { folder } => {
+                memory.asked_runs.insert(folder);
+            }
+            EventKind::AutoRunAnswerRead { folder } => {
+                memory.asked_runs.remove(&folder);
             }
             EventKind::WorkerAdded {
                 name,

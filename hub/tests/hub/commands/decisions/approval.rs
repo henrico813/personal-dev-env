@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use hub::decisions::rules::AdapterStep::{Prepare, Run};
+use hub::decisions::adapters::AdapterStep::{Prepare, Run};
 use serde_json::{Value, json};
 
 use crate::commands::decisions::{

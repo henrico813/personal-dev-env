@@ -60,6 +60,12 @@ var adapterFiles = []struct {
 		args:    []any{"approval"},
 	},
 	{
+		file:    "hub-auto-run.json.tmpl",
+		tool:    "hub-auto-run",
+		program: "hub",
+		args:    []any{"approval"},
+	},
+	{
 		file:    "terms.json.tmpl",
 		tool:    "terms",
 		program: "terms",

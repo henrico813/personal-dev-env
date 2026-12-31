@@ -124,9 +124,9 @@ when a worker got a reminder or `hub next` printed `missed report`. When
 with `hub next`. An auto hub, which never messages the user, lists the
 reason in its end brief instead.
 
-Keep one `hub next` running in the background at all times, started
-once the first session works. In a regent hub, run it as
-regent-hub.md's Wake on news says instead:
+Keep one `hub next` always running in the background, started once the
+first session works, or earlier as `auto-run`'s approval-wait.md says.
+In a regent hub, run it as regent-hub.md's Wake on news says instead:
 
     hub next --run "<run folder>"
 
@@ -157,8 +157,8 @@ are off by default. Most lines end with your own context, such as
 - `blocked <name>`: the session is in the `blocked` Herdr agent state,
   at an approval or question. Handle it as Waiting on the user says.
   Each blocked state prints once, so it does not wake you again.
-- Any other line, such as `not sent`, `unsure` or
-  `no hub handoff`: handle it as
+- Any other line, such as `not sent`, `unsure`, `no hub handoff` or
+  `auto run approved`: handle it as
   [references/hub-next-lines.md](references/hub-next-lines.md) says.
   It also covers a session on another machine, which `hub next` misses.
 - `to-close <names>: <why>; run hub clean`, or the same with `to-park`:

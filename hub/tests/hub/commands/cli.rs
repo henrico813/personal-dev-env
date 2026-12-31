@@ -11,12 +11,11 @@ use crate::common::TempFolder;
 /// stopped command (3) apart by exit code, and a tool failure also
 /// shows Herdr's or `card`'s own words. The `no-report` case finds its
 /// run folder through `HUB_RUN` alone, as a worker's pane gives it.
-/// The `auto-other-reply` case also checks that `hub auto approve`
-/// takes the run number before the reply. The `auto-no-run` case
-/// checks that `hub auto` steps never search for a folder, since a
-/// search would write into the user's usual hub's folder. The
-/// `board-json-card` case checks that `hub board --json` still exits 0
-/// when `card` fails, since the failure goes into its reply instead.
+/// The `auto-no-run` case checks that `hub auto` steps never search for
+/// a folder, since a search would write into the user's usual hub's
+/// folder. The `board-json-card` case checks that `hub board --json`
+/// still exits 0 when `card` fails, since the failure goes into its
+/// reply instead.
 /// The `board-todo-dump` case checks that `--todo` fails beside a flag
 /// that excludes `--json`, since clap would otherwise drop `--todo`
 /// without a word.
@@ -212,15 +211,6 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: false,
             exit_code: 2,
             says: "--todo",
-        },
-        Case {
-            name: "auto-other-reply",
-            herdr_stdout: "",
-            herdr_exit_code: 0,
-            args: &["auto", "approve", "2", "go"],
-            hub_run: true,
-            exit_code: 3,
-            says: "hub: the reply is not 'approve run 2'; nothing was approved\n",
         },
         Case {
             name: "launch-needs-model",

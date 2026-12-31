@@ -32,7 +32,8 @@ use crate::external::cards::{CardKey, ListedCard, Stage};
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
 use crate::shared::{HubError, Outcome, Tools};
 
-pub use approval_adapter::{AdapterStep, run_approval_adapter};
+pub(crate) use approval_adapter::{prepare_rule_change, write_approved_change};
+pub(crate) use change::RULES_TOOL;
 pub use change::{RuleChange, run_rule_change};
 pub use import::copy_approved_rules;
 

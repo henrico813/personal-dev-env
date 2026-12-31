@@ -374,7 +374,7 @@ impl CardKey {
     }
 
     /// Returns every key named in free text, in any case, that `board`
-    /// holds, such as the user's own words approving an auto run.
+    /// holds. A session's report is such text.
     pub(crate) fn find_all_in_text(text: &str, board: &BTreeSet<CardKey>) -> Vec<CardKey> {
         KEY_IN_TEXT
             .find_iter(text)
@@ -1003,9 +1003,8 @@ mod tests {
         }
     }
 
-    /// The hub reads card keys from the user's own approval words and
-    /// from reports. A word such as `ISO-8601` read as a key names a
-    /// card the run lacks, which blocks the approval, but a card that
+    /// The hub reads card keys from reports. A word such as `ISO-8601`
+    /// read as a key names a card the board lacks, but a card that
     /// really has such a key must still count.
     #[test]
     fn find_all_in_text_keeps_board_keys() {
