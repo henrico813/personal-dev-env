@@ -36,6 +36,10 @@ failed check, a finished request or a needed rebase once, and every
 hub of a freed worker slot. Each such change is a wakeup, and the
 hub's `hub next` prints it.
 
+It shows faults. Once a minute the watch writes `faults.json`, which
+the board and `hub waiting` show: a hub that stopped reading its
+reports, the tabs of ended runs, and a wakeup whose card's hub ended.
+
 It reaches the phone. The watch sends one notice that names the waits
 that came in while the user is away. It also sends one for a failed or
 skipped update, and one for an auto run that stalls.
@@ -70,13 +74,20 @@ with no `hub next` line goes back to
 the hub as a line its next `hub next` prints. It goes to the phone
 only when the hub is gone.
 
+Each minute `run_watch` also calls `save_found_faults` in
+`watch/faults.rs`. It finds the faults and writes `faults.json` whole,
+with the wake scan's faults from `wake-faults.json` while it is under
+15 minutes old.
+
 Now follow one scan. `hub watch wake` calls `run_watch_wake` in
 `watch/wakeups.rs`. It takes `wakeups.lock`, so two scans never hand
 one change twice. It asks Herdr for its sessions and reads each run's
 log, to learn which run owns each session. When no run is open, it
-stops there. Otherwise it reads when the `prs` list was saved, then
-the board. `ScanReads` notes whether it read every log and every card,
-and whether the list is fresh.
+reads no board. With every log read, it finds the no-hub faults below;
+otherwise it stops. When a run is open, it reads when the `prs` list
+was saved, then the board. `ScanReads` notes
+whether it read every log and every card, and whether the list is
+fresh.
 
 Each kind of wakeup is a `WakeupSource` listed in `SOURCES`: finished
 requests, failed checks, the freed slot and needed rebases. A source
@@ -93,13 +104,28 @@ those in `wakeups.json`. Only then does it append a `wakeup_handed`
 line to each run's log, so a failed append loses a line and never
 prints one twice.
 
+A wakeup for a card that has a session and that no open run reads
+now is a fault for that card, such as
+`DEMO-12 PR #498 fails, no hub to fix it`. A card keeps the first, in
+the order of `SOURCES`. A scan that read every log writes these whole
+to `wake-faults.json`, with
+`save_no_hub_faults` in `watch/faults.rs`. With no open run, the scan
+reads only the cards that local sessions and saved waits name, such as
+`DEMO-12` for `demo-12-impl`, into one `NoHubScan`. Each source's
+`add_unowned_without_hub` adds its faults from it. That scan records
+nothing in `wakeups.json`, so a hub that starts later still gets each
+failed check and needed rebase.
+
 To add a kind of wakeup, add a `Wakeup` value and its ID in
 `shared/wakeups.rs`, and its line in `format_wakeup_line` and its JSON
 fields in `describe_wakeup`, both in `watch/news.rs`. Then add a type
 in `watch/wakeups.rs` that implements `WakeupSource`, and list it in
 `SOURCES`. Override `is_kept_past_age` only when the source drops its
 own entries, as failed checks and needed rebases do; the scan cuts
-every other entry after 7 days. Add its line to the help of `Next` in
+every other entry after 7 days. When the wakeup has a card, set
+`no_hub` on what `find_wakeups` finds, and override
+`add_unowned_without_hub`, so a card whose hub ended shows a fault.
+Add its line to the help of `Next` in
 `src/commands/cli.rs`, which `make docs` copies into
 [hub full help](../reference/full-help.md#hub-next), and to the
 herdr-hub skill's Wake on news section.

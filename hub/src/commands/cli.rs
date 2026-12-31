@@ -511,6 +511,41 @@ pub enum Command {
     /// ~/.local/state/pde/hub/. The next check saves the waits then
     /// listed and sends nothing.
     ///
+    /// Once a minute the watch starts a scan, hub watch wake, which
+    /// reads the board and hands each wakeup, such as a failed check or
+    /// a needed rebase, to the hub that owns it. With no running hub, a
+    /// scan reads only the cards that the names of local sessions and
+    /// saved waits give, such as DEMO-12 for demo-12-impl, and hands
+    /// nothing. Each scan that reads every run's log also writes the
+    /// wakeups that no running hub could take, one per card, whole to
+    /// hub/wake-faults.json. A scan with a running hub whose card list
+    /// could not be read writes no file, so the last file stands. A
+    /// scan with no running hub saves nothing in hub/wakeups.json, so a
+    /// hub that starts later still gets each failed check and needed
+    /// rebase.
+    ///
+    /// Once a minute the watch also looks for faults and writes them
+    /// whole to hub/faults.json, even when it finds none. The board and
+    /// hub waiting show the file's faults while the file is under 3
+    /// minutes old. An older or missing file while a hub runs shows
+    /// only hub watcher stopped. Each fault is one of these.
+    ///
+    /// NAME is not listening, N reports unread, when a hub's run holds
+    /// a report unread for 10 minutes, no hub next waits in that run
+    /// and the hub's pane is idle, done or blocked. A hub at work in a
+    /// long turn gives no fault. Answer it by going to the hub's tab.
+    ///
+    /// N tabs belong to no live hub, the count of tabs whose sessions
+    /// all belong to runs whose hub ended. hub clean --orphans
+    /// --dry-run lists them.
+    ///
+    /// CARD PR #N fails, no hub to fix it, and the same with request
+    /// REF STATE or needs a rebase, when a wakeup of a card with a
+    /// session has no running hub to take it. The watch adds these from
+    /// wake-faults.json while it is under 15 minutes old. With no hub,
+    /// a finished request counts only when a scan with a hub saw it
+    /// waiting. Answer it with hub status.
+    ///
     /// Each check also does what hub restore does. Every 5 minutes, it
     /// sets missing go_to tags and the desk row on each saved machine
     /// where Herdr runs without the pde.hub plugin. It clears no tags
@@ -2253,6 +2288,9 @@ a merge, a done card, or never
     /// again once the user leaves.
     /// --dry-run shows what it would do.
     /// --open-runs cleans each run whose hub is open, as the clean job does.
+    /// --orphans cleans the sessions of each run whose hub ended.
+    /// Every form keeps a session with a saved wait, even when its pane
+    /// shows no mark.
     ///
     /// In a workspace that closes with an auto hub, each agent is
     /// judged by its own state, and a tab of shells that run nothing
@@ -2311,8 +2349,23 @@ a merge, a done card, or never
     /// folder with approved.md and its auto hub has not written its end
     /// brief, report-auto-hub-N.md.
     ///
-    /// With --open-runs, if any run fails, hub exits with that run's
-    /// exit code after printing the other runs' lines.
+    /// With --orphans, hub prints each run folder whose hub ended, then
+    /// that run's lines. no ended run prints when no run whose hub
+    /// ended holds a session to clean.
+    ///
+    /// With --orphans, skipped DIR: why prints when the sessions of DIR,
+    /// a run whose hub ended, cannot be read. The sessions only it names
+    /// stay, and the other runs are still cleaned. skipped DIR: auto run
+    /// under way prints as with --open-runs.
+    ///
+    /// With --open-runs or --orphans, if any run fails, hub exits with
+    /// that run's exit code after printing the other runs' lines.
+    ///
+    /// With --orphans, hub exits 1 when session-waits.json cannot be
+    /// read, and no tab closes. It exits 3 when a run's log or the
+    /// sessions of a run with an open hub cannot be read, since that
+    /// run may name any session. No tab closes, and the error names
+    /// each such run as skipped DIR: why.
     #[command(after_help = "Example: hub clean --dry-run")]
     Clean(sessions::clean::CleanArgs),
     /// Close one tab, keep its ID
@@ -2733,9 +2786,13 @@ a merge, a done card, or never
     /// reading until its first read finishes.
     ///
     /// Faults appear as red ! rows at the top. They include hub watcher
-    /// stopped when a hub runs without hub watch, auto run N stalled
-    /// since TIME for a run approved in the last 24 hours, as reported
-    /// by hub watch, and any source the read could not get.
+    /// stopped when a hub runs and hub watch is stopped or has saved no
+    /// faults file for 3 minutes, each fault that hub watch saved, auto
+    /// run N stalled since TIME for a run approved in the last 24
+    /// hours, as reported by hub watch, and any source the read could
+    /// not get. Saved faults include kanban-hub-1 is not listening, 2
+    /// reports unread, 40 tabs belong to no live hub and DEMO-12
+    /// PR #336 fails, no hub to fix it.
     ///
     /// Five blocks follow: WAITING ON YOU, SINCE YOU LEFT, ACTIVE, IN
     /// REVIEW and QUEUE. Each heading ends in its page key, such as
@@ -3435,6 +3492,7 @@ mod tests {
                     run: RunArg { run: None },
                     dry_run: false,
                     open_runs: false,
+                    orphans: false,
                 }),
                 false,
             ),

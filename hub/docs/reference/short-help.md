@@ -979,6 +979,9 @@ Options:
       --open-runs
           Clean each run whose hub is
           open
+      --orphans
+          Clean the tabs of runs whose
+          hub ended
   -h, --help
           Print help (see more with
           '--help')

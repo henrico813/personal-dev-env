@@ -10,7 +10,9 @@ follows and why `hub` needs it. For the output, read
 
 `hub waiting` and `hub board --json` print the same list, which holds:
 
-- faults, such as a stopped watcher,
+- faults, such as a stopped watcher, a hub that stopped listening to
+  its workers' reports, tabs left open by runs whose hub ended, or a
+  card's wakeup that no running hub can take,
 - approvals,
 - sessions that wait in their tabs,
 - questions, including saved session questions,
