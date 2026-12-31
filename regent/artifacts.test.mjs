@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import {
   applySendResult,
   buildCommentMessage,
+  fenceFrontMatter,
   makeListState,
   mapRowsToSourceLines,
   openReader,
@@ -61,6 +62,23 @@ describe("mapRowsToSourceLines", () => {
 
     assert.deepEqual(mapRowsToSourceLines(rows, source), [1, 1, 3, 3, 3, 3, 5, 5, 7, 7]);
   });
+});
+
+describe("fenceFrontMatter", () => {
+  const cases = [
+    { id: "closed", lines: ["---", "tags: x", "---", "# Note"], fenced: ["```yaml", "tags: x", "```", "# Note"] },
+    { id: "unclosed", lines: ["---", "# Note", "Text"], fenced: ["---", "# Note", "Text"] },
+  ];
+  for (const { id, lines, fenced } of cases) {
+    /**
+     * Most vault notes start with front matter. The fence must keep the
+     * line count, or every line comment names the wrong line, and a
+     * note whose `---` never closes must not turn into one code block.
+     */
+    test(`fences ${id} front matter by line`, () => {
+      assert.deepEqual(fenceFrontMatter(lines), fenced);
+    });
+  }
 });
 
 describe("parseDocNames", () => {
@@ -235,6 +253,15 @@ describe("pressScreenKey", () => {
       });
     });
   }
+
+  /** ctrl+g must open the artifact on screen in the editor, but never while the user types a comment. */
+  test("editor key edits, except in a draft", () => {
+    const reading = pressKeys(openSampleReader(), [{ name: "editor" }]);
+    const drafting = pressKeys(openSampleReader(), [{ name: "text", text: "c" }, { name: "editor" }]);
+
+    assert.deepEqual(reading.effect, { kind: "edit", artifact });
+    assert.deepEqual(drafting.effect, { kind: "none" });
+  });
 
   /**
    * `c` must comment on the line under the cursor, and the message must
