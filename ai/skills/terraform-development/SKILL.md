@@ -9,11 +9,11 @@ description: >-
   versions, state and secrets. Marks what holds for only one of the
   two tools. Use when planning changes to, changing or reviewing such
   files, and before adding a new stack that is like one already in
-  the repository. Not for running a command with no change to the code, such as
-  `tofu validate`, `tofu plan` or an apply the user asked for, and not
-  for unrelated work in a repository that happens to contain Terraform
-  code. A script that wraps `tofu` belongs to its own language's skill,
-  such as python-development.
+  the repository. Not for running a command with no change to the
+  code, such as `tofu validate`, `tofu plan` or an apply the user
+  asked for, and not for unrelated work in a repository that happens
+  to contain Terraform code. A script that wraps `tofu` belongs to its
+  own language's skill, such as python-development.
 metadata:
   scope: personal
 ---
@@ -74,18 +74,25 @@ tools differ" first.
    a `provider` or `backend` block. Compare them with yours, as
    "Share a module between stacks" says.
    - When the task asks for a new stack like one that already runs,
-     do not write the new stack as a copy. Move the running stack's
-     resources into `modules/<name>`, add `moved` blocks to that
-     stack, and make the new stack call the same module, as "Share
-     a module between stacks" says. Your answer then changes the
-     running stack too.
-   - Give that answer in two steps, each file in full. First the
-     move: the module (`main.tf`, `variables.tf`, `outputs.tf`,
-     `versions.tf` and its tests, as in the examples), and the
-     running stack with a `module` block in place of its resource
-     blocks, a `moved` block for each resource, and any outputs taken
-     from the module. Then the new stack, with the same files as the
-     running stack, calling the same module.
+     do not write the new stack as a copy. Follow "Share a module
+     between stacks": move the running stack's resources into
+     `modules/<name>`, add `moved` blocks to the running stack, and
+     make the new stack call the same module. Name the stack's
+     `module` block like the folder, such as `module "vm"` for
+     `modules/vm`. Your answer then changes the running stack too.
+   - Give that answer in two steps, one commit each, with each file
+     in full. Step one is the move. It holds the module (`main.tf`,
+     `variables.tf`, `outputs.tf`, `versions.tf` and a new test file,
+     as in the examples), and the running stack with a `module` block
+     in place of its resource blocks, a `moved` block for each
+     resource, and any outputs taken from the module. Each value that
+     differs between the stacks is a module input, and the running
+     stack's `module` block passes its current value, so its plan
+     shows 0 to add, 0 to change, 0 to destroy. Step two is the new
+     stack: its own `provider`, backend with its own state,
+     `versions.tf` and `terraform.tfvars`, and a `module` block with
+     `source = "../../modules/<name>"`. It has no `moved` block, since
+     it never held the resources.
 3. Load `code-documentation` for comments, and
    `behavior-focused-testing` before you write or review a test.
 4. Make the change by the rules below.
