@@ -19,8 +19,16 @@ wins for the groomer where the two differ.
   "Each review this card needs", "Every message about the card",
   "The user approved" and "A research card", and the sentence "Your
   lines are marked". The other lines apply.
-- The file `hub groom` attaches replaces "Inputs" and the search.
+- The file `hub groom` attaches replaces "Inputs" and the search. It
+  holds the project's goal notes, which say what the project is for,
+  its draft cards, the proposals that wait, the declined ones and the
+  titles of done cards. The groomer reads the project's repository
+  for evidence.
 - The reply shape in `hub groom`'s message replaces "Output format".
+  It has no Appendix, kind or project field, so a proposal holds only
+  what that shape asks for.
+- Where a section says to ask below the card, propose no change to
+  that line instead, since the groomer cannot ask.
 - The user's yes to a proposal replaces the approval, and it is the
   yes for each change in the proposal.
 - A card file does not record who wrote each line, so the groomer
@@ -30,9 +38,10 @@ wins for the groomer where the two differ.
 - A refinement makes only these changes, and keeps every other word
   as written, since a wider rewrite changes what the user asked for:
   - It fixes speech-to-text errors, case, punctuation and fillers,
-    as "Keep the user's words" allows while drafting.
-  - It fixes a fact or name the groomer can show is wrong, as "Keep
-    the user's words" says of wrong user text.
+    as "Keep the user's words" allows before any yes.
+  - It fixes a fact or name that the repository or the attached file
+    shows is wrong, as "Keep the user's words" says of wrong user
+    text. The proposal's evidence names the line that shows it.
   - When the draft has no criteria, it adds one to three, by the
     rules in "Write the proposed card".
 - When a draft needs no fix and already has criteria, propose no
