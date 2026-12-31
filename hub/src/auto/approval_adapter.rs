@@ -16,7 +16,7 @@ use jiff::Zoned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{describe_approved_run, find_run_tier, list_run_card_lines, read_run_list};
+use super::{check_run_shape, describe_approved_run, list_run_card_lines, read_run_list};
 use crate::decisions::adapters::{AdapterCall, CARD_WIDTH, RunFailure};
 use crate::shared::run_folder::{APPROVED_FILE, RunFolder, write_file_whole};
 use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
@@ -138,35 +138,18 @@ fn check_run_request(
                 .to_owned(),
         );
     }
-    let list = read_run_list(&request.run_md);
-    let Some(number) = list.number else {
-        return Err(
-            "run.md lacks its '# Auto run N' title. Write the title, then run hub auto \
-             check."
-                .to_owned(),
-        );
-    };
-    let Some(tier) = find_run_tier(&request.run_md) else {
-        return Err(
-            "run.md lacks its run tier. Write a line such as 'Run tier: T1' under the \
-             title, with T1, T2 or T3, then run hub auto check."
-                .to_owned(),
-        );
-    };
-    let card_lines = list_run_card_lines(&request.run_md);
-    if card_lines.is_empty() {
-        return Err(
-            "run.md lists no card under '## Run'. List the cards, then run hub auto check."
-                .to_owned(),
-        );
-    }
+    let (number, tier) = check_run_shape(&request.run_md)
+        .map_err(|problems| format!("{}. Then run hub auto check.", problems.join(". ")))?;
     Ok(CheckedRun {
-        keys: list
+        keys: read_run_list(&request.run_md)
             .run_keys()
             .iter()
             .map(|key| key.as_str().to_owned())
             .collect(),
-        card_lines: card_lines.into_iter().map(str::to_owned).collect(),
+        card_lines: list_run_card_lines(&request.run_md)
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         folder: run,
         run_md: request.run_md,
         number,

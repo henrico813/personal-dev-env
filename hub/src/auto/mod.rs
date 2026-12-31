@@ -317,20 +317,42 @@ fn check_asking_hub_folder(
     Ok(())
 }
 
-/// Checks the whole text of `run.md`, its list as `check_run_list` does and
-/// its `Run tier:` line. Returns the run's number, or every problem.
+/// Checks the whole text of `run.md`, its shape as `check_run_shape` does
+/// and its cards as `check_run_list` does. Returns the run's number, or
+/// every problem.
 fn check_run_text(cards: &[ListedCard], text: &str) -> Result<u32, Vec<String>> {
-    let checked = check_run_list(cards, &read_run_list(text));
-    if find_run_tier(text).is_some() {
-        return checked;
+    let shape = check_run_shape(text);
+    let mut problems = shape.as_ref().err().cloned().unwrap_or_default();
+    problems.extend(check_run_list(cards, &read_run_list(text)));
+    match shape {
+        Ok((number, _)) if problems.is_empty() => Ok(number),
+        _ => Err(problems),
     }
-    let mut problems = checked.err().unwrap_or_default();
-    problems.push(
-        "run.md lacks its run tier; write a line such as 'Run tier: T1' under the title, \
-         with T1, T2 or T3"
-            .to_owned(),
-    );
-    Err(problems)
+}
+
+/// Checks what `run.md` needs before a card can show it, which reads no
+/// board. Returns the run's number and tier, or every problem.
+pub(crate) fn check_run_shape(text: &str) -> Result<(u32, &'static str), Vec<String>> {
+    let list = read_run_list(text);
+    let tier = find_run_tier(text);
+    let mut problems = Vec::new();
+    if list.number.is_none() {
+        problems.push("run.md lacks its '# Auto run N' title".to_owned());
+    }
+    if tier.is_none() {
+        problems.push(
+            "run.md lacks its run tier; write a line such as 'Run tier: T1' under the \
+             title, with T1, T2 or T3"
+                .to_owned(),
+        );
+    }
+    if list.run_keys().is_empty() {
+        problems.push("run.md lists no card under '## Run'".to_owned());
+    }
+    match (list.number, tier) {
+        (Some(number), Some(tier)) if problems.is_empty() => Ok((number, tier)),
+        _ => Err(problems),
+    }
 }
 
 /// Returns the line for the run that `approved.md` approves.
@@ -600,20 +622,13 @@ pub fn run_auto_now(tools: &Tools<'_>, run: &RunFolder, now: &Zoned) -> Result<O
     Ok(Outcome { lines })
 }
 
-/// Returns the run's number when `run.md` can go to the user, else
-/// every problem. A listed card must be ready to start, in progress
-/// or needing the user's review, and listed only once. Every card
-/// ready to start must be listed, so the briefing accounts for each
-/// one.
-fn check_run_list(cards: &[ListedCard], list: &RunList) -> Result<u32, Vec<String>> {
+/// Returns every problem of the cards in `run.md` against the board. A
+/// listed card must be ready to start, in progress or needing the
+/// user's review, and listed only once. Every card ready to start must
+/// be listed, so the briefing accounts for each one.
+fn check_run_list(cards: &[ListedCard], list: &RunList) -> Vec<String> {
     let listed: Vec<&CardKey> = list.sections.values().flatten().collect();
     let mut problems = Vec::new();
-    if list.number.is_none() {
-        problems.push("run.md lacks its '# Auto run N' title".to_owned());
-    }
-    if list.run_keys().is_empty() {
-        problems.push("run.md lists no card under '## Run'".to_owned());
-    }
     for key in listed.iter().copied().collect::<BTreeSet<_>>() {
         if listed.iter().filter(|other| **other == key).count() > 1 {
             problems.push(format!("{} is listed more than once", key.as_str()));
@@ -644,10 +659,7 @@ fn check_run_list(cards: &[ListedCard], list: &RunList) -> Result<u32, Vec<Strin
             ));
         }
     }
-    match list.number {
-        Some(number) if problems.is_empty() => Ok(number),
-        _ => Err(problems),
-    }
+    problems
 }
 
 /// Reads `run.md` or `approved.md` into a `RunList`. A card line
@@ -694,7 +706,7 @@ pub(crate) fn list_run_card_lines(text: &str) -> Vec<&str> {
 
 /// Returns the tier on the `Run tier:` line of `run.md`, or `None` when the
 /// line is missing or names no tier of `RUN_TIERS`.
-pub(crate) fn find_run_tier(text: &str) -> Option<&'static str> {
+fn find_run_tier(text: &str) -> Option<&'static str> {
     let written = text
         .lines()
         .find_map(|line| line.strip_prefix("Run tier:"))?
@@ -757,62 +769,50 @@ mod tests {
     /// A card the user has not refined waits for the user, while a
     /// picked card in progress or needing the user's review runs
     /// without first moving back to ready to start. A card listed
-    /// twice gets two workers. An empty Run starts nothing. A card
-    /// ready to start that is left out never reaches the briefing. A
-    /// list with no number gives the approval card no run to name. A
-    /// card under another heading counts as listed.
+    /// twice gets two workers. A card ready to start that is left out
+    /// never reaches the briefing. A card under another heading counts
+    /// as listed.
     #[test]
     fn check_run_list_names_each_problem() {
         struct Case {
             name: &'static str,
             run_md: &'static str,
-            expected: Result<u32, Vec<&'static str>>,
+            expected: Vec<&'static str>,
         }
         let cases = [
             Case {
                 name: "complete",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\n\
                          ## Needs your hands\n- DEMO-KB-002 demo: plug in a disk\n",
-                expected: Ok(2),
+                expected: Vec::new(),
             },
             Case {
                 name: "active-and-review",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\
                          - DEMO-KB-002 demo: resume\n- DEMO-KB-004 demo: active\n\
                          - DEMO-KB-005 demo: review\n",
-                expected: Ok(2),
+                expected: Vec::new(),
             },
             Case {
                 name: "draft-or-unknown",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\
                          - DEMO-KB-002 demo: resume\n- DEMO-KB-003 demo: draft\n\
                          - DEMO-KB-099 demo: typo\n",
-                expected: Err(vec![
+                expected: vec![
                     "DEMO-KB-003 is a draft card; a run takes todo, active or in-review cards",
                     "DEMO-KB-099 is not on the board",
-                ]),
+                ],
             },
             Case {
                 name: "listed-twice",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\
                          - DEMO-KB-002 demo: resume\n\n## Left out\n- DEMO-KB-001 demo: retry\n",
-                expected: Err(vec!["DEMO-KB-001 is listed more than once"]),
-            },
-            Case {
-                name: "no-run-cards",
-                run_md: "# Auto run 2\n\n## Run\n\n## Left out\n- DEMO-KB-001 demo: retry\n\
-                         - DEMO-KB-002 demo: resume\n",
-                expected: Err(vec!["run.md lists no card under '## Run'"]),
+                expected: vec!["DEMO-KB-001 is listed more than once"],
             },
             Case {
                 name: "missing-todo",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n",
-                expected: Err(vec!["todo card DEMO-KB-002 is missing from run.md"]),
-            },
-            Case {
-                name: "no-title",
-                run_md: "## Run\n- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume\n",
-                expected: Err(vec!["run.md lacks its '# Auto run N' title"]),
+                expected: vec!["todo card DEMO-KB-002 is missing from run.md"],
             },
         ];
         let cards: Vec<ListedCard> = [
@@ -838,15 +838,42 @@ mod tests {
         .collect();
 
         for case in cases {
-            let expected = case
-                .expected
-                .map_err(|problems| problems.iter().map(|problem| problem.to_string()).collect());
             assert_eq!(
                 check_run_list(&cards, &read_run_list(case.run_md)),
-                expected,
+                case.expected,
                 "{}",
                 case.name
             );
+        }
+    }
+
+    /// The approval card names the run by its number and shows its tier,
+    /// and an empty Run starts nothing. A list that lacks any of these
+    /// must not reach the user, and each lack gets its own line.
+    #[test]
+    fn check_run_shape_names_each_lack() {
+        let cases = [
+            (
+                "complete",
+                "# Auto run 2\n\nRun tier: T1\n\n## Run\n- DEMO-KB-001 demo: retry\n",
+                Ok((2, "T1")),
+            ),
+            (
+                "lacks-everything",
+                "## Run\n\n## Left out\n- DEMO-KB-001 demo: retry\n",
+                Err(vec![
+                    "run.md lacks its '# Auto run N' title",
+                    "run.md lacks its run tier; write a line such as 'Run tier: T1' under the \
+                     title, with T1, T2 or T3",
+                    "run.md lists no card under '## Run'",
+                ]),
+            ),
+        ];
+
+        for (name, run_md, expected) in cases {
+            let expected =
+                expected.map_err(|lacks| lacks.iter().map(|lack| lack.to_string()).collect());
+            assert_eq!(check_run_shape(run_md), expected, "{name}");
         }
     }
 }
