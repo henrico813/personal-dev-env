@@ -169,14 +169,12 @@ The user's rules for every run:
 
 7. Right after the briefing, ask the user to approve the run:
 
-       hub auto approve --run "<run folder>" \
-         --hub-run "<your run folder>"
+       hub auto approve --run "<run folder>"
 
-   `<run folder>` is the auto run's folder. `<your run folder>` is
-   your own run folder as the front hub, where your `hub next` runs.
-   The command files the run's approval request, which shows the
-   run's number, tier and cards. The user answers it in the Herdr
-   popup, in Moshi, or in a terminal with `pde-pr-approve`. Only the
+   `<run folder>` is the auto run's folder. The command files the
+   run's approval request, which shows the run's number, tier and
+   cards. The user answers it in the Herdr popup, in Moshi, or in a
+   terminal with `pde-pr-approve`. Only the
    user's yes writes `approved.md`. Never write that file or answer
    the request, as `ai/AGENTS.md` says of every approval request.
 
@@ -449,8 +447,8 @@ hub has sent its end brief; wait for that brief, then run it again.
 - [references/pitfalls.md](references/pitfalls.md): read as a worker
   when something goes wrong.
 - [references/approval-wait.md](references/approval-wait.md): read as
-  the front hub when `hub auto approve` exits non-zero, on a late yes,
-  a yes in chat, or a changed list or tier.
+  the front hub when `hub auto approve` exits non-zero, on a yes in
+  chat, or a changed list or tier.
 - [references/evaluation.md](references/evaluation.md): read only
   when testing or revising this skill.
 

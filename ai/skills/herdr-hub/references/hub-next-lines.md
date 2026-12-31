@@ -50,11 +50,6 @@ does not list, or when a session runs on another machine.
   and `hub clean` closes its tab. In an auto run, the front hub also
   adopts the run's auto hub once the run is over, as the `auto-run`
   skill says.
-- `auto run approved in <auto run folder>; run hub auto approve
-  again`: the user said yes to that auto run after your
-  `hub auto approve` for it ended with no answer, as on exit 3. Act
-  as the "A late yes" section of `auto-run`'s
-  [approval-wait.md](../../auto-run/references/approval-wait.md) says.
 - `no report from <name> after a prod`: the watch prodded `<name>`
   once for a report it owes, and it sat idle 10 more minutes without
   it. The watch prods it no more for that report, and `hub next`
