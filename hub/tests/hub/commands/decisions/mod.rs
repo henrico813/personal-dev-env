@@ -5,6 +5,7 @@ mod answer;
 mod approval;
 mod ask;
 mod brief;
+mod groom;
 mod picks;
 mod requests;
 mod rules;

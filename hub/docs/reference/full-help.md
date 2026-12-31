@@ -151,6 +151,7 @@ one used last.
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
+  groom    Suggest cards and changes
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -3071,6 +3072,131 @@ Example: hub picks change DEMO-KB-007 \
   Q3 B "the user's rule names B"
 ```
 
+## hub groom
+
+```text
+Suggest cards and changes
+
+Starts the groomer, a model session
+given only tools that read, on one
+project's goal notes and draft cards. It
+saves at most 3 of its suggestions as
+proposals for the user to decide, and
+changes no card. A suggestion that
+breaks a proposal rule is not saved. It
+refuses while 5 proposals wait, before
+any model runs. Before it counts them,
+it removes each stale proposal, one
+whose draft changed or left the draft
+stage. Run it with --dry-run to see what
+it would save.
+
+The groomer may use only read, glob and
+skill. It may read any file this user
+can read, except .env files, and the
+model's provider gets what it reads. An
+inherited OPENCODE_CONFIG_CONTENT cannot
+replace these rules, but an allow rule
+in OpenCode's system config, or on an
+agent, still wins. No command accepts or
+declines a proposal yet. Read its file,
+and delete the file to drop it.
+
+Each saved proposal prints saved ID KIND
+CARD: TITLE, such as saved 3f9a...
+refinement DEMO-KB-007: Retry failed
+uploads. KIND is refinement or new_card,
+and CARD is new for a new card. Each
+proposal is saved as ID.json in
+~/.local/state/pde/hub/proposals.
+
+With --dry-run, would save KIND CARD:
+TITLE takes the place of saved, and the
+proposal's text follows, indented two
+spaces.
+
+refused item 2: RULE says item 2 of the
+groomer's reply broke the proposal rule
+RULE, so it is not saved.
+
+proposal.target is broken by an item
+that changes a card that is no draft of
+the project, a draft that changed since
+the groomer read it, or a draft that a
+waiting proposal or an earlier passing
+item already changes. A new card that
+names a card or a hash breaks it too.
+
+proposal.fields is broken by an item
+that lacks a title, a Context, a
+criterion, a check or evidence, or is
+not the shape asked for.
+
+proposal.title is broken by a new card
+with the title of a card that exists, of
+a waiting new card, or of an earlier new
+card that broke no proposal rule.
+
+proposal.declined is broken by an item
+the user declined under the same goals.
+
+Exit 3 says 5 proposals wait if 5
+proposals wait. No model runs.
+
+Exit 3 says Demo lists no goals if the
+project's row has no goals. No model
+runs.
+
+Exit 3 says project not mapped: add
+[project.Demo] to FILE if the projects
+file has no row for the project. No
+model runs.
+
+Exit 3 prints a hub: line with the
+reason if the groomer fails, or twice
+gives a reply that is not the JSON it
+was asked for. Nothing is saved.
+
+Exit 1 prints a hub: line with the
+reason if card, the projects file, a
+goal note, the routing script or the
+proposal folder fails.
+
+Usage: hub groom [OPTIONS] --project <NAME>
+
+Options:
+      --project <NAME>
+          The project, as
+          hub-projects.toml names it
+
+      --max <N>
+          Save at most N proposals, from
+          1 to 3
+
+          A run never brings the waiting
+          proposals past 5.
+
+          [default: 3]
+
+      --dry-run
+          Print the proposals and save
+          nothing
+
+          It saves, removes or changes
+          no proposal. It still asks the
+          routing script, which logs its
+          pick and probes the model with
+          a one-line prompt, and it
+          starts the groomer.
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub groom --project Demo \
+  --dry-run
+```
+
 ## hub away
 
 ```text
@@ -3818,7 +3944,9 @@ extra_instructions is text copied into
 each handoff for that project's cards.
 
 goals lists the project's design docs
-and roadmaps in the handoff.
+and roadmaps in the handoff. hub groom
+reads each one whole and refuses a
+project with none.
 
 An unknown field makes the whole file
 fail, for every project.

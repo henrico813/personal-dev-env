@@ -68,6 +68,7 @@ pub(crate) struct ProjectRow {
     #[serde(default)]
     pub extra_instructions: String,
     /// The project's design docs and roadmaps, which the handoff lists.
+    /// `hub groom` reads each one whole and refuses a project with none.
     #[serde(default)]
     pub goals: Vec<PathBuf>,
 }
@@ -238,7 +239,7 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
 /// Returns `name` as it is written in a TOML table header, such as
 /// `"Dev Env"`. A name of only ASCII letters, digits, `_` and `-` needs
 /// no quotes, and any other name pasted bare would fail the whole file.
-fn format_table_key(name: &str) -> String {
+pub(crate) fn format_table_key(name: &str) -> String {
     let is_bare_char = |letter: char| letter.is_ascii_alphanumeric() || "_-".contains(letter);
     let is_bare_key = !name.is_empty() && name.chars().all(is_bare_char);
     if is_bare_key {
@@ -255,7 +256,7 @@ fn format_table_key(name: &str) -> String {
 ///
 /// `HubError::File` for a file that does not parse and for a row whose
 /// `repo` is not the absolute path of a folder that exists.
-fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, HubError> {
+pub(crate) fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, HubError> {
     let make_error = |source: io::Error| HubError::File {
         path: file.to_owned(),
         source,

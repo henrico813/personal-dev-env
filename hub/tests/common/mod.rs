@@ -15,6 +15,7 @@ use hub::external::cards::{
     ListedCard, SkippedNote, Stage,
 };
 use hub::external::github::PullRequests;
+use hub::external::groomer::{GroomRequest, Groomer, GroomerError};
 use hub::external::herdr::{
     Agent, AgentKind, AgentStart, AgentStatus, DeskBoard, Herdr, HerdrCode, HerdrError, NewPlace,
     Pane, PaneDestination, PlaceIds, ProcessInfo, Workspace,
@@ -953,6 +954,27 @@ impl Program for InMemoryProgram {
     }
 }
 
+/// A groomer that gives saved replies and starts no model.
+#[derive(Default)]
+pub struct FakeGroomer {
+    /// What each `suggest` call returns, first call first, where
+    /// `Err` holds the failure's text. A call with none left fails.
+    pub replies: RefCell<Vec<Result<String, String>>>,
+    /// Every request so far, so a test can count the model calls.
+    pub requests: RefCell<Vec<GroomRequest>>,
+}
+
+impl Groomer for FakeGroomer {
+    fn suggest(&self, request: &GroomRequest) -> Result<String, GroomerError> {
+        self.requests.borrow_mut().push(request.clone());
+        let mut replies = self.replies.borrow_mut();
+        if replies.is_empty() {
+            return Err(GroomerError("the test set no reply".to_owned()));
+        }
+        replies.remove(0).map_err(GroomerError)
+    }
+}
+
 /// Every external system for a command test. It holds the doubles and a
 /// temporary folder, which is also the runs folder that stands in for
 /// `~/.local/state`. The folder holds the run folder `run`; the state
@@ -970,6 +992,7 @@ pub struct TestTools {
     pub herdr: InMemoryHerdr,
     pub cards: InMemoryCards,
     pub pull_requests: InMemoryPullRequests,
+    pub groomer: FakeGroomer,
     /// The hub's own pane, as `HERDR_PANE_ID` gives it.
     pub own_pane: Option<String>,
     /// The own session, as its program's variable gives it.
@@ -999,6 +1022,7 @@ impl TestTools {
             herdr: InMemoryHerdr::default(),
             cards: InMemoryCards::default(),
             pull_requests: InMemoryPullRequests::default(),
+            groomer: FakeGroomer::default(),
             own_pane: None,
             own_session: None,
             pr_list: folder.path().join("prs/list.json"),
@@ -1026,6 +1050,7 @@ impl TestTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
+            groomer: &self.groomer,
             programs: Programs::new([&self.opencode, &self.pi]),
             requests: &self.requests,
             parked: &self.parked,

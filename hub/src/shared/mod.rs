@@ -4,6 +4,7 @@
 
 pub(crate) mod events;
 pub mod parked_records;
+pub mod proposals;
 pub mod run_folder;
 pub mod run_folder_search;
 pub(crate) mod wakeups;
@@ -18,6 +19,7 @@ use jiff::SignedDuration;
 
 use crate::external::cards::{CardCli, CardError, Cards};
 use crate::external::github::{GhCli, PullRequests};
+use crate::external::groomer::{Groomer, OpenCodeGroomer};
 use crate::external::herdr::{Herdr, HerdrCli, HerdrError};
 use crate::external::programs::opencode::OpenCodeProgram;
 use crate::external::programs::pi::PiProgram;
@@ -200,6 +202,9 @@ pub struct Tools<'a> {
     pub herdr: &'a dyn Herdr,
     pub cards: &'a dyn Cards,
     pub pull_requests: &'a dyn PullRequests,
+    /// The model session that suggests new cards and changes to draft
+    /// cards.
+    pub groomer: &'a dyn Groomer,
     /// The adapter of each agent program, which every session read
     /// goes through.
     pub programs: Programs<'a>,
@@ -238,6 +243,7 @@ pub struct OwnedTools {
     pub herdr: HerdrCli,
     pub cards: CardCli,
     pub pull_requests: GhCli,
+    pub groomer: OpenCodeGroomer,
     pub opencode: OpenCodeProgram,
     pub pi: PiProgram,
     pub requests: RequestFolder,
@@ -259,6 +265,7 @@ impl OwnedTools {
             herdr: &self.herdr,
             cards: &self.cards,
             pull_requests: &self.pull_requests,
+            groomer: &self.groomer,
             programs: Programs::new([&self.opencode, &self.pi]),
             requests: &self.requests,
             parked: &self.parked,

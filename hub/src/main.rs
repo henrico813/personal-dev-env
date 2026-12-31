@@ -14,6 +14,7 @@ use hub::commands::cli::{self, Cli};
 use hub::commands::invocation::Invocation;
 use hub::external::cards::CardCli;
 use hub::external::github::GhCli;
+use hub::external::groomer::OpenCodeGroomer;
 use hub::external::herdr::HerdrCli;
 use hub::external::programs::{self, opencode::OpenCodeProgram, pi::PiProgram};
 use hub::external::requests::RequestFolder;
@@ -78,6 +79,7 @@ fn read_owned_tools(cli: &Cli) -> OwnedTools {
         ),
         cards: CardCli::new(PathBuf::from("card")),
         pull_requests: GhCli::new(PathBuf::from("gh")),
+        groomer: OpenCodeGroomer::new(PathBuf::from("opencode"), state_folder.join("hub")),
         opencode: OpenCodeProgram::from_home(&home),
         pi: PiProgram::from_home(&home),
         requests: RequestFolder::new(find_request_folder(&home)),

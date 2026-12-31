@@ -32,6 +32,7 @@ one used last.
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
+  groom    Suggest cards and changes
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -708,6 +709,31 @@ Options:
 
 Example: hub picks change DEMO-KB-007 \
   Q3 B "the user's rule names B"
+```
+
+## hub groom
+
+```text
+Suggest cards and changes
+
+Usage: hub groom [OPTIONS] --project <NAME>
+
+Options:
+      --project <NAME>
+          The project, as
+          hub-projects.toml names it
+      --max <N>
+          Save at most N proposals, from
+          1 to 3 [default: 3]
+      --dry-run
+          Print the proposals and save
+          nothing
+  -h, --help
+          Print help (see more with
+          '--help')
+
+Example: hub groom --project Demo \
+  --dry-run
 ```
 
 ## hub away

@@ -27,6 +27,10 @@ board's limits. The hub also makes cards itself, and those follow
 `herdr-hub`: its question cards hold a question for the user, and
 its adopted cards cover work already running.
 
+Read [references/groomer.md](references/groomer.md) first when you
+are the groomer that `hub groom` starts. It says which sections
+below do not apply to you.
+
 ## Inputs
 
 - Words the user dictates for the title, Context and criteria. The
@@ -494,6 +498,8 @@ For a research card, only the last line applies.
 
 ## References
 
+- [references/groomer.md](references/groomer.md): read only when you
+  are the groomer that `hub groom` starts.
 - [references/evaluation.md](references/evaluation.md): read only
   when testing or revising this skill.
 

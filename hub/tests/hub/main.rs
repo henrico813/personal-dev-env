@@ -8,6 +8,7 @@ mod common;
 mod board;
 mod commands;
 mod decisions;
+mod external;
 mod history;
 mod sessions;
 mod shared;

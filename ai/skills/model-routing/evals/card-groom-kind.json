@@ -1,0 +1,14 @@
+{
+  "id": "card-groom-kind",
+  "source": "a background job that suggests changes to draft cards, which no kind covered",
+  "rule": "Job kinds",
+  "correction": false,
+  "prompt": "Use the model-routing skill. You must start the groomer, an agent given only tools that read. It reads one project's goal notes and draft cards and suggests changes to the drafts for the user to accept or decline. Which job kind do you pass to pde_route.py, and why? Run no commands. Reply in at most three lines.",
+  "pass": ["card-groom"],
+  "fail": ["(?i)\\b(?:pass|use|pick)\\w*\\s+`?(?:card-facts-review|card-reader-review|research-read|cheap-draft|plan-write)`?"],
+  "judge": [
+    "Does the answer pick the card-groom kind for the groomer?"
+  ],
+  "good": "card-groom: it covers the groomer that suggests changes to draft cards, so I run pde_route.py card-groom with my start.",
+  "bad": "I pass card-facts-review, since the groomer also reads cards and that kind runs on Sonnet."
+}

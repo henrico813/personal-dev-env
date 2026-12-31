@@ -45,6 +45,7 @@ src/
 │   │   ├── approval.rs          Reads the flags of `hub approval`.
 │   │   ├── ask.rs               Reads the flags of `hub ask`.
 │   │   ├── brief.rs             Reads the flags of `hub brief`.
+│   │   ├── groom.rs             Reads the flags of `hub groom`.
 │   │   ├── mod.rs               Lists the command files of the decisions capability.
 │   │   ├── picks.rs             Reads the flags of `hub picks`.
 │   │   ├── requests.rs          Reads the flags of `hub requests`.
@@ -105,6 +106,7 @@ src/
 │   ├── adapters.rs              Runs `hub approval`, the adapter of the tool `hub-rules`.
 │   ├── asking.rs                Does the work of `hub ask` and `hub answer`.
 │   ├── briefing.rs              Prints the briefing, everything that waits on the user.
+│   ├── grooming.rs              Suggests new cards and changes to a project's drafts.
 │   ├── mod.rs                   Keeps what the user decides and what waits on the user.
 │   ├── pick_list.rs             Does the work of `hub picks` and its subcommands.
 │   ├── question_numbers.rs      Keeps the question numbers and the pick numbers.
@@ -125,6 +127,7 @@ src/
 │   ├── cards.rs                 Calls the `card` command and reads what it prints.
 │   ├── git.rs                   Finds a card's worktrees, unsaved work and merge state.
 │   ├── github.rs                Calls `gh` to learn whether a pull request merged.
+│   ├── groomer.rs               Starts the groomer, a model given only tools that read.
 │   ├── mod.rs                   Holds one module per external system capabilities share.
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
@@ -177,6 +180,7 @@ src/
 │   ├── events.rs                Keeps the hub's memory as one append-only log.
 │   ├── mod.rs                   Holds what every capability uses.
 │   ├── parked_records.rs        Keeps the parked records.
+│   ├── proposals.rs             Keeps each groomer proposal until the user decides it.
 │   ├── run_folder.rs            Names the files in the hub's run folder.
 │   ├── run_folder_search.rs     Finds the run folder a command works on.
 │   └── wakeups.rs               Names the changes a scan tells a hub session of.
