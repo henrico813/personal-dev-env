@@ -183,6 +183,18 @@ Do not start a doc comment with the name it documents, such as
 `// Total returns ...`, in any language; the one exception is a Go
 package comment, which starts with `Package <name>`.
 
+Do not restate or add to a doc comment in a comment inside the code it
+documents, such as a comment on the first line of a function's body or
+above a struct's first field. A reader looks for what a function or
+type is for in its doc comment, and one line there is often enough.
+Move a fact the code cannot show into the doc comment, within the
+length rules of its language. Cut the rest of the inner comment. A note
+a tool reads, such as Rust's `// SAFETY:`, stays where the tool looks
+for it. So does the comment above each step of a long test, as Tests
+says. "A comment under a doc comment" in
+[references/comments-readers-reject.md](references/comments-readers-reject.md)
+shows a bad and a better example.
+
 When a module you add or change has a main flow through a few public
 functions or methods, and a reader cannot tell where it starts, name
 them in the module or package doc as the ones to read first. Put them
@@ -266,12 +278,13 @@ Avoid vague names such as `check` and `save`. Use module or class
 context to avoid repetition while keeping call sites understandable.
 Put additional detail in the body.
 
-Read each public name as its caller writes it, with the package,
-module or receiver in front, such as `store.Load(id)`. When that call
-does not say what it returns or does, rename it, such as
-`store.LoadInvoice(id)`. A verb alone, such as `Process`, `Handle` or
-`Run`, is as vague as a bare noun. When you review a change, report
-each public name that fails this test.
+Read each function and method name as its caller writes it, with the
+package, module or receiver in front, such as `store.Load(id)`. This
+holds for private names too, since a maintainer reads their calls the
+same way. When that call does not say what it returns or does, rename
+it, such as `store.LoadInvoice(id)`. A verb alone, such as `Process`,
+`Handle` or `Run`, is as vague as a bare noun. When you review a
+change, report each function and method name that fails this test.
 
 Avoid function names that differ by one letter, like `check_comment`
 beside `check_comments`; readers confuse them. The exception is a
@@ -405,7 +418,7 @@ when a plan says to.
 
 ## Comment checker
 
-For Go, Python or Rust files whose comments you write or review, run
+For Go, Python or Rust files whose code you write or review, run
 the review tool's comment check in the repository, as
 [references/comment-checker.md](references/comment-checker.md) says.
 Read it before the first run, for how to act on each finding. Fix
@@ -424,9 +437,10 @@ In Go and Python, these rules apply on top of the ones above:
 
 In Go, a `Deprecated:` or `BUG(who):` note may keep its colon and
 length. `check-comments` checks these rules in Go and Python files.
-It checks verbs first, the seven-word limit and doc comments that
-start with their name in Go, Python and Rust files. It checks only
-the names and comments your task added or changed.
+In Go, Python and Rust files it checks verbs first, one-word names,
+the seven-word limit, doc comments that start with their name, a
+comment right after a doc comment, and long conditions. It checks
+only the names, comments and conditions your task added or changed.
 
 ## Python rules
 
@@ -464,8 +478,11 @@ Before declaring source or test work complete, check:
 - every test has a short doc, and every test helper and fixture at
   least a one-line doc
 - the amount of documentation fits the code's complexity and risk
-- each public name you add or review says what it does when read as
-  its caller writes it
+- each function and method name you add or review says what it does
+  when read as its caller writes it
+- no comment inside a function, method or type restates or adds to
+  its doc comment, and each fact the code cannot show is in the doc
+  comment
 - each function name you add starts with a verb, in every language;
   `check-comments` reports no failures, and each reported name is
   renamed or listed in your final message
