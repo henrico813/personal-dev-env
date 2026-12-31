@@ -3106,9 +3106,9 @@ Each saved proposal prints saved ID KIND
 CARD: TITLE, such as saved 3f9a...
 refinement DEMO-KB-007: Retry failed
 uploads. KIND is refinement or new_card,
-and CARD is new for a new card. The
-proposal is kept as
-~/.local/state/pde/hub/proposals/ID.json.
+and CARD is new for a new card. Each
+proposal is saved as ID.json in
+~/.local/state/pde/hub/proposals.
 
 With --dry-run, would save KIND CARD:
 TITLE takes the place of saved, and the
