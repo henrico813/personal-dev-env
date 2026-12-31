@@ -174,9 +174,9 @@ The user's rules for every run:
    `<run folder>` is the auto run's folder. The command files the
    run's approval request, which shows the run's number, tier and
    cards. The user answers it in the Herdr popup, in Moshi, or in a
-   terminal with `pde-pr-approve`. Only the
-   user's yes writes `approved.md`. Never write that file or answer
-   the request, as `ai/AGENTS.md` says of every approval request.
+   terminal with `pde-pr-approve`. Only the user's yes writes
+   `approved.md`. Never write that file or answer the request, as
+   `ai/AGENTS.md` says of every approval request.
 
    On exit 0 the user said yes, so start the run as "Start the run"
    says. Any other exit writes no `approved.md`, so start nothing and
