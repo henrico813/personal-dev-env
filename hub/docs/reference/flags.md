@@ -58,6 +58,12 @@ Run one job now
 
 - `<NAME>`: The job's name in the job file
 
+## hub watch wake
+
+Hand each hub its new wakeups
+
+`hub watch wake`
+
 ## hub send
 
 Deliver, or hold until free
@@ -203,7 +209,7 @@ Copy old rules, or approve hand-written
 
 ## hub approval
 
-Check or write a rule change
+Check or write an approval
 
 `hub approval <STEP>`
 
@@ -286,12 +292,13 @@ Count last week's messages
 
 ## hub transcript
 
-Print a session as JSON
+Print sessions as JSON
 
 `hub transcript [OPTIONS]`
 
 - `--session <ID>`: A session ID, such as an OpenCode ID or the path of a Pi session file
 - `--program <NAME>`: The session's program, such as pi, when its ID's shape cannot tell it
+- `--card <KEY>`: Print every session of this card, such as DEMO-KB-007
 
 ## hub usage
 
@@ -300,6 +307,15 @@ Print a day's model steps
 `hub usage --date <DATE>`
 
 - `--date <DATE>`: A local date, such as 2026-12-16
+
+## hub timeline
+
+Print a card's history
+
+`hub timeline [OPTIONS] <KEY>`
+
+- `<KEY>`: The card's key, such as DEMO-KB-007
+- `--json`: Print one JSON object for each entry
 
 ## hub handoff
 
@@ -336,6 +352,7 @@ Start a worker from a handoff
 - `--run <DIR>`: The hub's run folder
 - `--harness <HARNESS>`: The program the worker runs in; the default is opencode (values opencode, agy)
 - `--model <MODEL>`: The worker's model, required for opencode
+- `--kind <KIND>`: The job kind an agy worker's model is picked for
 - `--workspace <LABEL>`: Open in the workspace with this label, made when missing
 - `--successor`: Start this session's successor beside it, on its model
 
@@ -401,14 +418,11 @@ Compare run.md against the todo cards
 
 ## hub auto approve
 
-Save run.md with the user's reply
+Ask the user to approve run.md
 
-`hub auto approve [OPTIONS] <NUMBER> <REPLY>`
+`hub auto approve [OPTIONS]`
 
-- `<NUMBER>`: The run's number
-- `<REPLY>`: The user's reply, word for word
 - `--run <DIR>`: The auto run's folder
-- `--given`: The reply is the user's own words naming exactly the run's cards, not `approve run N`
 
 ## hub auto now
 

@@ -6,6 +6,7 @@ pub(crate) mod events;
 pub mod parked_records;
 pub mod run_folder;
 pub mod run_folder_search;
+pub(crate) mod wakeups;
 
 use std::fmt;
 use std::io;

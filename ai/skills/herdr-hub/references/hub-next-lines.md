@@ -1,7 +1,14 @@
-# Rare hub next lines
+# Hub next lines beyond Wake on news
 
 Read this when `hub next` prints a line that SKILL.md's Wake on news
 does not list, or when a session runs on another machine.
+
+## Contents
+
+- [The lines](#the-lines)
+- [Sessions on another machine](#sessions-on-another-machine)
+
+## The lines
 
 - `not sent <name>: <reason>`: Herdr turned a held message down, or
   the session is gone. The message stays in a `.notsent` file in
@@ -19,6 +26,119 @@ does not list, or when a session runs on another machine.
   user at once, with the board line, and propose cards to pause as
   SKILL.md's Cards says. Start no todo card until both counts are
   back within their limits or the user says to go on.
+- `pr check failed <KEY> PR #<N>`: the checks of a pull request that
+  card `<KEY>` links now fail. Send the card's worker a message with
+  `hub send` that names the pull request, so it reads and fixes its
+  checks. When the pull request is on the review list, send it back
+  as SKILL.md's Merges says. The line comes only while a session
+  still works on the card. A session that waits to be closed or
+  parked does not count. The line also waits for the `prs` job or
+  the user's `prs` screen to refresh the saved list, so the checks
+  may have failed some minutes ago.
+- `request finished <ref> <state>: <summary>`: an approval request
+  that you or a session of this run filed is no longer open, so stop
+  listing it as waiting on the user. `hub requests` shows it under
+  `<ref>` for a day while its session lives. The line may never come,
+  such as for a request filed and answered within a minute, so check
+  `hub requests` for each request you wait on. An auto hub follows
+  the `auto-run` skill instead of each "tell the user" and "ask the
+  user" below, since its end brief lists each request's state. By
+  `<state>`:
+  - `ran`: when you filed it, act on the result yourself, such as
+    the steps after a merge that the "A merged pull request" item of
+    SKILL.md's Reports from sessions lists. Otherwise,
+    when the session has not reported the result, tell it with
+    `hub send` to read the result.
+  - `interrupted`: check whether the change happened, such as whether
+    the pull request merged. When it did not, tell the user which
+    change did not happen. File nothing again, since the
+    `pull-request` skill says this result is final. In an auto run,
+    `ship.sh` also refuses to file it again.
+  - `expired`: in an auto run, only the auto hub queues it again, as
+    the `auto-run` skill says. Outside an auto run, when you filed
+    it, ask the user whether to file it again. Otherwise tell the
+    session with `hub send`.
+  - `declined`: when you filed it, tell the user what stays undone.
+    Otherwise tell the session with `hub send`.
+  - `needs a newer hub` or `unknown version`: handle it as
+    [request-states.md](request-states.md) says.
+  - Any other state, such as `running`: tell the user.
+- `capacity available: N of M active, R ready`: active has room
+  again, or a todo card became ready while it had room. A ready card
+  is a todo card with criteria that waits on no unfinished card.
+  Every running hub on this PC gets the line, so another hub may
+  take the room first. A hub that runs no auto run starts a card as
+  SKILL.md's Cards says. An auto hub starts no card outside its own
+  run's list. It starts the next card of its run that has not
+  started: it works out the card's stack and starts its worker, as
+  The auto hub section of the `auto-run` skill says.
+- `rebase needed <KEY>: behind by N` or
+  `rebase needed <KEY>: conflict (N files)`: the branch of card
+  `<KEY>` lacks N commits of the repository's default branch, or N of
+  its files conflict with that branch in their text. The `hub next`
+  section of `hub/docs/reference/commands.md` says when the line
+  comes and what its check reads. It comes only while a session
+  works on the card on this PC, and waits while no open run has that
+  session. No second line comes for the same commit of the default
+  branch, even after you send. A line for a newer commit makes the
+  earlier one out of date, so act on the newest. Act by the case:
+  - Only behind: do nothing, whatever the card's stage. The
+    [merge worker](merge-worker.md) merges the pull request's base in
+    at merge time. That base is the default branch, or the parent
+    branch of a stacked pull request.
+  - No session works on the card any more, such as one parked since
+    the line came: send nothing. The merge worker reports the
+    conflict at merge time, and merge-worker.md says what to do.
+  - A text conflict: send the card's worker, the session named after
+    the card in `hub status`, the message below with
+    `hub send --file`, as SKILL.md's Send to a session says. Send it
+    as it is: the worker fills in `<remote>` and `<branch>`. A rebase
+    rewrites commits that a reviewer or a child branch may already
+    have, so the message asks for a rebase only on a branch that is
+    not pushed and that no branch stacks on. It asks for the checks
+    again, since the new commits change what they ran on.
+
+    ```text
+    New commits on the default branch conflict with your branch, or
+    with a branch stacked on it. In your worktree, the branch is not
+    pushed when `git ls-remote --heads <remote> <branch>` prints
+    nothing, and no branch stacks on it when
+    `git for-each-ref --contains HEAD refs/heads` lists only your
+    branch. When both hold, rebase onto the default branch.
+    Otherwise merge the default branch in as a new commit, as the
+    Update section of the pull-request skill says. Before you push a
+    commit that settles the conflict, get the privacy review of
+    pull-request Guardrail 5, a check for private data. If you
+    already ran the branch's checks, such as its tests, run them
+    again.
+    ```
+
+  - A text conflict in an auto run: in place of the message, the
+    auto hub asks the card's worker with `hub send` to merge the
+    default branch in. The worker runs "Carry a parent's commit to a
+    child" in the `auto-run` skill's build.md, with the default
+    branch as PARENT. After the pull request opens, a new session
+    does that work, not the one that built it. The auto hub starts
+    it with `hub launch`, as pr-loop.md's "After a pull request
+    opens" says. That merge is no hand fix: `planner export` writes
+    its files from the card's plan. When the plan no longer applies,
+    the worker parks the pull request, which stops it and its
+    children until the hub answers, and reports it as a question.
+  - A text conflict on a stacked branch, a child branch built on a
+    parent branch as `pull-request`'s Update says: send the message
+    to the parent's worker first, even when only the child's line
+    came, since the child gets the default branch's commits through
+    its parent. Ask the child's worker which card's branch it builds
+    on; that card's worker is the session named after it in
+    `hub status`. A parent with no conflict merges the default
+    branch in cleanly. Once the parent's worker reports its new
+    commit pushed, send the child's worker the message with each
+    "the default branch" changed to "your parent branch". Its rebase
+    choice stays, onto the parent branch.
+  - A conflict that no rebase can settle, such as one in a binary
+    file: the branch gets no `rebase needed` line, even when other
+    files conflict in text, so the hub has no step. The same page of
+    `commands.md` says where the user sees it.
 - `card open after merge <KEY>: <why>`: a pull request of card
   `<KEY>` merged, and `card merged` left the card in its stage.
   `<why>` lists what holds it, joined by commas, such as

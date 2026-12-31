@@ -687,7 +687,7 @@ mod card_cli {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
-    use hub::external::cards::{CardCli, CardKey, Cards, SkippedNote};
+    use hub::external::cards::{CardCli, CardError, CardKey, Cards, SkippedNote};
 
     use super::common::{TempFolder, read_script_calls};
 
@@ -708,6 +708,25 @@ mod card_cli {
             read_script_calls(&script),
             [["note", "--", "DEMO-KB-007", "merged #9"]]
         );
+    }
+
+    /// `hub timeline` and `hub transcript --card` exit 3 for an unknown
+    /// key only when this error names it. Read as any other failure, a
+    /// mistyped key would exit 1 like a broken `card`. Read as an unknown
+    /// key, a broken `card` would tell the user the card does not exist.
+    #[test]
+    fn card_cli_read_card_names_unknown_key() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "card: no card DEMO-KB-005", 1);
+        let broken = folder.write_script("broken-card", "", "card: no default vault", 1);
+        let key: CardKey = "DEMO-KB-005".parse().unwrap();
+
+        let result = CardCli::new(script).read_card(&key);
+        let failed = CardCli::new(broken).read_card(&key);
+
+        assert!(matches!(result, Err(CardError::NoCard(unknown)) if unknown == key));
+        let no_vault = "card: no default vault";
+        assert!(matches!(failed, Err(CardError::Failed(message)) if message == no_vault));
     }
 
     /// A message to a worker with a successor goes to the newest running
@@ -938,9 +957,11 @@ mod git {
     use std::fs;
     use std::path::Path;
 
-    use hub::external::git::{Unsaved, check_unsaved, find_card_worktrees};
+    use hub::external::git::{
+        MergeTreeState, Unsaved, check_unsaved, find_card_worktrees, read_merge_tree_state,
+    };
 
-    use super::common::{TempFolder, make_card_repo, run_git};
+    use super::common::{TempFolder, commit_file, make_card_repo, run_git};
 
     /// A finished worker's tab may close only when its worktree holds
     /// nothing that exists nowhere else. Missing uncommitted files or
@@ -992,6 +1013,71 @@ mod git {
 
             assert_eq!(unsaved, (case.expected)(&worktree), "{}", case.name);
             assert_eq!(found, [worktree], "{}", case.name);
+        }
+    }
+
+    /// The board's words and the rebase wakeup both come from this
+    /// reading. A branch behind read as up to date would never be
+    /// rebased, and a binary conflict read as text would send a hub to
+    /// a rebase it cannot finish.
+    #[test]
+    fn read_merge_tree_state_classifies_branches() {
+        struct Case {
+            name: &'static str,
+            /// Each file committed on the base alone.
+            base_commits: &'static [(&'static str, &'static str)],
+            card_commits: &'static [(&'static str, &'static str)],
+            expected: MergeTreeState,
+        }
+        let cases = [
+            Case {
+                name: "up-to-date",
+                base_commits: &[],
+                card_commits: &[("card.txt", "card\n")],
+                expected: MergeTreeState::UpToDate,
+            },
+            Case {
+                name: "behind",
+                base_commits: &[("one.txt", "base\n"), ("two.txt", "base\n")],
+                card_commits: &[("card.txt", "card\n")],
+                expected: MergeTreeState::CleanBehind { commits: 2 },
+            },
+            Case {
+                name: "text-conflict",
+                base_commits: &[("notes.txt", "base\n")],
+                card_commits: &[("notes.txt", "card\n")],
+                expected: MergeTreeState::TextConflict {
+                    files: vec!["notes.txt".into()],
+                },
+            },
+            Case {
+                name: "binary-conflict",
+                base_commits: &[("image.bin", "\0base")],
+                card_commits: &[("image.bin", "\0card")],
+                expected: MergeTreeState::StructuralConflict {
+                    files: vec!["image.bin".into()],
+                    reason: "binary".to_owned(),
+                },
+            },
+        ];
+        let folder = TempFolder::new();
+
+        for case in cases {
+            let main = make_card_repo(&folder.path().join(case.name));
+            let worktree = folder.path().join(case.name).join("card-wt");
+            // The main checkout's branch is `main` or `master` by the
+            // machine's git, so the base gets a name of its own.
+            run_git(&main, &["checkout", "-b", "base"]);
+            for (name, content) in case.base_commits {
+                commit_file(&main, name, content);
+            }
+            for (name, content) in case.card_commits {
+                commit_file(&worktree, name, content);
+            }
+
+            let state = read_merge_tree_state(&worktree, "base").unwrap();
+
+            assert_eq!(state, case.expected, "{}", case.name);
         }
     }
 }

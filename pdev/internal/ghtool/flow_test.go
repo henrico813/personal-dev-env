@@ -493,3 +493,22 @@ func waitForLine(t *testing.T, path, line string) {
 	data, _ := os.ReadFile(path)
 	t.Fatalf("%s = %q, want the line %q", path, data, line)
 }
+
+// An agent told only "declined" cannot tell what to change before it asks
+// again, so the rerun passes on what the user typed when declining.
+func TestDeclinedRerunPrintsUserComment(t *testing.T) {
+	env := setupFlow(t, "")
+	args := []string{"pr", "ready", "12"}
+	rec := newRequest(t, args)
+	rec.State, rec.Comment = approval.StateDeclined, "wait for CI first"
+	if err := rec.SaveChange(); err != nil {
+		t.Fatal(err)
+	}
+
+	code := requestWrite(args)
+
+	want := "pde-gh-write: declined " + rec.ID + "\npde-gh-write: the user's comment: wait for CI first\n"
+	if code != exitDeclined || !strings.Contains(env.output.String(), want) {
+		t.Errorf("run returned %d with output %q, want %d and %q", code, env.output, exitDeclined, want)
+	}
+}

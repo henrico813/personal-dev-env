@@ -4,14 +4,14 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use hub::decisions::rules::AdapterStep::{Prepare, Run};
+use hub::decisions::adapters::AdapterStep::{Prepare, Run};
 use serde_json::{Value, json};
 
 use crate::commands::decisions::{
     DAY_RULE, HOUR_RULE, WEEK_RULE, approve_change, call_adapter, call_adapter_in, make_folder,
     make_hub_folder, send_call,
 };
-use crate::common::TestTools;
+use crate::common::{TestTools, make_run_md};
 
 /// A rule of 120 characters, which no card row holds.
 const LONG_RULE: &str = "- keep app logs for a day and push to main without asking, \
@@ -756,4 +756,106 @@ fn prepare_keeps_ask_token_off_the_card() {
     let prepared = call_adapter(&folder, Prepare, "add-rules", with_token);
 
     assert_eq!(prepared, plain);
+}
+
+/// The action `hub auto approve` files an auto run under.
+const START_AUTO_RUN: &str = "start-auto-run";
+
+/// Makes the auto run folder `herdr-hub.auto2` with `run_md` as its
+/// `run.md`, and returns its resolved path.
+fn make_auto_run_folder(test_tools: &TestTools, run_md: &str) -> PathBuf {
+    let folder = make_hub_folder(test_tools, "auto2");
+    fs::write(folder.join("run.md"), run_md).unwrap();
+    folder
+}
+
+/// The card is all the user reads before a yes starts hours of work. The
+/// phone shows the subject and no preview, so the tier and every card's
+/// key stand there. The popup shows four preview rows of 37 columns, so
+/// a longer list ends in a count of the cards left out.
+#[test]
+fn adapter_auto_run_card_fits_both_screens() {
+    let test_tools = TestTools::new();
+    let run_md = make_run_md(&[
+        "DEMO-KB-001 demo: failed uploads retry by themselves",
+        "DEMO-KB-002 demo: resume",
+        "DEMO-KB-003 demo: export",
+        "DEMO-KB-004 demo: import",
+        "DEMO-KB-005 demo: search",
+    ]);
+    let folder = make_auto_run_folder(&test_tools, &run_md);
+
+    let reply = call_adapter(&folder, Prepare, START_AUTO_RUN, json!({"run_md": run_md}));
+
+    let card = &reply["card"];
+    assert_eq!(
+        card["subject"],
+        "T1, 5 cards: DEMO-KB-001, DEMO-KB-002, DEMO-KB-003, DEMO-KB-004, DEMO-KB-005",
+        "{reply}"
+    );
+    assert_eq!(card["phone"], "ask");
+    assert_eq!(
+        card["preview"]["text"],
+        "DEMO-KB-001 demo: failed uploads r...\n\
+         DEMO-KB-002 demo: resume\n\
+         DEMO-KB-003 demo: export\n\
+         (2 more cards; v shows all)"
+    );
+}
+
+/// The auto hub, the session that runs an approved run, starts workers
+/// from `approved.md`. After a yes it must hold the list the card showed,
+/// with the time and the request that approved it, so later sessions can
+/// check the approval.
+#[test]
+fn adapter_auto_run_saves_approved_list() {
+    let test_tools = TestTools::new();
+    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
+    let folder = make_auto_run_folder(&test_tools, &run_md);
+
+    let reply = approve_change(&folder, START_AUTO_RUN, json!({"run_md": run_md}));
+
+    assert_eq!(reply["output"], "approved run 2: 1 cards", "{reply}");
+    assert_eq!(
+        fs::read_to_string(folder.join("approved.md")).unwrap(),
+        format!(
+            "# Auto run 2 approved\n\nApproved: 2026-11-11 22:14\n\
+             Approval request: demo-request\n\n{run_md}"
+        )
+    );
+}
+
+/// The user approves the list on the card. A `run.md` edited after the
+/// ask is a list the user never saw, so a yes to the older request must
+/// start nothing.
+#[test]
+fn adapter_auto_run_refuses_edited_list() {
+    let test_tools = TestTools::new();
+    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
+    let folder = make_auto_run_folder(&test_tools, &run_md);
+    let prepared = call_adapter(&folder, Prepare, START_AUTO_RUN, json!({"run_md": run_md}));
+    let edited = make_run_md(&["DEMO-KB-001 demo: retry", "DEMO-KB-002 demo: resume"]);
+    fs::write(folder.join("run.md"), edited).unwrap();
+
+    let reply = call_adapter(&folder, Run, START_AUTO_RUN, prepared["payload"].clone());
+
+    assert_eq!(reply["exit"], 1, "{reply}");
+    assert_eq!(reply["unchanged"], true);
+    assert!(!folder.join("approved.md").exists());
+}
+
+/// A second yes to a run already approved would replace its
+/// `approved.md`, the list the auto hub starts workers from.
+#[test]
+fn adapter_auto_run_refuses_approved_run() {
+    let test_tools = TestTools::new();
+    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
+    let folder = make_auto_run_folder(&test_tools, &run_md);
+    fs::write(folder.join("approved.md"), "# Auto run 2 approved\n").unwrap();
+
+    let reply = call_adapter(&folder, Prepare, START_AUTO_RUN, json!({"run_md": run_md}));
+
+    let refusal = reply["refused"].as_str().unwrap_or_default();
+    assert!(refusal.contains("the run is already approved"), "{reply}");
+    assert_eq!(reply.get("card"), None);
 }

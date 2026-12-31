@@ -6,8 +6,23 @@
 #   every    how often it runs, such as "30m", "2h" or "24h"
 #   run      the program and its arguments, run with no shell
 #   timeout  how long a run may take, "10m" when left out
+# A table may also have these three. A due job waits until each one
+# it has allows a start:
+#   idle_for     start only after no session on this PC but a hub
+#                has worked this long, such as "1h"
+#   quiet_hours  never start between these two local times, such as
+#                "22:00-07:00"
+#   when_away    with true, start only while the user is away
 # Remove a job's table to stop it. Each run is a line in
 # ~/.local/state/pde/hub/jobs/runs.jsonl.
+
+# Saves a fresh pull request list, so hub watch wake finds failed
+# checks while the prs screen is closed.
+[[job]]
+name = "prs"
+every = "10m"
+run = ["prs", "refresh"]
+timeout = "2m"
 
 # Closes and parks finished tabs in each run whose hub is open.
 [[job]]

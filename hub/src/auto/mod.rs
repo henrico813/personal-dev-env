@@ -1,16 +1,21 @@
 //! Works approved cards without the user, in auto runs.
 //!
 //! Runs the steps of an auto run, in `AutoStep` order. They write the
-//! cards ready to start to `todo.md`, check `run.md`, save the user's
-//! approval, and write the run's status brief. An auto run works a
+//! cards ready to start to `todo.md`, check `run.md`, ask the user to
+//! approve it, and write the run's status brief. An auto run works a
 //! list of cards the user approved, without the user, until each card
 //! stops at a pull request or a question. That list, `run.md`, names
 //! every card ready to start once, and may name cards in progress or
 //! needing the user's review that the user picked. Only the cards
 //! under `## Run` are worked.
 //!
+//! An ask is one approval request that `hub auto approve` files for
+//! `run.md`.
+//!
 //! ```text
 //! # Auto run 2
+//!
+//! Run tier: T1
 //!
 //! ## Run
 //! - DEMO-KB-007 demo: retry failed uploads
@@ -19,15 +24,21 @@
 //! - DEMO-KB-009 demo: plug in the new disk
 //! ```
 
+pub(crate) mod approval_adapter;
 pub(crate) mod stall;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use jiff::Zoned;
 use regex::Regex;
 
+use self::approval_adapter::{RunRequest, START_ACTION};
+use crate::decisions::adapters::{describe_wait, join_program_lines, run_request_program};
 use crate::decisions::questions::read_open_questions;
+use crate::decisions::rules::RULES_TOOL;
 use crate::external::cards::{CardKey, CardNote, KEY_PATTERN, ListedCard, Stage};
 use crate::layout::sidebar;
 use crate::shared::Outcome;
@@ -41,14 +52,83 @@ static RUN_TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^# Auto run ([
 static LISTED_CARD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"^- ({KEY_PATTERN})\b")).unwrap());
 
-/// The user's approval, as `run_auto_approve` takes it.
-pub struct AutoApproval {
-    pub number: u32,
-    /// The user's reply, word for word.
-    pub reply: String,
-    /// The reply is the user's own words, which must name exactly the
-    /// run's cards, rather than `approve run N`.
-    pub given: bool,
+/// Holds the request of an ask until hub has read its last answer. A rerun
+/// hands the same bytes to `request`, which finds the saved request by them.
+const REQUEST_FILE: &str = "approval-request.json";
+
+/// Says what an ask that left the run not approved means for the hub.
+/// Each line for such an ask holds it.
+const NOTHING_STARTS: &str = "the run is not approved and nothing may start";
+
+/// The tiers a run may have. A run's tier sets which of its plans wait for
+/// the user before they are built, as the `auto-run` skill says.
+const RUN_TIERS: [&str; 3] = ["T1", "T2", "T3"];
+
+/// What an exit code of pdev's `request` says of an ask. The Exit Codes
+/// table of `pdev/docs/reference/request-command.md` lists the codes.
+#[derive(Clone, Copy)]
+enum RequestExit {
+    /// Exit 0. The run step ran, so it wrote `approved.md`.
+    RunStepDone,
+    /// Exit 2. The request was refused, and the user was not asked.
+    Refused,
+    /// Exit 3. The user has not answered yet.
+    NoAnswerYet,
+    /// Exit 4. The user said no.
+    Declined,
+    /// Exit 5. The user said yes, but the run step failed and wrote nothing.
+    RunStepFailed,
+    /// Exit 6. The run step was cut off after the user's yes.
+    RunStepCutOff,
+    /// Exit 1, or a code `request` never gives. pdev or the adapter failed,
+    /// and the code names no answer.
+    Failed(i32),
+    /// No exit code, since a signal stopped `request`.
+    Stopped,
+}
+
+impl RequestExit {
+    /// Reads the exit code of `request`, which is `None` after a signal.
+    fn from_code(code: Option<i32>) -> Self {
+        match code {
+            Some(0) => Self::RunStepDone,
+            Some(2) => Self::Refused,
+            Some(3) => Self::NoAnswerYet,
+            Some(4) => Self::Declined,
+            Some(5) => Self::RunStepFailed,
+            Some(6) => Self::RunStepCutOff,
+            Some(other) => Self::Failed(other),
+            None => Self::Stopped,
+        }
+    }
+
+    /// Tells whether `request` gave the last answer of its ask, so the next
+    /// ask is a new request. While the user has not answered, or the
+    /// program named no answer, a rerun must read the same request.
+    fn is_ask_over(self) -> bool {
+        match self {
+            Self::RunStepDone
+            | Self::Refused
+            | Self::Declined
+            | Self::RunStepFailed
+            | Self::RunStepCutOff => true,
+            Self::NoAnswerYet | Self::Failed(_) | Self::Stopped => false,
+        }
+    }
+
+    /// Returns the code hub exits with when the ask left no `approved.md`.
+    /// It is the code of `request` where that names an answer, and 1 for a
+    /// failed program.
+    fn to_hub_code(self) -> u8 {
+        match self {
+            Self::Refused => 2,
+            Self::NoAnswerYet => 3,
+            Self::Declined => 4,
+            Self::RunStepFailed => 5,
+            Self::RunStepCutOff => 6,
+            Self::RunStepDone | Self::Failed(_) | Self::Stopped => 1,
+        }
+    }
 }
 
 /// `run.md` read into its number and the keys under each heading.
@@ -100,80 +180,215 @@ pub fn run_auto_check(tools: &Tools<'_>, run: &RunFolder) -> Result<Outcome, Hub
     let Some(text) = run.read_file_if_exists("run.md")? else {
         return Err(HubError::NotDone("run.md does not exist".to_owned()));
     };
-    let list = read_run_list(&text);
-    let number = check_run_list(&tools.cards.list_cards()?, &list)
+    let number = check_run_text(&tools.cards.list_cards()?, &text)
         .map_err(|problems| HubError::NotDone(problems.join("\n")))?;
     Ok(Outcome::from_line(format!(
         "run {number}: {} cards to run",
-        list.run_keys().len()
+        read_run_list(&text).run_keys().len()
     )))
 }
 
-/// Saves the checked list with the user's reply, once. A reply other
-/// than `approve run N` starts nothing, since run 1 started on a "go"
-/// meant for another question. With `--given`, the reply passes only
-/// when it names by key every card under `## Run` and no other card.
+/// Asks the user to approve `run.md` and prints the answer. `program` is
+/// pdev's `request`, which shows the user the run's cards and tier and
+/// starts `hub approval run` after a yes. Only that step writes
+/// `approved.md`, so no reply in chat approves a run.
+///
+/// Until an ask's last answer is read, a rerun for the same `run.md` reads
+/// that answer and asks nothing new. An edited `run.md` and a rerun after
+/// a no are new asks.
 ///
 /// # Errors
 ///
-/// `HubError::NotDone` when the run is already approved, the reply
-/// approves nothing, or `run.md` fails its check or has another number.
+/// `HubError::Usage` when the user was asked nothing, since `run.md` is
+/// missing or fails its check, or `approved.md` holds another list than
+/// `run.md`.
+///
+/// `HubError::Card` or `HubError::File` when the board cannot be read or the
+/// request file cannot be written, also before the user is asked.
+///
+/// `HubError::Exited` when the ask left no `approved.md`. It holds what the
+/// hub does next, and its code is `RequestExit::to_hub_code`.
 pub fn run_auto_approve(
     tools: &Tools<'_>,
-    run: &RunFolder,
-    approval: &AutoApproval,
+    auto_run: &RunFolder,
+    program: &Path,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    let phrase = format!("approve run {}", approval.number);
-    if run.is_approved_auto_run()? {
-        return Err(HubError::NotDone(format!(
-            "run {} is already approved",
-            approval.number
-        )));
-    }
-    if !approval.given && normalize_reply(&approval.reply) != phrase {
-        return Err(HubError::NotDone(format!(
-            "the reply is not '{phrase}'; nothing was approved"
-        )));
-    }
-    let failed_check =
-        || HubError::NotDone("run.md fails its check; run hub auto check".to_owned());
-    let text = run
+    let failed_check = || HubError::Usage("run.md fails its check; run hub auto check".to_owned());
+    let run_md = auto_run
         .read_file_if_exists("run.md")?
         .ok_or_else(failed_check)?;
-    let list = read_run_list(&text);
-    let listed = tools.cards.list_cards()?;
-    let number = check_run_list(&listed, &list).map_err(|_| failed_check())?;
-    if number != approval.number {
-        return Err(HubError::NotDone(format!(
-            "run.md is run {number}, not run {}",
-            approval.number
-        )));
+    if auto_run.is_approved_auto_run()? {
+        // The yes came after an earlier run of this command stopped waiting.
+        forget_ask(auto_run);
+        return read_approval(auto_run, &run_md);
     }
-    if approval.given {
-        let board: BTreeSet<CardKey> = listed.into_iter().map(|card| card.key).collect();
-        let named: BTreeSet<CardKey> = CardKey::find_all_in_text(&approval.reply, &board)
-            .into_iter()
-            .collect();
-        let run_keys: BTreeSet<CardKey> = list.run_keys().iter().cloned().collect();
-        if named != run_keys {
-            return Err(HubError::NotDone(
-                "the words do not name every card under '## Run' and no other; \
-                 nothing was approved"
-                    .to_owned(),
-            ));
+    let request_text = match read_waiting_request(auto_run, &run_md)? {
+        Some(saved) => saved,
+        None => {
+            // The board is read only for a new ask, since `card list` is slow.
+            check_run_text(&tools.cards.list_cards()?, &run_md).map_err(|_| failed_check())?;
+            let request = RunRequest {
+                run_md: run_md.clone(),
+                asked: Some(now.timestamp().to_string()),
+            };
+            let text = serde_json::to_string(&request).expect("text always serializes");
+            run_folder::write_file_whole(&auto_run.path().join(REQUEST_FILE), &text)?;
+            text
+        }
+    };
+    // `hub approval` accepts only a `herdr-hub.*` run folder whose `run.md`
+    // holds the request's text.
+    let args = [RULES_TOOL, START_ACTION];
+    let result = run_request_program(program, &args, auto_run.path(), &request_text)?;
+    let exit = RequestExit::from_code(result.code);
+    // Only `hub approval run` writes `approved.md`, so the file is the yes.
+    let is_approved = auto_run.is_approved_auto_run()?;
+    let is_ask_over = exit.is_ask_over();
+    if is_approved || is_ask_over {
+        forget_ask(auto_run);
+    }
+    if is_approved {
+        return read_approval(auto_run, &run_md);
+    }
+    let next_step = describe_unapproved_run(exit, &result.stdout, &result.stderr);
+    Err(HubError::Exited {
+        code: exit.to_hub_code(),
+        next_step,
+    })
+}
+
+/// Checks the whole text of `run.md`, its shape as `check_run_shape` does
+/// and its cards as `check_run_list` does. Returns the run's number, or
+/// every problem.
+fn check_run_text(cards: &[ListedCard], text: &str) -> Result<u32, Vec<String>> {
+    let shape = check_run_shape(text);
+    let mut problems = shape.as_ref().err().cloned().unwrap_or_default();
+    problems.extend(check_run_list(cards, &read_run_list(text)));
+    match shape {
+        Ok((number, _)) if problems.is_empty() => Ok(number),
+        _ => Err(problems),
+    }
+}
+
+/// Checks what `run.md` needs before a card can show it, which reads no
+/// board. Returns the run's number and tier, or every problem.
+pub(crate) fn check_run_shape(text: &str) -> Result<(u32, &'static str), Vec<String>> {
+    let list = read_run_list(text);
+    let tier = find_run_tier(text);
+    let mut problems = Vec::new();
+    if list.number.is_none() {
+        problems.push("run.md lacks its '# Auto run N' title".to_owned());
+    }
+    if tier.is_none() {
+        problems.push(
+            "run.md lacks its run tier; write a line such as 'Run tier: T1' under the \
+             title, with T1, T2 or T3"
+                .to_owned(),
+        );
+    }
+    if list.run_keys().is_empty() {
+        problems.push("run.md lists no card under '## Run'".to_owned());
+    }
+    match (list.number, tier) {
+        (Some(number), Some(tier)) if problems.is_empty() => Ok((number, tier)),
+        _ => Err(problems),
+    }
+}
+
+/// Returns the line for the run that `approved.md` approves.
+///
+/// # Errors
+///
+/// `HubError::Usage` when `approved.md` does not end with `run_md`, the
+/// text of `run.md` now. The user approved another list then, and a hub
+/// that read exit 0 would start the run with a list the user never saw.
+fn read_approval(auto_run: &RunFolder, run_md: &str) -> Result<Outcome, HubError> {
+    let approved = auto_run.read_optional_file(APPROVED_FILE)?;
+    if !approved.ends_with(run_md) {
+        return Err(HubError::Usage(
+            "approved.md holds another list than run.md, so run.md is not approved. \
+             Start the run from approved.md as the user approved it, or make a new run \
+             folder for the list in run.md."
+                .to_owned(),
+        ));
+    }
+    Ok(Outcome::from_line(describe_approved_run(&read_run_list(
+        &approved,
+    ))))
+}
+
+/// Returns the text of `REQUEST_FILE` when it holds an ask about this text
+/// of `run.md` whose last answer hub has not read.
+fn read_waiting_request(auto_run: &RunFolder, run_md: &str) -> Result<Option<String>, HubError> {
+    let Some(saved) = auto_run.read_file_if_exists(REQUEST_FILE)? else {
+        return Ok(None);
+    };
+    let request: Option<RunRequest> = serde_json::from_str(&saved).ok();
+    let is_same_list = request.is_some_and(|request| request.run_md == run_md);
+    Ok(is_same_list.then_some(saved))
+}
+
+/// Ends an ask whose last answer was read, so the next run of the command
+/// files a new request. It reports no failure, since the answer matters
+/// more, and the folder holds no request file when the yes was found at
+/// the start.
+fn forget_ask(auto_run: &RunFolder) {
+    let _ = fs::remove_file(auto_run.path().join(REQUEST_FILE));
+}
+
+/// Returns the line hub prints for an ask that left no `approved.md`,
+/// which says what the hub does next. `stdout` is the reason
+/// `hub approval run` gave, and `stderr` what `request` said of the ask.
+fn describe_unapproved_run(exit: RequestExit, stdout: &str, stderr: &str) -> String {
+    let all_said = join_program_lines(stderr);
+    // `request` fails with a line that starts with `cannot run approved`
+    // when it could not start the run step after a yes.
+    let could_not_start_run_step = all_said.contains("cannot run approved");
+    match exit {
+        RequestExit::Refused => {
+            let reason = all_said
+                .rsplit_once("refused: ")
+                .map_or(all_said.as_str(), |(_, reason)| reason);
+            format!("the user was not asked, since {reason}")
+        }
+        RequestExit::NoAnswerYet => describe_wait(stderr, "the start of the auto run"),
+        RequestExit::Declined => format!(
+            "the user said no, so {NOTHING_STARTS}. Ask the user what to change in \
+             run.md. This command asks the user again when you run it again."
+        ),
+        RequestExit::RunStepFailed => format!(
+            "the user said yes, but approved.md was not written, so {NOTHING_STARTS}. \
+             {stdout}"
+        ),
+        RequestExit::RunStepCutOff => format!(
+            "the write of approved.md was cut off, so {NOTHING_STARTS}. Run this \
+             command again, which asks the user again."
+        ),
+        // The run step writes `approved.md` before `request` exits 0, so
+        // only another program at the path exits 0 without the file.
+        RequestExit::RunStepDone => format!(
+            "the approval program ended with no approved.md written, so \
+             {NOTHING_STARTS}. Ask the user to run pde-installer install. Then run this \
+             same command again."
+        ),
+        RequestExit::Failed(_) if could_not_start_run_step => format!(
+            "the user said yes, but the write of approved.md could not start, so \
+             {NOTHING_STARTS}. Run this same command again. The approval program \
+             said: {all_said}"
+        ),
+        // Any other code names no answer, so it comes out as a failed program.
+        RequestExit::Failed(code) => format!(
+            "the approval program failed with exit {code}, so nothing says that the \
+             user was asked. Ask the user to run pde-installer install. Then run this \
+             same command again. The approval program said: {all_said}"
+        ),
+        RequestExit::Stopped => {
+            "the approval program was stopped before it answered, so hub cannot tell \
+             whether the user was asked. Run this same command again to read the answer."
+                .to_owned()
         }
     }
-    let approved = format!(
-        "# Auto run {number} approved\n\nApproved: {}\nThe user's words: {}\n\n{text}",
-        now.strftime("%Y-%m-%d %H:%M"),
-        approval.reply
-    );
-    run_folder::write_file_whole(&run.path().join(APPROVED_FILE), &approved)?;
-    Ok(Outcome::from_line(format!(
-        "approved run {number}: {} cards",
-        list.run_keys().len()
-    )))
 }
 
 /// Writes `brief-now.md`, one line per card of the run, and prints it.
@@ -250,22 +465,13 @@ pub fn run_auto_now(tools: &Tools<'_>, run: &RunFolder, now: &Zoned) -> Result<O
     Ok(Outcome { lines })
 }
 
-/// Returns the run's number when `run.md` can go to the user, else
-/// every problem. A listed card must be ready to start, in progress
-/// or needing the user's review, and listed only once. Every card
-/// ready to start must be listed, so the briefing accounts for each
-/// one.
-/// The user's `approve run N`, not the stage, is what lets the run
-/// work a card.
-fn check_run_list(cards: &[ListedCard], list: &RunList) -> Result<u32, Vec<String>> {
+/// Returns every problem of the cards in `run.md` against the board. A
+/// listed card must be ready to start, in progress or needing the
+/// user's review, and listed only once. Every card ready to start must
+/// be listed, so the briefing accounts for each one.
+fn check_run_list(cards: &[ListedCard], list: &RunList) -> Vec<String> {
     let listed: Vec<&CardKey> = list.sections.values().flatten().collect();
     let mut problems = Vec::new();
-    if list.number.is_none() {
-        problems.push("run.md lacks its '# Auto run N' title".to_owned());
-    }
-    if list.run_keys().is_empty() {
-        problems.push("run.md lists no card under '## Run'".to_owned());
-    }
     for key in listed.iter().copied().collect::<BTreeSet<_>>() {
         if listed.iter().filter(|other| **other == key).count() > 1 {
             problems.push(format!("{} is listed more than once", key.as_str()));
@@ -296,10 +502,7 @@ fn check_run_list(cards: &[ListedCard], list: &RunList) -> Result<u32, Vec<Strin
             ));
         }
     }
-    match list.number {
-        Some(number) if problems.is_empty() => Ok(number),
-        _ => Err(problems),
-    }
+    problems
 }
 
 /// Reads `run.md` or `approved.md` into a `RunList`. A card line
@@ -326,6 +529,44 @@ pub(crate) fn read_run_list(text: &str) -> RunList {
     list
 }
 
+/// Returns each card line under `## Run` without its `- `, such as
+/// `DEMO-KB-007 demo: retry`. The approval card shows one row for each.
+pub(crate) fn list_run_card_lines(text: &str) -> Vec<&str> {
+    let mut is_under_run = false;
+    let mut card_lines = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("## ") {
+            is_under_run = name.trim() == "Run";
+            continue;
+        }
+        let is_card_line = LISTED_CARD.is_match(line);
+        if is_under_run && is_card_line {
+            card_lines.push(line.trim_start_matches("- "));
+        }
+    }
+    card_lines
+}
+
+/// Returns the tier on the `Run tier:` line of `run.md`, or `None` when the
+/// line is missing or names no tier of `RUN_TIERS`.
+fn find_run_tier(text: &str) -> Option<&'static str> {
+    let written = text
+        .lines()
+        .find_map(|line| line.strip_prefix("Run tier:"))?
+        .trim();
+    RUN_TIERS.into_iter().find(|tier| *tier == written)
+}
+
+/// Returns the line that says a run is approved, such as
+/// `approved run 2: 3 cards`, for the list in its `approved.md`.
+pub(crate) fn describe_approved_run(list: &RunList) -> String {
+    let count = list.run_keys().len();
+    match list.number {
+        Some(number) => format!("approved run {number}: {count} cards"),
+        None => format!("approved run: {count} cards"),
+    }
+}
+
 /// Tells whether `key` stands under `## Run` in the `approved.md` of a
 /// run whose hub Herdr lists now. A live run with no `approved.md`,
 /// such as a kanban hub's, lists no card. A run whose event log cannot
@@ -347,17 +588,6 @@ pub(crate) fn is_on_live_run(tools: &Tools<'_>, key: &CardKey) -> Result<bool, H
         }
     }
     Ok(false)
-}
-
-/// Returns the reply in lower case with single spaces and no quotes or
-/// end marks, so `Approve run 2.` reads as `approve run 2`.
-fn normalize_reply(reply: &str) -> String {
-    let words = reply
-        .to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    words.trim_matches(|c| "\"'.! ".contains(c)).to_owned()
 }
 
 /// Writes a card's heading, project and criteria for the AI model that
@@ -382,62 +612,50 @@ mod tests {
     /// A card the user has not refined waits for the user, while a
     /// picked card in progress or needing the user's review runs
     /// without first moving back to ready to start. A card listed
-    /// twice gets two workers. An empty Run starts nothing. A card
-    /// ready to start that is left out never reaches the briefing. A
-    /// list with no number cannot be approved by `approve run N`. A
-    /// card under another heading counts as listed.
+    /// twice gets two workers. A card ready to start that is left out
+    /// never reaches the briefing. A card under another heading counts
+    /// as listed.
     #[test]
     fn check_run_list_names_each_problem() {
         struct Case {
             name: &'static str,
             run_md: &'static str,
-            expected: Result<u32, Vec<&'static str>>,
+            expected: Vec<&'static str>,
         }
         let cases = [
             Case {
                 name: "complete",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\n\
                          ## Needs your hands\n- DEMO-KB-002 demo: plug in a disk\n",
-                expected: Ok(2),
+                expected: Vec::new(),
             },
             Case {
                 name: "active-and-review",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\
                          - DEMO-KB-002 demo: resume\n- DEMO-KB-004 demo: active\n\
                          - DEMO-KB-005 demo: review\n",
-                expected: Ok(2),
+                expected: Vec::new(),
             },
             Case {
                 name: "draft-or-unknown",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\
                          - DEMO-KB-002 demo: resume\n- DEMO-KB-003 demo: draft\n\
                          - DEMO-KB-099 demo: typo\n",
-                expected: Err(vec![
+                expected: vec![
                     "DEMO-KB-003 is a draft card; a run takes todo, active or in-review cards",
                     "DEMO-KB-099 is not on the board",
-                ]),
+                ],
             },
             Case {
                 name: "listed-twice",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n\
                          - DEMO-KB-002 demo: resume\n\n## Left out\n- DEMO-KB-001 demo: retry\n",
-                expected: Err(vec!["DEMO-KB-001 is listed more than once"]),
-            },
-            Case {
-                name: "no-run-cards",
-                run_md: "# Auto run 2\n\n## Run\n\n## Left out\n- DEMO-KB-001 demo: retry\n\
-                         - DEMO-KB-002 demo: resume\n",
-                expected: Err(vec!["run.md lists no card under '## Run'"]),
+                expected: vec!["DEMO-KB-001 is listed more than once"],
             },
             Case {
                 name: "missing-todo",
                 run_md: "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n",
-                expected: Err(vec!["todo card DEMO-KB-002 is missing from run.md"]),
-            },
-            Case {
-                name: "no-title",
-                run_md: "## Run\n- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume\n",
-                expected: Err(vec!["run.md lacks its '# Auto run N' title"]),
+                expected: vec!["todo card DEMO-KB-002 is missing from run.md"],
             },
         ];
         let cards: Vec<ListedCard> = [
@@ -463,15 +681,42 @@ mod tests {
         .collect();
 
         for case in cases {
-            let expected = case
-                .expected
-                .map_err(|problems| problems.iter().map(|problem| problem.to_string()).collect());
             assert_eq!(
                 check_run_list(&cards, &read_run_list(case.run_md)),
-                expected,
+                case.expected,
                 "{}",
                 case.name
             );
+        }
+    }
+
+    /// The approval card names the run by its number and shows its tier,
+    /// and an empty Run starts nothing. A list that lacks any of these
+    /// must not reach the user, and each lack gets its own line.
+    #[test]
+    fn check_run_shape_names_each_lack() {
+        let cases = [
+            (
+                "complete",
+                "# Auto run 2\n\nRun tier: T1\n\n## Run\n- DEMO-KB-001 demo: retry\n",
+                Ok((2, "T1")),
+            ),
+            (
+                "lacks-everything",
+                "## Run\n\n## Left out\n- DEMO-KB-001 demo: retry\n",
+                Err(vec![
+                    "run.md lacks its '# Auto run N' title",
+                    "run.md lacks its run tier; write a line such as 'Run tier: T1' under the \
+                     title, with T1, T2 or T3",
+                    "run.md lists no card under '## Run'",
+                ]),
+            ),
+        ];
+
+        for (name, run_md, expected) in cases {
+            let expected =
+                expected.map_err(|lacks| lacks.iter().map(|lack| lack.to_string()).collect());
+            assert_eq!(check_run_shape(run_md), expected, "{name}");
         }
     }
 }

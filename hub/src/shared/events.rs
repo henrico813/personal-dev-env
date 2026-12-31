@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::HubError;
 use super::run_folder::RunFolder;
+use super::wakeups::Wakeup;
 use crate::external::cards::{CardBoardCounts, CardKey};
 use crate::external::git::ChangedFile;
 use crate::external::programs::SessionRef;
@@ -216,6 +217,11 @@ pub(crate) enum EventKind {
         #[serde(default)]
         dirty: bool,
     },
+    /// A scan found `wakeup` and handed it to this run. `id` is what
+    /// `Wakeup::make_id` gives, and `run_next` prints it once.
+    WakeupHanded { id: String, wakeup: Wakeup },
+    /// `run_next` printed the handed wakeup `id`.
+    WakeupTold { id: String },
 }
 
 /// The result a session gives in its report's header.
@@ -346,11 +352,19 @@ pub(crate) struct Memory {
     pub unadopted_seen: BTreeSet<(String, String)>,
     /// Each worker the watch watches, by name.
     pub workers: BTreeMap<String, AddedWorker>,
+    /// Each worker a successor replaced, by name, with when it was
+    /// added, so the run still owns the requests it filed before.
+    pub replaced_workers: BTreeMap<String, AddedWorker>,
     /// The `since` of each name's last unanswered prod.
     pub unanswered: BTreeMap<String, Timestamp>,
     /// The `since` of each name's last unanswered prod `run_next`
     /// printed.
     pub unanswered_told: BTreeMap<String, Timestamp>,
+    /// Each wakeup a scan handed this run whose line `run_next` has
+    /// not printed, oldest first, with its ID. A change handed twice
+    /// before its line printed is listed twice, and one `wakeup_told`
+    /// drops both.
+    pub untold_wakeups: Vec<(String, Wakeup)>,
 }
 
 impl Memory {
@@ -522,8 +536,10 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
                 owed_from,
                 ..
             } => {
-                if let Some(after) = after {
-                    memory.workers.remove(&after);
+                if let Some(after) = after
+                    && let Some(replaced) = memory.workers.remove(&after)
+                {
+                    memory.replaced_workers.insert(after, replaced);
                 }
                 let added = AddedWorker {
                     at: event.at,
@@ -536,6 +552,12 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             }
             EventKind::UnansweredTold { name, since } => {
                 memory.unanswered_told.insert(name, since);
+            }
+            EventKind::WakeupHanded { id, wakeup } => {
+                memory.untold_wakeups.push((id, wakeup));
+            }
+            EventKind::WakeupTold { id } => {
+                memory.untold_wakeups.retain(|(untold, _)| *untold != id);
             }
             EventKind::Held { .. }
             | EventKind::Unsure { .. }

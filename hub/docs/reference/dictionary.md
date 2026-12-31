@@ -34,7 +34,7 @@ folder under `src/` and one folder under `src/commands/`.
 | auto | Auto runs, which build approved cards without the user. |
 | board | The full-screen view of cards, questions, pull requests and sessions. |
 | layout | The Herdr sidebar, the user's desk and the "needs you" mark. |
-| history | What happened in past sessions: what the user typed, transcripts, model use and last week's message count. |
+| history | What happened in past sessions and to a card: what the user typed, transcripts, model use, last week's message count and a card's timeline. |
 
 ## Code
 
@@ -113,6 +113,11 @@ folder under `src/` and one folder under `src/commands/`.
 | minute pass | The slow check in `hub next`, at most once a minute. |
 | `hub watch` | One program per machine, outside every chat. It prods idle workers, runs scheduled jobs and marks blocked sessions. |
 | job | A scheduled command in `~/.config/pde/hub-jobs.toml` that `hub watch` runs. |
+| wakeup | A change a hub hears of without asking: a pull request's checks that turned to fails, a finished approval request, a freed worker slot or a branch that needs a rebase. Its run is handed it once, and `hub next` prints it. |
+| scan | One run of `hub watch wake`, which reads the board once and hands each running hub its new wakeups. |
+| wakeup source | One kind of wakeup a scan finds, such as failed checks. It says which reads it needs, finds its wakeups and names the runs that get each. |
+| slot | One of the places in `active` that `card board`'s active limit allows, as in a freed slot. It is not the file-watch slot that the board shows as `WATCH`. |
+| guard | A job key that holds a due job back until it allows a start: `idle_for`, `quiet_hours` or `when_away`. |
 | idle | Said of a worker that sits without working. |
 | prod | A line `hub watch` has Herdr type into a worker's pane. |
 | handoff ask | The one message asking an idle session past 150K context to hand off. |
@@ -158,6 +163,9 @@ folder under `src/` and one folder under `src/commands/`.
 | group | One of the board's lists on a page, such as WAITING ON YOU. |
 | item | One line of a board group. |
 | SINCE YOU LEFT | The block of the board's first screen that lists what happened since the user's last key or tap on the board. It does not read presence. |
+| merge-tree state | How a card's branch stands against its base, read from local refs with no fetch: up to date, behind, a text conflict or a structural conflict. In code, `MergeTreeState`. |
+| text conflict | A conflict in the text of files, which a worker can settle. The hub of the card's worker gets a `rebase needed` line. |
+| structural conflict | A conflict that no rebase can settle, such as a file that is binary or deleted on one side. It wakes no hub, and the card shows in the wait list. |
 | element | One thing on a board page an agent can see and tap, with a fixed `id`. |
 | jump bar | A row on the sessions page that names the chosen session. A tap on it moves Herdr to that session. |
 
@@ -166,4 +174,5 @@ folder under `src/` and one folder under `src/commands/`.
 | Word | Means |
 | --- | --- |
 | transcript | One session's messages as JSON, from `hub transcript`. |
+| timeline | One card's Log lines and the hub's events about it from the last 7 days, in time order, from `hub timeline`. |
 | model step | One reply of a model, with its tokens, as `hub usage` lists. |

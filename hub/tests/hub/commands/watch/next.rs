@@ -874,6 +874,61 @@ fn run_next_prints_unanswered_prod_once() {
     assert_eq!(second, "timeout (hub -)");
 }
 
+/// A wakeup a scan handed over tells the hub of a change it would
+/// otherwise have to look for. Each kind prints its line once, since a
+/// line at every restart of `hub next` would wake the hub again for one
+/// change.
+#[test]
+fn run_next_prints_wakeup_once() {
+    let cases = [
+        (
+            "failed-check",
+            json!({"kind": "pr_check_failed", "card": "DEMO-12", "repo": "demo/app", "pr": 498}),
+            "pr check failed DEMO-12 PR #498 (hub -)",
+        ),
+        (
+            "finished-request",
+            json!({"kind": "request_finished", "ref_id": "A0016cd", "state": "declined",
+                "summary": "merge #20, demo/app"}),
+            "request finished A0016cd declined: merge #20, demo/app (hub -)",
+        ),
+        (
+            "freed-slot",
+            json!({"kind": "capacity_available", "active": 2, "limit": 3, "ready_todo": 4}),
+            "capacity available: 2 of 3 active, 4 ready (hub -)",
+        ),
+        (
+            "rebase-behind",
+            json!({"kind": "rebase_needed", "card": "DEMO-12", "base_commit": "0a1b2c3",
+                "state": {"clean_behind": {"commits": 3}}}),
+            "rebase needed DEMO-12: behind by 3 (hub -)",
+        ),
+        (
+            "rebase-text-conflict",
+            json!({"kind": "rebase_needed", "card": "DEMO-13", "base_commit": "0a1b2c3",
+                "state": {"text_conflict": {"files": ["a.rs", "b.rs"]}}}),
+            "rebase needed DEMO-13: conflict (2 files) (hub -)",
+        ),
+    ];
+
+    for (case_name, wakeup, line) in cases {
+        let test_tools = TestTools::new();
+        let handed = json!({"at": "2026-11-12T08:30:00Z", "event": "wakeup_handed",
+            "id": format!("{case_name}:1"), "wakeup": wakeup});
+        fs::write(
+            test_tools.run_path().join("events.jsonl"),
+            format!("{handed}\n"),
+        )
+        .unwrap();
+
+        let first = check_once(&test_tools);
+        let second = check_once(&test_tools);
+
+        assert_eq!(first, line, "{case_name}");
+        assert_eq!(second, "timeout (hub -)", "{case_name}");
+    }
+}
+
 /// A worker that ignores a second prod, for a later report it owes,
 /// must wake the hub again. Otherwise the hub never learns that the
 /// worker sat idle a second time.

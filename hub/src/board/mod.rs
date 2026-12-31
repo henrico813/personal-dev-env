@@ -18,9 +18,9 @@
 //! when the user presses r. A read calls Herdr, `card` and OpenCode
 //! and can take half a minute, so the keys and the mouse would freeze if
 //! the drawing thread waited for it. For the same reason, a details
-//! page reads its card's note on a thread of its own. The reading
-//! thread also runs a jump to a session, the clean pass after c and
-//! y, and a todo card's start after s and Enter.
+//! page reads its card's note and timeline on a thread of its own.
+//! The reading thread also runs a jump to a session, the clean pass
+//! after c and y, and a todo card's start after s and Enter.
 
 mod board_json;
 pub(crate) mod card_state;
@@ -32,7 +32,7 @@ mod groups;
 mod listen;
 mod machine;
 mod panels;
-mod pull_request_list;
+pub(crate) mod pull_request_list;
 pub(crate) mod queue;
 mod seen;
 mod sessions;
@@ -53,12 +53,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossterm::event;
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 use serde::Deserialize;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-use crate::external::cards::{CardCli, CardKey, CardNote, Cards};
+use crate::external::cards::{CardCli, CardKey, Cards};
+use crate::history::card_events::{TimelineEntry, build_timeline};
 use crate::sessions::{closing, starting};
 use crate::shared::Outcome;
 use crate::shared::run_folder::RunFolder;
@@ -67,11 +68,12 @@ use listen::StepListener;
 use queue::{BoardReading, read_board_reading};
 use seen::Visits;
 use terminal::Screen;
-use view::{Board, Step};
+use view::{Board, CardReading, Step};
 
 pub use view::StartPlan;
 
 pub use board_json::print_board_json;
+pub(crate) use board_json::read_card_state_lines;
 pub use control::{control_board, dump_board};
 pub use listen::send_step;
 pub use queue::Hubs;
@@ -202,7 +204,11 @@ pub fn run_board(
     let (reply_sender, replies) = mpsc::channel();
     let (jobs, job_receiver) = mpsc::channel();
     let (note_sender, notes) = mpsc::channel();
-    let cards = tools.cards.clone();
+    let card_reader = CardReader {
+        cards: tools.cards.clone(),
+        runs_folder: tools.runs_folder.clone(),
+        time_zone: time_zone.clone(),
+    };
     let mut visits = Visits::start(&tools.state_folder, Timestamp::now());
     let saved = snapshot::load_snapshot(&tools.state_folder);
     // The thread is never joined, so q quits at once even while a read
@@ -231,8 +237,8 @@ pub fn run_board(
     screen.draw(&mut board).map_err(wrap_terminal_error)?;
     'board: while !stop.load(Ordering::Relaxed) {
         let mut changed = false;
-        while let Ok((key, note)) = notes.try_recv() {
-            board.show_card_note(&key, note);
+        while let Ok((key, read)) = notes.try_recv() {
+            board.show_card_reading(&key, read);
             changed = true;
         }
         loop {
@@ -273,7 +279,7 @@ pub fn run_board(
                 note_user_input(&mut visits, &mut board, &time_zone);
             }
             let step = board.handle_input(&input);
-            if !follow_step(step, &mut board, &jobs, &cards, &note_sender) {
+            if !follow_step(step, &mut board, &jobs, &card_reader, &note_sender) {
                 break;
             }
             changed = true;
@@ -282,7 +288,7 @@ pub fn run_board(
             for sent in steps.try_iter() {
                 let (going, reply) =
                     control::answer_sent_step(&mut board, &sent.text, |board, step| {
-                        let going = follow_step(step, board, &jobs, &cards, &note_sender);
+                        let going = follow_step(step, board, &jobs, &card_reader, &note_sender);
                         if going {
                             screen.draw(board).map_err(wrap_terminal_error)?;
                         }
@@ -367,8 +373,8 @@ fn follow_step(
     step: Step,
     board: &mut Board,
     jobs: &Sender<Job>,
-    cards: &CardCli,
-    notes: &Sender<(CardKey, Result<CardNote, String>)>,
+    card_reader: &CardReader,
+    notes: &Sender<(CardKey, Result<CardReading, String>)>,
 ) -> bool {
     match step {
         Step::Quit => return false,
@@ -389,7 +395,7 @@ fn follow_step(
         Step::StartCard { run, key, model } => {
             let _ = jobs.send(Job::StartCard { run, key, model });
         }
-        Step::ReadCard(key) => read_card_aside(cards, key, notes),
+        Step::ReadCard(key) => read_card_aside(card_reader, key, notes),
         Step::Stay => {}
     }
     true
@@ -572,20 +578,51 @@ fn clean_listed_sessions(
     )
 }
 
-/// Reads one card's note on a new thread and sends it with its key.
-/// Like the reading thread, it is never joined, so q quits at once.
+/// What reading a card for a details page needs. The reading thread
+/// owns the board's tools, so the board keeps its own copies of these.
+struct CardReader {
+    cards: CardCli,
+    /// `~/.local/state`, which holds each hub's run folder.
+    runs_folder: PathBuf,
+    time_zone: TimeZone,
+}
+
+/// Reads one card's note and timeline on a new thread and sends them
+/// with the card's key. Like the reading thread, it is never joined,
+/// so q quits at once.
 fn read_card_aside(
-    cards: &CardCli,
+    card_reader: &CardReader,
     key: CardKey,
-    notes: &Sender<(CardKey, Result<CardNote, String>)>,
+    notes: &Sender<(CardKey, Result<CardReading, String>)>,
 ) {
-    let cards = cards.clone();
+    let cards = card_reader.cards.clone();
+    let runs_folder = card_reader.runs_folder.clone();
+    let time_zone = card_reader.time_zone.clone();
     let notes = notes.clone();
     thread::spawn(move || {
-        let note = cards.read_card(&key).map_err(|error| error.to_string());
+        let now = Timestamp::now().to_zoned(time_zone);
+        let read = read_card_and_timeline(&cards, &key, &runs_folder, &now);
         // A send fails only after the board has quit.
-        let _ = notes.send((key, note));
+        let _ = notes.send((key, read));
     });
+}
+
+/// Reads a card's note and builds its timeline for a details page,
+/// once each time the page opens and never on the 10-second read. A
+/// timeline that cannot be built becomes one line that says why, so
+/// the page still shows the note.
+fn read_card_and_timeline(
+    cards: &dyn Cards,
+    key: &CardKey,
+    runs_folder: &Path,
+    now: &Zoned,
+) -> Result<CardReading, String> {
+    let note = cards.read_card(key).map_err(|error| error.to_string())?;
+    let timeline = match build_timeline(key, &note, runs_folder, now) {
+        Ok(entries) => entries.iter().map(TimelineEntry::format_line).collect(),
+        Err(error) => vec![format!("could not read the timeline: {error}")],
+    };
+    Ok(CardReading { note, timeline })
 }
 
 /// Wraps a terminal read or write failure for `main` to print.
