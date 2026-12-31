@@ -158,7 +158,8 @@ pub fn run_groom(
 /// parse, and each error of `GroomRun::start`. These end the run
 /// before any model runs. When a project failed,
 /// `HubError::PartlyDone` with the other projects' lines, or
-/// `HubError::NotDone` when no project has lines.
+/// `HubError::NotDone` when no project has lines, since a `PartlyDone`
+/// with none would print `hub: , but ...`.
 fn groom_every_project(
     tools: &Tools<'_>,
     options: &GroomOptions<'_>,
@@ -170,7 +171,6 @@ fn groom_every_project(
         return Ok(Outcome { lines });
     }
     let mut run = GroomRun::start(tools, options, now)?;
-    // The sort is stable, so ties keep name order.
     projects.sort_by_cached_key(|project| run.count_waiting(project));
     let mut lines = Vec::new();
     let mut failures = Vec::new();
@@ -193,7 +193,6 @@ fn groom_every_project(
         return Ok(Outcome { lines });
     }
     let error = HubError::NotDone(failures.join("\n"));
-    // `PartlyDone` with no lines would print `hub: , but ...`.
     if lines.is_empty() {
         return Err(error);
     }
@@ -239,6 +238,8 @@ struct GroomRun {
     /// `would save` in a dry run, lowers it by one.
     allowance: usize,
     /// A fresh value for each run, so two runs never make the same ID.
+    /// An ID also holds the project, since each project's items count
+    /// from 0.
     run_id: String,
     dry_run: bool,
 }
@@ -342,8 +343,6 @@ impl GroomRun {
                 lines.push(format!("refused item {number}: {rule}"));
                 continue;
             };
-            // Each project's items count from 0, so the ID needs the
-            // project too.
             let proposal = Proposal {
                 id: hash_text(&format!("{}:{project}:{index}", self.run_id)),
                 kind: item.kind,
