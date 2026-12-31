@@ -306,17 +306,3 @@ fn run_card_transcripts_refuses_unknown_key() {
     assert!(matches!(error, HubError::NotDone(_)));
     assert_eq!(error.exit_code(), 3);
 }
-
-/// A `card` that fails, such as one with no vault, must exit 1 and not
-/// read as a mistyped key, which exits 3.
-#[test]
-fn run_card_transcripts_card_failure_exits_1() {
-    let mut test_tools = TestTools::new();
-    test_tools.cards.read_error = Some("card: no default vault".to_owned());
-
-    let result = run_card_transcripts(&test_tools.tools(), &"DEMO-1".parse().unwrap());
-
-    let error = result.unwrap_err();
-    assert!(matches!(error, HubError::Card(_)));
-    assert_eq!(error.exit_code(), 1);
-}

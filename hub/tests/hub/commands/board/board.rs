@@ -575,9 +575,9 @@ fn control_board_open_card_reads_unread_note() {
     );
 }
 
-/// Opening a card is the one time the board reads its timeline. Its
-/// lines must follow `TIMELINE` alone. A page that showed no lines, or
-/// also said `nothing in the last 7 days`, would mislead the user.
+/// Opening a card's page shows its timeline under `TIMELINE`, and only
+/// its lines. A page that showed no lines, or also said `nothing in the
+/// last 7 days`, would mislead the user.
 #[test]
 fn control_board_open_card_shows_timeline() {
     let mut test_tools = make_tools_with_todo_card();

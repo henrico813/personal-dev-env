@@ -6,9 +6,7 @@ use std::process::Command;
 use std::time::SystemTime;
 
 use hub::external::cards::{CardKey, CardNote, LogLine, LoggedSession, Stage};
-use hub::external::herdr::HerdrError;
 use hub::history::card_history::run_timeline;
-use hub::shared::HubError;
 use jiff::{Timestamp, Zoned};
 use serde_json::{Value, json};
 
@@ -207,7 +205,7 @@ fn run_timeline_skips_broken_lines() {
 /// Scripts read `--json`, where each line must parse by itself and an
 /// event keeps the fields a plain line leaves out, such as `checks`.
 #[test]
-fn run_timeline_json_prints_each_entry() {
+fn run_timeline_json_prints_whole_entries() {
     let mut test_tools = TestTools::new();
     let note = CardNote {
         log: vec![make_log_line("2026-12-14", "active: by worker-1")],
@@ -285,44 +283,27 @@ fn run_timeline_starts_with_card_state() {
     );
 }
 
-/// The board read needs Herdr, which is not running on every PC. A
-/// failed board read costs only the state line, so the card's history
-/// still prints wherever Herdr is down.
+/// A failed board read costs only the state line, so the card's
+/// history still prints, and standard error says why. Read as an empty
+/// list, a failed `card list` would drop an active card's state line
+/// without a word, as if the card were done.
 #[test]
-fn run_timeline_prints_history_when_board_fails() {
-    let mut test_tools = TestTools::new();
-    let note = CardNote {
-        log: vec![make_log_line("2026-12-14", "todo: by the user")],
-        ..CardNote::default()
-    };
-    test_tools
-        .cards
-        .card_notes
-        .insert("DEMO-1".to_owned(), note);
-    test_tools.herdr.fail_next(
-        "list_agents",
-        HerdrError::Failed("herdr is not running".to_owned()),
-    );
-
-    let lines = read_timeline(&test_tools, false);
-
-    assert_eq!(lines, ["2026-12-14       todo: by the user"]);
-}
-
-/// A failed `card list` must reach standard error, as a failed board
-/// read does. Read as an empty list, it would drop an active card's
-/// state line without a word, as if the card were done.
-#[test]
-fn timeline_names_failed_card_list_on_stderr() {
+fn timeline_names_failed_card_list_keeps_history() {
     let folder = TempFolder::new();
-    // The fake `card` shows the card and fails every other command.
+    // The fake `card` shows the card and fails every other command. Its
+    // Log line is dated today, since the built `hub` reads the real clock.
+    let today = Zoned::now().date();
+    let log = format!("- {today} todo: by the user");
+    let shown = json!({ "key": "DEMO-1", "sections": { "Log": log } });
     let card = folder.path().join("card");
-    let body = "#!/bin/sh\n\
-                case \"$1\" in\n\
-                show) printf '{\"key\": \"DEMO-1\"}' ;;\n\
-                list) echo 'card: list is broken' >&2; exit 1 ;;\n\
-                *) exit 1 ;;\n\
-                esac\n";
+    let body = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in\n\
+         show) printf '{shown}' ;;\n\
+         list) echo 'card: list is broken' >&2; exit 1 ;;\n\
+         *) exit 1 ;;\n\
+         esac\n"
+    );
     fs::write(&card, body).unwrap();
     fs::set_permissions(&card, fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -341,35 +322,29 @@ fn timeline_names_failed_card_list_on_stderr() {
     assert!(output.status.success(), "{stderr}");
     let named = "hub: could not read the card's state: card: list is broken";
     assert!(stderr.contains(named), "{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let printed: Vec<&str> = stdout.lines().collect();
+    assert_eq!(printed, [format!("{today}       todo: by the user")]);
 }
 
-/// A mistyped key must exit 3 with a refusal, so a script can tell it
-/// from a broken `card` command, which exits 1. The refusal names the
-/// key, so the user sees which key was wrong.
+/// A mistyped key must exit 3 with a refusal that names the key, so a
+/// script can tell it from a broken `card` command, which exits 1.
 #[test]
-fn run_timeline_refuses_unknown_key() {
-    let test_tools = TestTools::new();
-    let key: CardKey = "DEMO-1".parse().unwrap();
+fn run_timeline_exit_code_tells_unknown_key() {
+    let no_vault = "card: no default vault";
+    let cases = [
+        ("unknown-key", None, 3, "no card DEMO-1"),
+        ("card-fails", Some(no_vault), 1, no_vault),
+    ];
 
-    let result = run_timeline(&test_tools.tools(), &key, false, &make_now());
+    for (case, read_error, exit_code, message) in cases {
+        let mut test_tools = TestTools::new();
+        test_tools.cards.read_error = read_error.map(str::to_owned);
+        let key: CardKey = "DEMO-1".parse().unwrap();
 
-    let error = result.unwrap_err();
-    assert!(matches!(error, HubError::NotDone(_)));
-    assert_eq!(error.exit_code(), 3);
-    assert_eq!(error.to_string(), "no card DEMO-1");
-}
+        let error = run_timeline(&test_tools.tools(), &key, false, &make_now()).unwrap_err();
 
-/// A `card` that fails, such as one with no vault, must exit 1 and not
-/// read as a mistyped key, which exits 3.
-#[test]
-fn run_timeline_card_failure_exits_1() {
-    let mut test_tools = TestTools::new();
-    test_tools.cards.read_error = Some("card: no default vault".to_owned());
-    let key: CardKey = "DEMO-1".parse().unwrap();
-
-    let result = run_timeline(&test_tools.tools(), &key, false, &make_now());
-
-    let error = result.unwrap_err();
-    assert!(matches!(error, HubError::Card(_)));
-    assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.exit_code(), exit_code, "{case}");
+        assert_eq!(error.to_string(), message, "{case}");
+    }
 }

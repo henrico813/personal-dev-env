@@ -43,11 +43,12 @@ program's data is not in this capability; it is in
 asks every program `hub` reads, so its output covers a session
 whichever program ran it.
 
-`hub timeline` reads no program data. It reads the card's note through
+`hub timeline` reads no transcript. It reads the card's note through
 `card`, and the [event log](../reference/dictionary.md#the-run-folder)
 of each run folder whose events changed in the last 7 days. It keeps
 an event that names the card or one of its sessions. One board read
-gives the state line.
+gives the state line, and that read asks Herdr and the agent programs,
+as the board does.
 
 `hub week` reads one more file, `~/.config/hub/week-baselines`. It
 holds the user's own numbers to compare each week with, and the lines
