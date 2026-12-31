@@ -664,7 +664,7 @@ none. The board and hub waiting show the
 file's faults while the file is under 3
 minutes old. An older or missing file
 while a hub runs shows only hub watcher
-stopped. The faults are:
+stopped. Each fault is one of these.
 
 NAME is not listening, N reports unread,
 when a hub's run holds a report unread
@@ -675,9 +675,9 @@ turn gives no fault. Answer it by going
 to the hub's tab.
 
 N tabs belong to no live hub, the count
-of tabs that hold a session of a run
-whose hub ended. hub clean --orphans
---dry-run lists them.
+of tabs whose sessions all belong to
+runs whose hub ended. hub clean
+--orphans --dry-run lists them.
 
 CARD PR #N fails, no hub to fix it, and
 the same with request REF STATE or needs
@@ -5317,15 +5317,16 @@ reading until its first read finishes.
 
 Faults appear as red ! rows at the top.
 They include hub watcher stopped when a
-hub runs without hub watch, a fault that
-hub watch saved, auto run N stalled
-since TIME for a run approved in the
-last 24 hours, as reported by hub watch,
-and any source the read could not get.
-Saved faults include kanban-hub-1 is not
-listening, 2 reports unread, 40 tabs
-belong to no live hub and DEMO-12 PR
-#336 fails, no hub to fix it.
+hub runs and hub watch is stopped or has
+saved no faults file for 3 minutes, each
+fault that hub watch saved, auto run N
+stalled since TIME for a run approved in
+the last 24 hours, as reported by hub
+watch, and any source the read could not
+get. Saved faults include kanban-hub-1
+is not listening, 2 reports unread, 40
+tabs belong to no live hub and DEMO-12
+PR #336 fails, no hub to fix it.
 
 Five blocks follow: WAITING ON YOU,
 SINCE YOU LEFT, ACTIVE, IN REVIEW and
