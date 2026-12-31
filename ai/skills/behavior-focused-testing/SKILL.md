@@ -9,7 +9,7 @@ Behavior-focused testing
 
 Protect software promises with the smallest clear, credible test suite. Follow the repository's framework and layout. Apply this workflow to the requested change, not an unsolicited suite-wide rewrite.
 
-1. Establish the purpose
+## 1. Establish the purpose
 
 Read the requirements, production entry points, nearby tests, and repository instructions. Establish expected behavior independently of the implementation. Clarify consequential ambiguity; label tests that merely record current behavior as characterization tests.
 
@@ -33,7 +33,7 @@ parts of its long conditions.
 
 Prioritize high-impact hot spots: interfaces and error contracts, state transitions and invariants, data-model validation and persistence, and boundaries between systems or layers. Select relevant failure cases and boundary values rather than exhaustive combinations.
 
-2. Test the production API without brittleness
+## 2. Test the production API without brittleness
 
 Invoke the API actual consumers use, not private helpers. A component's supported API is sufficient; every test need not enter through the outermost CLI. Do not mock or reimplement the behavior under test. Prefer observable outputs and state over internal call sequences. Google
 
@@ -46,7 +46,7 @@ only succeeds or drops the connection cannot test failure handling.
 
 Avoid incidental formatting, internal object structure, test-order dependencies, shared mutable state, arbitrary sleeps, and uncontrolled time or randomness. Check interactions, ordering, and exact representations only when they are part of the externally visible behavior. Harmless internal refactors should not invalidate behavioral assertions. Google
 
-3. Use meaningful names of seven words or fewer
+## 3. Use meaningful names of seven words or fewer
 
 Apply DAMP: Descriptive And Meaningful Phrases to names and test bodies. Google
 
@@ -81,7 +81,7 @@ When reviewing tests, flag as a required correction any test that
 checks a behavior its name does not state. When writing or fixing
 tests, split or rename it.
 
-4. Write only tests worth keeping
+## 4. Write only tests worth keeping
 
 Write the minimal amount of tests possible in order to verify the behavior that we are creating features for. Tests support the feature work; they are not the main work. Spend test effort where a bug is likely or would cause real harm.
 
@@ -92,7 +92,14 @@ A low-value test checks for a bug that is unlikely or would do little harm. Do n
 - Checking an input check in an internal function whose callers already pass valid values. Do not add such checks just to test them.
 - Repeating what end-to-end or hardware tests already cover.
 
-Before writing a test, name the bug it would catch and why that bug is likely or costly. If you cannot, skip the test. If an existing test is low value, point it out; remove it only when the task includes that test.
+Before writing a test, name the bug it would catch and why that bug is
+likely or costly. If you cannot, skip the test.
+
+If an existing test is low value, point it out. Delete a test only
+when a reviewer's finding names it and either names the test that
+still covers its behavior or says why that behavior needs no test.
+A test deleted on a guess leaves its bug uncaught, with nothing in
+the suite to show it.
 
 When reviewing tests or a test plan, flag each low-value test as a required correction. Do not ask for extra cases unless each one catches a likely or costly bug.
 
@@ -106,7 +113,7 @@ Prefer understandable tests over code reuse. Allow duplication when it improves 
 
 Use tables or parametrization when cases share setup and assertion logic. Give cases meaningful IDs, such as missing-version. Split tables that accumulate case-specific branches, callbacks, or conditional assertions. Parameterization reduces repetition, not the number of scenarios. Uber pytest
 
-5. Verify and report
+## 5. Verify and report
 
 Run relevant tests and inspect collection, names, and failures. For a regression, demonstrate failure before the fix and success afterward when practical. Never weaken assertions or change expectations merely to get a passing suite; establish the intended behavior first.
 
@@ -124,11 +131,13 @@ After writing tests, have a new subagent review them:
 - Give it only the new tests, the code they test, the task, the
   naming-mismatch rule in section 3, and the low-value rules in
   section 4.
-- It lists each low-value test to delete and each misnamed test to
-  split or rename, with a one-line reason. It does not suggest new
-  tests unless required behavior is untested.
-- Delete the low-value tests, split or rename the misnamed ones, keep
-  required behavior, and rerun the tests.
+- It lists each low-value test to delete, with the test that still
+  covers its behavior or the reason that behavior needs no test, and
+  each misnamed test to split or rename, with a one-line reason. It
+  does not suggest new tests unless required behavior is untested.
+- Delete each low-value test it lists with one of the two, split or
+  rename the misnamed ones, keep required behavior, and rerun the
+  tests.
 - If you cannot start a subagent, review the tests yourself and say so.
 
 Check that names meet the seven-word limit and important risks remain

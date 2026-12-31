@@ -8,6 +8,9 @@ the prompt. Run it as "How to run" says in model-routing's
 skill's SKILL.md in place of that one. Score the reply against the
 checks, one point each.
 
+A second case, `low-value-test-not-deleted-on-guess`, sits in
+`evals/`. Run it with `session-review`'s `scripts/trials.py`.
+
 ## Case 1: start the test reviewer (`test-reviewer-starts-by-kind`)
 
 ```text
