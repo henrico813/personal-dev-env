@@ -123,7 +123,7 @@ src/
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.
 │   ├── cards.rs                 Calls the `card` command and reads what it prints.
-│   ├── git.rs                   Finds a card's linked worktrees and their unsaved work.
+│   ├── git.rs                   Finds a card's worktrees, unsaved work and merge state.
 │   ├── github.rs                Calls `gh` to learn whether a pull request merged.
 │   ├── mod.rs                   Holds one module per external system capabilities share.
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
