@@ -48,9 +48,6 @@ func TestIgnoreListMatchesEachProfile(t *testing.T) {
 		".config/systemd/user/hub-week.service",
 		".config/systemd/user/hub-week.timer",
 		"enable_hub_week_timer.sh",
-		".config/systemd/user/pde-sweep.service",
-		".config/systemd/user/pde-sweep.timer",
-		"enable_sweep_timer.sh",
 		".config/systemd/user/pde-update.service",
 		".config/systemd/user/pde-update.timer",
 		"enable_update_timer.sh",
@@ -327,6 +324,9 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/promote-memory",
 		".agents/skills/plain-direct-english/reference",
 		".agents/skills/herdr-hub/references/waiting-on-others.md",
+		".config/systemd/user/pde-sweep.service",
+		".config/systemd/user/pde-sweep.timer",
+		".local/bin/pde-sweep",
 	}
 	developmentTools := []string{
 		".local/bin/gh",
@@ -375,6 +375,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/skill-development",
 		".agents/skills/skill-lessons",
 		".agents/skills/tech-debt",
+		".agents/skills/terraform-development",
 		".agents/skills/tool-names",
 		".agents/skills/typescript-development",
 		".config/opencode/commands/cleanup_plan.md",

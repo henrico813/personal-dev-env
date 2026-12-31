@@ -1,19 +1,19 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board` and
- * the board strip's legend. Kept apart from `answer-path.ts`, which
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board`
+ * and the board strip's legend. Kept apart from `answer-path.ts`, which
  * needs Pi, so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/board` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
     usage: "go through all that waits, one a screen",
     title: "/q: all that waits on you, one a screen",
     rows: [
-      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval." },
+      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval, which /qa runs in this pane." },
       { term: "a b c", text: "pick that choice" },
       { term: "1 2 3", text: "pick by place, so 2 picks b" },
       { term: "Enter", text: "pick the (rec) choice, or save a pick" },
@@ -83,6 +83,20 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
+    command: "qa",
+    usage: "list the approval requests and open one",
+    title: "/qa: list approval requests, open one",
+    rows: [
+      { term: "", text: "Each row is a pending request's time left, such as 3h12m, then its summary. The line under the list names the selected request and the session that filed it. Enter hands this pane to pde-pr-approve, which shows the request, then asks you to type yes or no. Regent passes only the ID and never answers for you. Then the list is read again, with a line if the command failed, and closes when nothing is pending." },
+      { term: "j k", text: "move through the requests" },
+      { term: "g G", text: "first or last request" },
+      { term: "Enter", text: "run pde-pr-approve for the request" },
+      { term: "r", text: "read the requests again" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "close" },
+    ],
+  },
+  {
     command: "board",
     usage: "show all that waits and every card in work",
     title: "/board: all that waits, every card in work",
@@ -108,7 +122,7 @@ export const ANSWER_HELP: HelpSection[] = [
     title: "Board strip, row 1:",
     rows: [
       { term: `${paint("waits", "9")} wait /q`, text: "all that waits on you, such as questions, approvals and sessions in their tabs; /board lists each" },
-      { term: "apv 1", text: "approval requests that wait, shown above 0" },
+      { term: "apv 1", text: "approval requests that wait, shown above 0; /qa lists them" },
       { term: "act 5/8", text: "ACTIVE: 5 cards, max 8" },
       { term: "rev 6/6", text: "IN REVIEW: 6, max 6" },
       { term: paint("problem", "!"), text: "a pull request fails a check" },

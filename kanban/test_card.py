@@ -2483,9 +2483,9 @@ class TestList:
     ) -> None:
         """card list with one filter lists only the cards that match it.
 
-        Sweep and dream read one stage with list --stage, and the user
-        names a project in any case. A filter that keeps every card, or
-        drops one, hands them the wrong cards.
+        Dream reads one stage with list --stage, and the user names a
+        project in any case. A filter that keeps every card, or drops
+        one, hands them the wrong cards.
         """
         write_card(projects, KEY, "draft")
         write_card(projects, "PDEV-005", "todo", title="Build the retries")
@@ -2931,7 +2931,7 @@ class TestHandEditedCard:
         """card check quotes an unknown stage or kind with escapes.
 
         A hand edit can leave a tab, a no-break space or a quote in a
-        field. The hub and sweep parse these lines, so a raw tab would
+        field. The hub parses these lines, so a raw tab would
         split the line.
         """
         path = write_card(projects, KEY, "to\tdo\u00a0soon")

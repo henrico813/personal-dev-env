@@ -15,11 +15,11 @@ use crossterm::event::{
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use super::ScreenSize;
 use super::elements::ScreenDump;
 use super::queue::{Hubs, read_board_reading};
 use super::seen::Visits;
 use super::view::{Board, Step};
+use super::{ScreenSize, read_card_and_timeline};
 use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
 
@@ -96,11 +96,9 @@ pub fn control_board(
                 board.dump(size.columns, size.rows, Some(step.to_owned()))
             }
             Step::ReadCard(key) => {
-                let note = tools
-                    .cards
-                    .read_card(&key)
-                    .map_err(|error| error.to_string());
-                board.show_card_note(&key, note);
+                let now = Timestamp::now().to_zoned(time_zone.clone());
+                let read = read_card_and_timeline(tools.cards, &key, tools.runs_folder, &now);
+                board.show_card_reading(&key, read);
                 board.dump(size.columns, size.rows, Some(step.to_owned()))
             }
             // `--control` never moves the user's screen, so a jump only

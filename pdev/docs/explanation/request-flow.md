@@ -41,7 +41,7 @@ One request goes like this:
    to put the question on your phone. Inside Herdr, it first waits until
    the request is 30 seconds old, and asks only if you have not answered.
 6. You answer in the popup, on the phone, or with `pde-pr-approve ID` in
-   a terminal. The first answer counts.
+   a terminal or through Regent's `/qa`. The first answer counts.
 7. After an approval, the agent's waiting command or the runner, whichever
    gets there first, starts the registered program once, and it runs the
    real `gh`. After 90 seconds

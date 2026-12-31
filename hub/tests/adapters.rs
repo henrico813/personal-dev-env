@@ -687,7 +687,7 @@ mod card_cli {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
-    use hub::external::cards::{CardCli, CardKey, Cards, SkippedNote};
+    use hub::external::cards::{CardCli, CardError, CardKey, Cards, SkippedNote};
 
     use super::common::{TempFolder, read_script_calls};
 
@@ -708,6 +708,25 @@ mod card_cli {
             read_script_calls(&script),
             [["note", "--", "DEMO-KB-007", "merged #9"]]
         );
+    }
+
+    /// `hub timeline` and `hub transcript --card` exit 3 for an unknown
+    /// key only when this error names it. Read as any other failure, a
+    /// mistyped key would exit 1 like a broken `card`. Read as an unknown
+    /// key, a broken `card` would tell the user the card does not exist.
+    #[test]
+    fn card_cli_read_card_names_unknown_key() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "card: no card DEMO-KB-005", 1);
+        let broken = folder.write_script("broken-card", "", "card: no default vault", 1);
+        let key: CardKey = "DEMO-KB-005".parse().unwrap();
+
+        let result = CardCli::new(script).read_card(&key);
+        let failed = CardCli::new(broken).read_card(&key);
+
+        assert!(matches!(result, Err(CardError::NoCard(unknown)) if unknown == key));
+        let no_vault = "card: no default vault";
+        assert!(matches!(failed, Err(CardError::Failed(message)) if message == no_vault));
     }
 
     /// A message to a worker with a successor goes to the newest running

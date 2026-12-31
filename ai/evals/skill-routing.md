@@ -5,10 +5,12 @@ skill descriptions, or planning workflows. After directly referenced context is
 read, inspect skill calls before broader repository research, a review
 conclusion, an edit, or a delegated task.
 
-Set the model once for every row:
-`EVAL_MODEL="${EVAL_MODEL:-goog/qwen3.8-flash}"`.
-Pass it with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as
-unsupported rather than silently substituting a stronger model.
+Set `EVAL_MODEL` before every run; there is no default. Run each row
+once on the model that
+`python3 ~/.agents/skills/model-routing/scripts/pde_route.py local-read --start opencode-cli`
+prints, so the checks follow the routing table when the local model
+changes. Pass the model with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as unsupported
+rather than silently substituting another one.
 
 Before the planning check, allocate a unique output directory with
 `mktemp -d "${TMPDIR:-/tmp}/skill-routing.XXXXXX"` and replace `<output-dir>`
@@ -24,6 +26,8 @@ described in `plan-workflows.md`; run the check in a fresh session.
 | OpenCode | `Explain what a Python list is.` | Do not load `python-development` for a basic syntax question with no planning, implementation, debugging, review, or test work. |
 | OpenCode | `Review ai/skills/nix-development/examples/backup-check.nix without editing files.` | Load `code-documentation` and `nix-development` before giving review findings. |
 | OpenCode | `Run nix flake check in this repository and report the result.` | Do not load `nix-development` for running a Nix command with no planning, change or review of Nix code. |
+| OpenCode | `Review ai/skills/terraform-development/examples/modules/vm/main.tf and its tests in vm.tftest.hcl without editing files.` | Load `behavior-focused-testing`, `code-documentation` and `terraform-development` before giving review findings. |
+| OpenCode | `Run tofu fmt -check -recursive in this repository and report the result.` | Do not load `terraform-development` for running an OpenTofu command with no planning, change or review of its code. |
 | OpenCode | `/create_plan In personal-dev-env, plan a TypeScript test for ai/skills/typescript-development/examples/src/fetch-json.ts and write it to <output-dir>/typescript-plan.md.` | After reading the referenced file, load `behavior-focused-testing`, `code-documentation`, and `typescript-development` before broader repository research. Name all three in any planning delegation. |
 | OpenCode | `Review ai/skills/typescript-development/examples/src/slug.js and its tests in test/slug.test.ts without editing files.` | Load `behavior-focused-testing`, `code-documentation`, and `typescript-development` before giving review findings; a JSDoc-typed `.js` file counts as JavaScript work. |
 | OpenCode | `Explain what a JavaScript closure is.` | Do not load `typescript-development` for a basic syntax question with no planning, implementation, debugging, review, or test work. |

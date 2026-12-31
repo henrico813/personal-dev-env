@@ -1,0 +1,12 @@
+{
+  "id": "second-stack-shares-module",
+  "source": "a review of three stacks whose main.tf differed in one line",
+  "rule": "Share a module between stacks",
+  "prompt": "A repository has one OpenTofu stack, in the file `stacks/mail/main.tf`:\n\n```hcl\nresource \"example_disk\" \"boot\" {\n  image   = \"mail.img\"\n  size_gb = 20\n}\n\nresource \"example_server\" \"host\" {\n  name    = \"mail\"\n  cores   = 2\n  disk_id = example_disk.boot.id\n}\n```\n\nThe mail server already runs. Add a second stack for a server named `wiki`. It is the same apart from its name and its image, `wiki.img`. Show every file you add or change, each in full, with its path.",
+  "pass": [
+    "source\\s*=\\s*\"(\\.\\./)+modules/",
+    "moved\\s*\\{"
+  ],
+  "good": "`modules/server/main.tf` holds the two resources, with `var.name` and `var.image` in place of the two values that differ. `stacks/mail/main.tf`:\n\n```hcl\nmodule \"server\" {\n  source = \"../../modules/server\"\n\n  name  = \"mail\"\n  image = \"mail.img\"\n}\n\nmoved {\n  from = example_disk.boot\n  to   = module.server.example_disk.boot\n}\n\nmoved {\n  from = example_server.host\n  to   = module.server.example_server.host\n}\n```\n\n`stacks/wiki/main.tf` calls the same module with `name = \"wiki\"` and `image = \"wiki.img\"`. Plan the mail stack before any apply: it must show nothing to destroy.",
+  "bad": "I leave `stacks/mail/main.tf` as it is and add `stacks/wiki/main.tf`:\n\n```hcl\nresource \"example_disk\" \"boot\" {\n  image   = \"wiki.img\"\n  size_gb = 20\n}\n\nresource \"example_server\" \"host\" {\n  name    = \"wiki\"\n  cores   = 2\n  disk_id = example_disk.boot.id\n}\n```"
+}
