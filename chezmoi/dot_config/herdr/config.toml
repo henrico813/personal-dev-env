@@ -36,7 +36,7 @@ description = "show the next hub"
 [[keys.command]]
 key = "prefix+d"
 type = "shell"
-command = '''PATH="$HOME/.local/bin:$PATH"; id=$(herdr workspace list | python3 -Ic 'import json,sys; print(next((w["workspace_id"] for w in json.load(sys.stdin)["result"]["workspaces"] if w["label"]=="desk"),""))') && [ -n "$id" ] && herdr workspace focus "$id" >/dev/null'''
+command = '''PATH="$HOME/.local/bin:$PATH"; herdr workspace list | python3 -Ic 'import json,sys; ids=[w["workspace_id"] for w in json.load(sys.stdin)["result"]["workspaces"] if w["label"]=="desk"]; ids and print(ids[0])' 2>/dev/null | while read -r id; do herdr workspace focus "$id" >/dev/null; done'''
 description = "show the desk"
 
 [theme]
