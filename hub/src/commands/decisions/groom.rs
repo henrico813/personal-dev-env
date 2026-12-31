@@ -6,9 +6,10 @@ use crate::shared::{HubError, Outcome};
 
 #[derive(clap::Args)]
 pub struct GroomArgs {
-    /// The project, as hub-projects.toml names it
+    /// The project, as hub-projects.toml names it, or each one that
+    /// lists goals when left out
     #[arg(long, value_name = "NAME")]
-    pub project: String,
+    pub project: Option<String>,
     /// Save at most N proposals, from 1 to 3
     ///
     /// A run never brings the waiting proposals past 5.
@@ -30,7 +31,7 @@ pub struct GroomArgs {
 
 pub fn run(args: &GroomArgs, invocation: &Invocation<'_>) -> Result<Outcome, HubError> {
     let options = GroomOptions {
-        project: &args.project,
+        project: args.project.as_deref(),
         max: args.max,
         dry_run: args.dry_run,
     };
