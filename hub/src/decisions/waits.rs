@@ -113,7 +113,8 @@ pub(crate) enum WaitEnd {
 #[derive(Serialize)]
 struct LogLine<'a> {
     time: Timestamp,
-    /// `saved`, `replaced`, `unflagged`, `answered` or `dropped`.
+    /// `saved`, `replaced`, `unflagged`, `answered` or `dropped`, and
+    /// for a proposal `accepted`, `edited`, `declined` or `stale`.
     event: &'static str,
     id: &'a str,
     session: &'a str,
@@ -151,6 +152,7 @@ pub(crate) enum WaitKind {
     Question,
     SessionQuestion,
     Tab,
+    Proposal,
     Card,
     Review,
 }
@@ -158,7 +160,8 @@ pub(crate) enum WaitKind {
 /// One row of the wait list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Wait {
-    /// Such as `apv:A1c57b6`, `DEMO-12:2`, `sq:7` or `flag:docs-fix`.
+    /// Such as `apv:A1c57b6`, `DEMO-12:2`, `sq:7`, `flag:docs-fix` or
+    /// `proposal:0a1b`.
     pub id: String,
     pub kind: WaitKind,
     /// A question's Q number, or `None` for a held question and for
@@ -206,12 +209,24 @@ pub(crate) struct Fault {
     pub answer_with: String,
 }
 
+/// One waiting proposal, as the wait list shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ProposalLine {
+    /// The proposal's ID in the store, such as `0a1b`.
+    pub id: String,
+    /// The draft a refinement rewrites, or `None` for a suggested new card.
+    pub card: Option<CardKey>,
+    pub title: String,
+}
+
 /// Everything `list_waits` reads. The board read fills it.
 pub(crate) struct WaitFacts<'a> {
     pub cards: &'a [CardLine],
     /// The open card questions that have no pick.
     pub questions: &'a [OpenQuestion],
     pub approvals: &'a [ApprovalLine],
+    /// The waiting proposals, in the order the store lists them.
+    pub proposals: &'a [ProposalLine],
     /// The saved records, with `gone` set as the caller last found it.
     pub session_waits: &'a [SessionWait],
     pub agents: &'a [Agent],
@@ -243,6 +258,7 @@ pub(crate) fn list_waits(facts: &WaitFacts<'_>) -> Vec<Wait> {
             .map(|record| make_record_wait(record, facts)),
     );
     waits.extend(list_pane_waits(facts));
+    waits.extend(facts.proposals.iter().map(make_proposal_wait));
     waits.extend(facts.cards.iter().filter_map(make_card_wait));
     // A session whose card asks a question is that question, not a second row.
     let asking_cards: BTreeSet<&CardKey> = facts
@@ -258,7 +274,7 @@ pub(crate) fn list_waits(facts: &WaitFacts<'_>) -> Vec<Wait> {
             .is_some_and(|card| asking_cards.contains(card));
         !(is_tab && has_asking_card)
     });
-    // The sort is stable, so faults and approvals keep the order they came in.
+    // The sort is stable, so faults, approvals and proposals keep the order they came in.
     waits.sort_by_key(|wait| make_sort_key(wait, facts.now));
     waits
 }
@@ -306,6 +322,25 @@ fn make_approval_wait(approval: &ApprovalLine) -> Wait {
         session: approval.session.clone(),
         asked_at: None,
         answer_with: "/q".to_owned(), // Regent has no /qa screen yet, so this points to /q.
+    }
+}
+
+/// Returns the wait of one proposal. It keeps no time, so a proposal
+/// never moves up among the old waits and the proposals stay together.
+fn make_proposal_wait(proposal: &ProposalLine) -> Wait {
+    let text = match &proposal.card {
+        Some(card) => format!("{} {}", card.as_str(), proposal.title),
+        None => format!("[NEW CARD] {}", proposal.title),
+    };
+    Wait {
+        id: format!("proposal:{}", proposal.id),
+        kind: WaitKind::Proposal,
+        number: None,
+        text,
+        card: proposal.card.clone(),
+        session: None,
+        asked_at: None,
+        answer_with: "/qg".to_owned(),
     }
 }
 
@@ -1008,6 +1043,47 @@ fn append_log_line(folder: &Path, line: &LogLine<'_>) -> Result<(), HubError> {
         .map_err(wrap_io_error)
 }
 
+/// What one decision on a proposal adds to the wait log.
+pub(crate) struct ProposalLogEntry<'a> {
+    /// `accepted`, `edited`, `declined` or `stale`.
+    pub event: &'static str,
+    /// The proposal's ID, as the store names its file.
+    pub proposal_id: &'a str,
+    pub title: &'a str,
+    /// The session that ran the command, or `unknown`.
+    pub by: &'a str,
+    /// Why the user declined.
+    pub reason: Option<String>,
+    /// What an accept did, `draft`, `todo` or the new card's key.
+    pub answer: Option<String>,
+    /// The Context and Acceptance Criteria an accept replaced.
+    pub old_text: Option<String>,
+}
+
+/// Adds one line to the wait log for a decision on a proposal, with
+/// the ID `proposal:<id>`. A review of the log then finds each
+/// accept, and the session that ran it.
+pub(crate) fn log_proposal_decision(
+    state: &Path,
+    now: Timestamp,
+    entry: &ProposalLogEntry<'_>,
+) -> Result<(), HubError> {
+    let folder = make_waits_folder(state)?;
+    let id = format!("proposal:{}", entry.proposal_id);
+    let line = LogLine {
+        time: now,
+        event: entry.event,
+        id: &id,
+        session: "",
+        text: entry.title,
+        by: entry.by,
+        reason: entry.reason.clone(),
+        answer: entry.answer.clone(),
+        old_text: entry.old_text.clone(),
+    };
+    append_log_line(&folder, &line)
+}
+
 /// Replaces `session-waits.json` in `folder` with `file`, whole.
 fn write_session_waits(folder: &Path, file: &SessionWaitFile) -> Result<(), HubError> {
     let path = folder.join(FILE_NAME);
@@ -1121,6 +1197,7 @@ mod tests {
         cards: Vec<CardLine>,
         questions: Vec<OpenQuestion>,
         approvals: Vec<ApprovalLine>,
+        proposals: Vec<ProposalLine>,
         session_waits: Vec<SessionWait>,
         agents: Vec<Agent>,
         faults: Vec<Fault>,
@@ -1135,6 +1212,7 @@ mod tests {
                 cards: &self.cards,
                 questions: &self.questions,
                 approvals: &self.approvals,
+                proposals: &self.proposals,
                 session_waits: &self.session_waits,
                 agents: &self.agents,
                 faults: &self.faults,
@@ -1223,6 +1301,15 @@ mod tests {
         }
     }
 
+    /// The waiting proposal `0a1b`, a refinement of the draft `DEMO-9`.
+    fn make_proposal() -> ProposalLine {
+        ProposalLine {
+            id: "0a1b".to_owned(),
+            card: Some(CardKey::try_from("DEMO-9".to_owned()).unwrap()),
+            title: "Retry uploads".to_owned(),
+        }
+    }
+
     /// The user reads the list top down, so a fault that makes the
     /// list itself doubtful must come first and a review last. With
     /// every wait asked the same day, each kind must keep its place.
@@ -1240,6 +1327,7 @@ mod tests {
             ],
             questions: vec![make_card_question("DEMO-1", "2026-12-24")],
             approvals: vec![make_approval()],
+            proposals: vec![make_proposal()],
             session_waits: vec![
                 make_flag("docs-fix", "2026-12-24T10:00:00Z"),
                 make_saved_question("pr-143-review", "2026-12-24T09:00:00Z"),
@@ -1260,6 +1348,7 @@ mod tests {
                 "sq:1",
                 "flag:docs-fix",
                 "blocked:w1:build-fix:1",
+                "proposal:0a1b",
                 "card:DEMO-3",
                 "review:DEMO-4",
             ]

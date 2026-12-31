@@ -86,12 +86,20 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
         Err(line) => return Ok(Outcome::from_line(line)),
     };
     let mut lines = vec![format_count_line(&read.waits)];
+    let proposal_count = count_proposal_waits(&read.waits);
+    let mut is_first_proposal = true;
     for wait in &read.waits {
         let question = wait
             .number
             .and_then(|number| read.shown.iter().find(|shown| shown.number == number));
         if let Some(question) = question {
             lines.extend(format_question_block(question));
+        } else if wait.kind == WaitKind::Proposal {
+            // Every proposal folds into one row, at the first one's place.
+            if is_first_proposal {
+                lines.push(format_proposal_row(proposal_count));
+            }
+            is_first_proposal = false;
         } else if let Some(line) = format_wait_line(wait, now.timestamp()) {
             lines.push(line);
         }
@@ -244,6 +252,7 @@ fn list_saved_waits(
         cards: &[],
         questions,
         approvals: &[],
+        proposals: &[],
         session_waits,
         agents: &[],
         faults: &[],
@@ -321,6 +330,7 @@ fn format_count_line(waits: &[Wait]) -> String {
         (WaitKind::Approval, "approval"),
         (WaitKind::Question, "question"),
         (WaitKind::Tab, "tab"),
+        (WaitKind::Proposal, "proposal"),
         (WaitKind::Card, "card"),
         (WaitKind::Review, "review"),
     ];
@@ -378,9 +388,25 @@ fn format_reply_lines(read: &WaitRead) -> Vec<String> {
     lines
 }
 
+/// Returns how many waits of `waits` are proposals.
+fn count_proposal_waits(waits: &[Wait]) -> usize {
+    waits
+        .iter()
+        .filter(|wait| wait.kind == WaitKind::Proposal)
+        .count()
+}
+
+/// Returns the one row that stands for every waiting proposal, such
+/// as `ref 2 proposals /qg`, so five proposals take one line of a phone.
+fn format_proposal_row(count: usize) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("ref {count} proposal{plural} /qg")
+}
+
 /// Returns the one line of a wait that is no question, such as
 /// `tab docs-fix: needs the API key (go docs-fix, 3h)`, or `None` for
-/// a question, which prints as a block or under `Held:`. A wait asked
+/// a question, which prints as a block or under `Held:`, and for a
+/// proposal, which `format_proposal_row` prints. A wait asked
 /// more than a day ago starts with `! `, and a gone session's line
 /// ends at its text, with no command and no age.
 fn format_wait_line(wait: &Wait, now: Timestamp) -> Option<String> {
@@ -390,7 +416,7 @@ fn format_wait_line(wait: &Wait, now: Timestamp) -> Option<String> {
     let answer = &wait.answer_with;
     let age = format_age_note(wait, now);
     let line = match wait.kind {
-        WaitKind::Question | WaitKind::SessionQuestion => return None,
+        WaitKind::Question | WaitKind::SessionQuestion | WaitKind::Proposal => return None,
         WaitKind::Fault => format!("!   {text} ({answer})"),
         WaitKind::Approval => {
             let reference = wait.id.trim_start_matches("apv:");

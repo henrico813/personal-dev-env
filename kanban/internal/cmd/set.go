@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/spf13/cobra"
@@ -15,13 +16,14 @@ import (
 )
 
 func newSetCommand(e *env) *cobra.Command {
-	var dependsOn string
+	var dependsOn, from string
 	command := &cobra.Command{
-		Use:     "set CARD_KEY (FIELD VALUE | --depends-on KEYS)",
-		Short:   "change the title, the kind or the cards a card depends on",
-		Example: "  card set DEMO-001 title \"Retry failed uploads\"\n  card set DEMO-001 kind research\n  card set DEMO-003 --depends-on DEMO-001,DEMO-002",
+		Use:     "set CARD_KEY (FIELD VALUE | --depends-on KEYS | --from FILE)",
+		Short:   "change the title, the kind, the cards a card depends on, or the Context and criteria",
+		Example: "  card set DEMO-001 title \"Retry failed uploads\"\n  card set DEMO-001 kind research\n  card set DEMO-003 --depends-on DEMO-001,DEMO-002\n  card set DEMO-001 --from rewrite.md",
 		Args: func(command *cobra.Command, args []string) error {
-			if command.Flags().Changed("depends-on") {
+			takesOnlyKey := command.Flags().Changed("depends-on") || command.Flags().Changed("from")
+			if takesOnlyKey {
 				return requireArgs("key")(command, args)
 			}
 			if err := requireArgs("key", "field", "value")(command, args); err != nil {
@@ -33,6 +35,8 @@ func newSetCommand(e *env) *cobra.Command {
 			switch {
 			case command.Flags().Changed("depends-on"):
 				return runSetDependsOn(e, command.OutOrStdout(), args[0], dependsOn)
+			case command.Flags().Changed("from"):
+				return runSetFrom(e, command.OutOrStdout(), args[0], from)
 			case args[1] == "kind":
 				return runSetKind(e, command.OutOrStdout(), args[0], args[2])
 			}
@@ -40,7 +44,44 @@ func newSetCommand(e *env) *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&dependsOn, "depends-on", "", "replace depends_on with these card keys, split by commas or spaces; an empty value removes the field")
+	command.Flags().StringVar(&from, "from", "", "replace the Context and Acceptance Criteria with those of FILE, laid out as card new --help shows")
+	command.MarkFlagsMutuallyExclusive("depends-on", "from")
 	return command
+}
+
+// Replaces the card's Context and Acceptance Criteria with those of a file
+// in one write, adds one Log line and prints "<card key> Context and
+// Acceptance Criteria replaced". A file that lacks either section is
+// refused, so a rewrite never empties a card's criteria.
+func runSetFrom(e *env, out io.Writer, cardKey, path string) error {
+	projects, err := openProjects(e)
+	if err != nil {
+		return err
+	}
+	c, err := card.Find(projects, cardKey)
+	if err != nil {
+		return err
+	}
+	file, err := card.ReadNewCardFile(path)
+	if err != nil {
+		return err
+	}
+	contextBody, hasContext := file.Sections["Context"]
+	criteria, hasCriteria := file.Sections["Acceptance Criteria"]
+	if !hasContext || !hasCriteria {
+		return fmt.Errorf("%s needs a Context and an Acceptance Criteria section", path)
+	}
+	line := fmt.Sprintf("- %s note (card set): Context and Acceptance Criteria replaced from a file", e.today.Format(time.DateOnly))
+	_, err = card.Update(c, func(text string) (string, error) {
+		text = card.ReplaceSection(text, "Context", contextBody)
+		text = card.ReplaceSection(text, "Acceptance Criteria", criteria)
+		return card.AddToSection(text, "Log", line), nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%s Context and Acceptance Criteria replaced\n", c.CardKey)
+	return err
 }
 
 // Writes the keys of the cards a card depends on and prints "<card key>

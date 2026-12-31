@@ -69,6 +69,7 @@ one used last.
   answer   Save the user's answer
   picks    List, add and change picks
   groom    Suggest cards and changes
+  proposal Read or decide a proposal
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -359,17 +360,25 @@ a merge, a done card, or never
     /// saved. It refuses while 5 proposals wait, before any model runs.
     /// Before it counts them, it removes each stale proposal, one whose
     /// draft changed or left the draft stage. Run it with --dry-run to
-    /// see what it would save.
+    /// see what it would save. hub proposal lists the proposals and
+    /// runs the user's decision on each.
     ///
     /// The groomer may use only read, glob and skill. It may read any
     /// file this user can read, except .env files, and the model's
     /// provider gets what it reads. An inherited OPENCODE_* variable
     /// cannot turn these rules off, but an allow rule in OpenCode's
-    /// system config, or on an agent, still wins. No command accepts or
-    /// declines a proposal yet. Read its file, and delete the file to
-    /// drop it.
+    /// system config, or on an agent, still wins.
     #[command(after_help = "Example: hub groom --project Demo \\\n  --dry-run")]
     Groom(decisions::groom::GroomArgs),
+    /// Read or decide a proposal
+    ///
+    /// A proposal is a rewrite of a draft card, or a new card, that
+    /// hub groom saved for the user to decide. list prints the waiting
+    /// ones. accept writes one to its card, edit replaces its text
+    /// from a file and decline drops it with a reason. Only the user
+    /// accepts, in /qg or by typing the command.
+    #[command(after_help = "Example: hub proposal list")]
+    Proposal(decisions::proposal::ProposalArgs),
     /// Save that the user is away
     ///
     /// Saves the away state for every hub on this machine and prints
@@ -715,6 +724,7 @@ impl Command {
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
             Command::Groom { .. } => "groom",
+            Command::Proposal { .. } => "proposal",
             Command::Away { .. } => "away",
             Command::Back { .. } => "back",
             Command::Typed { .. } => "typed",
@@ -795,6 +805,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Answer { .. }
         | Command::Picks { .. }
         | Command::Groom { .. }
+        | Command::Proposal { .. }
         | Command::Away { .. }
         | Command::Back { .. }
         | Command::Typed { .. }

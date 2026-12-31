@@ -266,6 +266,47 @@ Suggest cards and changes
 - `--max <N>`: Save at most N proposals, from 1 to 3 (default 3)
 - `--dry-run`: Print the proposals and save nothing
 
+## hub proposal
+
+Read or decide a proposal
+
+`hub proposal <COMMAND>`
+
+## hub proposal list
+
+Print the waiting proposals
+
+`hub proposal list [OPTIONS]`
+
+- `--json`: Print the list as JSON
+
+## hub proposal accept
+
+Write a proposal to its card
+
+`hub proposal accept [OPTIONS] <ID>`
+
+- `<ID>`: The proposal's ID, as hub proposal list prints it
+- `--to-todo`: Move the rewritten card to todo
+
+## hub proposal edit
+
+Replace a proposal's text from a file
+
+`hub proposal edit <ID> <FILE>`
+
+- `<ID>`: The proposal's ID, as hub proposal list prints it
+- `<FILE>`: The edited card text
+
+## hub proposal decline
+
+Drop a proposal and keep the reason
+
+`hub proposal decline --reason <TEXT> <ID>`
+
+- `<ID>`: The proposal's ID, as hub proposal list prints it
+- `--reason <TEXT>`: Why the proposal is declined, in one line
+
 ## hub away
 
 Save that the user is away

@@ -296,6 +296,7 @@ impl Board {
                 Group::NoWorker,
                 Group::Ready,
                 Group::WaitingOnDep,
+                Group::Refinements,
                 Group::InReview,
                 Group::OtherPrs,
             ]),

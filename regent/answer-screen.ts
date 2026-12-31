@@ -5,13 +5,14 @@
  * shows the wait and the key or command that acts on it, such as `g`
  * for a session's tab. It covers the whole terminal, as the tree screen
  * does, so a phone shows the whole question. It replaces the input box
- * through `ctx.ui.custom()` until the user closes it. Start with
- * `openAnswerScreen`.
+ * through `ctx.ui.custom()` until the user closes it, or until Enter on
+ * a proposal wait closes it to open /qg. Start with `openAnswerScreen`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, decodeKittyPrintable, Input, Key, matchesKey } from "@earendil-works/pi-tui";
 import { Text, type TUI, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { ANSWER_MESSAGE_TYPE, type ActResult, type AnswerDetails, drawWait, END_REASON, findChoiceByKey, findFlagSession } from "./answers.ts";
+import { findProposalToOpen } from "./answers.ts";
 import { listWaitScreens, type PickedAnswer, type SaveOutcome, type WaitScreen } from "./answers.ts";
 import { type BoardState, describeNoBoard, findUnreadReason, isWaitHidden, type Question } from "./board.ts";
 import type { SessionQuestion, Wait } from "./board.ts";
@@ -44,29 +45,33 @@ type OtherScreen = Extract<WaitScreen, { kind: "other" }>;
  */
 type Mode = "choices" | "typing" | "confirm" | "ending" | "saving";
 
+/** How /q closed, with a notice for the chat or with the proposal to open in /qg. */
+type AnswerClosing = { kind: "notice"; text: string | null } | { kind: "proposal"; id: string };
+
 /**
  * Opens the screen on the first wait of the wait list, or shows a notice
  * when the board is not read yet or nothing waits. When the questions or
  * the wait list went unread, the first screen's last row says why.
- * Resolves when the screen closes.
+ * Resolves when the screen closes, with the ID of the proposal to open
+ * in /qg, or null.
  */
 export async function openAnswerScreen(
   ctx: ExtensionCommandContext,
   state: BoardState,
   actions: AnswerActions,
-): Promise<void> {
+): Promise<string | null> {
   const board = state.last;
   if (board === null) {
     ctx.ui.notify(describeNoBoard(state), "info");
-    return;
+    return null;
   }
   const listScreens = (): WaitScreen[] => listWaitScreens(state.last ?? board, (wait) => isWaitHidden(state, wait));
   const unread = findUnreadReason(board);
   if (listScreens().length === 0) {
     ctx.ui.notify(unread ?? NOTHING_WAITS, "info");
-    return;
+    return null;
   }
-  const closing = await ctx.ui.custom<string | null>((tui, theme, _keybindings, done) => {
+  const closing = await ctx.ui.custom<AnswerClosing>((tui, theme, _keybindings, done) => {
     const screen = new AnswerScreen(listScreens, actions, tui, theme, done);
     if (unread !== null) screen.showProblem(unread);
     state.screen = screen;
@@ -76,7 +81,9 @@ export async function openAnswerScreen(
     overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
   });
   state.screen = null;
-  if (closing !== null) ctx.ui.notify(closing, "info");
+  if (closing.kind === "proposal") return closing.id;
+  if (closing.text !== null) ctx.ui.notify(closing.text, "info");
+  return null;
 }
 
 /** Draws the answer message in chat as one answer line. */
@@ -100,7 +107,7 @@ class AnswerScreen implements Component, Focusable {
   private readonly actions: AnswerActions;
   private readonly tui: TUI;
   private readonly theme: Theme;
-  private readonly done: (closing: string | null) => void;
+  private readonly done: (closing: AnswerClosing) => void;
   private readonly input = new Input();
   private index = 0;
   private scroll = 0;
@@ -113,7 +120,7 @@ class AnswerScreen implements Component, Focusable {
   private hasFocus = false;
   private closed = false;
 
-  constructor(listScreens: () => WaitScreen[], actions: AnswerActions, tui: TUI, theme: Theme, done: (closing: string | null) => void) {
+  constructor(listScreens: () => WaitScreen[], actions: AnswerActions, tui: TUI, theme: Theme, done: (closing: AnswerClosing) => void) {
     this.listScreens = listScreens;
     this.screens = listScreens();
     this.actions = actions;
@@ -180,7 +187,8 @@ class AnswerScreen implements Component, Focusable {
   /**
    * Handles one key. On a question a letter or digit picks, Enter picks
    * the recommended choice or saves a pick, j and k scroll, and t types.
-   * On another wait g goes to its tab and x ends it after Enter. h and l
+   * On another wait g goes to its tab and x ends it after Enter, and
+   * Enter on a proposal wait closes the screen to open /qg. h and l
    * move, and Esc goes back.
    */
   handleInput(data: string): void {
@@ -299,6 +307,9 @@ class AnswerScreen implements Component, Focusable {
     }
     const isEnter = matchesKey(data, Key.enter);
     if (isEnter && isQuestion) return this.chooseRecommended(question);
+    const proposal = findProposalToOpen(screen.wait);
+    const opensProposal = proposal !== null;
+    if (isEnter && opensProposal) return this.closeToProposal(proposal);
     if (matchesKey(data, Key.escape)) return this.closeOnce(null);
     if (key === "k" || matchesKey(data, Key.up)) this.scroll = Math.max(0, this.scroll - 1);
     else if (key === "j" || matchesKey(data, Key.down)) this.scroll += 1;
@@ -346,10 +357,17 @@ class AnswerScreen implements Component, Focusable {
   }
 
   /** Closes the screen once, even when a read and a key both ask. */
-  private closeOnce(closing: string | null): void {
+  private closeOnce(notice: string | null): void {
     if (this.closed) return;
     this.closed = true;
-    this.done(closing);
+    this.done({ kind: "notice", text: notice });
+  }
+
+  /** Closes the screen so the command opens /qg on proposal `id`. */
+  private closeToProposal(id: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.done({ kind: "proposal", id });
   }
 
   private chooseRecommended(question: Question | SessionQuestion): void {
@@ -454,7 +472,7 @@ function describeScreen(screen: WaitScreen): string {
 }
 
 /** Returns the printable character a key sends, such as `a`, or null. */
-function readPrintableKey(data: string): string | null {
+export function readPrintableKey(data: string): string | null {
   const kitty = decodeKittyPrintable(data);
   if (kitty !== undefined) return kitty;
   return data.length === 1 && data >= " " ? data : null;

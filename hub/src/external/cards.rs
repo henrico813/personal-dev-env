@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::str::FromStr;
 use std::sync::{LazyLock, mpsc};
@@ -94,6 +94,15 @@ pub trait Cards {
     /// Moves a card ready to start into progress. `card` refuses a
     /// start past the work limit, with its reason.
     fn move_to_active(&self, key: &CardKey) -> Result<(), CardError>;
+    /// Makes a draft card in `project` from a file laid out as
+    /// `card new --from` reads, and returns the new card's key.
+    fn create_draft_card(&self, project: &str, file: &Path) -> Result<CardKey, CardError>;
+    /// Replaces the card's Context and Acceptance Criteria with those
+    /// of `file`, in one write of the note.
+    fn replace_context_and_criteria(&self, key: &CardKey, file: &Path) -> Result<(), CardError>;
+    /// Moves a draft card to todo. `card` refuses a draft that is not
+    /// ready, with its reason.
+    fn move_to_todo(&self, key: &CardKey) -> Result<(), CardError>;
     /// Adds `text` as a new entry at the end of a section; in Open
     /// Questions `card` puts a Q number and today's date in front. Each
     /// later line of `text` must start with two spaces, or `card` reads
@@ -300,6 +309,31 @@ impl Cards for CardCli {
 
     fn move_to_active(&self, key: &CardKey) -> Result<(), CardError> {
         self.run_card(&["move", key.as_str(), Stage::Active.as_str()])
+            .map(drop)
+    }
+
+    fn create_draft_card(&self, project: &str, file: &Path) -> Result<CardKey, CardError> {
+        let file = file.to_string_lossy();
+        // `card` asks Herdr for an author unless one is named, and the
+        // hub may run outside a pane.
+        let printed = self.run_card(&["new", project, "--from", &file, "--by", "hub"])?;
+        // `card new` prints the note's name, such as `DEMO-12 Retry uploads`.
+        let key = printed.split_whitespace().next().unwrap_or_default();
+        key.parse().map_err(|_| {
+            CardError::Failed(format!("card new printed no card key: {}", printed.trim()))
+        })
+    }
+
+    fn replace_context_and_criteria(&self, key: &CardKey, file: &Path) -> Result<(), CardError> {
+        let file = file.to_string_lossy();
+        self.run_card(&["set", key.as_str(), "--from", &file])
+            .map(drop)
+    }
+
+    fn move_to_todo(&self, key: &CardKey) -> Result<(), CardError> {
+        // As in `create_draft_card`, `card move` asks Herdr for an author
+        // unless one is named.
+        self.run_card(&["move", key.as_str(), Stage::Todo.as_str(), "--by", "hub"])
             .map(drop)
     }
 

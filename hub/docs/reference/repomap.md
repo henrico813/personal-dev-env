@@ -47,6 +47,7 @@ src/
 │   │   ├── groom.rs             Reads the flags of `hub groom`.
 │   │   ├── mod.rs               Lists the command files of the decisions capability.
 │   │   ├── picks.rs             Reads the flags of `hub picks`.
+│   │   ├── proposal.rs          Reads the flags of `hub proposal`.
 │   │   ├── requests.rs          Reads the flags of `hub requests`.
 │   │   ├── rules.rs             Reads the flags of `hub rules`.
 │   │   └── waiting.rs           Reads the flags of `hub waiting`.
@@ -106,6 +107,7 @@ src/
 │   ├── grooming.rs              Suggests new cards and changes to a project's drafts.
 │   ├── mod.rs                   Keeps what the user decides and what waits on the user.
 │   ├── pick_list.rs             Does the work of `hub picks` and its subcommands.
+│   ├── proposal_decisions.rs    Runs the user's decision on a proposal, for `hub proposal`.
 │   ├── question_numbers.rs      Keeps the question numbers and the pick numbers.
 │   ├── questions.rs             Reads the Open Questions items on cards in `LISTED_STAGES`.
 │   ├── request_files.rs         Does the work of `hub requests`.

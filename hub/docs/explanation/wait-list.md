@@ -14,11 +14,20 @@ follows and why `hub` needs it. For the output, read
 - approvals,
 - sessions that wait in their tabs,
 - questions, including saved session questions,
+- proposals, the card rewrites and new cards that `hub groom`
+  suggested,
 - cards whose next step is the user's, and pull requests to review.
 
 Faults come first, then approvals, then any wait older than a day. The
 rest follow by kind. The length of the list is the number on the hub's
 row in the sidebar.
+
+Proposals come after the questions and the sessions, and before the
+cards. A proposal keeps no time, so it shows no age and never moves
+up among the old waits. `hub waiting` folds them into one row, such
+as `ref 3 proposals /qg`, so five proposals still take one line of a
+phone. `/qg` then shows them one per screen. The JSON lists each
+one, since `/q` gives each wait its own screen.
 
 Once a minute, `hub watch` sets each worker's mark from the list. A
 worker that is blocked or has a saved wait is marked. Every other mark is

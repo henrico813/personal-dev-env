@@ -9,6 +9,7 @@ use hub::decisions::asking::run_ask_session;
 use hub::external::cards::{CardBoardCounts, CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
 use hub::layout::needs_you::run_flag;
+use hub::shared::proposals::{Proposal, ProposalKind, ProposalState, ProposalStore};
 use hub::shared::{AgentName, HubError};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -1346,13 +1347,38 @@ fn board_json_keeps_every_field_it_had() {
     }
 }
 
+/// Saves a waiting proposal that rewrites the draft card `card`.
+fn save_refinement(test_tools: &TestTools, card: &str) {
+    let proposal = Proposal {
+        id: "0a1b".to_owned(),
+        kind: ProposalKind::Refinement,
+        state: ProposalState::Waiting,
+        card: Some(card.parse().unwrap()),
+        content_sha256: Some("ab12".to_owned()),
+        title: "Watch the disks".to_owned(),
+        context: "A full disk stops every upload.".to_owned(),
+        acceptance_criteria: vec!["A full disk pages the user.".to_owned()],
+        checks: Vec::new(),
+        evidence: Vec::new(),
+        goals_sha256: "cd34".to_owned(),
+        project: "Demo".to_owned(),
+        made_card: None,
+        created_at: "2026-12-24T03:10:00Z".parse().unwrap(),
+    };
+    ProposalStore::new(test_tools.state_folder())
+        .save(&proposal)
+        .unwrap();
+}
+
 /// The sidebar count is `waiting_count`, so it must be the length of
 /// `waits`, or the user counts more lines than the number says. The
 /// sample board waits with one approval and one question, which fill
-/// one row of the board's first group.
+/// one row of the board's first group. The test adds one proposal,
+/// which `proposals_count` must count too.
 #[test]
 fn board_json_counts_every_wait() {
     let test_tools = make_tools_with_sample_board();
+    save_refinement(&test_tools, "DEMO-KB-005");
 
     let reply = print_json(&test_tools);
 
@@ -1362,8 +1388,31 @@ fn board_json_counts_every_wait() {
         .iter()
         .map(|wait| wait["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["approval", "question"]);
-    assert_eq!(reply["waiting_count"], 2);
+    assert_eq!(kinds, ["approval", "question", "proposal"]);
+    assert_eq!(reply["waiting_count"], 3);
+    assert_eq!(reply["proposals_count"], 1);
+}
+
+/// A proposal in the store must reach page 6, where its draft lists
+/// under REFINEMENTS. If the board read drops it, the page shows every
+/// draft under DRAFT and the user never learns a rewrite waits.
+#[test]
+fn control_board_lists_proposal_draft_under_refinements() {
+    let test_tools = make_tools_with_sample_board();
+    save_refinement(&test_tools, "DEMO-KB-005");
+
+    let (result, screens) = control(&test_tools, "press 6\n");
+
+    result.unwrap();
+    let lines: Vec<&str> = screens[1]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line.as_str().unwrap())
+        .collect();
+    let heading = lines.iter().position(|line| *line == "v REFINEMENTS 1");
+    let row = heading.map(|at| lines[at + 1]);
+    assert_eq!(row, Some(" you  DEMO-KB-005"), "{lines:#?}");
 }
 
 /// The phone and the hub session act on each card's `next` word, so a

@@ -6,6 +6,7 @@ pub mod ask;
 pub mod brief;
 pub mod groom;
 pub mod picks;
+pub mod proposal;
 pub mod requests;
 pub mod rules;
 pub mod waiting;

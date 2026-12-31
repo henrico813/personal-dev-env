@@ -22,6 +22,7 @@ fn make_refinement(id: &str) -> Proposal {
         goals_sha256: "cd34".to_owned(),
         project: "Demo".to_owned(),
         created_at: "2026-12-24T03:10:00Z".parse().unwrap(),
+        made_card: None,
     }
 }
 

@@ -6,6 +6,7 @@ pub mod asking;
 pub mod briefing;
 pub mod grooming;
 pub mod pick_list;
+pub mod proposal_decisions;
 pub(crate) mod question_numbers;
 pub(crate) mod questions;
 pub mod request_files;

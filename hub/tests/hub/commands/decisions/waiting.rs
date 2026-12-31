@@ -9,6 +9,7 @@ use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus, HerdrError};
 use hub::layout::needs_you::run_flag;
 use hub::shared::AgentName;
+use hub::shared::proposals::{Proposal, ProposalKind, ProposalState, ProposalStore};
 use jiff::Timestamp;
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -984,5 +985,46 @@ fn run_waiting_keeps_numbers_from_older_file() {
     assert_eq!(
         find_title_lines(&outcome.lines),
         ["**Q4. Pick a name (DEMO-KB-001, asked 2026-11-21)**"]
+    );
+}
+
+/// Saves a waiting proposal for a new card in the project `Demo`,
+/// with the ID `id`.
+fn save_proposal(test_tools: &TestTools, id: &str) {
+    let proposal = Proposal {
+        id: id.to_owned(),
+        kind: ProposalKind::NewCard,
+        state: ProposalState::Waiting,
+        card: None,
+        content_sha256: None,
+        title: "Retry failed uploads".to_owned(),
+        context: "An upload that fails is lost.".to_owned(),
+        acceptance_criteria: vec!["A failed upload is tried again.".to_owned()],
+        checks: Vec::new(),
+        evidence: Vec::new(),
+        goals_sha256: "cd34".to_owned(),
+        project: "Demo".to_owned(),
+        made_card: None,
+        created_at: "2026-12-24T03:10:00Z".parse().unwrap(),
+    };
+    ProposalStore::new(test_tools.state_folder())
+        .save(&proposal)
+        .unwrap();
+}
+
+/// A row for each proposal would push the questions off a phone
+/// screen, so they print as one row. The first line must still count
+/// each one, or the count and what `/qg` shows disagree.
+#[test]
+fn run_waiting_folds_proposals_into_one_row() {
+    let test_tools = TestTools::new();
+    save_proposal(&test_tools, "0a1b");
+    save_proposal(&test_tools, "0a1c");
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        ["2 wait on you: 2 proposals.", "ref 2 proposals /qg"]
     );
 }

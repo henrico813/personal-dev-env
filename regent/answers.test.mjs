@@ -16,6 +16,18 @@ const findWait = (id) => BOARD.waits.find((wait) => wait.id === id);
 /** A flag wait whose session is gone, as the hub lists it. */
 const GONE_FLAG = { ...findWait("flag:docs-fix"), answer_with: "hub unflag docs-fix --why" };
 
+/** A waiting proposal for the draft DEMO-KB-005, as the hub lists it. */
+const PROPOSAL_WAIT = {
+  id: "proposal:0a1b",
+  kind: "proposal",
+  number: null,
+  text: "DEMO-KB-005 Retry uploads",
+  card: "DEMO-KB-005",
+  session: null,
+  asked_at: null,
+  answer_with: "/qg",
+};
+
 /** Noon on 2026-12-14 in the PC's zone, the day the sample's waits were asked. */
 const NOON = new Date(2026, 11, 14, 12, 0);
 
@@ -229,6 +241,13 @@ describe("drawWait", () => {
       assert.equal(rows.at(-1), keys, id);
       assert.equal(rows.includes("session gone"), gone, id);
     }
+  });
+
+  /** `/qg` decides a proposal, so the wait's screen names the key that opens it and no command to type. */
+  test("drawWait shows Enter on proposal wait", () => {
+    const rows = drawWait(makeScreen(PROPOSAL_WAIT), { index: 0, total: 2 }, 40, NOON);
+
+    assert.deepEqual(rows, ["1 of 2 · proposal", "DEMO-KB-005", "DEMO-KB-005 Retry uploads", "", "Enter opens /qg   h l"]);
   });
 
   /** Pi stops on a row wider than the screen, and the phone has 40 columns. */

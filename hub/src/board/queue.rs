@@ -19,12 +19,13 @@ use super::seen;
 use super::since_events::{self, AwayEvent};
 use crate::auto;
 use crate::auto::stall;
+use crate::decisions::proposal_decisions::list_waiting_proposals;
 use crate::decisions::question_numbers::{NumberFile, read_batch};
 use crate::decisions::questions::{OpenQuestion, split_open_items};
 use crate::decisions::request_match::is_request_from;
 use crate::decisions::waits::{
-    Fault, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers, list_waits,
-    read_pane_lines, read_session_waits, set_gone_sessions,
+    Fault, ProposalLine, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers,
+    list_waits, read_pane_lines, read_session_waits, set_gone_sessions,
 };
 use crate::external::cards::{
     CardBoardCounts, CardError, CardKey, CardList, CardNote, ListedCard, Stage,
@@ -312,6 +313,7 @@ pub(crate) fn read_reading_with_cards(
             add_run_stall_faults(&all_runs, &agents, &cards, &questions, &now, &mut faults);
         let pending = read_pending_requests(tools, now.timestamp(), &mut problems);
         let card_keys = cards.iter().map(|card| card.key.clone()).collect();
+        let proposals = read_proposal_lines(tools);
         // No hub runs, so no card has a worker and no request has a
         // card.
         let sources = StateSources {
@@ -319,6 +321,7 @@ pub(crate) fn read_reading_with_cards(
             requests: BTreeMap::new(),
             pull_requests: pull_requests.as_deref(),
             run_stalls,
+            proposal_keys: list_proposal_card_keys(&proposals),
         };
         let mut notes = BTreeMap::new();
         let cards = build_card_lines(tools, cards, sources, &mut notes, &mut problems);
@@ -343,7 +346,13 @@ pub(crate) fn read_reading_with_cards(
             waits: Vec::new(),
             session_questions: Vec::new(),
         };
-        return Ok(add_wait_list(tools, reading, &agents, now.timestamp()));
+        return Ok(add_wait_list(
+            tools,
+            reading,
+            &agents,
+            proposals,
+            now.timestamp(),
+        ));
     };
     // Sessions come from Herdr for the whole machine, so one run's facts
     // cover every hub's workers. A worker reports only to its own hub,
@@ -442,11 +451,13 @@ pub(crate) fn read_reading_with_cards(
         .iter()
         .map(|card| card.key.clone())
         .collect();
+    let proposals = read_proposal_lines(tools);
     let sources = StateSources {
         workers,
         requests,
         pull_requests: pull_requests.as_deref(),
         run_stalls,
+        proposal_keys: list_proposal_card_keys(&proposals),
     };
     let mut notes = collected.notes;
     let cards = build_card_lines(tools, collected.cards, sources, &mut notes, &mut problems);
@@ -471,20 +482,53 @@ pub(crate) fn read_reading_with_cards(
         waits: Vec::new(),
         session_questions: Vec::new(),
     };
-    Ok(add_wait_list(tools, reading, &agents, now.timestamp()))
+    Ok(add_wait_list(
+        tools,
+        reading,
+        &agents,
+        proposals,
+        now.timestamp(),
+    ))
+}
+
+/// Reads the waiting proposals once for a board read, as the wait
+/// list shows them.
+///
+/// # Errors
+///
+/// `HubError::File` when the proposal store cannot be read.
+fn read_proposal_lines(tools: &Tools<'_>) -> Result<Vec<ProposalLine>, HubError> {
+    let proposals = list_waiting_proposals(tools)?;
+    let lines = proposals.into_iter().map(|proposal| ProposalLine {
+        id: proposal.id,
+        card: proposal.card,
+        title: proposal.title,
+    });
+    Ok(lines.collect())
+}
+
+/// Returns the keys of the cards with a waiting proposal. A failed
+/// store read gives none, since the wait list's problem line reports it.
+fn list_proposal_card_keys(proposals: &Result<Vec<ProposalLine>, HubError>) -> BTreeSet<CardKey> {
+    let lines = proposals.as_deref().unwrap_or_default();
+    lines.iter().filter_map(|line| line.card.clone()).collect()
 }
 
 /// Returns `reading` with its wait list and session questions filled.
-/// When a file the list needs cannot be read, both stay empty and a
-/// problem line says why, since a list that left waits out would give
-/// a wrong count.
+/// When a file the list needs cannot be read, or `proposals` holds the
+/// store's failure, both stay empty and a problem line says why, since
+/// a list that left waits out would give a wrong count.
 fn add_wait_list(
     tools: &Tools<'_>,
     mut reading: BoardReading,
     agents: &[Agent],
+    proposals: Result<Vec<ProposalLine>, HubError>,
     now: Timestamp,
 ) -> BoardReading {
-    match list_board_waits_and_questions(tools, &reading, agents, now) {
+    let listed = proposals.and_then(|proposals| {
+        list_board_waits_and_questions(tools, &reading, agents, &proposals, now)
+    });
+    match listed {
         Ok((waits, session_questions)) => {
             reading.waits = waits;
             reading.session_questions = session_questions;
@@ -506,6 +550,7 @@ fn list_board_waits_and_questions(
     tools: &Tools<'_>,
     reading: &BoardReading,
     agents: &[Agent],
+    proposals: &[ProposalLine],
     now: Timestamp,
 ) -> Result<(Vec<Wait>, Vec<SessionWait>), HubError> {
     let mut session_waits = read_session_waits(tools.state_folder)?.waits;
@@ -530,6 +575,7 @@ fn list_board_waits_and_questions(
         cards: &reading.cards,
         questions: &reading.questions,
         approvals: &reading.approvals,
+        proposals,
         session_waits: &session_waits,
         agents,
         faults: &faults,
@@ -550,6 +596,8 @@ struct StateSources<'a> {
     pull_requests: Option<&'a [PullRequestLine]>,
     /// Why each card of a stalled auto run waits.
     run_stalls: BTreeMap<CardKey, String>,
+    /// The cards with a waiting proposal.
+    proposal_keys: BTreeSet<CardKey>,
 }
 
 /// Returns the cards the board shows, each with the state
@@ -588,6 +636,7 @@ fn build_card_lines(
                 requests: &requests,
                 pull_request: pull_request.as_ref(),
                 run_stall: sources.run_stalls.get(&card.key).map(String::as_str),
+                has_proposal: sources.proposal_keys.contains(&card.key),
                 all_keys: &all_keys,
                 done_keys: &done_keys,
                 dropped_keys: &dropped_keys,

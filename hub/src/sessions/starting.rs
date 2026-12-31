@@ -217,6 +217,7 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
         requests: &[],
         pull_request: None,
         run_stall: None,
+        has_proposal: false,
         all_keys: &all_keys,
         done_keys: &done_keys,
         dropped_keys: &dropped_keys,

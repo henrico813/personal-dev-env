@@ -1,6 +1,7 @@
 /**
  * Regent, the Pi extension a hub runs in. It draws the board strip above
- * the input, `/q` and `/qq` answer the waiting questions, `/qr` and
+ * the input, `/q` and `/qq` answer the waiting questions, `/qg` shows
+ * the suggested cards and rewrites to accept, edit or decline, `/qr` and
  * `/ql` list the in-review and active cards, `/qt` lists every todo
  * card and starts one, `/board` prints all that waits on the user and
  * every card in work, each tool call

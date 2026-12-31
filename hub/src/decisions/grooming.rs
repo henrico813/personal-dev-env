@@ -219,6 +219,7 @@ pub fn run_groom(
             goals_sha256: goals_sha256.clone(),
             project: project.to_owned(),
             created_at: now.timestamp(),
+            made_card: None,
         };
         if let Some(refusal) = check_proposal(&proposal, &drafts, &declines, &taken) {
             let number = index + 1;
@@ -503,6 +504,7 @@ mod tests {
             goals_sha256: "goals-1".to_owned(),
             project: "Demo".to_owned(),
             created_at: Timestamp::UNIX_EPOCH,
+            made_card: None,
         }
     }
 

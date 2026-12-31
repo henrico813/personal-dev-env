@@ -543,6 +543,7 @@ Blocked (no action needed)
 | A tab line that ends `(session gone)` in place of `(go NAME)` | Herdr lists no session of that name and none is parked under it. When Herdr cannot list the sessions, a session counts as gone only if the last mark pass saved it as gone. A session whose parked record cannot be opened does not count as gone; one whose record does not parse does. A flag wait stays listed after its tab closes, until `hub unflag` ends it. |
 | `card DEMO-12: TITLE (DETAIL)` | A card whose next step is the user's, such as a stalled one. |
 | `rev DEMO-12 review PR #498` | A pull request to review. |
+| `ref 3 proposals /qg` | Every waiting proposal, a rewrite or new card that `hub groom` suggested, as one row at the first proposal's place. A proposal keeps no time, so it shows no age and is never among the waits older than a day. |
 | `Held: N questions, shown once Q1 to Q9 are answered.` | Past Q9, above `Reply like`. It counts the rest. |
 | `- sq:12 (docs-fix) TITLE` | Under the `Held:` line, for a held session question. It has no number to answer by, so the line gives its wait ID for `hub answer --wait`. |
 | ``Reply like `Q3A`.`` | After the last wait, with the first question's number. |
@@ -555,10 +556,10 @@ Blocked (no action needed)
 | `Questions could not be read: REASON` | The only line, when `card` cannot list the questions. Nothing changes. |
 | `Session waits could not be read: REASON` | The only line, when `~/.local/state/pde/hub/session-waits.json` cannot be read. No question numbers are given. The file is one for every hub on this PC, so a wait that one hub saved prints in the next. |
 | `Sidebar count not set: REASON` | A last line, when the sidebar row could not be labeled. |
-| `{"waiting_count":N,"waits":[...]}` | With `--json`, the same list as one line, with the fields that `hub board --json` gives each wait under `waits`. It gives the question numbers and sets the sidebar count as it does without `--json`. |
+| `{"waiting_count":N,"waits":[...]}` | With `--json`, the same list as one line, with the fields that `hub board --json` gives each wait under `waits`. Each proposal is its own wait there, with the ID `proposal:ID`. It gives the question numbers and sets the sidebar count as it does without `--json`. |
 | Nothing, or one `Sidebar count not set:` line | With `--set-count N`. It reads no card and gives no question numbers. |
 
-The waits follow the first line in this order: faults, then approvals, then every wait older than a day, the oldest first. The rest follow by kind, which is questions, tabs, cards and reviews, the oldest first within a kind. The question numbers and the `Reply like` line cover questions only, and the sidebar count covers every wait.
+The waits follow the first line in this order: faults, then approvals, then every wait older than a day, the oldest first. The rest follow by kind, which is questions, tabs, proposals, cards and reviews, the oldest first within a kind. The question numbers and the `Reply like` line cover questions only, and the sidebar count covers every wait.
 
 | Sidebar row of the front hub | When |
 | --- | --- |
@@ -674,6 +675,36 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | 3 | `project not mapped: add [project.Demo] to FILE` | The projects file has no row for the project. No model runs. |
 | 3 | A `hub: ` line that gives the reason | The groomer fails, or twice gives a reply that is not the JSON it was asked for. Nothing is saved. |
 | 1 | A `hub: ` line that gives the reason | `card`, the projects file, a goal note, the routing script or the proposal folder fails. |
+
+### proposal
+
+| Line | When |
+| --- | --- |
+| `0a1b DEMO-12 Retry failed uploads` | `hub proposal list` starts each waiting proposal's block with its ID, its card key, or `[NEW CARD]` for a new card, and its title. The card text follows: a `title:` front matter line, `## Context`, `## Acceptance Criteria` with one `- [ ]` line per criterion, and the checks under `## Appendix`. |
+| `no waiting proposals` | `hub proposal list` with no waiting proposal. |
+| `[{"id":"0a1b",...}]` | `hub proposal list --json`, the list `/qg` reads. Each entry has the proposal's fields, `text`, the card text above, and `draft`, the card's present Context and criteria, or null for a new card or a card hub cannot read. |
+| `DEMO-12 rewritten and kept as a draft` | `hub proposal accept ID` replaced the draft's Context and Acceptance Criteria with the proposal's in one `card set --from` write, and removed the proposal. It writes only those two sections: the card keeps its title, and the proposal's checks and evidence are not written. |
+| `DEMO-12 rewritten and moved to todo` | `accept ID --to-todo` then moved the card to todo. |
+| `DEMO-13 made as a draft` | `accept` made a suggested new card as a draft with `card new --by hub`. |
+| `DEMO-13 was already made; proposal removed` | `accept` of a suggested new card that an earlier accept made but did not remove, such as after a crash. It runs no `card new`. |
+| `proposal ID edited` | `hub proposal edit ID FILE` replaced the proposal's title, Context, criteria and checks with FILE's, written in the layout of the card text. The evidence stays. A rewrite of a card keeps the card's title, so rename the card with `card set KEY title`. |
+| `proposal ID declined` | `hub proposal decline ID --reason "TEXT"` removed the proposal and saved the reason, so `hub groom` does not suggest it again under the same goals. It changes no card. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `card changed since the proposal` | `accept`: the card was edited since the proposal was made, or is no longer a draft. The proposal is then marked stale and no card is written. A decline still takes a stale proposal and saves its reason. An edit saves its text, but the proposal stays stale, hidden from the list, and `accept` still refuses it. |
+| 3 | `a new card stays a draft; accept it without --to-todo` | `accept --to-todo` on a new card. Nothing is written. |
+| 3 | `no proposal ID` | No proposal has that ID. |
+| 3 | `proposal ID names no card` | `accept`: a suggested rewrite holds no card key. Nothing is written. |
+| 3 | `hub groom is saving proposals; try again` | `accept`, `edit` or `decline` while `hub groom` runs. Nothing is changed, so run it again. |
+| 3 | `the file needs a title, a Context and Acceptance Criteria` | `edit`: FILE lacks one of them. The proposal stays as it was. |
+| 3 | `hub would drop this line of the file: LINE` | `edit`: FILE has a line above `## Context` other than `title:` and the `---` lines, a `## ` section other than Context, Acceptance Criteria and Appendix, text before the first item of a list, or an Appendix part other than `### Agent Notes on Acceptance Criteria`. The proposal stays as it was. |
+| 3 | `a rewrite keeps the card's title; use card set KEY title` | `edit`: FILE gives a rewrite of a card a new title. The proposal stays as it was. |
+| 2 | `decline needs a reason, as --reason "..."` | `decline` with an empty reason. |
+| 1 | `hub: DEMO-12 rewritten and kept as a draft, but REASON` | `accept --to-todo`: the move to todo failed after the write. |
+| 1 | A `hub: ` line that gives the reason | `card`, FILE or the proposal folder fails. An exit 1 can also come after the card was rewritten, such as when the log line cannot be written. The proposal then still waits. The next accept refuses it as changed and marks it stale, and the next `hub groom` removes it. |
+
+Only the user accepts a proposal, in `/qg` or by typing the command, since an accept writes a card's criteria. Each accept, edit and decline, and each accept refused as stale, adds a line with the session that ran it to `~/.local/state/pde/hub/session-waits-log.jsonl`. An accept from `/qg` is logged under the hub session's name, since `/qg` runs in that session's pane.
 
 ### away
 
@@ -1262,7 +1293,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 3 | ACTIVE | WORKING, NO WORKER, IDLE and BLOCKED, and its breadcrumb carries the ACTIVE counts. BLOCKED starts folded and shows only when it holds a card. IDLE is folded below 100 columns and open from 100, and a tap folds or opens it until the width crosses 100 again. The todo and draft cards are on page 6, so page 3 has no `group:todo`, `more:todo`, `group:draft` or `more:draft`. |
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
 | 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
-| 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
+| 6 | QUEUE | The todo and draft cards in four groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. REFINEMENTS holds the draft cards with a waiting proposal, to review in `/qg`, and shows only while it holds one. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
 | A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
 
 Page 5's pull requests come only from the `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card only when the card's `prs:` link names the same repository and number. The read gets the note of every active and in-review card, so each in-review card whose link names an open pull request shows its line. A card whose note cannot be read shows no pull request line, and its pull request is listed under OTHER PULL REQUESTS.
@@ -1327,6 +1358,7 @@ The fields of `--json`:
 | `cards` | Each active and in-review card, then the first 20 todo cards, ready ones first, or every todo card with `--todo`. |
 | `todo` | `count`, `ready`, `queued`, which is 0 until a pickup queue exists, and `items`, the keys of the listed todo cards. `count` and `ready` cover every todo card, while `items` holds at most 20 keys, or every key with `--todo`. `ready` counts the cards whose `readiness` is `ready`. |
 | `blocked_count` and `draft_count` | The blocked and the draft cards, which `cards` does not list. |
+| `proposals_count` | The number of `proposal` waits in `waits`. |
 | `pending_approvals` | Each pending request with `ref`, `id`, `summary`, `session` and `time_left`. |
 
 A todo card's facts come from `card list`, so the read adds no `card show` for one. It still reads the note of a todo card that a session, a parked record or a report names.
@@ -1337,7 +1369,7 @@ A todo card's facts come from `card list`, so the read adds no `card show` for o
 | `stage` | `card`'s word, such as `in-review` with a hyphen. |
 | `readiness` | One of `ready`, `waiting_on`, `needs_criteria`, `in_progress`, `in_review` and `blocked_external`. |
 | `waiting_on` | The key or text of `depends_on` that the card waits on, and null unless `readiness` is `waiting_on`. |
-| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `resolve_conflict`, `reapprove_card`, `review_refinement` or `rebase_pr` yet. A reader that meets a word it does not know shows it as text. |
+| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `resolve_conflict`, `reapprove_card` or `rebase_pr` yet. A draft with a waiting proposal gets `review_refinement`, with the detail `review in /qg`. A reader that meets a word it does not know shows it as text. |
 | `next_detail` | What the step is about, such as `PR #336 fails` or `waits on DEMO-1`, or null. For `review_pr` with no open pull request it is the hub's own `next:` note, which is free text. |
 | `needs_owner` | True when the step is the user's. |
 | `work_summary` | A worker's status line, else a todo card's first criterion, else null. |
@@ -1362,8 +1394,8 @@ The element ids that `--dump` and `--send` print:
 | `chosen` | The chosen row. A tap on a row does what Enter on it does. |
 | `open:SLUG` | On the bottom line, with `machine` for page 4. |
 | `help` | On the bottom line. |
-| `group:ready`, `group:waiting-on-dep` and `group:draft` | Page 6's headings. |
-| `more:ready`, `more:waiting-on-dep` and `more:draft` | Page 6's `+ N more` rows. |
+| `group:ready`, `group:waiting-on-dep`, `group:refinements` and `group:draft` | Page 6's headings. |
+| `more:ready`, `more:waiting-on-dep`, `more:refinements` and `more:draft` | Page 6's `+ N more` rows. |
 | `card:KEY` | A card's row on page 6, such as `card:DEMO-KB-007`. |
 | None | Page 6's filter and sort. Read them from `lines[0]`, the top line in the JSON. |
 
