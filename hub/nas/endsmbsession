@@ -1,0 +1,23 @@
+#!/bin/sh
+# Ends every SMB session of one client PC, so a hung share on that PC
+# clears. Runs as root through one sudo rule and takes no arguments.
+# hub/nas/install puts the client's address in place of @CLIENT@.
+# Exits 1 when smbstatus fails or the client has no session.
+set -eu
+CLIENT=@CLIENT@
+# set -e ends the script here when smbstatus fails, and its errors
+# reach the caller.
+sessions=$(/usr/local/bin/smbstatus -p)
+pids=$(printf '%s\n' "$sessions" |
+  awk -v tag="ipv4:$CLIENT:" 'index($0, tag) && $1 ~ /^[0-9]+$/ {print $1}' |
+  sort -u)
+if [ -z "$pids" ]; then
+  echo "no SMB session from $CLIENT" >&2
+  exit 1
+fi
+for pid in $pids; do
+  kill -9 "$pid" 2>/dev/null || true
+done
+# The unquoted list puts the PIDs on one line.
+# shellcheck disable=SC2086
+echo "ended SMB sessions from $CLIENT:" $pids
