@@ -1,7 +1,14 @@
-# Rare hub next lines
+# Hub next lines beyond Wake on news
 
 Read this when `hub next` prints a line that SKILL.md's Wake on news
 does not list, or when a session runs on another machine.
+
+## Contents
+
+- [The lines](#the-lines)
+- [Sessions on another machine](#sessions-on-another-machine)
+
+## The lines
 
 - `not sent <name>: <reason>`: Herdr turned a held message down, or
   the session is gone. The message stays in a `.notsent` file in
@@ -19,6 +26,52 @@ does not list, or when a session runs on another machine.
   user at once, with the board line, and propose cards to pause as
   SKILL.md's Cards says. Start no todo card until both counts are
   back within their limits or the user says to go on.
+- `pr check failed <KEY> PR #<N>`: the checks of a pull request that
+  card `<KEY>` links now fail. Send the card's worker a message with
+  `hub send` that names the pull request, so it reads and fixes its
+  checks. When the pull request is on the review list, send it back
+  as SKILL.md's Merges says. The line comes only while a session
+  still works on the card. A session that waits to be closed or
+  parked does not count. The line also waits for the `prs` job or
+  the user's `prs` screen to refresh the saved list, so the checks
+  may have failed some minutes ago.
+- `request finished <ref> <state>: <summary>`: an approval request
+  that you or a session of this run filed is no longer open, so stop
+  listing it as waiting on the user. `hub requests` shows it under
+  `<ref>` for a day while its session lives. The line may never come,
+  such as for a request filed and answered within a minute, so check
+  `hub requests` for each request you wait on. An auto hub follows
+  the `auto-run` skill instead of each "tell the user" and "ask the
+  user" below, since its end brief lists each request's state. By
+  `<state>`:
+  - `ran`: when you filed it, act on the result yourself, such as
+    the steps after a merge that the "A merged pull request" item of
+    SKILL.md's Reports from sessions lists. Otherwise,
+    when the session has not reported the result, tell it with
+    `hub send` to read the result.
+  - `interrupted`: check whether the change happened, such as whether
+    the pull request merged. When it did not, tell the user which
+    change did not happen. File nothing again, since the
+    `pull-request` skill says this result is final. In an auto run,
+    `ship.sh` also refuses to file it again.
+  - `expired`: in an auto run, only the auto hub queues it again, as
+    the `auto-run` skill says. Outside an auto run, when you filed
+    it, ask the user whether to file it again. Otherwise tell the
+    session with `hub send`.
+  - `declined`: when you filed it, tell the user what stays undone.
+    Otherwise tell the session with `hub send`.
+  - `needs a newer hub` or `unknown version`: handle it as
+    [request-states.md](request-states.md) says.
+  - Any other state, such as `running`: tell the user.
+- `capacity available: N of M active, R ready`: active has room
+  again, or a todo card became ready while it had room. A ready card
+  is a todo card with criteria that waits on no unfinished card.
+  Every running hub on this PC gets the line, so another hub may
+  take the room first. A hub that runs no auto run starts a card as
+  SKILL.md's Cards says. An auto hub starts no card outside its own
+  run's list. It starts the next card of its run that has not
+  started: it works out the card's stack and starts its worker, as
+  The auto hub section of the `auto-run` skill says.
 - `card open after merge <KEY>: <why>`: a pull request of card
   `<KEY>` merged, and `card merged` left the card in its stage.
   `<why>` lists what holds it, joined by commas, such as

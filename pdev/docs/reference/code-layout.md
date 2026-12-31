@@ -154,6 +154,7 @@ Each approval promise, and the tests that fail when it breaks:
 | The phone question and the notification title name a request by its tool, and the terminal question and the inbox's notification name no tool | `TestMoshiAskSendsSourceAndLabel`, `TestNotificationTitleNamesToolAndComputer`, `TestAskYesNoNamesNoTool`, `TestInboxNotifiesWhenNothingWaits` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |
+| Ctrl+b a closes any approval popup and a new request one out of sight, never another tool's | `TestInboxClosesOpenApprovalPopup`, `TestNotifyRequestClosesOnlyHiddenPopup`, `TestInboxMovesToOtherToolsPopup` |
 | One approval merges one PR of a stack, never the PRs below it | `TestMergeRefusesMidStackPR` |
 | A PR in a GitHub stack merges through GitHub's merge API for stacks | `TestStackedMergeUsesMergeAsyncAPI` |
 | After a merge, PRs based on its branch move to its base, unless GitHub moves them | `TestMergeMovesUnstackedDependentsToBase`, `TestMergeStackedFailureReportedWithoutMoves` |

@@ -31,6 +31,9 @@ const (
 	socketFile = "fzf.sock"
 )
 
+// How long prs refresh waits before it tries a failed fetch once more.
+const refreshRetryPause = 5 * time.Second
+
 const listHelp = `l Enter  PR summary screen
 c        comments screen
 d        diff screen
@@ -336,6 +339,46 @@ func fetchList(ctx context.Context) (
 		FetchedAt:    time.Now(),
 		PullRequests: prs,
 	}, err
+}
+
+// Fetches the PR list and saves it. The list screen's refresh and prs
+// refresh both call it, so both save the same fields.
+func fetchAndSaveList(
+	ctx context.Context,
+	store cache.Store,
+) (
+	cache.List,
+	error,
+) {
+	list, err := fetchList(ctx)
+	if err != nil {
+		return list, err
+	}
+	return list, store.WriteList(list)
+}
+
+// Saves a fresh PR list with no screen, as prs refresh, and prints nothing
+// when it works. A timed job runs it and alerts on each failure, so a
+// failed fetch or save is tried once more after retryPause.
+func (a *prsApp) refreshSavedList(retryPause time.Duration) int {
+	list, err := fetchAndSaveList(
+		context.Background(),
+		a.store,
+	)
+	if err != nil {
+		time.Sleep(retryPause)
+		list, err = fetchAndSaveList(
+			context.Background(),
+			a.store,
+		)
+	}
+	if err != nil {
+		a.printError(err.Error())
+		a.printError("Could not save a fresh list of your pull requests.")
+		return 1
+	}
+	a.store.RemoveUnlisted(list.PullRequests)
+	return 0
 }
 
 func (a *prsApp) paintRed(text string) string {

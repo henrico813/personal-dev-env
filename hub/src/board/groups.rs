@@ -832,7 +832,7 @@ fn decide_card_status(card: &CardLine, sessions: &[SessionRow]) -> Status {
 /// Returns the details page's `next:` line from the state the read
 /// worked out, such as `next: review_pr (PR #498)`, or `next: pick_up`
 /// for a step with no detail.
-fn format_next_step(state: &CardState) -> String {
+pub(super) fn format_next_step(state: &CardState) -> String {
     let word = state.next.as_word();
     match &state.next_detail {
         Some(detail) => format!("next: {word} ({detail})"),

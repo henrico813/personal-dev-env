@@ -4,7 +4,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use hub::watch::jobs::{JobPaths, JobsMemory, prune_old_runs, start_due_jobs};
+use hub::watch::jobs::{JobFacts, JobPaths, JobsMemory, prune_old_runs, start_due_jobs};
+use jiff::SignedDuration;
+use jiff::civil::time;
 
 use crate::common::{TempFolder, make_time};
 use crate::watch::{NOW, format_run_line, read_alert_titles, write_job_file};
@@ -34,6 +36,26 @@ fn read_started_jobs(folder: &TempFolder) -> Vec<String> {
         .collect();
     started.sort();
     started
+}
+
+/// What the watch knows at 03:00 while a worker works and the user is
+/// here, so an `idle_for` or `when_away` job waits.
+fn make_job_facts() -> JobFacts {
+    JobFacts {
+        local_time: time(3, 0, 0, 0),
+        no_work_for: None,
+        user_away: false,
+    }
+}
+
+/// What the watch knows at 14:30 when no worker has worked for two
+/// hours and the user is away.
+fn make_idle_afternoon_facts() -> JobFacts {
+    JobFacts {
+        local_time: time(14, 30, 0, 0),
+        no_work_for: Some(SignedDuration::from_hours(2)),
+        user_away: true,
+    }
 }
 
 /// The watch starts a job that never ran or whose `every` has passed
@@ -74,7 +96,7 @@ run = ["true"]
     let mut memory = JobsMemory::default();
 
     let now = make_time(NOW).timestamp();
-    let failures = start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &make_job_facts(), &mut memory);
     for runner in &mut memory.runners {
         runner.wait().unwrap();
     }
@@ -84,7 +106,7 @@ run = ["true"]
 }
 
 /// chezmoi installs this job file on every machine, so a mistake in it
-/// would stop the clean job everywhere at once.
+/// would stop its jobs everywhere at once.
 #[test]
 fn start_due_jobs_reads_shipped_job_file() {
     let folder = TempFolder::new();
@@ -98,13 +120,99 @@ fn start_due_jobs_reads_shipped_job_file() {
     let mut memory = JobsMemory::default();
 
     let now = make_time(NOW).timestamp();
-    let failures = start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &make_job_facts(), &mut memory);
     for runner in &mut memory.runners {
         runner.wait().unwrap();
     }
 
     assert!(failures.is_empty(), "{failures:?}");
-    assert_eq!(read_started_jobs(&folder), ["clean"]);
+    assert_eq!(read_started_jobs(&folder), ["clean", "prs"]);
+}
+
+/// A job set to wait for an idle PC, for the end of its quiet hours or
+/// for the user to leave must not start before that, or a heavy job
+/// runs while the user works.
+#[test]
+fn start_due_jobs_skips_job_outside_guards() {
+    let folder = TempFolder::new();
+    let hub = write_runner_stand_in(&folder);
+    let notifier = folder.write_script("moshi-hook", "", "", 0);
+    let user_here = JobFacts {
+        user_away: false,
+        ..make_idle_afternoon_facts()
+    };
+    let worker_working = JobFacts {
+        no_work_for: None,
+        ..make_idle_afternoon_facts()
+    };
+    let cases = [
+        (
+            "idle-too-short",
+            r#"idle_for = "3h""#,
+            make_idle_afternoon_facts(),
+        ),
+        ("worker-working", r#"idle_for = "1h""#, worker_working),
+        (
+            "in-quiet-hours",
+            r#"quiet_hours = "14:00-15:00""#,
+            make_idle_afternoon_facts(),
+        ),
+        ("user-here", "when_away = true", user_here),
+    ];
+
+    for (case_name, guard, facts) in cases {
+        let table = "[[job]]\nname = \"groom\"\nevery = \"1h\"\nrun = [\"true\"]";
+        let paths = write_job_file(&folder, &format!("{table}\n{guard}\n"));
+        let mut memory = JobsMemory::default();
+
+        let now = make_time(NOW).timestamp();
+        let failures = start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
+
+        assert!(failures.is_empty(), "{case_name}: {failures:?}");
+        assert!(memory.runners.is_empty(), "{case_name}");
+    }
+}
+
+/// A job that names all three guards must still start once each holds,
+/// or a guarded job never runs. A held job stays due, so it starts the
+/// minute its quiet hours end.
+#[test]
+fn start_due_jobs_starts_job_meeting_guards() {
+    let folder = TempFolder::new();
+    let hub = write_runner_stand_in(&folder);
+    let notifier = folder.write_script("moshi-hook", "", "", 0);
+    let paths = write_job_file(
+        &folder,
+        r#"
+[[job]]
+name = "groom"
+every = "1h"
+run = ["true"]
+idle_for = "1h"
+quiet_hours = "22:00-07:00"
+when_away = true
+"#,
+    );
+    let mut facts = JobFacts {
+        local_time: time(6, 59, 0, 0),
+        no_work_for: Some(SignedDuration::from_hours(2)),
+        user_away: true,
+    };
+    let mut memory = JobsMemory::default();
+
+    let now = make_time(NOW).timestamp();
+    let held_failures = start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
+    let was_held = memory.runners.is_empty();
+    facts.local_time = time(7, 0, 0, 0);
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
+    for runner in &mut memory.runners {
+        runner.wait().unwrap();
+    }
+
+    assert!(held_failures.is_empty(), "{held_failures:?}");
+    assert!(was_held, "the job started in its quiet hours");
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(read_started_jobs(&folder), ["groom"]);
 }
 
 /// A broken job file stops every job, so the phone hears of it. It
@@ -120,13 +228,14 @@ fn start_due_jobs_alerts_once_per_break() {
     let mut memory = JobsMemory::default();
 
     let now = make_time(NOW).timestamp();
-    start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
-    let failures = start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    let facts = make_job_facts();
+    start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
+    let failures = start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
     let titles_while_broken = read_alert_titles(&notifier);
     fs::write(&paths.job_file, "").unwrap();
-    start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
     fs::write(&paths.job_file, broken).unwrap();
-    start_due_jobs(&paths, &hub, &notifier, now, &mut memory);
+    start_due_jobs(&paths, &hub, &notifier, now, &facts, &mut memory);
 
     assert!(failures[0].contains("every = \"1d\""), "{failures:?}");
     assert_eq!(titles_while_broken, ["hub job file is broken"]);

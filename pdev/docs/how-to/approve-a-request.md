@@ -35,7 +35,8 @@ computer, select that computer in Herdr, then go to that workspace.
 
 Herdr shows one popup at a time. If a notification says
 `Approval waiting: answer the popup in NAME`, an unanswered popup in that workspace
-holds the other requests; Ctrl+b, then a, takes you there. See
+holds the other requests; Ctrl+b, then a, closes it and opens them in
+front of you. See
 [If another popup is open](debug-a-stuck-request.md#6-if-another-popup-is-open).
 
 ## When the Request Is on Another Machine
@@ -73,6 +74,24 @@ shows "timed out"; answering it changes nothing.
    `pde-pr-approve ID`.
 3. Read the request in `less`, then press `q`.
 4. At `Approve this request?`, type `yes` or `no` and press Enter.
+
+## In Regent
+
+Use this in a hub in Regent, the Pi extension hubs run in, to answer
+without leaving the chat, such as on the phone.
+
+1. Type `/qa` in the chat. It lists each pending request on one line,
+   with its time left and its summary.
+2. Move to a request with `j` and `k`, then press Enter. Regent hands
+   the pane to `pde-pr-approve` and passes it only the request's ID.
+3. Read the request in `less`, then press `q`.
+4. At `Approve this request?`, type `yes` or `no` and press Enter.
+
+You type the answer yourself. `/qa` is a command you type, not a
+tool the hub's agent can call. Once you answer yes or no, the list
+shows again without the request, and closes when nothing is pending.
+
+`/qa --help` lists every key.
 
 ## Decline a Request You Do Not Recognize
 

@@ -3,8 +3,9 @@
  * the input, `/q` and `/qq` answer the waiting questions, `/qg` shows
  * the suggested cards and rewrites to accept, edit or decline, `/qr` and
  * `/ql` list the in-review and active cards, `/qt` lists every todo
- * card and starts one, `/board` prints all that waits on the user and
- * every card in work, each tool call
+ * card and starts one, `/qa` lists the pending approval requests and
+ * runs the approval command for one, `/board` prints all that waits on
+ * the user and every card in work, each tool call
  * shows as one line, `/tools` shows or hides their full output, `/usage`
  * shows plan usage, and `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news

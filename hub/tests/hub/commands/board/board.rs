@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use hub::board::{self, Hubs, ScreenSize};
 use hub::decisions::asking::run_ask_session;
-use hub::external::cards::{CardBoardCounts, CardNote, OpenItem, Stage};
+use hub::external::cards::{CardBoardCounts, CardNote, LogLine, OpenItem, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
 use hub::layout::needs_you::run_flag;
 use hub::shared::proposals::{Proposal, ProposalKind, ProposalState, ProposalStore};
@@ -574,6 +574,33 @@ fn control_board_open_card_reads_unread_note() {
             .unwrap()
             .contains(&Value::from(CRITERION))
     );
+}
+
+/// Opening a card's page shows its timeline under `TIMELINE`, and only
+/// its lines. A page that showed no lines, or also said `nothing in the
+/// last 7 days`, would mislead the user.
+#[test]
+fn control_board_open_card_shows_timeline() {
+    let mut test_tools = make_tools_with_todo_card();
+    // `control_board` uses the real clock, so the Log line is of today.
+    let today = Timestamp::now().to_zoned(TimeZone::UTC).date();
+    let note = test_tools.cards.card_notes.get_mut("DEMO-KB-007").unwrap();
+    note.log.push(LogLine {
+        day: today,
+        text: "active: by worker-1".to_owned(),
+    });
+
+    let steps = "press 6\ntap card:DEMO-KB-007\n";
+    let (result, screens) = control(&test_tools, steps);
+
+    result.unwrap();
+    let details = screens[2]["lines"].as_array().unwrap();
+    let logged = Value::from(format!("{today}       active: by worker-1"));
+    let start = details.iter().position(|line| line == "TIMELINE");
+    let start = start.expect("details page has a TIMELINE block");
+    let block = &details[start..start + 3];
+    let want = [Value::from("TIMELINE"), logged, Value::from("")];
+    assert_eq!(block, want, "got {details:?}");
 }
 
 /// An agent driving the board with `--control` must not start a card,

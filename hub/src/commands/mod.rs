@@ -74,6 +74,7 @@ pub fn run(cli: &Cli, invocation: &Invocation<'_>) -> Result<Outcome, HubError> 
         Command::Week(args) => history::week::run(args, invocation),
         Command::Transcript(args) => history::transcript::run(args, invocation),
         Command::Usage(args) => history::usage::run(args, invocation),
+        Command::Timeline(args) => history::timeline::run(args, invocation),
         Command::Alive(args) => sessions::alive::run(args, invocation),
         Command::Requests(args) => decisions::requests::run(args, invocation),
         Command::Go(args) => layout::go::run(args, invocation),

@@ -7,7 +7,6 @@ use hub::external::cards::{CardNote, Stage};
 use hub::shared::proposals::{Proposal, ProposalKind, ProposalState, ProposalStore};
 use hub::shared::{HubError, Outcome};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::common::{TestTools, make_time, read_script_calls};
 
@@ -170,17 +169,19 @@ fn groom_demo_with_max(
 }
 
 /// Nothing checks the proposal rules again when the user accepts a
-/// proposal. An item that breaks one must not reach the store, and
-/// must not stop the items after it from being saved.
+/// proposal. An item that breaks one, or that is not the shape asked
+/// for, must not reach the store, and must not stop the items after it
+/// from being saved.
 #[test]
 fn run_groom_saves_only_items_that_pass() {
     let test_tools = make_groom_tools();
-    let mut item_without_checks = make_new_card_item("Add a dark theme");
-    item_without_checks
-        .as_object_mut()
-        .unwrap()
-        .remove("checks");
-    push_reply(&test_tools, &[item_without_checks, make_refinement_item()]);
+    // The bundle writes `new` where a new card's key would go.
+    let mut new_card_named_new = make_new_card_item("Add a dark theme");
+    new_card_named_new["card"] = json!("new");
+    let mut unknown_kind = make_new_card_item("Show upload speed");
+    unknown_kind["kind"] = json!("new-card");
+    let items = [new_card_named_new, unknown_kind, make_refinement_item()];
+    push_reply(&test_tools, &items);
 
     let outcome = groom_demo(&test_tools, false).unwrap();
 
@@ -192,6 +193,7 @@ fn run_groom_saves_only_items_that_pass() {
         outcome.lines,
         [
             "refused item 1: proposal.fields".to_owned(),
+            "refused item 2: proposal.fields".to_owned(),
             format!(
                 "saved {} refinement DEMO-1: Retry failed uploads",
                 saved[0].id
@@ -293,8 +295,7 @@ fn run_groom_refuses_five_waiting_before_model() {
 
 /// A dry run is how the user tries the groomer on a real project. It
 /// must leave the store as it was, with no new proposal, the stale
-/// one still there and no lock file. It prints each proposal's text,
-/// Context first, since the user reads nothing else from a dry run.
+/// one still there and no lock file.
 #[test]
 fn run_groom_dry_run_leaves_store_unchanged() {
     let test_tools = make_groom_tools();
@@ -305,20 +306,34 @@ fn run_groom_dry_run_leaves_store_unchanged() {
     save_proposals(&test_tools, &[stale]);
     push_reply(&test_tools, &[make_refinement_item()]);
 
+    groom_demo(&test_tools, true).unwrap();
+
+    assert_eq!(list_store_files(&test_tools), ["0a.json", "proposals"]);
+}
+
+/// The user reads nothing else from a dry run, so it must print each
+/// proposal's whole text under its summary. A line at column 0 would
+/// read as the start of the next proposal.
+#[test]
+fn run_groom_dry_run_prints_proposal_text() {
+    let test_tools = make_groom_tools();
+    let mut item = make_refinement_item();
+    item["context"] = json!("Uploads fail on a slow link.\nThe user loses the file.");
+    push_reply(&test_tools, &[item]);
+
     let outcome = groom_demo(&test_tools, true).unwrap();
 
-    // The run reached the point where a real run saves.
     assert_eq!(
         outcome.lines,
         [
             "would save refinement DEMO-1: Retry failed uploads",
             "  Context: Uploads fail on a slow link.",
+            "  The user loses the file.",
             "  - [ ] A failed upload retries.",
             "  check: cargo test",
             "  evidence: src/upload.rs:12",
         ]
     );
-    assert_eq!(list_store_files(&test_tools), ["0a.json", "proposals"]);
 }
 
 /// The groomer ranks drafts by the project's goals. A project with
@@ -432,8 +447,6 @@ fn run_groom_routes_as_card_groom() {
 /// refinement passes only with the hash the bundle gives. Another
 /// project's drafts in the bundle, or a lost hash, would give
 /// proposals that are saved for the wrong project or always refused.
-/// A saved proposal keeps the hash of the goals text, so a decline
-/// stops refusing an item once the user changes the goals.
 #[test]
 fn run_groom_bundles_project_drafts_with_hashes() {
     let mut test_tools = make_groom_tools();
@@ -453,18 +466,43 @@ fn run_groom_bundles_project_drafts_with_hashes() {
     );
     assert!(bundle.contains("Uploads never lose a file."), "{bundle}");
     assert!(!bundle.contains("OTHER-1"), "{bundle}");
-    // The goals text is each goal note under a `## PATH` line.
+}
+
+/// A decline matches an item only under the goals it was made with.
+/// A saved hash that changes while the goals stay the same, or stays
+/// the same when they change, makes a decline never match or never
+/// expire.
+#[test]
+fn run_groom_saves_hash_that_tracks_goals() {
+    let test_tools = make_groom_tools();
+    let options = GroomOptions {
+        project: "Demo",
+        max: 3,
+        dry_run: false,
+    };
     let roadmap = test_tools.path().join("roadmap.md");
-    let goals = format!("## {}\n\nUploads never lose a file.\n\n", roadmap.display());
-    let goals_digest = Sha256::digest(goals.as_bytes());
-    let goals_sha256: String = goals_digest
+    // Each run saves one new card, on its own clock.
+    let groom_at = |time: &str, title: &str| {
+        push_reply(&test_tools, &[make_new_card_item(title)]);
+        run_groom(&test_tools.tools(), &options, &make_time(time)).unwrap();
+    };
+
+    groom_at("2026-12-30T03:10:00+00:00[+00:00]", "Add a dark theme");
+    groom_at("2026-12-30T04:10:00+00:00[+00:00]", "Show upload speed");
+    // The user rewrites the goals before the third run.
+    fs::write(&roadmap, "Uploads resume after a lost link.\n").unwrap();
+    groom_at("2026-12-30T05:10:00+00:00[+00:00]", "Resume uploads");
+
+    let store = ProposalStore::new(test_tools.state_folder());
+    let mut saved = store.list().unwrap();
+    saved.sort_by_key(|proposal| proposal.created_at);
+    let hashes: Vec<&str> = saved
         .iter()
-        .map(|byte| format!("{byte:02x}"))
+        .map(|proposal| proposal.goals_sha256.as_str())
         .collect();
-    let saved = ProposalStore::new(test_tools.state_folder())
-        .list()
-        .unwrap();
-    assert_eq!(saved[0].goals_sha256, goals_sha256);
+    assert_eq!(hashes.len(), 3);
+    assert_eq!(hashes[0], hashes[1]);
+    assert_ne!(hashes[2], hashes[0]);
 }
 
 /// The store names each proposal's file by its ID. A run that reused

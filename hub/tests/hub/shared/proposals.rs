@@ -55,8 +55,8 @@ fn proposal_store_lists_saved_until_removed() {
 }
 
 /// The groomer must never suggest again what the user turned down.
-/// A decline line read wrong, or a first run that fails for want of
-/// the file, breaks that.
+/// A decline line read wrong, or a first run that fails when the file
+/// is missing, breaks that.
 #[test]
 fn proposal_store_reads_declines_file_lines() {
     let folder = TempFolder::new();
