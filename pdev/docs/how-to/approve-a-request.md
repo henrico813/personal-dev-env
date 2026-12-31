@@ -35,7 +35,8 @@ computer, select that computer in Herdr, then go to that workspace.
 
 Herdr shows one popup at a time. If a notification says
 `Approval waiting: answer the popup in NAME`, an unanswered popup in that workspace
-holds the other requests; Ctrl+b, then a, takes you there. See
+holds the other requests; Ctrl+b, then a, closes it and opens them in
+front of you. See
 [If another popup is open](debug-a-stuck-request.md#6-if-another-popup-is-open).
 
 ## When the Request Is on Another Machine
