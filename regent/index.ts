@@ -11,9 +11,10 @@
  * last news came and how many reports wait unread. It repairs the session files after
  * a failed write, such as on a full disk. It draws Pi's `/tree` screen over the
  * whole terminal, so the selected row stays in view on a phone. `/artifacts`
- * lists the plans, design docs and research notes that each session's card
- * or reports name and that wait on the user's review, shows one as Pi shows
- * markdown, and sends that session an approval, a rejection or a comment.
+ * lists the plans, design docs and research notes that the sessions' cards
+ * or reports name and that wait on the user's review, once each and only on
+ * cards that wait on the user. It shows one as Pi shows markdown, and sends
+ * that session an approval, a rejection or a comment.
  * A yellow row under the board strip counts them. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */

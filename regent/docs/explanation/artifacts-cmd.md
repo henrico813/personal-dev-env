@@ -31,7 +31,8 @@ working tree, and it never runs `hub status`, which can take a minute.
    such as `demo-12-retry` for `DEMO-12`, keeps that card while the
    card is open. Otherwise regent takes the first open or in-review
    card that the session's newest report names, and else keeps the
-   name's card. A parked record names its own card. Card keys and stages come from the board snapshot,
+   name's card. A parked record names its own card. Card keys, stages
+   and next steps come from the board snapshot,
    `~/.local/state/pde/hub/board-snapshot.json`, which each
    `hub board` read saves.
 4. What each card names. `card show KEY --json` gives the card's plan
@@ -43,14 +44,33 @@ working tree, and it never runs `hub status`, which can take a minute.
    note, quote its name or give its full path. Regent drops a name
    that `nobs find` cannot find, since report text is prose.
 
-A design doc's part pages list right after its main page. A part page
-sits in the main page's folder and is named for it, such as
+A design doc's part pages have no row of their own. A part page sits
+in the main page's folder and is named for it, such as
 `DESIGN-Retry uploads - UI.md` beside `DESIGN-Retry uploads.md`. The
-parts follow the order in which the main page links them.
+reader shows the parts after the main page, in the order in which the
+main page links them. A card that links only a part page lists its
+main page.
 
 Only plans, design docs and research notes list. Handoffs and reports
-never do. A session whose card is done or dropped lists nothing, since
-no one waits on its review.
+never do.
+
+### Which Cards List
+
+A card lists its artifacts only while it waits on you. Its stage in
+the snapshot must be Draft or Active, and its next step must be yours
+(`needs_owner`), such as answering a question. A card whose next step
+is a pull request review lists nothing, since you review the pull
+request, not its docs. So a card lists nothing while its worker builds
+from its docs, and nothing once it is in review, done or dropped.
+
+This rule stands in for a review state on each doc, which no record
+holds. So a card's docs list while the card waits on you for anything
+but a pull request review, even a question that is not about its docs.
+
+- A session with no card lists the notes its reports name.
+- A card the snapshot does not know, such as one a parked record names
+  after the card was deleted, lists nothing.
+- Without a snapshot, every card lists.
 
 ## What the List Shows
 
@@ -72,9 +92,13 @@ j/k space/b move  enter read  esc close
 - A heading names the session and its card. The artifact rows under it
   give each file's kind and its note name, without a `DESIGN-` or
   `RESEARCH-` prefix.
+- Each file lists once. When several sessions name it, such as each
+  worker a card had, it lists under the session whose newest report in
+  the run folder changed last. Your answer goes to that session.
 - The file that changed last comes first, whichever session it belongs
-  to. Each run of one session's rows gets a heading, so a session can
-  have several headings.
+  to. A doc counts as changed when any of its pages changed. Each run
+  of one session's rows gets a heading, so a session can have several
+  headings.
 - A row that cannot open reads `missing:` and the reason, such as
   `not found`, `ambiguous name` or `card show timed out`. Missing rows
   come last.
@@ -90,8 +114,9 @@ time.
 The list leaves out each file you decided:
 
 - An approved file never lists again.
-- A rejected file lists again once its file changes, so a draft its
-  agent revised comes back for review.
+- A rejected file lists again once it changes, so a draft its agent
+  revised comes back for review. For a design doc, a change to any of
+  its part pages counts.
 - A decision belongs to the file, not to the row, so it hides every
   row of that file, under each session.
 - A row you decide while the screen is open stays in view until the
@@ -175,6 +200,13 @@ a file inside the vault folder that `nobs vault path` prints, of at
 most 2 MB. Tabs become two spaces, and each other control character
 shows as `?`, so a file cannot move the cursor or change colors.
 
+For a design doc with part pages, the reader's title shows the page
+before the line, as in `p 2/9 · L 12/40`. `p` shows the next page and
+`P` the one before. The last page turns to the main page, and `P` on
+the main page shows the last part. On a part page, `c` and `f` comment
+on that page's file, and ctrl+g edits it. `y` and `n` decide the whole
+doc on any page, and their message names the main page's file.
+
 ctrl+g opens the file in `VISUAL`, else `EDITOR`, else `nano`, as Pi's
 own ctrl+g does. When the editor exits, the reader shows the file as
 the editor left it.
@@ -189,6 +221,7 @@ These match `/artifacts --help`:
 | space/`b` | page down or up in the list or the reader |
 | swipe | scroll the list or the reader, as the mouse wheel does |
 | Enter | read the artifact |
+| `p`/`P` | show the next or previous page of a doc with part pages |
 | `y` | approve the artifact |
 | `n` | reject the artifact |
 | ctrl+g | open the artifact in `VISUAL` or `EDITOR` |
@@ -213,8 +246,8 @@ The files are in `regent/`. Only the first two import Pi, so
 | `artifact-viewer.ts` | The command, the yellow count, and the glue between the screen, the reads, the sends and the saved decisions |
 | `artifact-screen.ts` | The half-screen overlay, the markdown reader, the wheel and ctrl+g |
 | `artifacts.ts` | The list rows, every key rule (start at `pressScreenKey`), the messages and the `hub send` results |
-| `artifact-sessions.ts` | The sessions and their cards, from Herdr, the parked records, the board snapshot and the reports |
-| `artifact-source.ts` | The card and note reads, the part pages, and the file read behind the reader |
+| `artifact-sessions.ts` | The sessions, their cards and which cards list, from Herdr, the parked records, the board snapshot and the reports |
+| `artifact-source.ts` | The card and note reads, the part pages, one row per file, and the file read behind the reader |
 | `artifact-decisions.ts` | The saved approvals and rejections |
 | `artifact-send.ts` | The `hub send` call |
 | `artifact-help.ts` | The `/artifacts --help` text |

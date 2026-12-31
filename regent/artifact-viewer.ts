@@ -11,7 +11,7 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type DecisionStore, findDecisionFile, openDecisionStore } from "./artifact-decisions.ts";
-import { type ArtifactReader, findVaultFolder, type ListProgress, makeArtifactReader, readArtifact } from "./artifact-source.ts";
+import { type ArtifactReader, findNewestChange, findVaultFolder, type ListProgress, makeArtifactReader, readArtifact } from "./artifact-source.ts";
 import type { HubPlaces } from "./artifact-sessions.ts";
 import { openArtifactScreen } from "./artifact-screen.ts";
 import { sendComment, sendDecision } from "./artifact-send.ts";
@@ -118,7 +118,8 @@ async function openArtifacts(ctx: ExtensionCommandContext, tools: ViewerTools): 
       const result = await sendDecision(target, run, tools.exec);
       const isSent = result.outcome === "sent";
       if (!isSent) return result;
-      const failure = artifact.source.kind === "file" ? await store.record(artifact.source.path, target.decision) : null;
+      // A doc's part pages count, so a rejected doc comes back once its agent changes any page.
+      const failure = artifact.source.kind === "file" ? await store.record(artifact.source.path, target.decision, await findNewestChange(artifact)) : null;
       showReviewCount(tools.count, store);
       return failure === null ? result : { ...result, line: `${result.line}; ${failure}` };
     },

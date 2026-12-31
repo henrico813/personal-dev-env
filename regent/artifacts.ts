@@ -20,6 +20,13 @@ export interface Artifact {
    * gets from `stat`. It is left out when `stat` failed.
    */
   source: { kind: "file"; path: string; modified?: number } | { kind: "missing"; reason: string };
+  /**
+   * A design doc's or research note's part pages, such as `Retry - UI`,
+   * in the order its main page links them. They have no row of their
+   * own and do not count; the reader shows them after the main page.
+   * For a doc's row, `modified` is the newest change of any of its pages.
+   */
+  parts?: Artifact[];
 }
 
 /** A session with the notes its card or reports link or name. */
@@ -460,13 +467,22 @@ export interface CommentBox {
 /** An open artifact, with its lines, the cursor and an open comment box. */
 export interface OpenArtifact {
   session: string;
+  /** The list row's artifact, which `y` and `n` decide on every page of a doc. */
   artifact: Artifact;
-  /** The file's name, which the comment message names. */
+  /** The page on screen, 0 for `artifact` and 1 or more for one of its parts. */
+  page: number;
+  /** The file name of the page on screen, which a comment names. */
   fileName: string;
+  /** The lines of the page on screen. */
   lines: string[];
   cursor: Position;
   comment: CommentBox | null;
   notice: Notice | null;
+}
+
+/** Returns an artifact's pages, itself and then its parts, as the reader turns them with `p`. */
+export function listDocPages(artifact: Artifact): Artifact[] {
+  return [artifact, ...(artifact.parts ?? [])];
 }
 
 /** The one screen the viewer shows. The reader keeps the list it came from, so Escape returns to it. */
@@ -483,7 +499,8 @@ export type Effect =
   | { kind: "load"; session: string; artifact: Artifact }
   | { kind: "send"; target: CommentTarget }
   | { kind: "decide"; session: string; artifact: Artifact; target: DecisionTarget }
-  | { kind: "edit"; artifact: Artifact };
+  | { kind: "edit"; artifact: Artifact }
+  | { kind: "turn"; page: number; artifact: Artifact };
 
 /** The next screen after a key, and the effect the key asks for. */
 export interface KeyResult {
@@ -599,6 +616,7 @@ export function openReader(list: ListState, session: string, artifact: Artifact,
   const doc: OpenArtifact = {
     session,
     artifact,
+    page: 0,
     fileName,
     lines,
     cursor: { line: 1, row: 0 },
@@ -608,19 +626,35 @@ export function openReader(list: ListState, session: string, artifact: Artifact,
   return { kind: "reader", list, doc };
 }
 
+/** Shows another page of the open doc, read after a `turn` effect, with the cursor on line 1. */
+export function showReaderPage(doc: OpenArtifact, page: number, fileName: string, lines: string[]): OpenArtifact {
+  return { ...doc, page, fileName, lines, cursor: { line: 1, row: 0 }, comment: null, notice: null };
+}
+
+/** The way each letter turns a doc's pages in the reader. */
+const TURN_DIRECTIONS: Record<string, 1 | -1> = { p: 1, P: -1 };
+
 /**
- * Keys in the reader, which scroll, start a comment, approve, reject,
- * edit, and go back to the list. A wheel event moves the cursor by its
- * rows, and the screen scrolls the text by as many.
+ * Keys in the reader, which scroll, turn a doc's pages, start a comment,
+ * approve, reject, edit, and go back to the list. A wheel event moves
+ * the cursor by its rows, and the screen scrolls the text by as many.
  */
 function pressReaderKey(screen: Screen & { kind: "reader" }, key: DocKey, viewport: Viewport): KeyResult {
   const letter = readTypedLetter(key);
   const doc = { ...screen.doc, notice: null };
   const stay = (next: OpenArtifact, effect: Effect = NONE): KeyResult => ({ screen: { ...screen, doc: next }, effect });
+  const pages = listDocPages(doc.artifact);
   if (key.name === "escape") return { screen: { kind: "list", list: screen.list }, effect: NONE };
-  if (key.name === "editor") return stay(doc, { kind: "edit", artifact: doc.artifact });
+  if (key.name === "editor") return stay(doc, { kind: "edit", artifact: pages[doc.page] ?? doc.artifact });
   const decision = DECISION_LETTERS[letter ?? ""];
   if (decision !== undefined) return stay(doc, makeDecideEffect(doc.session, doc.artifact, decision));
+  const turn = TURN_DIRECTIONS[letter ?? ""];
+  if (turn !== undefined) {
+    if (pages.length < 2) return stay(doc);
+    // The last page turns to the first, and the first back to the last.
+    const nextPage = (doc.page + turn + pages.length) % pages.length;
+    return stay(doc, { kind: "turn", page: nextPage, artifact: pages[nextPage] });
+  }
   const rows = viewport.layOut(doc.lines);
   const page = Math.max(1, viewport.rows - 1);
   const steps: Record<string, number> = { j: 1, k: -1, " ": page, b: -page, down: 1, up: -1, pageDown: page, pageUp: -page };

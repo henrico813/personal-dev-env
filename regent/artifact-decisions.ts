@@ -5,7 +5,7 @@
  * picked, so it hides every row of that file. Start with
  * `openDecisionStore`.
  */
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Decision, SavedDecision } from "./artifacts.ts";
 
@@ -17,11 +17,13 @@ export interface DecisionStore {
   /** Returns the saved decision on a file's path, or undefined. */
   find(path: string): SavedDecision | undefined;
   /**
-   * Keeps a decision with the time now and the file's last change, and
-   * writes every decision to the file. Returns why the write failed, or
-   * null. A failed write still keeps the decision until Pi reloads.
+   * Keeps a decision with the time now and `modified`, the row's newest
+   * change as `findNewestChange` reads it, or null when none could be
+   * read. Then it writes every decision to the file. Returns why the
+   * write failed, or null. A failed write still keeps the decision until
+   * Pi reloads.
    */
-  record(path: string, decision: Decision): Promise<string | null>;
+  record(path: string, decision: Decision, modified: number | null): Promise<string | null>;
 }
 
 /** Returns the decisions file under the state folder, such as `~/.local/state/pde/regent/artifact-decisions.json`. */
@@ -43,8 +45,7 @@ export async function openDecisionStore(file: string, now: () => number = Date.n
   let writing: Promise<string | null> = Promise.resolve(null);
   return {
     find: (path) => saved.get(path),
-    async record(path, decision) {
-      const modified = await stat(path).then((info) => info.mtimeMs, () => null);
+    async record(path, decision, modified) {
       saved.set(path, { decision, at: now(), modified });
       if (read.failure !== null) return read.failure;
       writing = writing.then(() => writeDecisions(file, saved));

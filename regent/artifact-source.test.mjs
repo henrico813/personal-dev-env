@@ -45,19 +45,22 @@ function agentList(...names) {
   return ok(JSON.stringify({ result: { agents: names.map((name, at) => ({ name, pane_id: `p${at}` })) } }));
 }
 
+/** The snapshot `state` of a card that waits on the user's answer to a question. */
+const WAITS_ON_ANSWER = { needs_owner: true, next: "AnswerQuestion" };
+
 /**
  * A new hub state folder with each parked record given, and a board
- * snapshot where DEMO-12 is active, DEMO-14 in review and DEMO-15 done,
- * so the snapshot gives DEMO-15 no stage.
+ * snapshot with `cards`. By default DEMO-12 is active and DEMO-14 a
+ * draft, both waiting on the user's answer, and DEMO-15 is done, so the
+ * snapshot gives DEMO-15 no stage.
  */
-function makePlaces(parked = []) {
+function makePlaces(parked = [], cards = [
+  { key: "DEMO-12", stage: "Active", state: WAITS_ON_ANSWER },
+  { key: "DEMO-14", stage: "Draft", state: WAITS_ON_ANSWER },
+]) {
   const stateFolder = mkdtempSync(join(ROOT, "state-"));
   mkdirSync(join(stateFolder, "parked"));
   for (const record of parked) writeFileSync(join(stateFolder, "parked", `${record.name}.json`), JSON.stringify(record));
-  const cards = [
-    { key: "DEMO-12", stage: "Active" },
-    { key: "DEMO-14", stage: "InReview" },
-  ];
   writeFileSync(join(stateFolder, "board-snapshot.json"), JSON.stringify({ card_keys: ["DEMO-12", "DEMO-14", "DEMO-15"], cards }));
   return { stateFolder, ownPane: "hub-pane" };
 }
@@ -129,26 +132,57 @@ describe("readList", () => {
     const list = await readOnce(exec);
 
     const rows = list.sessions[0].artifacts.map((artifact) => `${artifact.kind} ${artifact.label}`);
-    assert.deepEqual(rows, ["plan DEMO-12 Retry uploads", "design Retry", "design Retry - UI", "research Retry limits"]);
+    assert.deepEqual(rows, ["plan DEMO-12 Retry uploads", "design Retry", "research Retry limits"]);
   });
 
+  const partLinks = [
+    { id: "alone", notes: "[[DESIGN-Retry - UI]]" },
+    { id: "beside its doc", notes: "[[DESIGN-Retry - UI]] and [[DESIGN-Retry]]" },
+  ];
+  for (const { id, notes } of partLinks) {
+    /**
+     * A design doc's part pages must not each take a row, or one doc
+     * fills the list. A card that links a part page, alone or beside the
+     * doc, must give the doc's one row, with the part among its pages.
+     */
+    test(`folds a part linked ${id}`, async () => {
+      const card = { plans: [], sections: { Notes: notes } };
+      const exec = fakeExec((command, args) => {
+        if (command === "herdr") return agentList("demo-12-retry");
+        if (command === "card") return ok(JSON.stringify(card));
+        return findInVault(args);
+      });
+
+      const list = await readOnce(exec);
+
+      const rows = list.sessions[0].artifacts.map((artifact) => [artifact.label, (artifact.parts ?? []).map((part) => part.label)]);
+      assert.deepEqual(rows, [["Retry", ["Retry - UI"]]]);
+    });
+  }
+
   /**
-   * A card may link a design doc's part page as well as the doc. The
-   * part must list once, after its main page, or the user reads it out
-   * of order or twice.
+   * An agent often revises only a part page. The doc's row must take
+   * that page's change time, or a doc the user rejected never comes
+   * back for review.
    */
-  test("lists a linked part page once", async () => {
-    const card = { plans: [], sections: { Notes: "[[DESIGN-Retry - UI]] and [[DESIGN-Retry]]" } };
-    const exec = fakeExec((command, args) => {
+  test("dates a doc by its newest page", async () => {
+    const folder = mkdtempSync(join(ROOT, "doc-"));
+    const main = join(folder, "DESIGN-Cache.md");
+    const part = join(folder, "DESIGN-Cache - UI.md");
+    writeFileSync(main, "# Cache\n");
+    writeFileSync(part, "# UI\n");
+    utimesSync(main, new Date(2026, 0, 1), new Date(2026, 0, 1));
+    utimesSync(part, new Date(2026, 0, 2), new Date(2026, 0, 2));
+    const card = { plans: [], sections: { Notes: "[[DESIGN-Cache]]" } };
+    const exec = fakeExec((command) => {
       if (command === "herdr") return agentList("demo-12-retry");
       if (command === "card") return ok(JSON.stringify(card));
-      return findInVault(args);
+      return ok(JSON.stringify({ status: "found", path: main }));
     });
 
     const list = await readOnce(exec);
 
-    const labels = list.sessions[0].artifacts.map((artifact) => artifact.label);
-    assert.deepEqual(labels, ["Retry", "Retry - UI"]);
+    assert.equal(list.sessions[0].artifacts[0].source.modified, new Date(2026, 0, 2).getTime());
   });
 
   const sessionFailures = [
@@ -232,6 +266,73 @@ describe("readList sessions", () => {
 
     const rows = list.sessions[0].artifacts.map((artifact) => [artifact.kind, artifact.label, artifact.source.path]);
     assert.deepEqual(rows, [["research", "Retry limits", join(VAULT, "RESEARCH-Retry limits.md")]]);
+  });
+
+  const cardStates = [
+    { name: "lists a card waiting on an answer", stage: "Active", state: WAITS_ON_ANSWER, rows: 1 },
+    { name: "hides a card waiting on its worker", stage: "Active", state: { needs_owner: false, next: "WaitWorker" }, rows: 0 },
+    { name: "hides a card waiting on PR review", stage: "Active", state: { needs_owner: true, next: "ReviewPr" }, rows: 0 },
+    { name: "hides a Todo card", stage: "Todo", state: WAITS_ON_ANSWER, rows: 0 },
+  ];
+  for (const { name, stage, state, rows } of cardStates) {
+    /**
+     * Without this cut the list held every doc of every card, 176 rows on
+     * the hub's PC. A card lists its docs only in Draft or Active and
+     * while its next step is the user's, but not a pull request review.
+     */
+    test(name, async () => {
+      const exec = fakeExec((command, args) => {
+        if (command === "herdr") return agentList("demo-12-retry");
+        if (command === "card") return PLAN_CARD;
+        return findInVault(args);
+      });
+
+      const list = await readOnce(exec, makePlaces([], [{ key: "DEMO-12", stage, state }]));
+
+      assert.equal(list.sessions[0].artifacts.length, rows);
+    });
+  }
+
+  /**
+   * A parked record may name a card that no longer exists. Its `card
+   * show` fails every time, so a row for it would never go away.
+   */
+  test("hides a parked card the board lacks", async () => {
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList();
+      if (command === "card") return PLAN_CARD;
+      return findInVault(args);
+    });
+
+    const list = await readOnce(exec, makePlaces([{ name: "old-worker", card: "DEMO-99" }]));
+
+    assert.deepEqual(list.sessions[0].artifacts, []);
+  });
+
+  /**
+   * Many sessions share a card over its life, and each listed the same
+   * file, so one plan took a row per session. It must list once, under
+   * the session with the newest report, which is the one to answer.
+   */
+  test("lists a shared file under newest report", async () => {
+    const run = mkdtempSync(join(ROOT, "run-"));
+    writeFileSync(join(run, "report-demo-12-old.md"), "Plan written.\n");
+    writeFileSync(join(run, "report-demo-12-new.md"), "Plan revised.\n");
+    utimesSync(join(run, "report-demo-12-old.md"), new Date(2026, 0, 1), new Date(2026, 0, 1));
+    utimesSync(join(run, "report-demo-12-new.md"), new Date(2026, 0, 2), new Date(2026, 0, 2));
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList("demo-12-old", "demo-12-new");
+      if (command === "card") return PLAN_CARD;
+      return findInVault(args);
+    });
+
+    const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
+
+    const rows = list.sessions.map((session) => [session.name, session.artifacts.length]);
+    assert.deepEqual(rows, [
+      ["demo-12-new", 1],
+      ["demo-12-old", 0],
+    ]);
   });
 
   /**

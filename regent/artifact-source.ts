@@ -3,9 +3,10 @@
  * artifacts themselves. `readRunSessions` gives each session's card and
  * the design docs and research notes its reports name, and `card show`
  * gives the plans, design docs and research notes the card links or
- * names. A design doc's part pages, such as `DESIGN-Retry - UI`, follow
- * its main page. It never walks the working tree. Start with
- * `makeArtifactReader` and `readArtifact`.
+ * names. Each file lists once, under the session with the newest report.
+ * A design doc's part pages, such as `DESIGN-Retry - UI`, have no row of
+ * their own and ride on its main page's row. It never walks the working
+ * tree. Start with `makeArtifactReader` and `readArtifact`.
  */
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -75,8 +76,8 @@ export interface ArtifactReader {
  * read again the next time, since that may not repeat.
  */
 export function makeArtifactReader(exec: Exec, places: HubPlaces): ArtifactReader {
-  const cards = new Map<string, Promise<Artifact[][]>>();
-  const notes = new Map<string, Promise<Artifact[]>>();
+  const cards = new Map<string, Promise<Artifact[]>>();
+  const notes = new Map<string, Promise<Artifact>>();
   const folders = new Set<string>();
   const cardSlot = makeSlots(CARD_READS_AT_ONCE);
   const noteSlot = makeSlots(NOTE_FINDS_AT_ONCE);
@@ -85,11 +86,9 @@ export function makeArtifactReader(exec: Exec, places: HubPlaces): ArtifactReade
     (await findInFolders(name, folders)) ?? noteSlot(async () => (await findInFolders(name, folders)) ?? findNote(name, exec, folders));
   const reads: NoteReads = {
     showCard: (key) => cardSlot(() => exec("card", ["show", key, "--json"], { timeout: CARD_TIMEOUT_MS })),
-    readNote: (name) =>
-      keepRead(notes, name, async () => addDocParts(await findNoteNearOthers(name)), (group) => !group.some(isRetryRow)),
+    readNote: (name) => keepRead(notes, name, async () => addDocParts(await findMainPage(await findNoteNearOthers(name))), (note) => !isRetryRow(note)),
   };
-  const readCard = (key: string): Promise<Artifact[][]> =>
-    keepRead(cards, key, () => readCardArtifacts(key, reads), (groups) => !groups.flat().some(isRetryRow));
+  const readCard = (key: string): Promise<Artifact[]> => keepRead(cards, key, () => readCardArtifacts(key, reads), (rows) => !rows.some(isRetryRow));
   return {
     async readList(run, show, fresh) {
       if (fresh) {
@@ -108,10 +107,10 @@ export function makeArtifactReader(exec: Exec, places: HubPlaces): ArtifactReade
   };
 }
 
-/** The kept reads one list uses. Each gives a note or card's rows grouped as `addDocParts` groups them. */
+/** The kept reads one list uses. Each gives a card's rows or a note's row, with its part pages, as `addDocParts` adds them. */
 interface KeptReads {
-  readCard(key: string): Promise<Artifact[][]>;
-  readNote(name: string): Promise<Artifact[]>;
+  readCard(key: string): Promise<Artifact[]>;
+  readNote(name: string): Promise<Artifact>;
 }
 
 /** Does the work of `readList`, which catches what it throws. A failed session list fails the whole list. */
@@ -128,15 +127,24 @@ async function streamSessionArtifacts(
     return sessions;
   }
   const rows = new Map<SessionCard, Artifact[]>();
-  const makeList = (): ArtifactList => ({
-    ok: true,
-    sessions: sessions.map((session): SessionArtifacts => ({ name: session.name, card: session.card, artifacts: rows.get(session) ?? [] })),
-  });
+  // A stable sort, so sessions with no report keep the running ones first.
+  const newestFirst = [...sessions].sort((a, b) => b.reportedAt - a.reportedAt);
+  const makeList = (): ArtifactList => {
+    const isFirstRow = makeRepeatFilter();
+    return {
+      ok: true,
+      sessions: newestFirst.map((session): SessionArtifacts => ({
+        name: session.name,
+        card: session.card,
+        artifacts: (rows.get(session) ?? []).filter(isFirstRow),
+      })),
+    };
+  };
   const toRead = sessions.filter((session) => {
     const hasCard = session.card !== null;
     const hasNotes = session.notes.length > 0;
-    // A done or dropped card's artifacts wait on no review, so its session is not read and lists nothing.
-    return !session.cardClosed && (hasCard || hasNotes);
+    // A card whose artifacts wait on no review keeps its session unread, so it lists nothing.
+    return session.waitsOnUser && (hasCard || hasNotes);
   });
   show({ list: makeList(), sessionsLeft: toRead.length });
   await Promise.all(
@@ -151,30 +159,43 @@ async function streamSessionArtifacts(
 /**
  * Returns a session's rows, the notes its card links or names, then the
  * notes its reports name, each kind together in that order. A note that
- * the card and a report both name lists once.
+ * the card and a report both name gives two rows here, and the list
+ * keeps the first.
  */
 async function readSessionRows(session: SessionCard, reads: KeptReads): Promise<Artifact[]> {
   const card = session.card;
-  const [cardGroups, reportGroups] = await Promise.all([
-    card === null ? [] : reads.readCard(card).catch((error: unknown) => [[makeUnreadCard(card, String(error))]]),
+  const [cardRows, reportRows] = await Promise.all([
+    card === null ? [] : reads.readCard(card).catch((error: unknown) => [makeUnreadCard(card, String(error))]),
     Promise.all(session.notes.map((name) => reads.readNote(name))),
   ]);
   // Report text is prose, so a name `nobs` cannot find is often not a note, such as a phrase that ends in `.md`.
-  const found = reportGroups.filter((group) => !isNotFound(group[0]));
+  const found = reportRows.filter((row) => !isNotFound(row));
   // A stable sort, so each kind keeps the card's order, then the reports' order.
-  const groups = [...cardGroups, ...found].sort((a, b) => KIND_ORDER.indexOf(a[0].kind) - KIND_ORDER.indexOf(b[0].kind));
-  return Promise.all(dropRepeatedFiles(groups).map(addModifiedTime));
+  const rows = [...cardRows, ...found].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  return Promise.all(rows.map(addModifiedTime));
 }
 
 /**
- * Returns a file row with its file's last change time, read now, since
- * the kept rows of a card may be older than the file. A file `stat`
- * cannot read keeps no time.
+ * Returns a file row with its newest change time, read now, since the
+ * kept rows of a card may be older than the files. A row whose files
+ * `stat` cannot read keeps no time.
  */
 async function addModifiedTime(artifact: Artifact): Promise<Artifact> {
   if (artifact.source.kind !== "file") return artifact;
-  const modified = await stat(artifact.source.path).then((info) => info.mtimeMs, () => undefined);
-  return modified === undefined ? artifact : { ...artifact, source: { ...artifact.source, modified } };
+  const modified = await findNewestChange(artifact);
+  return modified === null ? artifact : { ...artifact, source: { ...artifact.source, modified } };
+}
+
+/**
+ * Returns the last change of a row's file or of any of its part pages,
+ * in milliseconds since 1970, so a doc whose agent revised only a part
+ * page counts as changed. Returns null when `stat` reads none of them.
+ */
+export async function findNewestChange(artifact: Artifact): Promise<number | null> {
+  const paths = [artifact, ...(artifact.parts ?? [])].flatMap((page) => (page.source.kind === "file" ? [page.source.path] : []));
+  const times = await Promise.all(paths.map((path) => stat(path).then((info) => info.mtimeMs, () => null)));
+  const read = times.filter((time) => time !== null);
+  return read.length === 0 ? null : Math.max(...read);
 }
 
 /** Reports whether a row stands for a name `nobs find` found no note for. */
@@ -190,10 +211,10 @@ function isRetryRow(artifact: Artifact): boolean {
   return artifact.source.kind === "missing" && RETRY_REASONS.has(artifact.source.reason);
 }
 
-/** The calls one card read makes. `readNote` gives a note with its part pages after it. */
+/** The calls one card read makes. `readNote` gives a note's row with its part pages. */
 interface NoteReads {
   showCard(key: string): Promise<ExecResult>;
-  readNote(name: string): Promise<Artifact[]>;
+  readNote(name: string): Promise<Artifact>;
 }
 
 /** The one missing row that stands for a card that could not be read. */
@@ -204,11 +225,11 @@ function makeUnreadCard(key: string, reason: string): Artifact {
 /**
  * Reads one card's plan links, then the design docs and research notes
  * its text links or its Log names, each found with `nobs find` and
- * grouped with its part pages. A card that cannot be read gives one
- * missing row, so one broken card does not hide every other session.
+ * given its part pages. A card that cannot be read gives one missing
+ * row, so one broken card does not hide every other session.
  */
-async function readCardArtifacts(key: string, reads: NoteReads): Promise<Artifact[][]> {
-  const unreadCard = (reason: string): Artifact[][] => [[makeUnreadCard(key, reason)]];
+async function readCardArtifacts(key: string, reads: NoteReads): Promise<Artifact[]> {
+  const unreadCard = (reason: string): Artifact[] => [makeUnreadCard(key, reason)];
   const result = await reads.showCard(key);
   if (result.killed) return unreadCard("card show timed out");
   if (result.code !== 0) return unreadCard(describeExecError(result.stderr, "card show"));
@@ -260,12 +281,34 @@ async function findNote(name: string, exec: Exec, folders: Set<string>): Promise
 }
 
 /**
- * Returns a found design doc or research note with its part pages after
- * it. A part is a note in the same folder named `<main> - <part>.md`. A
- * folder or main page that cannot be read gives the main page alone.
+ * Returns the main page of a found part page, such as `DESIGN-Retry.md`
+ * for `DESIGN-Retry - UI.md` in the same folder, so a card that links
+ * only a part still lists its doc. A note with no main page beside it
+ * is returned as it is.
  */
-async function addDocParts(main: Artifact): Promise<Artifact[]> {
-  if (main.kind === "plan" || main.source.kind !== "file") return [main];
+async function findMainPage(note: Artifact): Promise<Artifact> {
+  const source = note.source;
+  if (source.kind !== "file") return note;
+  if (note.kind === "plan") return note;
+  const folder = dirname(source.path);
+  const name = basename(source.path, ".md");
+  // The shortest name first, so `DESIGN-A - B - C` belongs to `DESIGN-A` when both `DESIGN-A` and `DESIGN-A - B` exist.
+  for (let at = name.indexOf(" - "); at !== -1; at = name.indexOf(" - ", at + 1)) {
+    const mainName = name.slice(0, at);
+    const path = join(folder, `${mainName}.md`);
+    const isFile = await stat(path).then((info) => info.isFile(), () => false);
+    if (isFile) return { kind: note.kind, label: makeNoteLabel(mainName), source: { kind: "file", path } };
+  }
+  return note;
+}
+
+/**
+ * Returns a found design doc or research note with its part pages in
+ * `parts`. A part is a note in the same folder named `<main> - <part>.md`.
+ * A folder or main page that cannot be read gives the main page alone.
+ */
+async function addDocParts(main: Artifact): Promise<Artifact> {
+  if (main.kind === "plan" || main.source.kind !== "file") return main;
   const mainPath = main.source.path;
   const folder = dirname(mainPath);
   const mainName = basename(mainPath, ".md");
@@ -273,33 +316,28 @@ async function addDocParts(main: Artifact): Promise<Artifact[]> {
   const parts = names
     .filter((name) => name.startsWith(`${mainName} - `) && name.endsWith(".md"))
     .map((name) => basename(name, ".md"));
-  if (parts.length === 0) return [main];
+  if (parts.length === 0) return main;
   const mainText = await readFile(mainPath, "utf8").catch(() => "");
   const ordered = orderDocParts(parts, mainText.split("\n"));
-  return [
-    main,
-    ...ordered.map((name): Artifact => ({ kind: main.kind, label: makeNoteLabel(name), source: { kind: "file", path: join(folder, `${name}.md`) } })),
-  ];
+  return {
+    ...main,
+    parts: ordered.map((name): Artifact => ({ kind: main.kind, label: makeNoteLabel(name), source: { kind: "file", path: join(folder, `${name}.md`) } })),
+  };
 }
 
 /**
- * Flattens each note with its part pages and keeps one row per file, or
- * per label for a missing row. A part page the card or a report also
- * names lists under its main page, not on its own.
+ * Returns a filter that keeps the first row of each file, or of each
+ * missing label, so a file that several sessions or cards name lists
+ * once, under the first session.
  */
-function dropRepeatedFiles(groups: Artifact[][]): Artifact[] {
-  const partPaths = new Set(groups.flatMap((group) => group.slice(1).flatMap((part) => (part.source.kind === "file" ? [part.source.path] : []))));
-  const isLinkedPart = (group: Artifact[]): boolean => group.length === 1 && group[0].source.kind === "file" && partPaths.has(group[0].source.path);
+function makeRepeatFilter(): (artifact: Artifact) => boolean {
   const seen = new Set<string>();
-  return groups
-    .filter((group) => !isLinkedPart(group))
-    .flat()
-    .filter((artifact) => {
-      const id = artifact.source.kind === "file" ? artifact.source.path : `missing ${artifact.kind} ${artifact.label}`;
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
+  return (artifact) => {
+    const id = artifact.source.kind === "file" ? artifact.source.path : `missing ${artifact.kind} ${artifact.label}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  };
 }
 
 /** Reports whether a real path sits inside the vault folder, so `/vault2/x` is outside `/vault`. */

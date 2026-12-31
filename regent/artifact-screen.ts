@@ -35,6 +35,7 @@ import {
   fenceFrontMatter,
   findRowIndex,
   keepInView,
+  listDocPages,
   type ListRow,
   type ListState,
   makeListState,
@@ -47,6 +48,7 @@ import {
   refreshListState,
   type Screen,
   type SendResult,
+  showReaderPage,
   type Viewport,
   type WrappedRow,
   wrapSourceLines,
@@ -270,6 +272,7 @@ class ArtifactScreen implements Component {
       return;
     }
     if (effect.kind === "load") return this.openArtifact(effect.session, effect.artifact);
+    if (effect.kind === "turn") return this.turnPage(effect.page, effect.artifact);
     if (effect.kind === "edit") return this.editArtifact(effect.artifact);
     if (effect.kind === "decide") {
       const words = effect.target.decision === "approved" ? "Sending the approval..." : "Sending the rejection...";
@@ -299,6 +302,24 @@ class ArtifactScreen implements Component {
       } else {
         this.screen = { kind: "list", list: { ...list, readError: { session, artifact, message: read.message } } };
       }
+    });
+  }
+
+  /** Reads another page of the open doc and shows it from the top, or names the failed read under the page shown. */
+  private async turnPage(page: number, artifact: Artifact): Promise<void> {
+    await this.runWhileBusy("Opening the page...", true, async () => {
+      if (artifact.source.kind !== "file") return;
+      const fileName = basename(artifact.source.path);
+      const read = await this.deps.load(artifact);
+      if (this.screen.kind !== "reader") return;
+      const doc = this.screen.doc;
+      if (!read.ok) {
+        this.screen = { ...this.screen, doc: { ...doc, notice: { text: read.message, tone: "problem" } } };
+        return;
+      }
+      this.readerTop = 0;
+      this.wheelRows = 0;
+      this.screen = { ...this.screen, doc: showReaderPage(doc, page, fileName, read.lines) };
     });
   }
 
@@ -488,12 +509,22 @@ class ArtifactScreen implements Component {
     });
   }
 
-  /** The reader, with a title and the line position, the rendered text with the cursor row marked, and the keys. */
+  /**
+   * The reader, with a title and the line position, the rendered text
+   * with the cursor row marked, and the keys. A doc with part pages
+   * shows its page before the line, as in `p 2/9 · L 1/40`, which names
+   * the `p` key without a key row of its own.
+   */
   private drawReader(doc: OpenArtifact, width: number, height: number): Drawn {
     const rows = this.layOutReader(doc.lines, width - 1);
+    const pages = listDocPages(doc.artifact);
+    const shown = pages[doc.page] ?? doc.artifact;
+    // The mark is the doc's, since `y` and `n` decide the whole doc on every page.
     const decision = this.deps.findMark(doc.artifact);
     const mark = decision === undefined ? "" : `${this.drawMark(decision)} `;
-    const title = this.drawTitle(mark + this.drawHeading(`${doc.artifact.kind}  ${doc.artifact.label}`), `L ${doc.cursor.line}/${doc.lines.length}`, width);
+    const page = pages.length > 1 ? `p ${doc.page + 1}/${pages.length} · ` : "";
+    const heading = `${shown.kind}  ${makePageLabel(doc.artifact, shown)}`;
+    const title = this.drawTitle(mark + this.drawHeading(heading), `${page}L ${doc.cursor.line}/${doc.lines.length}`, width);
     const notice = doc.notice === null ? [] : this.drawNotice(doc.notice, width);
     const keys = this.drawKeyRows([
       [["y", "approve"], ["n", "reject"], ["^g", "edit"], ["esc", "back"]],
@@ -548,6 +579,16 @@ class ArtifactScreen implements Component {
     const room = Math.max(1, height - top.length - help.length - 1);
     return { body: [...top, ...draft.slice(-room)], footer: ["", ...help] };
   }
+}
+
+/**
+ * Returns the label the reader's title shows for a page, a part page's
+ * own name without its doc's, such as `UI` for `Retry - UI`, since a
+ * 40-column title cuts the end off a long one.
+ */
+function makePageLabel(doc: Artifact, page: Artifact): string {
+  const partPrefix = `${doc.label} - `;
+  return page.label.startsWith(partPrefix) ? page.label.slice(partPrefix.length) : page.label;
 }
 
 /** Returns a label's color, by whether its row is missing, selected, approved or rejected. */

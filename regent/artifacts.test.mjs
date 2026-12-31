@@ -14,6 +14,7 @@ import {
   pressScreenKey,
   readSendResult,
   refreshListState,
+  showReaderPage,
   wrapSourceLines,
 } from "./artifacts.ts";
 
@@ -376,6 +377,51 @@ describe("pressScreenKey", () => {
       kind: "send",
       target: { session: "retry-plan", fileName: "DESIGN-Retry uploads.md", scope: { kind: "line", line: 3 }, text: "fix it" },
     });
+  });
+
+  /** Returns a design doc part page of the sample doc, such as `Retry uploads - UI`. */
+  function makePart(name) {
+    return { kind: "design", label: `Retry uploads - ${name}`, source: { kind: "file", path: `/vault/DESIGN-Retry uploads - ${name}.md` } };
+  }
+
+  /** The reader open on the sample doc's main page, with its two part pages. */
+  function openDocReader() {
+    const doc = { ...artifact, parts: [makePart("UI"), makePart("Tests")] };
+    return openReader(makeSampleList(), "retry-plan", doc, "DESIGN-Retry uploads.md", ["# Design"]);
+  }
+
+  /**
+   * A doc's part pages have no row in the list, so `p` and `P` are the
+   * only way to read them. The ends must wrap, or the user is stuck on
+   * the last page, and a long doc takes a press per page to go back.
+   */
+  test("p and P wrap the doc's pages", () => {
+    const reader = openDocReader();
+    const onLast = { ...reader, doc: showReaderPage(reader.doc, 2, "DESIGN-Retry uploads - Tests.md", ["# Tests"]) };
+
+    const next = pressKeys(reader, [{ name: "text", text: "p" }]).effect;
+    const back = pressKeys(reader, [{ name: "text", text: "P" }]).effect;
+    const wrapped = pressKeys(onLast, [{ name: "text", text: "p" }]).effect;
+
+    assert.deepEqual(next, { kind: "turn", page: 1, artifact: makePart("UI") });
+    assert.deepEqual(back, { kind: "turn", page: 2, artifact: makePart("Tests") });
+    assert.deepEqual(wrapped, { kind: "turn", page: 0, artifact: reader.doc.artifact });
+  });
+
+  /**
+   * On a part page a comment must name the part, or the agent edits the
+   * wrong file. `y` must still decide the doc, since only the doc has a
+   * row that waits on the user.
+   */
+  test("comments name the part, y the doc", () => {
+    const reader = openDocReader();
+    const onPart = { ...reader, doc: showReaderPage(reader.doc, 1, "DESIGN-Retry uploads - UI.md", ["# UI"]) };
+
+    const comment = pressKeys(onPart, [{ name: "text", text: "f" }, { name: "text", text: "x" }, { name: "enter" }]).effect;
+    const decision = pressKeys(onPart, [{ name: "text", text: "y" }]).effect;
+
+    assert.equal(comment.target.fileName, "DESIGN-Retry uploads - UI.md");
+    assert.equal(decision.target.fileName, "DESIGN-Retry uploads.md");
   });
 
   /**

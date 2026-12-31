@@ -18,15 +18,14 @@ describe("openDecisionStore", () => {
    */
   test("keeps a decision after a reload", async () => {
     const note = join(ROOT, "DESIGN-Retry.md");
-    writeFileSync(note, "# Retry\n");
     const file = findDecisionFile(join(ROOT, "state"));
     const first = await openDecisionStore(file, () => 1_000);
 
-    const failure = await first.record(note, "rejected");
+    const failure = await first.record(note, "rejected", 500);
     const reloaded = await openDecisionStore(file);
 
     assert.equal(failure, null);
-    assert.deepEqual(reloaded.find(note), { decision: "rejected", at: 1_000, modified: statSync(note).mtimeMs });
+    assert.deepEqual(reloaded.find(note), { decision: "rejected", at: 1_000, modified: 500 });
   });
 
   /**
@@ -39,7 +38,7 @@ describe("openDecisionStore", () => {
     writeFileSync(file, '{"decisions": {');
     const store = await openDecisionStore(file);
 
-    const failure = await store.record(join(ROOT, "DESIGN-Retry.md"), "approved");
+    const failure = await store.record(join(ROOT, "DESIGN-Retry.md"), "approved", null);
 
     assert.equal(failure, null);
     assert.equal(JSON.parse(readFileSync(file, "utf8")).decisions[join(ROOT, "DESIGN-Retry.md")].decision, "approved");
@@ -55,7 +54,7 @@ describe("openDecisionStore", () => {
     mkdirSync(file);
     const store = await openDecisionStore(file);
 
-    const failure = await store.record(join(ROOT, "DESIGN-Retry.md"), "approved");
+    const failure = await store.record(join(ROOT, "DESIGN-Retry.md"), "approved", null);
 
     assert.match(failure, /^cannot read the saved decisions/);
     assert.equal(statSync(file).isDirectory(), true);
