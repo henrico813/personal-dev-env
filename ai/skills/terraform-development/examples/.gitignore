@@ -1,0 +1,4 @@
+# What tofu writes when you check the example in place.
+.terraform/
+*.tfstate
+*.tfstate.*
