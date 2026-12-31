@@ -716,12 +716,14 @@ Example: hub picks change DEMO-KB-007 \
 ```text
 Suggest cards and changes
 
-Usage: hub groom [OPTIONS] --project <NAME>
+Usage: hub groom [OPTIONS]
 
 Options:
       --project <NAME>
           The project, as
-          hub-projects.toml names it
+          hub-projects.toml names it, or
+          each one that lists goals when
+          left out
       --max <N>
           Save at most N proposals, from
           1 to 3 [default: 3]

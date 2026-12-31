@@ -555,8 +555,10 @@ pub enum Command {
     ///
     /// The watch runs jobs from ~/.config/pde/hub-jobs.toml. chezmoi
     /// installs this file from chezmoi/dot_config/pde/hub-jobs.toml
-    /// with two jobs: prs runs prs refresh every 10 minutes, and clean
-    /// runs hub clean --open-runs every 30 minutes. An install
+    /// with three jobs: prs runs prs refresh every 10 minutes, clean
+    /// runs hub clean --open-runs every 30 minutes, and groom runs hub
+    /// groom every 2 hours, once the PC has been idle for an hour, as
+    /// idle_for below says. An install
     /// overwrites edits to the installed file. Edit the repository copy
     /// and install it instead. The watch rereads the file each minute,
     /// so edits need no restart.
@@ -602,11 +604,12 @@ pub enum Command {
     /// idle_for 1h, quiet_hours 22:00-07:00 and when_away true.
     ///
     /// An older hub treats idle_for, quiet_hours and when_away as
-    /// unknown fields. An older prs has no refresh command. To return
-    /// to an older version, install it as usual and change nothing by
-    /// hand. pde-installer install runs chezmoi apply --force, which
-    /// restores that version's job file without a prs job or those
-    /// three fields.
+    /// unknown fields and refuses hub groom with no --project. An older
+    /// prs has no refresh command. To return to an older version,
+    /// install it as usual and change nothing by hand. pde-installer
+    /// install runs chezmoi apply --force, which restores that
+    /// version's job file without a prs or groom job or those three
+    /// fields.
     ///
     /// A file that does not parse, has an unknown field, a bad value or
     /// a duplicate name stops all jobs. The watch log explains why. The
@@ -1710,13 +1713,20 @@ a merge, a done card, or never
     /// Suggest cards and changes
     ///
     /// Starts the groomer, a model session given only tools that read,
-    /// on one project's goal notes and draft cards. It saves at most 3
-    /// of its suggestions as proposals for the user to decide, and
-    /// changes no card. A suggestion that breaks a proposal rule is not
-    /// saved. It refuses while 5 proposals wait, before any model runs.
-    /// Before it counts them, it removes each stale proposal, one whose
-    /// draft changed or left the draft stage. Run it with --dry-run to
-    /// see what it would save.
+    /// on the goal notes and draft cards of one project, or of each
+    /// project that lists goals when --project is left out. It saves at
+    /// most 3 of its suggestions in all as proposals for the user to
+    /// decide, and changes no card. A suggestion that breaks a proposal
+    /// rule is not saved. It refuses while 5 proposals wait, before any
+    /// model runs. Before it counts them, it removes each stale
+    /// proposal, one whose draft changed or left the draft stage. Run it
+    /// with --dry-run to see what it would save.
+    ///
+    /// With no --project, it grooms the project with the fewest waiting
+    /// proposals first, and ties go by name. The projects share one
+    /// allowance, so a run still saves at most 3. A project that fails
+    /// leaves the others to go on. The groom job of hub watch runs it
+    /// this way.
     ///
     /// The groomer may use only read, glob and skill. It may read any
     /// file this user can read, except .env files, and the model's
@@ -1754,10 +1764,20 @@ a merge, a done card, or never
     /// proposal.declined is broken by an item the user declined under
     /// the same goals.
     ///
+    /// With no --project, Demo: heads the lines of each project that
+    /// did not fail, and its lines follow, indented two spaces.
+    ///
+    /// With no --project, skipped Demo: no proposals left this run is
+    /// the line of each project after the run's allowance is used up.
+    /// Its groomer does not start.
+    ///
+    /// With no --project, no project lists goals is the only line when
+    /// no row lists goals. It exits 0.
+    ///
     /// Exit 3 says 5 proposals wait if 5 proposals wait. No model runs.
     ///
-    /// Exit 3 says Demo lists no goals if the project's row has no
-    /// goals. No model runs.
+    /// Exit 3 says Demo lists no goals if the row --project names has
+    /// no goals. No model runs.
     ///
     /// Exit 3 says project not mapped: add [project.Demo] to FILE if
     /// the projects file has no row for the project. No model runs.
@@ -1769,6 +1789,13 @@ a merge, a done card, or never
     /// Exit 1 prints a hub: line with the reason if card, the projects
     /// file, a goal note, the routing script or the proposal folder
     /// fails.
+    ///
+    /// Exit 3 prints hub: DONE, but Demo: REASON if, with no --project,
+    /// a project failed, such as when its groomer, card or a goal note
+    /// fails. This exits 3 even for a failure that gives exit 1 above.
+    /// DONE is the other projects' lines, and each other failed project
+    /// adds a NAME: REASON line. When no project has lines, the line is
+    /// hub: Demo: REASON.
     #[command(after_help = "Example: hub groom --project Demo \\\n  --dry-run")]
     Groom(decisions::groom::GroomArgs),
     /// Save that the user is away
@@ -2202,8 +2229,9 @@ a merge, a done card, or never
     /// project's cards.
     ///
     /// goals lists the project's design docs and roadmaps in the
-    /// handoff. hub groom reads each one whole and refuses a project
-    /// with none.
+    /// handoff. hub groom reads each one whole. When --project names a
+    /// project with no goals, it refuses that project. A run with no
+    /// --project leaves such a project out.
     ///
     /// An unknown field makes the whole file fail, for every project.
     #[command(after_help = "Example: hub start DEMO-KB-007 --dry-run")]

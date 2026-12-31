@@ -30,3 +30,14 @@ name = "clean"
 every = "30m"
 run = ["hub", "clean", "--open-runs"]
 timeout = "10m"
+
+# Suggests new cards and changes to draft cards for each project
+# that lists goals, once no session but a hub has worked for an hour.
+# Each project may take two groomer sessions of 10 minutes, so 90
+# minutes fits four slow projects and ends before the next run is due.
+[[job]]
+name = "groom"
+every = "2h"
+run = ["hub", "groom"]
+timeout = "1h30m"
+idle_for = "1h"
