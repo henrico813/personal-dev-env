@@ -12,10 +12,10 @@ A card is the note `500 Zettelkasten/Projects/<Project>/<KEY>
 <Title>.md`. The key is the project code, a hyphen and a number of at
 least three digits, such as `PDEV-516`. A plan written for a card
 takes the card's key, so the two notes share a key. `card` counts a
-note as a card only when its `type` field is `card`. The hub and
-sweep read a new key only when its project code has exactly four
-characters, as `PDEV` has. The project code comes from a line in the
-project folder's `AGENTS.md`:
+note as a card only when its `type` field is `card`. The hub reads
+a new key only when its project code has exactly four characters, as
+`PDEV` has. The project code comes from a line in the project
+folder's `AGENTS.md`:
 
 ```markdown
 Project code: `PDEV`

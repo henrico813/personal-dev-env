@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Other programs, such as the hub and pde-sweep, read request files by these
+// Other programs, such as the hub, read request files by these
 // keys, and so does the next build of pdev. Renaming a field must keep its key.
 func TestRecordKeepsJSONKeys(t *testing.T) {
 	rec := Record{
