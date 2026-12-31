@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 
 use super::hub_line::format_unnamed_pane_warning;
-use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
+use super::lifecycle::{CardFacts, ReportFacts, SessionFacts, is_card_review_session};
 use crate::decisions::questions::{LISTED_STAGES, read_item_state};
 use crate::decisions::request_match::match_open_request;
 use crate::external::cards::{CardError, CardKey, CardList, CardNote, ListedCard, Stage};
@@ -238,9 +238,9 @@ pub(crate) fn collect_session_facts_with_cards(
         .into_iter()
         .map(|wait| wait.name)
         .collect();
-    let live_ids: BTreeSet<String> = agents
+    let live_names_by_id: BTreeMap<String, String> = agents
         .iter()
-        .filter_map(|agent| agent.session_id.clone())
+        .filter_map(|agent| Some((agent.session_id.clone()?, agent.name.clone())))
         .collect();
     let workspaces = tools.herdr.list_workspaces()?;
     let desk_id = sidebar::find_desk(&workspaces).map(|desk| desk.workspace_id.as_str());
@@ -255,8 +255,9 @@ pub(crate) fn collect_session_facts_with_cards(
                 key: key.clone(),
                 stage,
                 has_open_question: has_listed_question(note, stage),
-                newer_session_live: note
-                    .is_some_and(|note| has_newer_running_session(note, session_id, &live_ids)),
+                newer_session_live: note.is_some_and(|note| {
+                    has_newer_running_session(note, session_id, &live_names_by_id)
+                }),
                 from_report: false,
             })
         };
@@ -454,10 +455,14 @@ fn is_work_open(stage: Stage) -> bool {
 fn read_report_facts(name: &str, reported: &ReportedNames, memory: &Memory) -> ReportFacts {
     let last_read = memory.last_read.get(name);
     let last_delivered = memory.last_delivered.get(name);
+    let review_at = memory.reviews.get(name).map(|reported| reported.at);
+    let plain_at = memory.plain_reports.get(name).copied();
     ReportFacts {
         unread: reported.unread.contains(name),
         ever_reported: reported.any.contains(name),
         replied_since_report: last_delivered.is_some() && last_delivered > last_read,
+        // `None` sorts first, so a review with no plain report is newest.
+        newest_has_review: review_at > plain_at,
     }
 }
 
@@ -526,11 +531,12 @@ fn has_listed_question(note: Option<&CardNote>, stage: Stage) -> bool {
 
 /// Tells whether this session has a later session on the card's list
 /// that is still running. A session the card does not list never counts
-/// as handed off.
+/// as handed off. A card review session never counts as newer, since
+/// the worker it reviews keeps the worktree.
 fn has_newer_running_session(
     note: &CardNote,
     session_id: Option<&str>,
-    live_ids: &BTreeSet<String>,
+    live_names_by_id: &BTreeMap<String, String>,
 ) -> bool {
     let Some(place) =
         session_id.and_then(|id| note.sessions.iter().position(|session| session == id))
@@ -539,7 +545,8 @@ fn has_newer_running_session(
     };
     note.sessions[place + 1..]
         .iter()
-        .any(|session| live_ids.contains(session))
+        .filter_map(|session| live_names_by_id.get(session))
+        .any(|name| !is_card_review_session(name))
 }
 
 /// Adds one `cards:` problem line, once however many card calls fail.
@@ -609,11 +616,35 @@ mod tests {
         ];
 
         for case in cases {
-            let live_ids = case.live.iter().map(|id| (*id).to_owned()).collect();
+            let live_names_by_id = case
+                .live
+                .iter()
+                .map(|id| ((*id).to_owned(), "demo-12-impl".to_owned()))
+                .collect();
 
-            let newer = has_newer_running_session(&note, Some(case.session_id), &live_ids);
+            let newer = has_newer_running_session(&note, Some(case.session_id), &live_names_by_id);
 
             assert_eq!(newer, case.newer, "{}", case.name);
         }
+    }
+
+    /// A card review session starts after the worker and so comes later
+    /// on the card's list, yet the worker keeps the worktree. Counting
+    /// the reviewer as newer would close the worker that must make the
+    /// changes the review asks for.
+    #[test]
+    fn has_newer_running_session_skips_review_sessions() {
+        let note = CardNote {
+            sessions: vec!["ses_worker".to_owned(), "ses_review".to_owned()],
+            ..CardNote::default()
+        };
+        let live_names_by_id = BTreeMap::from([
+            ("ses_worker".to_owned(), "demo-12-impl".to_owned()),
+            ("ses_review".to_owned(), "demo-12-review-1".to_owned()),
+        ]);
+
+        let newer = has_newer_running_session(&note, Some("ses_worker"), &live_names_by_id);
+
+        assert!(!newer);
     }
 }

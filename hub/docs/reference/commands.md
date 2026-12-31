@@ -116,6 +116,9 @@ file and is otherwise ignored.
 | `worktree not recorded: REASON` | Added when git fails. The report is still saved, and its event has no tree hash. |
 | `hub watch restarted` | Added when the run has a hub and no watch runs. |
 | `hub watch did not restart: REASON` | Added when that restart fails. |
+| `KEY worker not added to gate record: ERROR` | Added when the report cannot add NAME to the card's gate record, as below. The report is still saved. |
+
+When NAME starts with a card key, the report has no review block and NAME is no card review session, such as `demo-12-review-1`, the report adds NAME to the workers in that card's gate record, if the card has one.
 
 Each saved report adds a `report_recorded` event to `events.jsonl` with the header's fields. With `--raw` the event has no status, summary, checks or review. When the command runs in a linked worktree, the event also holds what git gives, which no header can set:
 
@@ -163,6 +166,68 @@ with the event it produces in
 | --- | --- | --- |
 | 2 | An `error:` line | Unless exactly one of `--pid` and `--file` is given. |
 
+### gate
+
+`hub gate STEP [--run DIR] KEY` lets an active card reach in-review
+only when its checks and an approved card review ran on the files its
+worktree holds. `card move` by hand is never gated. The record of
+each card is `~/.local/state/pde/hub/gates/KEY.json`, and the output
+of its checks is `KEY.log` beside it.
+
+The check profile comes from `$XDG_CONFIG_HOME/pde/hub-factory.toml`,
+or `~/.config/pde/hub-factory.toml`, as in
+`[project.DevEnv] checks = ["make -C hub check"]`. Each check runs
+as `sh -c` in the card's worktree. At `check_timeout`, such as
+`"30m"` (20m when unset), it is stopped and recorded with exit
+124. With no file, or no `checks` key for the card's project, the
+card has no gate. An empty list or a file that does not parse
+refuses `verify` and `promote` and names the file.
+
+- `verify` is run by the worker in the card's linked worktree, with no
+  unsaved changes. It adds the caller to the workers and runs each
+  check. When every check passes, it prints `ok CMD` for each, then
+  `KEY verified TREE`. When one fails, it prints no line per check and
+  exits 3 with only the refusal: `gate.checks`, `N of M checks failed`
+  and the log's path. Files that changed while the checks ran exit 3
+  with `gate.checks` too. It also removes the records of done and
+  dropped cards. A caught SIGINT, SIGTERM or SIGHUP stops the running
+  check and exits 1 with
+  `KEY verify stopped by a signal; no result saved`.
+- `review` is run by the reviewer, from any folder, after its
+  `hub report`. It saves the caller's newest report with a review
+  block, with the tree of the commit it names in full, and prints
+  `KEY review saved` and `VERDICT on TREE`, the tree hash of that
+  commit. A worker of the card is refused. A report no newer than the
+  saved review prints `KEY review already recorded` and changes
+  nothing. The review prints `correction limit reached`, and the card
+  stalls, at the correction limit: two change requests
+  (`MAX_CORRECTION_ROUNDS`), or a change request whose tree hash,
+  `p0` and `p1` equal the review before it.
+- `promote KEY --review [--why TEXT] [--override-reason REASON]` moves
+  the card to in-review and prints `KEY moved to in-review`. It exits
+  3 with the first gate rule that fails: `gate.clean`, `gate.checks`,
+  `gate.review`, `gate.reviewer` or `gate.answer`. `--why TEXT` makes
+  the move count as the user's, as `card move --user --why` does, so
+  it passes the in-review limit. Only the user asks for
+  `--override-reason`, which adds a card note and prints
+  ` (override)` after the line. A card with no gate moves with the
+  note `no gate for this project` and prints ` (no gate)` after the
+  line.
+- `check` prints the record and `ok` or `fail` for each of the seven
+  gate rules, and changes nothing. The first five are the ones promote
+  refuses on. `gate.rounds` and `gate.progress` refuse nothing; they
+  fail once the fix loop ended at the correction limit, by the two
+  change requests or by a change request with no progress. With no
+  profile it prints `KEY no gate: no check profile`.
+- `reset KEY`, with no `--run`, is run only by the user. It sets the
+  correction rounds to 0 and prints `KEY rounds reset to 0`, or
+  `KEY has no gate record; nothing reset`.
+- A refusal exits 3. Its first line is `hub: KEY WORD`, where WORD is
+  the gate rule, or `verify refused`, `review refused`,
+  `promote refused` or `check refused`. The reason follows, then a
+  fact line when the saved tree is not `HEAD`'s, then what to do. A
+  file path, or a parser's message, gets a line of its own.
+
 ## Commands for the hub
 
 ### status
@@ -201,6 +266,7 @@ no session: DEMO-KB-004 active
 | STATE | One of `working`, `hub` (waits on the hub), `flagged` (waits on the user), `kept` (finished, but WHY says what keeps it open), `to-close`, `to-park` and `parked` (no tab, can reopen). |
 | STATE `flagged`, WHY `open question` | A session whose todo, active, in-review or blocked card has an open question. A pick with no `Held:` line, which [picks](#picks) describes, does not count, since its work goes on without the user. |
 | STATE `hub`, WHY `never reported` | An idle session whose card's work goes on and that never reported, since the hub adopts it. |
+| STATE `to-close`, WHY `review read` | A card review session, such as `demo-12-review-1`, of a card whose work goes on, once its newest report holds a review block, that report is read and it is idle. It never counts as the card's newer session. |
 | `no session:` | Names active and in-review cards that no session works on. |
 | `away: away.json could not be read, so the user counts as here: REASON` | A line at the end of the output, after a blank line, when `~/.local/state/pde/away.json` cannot be read. The hub's line then says `user here`. |
 | `away: no OpenCode session got the away line for 17:51; check the pde-away plugin` | A line in the same place, from ten minutes after the user went away. The pde-away plugin for OpenCode tells each session that the user is away, which is the away line, and saves the start time of that away period in `~/.local/state/pde/away-shown.json`. The line shows when that file names another start time or cannot be read. With no such file, as when the plugin is not installed, the line never shows. |
@@ -604,6 +670,7 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | `Q2 (docs-fix) Deploy tonight? -> A: Deploy from the branch.` | Q2 is a session question, so the echo names the session in place of a card. Its wait ends as with `--wait`. |
 | An echo that ends `(same as the pick)`, `(differs from the pick, A)` or `(the pick was A)` | The item of a Q or P answer is a pick, so the hub sees whether the work must change. The second ending is for another choice, and the third for any other answer, such as `B, but test first`. |
 | `KEY Q3 answered 'TITLE': ANSWER` | `hub answer KEY N ANSWER` moved the item to Decisions, as the table below shows. |
+| `KEY answer time not saved: ERROR` | Added when the gate record could not save the time of the answer. |
 | `sq:7 (docs-fix) Deploy tonight? -> A` | `hub answer --wait ID ANSWER` added the answer to the log `session-waits-log.jsonl`, beside `session-waits.json`, and removed the wait. |
 | `sq:7 (docs-fix) Deploy tonight? dropped: REASON` | `hub answer --wait ID --drop REASON` logged REASON and ended the question with no answer. |
 | `Marks not synced: REASON` | A last line with `--wait`, when the marks could not be set as `hub flag` sets them. The command still exits 0. |
@@ -612,6 +679,7 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | --- | --- |
 | `Q3 asked 2026-11-25: TITLE`, or `Q3: TITLE` for an undated item, then the item's lines, and `Answer: ANSWER` last | The card's Decisions. |
 | Nothing; item QN is removed | The card's Open Questions. `card` logs the removal as done by `hub`. |
+| The time of the answer, which the gate rule `gate.answer` reads | The card's gate record. |
 
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
@@ -869,6 +937,7 @@ review handoff PATH
 | Line | When |
 | --- | --- |
 | `wrote PATH` | The handoff is written. PATH is `~/.local/state/pde/handoffs/YYYYMMDD-<key>-<role>.md`. The lines of [launch](#launch) follow. |
+| `KEY worker not added to gate record: ERROR` | Before the launch, start adds the worker to the card's gate record, and makes the record when the card has none. This line shows when that write fails, and the start goes on. |
 | The handoff's text | With `--dry-run`. |
 | `{"handoff":"PATH","model":"MODEL"}` | With `--dry-run --json`, as one line. |
 

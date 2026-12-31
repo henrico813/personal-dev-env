@@ -39,7 +39,14 @@ fn run_answer_moves_only_named_question() {
         ..CardNote::default()
     });
 
-    let outcome = run_answer(&test_tools.tools(), &make_demo_key(), 3, "A").unwrap();
+    let outcome = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -68,7 +75,14 @@ fn run_answer_failed_decision_keeps_question() {
     });
     test_tools.cards.add_error = Some("card: vault not mounted".to_owned());
 
-    let error = run_answer(&test_tools.tools(), &make_demo_key(), 3, "A").unwrap_err();
+    let error = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap_err();
 
     assert!(matches!(error, HubError::Card(_)), "got {error:?}");
     assert!(test_tools.cards.writes.borrow().is_empty());
@@ -85,7 +99,14 @@ fn run_answer_failed_removal_says_answer_saved() {
     });
     test_tools.cards.remove_error = Some("card: vault not mounted".to_owned());
 
-    let error = run_answer(&test_tools.tools(), &make_demo_key(), 3, "A").unwrap_err();
+    let error = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -95,6 +116,41 @@ fn run_answer_failed_removal_says_answer_saved() {
         *test_tools.cards.writes.borrow(),
         ["add DEMO-KB-007 Decisions: Q3 asked 2026-11-24: Deploy tonight?\n  Answer: A"]
     );
+}
+
+/// `hub gate promote` holds a card until its worker reports after the
+/// user's answer, so the answer's time must reach the gate record, even
+/// when the removal fails after the answer is on the card.
+#[test]
+fn run_answer_saves_answer_time_in_record() {
+    for remove_error in [None, Some("card: vault not mounted")] {
+        let mut test_tools = make_tools_with_card(CardNote {
+            stage: Some(Stage::Active),
+            open_questions: vec![make_item(3, "Deploy tonight?", &[])],
+            ..CardNote::default()
+        });
+        test_tools.cards.remove_error = remove_error.map(str::to_owned);
+        let gates = test_tools.state_folder().join("hub/gates");
+        fs::create_dir_all(&gates).unwrap();
+        let record_path = gates.join("DEMO-KB-007.json");
+        fs::write(&record_path, r#"{"workers": ["demo-kb-007-fix"]}"#).unwrap();
+
+        let _ = run_answer(
+            &test_tools.tools(),
+            &make_demo_key(),
+            3,
+            "A",
+            &make_time_1830(),
+        );
+
+        let text = fs::read_to_string(&record_path).unwrap();
+        let record: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            record["answered_at"], "2026-12-14T18:30:00Z",
+            "{remove_error:?}"
+        );
+        assert_eq!(record["workers"][0], "demo-kb-007-fix");
+    }
 }
 
 /// A hand edit between the hub's read and its removal can give Q3 to
@@ -117,7 +173,14 @@ fn run_answer_keeps_question_changed_since_read() {
         },
     );
 
-    let error = run_answer(&test_tools.tools(), &make_demo_key(), 3, "A").unwrap_err();
+    let error = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        3,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -158,7 +221,14 @@ fn run_answer_removes_renumbered_hand_typed_item() {
         },
     );
 
-    let outcome = run_answer(&test_tools.tools(), &make_demo_key(), 1, "A").unwrap();
+    let outcome = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        1,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap();
 
     assert_eq!(
         outcome.lines,
@@ -187,7 +257,14 @@ fn run_answer_removes_numbered_duplicate_by_number() {
         ..CardNote::default()
     });
 
-    run_answer(&test_tools.tools(), &make_demo_key(), 4, "A").unwrap();
+    run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        4,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap();
 
     assert_eq!(
         test_tools.cards.writes.borrow().last().map(String::as_str),
@@ -225,7 +302,14 @@ fn run_answer_keeps_equal_hand_typed_items() {
         },
     );
 
-    let error = run_answer(&test_tools.tools(), &make_demo_key(), 1, "A").unwrap_err();
+    let error = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        1,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap_err();
 
     assert!(matches!(error, HubError::PartlyDone { .. }));
     assert_eq!(
@@ -244,7 +328,14 @@ fn run_answer_refuses_number_with_no_question() {
         ..CardNote::default()
     });
 
-    let error = run_answer(&test_tools.tools(), &make_demo_key(), 4, "A").unwrap_err();
+    let error = run_answer(
+        &test_tools.tools(),
+        &make_demo_key(),
+        4,
+        "A",
+        &make_time_1830(),
+    )
+    .unwrap_err();
 
     let HubError::NotDone(message) = error else {
         panic!("expected NotDone, got {error:?}");
@@ -265,7 +356,14 @@ fn run_answer_refuses_empty_or_multiline_answer() {
             ..CardNote::default()
         });
 
-        let error = run_answer(&test_tools.tools(), &make_demo_key(), 1, answer).unwrap_err();
+        let error = run_answer(
+            &test_tools.tools(),
+            &make_demo_key(),
+            1,
+            answer,
+            &make_time_1830(),
+        )
+        .unwrap_err();
 
         let HubError::NotDone(message) = error else {
             panic!("{name}: expected NotDone, got {error:?}");
@@ -478,7 +576,7 @@ fn run_answer_pick_records_and_echoes() {
     for (name, answer, expected) in cases {
         let test_tools = make_tools_after_picks(&["Pick: B", "Pick: A"]);
 
-        let outcome = run_answer_pick(&test_tools.tools(), 1, answer).unwrap();
+        let outcome = run_answer_pick(&test_tools.tools(), 1, answer, &make_time_1830()).unwrap();
 
         assert_eq!(outcome.lines, [expected], "{name}");
         assert_eq!(

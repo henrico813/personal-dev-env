@@ -1401,6 +1401,47 @@ fn board_json_gives_each_card_its_step() {
     assert_eq!(reply["cards"][4]["waiting_on"], "DEMO-KB-003");
 }
 
+/// An active card whose gate record is at its correction limit is
+/// stalled and the user's, so `hub waiting` and the phone list it.
+/// Without the stall, the hub waits on an idle worker whose fix loop has
+/// ended.
+#[test]
+fn board_json_stalls_card_at_correction_limit() {
+    let mut test_tools = TestTools::new();
+    let stages = &mut test_tools.cards.stages;
+    stages.insert("DEMO-KB-010".to_owned(), Stage::Active);
+    let notes = &mut test_tools.cards.card_notes;
+    notes.insert("DEMO-KB-010".to_owned(), CardNote::default());
+    let worker = make_agent("demo-kb-010-impl", AgentStatus::Idle);
+    test_tools.herdr.agents.push(worker);
+    let gates = test_tools.state_folder().join("hub/gates");
+    fs::create_dir_all(&gates).unwrap();
+    let review = json!({
+        "session": "demo-kb-010-review-2",
+        "verdict": "changes_requested",
+        "commit": "a".repeat(40),
+        "tree_hash": "b".repeat(40),
+        "p0": 1,
+        "p1": 0,
+        "at": "2026-12-30T01:00:00Z",
+    });
+    let record = json!({"workers": ["demo-kb-010-impl"], "review": review, "correction_rounds": 2});
+    fs::write(gates.join("DEMO-KB-010.json"), record.to_string()).unwrap();
+
+    let reply = print_json(&test_tools);
+
+    assert_eq!(
+        list_card_steps(&reply),
+        json!([[
+            "DEMO-KB-010",
+            "in_progress",
+            "check_stalled",
+            "correction limit reached",
+            true
+        ]])
+    );
+}
+
 /// The phone's strip prints these counts beside the board's headings.
 /// A count taken from the wrong stage tells the user that no card is
 /// blocked when one is.

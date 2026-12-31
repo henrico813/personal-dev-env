@@ -38,9 +38,9 @@ pub fn run(args: &AnswerArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hu
         (AnswerTarget::Question(number), answer) => {
             asking::run_answer_number(tools, number, answer, now)
         }
-        (AnswerTarget::Pick(number), answer) => asking::run_answer_pick(tools, number, answer),
+        (AnswerTarget::Pick(number), answer) => asking::run_answer_pick(tools, number, answer, now),
         (AnswerTarget::CardItem(key, number), answer) => {
-            asking::run_answer(tools, &key, number, answer)
+            asking::run_answer(tools, &key, number, answer, now)
         }
     }
 }

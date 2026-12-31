@@ -12,6 +12,7 @@ pub mod auto;
 pub mod board;
 pub mod cli;
 pub mod decisions;
+pub mod gate;
 pub mod history;
 pub mod invocation;
 pub mod layout;
@@ -45,6 +46,7 @@ pub fn run(cli: &Cli, invocation: &Invocation<'_>) -> Result<Outcome, HubError> 
         Command::Inbox(args) => messages::inbox::run(args, invocation),
         Command::At(args) => messages::at::run(args, invocation),
         Command::Wait(args) => watch::wait::run(args, invocation),
+        Command::Gate(args) => gate::gate::run(args, invocation),
         Command::Read(args) => messages::read::run(args, invocation),
         Command::Report(args) => messages::report::run(args, invocation),
         Command::Note(args) => messages::note::run(args, invocation),

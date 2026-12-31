@@ -8,7 +8,7 @@ use clap::Parser;
 use clap::error::ErrorKind;
 
 use crate::commands::{
-    auto, board, decisions, history, layout, messages, presence, sessions, watch,
+    auto, board, decisions, gate, history, layout, messages, presence, sessions, watch,
 };
 use crate::shared::HubError;
 
@@ -60,6 +60,7 @@ one used last.
   report*  Write your report (workers)
   inbox*   Print held messages (workers)
   wait*    Wake me after a job (workers)
+  gate     Check a card before in-review
   note*    Add a timed line to notes.md
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
@@ -231,6 +232,13 @@ pub enum Command {
     /// hub clean leaves its tab open.
     #[command(after_help = "Example: hub wait docs-fix \\\n  --pid 4242 --deadline 30")]
     Wait(watch::wait::WaitArgs),
+    /// Check a card before in-review
+    ///
+    /// Runs the card's checks and saves its card review, so the card
+    /// moves to in-review only when both ran on the files its worktree
+    /// holds. A project with no check profile has no gate.
+    #[command(after_help = "Example: hub gate verify DEMO-12")]
+    Gate(gate::gate::GateArgs),
     /// Add a timed line to notes.md
     ///
     /// Adds TEXT to the run's notes.md as a line that starts with the
@@ -706,6 +714,7 @@ impl Command {
             Command::Report { .. } => "report",
             Command::Inbox { .. } => "inbox",
             Command::Wait { .. } => "wait",
+            Command::Gate { .. } => "gate",
             Command::Note { .. } => "note",
             Command::Brief { .. } => "brief",
             Command::Waiting { .. } => "waiting",
@@ -782,6 +791,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         Command::Next { .. }
         | Command::Watch { .. }
         | Command::Wait { .. }
+        | Command::Gate { .. }
         | Command::At { .. }
         | Command::Read { .. }
         | Command::Report { .. }

@@ -114,6 +114,7 @@ fn read_invocation(owned_tools: &OwnedTools) -> Invocation<'_> {
         this_program: env::current_exe(),
         current_folder: env::current_dir(),
         week_baselines: find_week_baselines(&home),
+        factory_file: find_factory_file(&home),
         open_input: open_standard_input,
         read_owned_tools,
         home,
@@ -169,4 +170,14 @@ fn find_week_baselines(home: &Path) -> PathBuf {
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".config"), PathBuf::from);
     config_home.join("hub/week-baselines")
+}
+
+/// Returns the factory file of check profiles. Like the week
+/// baselines, it looks in `XDG_CONFIG_HOME` when that is set and not
+/// empty, else in `~/.config`.
+fn find_factory_file(home: &Path) -> PathBuf {
+    let config_home = env::var_os("XDG_CONFIG_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from);
+    config_home.join("pde/hub-factory.toml")
 }

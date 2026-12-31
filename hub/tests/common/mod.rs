@@ -639,7 +639,8 @@ impl Herdr for &InMemoryHerdr {
 /// The `Cards` trait in memory, with what `card board` gives, the
 /// stages, the cards ready to start and each card's note. It records
 /// each note it is asked to add, each session it links, each card it
-/// moves into progress, and each entry it is asked to add or remove.
+/// moves into progress or in-review, and each entry it is asked to add
+/// or remove.
 /// A write does not change `card_notes`.
 #[derive(Default)]
 pub struct InMemoryCards {
@@ -691,9 +692,11 @@ pub struct InMemoryCards {
     pub read_error: Option<String>,
     /// The key of each `move_to_active` call.
     pub moves: RefCell<Vec<String>>,
-    /// When set, `move_to_active` fails with this message and records
-    /// nothing, as `CardCli` does past the work limit.
+    /// When set, `move_to_active` and `move_to_in_review` fail with
+    /// this message and record nothing, as `CardCli` does past a limit.
     pub move_error: Option<String>,
+    /// Each `move_to_in_review` call, as the card key and the why.
+    pub review_moves: RefCell<Vec<(String, Option<String>)>>,
     /// Each entry write, in call order, such as
     /// `add DEMO-KB-007 Open Questions: TEXT`, `remove DEMO-KB-007 Q2`
     /// or `edit DEMO-KB-007 Q3: TITLE\n  Pick: A`.
@@ -826,6 +829,16 @@ impl Cards for InMemoryCards {
             return Err(CardError::Failed(message.clone()));
         }
         self.moves.borrow_mut().push(key.as_str().to_owned());
+        Ok(())
+    }
+
+    fn move_to_in_review(&self, key: &CardKey, why: Option<&str>) -> Result<(), CardError> {
+        if let Some(message) = &self.move_error {
+            return Err(CardError::Failed(message.clone()));
+        }
+        self.review_moves
+            .borrow_mut()
+            .push((key.as_str().to_owned(), why.map(str::to_owned)));
         Ok(())
     }
 

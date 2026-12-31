@@ -5,6 +5,7 @@ mod auto;
 mod board;
 mod cli;
 mod decisions;
+mod gate;
 mod history;
 mod layout;
 mod messages;
@@ -40,6 +41,7 @@ pub fn make_invocation(test_tools: &TestTools) -> Invocation<'_> {
         this_program: Err(io::Error::from(io::ErrorKind::NotFound)),
         current_folder: Ok(test_tools.path().to_owned()),
         week_baselines: test_tools.path().join("week-baselines.toml"),
+        factory_file: test_tools.path().join("hub-factory.toml"),
         open_input: open_empty_input,
         read_owned_tools: refuse_owned_tools,
     }

@@ -277,9 +277,10 @@ fn run_start_plan_handoff_forbids_building() {
 }
 
 /// A dry run prints the handoff, or its path and the model as JSON,
-/// and moves no card, writes no handoff and starts no worker. Only the
-/// JSON form asks the routing script, which calls a model, so the user
-/// reads a card's handoff before its start at no cost.
+/// and moves no card, writes no handoff or gate record and starts no
+/// worker. Only the JSON form asks the routing script, which calls a
+/// model, so the user reads a card's handoff before its start at no
+/// cost.
 #[test]
 fn run_start_dry_run_only_prints() {
     let test_tools = make_start_tools();
@@ -308,6 +309,8 @@ fn run_start_dry_run_only_prints() {
     assert_eq!(calls_after_json.len(), 1);
     let handoffs = test_tools.state_folder().join("handoffs");
     assert!(!handoffs.exists());
+    let record = test_tools.state_folder().join("hub/gates/DEMO-1.json");
+    assert!(!record.exists());
     assert_board_unchanged(&test_tools, "dry-run");
 }
 
@@ -420,6 +423,42 @@ fn run_start_names_worker_after_card_role() {
 
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started[0].name, "demo-1-impl");
+}
+
+/// The start adds its worker to the card's gate record and keeps what
+/// the record held. A worker missing from the record could approve its
+/// own code, and a replaced record would drop the earlier worker and the
+/// rounds the card already used.
+#[test]
+fn run_start_adds_worker_to_gate_record() {
+    let test_tools = make_start_tools();
+    let record_path = test_tools.state_folder().join("hub/gates/DEMO-1.json");
+    fs::create_dir_all(record_path.parent().unwrap()).unwrap();
+    let earlier = r#"{"workers": ["demo-1-plan"], "correction_rounds": 1}"#;
+    fs::write(&record_path, earlier).unwrap();
+
+    start_card(&test_tools, &make_options(Role::Impl), START_TIME).unwrap();
+
+    let record: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    assert_eq!(
+        record["workers"],
+        serde_json::json!(["demo-1-plan", "demo-1-impl"])
+    );
+    assert_eq!(record["correction_rounds"], 1);
+}
+
+/// A card's first start makes its gate record with the worker in it,
+/// so an answer given before the first verify keeps its time and the
+/// worker can never review its own card.
+#[test]
+fn run_start_makes_missing_gate_record() {
+    let test_tools = make_start_tools();
+
+    start_card(&test_tools, &make_options(Role::Impl), START_TIME).unwrap();
+
+    let record_path = test_tools.state_folder().join("hub/gates/DEMO-1.json");
+    let record: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    assert_eq!(record["workers"], serde_json::json!(["demo-1-impl"]));
 }
 
 /// A row whose `repo` is not an absolute path, or is no folder, fails

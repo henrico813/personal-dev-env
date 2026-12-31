@@ -11,8 +11,10 @@ use serde_json::{Map, Value};
 use crate::external::cards::CardKey;
 use crate::external::git::{self, ChangedFile, GitError};
 use crate::sessions::facts;
+use crate::sessions::lifecycle::is_card_review_session;
 use crate::shared::Outcome;
 use crate::shared::events::{self, CheckRun, Event, EventKind, ReportReview, ReportStatus};
+use crate::shared::gate_record::{self, GateRead};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
 
@@ -125,7 +127,10 @@ pub fn run_read(
 ///
 /// The header is checked before anything is written. The report is
 /// written before git is read, so a git failure still saves it and
-/// adds a `worktree not recorded` line.
+/// adds a `worktree not recorded` line. A report with no review block
+/// from a session whose name starts with a card key adds the session to
+/// the card's gate record, when the card has one. A card review session
+/// is never added, so its review is not refused as a worker's.
 ///
 /// # Errors
 ///
@@ -168,6 +173,8 @@ pub fn run_report(
         ),
         None => (None, None, Vec::new(), None),
     };
+    let is_review_session = is_card_review_session(name.as_str());
+    let is_worker_report = review.is_none() && !is_review_session;
     let recorded = Event {
         at: now.timestamp(),
         kind: EventKind::ReportRecorded {
@@ -193,7 +200,37 @@ pub fn run_report(
     if let Some(message) = git_failure {
         lines.push(format!("worktree not recorded: {message}"));
     }
+    // A reviewer must stay out of the workers or the gate would refuse
+    // its review, also after it sent a question with no review block.
+    if let Some(key) = CardKey::find_in_name(name.as_str())
+        && is_worker_report
+        && let Err(error) = add_reporter_to_gate_record(tools, &key, &name)
+    {
+        let line = format!("{} worker not added to gate record: {error}", key.as_str());
+        lines.push(line);
+    }
     Ok(Outcome { lines })
+}
+
+/// Adds NAME to the workers of KEY's gate record. A card with no record
+/// is left alone, and no lock file is made for it.
+fn add_reporter_to_gate_record(
+    tools: &Tools<'_>,
+    key: &CardKey,
+    name: &AgentName,
+) -> Result<(), HubError> {
+    if let GateRead::Missing = gate_record::find_gate_record(tools.state_folder, key)? {
+        return Ok(());
+    }
+    gate_record::update_gate_record(tools.state_folder, key, |record| {
+        let worker = name.as_str().to_owned();
+        if let Some(record) = record
+            && !record.workers.contains(&worker)
+        {
+            record.workers.push(worker);
+        }
+        Ok(())
+    })
 }
 
 /// Adds a line stamped with the real local time to `notes.md`. When

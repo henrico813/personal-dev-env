@@ -123,6 +123,59 @@ Wake me after a job (workers)
 - `--file <PATH>`: A file the job writes when it ends
 - `--deadline <MINUTES>`: Prod me after this many minutes anyway
 
+## hub gate
+
+Check a card before in-review
+
+`hub gate <COMMAND>`
+
+## hub gate verify
+
+Run the card's checks here
+
+`hub gate verify [OPTIONS] <KEY>`
+
+- `<KEY>`
+- `--run <DIR>`: The hub's run folder
+
+## hub gate review
+
+Save your review of the card
+
+`hub gate review [OPTIONS] <KEY>`
+
+- `<KEY>`
+- `--run <DIR>`: The hub's run folder
+
+## hub gate promote
+
+Move the card to in-review
+
+`hub gate promote [OPTIONS] --review <KEY>`
+
+- `<KEY>`
+- `--review`: Move the card to in-review, the one stage the gate guards
+- `--override-reason <REASON>`: Move past the gate for this reason; only the user asks for it
+- `--why <TEXT>`: Pass the in-review limit, with this reason in the card's log
+- `--run <DIR>`: The hub's run folder
+
+## hub gate check
+
+Show the card's gate record and rules
+
+`hub gate check [OPTIONS] <KEY>`
+
+- `<KEY>`
+- `--run <DIR>`: The hub's run folder
+
+## hub gate reset
+
+Give a stalled card two more fix rounds
+
+`hub gate reset <KEY>`
+
+- `<KEY>`
+
 ## hub note
 
 Add a timed line to notes.md

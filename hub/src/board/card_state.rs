@@ -160,6 +160,9 @@ pub(crate) struct CardFacts<'a> {
     pub pull_request: Option<&'a PullRequestFact>,
     /// Why the card waits in a stalled auto run, such as `not started`.
     pub run_stall: Option<&'a str>,
+    /// True when the card's gate record is at its correction limit,
+    /// which stalls only an active card.
+    pub at_correction_limit: bool,
     /// Every card key that exists, to tell an unknown `depends_on`
     /// entry from an open one.
     pub all_keys: &'a BTreeSet<CardKey>,
@@ -242,14 +245,18 @@ fn find_step_before_stage(facts: &CardFacts<'_>) -> Option<(NextStep, Option<Str
         let detail = format!("Q{}", question.number);
         return Some((NextStep::AnswerQuestion, Some(detail)));
     }
+    // A card the user moved on to review is not stalled by its limit.
+    let is_active = facts.listed.stage == Stage::Active;
     let stall = if facts.note_read_failed {
         Some("card unreadable".to_owned())
     } else if let Some((name, why)) = find_waiting_worker(facts.workers) {
         Some(format!("{name} {why}"))
+    } else if let Some(reason) = facts.run_stall {
+        Some(format!("auto run stalled, {reason}"))
+    } else if facts.at_correction_limit && is_active {
+        Some("correction limit reached".to_owned())
     } else {
-        facts
-            .run_stall
-            .map(|reason| format!("auto run stalled, {reason}"))
+        None
     };
     stall.map(|detail| (NextStep::CheckStalled, Some(detail)))
 }
@@ -342,6 +349,7 @@ mod tests {
         requests: Vec<SavedRequest>,
         pull_request: Option<PullRequestFact>,
         run_stall: Option<&'static str>,
+        at_correction_limit: bool,
     }
 
     impl Sample {
@@ -367,6 +375,7 @@ mod tests {
                 requests: Vec::new(),
                 pull_request: None,
                 run_stall: None,
+                at_correction_limit: false,
             }
         }
 
@@ -402,6 +411,7 @@ mod tests {
                 requests: &self.requests,
                 pull_request: self.pull_request.as_ref(),
                 run_stall: self.run_stall,
+                at_correction_limit: self.at_correction_limit,
                 all_keys: &all_keys,
                 done_keys: &done_keys,
                 dropped_keys: &dropped_keys,
@@ -491,7 +501,8 @@ mod tests {
     /// The order inside the in-review rule decides whether the card is
     /// the user's. A wrong order asks the user to review a pull request
     /// whose checks fail, whose worker still writes, or that only a
-    /// stale hand-written line names.
+    /// stale hand-written line names. A card the user moved to review
+    /// past its correction limit is no longer stalled.
     #[test]
     fn derive_card_state_orders_in_review_steps() {
         let in_review = || Sample::new(Stage::InReview);
@@ -504,6 +515,8 @@ mod tests {
             sample
         };
         let failing = in_review().with_checks(CheckResult::Fails);
+        let mut at_limit = in_review();
+        at_limit.at_correction_limit = true;
         let cases = [
             (
                 "fails",
@@ -533,6 +546,7 @@ mod tests {
                 (NextStep::ReviewPr, Some("ask about the release")),
             ),
             ("no-pull-request", in_review(), (NextStep::ReviewPr, None)),
+            ("at-correction-limit", at_limit, (NextStep::ReviewPr, None)),
         ];
 
         for (name, sample, (next, detail)) in cases {
@@ -615,15 +629,18 @@ mod tests {
         }
     }
 
-    /// A card whose note cannot be read, a worker that waits in its tab
-    /// and a stalled run are the user's to look at. Without the stall
-    /// rule such a card reads as an agent's turn.
+    /// A card whose note cannot be read, a worker that waits in its tab,
+    /// a stalled run and an active card at its correction limit are the
+    /// user's to look at. Without the stall rule such a card reads as an
+    /// agent's turn.
     #[test]
     fn derive_card_state_gives_stalls_to_owner() {
         let mut unreadable = Sample::new(Stage::Active).with_worker(true, None);
         unreadable.note_read_failed = true;
         let mut in_stalled_run = Sample::new(Stage::Todo);
         in_stalled_run.run_stall = Some("not started");
+        let mut at_limit = Sample::new(Stage::Active).with_worker(false, None);
+        at_limit.at_correction_limit = true;
         let cases = [
             ("unreadable", unreadable, "card unreadable"),
             (
@@ -636,6 +653,7 @@ mod tests {
                 in_stalled_run,
                 "auto run stalled, not started",
             ),
+            ("correction-limit", at_limit, "correction limit reached"),
         ];
 
         for (name, sample, detail) in cases {

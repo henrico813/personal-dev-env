@@ -219,6 +219,36 @@ fn make_worker_tools() -> TestTools {
     test_tools
 }
 
+/// Test tools whose own pane holds NAME, a session of DEMO-1, and whose
+/// DEMO-1 gate record lists only the worker `demo-1-impl`.
+fn make_gate_session_tools(name: &str) -> TestTools {
+    let mut test_tools = TestTools::new();
+    test_tools
+        .herdr
+        .agents
+        .push(make_agent(name, AgentStatus::Working));
+    test_tools.own_pane = Some(format!("w1:{name}"));
+    let gates = test_tools.state_folder().join("hub/gates");
+    fs::create_dir_all(&gates).unwrap();
+    fs::write(gates.join("DEMO-1.json"), r#"{"workers": ["demo-1-impl"]}"#).unwrap();
+    test_tools
+}
+
+/// Sends TEXT as a report from the tools' own session, and returns the
+/// workers of the DEMO-1 gate record after it.
+fn report_and_read_gate_workers(test_tools: &TestTools, text: &str) -> serde_json::Value {
+    run_report(
+        &test_tools.tools(),
+        &test_tools.run(),
+        &make_report_request(text, &test_tools.run_path()),
+        &make_time_1830(),
+    )
+    .unwrap();
+    let record = test_tools.state_folder().join("hub/gates/DEMO-1.json");
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
+    record["workers"].clone()
+}
+
 /// Returns the one line git prints for `args` in `folder`.
 fn read_git_line(folder: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -654,4 +684,47 @@ fn run_report_refuses_fourth_follow_up_note() {
     let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
     assert_eq!(report, make_text(3));
     assert_eq!(read_events(&run_path).len(), 1);
+}
+
+/// A session of the card that reports with no review block joins the
+/// card's workers, such as one that took over by handoff, once for all
+/// its reports. Left out, it could later approve the code it wrote.
+#[test]
+fn run_report_adds_worker_to_gate_record() {
+    let test_tools = make_gate_session_tools("demo-1-fix");
+
+    report_and_read_gate_workers(&test_tools, "PR opened.\n");
+    let workers = report_and_read_gate_workers(&test_tools, "CI passed.\n");
+
+    assert_eq!(workers, json!(["demo-1-impl", "demo-1-fix"]));
+}
+
+/// A report that holds a review block leaves the workers alone, even
+/// from a session not named as a card review. Added as a worker, the
+/// reviewer would have its own review refused, and no card could pass
+/// the gate.
+#[test]
+fn run_report_keeps_reviewer_out_of_record() {
+    let test_tools = make_gate_session_tools("demo-1-check");
+    let text = "---\n\
+                status: checkpoint\n\
+                review: { verdict: approved, commit: \"1a2b3c4\", p0: 0, p1: 0 }\n\
+                ---\n\
+                Approved.\n";
+
+    let workers = report_and_read_gate_workers(&test_tools, text);
+
+    assert_eq!(workers, json!(["demo-1-impl"]));
+}
+
+/// A card review session that asks the hub a question sends a report
+/// with no review block. Added as a worker then, it would have its
+/// review refused once it sends one.
+#[test]
+fn run_report_never_adds_review_session() {
+    let test_tools = make_gate_session_tools("demo-1-review-1");
+
+    let workers = report_and_read_gate_workers(&test_tools, "Which commit do I review?\n");
+
+    assert_eq!(workers, json!(["demo-1-impl"]));
 }

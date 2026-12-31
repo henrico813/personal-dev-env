@@ -814,6 +814,36 @@ mod card_cli {
         );
     }
 
+    /// `hub gate promote --why` moves the card for the user, so `card`
+    /// lets it past a full in-review stage. A dropped `--user`, or a
+    /// reason read as a flag, would fail every such promote.
+    #[test]
+    fn moves_to_in_review_with_reason() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "", 0);
+        let cards = CardCli::new(script.clone());
+        let key = "DEMO-KB-007".parse().unwrap();
+
+        cards.move_to_in_review(&key, None).unwrap();
+        cards
+            .move_to_in_review(&key, Some("-past the limit"))
+            .unwrap();
+
+        assert_eq!(
+            read_script_calls(&script),
+            [
+                vec!["move", "DEMO-KB-007", "in-review"],
+                vec![
+                    "move",
+                    "DEMO-KB-007",
+                    "in-review",
+                    "--user",
+                    "--why=-past the limit"
+                ],
+            ]
+        );
+    }
+
     /// `hub answer` removes the answered item by its Q number, which
     /// stays the same when the user adds or removes other items by
     /// hand. A position number, or the key and section swapped, would
