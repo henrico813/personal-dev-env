@@ -1,11 +1,14 @@
 # Versions and releases each tool in the list below. A merge to main
 # that changes a tool's folder with a feat, fix, perf or breaking commit
-# gets a <tool>-vX.Y.Z tag and a GitHub release with a Linux binary.
+# gets a <tool>-vX.Y.Z tag and a GitHub release with its notes. A tool
+# that lists a binary also gets a Linux binary in that release. One
+# that lists none, such as regent, gets a release with no file.
 # .github/cliff.toml says which commit bumps which part of the version.
 # A newly listed tool gets its first release on the next merge to main.
 # Other merges end green with no release, and a rerun finds the tag it
-# made and stops. A pull request builds each tool it changes with a
-# made-up version and checks the version line, and publishes nothing.
+# made and stops. A pull request builds each changed tool that has a
+# binary, with a made-up version, and checks its version line. It
+# publishes nothing.
 name: release
 
 on:
@@ -30,18 +33,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Add or remove a tool here, one line each. `make -C <dir> build`
-        # must leave the binary at <dir>/<binary>, and that binary's
-        # `--version` must print "<tool> $RELEASE_VERSION" when the build
-        # had that variable set. `make -C <dir> check` runs before each
-        # release. Both must work with the tools ubuntu-latest has and
-        # read nothing outside <dir>, because the job builds the newest
-        # commit but tags the last one that changed <dir>. first is the
-        # version of the tool's first release. hub starts at 0.17.0
+        # Add or remove a tool here, one line each. `make -C <dir> check`
+        # runs before each release. `binary` is the file under <dir> that
+        # `make -C <dir> build` must leave, and its `--version` must print
+        # "<tool> $RELEASE_VERSION" when the build had that variable set.
+        # A tool with `binary: ''` is not built, and its release holds no
+        # file. `node` is the path, from the repository root, of a file that
+        # names the Node version for `check`. With `node: ''` no Node is set
+        # up. Node is set up only for a release on main. `build` also runs
+        # for a pull request, so it must work with the tools ubuntu-latest
+        # has. `check` must work with those tools plus that Node. Neither
+        # may read anything outside <dir>, because the job builds the
+        # newest commit but tags the last one that changed <dir>. `first`
+        # is the version of the tool's first release. hub starts at 0.17.0
         # because GitHub refuses the tags hub-v0.2.0 to hub-v0.16.0 for
         # this repository name.
         include:
-          - {tool: hub, dir: hub, binary: target/release/hub, first: 0.17.0}
+          - {tool: hub, dir: hub, binary: target/release/hub, first: 0.17.0, node: ''}
+          - {tool: regent, dir: regent, binary: '', first: 1.0.0, node: regent/.node-version}
     runs-on: ubuntu-latest
     env:
       TOOL: ${{ matrix.tool }}
@@ -110,22 +119,30 @@ jobs:
           fi
           echo "RELEASE_VERSION=$version" >>"$GITHUB_ENV"
           echo "RELEASE_TARGET=$target" >>"$GITHUB_ENV"
+      - name: set up node
+        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request' && matrix.node != ''
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: ${{ matrix.node }}
       - name: check
         if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request'
         run: make -C "$DIR" check
       - name: build
-        if: env.RELEASE_VERSION != ''
+        if: env.RELEASE_VERSION != '' && matrix.binary != ''
         run: make -C "$DIR" build
       - name: check the version line
-        if: env.RELEASE_VERSION != ''
+        if: env.RELEASE_VERSION != '' && matrix.binary != ''
         run: test "$("$DIR/$BINARY" --version)" = "$TOOL $RELEASE_VERSION"
       - name: package
-        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request'
+        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request' && matrix.binary != ''
         run: |
           name="$TOOL-$RELEASE_VERSION-x86_64-linux"
           mkdir dist
           cp "$DIR/$BINARY" "dist/$name"
           (cd dist && sha256sum "$name" >"$name.sha256")
+      - name: write the notes
+        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request'
+        run: |
           git-cliff --config .github/cliff.toml --include-path "$DIR/**" \
             --tag-pattern "^$TOOL-v[0-9]+\.[0-9]+\.[0-9]+$" \
             --unreleased --output notes.md
@@ -134,7 +151,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TOOL-v$RELEASE_VERSION" dist/* \
+          # A tool with no binary has no dist folder, so dist/* has to
+          # expand to nothing.
+          shopt -s nullglob
+          files=(dist/*)
+          # A tool that lists a binary never gets a release with no file.
+          if [ -n "$BINARY" ] && [ "${#files[@]}" -eq 0 ]; then
+            echo "$TOOL lists the binary $BINARY, but dist holds no file" >&2
+            exit 1
+          fi
+          gh release create "$TOOL-v$RELEASE_VERSION" "${files[@]}" \
             --target "$RELEASE_TARGET" \
             --title "$TOOL $RELEASE_VERSION" \
             --notes-file notes.md

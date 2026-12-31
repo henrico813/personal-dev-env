@@ -820,6 +820,49 @@ mod tests {
         }
     }
 
+    /// Adds each command under `command` to `commands` with its path,
+    /// such as `hub watch job`. Unlike `list_visible_commands`, it
+    /// includes hidden commands.
+    fn list_all_commands<'a>(
+        command: &'a clap::Command,
+        path: &str,
+        commands: &mut Vec<(String, &'a clap::Command)>,
+    ) {
+        for subcommand in command.get_subcommands() {
+            let subcommand_path = format!("{path} {}", subcommand.get_name());
+            commands.push((subcommand_path.clone(), subcommand));
+            list_all_commands(subcommand, &subcommand_path, commands);
+        }
+    }
+
+    /// Says whether the command's name or one of its aliases has a dash.
+    fn has_dashed_name(command: &clap::Command) -> bool {
+        std::iter::once(command.get_name())
+            .chain(command.get_all_aliases())
+            .any(|name| name.contains('-'))
+    }
+
+    /// No command name or alias has a dash, even on a hidden command.
+    /// A second word becomes a subcommand or an option instead, so related
+    /// commands share one parent whose `--help` lists them together.
+    #[test]
+    fn command_names_have_no_dash() {
+        let hub = Cli::command();
+        let mut commands = Vec::new();
+        list_all_commands(&hub, "hub", &mut commands);
+
+        let dashed_paths: Vec<&str> = commands
+            .iter()
+            .filter(|(_, command)| has_dashed_name(command))
+            .map(|(path, _)| path.as_str())
+            .collect();
+
+        assert!(
+            dashed_paths.is_empty(),
+            "commands with a dash in a name or alias: {dashed_paths:?}"
+        );
+    }
+
     /// Each visible command, at any depth, needs a paragraph for its
     /// `--help` and an example of itself. Without them the user guesses
     /// from a one-line summary. An example copied from another command
