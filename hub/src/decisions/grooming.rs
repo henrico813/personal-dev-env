@@ -1,4 +1,5 @@
-//! Suggests new cards and changes to a project's drafts. Read
+//! Suggests new cards and changes to a project's drafts. With no
+//! project named, it grooms each project that lists goals. Read
 //! `run_groom` first. It starts the groomer, a model session with only
 //! tools that read, and saves each item of the reply that
 //! `check_proposal` passes as a proposal.
@@ -13,8 +14,12 @@ use sha2::{Digest, Sha256};
 
 use crate::external::cards::{CardKey, CardNote, Stage};
 use crate::external::groomer::GroomRequest;
-use crate::sessions::starting::{ask_script_for_model, format_table_key, read_project_row};
-use crate::shared::proposals::{Decline, Proposal, ProposalKind, ProposalState, ProposalStore};
+use crate::sessions::starting::{
+    ProjectRow, ask_script_for_model, format_table_key, list_projects_with_goals, read_project_row,
+};
+use crate::shared::proposals::{
+    Decline, Proposal, ProposalKind, ProposalLock, ProposalState, ProposalStore,
+};
 use crate::shared::{HubError, Outcome, Tools};
 
 /// The most proposals that may wait for the user at once.
@@ -25,8 +30,9 @@ const JOB_KIND: &str = "card-groom";
 
 /// The flags of `hub groom`, as `run_groom` takes them.
 pub struct GroomOptions<'a> {
-    /// The project's name in `hub-projects.toml`, such as `Demo`.
-    pub project: &'a str,
+    /// The project's name in `hub-projects.toml`, such as `Demo`, or
+    /// `None` for each project whose row lists goals.
+    pub project: Option<&'a str>,
     /// The most proposals to save, which `MAX_PER_RUN` caps.
     pub max: usize,
     /// Prints each proposal, and saves or removes none.
@@ -118,7 +124,8 @@ impl TakenTargets {
 /// rule. A dry run prints `would save` and the proposal's text, and saves,
 /// removes or changes no proposal. No run changes a card. It checks
 /// only the first N items of the reply, N being the most it may save,
-/// so a refused item uses one of the N.
+/// so a refused item uses one of the N. With no project it grooms each
+/// project that lists goals, as `groom_every_project` says.
 ///
 /// # Errors
 ///
@@ -127,13 +134,81 @@ impl TakenTargets {
 /// the groomer fails, or twice gives a reply that is not the JSON
 /// asked for. `HubError::File` when the projects file, a goal note,
 /// the routing script or the proposal store fails, and
-/// `HubError::Card` when `card` fails.
+/// `HubError::Card` when `card` fails. With no project, a project that
+/// fails ends the run in `HubError::PartlyDone` with the lines of the
+/// others, or in `HubError::NotDone` when none has lines.
 pub fn run_groom(
     tools: &Tools<'_>,
     options: &GroomOptions<'_>,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    let project = options.project;
+    let Some(project) = options.project else {
+        return groom_every_project(tools, options, now);
+    };
+    let row = read_row_with_goals(tools, project)?;
+    let mut run = GroomRun::start(tools, options, now)?;
+    let lines = run.groom_project(tools, project, &row, now)?;
+    Ok(Outcome { lines })
+}
+
+/// Grooms each project whose row lists goals, fewest waiting
+/// proposals first and ties by name, and all of them share one
+/// allowance. A project that fails leaves the others to go on.
+///
+/// # Errors
+///
+/// `HubError::File` when the projects file cannot be read or does not
+/// parse, and each error of `GroomRun::start`. These end the run
+/// before any model runs. When a project failed,
+/// `HubError::PartlyDone` with the other projects' lines, or
+/// `HubError::NotDone` when no project has lines.
+fn groom_every_project(
+    tools: &Tools<'_>,
+    options: &GroomOptions<'_>,
+    now: &Zoned,
+) -> Result<Outcome, HubError> {
+    let mut projects = list_projects_with_goals(tools.projects_file)?;
+    if projects.is_empty() {
+        let lines = vec!["no project lists goals".to_owned()];
+        return Ok(Outcome { lines });
+    }
+    let mut run = GroomRun::start(tools, options, now)?;
+    // The sort is stable, so ties keep name order.
+    projects.sort_by_cached_key(|project| run.count_waiting(project));
+    let mut lines = Vec::new();
+    let mut failures = Vec::new();
+    for project in &projects {
+        if run.allowance == 0 {
+            lines.push(format!("skipped {project}: no proposals left this run"));
+            continue;
+        }
+        let groomed = read_row_with_goals(tools, project)
+            .and_then(|row| run.groom_project(tools, project, &row, now));
+        match groomed {
+            Ok(project_lines) => {
+                lines.push(format!("{project}:"));
+                lines.extend(project_lines.iter().map(|line| format!("  {line}")));
+            }
+            Err(error) => failures.push(format!("{project}: {error}")),
+        }
+    }
+    if failures.is_empty() {
+        return Ok(Outcome { lines });
+    }
+    let error = HubError::NotDone(failures.join("\n"));
+    // `PartlyDone` with no lines would print `hub: , but ...`.
+    if lines.is_empty() {
+        return Err(error);
+    }
+    Err(HubError::PartlyDone {
+        done: lines.join("\n"),
+        error: Box::new(error),
+    })
+}
+
+/// Returns the project's row, or `HubError::NotDone` when it has no
+/// row or lists no goals.
+fn read_row_with_goals(tools: &Tools<'_>, project: &str) -> Result<ProjectRow, HubError> {
     let Some(row) = read_project_row(tools.projects_file, project)? else {
         return Err(HubError::NotDone(format!(
             "project not mapped: add [project.{}] to {}",
@@ -144,98 +219,162 @@ pub fn run_groom(
     if row.goals.is_empty() {
         return Err(HubError::NotDone(format!("{project} lists no goals")));
     }
-    let store = ProposalStore::new(tools.state_folder);
-    // Held from the count to the last save, so two runs cannot both
-    // save up to the limit. A dry run takes none, since the lock
-    // makes the store's folder.
-    let _lock = if options.dry_run {
-        None
-    } else {
-        Some(store.lock()?)
-    };
-    let (waiting_proposals, stale_proposals) = split_stale_proposals(tools, store.list()?);
-    if !options.dry_run {
-        for proposal in &stale_proposals {
-            store.remove(&proposal.id)?;
-        }
-    }
-    let waiting = waiting_proposals.len();
-    if waiting >= MAX_WAITING {
-        return Err(HubError::NotDone(format!("{waiting} proposals wait")));
-    }
-    let allowance = options.max.min(MAX_PER_RUN).min(MAX_WAITING - waiting);
+    Ok(row)
+}
 
-    let goals = read_goals(&row.goals)?;
-    let goals_sha256 = hash_text(&goals);
-    let cards = tools.cards.list_cards()?;
-    let mut draft_keys = Vec::new();
-    let mut done_titles = Vec::new();
-    for card in cards.iter().filter(|card| card.project == project) {
-        match card.stage {
-            Stage::Draft => draft_keys.push(card.key.clone()),
-            Stage::Done => done_titles.push(card.title.as_str()),
-            _ => {}
-        }
-    }
-    let notes: Result<Vec<CardNote>, _> = tools.cards.read_cards(&draft_keys).into_iter().collect();
-    let drafts: Vec<Draft> = draft_keys
-        .into_iter()
-        .zip(notes?)
-        .map(|(key, note)| Draft { key, note })
-        .collect();
-    let mut taken = TakenTargets {
-        titles: cards
-            .iter()
-            .map(|card| normalize_title(&card.title))
-            .collect(),
-        refined_cards: BTreeSet::new(),
-    };
-    for proposal in &waiting_proposals {
-        taken.add_proposal(proposal);
-    }
-    let declines = store.read_declines()?;
-    let request = GroomRequest {
-        model: ask_script_for_model(tools, JOB_KIND)?,
-        message: render_message(&row.repo, allowance),
-        bundle: render_bundle(&goals, &drafts, &waiting_proposals, &declines, &done_titles),
-    };
-    let items = ask_groomer(tools, &request)?;
+/// What every project of one run shares. `start` sets it up, and each
+/// project updates `taken` and `allowance`.
+struct GroomRun {
+    store: ProposalStore,
+    /// Held from the count to the last save, so two runs cannot both
+    /// save up to the limit. A dry run takes none, since the lock
+    /// makes the store's folder.
+    _lock: Option<ProposalLock>,
+    /// The proposals that waited when the run started, with the stale
+    /// ones left out.
+    waiting: Vec<Proposal>,
+    declines: Vec<Decline>,
+    /// Starts with the waiting proposals' targets. Each project adds
+    /// every card's title and the proposals it passes, so no project
+    /// repeats a title or card that an earlier project took.
+    taken: TakenTargets,
+    /// How many more proposals the run may save. Each save, or each
+    /// `would save` in a dry run, lowers it by one.
+    allowance: usize,
+    /// A fresh value for each run, so two runs never make the same ID.
+    run_id: String,
+    dry_run: bool,
+}
 
-    // A fresh value for each run, so two runs never make the same ID.
-    let run_id = format!("{}:{}", now.timestamp().as_nanosecond(), std::process::id());
-    let mut lines = Vec::new();
-    for (index, item) in items.into_iter().take(allowance).enumerate() {
-        let proposal = Proposal {
-            id: hash_text(&format!("{run_id}:{index}")),
-            kind: item.kind,
-            state: ProposalState::Waiting,
-            card: item.card,
-            content_sha256: item.content_sha256,
-            title: item.title,
-            context: item.context,
-            acceptance_criteria: item.acceptance_criteria,
-            checks: item.checks,
-            evidence: item.evidence,
-            goals_sha256: goals_sha256.clone(),
-            project: project.to_owned(),
-            created_at: now.timestamp(),
-        };
-        if let Some(refusal) = check_proposal(&proposal, &drafts, &declines, &taken) {
-            let number = index + 1;
-            lines.push(format!("refused item {number}: {}", refusal.as_str()));
-            continue;
-        }
-        taken.add_proposal(&proposal);
-        let summary = describe_proposal(&proposal);
-        if options.dry_run {
-            lines.push(format!("would save {summary}"));
-            lines.extend(render_proposal_text(&proposal));
+impl GroomRun {
+    /// Takes the lock, removes the stale proposals and works out the
+    /// allowance, before any model runs.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::NotDone` when 5 proposals wait, and `HubError::File`
+    /// when the proposal store's lock, list, stale removal or declines
+    /// read fails.
+    fn start(tools: &Tools<'_>, options: &GroomOptions<'_>, now: &Zoned) -> Result<Self, HubError> {
+        let store = ProposalStore::new(tools.state_folder);
+        let lock = if options.dry_run {
+            None
         } else {
-            store.save(&proposal)?;
-            lines.push(format!("saved {} {summary}", proposal.id));
+            Some(store.lock()?)
+        };
+        let (waiting_proposals, stale_proposals) = split_stale_proposals(tools, store.list()?);
+        if !options.dry_run {
+            for proposal in &stale_proposals {
+                store.remove(&proposal.id)?;
+            }
         }
+        let waiting = waiting_proposals.len();
+        if waiting >= MAX_WAITING {
+            return Err(HubError::NotDone(format!("{waiting} proposals wait")));
+        }
+        let allowance = options.max.min(MAX_PER_RUN).min(MAX_WAITING - waiting);
+        let mut taken = TakenTargets {
+            titles: BTreeSet::new(),
+            refined_cards: BTreeSet::new(),
+        };
+        for proposal in &waiting_proposals {
+            taken.add_proposal(proposal);
+        }
+        let declines = store.read_declines()?;
+        let run_id = format!("{}:{}", now.timestamp().as_nanosecond(), std::process::id());
+        Ok(GroomRun {
+            store,
+            _lock: lock,
+            waiting: waiting_proposals,
+            declines,
+            taken,
+            allowance,
+            run_id,
+            dry_run: options.dry_run,
+        })
     }
-    Ok(Outcome { lines })
+
+    /// Returns how many proposals wait for the project.
+    fn count_waiting(&self, project: &str) -> usize {
+        let is_project = |proposal: &&Proposal| proposal.project == project;
+        self.waiting.iter().filter(is_project).count()
+    }
+
+    /// Starts the groomer on the project and saves what passes, up to
+    /// the allowance, then returns the project's lines.
+    fn groom_project(
+        &mut self,
+        tools: &Tools<'_>,
+        project: &str,
+        row: &ProjectRow,
+        now: &Zoned,
+    ) -> Result<Vec<String>, HubError> {
+        let goals = read_goals(&row.goals)?;
+        let goals_sha256 = hash_text(&goals);
+        let cards = tools.cards.list_cards()?;
+        let mut draft_keys = Vec::new();
+        let mut done_titles = Vec::new();
+        for card in cards.iter().filter(|card| card.project == project) {
+            match card.stage {
+                Stage::Draft => draft_keys.push(card.key.clone()),
+                Stage::Done => done_titles.push(card.title.as_str()),
+                _ => {}
+            }
+        }
+        let notes: Result<Vec<CardNote>, _> =
+            tools.cards.read_cards(&draft_keys).into_iter().collect();
+        let drafts: Vec<Draft> = draft_keys
+            .into_iter()
+            .zip(notes?)
+            .map(|(key, note)| Draft { key, note })
+            .collect();
+        let card_titles = cards.iter().map(|card| normalize_title(&card.title));
+        self.taken.titles.extend(card_titles);
+        let request = GroomRequest {
+            model: ask_script_for_model(tools, JOB_KIND)?,
+            message: render_message(&row.repo, self.allowance),
+            bundle: render_bundle(&goals, &drafts, &self.waiting, &self.declines, &done_titles),
+        };
+        let items = ask_groomer(tools, &request)?;
+
+        let mut lines = Vec::new();
+        for (index, item) in items.into_iter().take(self.allowance).enumerate() {
+            // Each project's items count from 0, so the ID needs the
+            // project too.
+            let proposal = Proposal {
+                id: hash_text(&format!("{}:{project}:{index}", self.run_id)),
+                kind: item.kind,
+                state: ProposalState::Waiting,
+                card: item.card,
+                content_sha256: item.content_sha256,
+                title: item.title,
+                context: item.context,
+                acceptance_criteria: item.acceptance_criteria,
+                checks: item.checks,
+                evidence: item.evidence,
+                goals_sha256: goals_sha256.clone(),
+                project: project.to_owned(),
+                created_at: now.timestamp(),
+            };
+            let refusal = check_proposal(&proposal, &drafts, &self.declines, &self.taken);
+            if let Some(refusal) = refusal {
+                let number = index + 1;
+                lines.push(format!("refused item {number}: {}", refusal.as_str()));
+                continue;
+            }
+            self.taken.add_proposal(&proposal);
+            let summary = describe_proposal(&proposal);
+            if self.dry_run {
+                lines.push(format!("would save {summary}"));
+                lines.extend(render_proposal_text(&proposal));
+            } else {
+                self.store.save(&proposal)?;
+                lines.push(format!("saved {} {summary}", proposal.id));
+            }
+            self.allowance -= 1;
+        }
+        Ok(lines)
+    }
 }
 
 /// Returns the first proposal rule the item breaks, checked in the

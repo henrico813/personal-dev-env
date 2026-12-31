@@ -266,9 +266,9 @@ Switch a pick to another choice
 
 Suggest cards and changes
 
-`hub groom [OPTIONS] --project <NAME>`
+`hub groom [OPTIONS]`
 
-- `--project <NAME>`: The project, as hub-projects.toml names it
+- `--project <NAME>`: The project, as hub-projects.toml names it, or each one that lists goals when left out
 - `--max <N>`: Save at most N proposals, from 1 to 3 (default 3)
 - `--dry-run`: Print the proposals and save nothing
 

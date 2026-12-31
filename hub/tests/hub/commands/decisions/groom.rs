@@ -160,12 +160,56 @@ fn groom_demo_with_max(
     dry_run: bool,
 ) -> Result<Outcome, HubError> {
     let options = GroomOptions {
-        project: "Demo",
+        project: Some("Demo"),
         max,
         dry_run,
     };
     let now = make_time("2026-12-30T03:10:00+00:00[+00:00]");
     run_groom(&test_tools.tools(), &options, &now)
+}
+
+/// Adds `row` to the end of the projects file.
+fn append_project_row(test_tools: &TestTools, row: &str) {
+    let mut text = fs::read_to_string(&test_tools.projects_file).unwrap();
+    text.push_str(row);
+    fs::write(&test_tools.projects_file, text).unwrap();
+}
+
+/// Adds the project `name`, whose row lists the goal note `<name>.md`
+/// and whose `repo` is this crate's folder. It has no card.
+fn add_project_with_goals(test_tools: &TestTools, name: &str) {
+    let goal_note = test_tools.path().join(format!("{name}.md"));
+    fs::write(&goal_note, "Every upload finishes.\n").unwrap();
+    let row = format!(
+        "[project.{name}]\nrepo = '{}'\ngoals = ['{}']\n",
+        env!("CARGO_MANIFEST_DIR"),
+        goal_note.display()
+    );
+    append_project_row(test_tools, &row);
+}
+
+/// Runs `hub groom` with no `--project` at `2026-12-30T03:10`.
+fn groom_without_project(test_tools: &TestTools) -> Result<Outcome, HubError> {
+    let options = GroomOptions {
+        project: None,
+        max: 3,
+        dry_run: false,
+    };
+    let now = make_time("2026-12-30T03:10:00+00:00[+00:00]");
+    run_groom(&test_tools.tools(), &options, &now)
+}
+
+/// The ID of the saved proposal titled `title`.
+fn find_saved_id(test_tools: &TestTools, title: &str) -> String {
+    let store = ProposalStore::new(test_tools.state_folder());
+    let proposals = store.list().unwrap();
+    let saved = proposals
+        .into_iter()
+        .find(|proposal| proposal.title == title);
+    let Some(saved) = saved else {
+        panic!("no proposal titled {title}");
+    };
+    saved.id
 }
 
 /// Nothing checks the proposal rules again when the user accepts a
@@ -472,7 +516,7 @@ fn run_groom_bundles_project_drafts_with_hashes() {
 fn run_groom_keeps_proposals_of_earlier_runs() {
     let test_tools = make_groom_tools();
     let options = GroomOptions {
-        project: "Demo",
+        project: Some("Demo"),
         max: 3,
         dry_run: false,
     };
@@ -496,4 +540,91 @@ fn run_groom_keeps_proposals_of_earlier_runs() {
         .collect();
     titles.sort();
     assert_eq!(titles, ["Add a dark theme", "Show upload speed"]);
+}
+
+/// A run with no project grooms first the project with the fewest
+/// proposals for the user to read, so it gets the allowance when
+/// little is left. Each project's lines come under its own `P:` line.
+#[test]
+fn run_groom_prints_projects_fewest_waiting_first() {
+    let test_tools = make_groom_tools();
+    add_project_with_goals(&test_tools, "Other");
+    save_proposals(&test_tools, &[make_waiting_new_card("0a")]);
+    push_reply(&test_tools, &[make_new_card_item("Add a dark theme")]);
+    push_reply(&test_tools, &[make_refinement_item()]);
+
+    let outcome = groom_without_project(&test_tools).unwrap();
+
+    let other_id = find_saved_id(&test_tools, "Add a dark theme");
+    let demo_id = find_saved_id(&test_tools, "Retry failed uploads");
+    assert_eq!(
+        outcome.lines,
+        [
+            "Other:".to_owned(),
+            format!("  saved {other_id} new_card new: Add a dark theme"),
+            "Demo:".to_owned(),
+            format!("  saved {demo_id} refinement DEMO-1: Retry failed uploads"),
+        ]
+    );
+}
+
+/// The user reads every proposal, so a run with no project saves at
+/// most 3 in all. What one project leaves goes to the next, and a
+/// project after the allowance is used up gets no model session.
+#[test]
+fn run_groom_shares_allowance_across_projects() {
+    let test_tools = make_groom_tools();
+    add_project_with_goals(&test_tools, "Other");
+    add_project_with_goals(&test_tools, "Zed");
+    let demo_items = [
+        make_refinement_item(),
+        make_new_card_item("Add a dark theme"),
+    ];
+    push_reply(&test_tools, &demo_items);
+    let other_items = ["Show upload speed", "Resume uploads"].map(make_new_card_item);
+    push_reply(&test_tools, &other_items);
+
+    let outcome = groom_without_project(&test_tools).unwrap();
+
+    assert_eq!(list_proposal_ids(&test_tools).len(), 3);
+    assert_eq!(
+        outcome.lines.last().unwrap(),
+        "skipped Zed: no proposals left this run"
+    );
+    assert_eq!(test_tools.groomer.requests.borrow().len(), 2);
+}
+
+/// One project whose groomer fails must not stop the grooming of the
+/// others. The run still ends in an error that names that project, so
+/// the job's run shows what failed.
+#[test]
+fn run_groom_goes_on_after_project_fails() {
+    let test_tools = make_groom_tools();
+    add_project_with_goals(&test_tools, "Other");
+    let failed_reply = Err("model down".to_owned());
+    test_tools.groomer.replies.borrow_mut().push(failed_reply);
+    push_reply(&test_tools, &[make_new_card_item("Add a dark theme")]);
+
+    let failure = groom_without_project(&test_tools).unwrap_err();
+
+    let HubError::PartlyDone { done, error } = &failure else {
+        panic!("{failure:?}");
+    };
+    assert!(done.starts_with("Other:\n  saved "), "{done}");
+    assert_eq!(error.to_string(), "Demo: model down");
+    assert_eq!(list_proposal_ids(&test_tools).len(), 1);
+}
+
+/// Until the user adds a `goals` line, the idle job finds no project
+/// to groom. It must end with one plain line, no error and no model
+/// session, so the job does not report a failure to the phone.
+#[test]
+fn run_groom_prints_line_when_no_goals() {
+    let test_tools = make_groom_tools();
+    fs::write(&test_tools.projects_file, ROW_WITHOUT_GOALS).unwrap();
+
+    let outcome = groom_without_project(&test_tools).unwrap();
+
+    assert_eq!(outcome.lines, ["no project lists goals"]);
+    assert!(test_tools.groomer.requests.borrow().is_empty());
 }

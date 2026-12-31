@@ -662,6 +662,9 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | `saved ID KIND CARD: TITLE` | One line per saved proposal, such as `saved 3f9a... refinement DEMO-KB-007: Retry failed uploads`. KIND is `refinement` or `new_card`, and CARD is `new` for a new card. The proposal is kept as `~/.local/state/pde/hub/proposals/ID.json`. |
 | `would save KIND CARD: TITLE` | With `--dry-run`, in place of `saved`. The proposal's text follows, indented two spaces. |
 | `refused item 2: RULE` | Item 2 of the groomer's reply broke RULE, a proposal rule from the table below, and is not saved. |
+| `Demo:` | With no `--project`, heads the lines of each project that did not fail. They follow, indented two spaces. |
+| `skipped Demo: no proposals left this run` | With no `--project`, for each project after the run's allowance is used up. Its groomer does not start. |
+| `no project lists goals` | With no `--project`, the only line when no row lists goals. It exits 0. |
 
 | Proposal rule | The item |
 | --- | --- |
@@ -673,10 +676,17 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | Exit | Line | When |
 | --- | --- | --- |
 | 3 | `5 proposals wait` | 5 proposals wait. No model runs. |
-| 3 | `Demo lists no goals` | The project's row has no `goals`. No model runs. |
+| 3 | `Demo lists no goals` | The row `--project` names has no `goals`. No model runs. |
 | 3 | `project not mapped: add [project.Demo] to FILE` | The projects file has no row for the project. No model runs. |
 | 3 | A `hub: ` line that gives the reason | The groomer fails, or twice gives a reply that is not the JSON it was asked for. Nothing is saved. |
 | 1 | A `hub: ` line that gives the reason | `card`, the projects file, a goal note, the routing script or the proposal folder fails. |
+| 3 | `hub: DONE, but Demo: REASON` | With no `--project`, a project failed, such as when its groomer or a goal note fails. DONE is the other projects' lines, and each other failed project adds a `P: REASON` line. With none, the line is `hub: Demo: REASON`. |
+
+With no `--project`, `hub groom` grooms each project whose row lists
+goals, the one with the fewest waiting proposals first and ties by
+name. The projects share one allowance, so a run still saves at most
+3. A project that fails leaves the others to go on. The `groom` job
+of `hub watch` runs it this way.
 
 ### away
 
@@ -940,8 +950,9 @@ goals = ["/srv/demo-docs/roadmap.md"]
 - `extra_instructions`: text that the handoff of each of the
   project's cards holds.
 - `goals`: the project's design docs and roadmaps, which the handoff
-  lists. `hub groom` reads each one whole and refuses a project with
-  none.
+  lists. `hub groom` reads each one whole. It refuses a project that
+  `--project` names with none, and a run with no `--project` leaves
+  that project out.
 
 Only `repo` is required. An unknown field fails the whole file, for
 every project.
@@ -1062,8 +1073,10 @@ machines' agents through its own filter.
 
 The watch also runs the jobs in `~/.config/pde/hub-jobs.toml`.
 chezmoi installs that file from `chezmoi/dot_config/pde/hub-jobs.toml`
-with two jobs. `prs` runs `prs refresh` every 10 minutes, and `clean`
-runs `hub clean --open-runs` every 30 minutes. An edit to the
+with three jobs. `prs` runs `prs refresh` every 10 minutes, `clean`
+runs `hub clean --open-runs` every 30 minutes, and `groom` runs
+`hub groom` every 2 hours, once the PC has been idle for an hour, as
+`idle_for` below says. An edit to the
 installed file is lost at the next `pde-installer install`, so edit
 the repository's copy and install it. The watch reads the file again
 each minute, so a change needs no restart. Each `[[job]]` table has
@@ -1105,11 +1118,12 @@ quiet_hours = "22:00-07:00"
 when_away = true
 ```
 
-An older `hub` treats the three keys as unknown fields, and an older
-`prs` has no `refresh`. To go back to an older version, install it as
-usual and change nothing by hand. `pde-installer install` runs
-`chezmoi apply --force`, which puts back that version's job file,
-with no `prs` job and none of the three keys.
+An older `hub` treats the three keys as unknown fields and refuses
+`hub groom` with no `--project`, and an older `prs` has no `refresh`.
+To go back to an older version, install it as usual and change
+nothing by hand. `pde-installer install` runs `chezmoi apply --force`,
+which puts back that version's job file, with no `prs` or `groom` job
+and none of the three keys.
 
 A file that does not parse, an unknown field, a bad value or a name
 that comes twice stops every job, not just one. The watch log says

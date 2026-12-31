@@ -353,13 +353,14 @@ a merge, a done card, or never
     /// Suggest cards and changes
     ///
     /// Starts the groomer, a model session given only tools that read,
-    /// on one project's goal notes and draft cards. It saves at most 3
-    /// of its suggestions as proposals for the user to decide, and
-    /// changes no card. A suggestion that breaks a proposal rule is not
-    /// saved. It refuses while 5 proposals wait, before any model runs.
-    /// Before it counts them, it removes each stale proposal, one whose
-    /// draft changed or left the draft stage. Run it with --dry-run to
-    /// see what it would save.
+    /// on the goal notes and draft cards of one project, or of each
+    /// project that lists goals when --project is left out. It saves at
+    /// most 3 of its suggestions in all as proposals for the user to
+    /// decide, and changes no card. A suggestion that breaks a proposal
+    /// rule is not saved. It refuses while 5 proposals wait, before any
+    /// model runs. Before it counts them, it removes each stale
+    /// proposal, one whose draft changed or left the draft stage. Run it
+    /// with --dry-run to see what it would save.
     ///
     /// The groomer may use only read, glob and skill. It may read any
     /// file this user can read, except .env files, and the model's
