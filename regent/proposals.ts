@@ -122,8 +122,8 @@ export function answerMoveToTodo(key: string | null, isEscape: boolean): Proposa
  * Runs `hub proposal accept`, `edit` or `decline` after the confirm
  * line. Before an accept it reads the list again and runs nothing when
  * the proposal differs from `shown`, since accept takes only the ID. A
- * killed run counts as timed out even with code 0. Of the other
- * failures only exit 3, a refusal, reads the list again, since the
+ * killed run counts as timed out even with code 0, and reads the list
+ * again. Of the other failures only exit 3, a refusal, does, since the
  * proposal may be stale or gone.
  */
 export async function decideProposal(shown: ProposalCard, choice: ProposalChoice, exec: Exec): Promise<ActResult> {

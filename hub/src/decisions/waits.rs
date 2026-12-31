@@ -239,8 +239,9 @@ pub(crate) struct WaitFacts<'a> {
     pub now: Timestamp,
 }
 
-/// Returns everything that waits on the user, each wait once. Faults
-/// come first, then approvals, then every wait older than a day with
+/// Returns everything that waits on the user, each wait once. A tab
+/// whose card asks a question is left out, since that question is its
+/// row. Faults come first, then approvals, then every wait older than a day with
 /// the oldest first, then the rest by kind and by age within a kind.
 /// The sort is stable, so faults, approvals and proposals keep the
 /// order they came in.
@@ -262,7 +263,6 @@ pub(crate) fn list_waits(facts: &WaitFacts<'_>) -> Vec<Wait> {
     waits.extend(list_pane_waits(facts));
     waits.extend(facts.proposals.iter().map(make_proposal_wait));
     waits.extend(facts.cards.iter().filter_map(make_card_wait));
-    // A session whose card asks a question is that question, not a second row.
     let asking_cards: BTreeSet<&CardKey> = facts
         .questions
         .iter()

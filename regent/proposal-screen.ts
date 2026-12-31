@@ -38,9 +38,9 @@ const NO_PROPOSALS = "No proposal waits";
 /**
  * Reads the waiting proposals and opens the screen on `start.id`, or on
  * the first when that one is gone. Shows a notice instead when the read
- * fails or none waits. With none waiting, the notice is `start.last`'s
- * line when there is one, such as a saved edit's. Resolves when the
- * screen closes.
+ * fails or none waits. With none waiting, the notice is the line of
+ * `start.last` when there is one, such as a saved edit's. Resolves when
+ * the screen closes.
  */
 export async function openProposalScreen(ctx: ExtensionCommandContext, actions: ProposalActions, start: ProposalStart): Promise<ProposalClosing> {
   const proposals = await readProposals(actions.exec);
@@ -118,7 +118,11 @@ class ProposalScreen implements Component, Focusable {
     this.input.focused = value;
   }
 
-  /** Returns the screen's rows, each no wider than `width`. The row count is read on each draw, since the phone's keyboard changes it while the screen is open. */
+  /**
+   * Returns the screen's rows, each no wider than `width`. The row count
+   * is read on each draw, since the phone's keyboard changes it while
+   * the screen is open.
+   */
   render(width: number): string[] {
     const proposal = this.proposals[this.index];
     if (proposal === undefined) return [];
@@ -160,7 +164,11 @@ class ProposalScreen implements Component, Focusable {
     return rows;
   }
 
-  /** Returns the last row, which says what to press now; `scrolls` adds the scroll keys. The key row fits 40 columns without them, and the move question wraps for a card key over 22 characters. */
+  /**
+   * Returns the last row, which says what to press now; `scrolls` adds
+   * the scroll keys. The key row fits 40 columns without them, and the
+   * move question wraps for a card key over 22 characters.
+   */
   private describeKeys(proposal: ProposalCard, scrolls: boolean): string {
     if (this.mode === "saving") return "Working...";
     if (this.status !== "") return this.status;

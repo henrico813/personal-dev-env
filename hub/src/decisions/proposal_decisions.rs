@@ -245,10 +245,11 @@ fn find_proposal(store: &ProposalStore, id: &str) -> Result<Proposal, HubError> 
 
 /// Rewrites the draft the proposal names. The card is written before
 /// the proposal file is removed, so a failed write loses nothing, and
-/// the move to todo runs after it, so a refused move leaves no
-/// proposal to call the card changed. A card no longer in draft is
-/// refused too, since a move keeps its text and hash. A scratch file
-/// left by a failed remove is ignored.
+/// the move to todo runs after the proposal is removed, so a refused
+/// move cannot make the next accept say the card changed. A card no
+/// longer in draft is refused too, since a move out of draft keeps the
+/// card's text and hash. A scratch file left by a failed remove is
+/// ignored.
 fn accept_refinement(
     tools: &Tools<'_>,
     store: &ProposalStore,
