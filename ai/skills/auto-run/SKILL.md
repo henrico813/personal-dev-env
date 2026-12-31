@@ -267,9 +267,15 @@ hub has sent its end brief; wait for that brief, then run it again.
    ends at a set time as one line ending in
    `until <YYYY-MM-DD HH:MM>`, the models that answered, and the
    user's style rules, such as comment length or call layout, from
-   your notes and from rules files such as `AGENTS.md`. It is the
-   workers' one rules file. Every handoff points to it and copies none
-   of its rules.
+   your notes and from rules files such as `AGENTS.md`. Write each
+   style rule as what the code must do. When a skill owns the rule,
+   also name that skill and its section, such as "name each part of
+   a long condition first, as `code-documentation` says in Code that
+   explains itself". A note such as "checks and fixes: named
+   conditionals" reads both as "add them" and as "remove them", so a
+   rule retold in your own words can say the opposite of its skill.
+   It is the workers' one rules file. Every handoff points to it and
+   copies none of its rules.
    Your own rules reach your `rules.md` only through `hub rules add`,
    `change` and `end`, as `herdr-hub`'s hub-rules.md says. Add each
    rule your handoff gives for this run, with its end tag, one

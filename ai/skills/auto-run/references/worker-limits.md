@@ -56,6 +56,9 @@ says it ended. The hub then adds `(ended)` to its line.
   text. No emojis; never the words "canonical" or "contract". Never
   print secret values.
 - The user's style rules: `<style rules>`.
+- When a style rule above says the opposite of a skill you loaded,
+  follow the skill and name the clash in your report. The line above
+  is the auto hub's copy, and the skill is the rule's owner.
 - When `<run folder>/feedback.md` exists, follow it too. It lists the
   user's feedback on the run's pull requests.
 - Reply in at most 20 lines, starting with the report's path.
