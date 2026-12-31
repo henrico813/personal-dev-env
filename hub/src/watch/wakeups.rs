@@ -483,9 +483,9 @@ fn add_unowned(unowned: &mut BTreeMap<String, String>, card: &str, what: String)
 /// Returns what no run can take, by card, as `pass_on_wakeups` does,
 /// for a scan with no open run. Each source in `SOURCES` adds its own
 /// from one `NoHubScan`. It records nothing in `wakeups.json`, so a run
-/// that claims the worker later is still handed each wakeup. A file
-/// that cannot be read adds its error to `failures`, and a card that
-/// cannot be read is left out.
+/// that claims the worker later is still handed each failed check and
+/// needed rebase. A file that cannot be read adds its error to
+/// `failures`, and a card that cannot be read is left out.
 fn find_unowned_without_hub(
     tools: &Tools<'_>,
     agents: &[Agent],

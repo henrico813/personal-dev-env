@@ -28,11 +28,11 @@ pub struct CleanArgs {
     /// forms leave alone. A session counts when such a run added it,
     /// started it or holds its report, and no run with an open hub
     /// names it. Each one is judged as hub clean judges it, so a session
-    /// at work or one that has not reported stays. A run whose log
-    /// cannot be read is skipped, and so is an auto run under way. Its
-    /// sessions are then judged by the ended run that also names them.
-    /// When session-waits.json cannot be read, no tab closes, since it
-    /// may hold a wait of any session.
+    /// at work or one that has not reported stays. An ended run whose
+    /// sessions cannot be read is skipped, and an auto run under way is
+    /// skipped with its sessions. When a run's log, a live run or
+    /// session-waits.json cannot be read, no tab closes, since it may
+    /// name any session.
     #[arg(long, conflicts_with_all = ["run", "open_runs"])]
     pub orphans: bool,
 }

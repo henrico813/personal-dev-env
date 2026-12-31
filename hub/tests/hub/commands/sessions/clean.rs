@@ -367,7 +367,7 @@ fn run_clean_orphans_keeps_saved_wait_session() {
 /// and an ended run can hold that hub's report. `--orphans` must keep
 /// its tab, or it would close the hub of a live run.
 #[test]
-fn run_clean_orphans_keeps_hub_with_any_name() {
+fn run_clean_orphans_keeps_hub_any_name() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
     // The live run's hub `desk` has a plain name, and the ended run
@@ -396,7 +396,7 @@ fn run_clean_orphans_keeps_hub_with_any_name() {
 /// The dry run is how the user reads the list before any tab closes,
 /// so it must name the tab the real run would close and close none.
 #[test]
-fn clean_orphans_dry_run_changes_nothing() {
+fn clean_orphans_dry_run_lists_without_closing() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
 
@@ -416,34 +416,57 @@ fn clean_orphans_dry_run_changes_nothing() {
     assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
 }
 
-/// One run folder whose log cannot be read, such as one still being
-/// made, must not stop `--orphans` from closing the other ended runs'
-/// tabs. Its `skipped` line tells the user which folder was left out.
+/// A run whose log cannot be read, or a live run whose sessions cannot
+/// be read, may name any open session, even a live hub's worker. So
+/// `--orphans` must close no tab and say which folder stopped it.
 #[test]
-fn run_clean_orphans_skips_unreadable_run_log() {
+fn run_clean_orphans_closes_nothing_if_unreadable() {
+    // A folder in place of a file fails every read of it.
+    let cases = [
+        ("unreadable run log", "herdr-hub.broken", "events.jsonl"),
+        ("unreadable live run", "herdr-hub.open", "notes.md"),
+    ];
+    for (case, run_name, file) in cases {
+        let mut test_tools = TestTools::new();
+        make_open_and_ended_runs(&mut test_tools);
+        let broken_run = test_tools.path().join(run_name);
+        fs::create_dir_all(broken_run.join(file)).unwrap();
+        let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+        let result = run_clean_orphans(&test_tools.tools(), false, &now);
+
+        let text = match result {
+            Err(HubError::NotDone(text)) => text,
+            other => panic!("{case}: {other:?}"),
+        };
+        let skipped = format!("skipped {}: ", broken_run.display());
+        let closed_nothing = "closed nothing, since a run that cannot be read may name any session";
+        assert!(text.starts_with(&skipped), "{case}: {text}");
+        assert!(text.ends_with(closed_nothing), "{case}: {text}");
+        assert!(test_tools.herdr.closed_tabs.borrow().is_empty(), "{case}");
+    }
+}
+
+/// An auto hub may still hand work to an ended run's sessions until it
+/// sends its end brief, so `--orphans` must leave that run alone and
+/// say why.
+#[test]
+fn run_clean_orphans_skips_auto_run_under_way() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
-    // A folder in place of the log fails every read of it.
-    let broken_run = test_tools.path().join("herdr-hub.broken");
-    fs::create_dir_all(broken_run.join("events.jsonl")).unwrap();
+    fs::write(ended_run.join("approved.md"), "# Auto run 22\n").unwrap();
     let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
 
     let outcome = run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
 
-    let (first, rest) = outcome.lines.split_first().unwrap();
-    let skipped = format!("skipped {}: ", broken_run.display());
-    assert!(first.starts_with(&skipped), "{first}");
     assert_eq!(
-        rest,
-        [
-            format!("{}:", ended_run.display()),
-            "  closed demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
-        ]
+        outcome.lines,
+        [format!(
+            "skipped {}: auto run under way",
+            ended_run.display()
+        )]
     );
-    assert_eq!(
-        *test_tools.herdr.closed_tabs.borrow(),
-        ["w1:t-demo-kb-002-impl"]
-    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
 }
 
 /// A hub on another machine can carry the name of an ended local run's

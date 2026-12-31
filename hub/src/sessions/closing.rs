@@ -116,14 +116,17 @@ fn clean_open_run(
 /// Runs the tidy pass in each run whose hub is gone, on the sessions
 /// `list_orphan_sessions` gives it, so a tab an ended run left open
 /// closes by the same verdicts as in `run_clean`. A run that fails
-/// leaves the others to go on, and a run whose log cannot be read or
+/// leaves the others to go on, and an ended run that cannot be read or
 /// whose auto run is under way prints a `skipped` line. Prints each
 /// run's folder, then its lines, or `no ended run`.
 ///
 /// # Errors
 ///
 /// `HubError::File` before any tab closes when `session-waits.json`
-/// cannot be read, since it may hold any session's wait. Also a Herdr
+/// cannot be read, since it may hold any session's wait.
+/// `HubError::NotDone` with its `skipped` lines, before any tab
+/// closes, when a run's log or a live run cannot be read, since that
+/// run may name any session. Also a Herdr
 /// or runs folder failure, and `HubError::PartlyDone` when a run failed.
 pub fn run_clean_orphans(
     tools: &Tools<'_>,
@@ -132,7 +135,16 @@ pub fn run_clean_orphans(
 ) -> Result<Outcome, HubError> {
     crate::decisions::waits::read_session_waits(tools.state_folder)?;
     let mut skipped = Vec::new();
-    let ended_runs = list_orphan_sessions(tools, &list_local_agents(tools)?, &mut skipped)?;
+    let mut unread = Vec::new();
+    let agents = list_local_agents(tools)?;
+    let ended_runs = list_orphan_sessions(tools, &agents, &mut skipped, &mut unread)?;
+    if !unread.is_empty() {
+        let mut lines: Vec<String> = unread.iter().map(|why| format!("skipped {why}")).collect();
+        lines.push(
+            "closed nothing, since a run that cannot be read may name any session".to_owned(),
+        );
+        return Err(HubError::NotDone(lines.join("\n")));
+    }
     let mut lines: Vec<String> = skipped.iter().map(|why| format!("skipped {why}")).collect();
     let mut failures = Vec::new();
     for (run, names) in &ended_runs {
@@ -163,7 +175,8 @@ fn clean_ended_run(
     now: &Zoned,
 ) -> Result<Vec<String>, HubError> {
     let folder = run.path().display();
-    if stall::is_auto_run_under_way(run)? {
+    let auto_run_under_way = stall::is_auto_run_under_way(run)?;
+    if auto_run_under_way {
         return Ok(vec![format!("skipped {folder}: auto run under way")]);
     }
     let names: Vec<String> = names.iter().cloned().collect();
@@ -179,8 +192,11 @@ fn clean_ended_run(
 /// first that started it or holds its report. Hubs are left out, and
 /// so is a run with no such session. The watcher counts these
 /// sessions' tabs as a fault and `run_clean_orphans` cleans them, so
-/// both judge the same sessions. A run whose log cannot be read adds
-/// a line `DIR: why` to `skipped` and claims no session.
+/// both judge the same sessions. A run whose log cannot be read, and
+/// a live run whose sessions cannot be read, add `DIR: why` to
+/// `unread`, since a session listed here may then be live. An ended
+/// run whose sessions cannot be read adds it to `skipped` and claims
+/// none.
 ///
 /// # Errors
 ///
@@ -189,12 +205,13 @@ pub(crate) fn list_orphan_sessions(
     tools: &Tools<'_>,
     agents: &[Agent],
     skipped: &mut Vec<String>,
+    unread: &mut Vec<String>,
 ) -> Result<Vec<(RunFolder, BTreeSet<String>)>, HubError> {
     let runs = watch::find_hub_runs(tools.runs_folder, agents)?;
-    skipped.extend(runs.failures);
+    unread.extend(runs.failures);
     let mut live_names = BTreeSet::new();
     for run in &runs.live {
-        live_names.extend(list_claimed_names(run, skipped).into_keys());
+        live_names.extend(list_claimed_names(run, unread).into_keys());
     }
     // Each session's claim time and its run's place in `runs.gone`.
     let mut claims: BTreeMap<String, (Option<Timestamp>, usize)> = BTreeMap::new();

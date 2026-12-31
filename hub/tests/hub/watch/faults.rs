@@ -134,6 +134,21 @@ fn find_faults_skips_hub_of_newer_run() {
     assert!(faults.is_empty(), "{faults:?}");
 }
 
+/// Each machine numbers its own hubs, so another machine's idle hub
+/// can carry the name of a local run's hub. That hub reads only its
+/// own machine's runs, so a fault against it every minute is false.
+#[test]
+fn find_faults_skips_other_machines_hub() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    test_tools.herdr.agents.last_mut().unwrap().machine = Some("other-pc".to_owned());
+    write_report(&run, "demo-kb-007-impl");
+
+    let faults = find_faults_after(&test_tools, 11);
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
 /// Tabs that a run left open when its hub ended pile up with no other
 /// sign. The fault must count only those tabs, and a tab of two such
 /// sessions once. Counting a live hub's workers would keep it from ever
@@ -181,7 +196,6 @@ fn write_wake_faults(test_tools: &TestTools) {
         "id": "fault:no-hub:DEMO-KB-007",
         "text": "DEMO-KB-007 PR #2 fails, no hub to fix it",
         "session": null,
-        "since": "2026-12-13T14:30:00Z",
     });
     let file = json!({"written_at": "2026-12-13T14:30:00Z", "faults": [fault]});
     let folder = test_tools.state_folder().join("hub");
@@ -204,7 +218,7 @@ fn read_saved_fault_ids(test_tools: &TestTools) -> Vec<String> {
 /// the pass must carry its faults to the board. A file the scan
 /// stopped writing must not keep an old fault on the board.
 #[test]
-fn save_found_faults_drops_stale_wake_faults() {
+fn save_found_faults_carries_only_fresh_wake_faults() {
     let cases = [
         ("scan 14 minutes ago", 14, vec!["fault:no-hub:DEMO-KB-007"]),
         ("scan 16 minutes ago", 16, vec![]),
@@ -220,21 +234,4 @@ fn save_found_faults_drops_stale_wake_faults() {
         assert!(failures.is_empty(), "{name}: {failures:?}");
         assert_eq!(read_saved_fault_ids(&test_tools), expected, "{name}");
     }
-}
-
-/// A `faults.json` cut short, such as by a full disk, must not stop
-/// the pass. A pass that failed on it would never write the file
-/// again, and the board would show a stopped watcher for good.
-#[test]
-fn save_found_faults_rewrites_damaged_faults_file() {
-    let test_tools = TestTools::new();
-    let folder = test_tools.state_folder().join("hub");
-    fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("faults.json"), "{").unwrap();
-    let now = NOW.parse::<Zoned>().unwrap();
-
-    let failures = save_found_faults(&test_tools.tools(), test_tools.path(), &now).unwrap();
-
-    assert!(failures.is_empty(), "{failures:?}");
-    assert!(read_saved_fault_ids(&test_tools).is_empty());
 }

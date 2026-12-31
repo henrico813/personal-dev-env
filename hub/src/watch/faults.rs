@@ -53,15 +53,12 @@ pub struct SavedFault {
     pub text: String,
     /// The session the fault names, when it names one.
     pub session: Option<String>,
-    /// When the watcher first found the fault.
-    pub since: Timestamp,
 }
 
 /// Finds the faults and writes `faults.json` whole, even with no
 /// fault, so the file's age tells the board the watcher runs. The
-/// watcher runs this once a minute. A fault found again keeps the
-/// `since` of the last file. Returns a line for each part that could
-/// not be read, such as a run's log.
+/// watcher runs this once a minute. Returns a line for each part that
+/// could not be read, such as a run's log.
 ///
 /// # Errors
 ///
@@ -75,7 +72,7 @@ pub fn save_found_faults(
     let path = tools.state_folder.join(FOLDER).join(FILE_NAME);
     let mut failures = Vec::new();
     let mut faults = find_faults(tools, runs_folder, now, &mut failures)?;
-    // Only the wake scan reads the board, so it finds the no-hub faults.
+    // Only the wake scan reads the cards, so it finds the no-hub faults.
     let wake_path = tools.state_folder.join(FOLDER).join(WAKE_FILE_NAME);
     match read_fault_file(&wake_path) {
         Ok(Some(wake)) if now.timestamp().duration_since(wake.written_at) <= WAKE_FRESH_FOR => {
@@ -83,18 +80,6 @@ pub fn save_found_faults(
         }
         Ok(_) => {}
         Err(error) => failures.push(format!("wake faults: {error}")),
-    }
-    // A damaged file counts as none. A pass that stopped on it would
-    // never write again, and the board would show a stopped watcher.
-    let last_faults = match read_fault_file(&path) {
-        Ok(Some(last)) => last.faults,
-        Ok(None) | Err(_) => Vec::new(),
-    };
-    for fault in &mut faults {
-        let found_before = last_faults.iter().find(|last| last.id == fault.id);
-        if let Some(last) = found_before {
-            fault.since = last.since;
-        }
     }
     let file = FaultFile {
         written_at: now.timestamp(),
@@ -104,9 +89,9 @@ pub fn save_found_faults(
     Ok(failures)
 }
 
-/// Returns the faults the watcher can see now, each with `since` set
-/// to `now`. A run that cannot be read adds a line to `failures`, and
-/// the other runs are still checked.
+/// Returns the faults the watcher can see now. A run that cannot be
+/// read adds a line to `failures`, and the other runs are still
+/// checked.
 ///
 /// # Errors
 ///
@@ -146,7 +131,7 @@ pub fn find_faults(
             Err(error) => failures.push(super::describe_run_failure(&watched.run, &error)),
         }
     }
-    match find_orphans_fault(tools, &agents, now, failures) {
+    match find_orphans_fault(tools, &agents, failures) {
         Ok(fault) => faults.extend(fault),
         Err(error) => failures.push(format!("tabs of ended runs: {error}")),
     }
@@ -186,25 +171,24 @@ fn find_not_listening_fault(
         id: format!("fault:not-listening:{}", hub.name),
         text: format!("{} is not listening, {count} {noun} unread", hub.name),
         session: Some(hub.name.clone()),
-        since: now.timestamp(),
     }))
 }
 
 /// Returns the fault that counts the tabs left open by runs whose hub
 /// is gone, such as `40 tabs belong to no live hub`, or `None` when no
 /// such tab is open. `hub clean --orphans` reads the same list, so the
-/// count falls as it closes them. A run whose log cannot be read adds
+/// count falls as it closes them. Each run that cannot be read adds
 /// its line to `failures` once, since `find_watched_runs` may have
 /// added the same line.
 fn find_orphans_fault(
     tools: &Tools<'_>,
     agents: &[Agent],
-    now: &Zoned,
     failures: &mut Vec<String>,
 ) -> Result<Option<SavedFault>, HubError> {
     let mut skipped = Vec::new();
-    let ended_runs = closing::list_orphan_sessions(tools, agents, &mut skipped)?;
-    for line in skipped {
+    let mut unread = Vec::new();
+    let ended_runs = closing::list_orphan_sessions(tools, agents, &mut skipped, &mut unread)?;
+    for line in skipped.into_iter().chain(unread) {
         if !failures.contains(&line) {
             failures.push(line);
         }
@@ -236,7 +220,6 @@ fn find_orphans_fault(
         id: "fault:orphans".to_owned(),
         text: format!("{count} {noun} to no live hub"),
         session: None,
-        since: now.timestamp(),
     }))
 }
 
@@ -277,7 +260,6 @@ pub(crate) fn save_no_hub_faults(
             id: format!("fault:no-hub:{card}"),
             text: format!("{card} {what}, no hub to fix it"),
             session: None,
-            since: now,
         })
         .collect();
     let file = FaultFile {

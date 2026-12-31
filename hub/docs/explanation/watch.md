@@ -112,7 +112,7 @@ reads only the cards that local sessions and saved waits name, such as
 `DEMO-12` for `demo-12-impl`, into one `NoHubScan`. Each source's
 `add_unowned_without_hub` adds its faults from it. That scan records
 nothing in `wakeups.json`, so a hub that starts later still gets each
-wakeup.
+failed check and needed rebase.
 
 To add a kind of wakeup, add a `Wakeup` value and its ID in
 `shared/wakeups.rs`, and its line in `format_wakeup_line` and its JSON

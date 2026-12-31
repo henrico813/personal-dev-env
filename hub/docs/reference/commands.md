@@ -1143,7 +1143,7 @@ running hub could take, one per card, whole to
 hub whose card list could not be read writes no file, so the last
 file stands. A scan
 with no running hub saves nothing in `wakeups.json`, so a hub that
-starts later still gets each wakeup.
+starts later still gets each failed check and needed rebase.
 
 Once a minute the watch also looks for faults and writes them whole to
 `~/.local/state/pde/hub/faults.json`, even when it finds none. The
@@ -1288,13 +1288,14 @@ With `--orphans` it prints each run folder whose hub ended, then that run's line
 | Line | When |
 | --- | --- |
 | `no ended run` | No run whose hub ended holds a session to clean. |
-| `skipped DIR: why` | The run folder's log cannot be read. The sessions only it names stay, and the other runs are still cleaned. |
+| `skipped DIR: why` | The sessions of DIR, a run whose hub ended, cannot be read. The sessions only it names stay, and the other runs are still cleaned. |
 | `skipped DIR: auto run under way` | As with `--open-runs`. |
 
 | Exit | When |
 | --- | --- |
 | The failed run's exit code | With `--open-runs` or `--orphans`, a run failed. The command exits after the other runs' lines. |
 | 1 | With `--orphans`, `session-waits.json` cannot be read. No tab closes. |
+| 3 | With `--orphans`, a run's log or the sessions of a run with an open hub cannot be read, since that run may name any session. No tab closes, and the error names each such run as `skipped DIR: why`. |
 
 ### park
 

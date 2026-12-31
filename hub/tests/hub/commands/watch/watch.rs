@@ -2047,7 +2047,7 @@ fn add_second_open_run(test_tools: &mut TestTools) {
 /// hears of it again. While another hub runs, it must show as a fault,
 /// or it shows only once every hub has ended.
 #[test]
-fn run_watch_wake_faults_check_after_hub_ended() {
+fn run_watch_wake_faults_handed_check() {
     let mut test_tools = TestTools::new();
     let run = make_run_with_card_worker(&mut test_tools);
     add_second_open_run(&mut test_tools);
@@ -2069,7 +2069,7 @@ fn run_watch_wake_faults_check_after_hub_ended() {
 /// went to ends, no hub hears of it again. While another hub runs, it
 /// must show as a fault, or the branch drifts with nobody told.
 #[test]
-fn run_watch_wake_faults_rebase_after_hub_ended() {
+fn run_watch_wake_faults_handed_rebase() {
     let mut test_tools = TestTools::new();
     let run = make_watched_run(&mut test_tools);
     add_worker(run.path(), WORKER);
@@ -2093,7 +2093,7 @@ fn run_watch_wake_faults_rebase_after_hub_ended() {
 /// While a run reads it for one card, a hub is on it, so the other
 /// card's worker in no run must give no fault, in this scan or later.
 #[test]
-fn run_watch_wake_skips_fault_for_shared_check() {
+fn run_watch_wake_skips_shared_check_fault() {
     let mut test_tools = TestTools::new();
     make_run_with_card_worker(&mut test_tools);
     // This card sorts first, links the pull request, and its worker is

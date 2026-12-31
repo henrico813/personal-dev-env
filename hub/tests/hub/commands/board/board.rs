@@ -118,17 +118,20 @@ fn print_board_shows_faults_on_top() {
     );
 }
 
-/// A run folder of the hub `kanban-hub-1` with that hub in Herdr, and
-/// a `faults.json` the watcher wrote `age` ago that holds one fault
-/// naming the hub. Returns the held watch lock, which the caller
-/// keeps so that only the file's age can say the watcher stopped.
-fn add_hub_with_saved_fault(test_tools: &mut TestTools, age: SignedDuration) -> File {
+/// A run folder of the hub `kanban-hub-1`, with that hub in Herdr.
+fn add_hub_run(test_tools: &mut TestTools) {
     let run = test_tools.path().join("herdr-hub.kanban");
     fs::create_dir(&run).unwrap();
     let started = r#"{"at":"2026-11-12T08:00:00Z","event":"watch_started","hub":"kanban-hub-1"}"#;
     fs::write(run.join("events.jsonl"), format!("{started}\n")).unwrap();
     let hub = make_agent("kanban-hub-1", AgentStatus::Idle);
     test_tools.herdr.agents.push(hub);
+}
+
+/// A `faults.json` the watcher wrote `age` ago, with a fault of each
+/// kind. Returns the held watch lock, which the caller keeps so that
+/// only the file's age can say the watcher stopped.
+fn save_faults_under_watch_lock(test_tools: &TestTools, age: SignedDuration) -> File {
     let watch_folder = test_tools.state_folder().join("hub");
     fs::create_dir_all(&watch_folder).unwrap();
     let watch_lock = File::create(watch_folder.join("watch.lock")).unwrap();
@@ -136,12 +139,23 @@ fn add_hub_with_saved_fault(test_tools: &mut TestTools, age: SignedDuration) -> 
     let written_at = Timestamp::now().checked_sub(age).unwrap().to_string();
     let file = json!({
         "written_at": written_at,
-        "faults": [{
-            "id": "fault:not-listening:kanban-hub-1",
-            "text": "kanban-hub-1 is not listening, 2 reports unread",
-            "session": "kanban-hub-1",
-            "since": written_at,
-        }],
+        "faults": [
+            {
+                "id": "fault:not-listening:kanban-hub-1",
+                "text": "kanban-hub-1 is not listening, 2 reports unread",
+                "session": "kanban-hub-1",
+            },
+            {
+                "id": "fault:orphans",
+                "text": "2 tabs belong to no live hub",
+                "session": null,
+            },
+            {
+                "id": "fault:no-hub:DEMO-12",
+                "text": "DEMO-12 PR #498 fails, no hub to fix it",
+                "session": null,
+            },
+        ],
     });
     fs::write(watch_folder.join("faults.json"), file.to_string()).unwrap();
     watch_lock
@@ -149,32 +163,56 @@ fn add_hub_with_saved_fault(test_tools: &mut TestTools, age: SignedDuration) -> 
 
 /// A saved fault is the user's only sign that a hub stopped reading
 /// its reports, so a fresh `faults.json` must reach both the red rows
-/// and the wait list. A file last written 4 minutes ago is past the 3
-/// minute limit, so the board must show a stopped watcher in place of
-/// faults that may be long over.
+/// and the wait list, with the dry run as the orphans fault's answer.
+/// With no hub running it must still show, since a no-hub fault
+/// matters most once the last hub ended. A file last written 4 minutes
+/// ago is past the 3 minute limit, so the board must show a stopped
+/// watcher in place of faults that may be long over.
 #[test]
 fn print_board_json_shows_only_fresh_faults() {
+    let fresh_problems = json!([
+        "kanban-hub-1 is not listening, 2 reports unread",
+        "2 tabs belong to no live hub",
+        "DEMO-12 PR #498 fails, no hub to fix it",
+    ]);
+    let fresh_waits = json!([
+        [
+            "fault:not-listening:kanban-hub-1",
+            "fault",
+            "go kanban-hub-1"
+        ],
+        ["fault:orphans", "fault", "hub clean --orphans --dry-run"],
+        ["fault:no-hub:DEMO-12", "fault", "hub status"],
+    ]);
     let cases = [
         (
             "fresh file",
+            true,
             SignedDuration::ZERO,
-            json!(["kanban-hub-1 is not listening, 2 reports unread"]),
-            json!([[
-                "fault:not-listening:kanban-hub-1",
-                "fault",
-                "go kanban-hub-1"
-            ]]),
+            fresh_problems.clone(),
+            fresh_waits.clone(),
+        ),
+        (
+            "no hub running",
+            false,
+            SignedDuration::ZERO,
+            fresh_problems,
+            fresh_waits,
         ),
         (
             "stale file",
+            true,
             SignedDuration::from_mins(4),
             json!(["hub watcher stopped"]),
             json!([["fault:watcher", "fault", "hub watch start"]]),
         ),
     ];
-    for (name, age, problems, waits) in cases {
+    for (name, hub_runs, age, problems, waits) in cases {
         let mut test_tools = TestTools::new();
-        let _watch_lock = add_hub_with_saved_fault(&mut test_tools, age);
+        if hub_runs {
+            add_hub_run(&mut test_tools);
+        }
+        let _watch_lock = save_faults_under_watch_lock(&test_tools, age);
         let hubs = Hubs::Live(test_tools.path().to_owned());
 
         let board = print_json_from(&test_tools, &hubs, false);
@@ -188,33 +226,6 @@ fn print_board_json_shows_only_fresh_faults() {
         assert_eq!(board["problems"], problems, "{name}");
         assert_eq!(json!(listed), waits, "{name}");
     }
-}
-
-/// The orphans fault names no session, so the board must give the
-/// dry run as its answer. The user reads which tabs would close there
-/// before any closes.
-#[test]
-fn print_board_json_answers_orphans_with_dry_run() {
-    let mut test_tools = TestTools::new();
-    let _watch_lock = add_hub_with_saved_fault(&mut test_tools, SignedDuration::ZERO);
-    let fault = json!({
-        "id": "fault:orphans",
-        "text": "2 tabs of ended runs",
-        "session": null,
-        "since": Timestamp::now().to_string(),
-    });
-    let file = json!({"written_at": Timestamp::now().to_string(), "faults": [fault]});
-    let faults_path = test_tools.state_folder().join("hub/faults.json");
-    fs::write(faults_path, file.to_string()).unwrap();
-    let hubs = Hubs::Live(test_tools.path().to_owned());
-
-    let board = print_json_from(&test_tools, &hubs, false);
-
-    assert_eq!(board["waits"][0]["id"], "fault:orphans");
-    assert_eq!(
-        board["waits"][0]["answer_with"],
-        "hub clean --orphans --dry-run"
-    );
 }
 
 /// The user opens the board from any shell, with no run folder named,
