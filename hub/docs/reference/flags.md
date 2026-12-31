@@ -302,12 +302,13 @@ Count last week's messages
 
 ## hub transcript
 
-Print a session as JSON
+Print sessions as JSON
 
 `hub transcript [OPTIONS]`
 
 - `--session <ID>`: A session ID, such as an OpenCode ID or the path of a Pi session file
 - `--program <NAME>`: The session's program, such as pi, when its ID's shape cannot tell it
+- `--card <KEY>`: Print every session of this card, such as DEMO-KB-007
 
 ## hub usage
 
@@ -316,6 +317,15 @@ Print a day's model steps
 `hub usage --date <DATE>`
 
 - `--date <DATE>`: A local date, such as 2026-12-16
+
+## hub timeline
+
+Print a card's history
+
+`hub timeline [OPTIONS] <KEY>`
+
+- `<KEY>`: The card's key, such as DEMO-KB-007
+- `--json`: Print one JSON object for each entry
 
 ## hub handoff
 

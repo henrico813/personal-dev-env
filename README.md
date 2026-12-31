@@ -129,6 +129,7 @@ Vibe binaries plus repo-managed AI config.
 | Nix development | `ai/skills/nix-development/` | `~/.agents/skills/nix-development/` | Shared Nix development guidance |
 | Python development | `ai/skills/python-development/` | `~/.agents/skills/python-development/` | Shared Python development guidance |
 | Rust development | `ai/skills/rust-development/` | `~/.agents/skills/rust-development/` | Shared Rust development guidance |
+| Terraform development | `ai/skills/terraform-development/` | `~/.agents/skills/terraform-development/` | Shared Terraform and OpenTofu development guidance |
 | TypeScript development | `ai/skills/typescript-development/` | `~/.agents/skills/typescript-development/` | Shared JavaScript and TypeScript development guidance |
 | CI development | `ai/skills/ci-development/` | `~/.agents/skills/ci-development/` | Shared guidance for CI workflow files, the scripts CI runs and the checks that gate a merge |
 | Pull request | `ai/skills/pull-request/` | `~/.agents/skills/pull-request/` | Pull-request procedure |

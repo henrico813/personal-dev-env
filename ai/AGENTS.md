@@ -164,6 +164,8 @@ pattern over the whole file.
   the `rust-development` skill.
 - When planning changes to, changing, or reviewing Nix code, load and
   follow the `nix-development` skill.
+- When planning changes to, changing, or reviewing Terraform or
+  OpenTofu code, load and follow the `terraform-development` skill.
 - When planning changes to, changing, or reviewing Python code, load and follow
   the `python-development` skill.
 - When planning changes to, changing, or reviewing JavaScript or

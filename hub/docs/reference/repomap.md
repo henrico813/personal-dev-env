@@ -52,6 +52,7 @@ src/
 │   │   └── waiting.rs           Reads the flags of `hub waiting`.
 │   ├── history/
 │   │   ├── mod.rs               Lists the command files of the history capability.
+│   │   ├── timeline.rs          Reads the flags of `hub timeline`.
 │   │   ├── transcript.rs        Reads the flags of `hub transcript`.
 │   │   ├── typed.rs             Reads the flags of `hub typed`.
 │   │   ├── usage.rs             Reads the flags of `hub usage`.
@@ -129,6 +130,8 @@ src/
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
 ├── history/
+│   ├── card_events.rs           Builds one card's timeline of Log lines and events.
+│   ├── card_history.rs          Does the work of `hub timeline`.
 │   ├── mod.rs                   Reads what the user and sessions did before now.
 │   ├── model_steps.rs           Does the work of `hub usage`.
 │   ├── session_messages.rs      Does the work of `hub transcript`.
