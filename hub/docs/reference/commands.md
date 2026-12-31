@@ -218,6 +218,7 @@ It prints one line, or two with a warning, and exits 0. Each report version, blo
 | `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that card DEMO-12 links turned to fails. |
 | `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. |
 | `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. |
+| `rebase needed DEMO-12: behind by 3 (hub 131k)` | The branch of the card DEMO-12 lacks 3 commits of the repository's default branch. A branch stacked on another card's branch is also compared with the default branch, not with its parent branch. A branch whose text conflicts with the default branch prints `rebase needed DEMO-12: conflict (2 files) (hub 131k)`, where 2 counts the files in conflict. The line comes only while the card's worker runs on this PC, since the check reads that worker's worktree. The hub of the card's worker gets one line each time the default branch's newest commit changes, so no hub is woken twice for one commit. The check reads local refs and never runs `git fetch`, so a board read moves no ref and changes no worktree. It sees a remote commit only after a fetch in any worktree of the repository. A conflict that no rebase can settle, such as a binary file, prints no line. The card's next step is then `resolve_conflict`, and it shows in `hub waiting`. What a hub does with the line is in the herdr-hub skill's `hub-next-lines.md`. While no open run has the card's worker, as while its hub's pane restarts, the line waits for one. With `--json`, `news` is `rebase_needed`, `name` the card and `detail` the words after the colon. |
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
@@ -457,13 +458,17 @@ of either is damaged, and with `--retry`.
 `hub approval prepare|run` is the approval adapter of the tool
 `hub-rules`, which a registry file names, as
 `pdev/docs/reference/adapter-registry.md` says. No person and no
-agent types it. `hub rules add`, `change`, `end` and `import` file
-their change under that tool with
-`request`, the program of pdev, the approval gate. They hand the
-change over on standard input, so no request file is left in the run
-folder. pdev then starts `hub approval prepare` to check the change
-and build the card, asks the user, and starts `hub approval run` once
-after a yes. `prepare` checks each input the same, whoever filed it.
+agent types it. Hub picks the adapter by the call's action. The
+tables above describe the rules actions, and the action
+`start-auto-run` follows at the end of this section.
+
+`hub rules add`, `change`, `end` and `import` file their change under
+`hub-rules` with `request`, the program of pdev, the approval gate.
+They hand the change over on standard input, so no request file is
+left in the run folder. pdev then starts `hub approval prepare` to
+check the change and build the card, asks the user, and starts
+`hub approval run` once after a yes. `prepare` checks each input the
+same, whoever filed it.
 
 pdev sends `prepare` an action and one JSON object with lists of whole
 lines, such as `{"add": ["- keep app logs for a day"]}`, and the
@@ -506,6 +511,41 @@ any character, such as a character outside ASCII.
 `run` follows no symbolic link at `rules-archive.md`, at
 `rules.md.lock` or at the temporary file it writes `rules.md` through.
 A link put at the first two after the checks stops the run.
+
+`hub auto approve` files an auto run under the tool `hub-rules`, with
+the action `start-auto-run`. Its request file is one JSON object
+with `run_md`, the whole text of `run.md`, and `asked`, the time of
+the ask. `request` answers the same bytes with a saved result for 4
+hours, so the time makes each new ask a new request.
+
+For that action, `prepare` refuses:
+
+- A folder that is no `herdr-hub.*` folder right in `~/.local/state`.
+- A run folder that holds `approved.md`.
+- A `run_md` that is not the text of the folder's `run.md`.
+- A `run.md` with no `# Auto run N` title, no `Run tier:` line that
+  names T1, T2 or T3, or no card under `## Run`.
+
+It does not read the board, since `card list` can take longer than
+the 15 seconds pdev gives `prepare`. `hub auto approve` checks the
+cards' stages before it files the request.
+
+The card has the label `Hub`, the action `start auto run` and the
+run's number as its target. It has no place, since the number names
+the run. Its subject holds the tier, the count and the key of each
+card under `## Run`, such as `T1, 2 cards: DEMO-007, DEMO-011`, and
+is asked on the phone. The popup's preview shows one row for each
+card, cut to 37 characters with `...` at its end. The preview holds
+four rows. When the run has more cards, the fourth row reads
+`(N more cards; v shows all)`. The full text is `run.md in DIR`, then
+`run.md` whole.
+
+`run` repeats every check of `prepare`. It then writes `approved.md`,
+which holds `# Auto run N approved`, an `Approved:` line with the
+time, an `Approval request:` line with the request's ID, and the text
+of `run.md`. It replies `approved run N: K cards`. When a check
+fails, it writes nothing and replies with a nonzero `exit` and
+`unchanged`.
 
 ### brief
 
@@ -966,7 +1006,7 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`. Without `--model`, MODEL is the one the routing script picks for `--kind`, `orchestrator` by default. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
 | `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
@@ -976,6 +1016,8 @@ card list shows no KEY, so no card is linked
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
 | 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 2 | `--kind needs --harness agy` | `--kind` for an OpenCode worker. | |
+| 1 | The routing script's message after its path | With `--harness agy` and no `--model`, before it changes anything, when the script finds no model, such as when `agy models` lists none of the kind's models. | Launch again once a model is back, or pass `--model`. |
 | 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
@@ -1310,7 +1352,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 2 | SINCE YOU LEFT | The SINCE YOU LEFT cards, such as `> DEMO-KB-001 Faster search  report`. A tap on a row shows its events, one line each with its time and word, such as `   10:40 report`, and the row then ends in its event count. Another tap hides them. |
 | 3 | ACTIVE | WORKING, NO WORKER, IDLE and BLOCKED, and its breadcrumb carries the ACTIVE counts. BLOCKED starts folded and shows only when it holds a card. IDLE is folded below 100 columns and open from 100, and a tap folds or opens it until the width crosses 100 again. The todo and draft cards are on page 6, so page 3 has no `group:todo`, `more:todo`, `group:draft` or `more:draft`. |
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
-| 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
+| 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A card whose branch is behind the default branch, or conflicts with it, adds `behind` or `conflict (2 files)` to its pull request's line, such as `Demo #301 pass, behind`. Under OTHER PULL REQUESTS the words show on a line below the card's pull request. Only an active or in-review card with a running worker on this PC is checked. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
 | 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
 | A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. A card's page ends with a `TIMELINE` block of the Log and event lines `hub timeline KEY` prints, `nothing in the last 7 days` when it has none, or `could not read the timeline: REASON`, and `could not read the card: REASON` when `card show` fails. The board reads the card's note and timeline each time the page opens, never on its 10-second read, and the page shows `reading the timeline` meanwhile, or `reading the card` when it has no note yet. |
 
@@ -1371,7 +1413,7 @@ The fields of `--json`:
 | `session_questions` | Each question saved with `hub ask --session`, oldest first, with its `id`, `session` and `title` and the same split parts. |
 | `active` and `in_review` | The numbers the ACTIVE and IN REVIEW headings show. Each holds `count` and `limit`, `active` holds `working` too and `in_review` holds `failing`. When `card board` fails, both limits are null. |
 | `events` | The five newest SINCE YOU LEFT rows over all events, each with `time` and `text`. |
-| `problems` | The faults, and a `questions:` or `cards:` line for a failed `card` read. |
+| `problems` | The faults, a `questions:` or `cards:` line for a failed `card` read, and a `git:` line when git fails to check a card's branch. |
 | `away_since` | The time the user went away as `away.json` saves it, such as `2026-12-14T17:51:00+00:00`, or null. |
 | `cards` | Each active and in-review card, then the first 20 todo cards, ready ones first, or every todo card with `--todo`. |
 | `todo` | `count`, `ready`, `queued`, which is 0 until a pickup queue exists, and `items`, the keys of the listed todo cards. `count` and `ready` cover every todo card, while `items` holds at most 20 keys, or every key with `--todo`. `ready` counts the cards whose `readiness` is `ready`. |
@@ -1386,10 +1428,11 @@ A todo card's facts come from `card list`, so the read adds no `card show` for o
 | `stage` | `card`'s word, such as `in-review` with a hyphen. |
 | `readiness` | One of `ready`, `waiting_on`, `needs_criteria`, `in_progress`, `in_review` and `blocked_external`. |
 | `waiting_on` | The key or text of `depends_on` that the card waits on, and null unless `readiness` is `waiting_on`. |
-| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `resolve_conflict`, `reapprove_card`, `review_refinement` or `rebase_pr` yet. A reader that meets a word it does not know shows it as text. |
-| `next_detail` | What the step is about, such as `PR #336 fails` or `waits on DEMO-1`, or null. For `review_pr` with no open pull request it is the hub's own `next:` note, which is free text. |
+| `next` | The card's next step, worked out on each read, as one of `approve_request`, `answer_question`, `check_stalled`, `resolve_conflict`, `reapprove_card`, `review_refinement`, `review_pr`, `fix_ci`, `rebase_pr`, `wait_worker`, `start_worker`, `pick_up`, `wait_card`, `add_criteria` and `wait_external`. No read gives `reapprove_card` or `review_refinement` yet. A reader that meets a word it does not know shows it as text. |
+| `next_detail` | What the step is about, such as `PR #336 fails`, `PR #336, behind`, `waits on DEMO-1` or `conflict (1 file), binary`, or null. For `review_pr` with no open pull request it is the hub's own `next:` note, which is free text. |
 | `needs_owner` | True when the step is the user's. |
 | `work_summary` | A worker's status line, else a todo card's first criterion, else null. |
+| `merge_tree` | `behind` or `conflict (2 files)` for a card whose branch is behind the default branch or conflicts with it, else null. |
 
 | Field of a pending request | Holds |
 | --- | --- |
@@ -1434,15 +1477,49 @@ describes the element JSON and the rules every such screen follows.
 | `hub auto todo` | The todo cards | They are also written to `todo.md`. |
 | `hub auto todo` | `No todo cards.` | No card is todo. |
 | `hub auto check` | `run N: K cards to run` | `run.md` passed the check. |
-| `hub auto approve N REPLY` | `approved run N: K cards` | REPLY is `approve run N`, so `approved.md` is saved. With `--given`, REPLY must name exactly the cards under `## Run`. |
+| `hub auto approve` | `approved run N: K cards` | The user said yes and `approved.md` is saved, or the run folder already holds `approved.md` for the same `run.md`. |
 | `hub auto now` | `Auto run N`, one line per card and `Questions for you: N` | Written to `brief-now.md` and printed. A card with an open question gets `(needs you)`. |
 | `hub auto now` | `- KEY Q3, asked DATE TITLE` | One for each open question on a card under `## Run`. |
 
 | Exit | Line | When |
 | --- | --- | --- |
-| 3 | One line per problem | `check` found problems in `run.md`. |
-| 3 | A `hub: ` line that gives the reason | `approve` approved nothing. |
+| 3 | One line per problem | `check` found problems in `run.md`, such as no `Run tier:` line that names T1, T2 or T3. |
 | 3 | `the run is not approved; start nothing` | `now` ran before the run was approved. |
+
+`hub auto approve` asks the user to approve `run.md`. The command
+checks the list as `hub auto check` does and files it with `request`, the program of
+pdev, the approval gate. The user answers in the Herdr popup, on
+the phone, or in a terminal with `pde-pr-approve ID`. The card
+shows the run's tier and cards, as [approval](#approval) says.
+After a yes, `hub approval run` writes `approved.md`, and the
+command prints `approved run N: K cards`. For a new request it
+first reads the board with `card list`, which can take half a
+minute. It then waits up to 90 seconds for the answer, and prints
+one line that starts with `hub: ` for each exit but 0:
+
+| Exit | What happened | What to do next |
+| --- | --- | --- |
+| 1 | The approval program is missing, failed or was stopped. | Do what the line says. |
+| 2 | `run.md` fails its check, the request was refused, or `approved.md` holds another list than `run.md`. The user was asked nothing. | Fix what the line names. |
+| 3 | The user has not answered yet. | Run the command again later, or when the user says they answered. Never answer the request yourself. |
+| 4 | The user said no. | Ask the user what to change in `run.md`. |
+| 5 | The user said yes, but `approved.md` was not written, such as when `run.md` changed after the user was asked. | Do what the line says. |
+| 6 | The write of `approved.md` was cut off. | Run the command again. |
+
+When `request` printed the request's ID, the line for exit 3 gives
+the `pde-pr-approve ID` command for a user whom no popup or phone
+question reached. Nothing wakes the hub when the user answers
+later, as for the rules commands.
+
+While an answer is not read, the command keeps its request as
+`approval-request.json` in the run folder, and hands it to `request`
+on standard input. A rerun for the same `run.md` hands over the same
+bytes and reads that answer. An edited `run.md`, and a rerun after
+exit 2, 4, 5 or 6, asks the user again, so it takes no `--retry` as
+the rules commands do. When the run folder holds
+`approved.md`, the command asks nothing. It prints the approval
+when `approved.md` ends with the text of `run.md`, and exits 2
+when `run.md` was edited after the yes.
 
 ## Commands for the user's screen
 

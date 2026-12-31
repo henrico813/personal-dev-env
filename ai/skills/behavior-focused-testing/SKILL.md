@@ -39,6 +39,11 @@ Invoke the API actual consumers use, not private helpers. A component's supporte
 
 Choose the narrowest scope that credibly establishes the rule. Use integration tests where the risk concerns real adapters or cross-layer behavior. Identify which dependencies are real or replaced and what remains unverified. A fake does not establish real interoperability.
 
+A fake for an external server must reproduce each response kind the
+real server can return to that caller, such as a refusal with its
+reason, a server error, a gateway error and a timeout. A fake that
+only succeeds or drops the connection cannot test failure handling.
+
 Avoid incidental formatting, internal object structure, test-order dependencies, shared mutable state, arbitrary sleeps, and uncontrolled time or randomness. Check interactions, ordering, and exact representations only when they are part of the externally visible behavior. Harmless internal refactors should not invalidate behavioral assertions. Google
 
 3. Use meaningful names of seven words or fewer
@@ -67,6 +72,14 @@ test_save_preserves_model_fields
 TestSavePreservesModelFields
 
 Name the expected behavior, not merely the input or method. Avoid vague names such as test_error and test_save. Use module or class context to avoid repetition while keeping failure reports understandable. Put additional scenario detail in the body.
+
+Group tests as nearby test files do, by the component or feature under
+test, such as a pytest `Test<Subject>` class, a JavaScript `describe`
+block or a Rust submodule. Keep tests flat where nearby files do.
+
+When reviewing tests, flag as a required correction any test that
+checks a behavior its name does not state. When writing or fixing
+tests, split or rename it.
 
 4. Write only tests worth keeping
 
@@ -108,11 +121,14 @@ After writing tests, have a new subagent review them:
   python3 ~/.agents/skills/model-routing/scripts/pde_route.py risky-review --start <start>
   ```
 
-- Give it only the new tests, the code they test, the task, and the
-  low-value rules in section 4.
-- It lists each test to delete, with a one-line reason. It does not
-  suggest new tests unless required behavior is untested.
-- Delete those tests, keep required behavior, and rerun the tests.
+- Give it only the new tests, the code they test, the task, the
+  naming-mismatch rule in section 3, and the low-value rules in
+  section 4.
+- It lists each low-value test to delete and each misnamed test to
+  split or rename, with a one-line reason. It does not suggest new
+  tests unless required behavior is untested.
+- Delete the low-value tests, split or rename the misnamed ones, keep
+  required behavior, and rerun the tests.
 - If you cannot start a subagent, review the tests yourself and say so.
 
 Check that names meet the seven-word limit and important risks remain

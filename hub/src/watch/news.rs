@@ -16,6 +16,7 @@ use jiff::{SignedDuration, Timestamp, Zoned};
 use serde_json::json;
 
 use crate::external::cards::{CardBoardCounts, ListedCard};
+use crate::external::git::MergeTreeState;
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
 use crate::messages::queue::{self, SendOutcome};
@@ -688,8 +689,9 @@ fn format_news_line(news: &News, hub_tokens: Option<u64>) -> String {
 
 /// Writes a handed wakeup as the start of its line, such as
 /// `pr check failed DEMO-12 PR #498`,
-/// `request finished A0016cd declined: merge #20, demo/app` or
-/// `capacity available: 2 of 3 active, 4 ready`.
+/// `request finished A0016cd declined: merge #20, demo/app`,
+/// `capacity available: 2 of 3 active, 4 ready` or
+/// `rebase needed DEMO-12: behind by 3`.
 fn format_wakeup_line(wakeup: &Wakeup) -> String {
     match wakeup {
         Wakeup::PrCheckFailed { card, pr, .. } => format!("pr check failed {card} PR #{pr}"),
@@ -703,6 +705,19 @@ fn format_wakeup_line(wakeup: &Wakeup) -> String {
             limit,
             ready_todo,
         } => format!("capacity available: {active} of {limit} active, {ready_todo} ready"),
+        Wakeup::RebaseNeeded { card, state, .. } => {
+            format!("rebase needed {card}: {}", format_rebase_detail(state))
+        }
+    }
+}
+
+/// Returns the words after the card in a rebase line, `behind by 3`
+/// or `conflict (2 files)`. The count tells the hub how far the base
+/// moved, which the board's `behind` leaves out.
+fn format_rebase_detail(state: &MergeTreeState) -> String {
+    match state {
+        MergeTreeState::CleanBehind { commits } => format!("behind by {commits}"),
+        _ => state.format_words().unwrap_or_default(),
     }
 }
 
@@ -732,6 +747,11 @@ fn describe_wakeup(wakeup: &Wakeup) -> (&'static str, Option<String>, Option<Str
             "capacity_available",
             None,
             Some(format!("{active} of {limit} active, {ready_todo} ready")),
+        ),
+        Wakeup::RebaseNeeded { card, state, .. } => (
+            "rebase_needed",
+            Some(card.clone()),
+            Some(format_rebase_detail(state)),
         ),
     }
 }

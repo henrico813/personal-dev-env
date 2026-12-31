@@ -11,7 +11,7 @@ for people and skills that used the Python one.
 - These commands exit 3, not 2, when they stop, so a script can tell
   a stop from a mistyped command: `go` and `gather` when no hub runs,
   `read` with no unread report, `handoff`, `brief` for an incomplete
-  decision entry, and `auto check`, `auto approve` and `auto now`.
+  decision entry, and `auto check` and `auto now`.
 - `hub --machine LABEL alive` exits 2 with
   `alive works on this machine only`, the same words as `go`.
 
