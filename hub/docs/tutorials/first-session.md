@@ -181,5 +181,5 @@ It has a date heading and one timed line for each note and close.
 
 - [Steps for an agent](../how-to/agent-steps.md) lists what a worker
   and a hub run, line by line.
-- [Commands](../reference/commands.md) lists what every command prints
-  and its exit codes, and [Flags](../reference/flags.md) every flag.
+- [Full help](../reference/full-help.md) holds every command's
+  `--help`: what it prints, its exit codes and its flags.

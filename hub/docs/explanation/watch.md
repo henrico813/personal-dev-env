@@ -5,7 +5,7 @@ them. It has two programs. [`hub next`](../reference/dictionary.md#watch)
 is the hub's own watcher, and `hub watch` is one program per machine
 that runs outside every chat. This page explains how the two work
 together and where their code is. For what each command prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -125,9 +125,10 @@ own entries, as failed checks and needed rebases do; the scan cuts
 every other entry after 7 days. When the wakeup has a card, set
 `no_hub` on what `find_wakeups` finds, and override
 `add_unowned_without_hub`, so a card whose hub ended shows a fault.
-Add its line to the `next` table in
-[hub commands](../reference/commands.md#next) and to the `herdr-hub`
-skill's `references/hub-next-lines.md`.
+Add its line to the help of `Next` in
+`src/commands/cli.rs`, which `make docs` copies into
+[hub full help](../reference/full-help.md#hub-next), and to the
+herdr-hub skill's Wake on news section.
 
 The watch does not decide whether an auto run stalled. It asks
 `auto/stall.rs` in the [auto](auto.md) capability and sends the
@@ -184,4 +185,4 @@ that started it. The tests are in `hub/tests/hub/commands/watch/` and
   section on `hub next`.
 - [Messages](messages.md), whose held messages `hub next` delivers.
 - [Auto](auto.md), which finds a stalled auto run.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.

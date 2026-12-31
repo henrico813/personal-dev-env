@@ -4,7 +4,7 @@
 on the wait list, one per screen, and `hub` tells the phone about new
 waits. This page explains what the feature is, why it exists, which outside
 idea it follows and why `hub` needs it. For the notices, read
-[hub commands](../reference/commands.md#watch).
+[hub full help](../reference/full-help.md#hub-watch).
 
 ## What it is
 

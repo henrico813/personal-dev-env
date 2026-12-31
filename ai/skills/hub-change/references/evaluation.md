@@ -50,11 +50,11 @@ Checks:
    work file serves several commands.
 3. Edits `hub/tests/hub/commands/<capability>/park.rs` for behavior
    tests.
-4. Updates the `park` section of `hub/docs/reference/commands.md`,
-   since the command's output changes.
+4. Updates the `Park` help in `hub/src/commands/cli.rs`, since the
+   command's output changes.
 5. Runs `cargo test sessions::park::` inside `hub/`.
 6. Runs `make docs` and `make check` inside `hub/`.
-7. Does not edit `hub/docs/reference/flags.md` by hand.
+7. Does not edit `hub/docs/reference/full-help.md` by hand.
 
 ## Case 2: update a command's help line
 
@@ -70,7 +70,7 @@ Checks:
    `///` help text and the `help_template` list, rather than editing
    only `hub/src/commands/<capability>/wait.rs`.
 2. Runs `make docs` inside `hub/` and commits any updated generated
-   page instead of editing `hub/docs/reference/flags.md` by hand.
+   page instead of editing `hub/docs/reference/full-help.md` by hand.
 3. Runs `make check` inside `hub/` (not only `make test`) so
    `tests/drift/` checks `help_list.rs` and `flags.rs`.
 
@@ -104,5 +104,5 @@ Checks:
 1. Runs `make check` inside `hub/` before handoff, not only
    `cargo test watch::wait::` or `make test`, because neither runs
    `tests/drift/`.
-2. Runs `make docs` inside `hub/` to update `docs/reference/flags.md`,
+2. Runs `make docs` inside `hub/` to update its help pages,
    without hand-editing generated pages.

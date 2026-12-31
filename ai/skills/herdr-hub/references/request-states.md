@@ -1,10 +1,30 @@
 # What a request's state and a session's request reason mean
 
-Read this when `hub requests` shows state `needs a newer hub` or
+Read this when `hub next` prints `request finished`, when
+`hub requests` shows state `needs a newer hub` or
 `unknown version`, or when `hub status` or `hub clean` gives a reason
 that names a request or an approval.
 
 Only state `pending` in `hub requests` waits on the user.
+
+## After `hub next` prints `request finished`
+
+The line may never come, so check `hub requests` for each request you
+wait on. An auto hub follows the `auto-run` skill instead. By state:
+
+- `ran`: when you filed it, act on the result, such as the steps
+  after a merge in SKILL.md's Reports from sessions. Otherwise, when
+  the session has not reported it, tell it with `hub send` to read it.
+- `interrupted`: check whether the change happened. When it did not,
+  tell the user. File nothing again, since the `pull-request` skill
+  says this result is final.
+- `expired`: outside an auto run, when you filed it, ask the user
+  whether to file it again. Otherwise tell the session.
+- `declined`: when you filed it, tell the user what stays undone.
+  Otherwise tell the session.
+- `needs a newer hub` or `unknown version`: as the sections below
+  say.
+- Any other state, such as `running`: tell the user.
 
 ## State `needs a newer hub`
 
