@@ -3784,9 +3784,10 @@ Output:
 
 The worker-start line is started NAME
 (PANE) on MODEL. With --harness agy it
-is started NAME (PANE) in agy on MODEL,
-or started NAME (PANE) in agy when
---model is absent.
+is started NAME (PANE) in agy on MODEL.
+Without --model, MODEL is the one the
+routing script picks for --kind,
+orchestrator by default.
 
 new workspace LABEL prints only when
 launch made a workspace. card list shows
@@ -3820,6 +3821,17 @@ prompt.
 Exit 2, --model is required for an
 OpenCode worker: --harness opencode was
 given without --model.
+
+Exit 2, --kind needs --harness agy:
+--kind was given for an OpenCode worker.
+
+Exit 1, the routing script's message
+after its path: with --harness agy and
+no --model, the script found no model,
+such as when agy models lists none of
+the kind's models. Nothing changed.
+Launch again once a model is back, or
+pass --model.
 
 Exit 3 before changing anything: HANDOFF
 does not exist, a live agent already has
@@ -3900,8 +3912,24 @@ Options:
           effort, such as
           provider/model#high. For agy
           it is a name that agy models
-          lists, and without it agy runs
-          its default model.
+          lists, such as
+          claude-opus-5-5-high. Without
+          it, the routing script picks
+          an agy worker's model for
+          --kind.
+
+      --kind <KIND>
+          The job kind an agy worker's
+          model is picked for
+
+          The routing script is
+          pde_route.py of the
+          model-routing skill, asked
+          with --start agy-cli. The
+          launch stops when it finds no
+          model. The default is
+          orchestrator, the kind hub
+          start uses for an impl worker.
 
       --workspace <LABEL>
           Open in the workspace with

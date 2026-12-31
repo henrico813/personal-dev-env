@@ -924,6 +924,9 @@ Options:
       --model <MODEL>
           The worker's model, required
           for opencode
+      --kind <KIND>
+          The job kind an agy worker's
+          model is picked for
       --workspace <LABEL>
           Open in the workspace with
           this label, made when missing

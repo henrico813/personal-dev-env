@@ -2076,8 +2076,9 @@ a merge, a done card, or never
     /// Output:
     ///
     /// The worker-start line is started NAME (PANE) on MODEL. With
-    /// --harness agy it is started NAME (PANE) in agy on MODEL, or
-    /// started NAME (PANE) in agy when --model is absent.
+    /// --harness agy it is started NAME (PANE) in agy on MODEL.
+    /// Without --model, MODEL is the one the routing script picks for
+    /// --kind, orchestrator by default.
     ///
     /// new workspace LABEL prints only when launch made a workspace.
     /// card list shows no KEY, so no card is linked prints only when
@@ -2100,6 +2101,14 @@ a merge, a done card, or never
     ///
     /// Exit 2, --model is required for an OpenCode worker: --harness
     /// opencode was given without --model.
+    ///
+    /// Exit 2, --kind needs --harness agy: --kind was given for an
+    /// OpenCode worker.
+    ///
+    /// Exit 1, the routing script's message after its path: with
+    /// --harness agy and no --model, the script found no model, such
+    /// as when agy models lists none of the kind's models. Nothing
+    /// changed. Launch again once a model is back, or pass --model.
     ///
     /// Exit 3 before changing anything: HANDOFF does not exist, a live
     /// agent already has NAME, or work with no card runs outside the

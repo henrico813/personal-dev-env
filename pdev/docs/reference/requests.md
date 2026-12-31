@@ -228,6 +228,16 @@ the notification. `herdr plugin log list` shows them.
 While it runs, `pde-pr-approve --herdr-popup` saves its process ID and
 the workspace ID from `HERDR_PLUGIN_CONTEXT_JSON` in the `open-popup` file and removes it on exit.
 
+When Herdr refuses the popup with `ui_busy` and `open-popup` names a
+running approval popup, the inbox stops that popup's process, removes
+its `open-popup` entry and opens its own in the focused workspace.
+Closing is not an answer, so every request the old popup showed stays
+pending; the inbox shows the oldest one, and a new request's popup shows
+that request first. A new request does the same only when the approval popup is
+in a workspace other than the focused one. Neither closes another
+tool's popup, such as comment review. A process counts as an approval
+popup only when its arguments include `--herdr-popup`.
+
 ### Context Lines
 
 The popup starts with these lines, and the phone question asks the first
@@ -288,7 +298,7 @@ Settings, or Copy mode is open. The notification body then says:
 
 | Body | When |
 |---|---|
-| `Approval waiting: answer the popup in NAME` | `ui_busy`, and `open-popup` names a running approval popup; `NAME` is its workspace label |
+| `Approval waiting: answer the popup in NAME` | `ui_busy`, and `open-popup` names a running approval popup that was not closed, such as one in the focused workspace for a new request; `NAME` is its workspace label |
 | `POPUP is open in NAME. Close it, then press Ctrl+b a` | `ui_busy`, and `open-popup` names a running popup of another PDE tool; `POPUP` is its `name`, such as `Comment review` |
 | `Close the open Herdr popup or menu, then press Ctrl+b a` | `ui_busy` without a running popup in `open-popup` |
 | `Cannot open the approval popup: REASON` | Any other failure, such as no Herdr socket |

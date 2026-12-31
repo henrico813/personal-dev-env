@@ -13,19 +13,21 @@ Examples:
     python3 pde_route.py plan-review --start opencode-subagent
     python3 pde_route.py local-read --start opencode-cli \\
         --check-failed goog/muse-glimmer-1.5
+    python3 pde_route.py orchestrator --start agy-cli
     python3 pde_route.py check
     python3 pde_route.py audit --since 1d
 
 Exit codes: 1 when no model is left, a ``--model`` name is not on
 this machine, ``check`` finds a kind with no model, or ``audit``
 flags a start. 2 for an unknown kind, a bad table, an unreadable
-model list, a Claude Code start on a kind with no Claude Code list,
-or an audit store that yields no start.
+model list, a Claude Code or Antigravity start on a kind with no
+list for that tool, or an audit store that yields no start.
 
 Environment:
     PDE_ROUTE_TABLE: path of a table to read instead of routing.json.
     PDE_ROUTE_TIMEOUT: seconds that replace every time limit on
-        ``opencode`` and ``claude`` calls, such as the 60-second probe.
+        ``opencode``, ``claude`` and ``agy`` calls, such as the
+        60-second probe.
 """
 
 import argparse
@@ -44,10 +46,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-STARTS = ("opencode-subagent", "opencode-cli", "claude-agent", "claude-cli")
+STARTS = (
+    "opencode-subagent",
+    "opencode-cli",
+    "claude-agent",
+    "claude-cli",
+    "agy-cli",
+)
 SUBAGENT_STARTS = ("opencode-subagent", "claude-agent")
 EFFORTS = ("none", "low", "medium", "high")
-KIND_FIELDS = ("effort", "skills", "opencode", "claude")
+KIND_FIELDS = ("effort", "skills", "opencode", "claude", "agy")
 PROBE_SECONDS = 60.0
 REFRESH_SECONDS = 20.0
 REFRESH_TRIES = 15
@@ -57,6 +65,8 @@ PROBE_PROMPT = "reply OK"
 RUN_ID = re.compile(r"\brt-[0-9a-f]{6}\b")
 OPENCODE_NAME = re.compile(r"[^/\s#]+/[^\s#]+")
 CLAUDE_ALIAS = re.compile(r"[^/\s#]+")
+AGY_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+AGY_MODELS_SECONDS = 30.0
 NO_EFFORT = ("", "default", "none")
 
 Table = dict[str, dict[str, Any]]
@@ -119,15 +129,20 @@ def pick_model(args: argparse.Namespace, table: Table) -> int:
     entry = find_kind(table, args.kind)
     effort = entry["effort"]
     on_opencode = args.start.startswith("opencode-")
-    if not on_opencode and "claude" not in entry:
+    on_agy = args.start == "agy-cli"
+    tool_field = "agy" if on_agy else "claude"
+    if not on_opencode and tool_field not in entry:
+        tool = "Antigravity" if on_agy else "Claude Code"
         raise RouteError(
             2,
-            f"kind {args.kind} has no Claude Code list; "
+            f"kind {args.kind} has no {tool} list; "
             "start it with opencode-cli",
         )
-    models = (
-        ModelList(force_refresh=bool(args.failed)) if on_opencode else None
-    )
+    models: ModelList | AgyModelList | None = None
+    if on_opencode:
+        models = ModelList(force_refresh=bool(args.failed))
+    elif on_agy:
+        models = AgyModelList()
     skipped: list[dict[str, str]] = []
     if args.model:
         name, effort = pick_user_model(args.model, effort, models)
@@ -136,7 +151,7 @@ def pick_model(args: argparse.Namespace, table: Table) -> int:
         if on_opencode:
             groups = entry["opencode"]
         else:
-            groups = [[alias] for alias in entry["claude"]]
+            groups = [[name] for name in entry[tool_field]]
         name, skipped = pick_table_model(groups, args, effort, models)
         reason = "table"
     pick = format_pick(name, effort, args.start)
@@ -367,14 +382,18 @@ def find_entry_problem(entry: object) -> tuple[str, str] | None:
         for name in group:
             if not isinstance(name, str) or not OPENCODE_NAME.fullmatch(name):
                 return "opencode", f"{name!r} is not a provider/model name"
-    if "claude" not in entry:
-        return None
-    aliases = entry["claude"]
-    if not isinstance(aliases, list) or not aliases:
-        return "claude", "must be a non-empty list of aliases"
-    for alias in aliases:
-        if not isinstance(alias, str) or not CLAUDE_ALIAS.fullmatch(alias):
-            return "claude", f"{alias!r} is not a Claude Code alias"
+    for field, pattern, what in (
+        ("claude", CLAUDE_ALIAS, "a Claude Code alias"),
+        ("agy", AGY_NAME, "an Antigravity model without its effort"),
+    ):
+        if field not in entry:
+            continue
+        names = entry[field]
+        if not isinstance(names, list) or not names:
+            return field, "must be a non-empty list of names"
+        for name in names:
+            if not isinstance(name, str) or not pattern.fullmatch(name):
+                return field, f"{name!r} is not {what}"
     return None
 
 
@@ -391,7 +410,7 @@ def pick_table_model(
     groups: list[list[str]],
     args: argparse.Namespace,
     effort: str,
-    models: "ModelList | None",
+    models: "ModelList | AgyModelList | None",
 ) -> tuple[str, list[dict[str, str]]]:
     """Return the first usable name in the groups and each skipped one.
 
@@ -400,7 +419,8 @@ def pick_table_model(
         args: The start and the ``--failed`` and ``--check-failed``
             names, each with any ``#`` suffix.
         effort: The kind's effort, which a probe runs at.
-        models: The machine's OpenCode list, or None for Claude Code.
+        models: The machine's OpenCode or Antigravity list, or None
+            for Claude Code, whose aliases nothing lists.
 
     Raises:
         RouteError: With code 1, listing each name and why it was
@@ -410,17 +430,20 @@ def pick_table_model(
     check_failed = {strip_effort(name) for name in args.check_failed}
     skipped: list[dict[str, str]] = []
     for group in groups:
-        group_failed = any(name in check_failed for name in group)
-        for name in group:
+        listed_names = [add_tool_effort(n, effort, args.start) for n in group]
+        group_failed = any(
+            name in check_failed for name in group + listed_names
+        )
+        for name, listed_name in zip(group, listed_names):
             if group_failed:
                 reason = "its group failed a check"
-            elif name in failed:
+            elif name in failed or listed_name in failed:
                 reason = "failed"
-            elif models is not None and not models.contains(name):
+            elif models is not None and not models.contains(listed_name):
                 reason = "not on this machine"
             elif args.start.endswith("-cli") and not probe_model(
                 args.start,
-                add_effort(name, effort) if models is not None else name,
+                choose_probe_name(name, listed_name, args.start, effort),
             ):
                 reason = "did not answer"
             else:
@@ -430,17 +453,32 @@ def pick_table_model(
     raise RouteError(1, f"no model left for kind {args.kind}:{lines}")
 
 
+def choose_probe_name(
+    name: str, listed_name: str, start: str, effort: str
+) -> str:
+    """Return the name a probe passes to ``-m`` or ``--model``."""
+    if start == "opencode-cli":
+        return add_effort(name, effort)
+    return listed_name
+
+
 def pick_user_model(
-    model: str, effort: str, models: "ModelList | None"
+    model: str, effort: str, models: "ModelList | AgyModelList | None"
 ) -> tuple[str, str]:
     """Return the user's model and effort after checking the name.
 
     A ``#`` suffix sets the effort, and a bare name gets the kind's
-    effort. Claude Code aliases pass, since nothing lists them.
+    effort. Claude Code aliases pass, since nothing lists them. An
+    Antigravity name carries its effort, such as
+    ``claude-opus-5-5-high``, and is printed as given.
 
     Raises:
-        RouteError: With code 1 when the OpenCode name is not listed.
+        RouteError: With code 1 when the name is not listed.
     """
+    if isinstance(models, AgyModelList):
+        if not models.contains(model):
+            raise RouteError(1, f"model {model} is not on this machine")
+        return model, ""
     name, _, user_effort = model.partition("#")
     if models is not None and not models.contains(name):
         raise RouteError(1, f"model {name} is not on this machine")
@@ -463,7 +501,23 @@ def format_pick(name: str, effort: str, start: str) -> dict[str, str]:
         }
     if start == "claude-cli" and effort != "none":
         return {"model": name, "effort": effort, "run_id": run_id}
+    if start == "agy-cli":
+        if effort:
+            name = add_tool_effort(name, effort, start)
+        return {"model": name, "run_id": run_id}
     return {"model": name, "run_id": run_id}
+
+
+def add_tool_effort(name: str, effort: str, start: str) -> str:
+    """Return the name as the start's model list spells it.
+
+    Antigravity puts the effort in the name, such as
+    ``claude-opus-5-5-high``, and has no ``none``, so ``none`` becomes
+    ``low``. Other starts list names without an effort.
+    """
+    if start != "agy-cli":
+        return name
+    return f"{name}-{'low' if effort == 'none' else effort}"
 
 
 def add_effort(name: str, effort: str) -> str:
@@ -533,6 +587,58 @@ class ModelList:
         )
 
 
+class AgyModelList:
+    """The models ``agy models`` lists, read once on first use.
+
+    Each line of its answer is a name, a tab and a title. Unlike
+    ``opencode models``, it is quick, so no copy is kept.
+    """
+
+    def __init__(self) -> None:
+        """Start with no names, so a pick by alias never runs ``agy``."""
+        self.names: set[str] | None = None
+
+    def contains(self, name: str) -> bool:
+        """Report whether ``agy models`` lists name.
+
+        Raises:
+            RouteError: With code 2 when ``agy models`` fails.
+        """
+        if self.names is None:
+            self.names = read_agy_models()
+        return name in self.names
+
+
+def read_agy_models() -> set[str]:
+    """Run ``agy models`` and return the first word of each line.
+
+    Raises:
+        RouteError: With code 2 when it fails or lists no model.
+    """
+    limit = read_time_limit(AGY_MODELS_SECONDS)
+    try:
+        code, output, error = run_bounded(["agy", "models"], limit)
+    except OSError as failure:
+        problem = f"cannot run agy: {failure.strerror}"
+        raise RouteError(
+            2, f"cannot read the model list: {problem}"
+        ) from failure
+    if code is None:
+        problem = f"agy models timed out after {limit:g} s"
+    elif code != 0:
+        problem = f"agy models {describe_exit(code, error)}"
+    else:
+        names = {
+            line.split("\t")[0].strip()
+            for line in output.splitlines()
+            if "\t" in line
+        }
+        if names:
+            return names
+        problem = "agy models listed no models"
+    raise RouteError(2, f"cannot read the model list: {problem}")
+
+
 def refresh_model_copy() -> tuple[list[str], str]:
     """Run ``opencode models`` and save a non-empty answer as the copy.
 
@@ -581,13 +687,17 @@ def probe_model(start: str, name: str) -> bool:
     """Send "reply OK" to the model and report whether it answered.
 
     Args:
-        start: ``opencode-cli`` or ``claude-cli``.
-        name: The OpenCode name with its effort, or a Claude Code
-            alias.
+        start: ``opencode-cli``, ``claude-cli`` or ``agy-cli``.
+        name: The OpenCode name with its effort, a Claude Code alias,
+            or an Antigravity name with its effort.
     """
     if start == "opencode-cli":
         command = ["opencode", "run", "--standalone", "--format", "json"]
         command += ["-m", name, PROBE_PROMPT]
+    elif start == "agy-cli":
+        # agy -p takes the next word as its prompt, so -p goes last.
+        command = ["agy", "--model", name, "--output-format", "json"]
+        command += ["-p", PROBE_PROMPT]
     else:
         command = ["claude", "-p", "--model", name]
         command += ["--output-format", "json", PROBE_PROMPT]
@@ -599,7 +709,20 @@ def probe_model(start: str, name: str) -> bool:
         return False
     if start == "opencode-cli":
         return has_opencode_reply(output)
+    if start == "agy-cli":
+        return has_agy_response(output)
     return has_claude_result(output)
+
+
+def has_agy_response(output: str) -> bool:
+    """Report whether ``agy -p`` JSON output is a non-empty success."""
+    try:
+        answer = json.loads(output)
+    except ValueError:
+        return False
+    if not isinstance(answer, dict) or answer.get("status") != "SUCCESS":
+        return False
+    return bool(str(answer.get("response") or "").strip())
 
 
 def has_opencode_reply(output: str) -> bool:
