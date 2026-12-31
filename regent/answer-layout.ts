@@ -69,6 +69,6 @@ export const BOTTOM_HALF = {
 } as const;
 
 /** Returns the rows of the bottom half of a pane `rows` tall. */
-export function halfOf(rows: number): number {
+export function countHalfRows(rows: number): number {
   return Math.floor(rows / 2);
 }

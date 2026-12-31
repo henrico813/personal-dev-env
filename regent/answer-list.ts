@@ -12,7 +12,7 @@ import { decodeKittyPrintable, Key, matchesKey, truncateToWidth } from "@earendi
 import { type AnswerListView, answerFromList, drawEmptyList, drawListNote, drawQuestionList, moveSelection, refreshListView } from "./answer-list-view.ts";
 import type { AnswerActions } from "./answer-screen.ts";
 import type { BoardState, Question } from "./board.ts";
-import { BOTTOM_HALF, halfOf } from "./answer-layout.ts";
+import { BOTTOM_HALF, countHalfRows } from "./answer-layout.ts";
 import { paint } from "./colors.ts";
 import { typeIntoSearch } from "./question-search.ts";
 
@@ -59,14 +59,14 @@ async function showQuestionList(
           // The note comes first, so a short screen cuts the keys and never the note.
           const note = drawListNote(view, width, paint);
           if (view.empty !== null) return [...note, ...drawEmptyList(view.empty, width, paint)].map(cut);
-          const rows = Math.max(1, halfOf(tui.terminal.rows) - note.length);
+          const rows = Math.max(1, countHalfRows(tui.terminal.rows) - note.length);
           return [...note, ...drawQuestionList(view, width, rows, paint)].map(cut);
         },
         invalidate(): void {},
         handleInput(data: string): void {
           view.note = null;
           if (view.search.typing) typeListSearch(view, state, data);
-          else handleListKey(view, data, done, actions);
+          else handleListKey(view, state, data, done, actions);
           tui.requestRender();
         },
       };
@@ -78,7 +78,7 @@ async function showQuestionList(
 }
 
 /** Moves, opens, searches, shows help or closes. Esc clears a kept search before it closes. */
-function handleListKey(view: AnswerListView, data: string, done: (picked: Question | null) => void, actions: AnswerActions): void {
+function handleListKey(view: AnswerListView, state: BoardState, data: string, done: (picked: Question | null) => void, actions: AnswerActions): void {
   const key = decodeKittyPrintable(data) ?? data;
   if (key === "?") {
     // The list would hide help printed into the chat, so `?` closes it first.
@@ -87,7 +87,7 @@ function handleListKey(view: AnswerListView, data: string, done: (picked: Questi
   } else if (key === "/") {
     view.search.typing = true;
   } else if (matchesKey(data, Key.escape) && view.search.query !== "") {
-    clearListSearch(view);
+    clearListSearch(view, state);
   } else if (matchesKey(data, Key.escape)) {
     done(null);
   } else if (matchesKey(data, Key.enter)) {
@@ -108,13 +108,13 @@ function typeListSearch(view: AnswerListView, state: BoardState, data: string): 
   else if (matchesKey(data, Key.backspace)) typeIntoSearch(view.search, "backspace");
   else if (key.length === 1 && key >= " ") typeIntoSearch(view.search, key);
   else return;
-  view.selected = 0;
   refreshListView(view, state);
+  // A new query starts on its first match, not on the row kept by refreshListView.
+  view.selected = 0;
 }
 
-/** Drops the search and shows every question again. */
-function clearListSearch(view: AnswerListView): void {
+/** Drops the search and shows every question again, still on the picked one. */
+function clearListSearch(view: AnswerListView, state: BoardState): void {
   view.search.query = "";
-  view.questions = view.all;
-  view.selected = 0;
+  refreshListView(view, state);
 }

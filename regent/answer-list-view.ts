@@ -134,7 +134,14 @@ export function drawQuestionList(view: AnswerListView, width: number, rows: numb
   const listRoom = Math.max(1, Math.min(LIST_ROWS, rows - top.length - 1 - Math.min(body.length, 2)));
   const list = view.questions.length === 0 ? ["No question matches"] : drawRows(view, listRoom, columns, paint);
   const textRoom = Math.max(0, rows - top.length - list.length - 1);
-  return [...top, ...list, ...body.slice(0, textRoom), keys];
+  return [...top, ...list, ...cutText(body, textRoom), keys];
+}
+
+/** Keeps `room` rows of `body`; when it cuts, the last row says how many rows it cut. */
+function cutText(body: string[], room: number): string[] {
+  if (body.length <= room) return body;
+  const kept = body.slice(0, Math.max(0, room - 1));
+  return [...kept, `↓ ${body.length - kept.length} more`];
 }
 
 /** Rows of the question list that show at once. */

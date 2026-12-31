@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { matchesSearch } from "./question-search.ts";
 
-test("matchesSearch needs every word, in any case", () => {
+describe("matchesSearch", () => {
   const fields = ["PDEV-1288", "Deploy the hub fix?", "Deploy it now or wait."];
 
-  assert.equal(matchesSearch(fields, "deploy FIX"), true);
-  assert.equal(matchesSearch(fields, "deploy laptop"), false);
-  assert.equal(matchesSearch(fields, ""), true);
+  test("requires every word, ignoring case", () => {
+    assert.equal(matchesSearch(fields, "deploy FIX"), true);
+    assert.equal(matchesSearch(fields, "deploy laptop"), false);
+  });
+
+  test("matches everything for an empty query", () => {
+    assert.equal(matchesSearch(fields, ""), true);
+  });
 });

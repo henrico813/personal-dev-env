@@ -152,17 +152,26 @@ describe("answerFromList", () => {
 });
 
 describe("drawQuestionList", () => {
-  test("search keeps only questions that match", async () => {
-    const view = makeListView(await makeSampleState());
+  test("refreshListView keeps only matching questions", async () => {
+    const state = await makeSampleState();
+    const view = makeListView(state);
     view.search.query = "log folder";
 
-    refreshListView(view, await makeSampleState());
+    refreshListView(view, state);
 
     assert.deepEqual(view.questions.map((question) => question.key), ["DEMO-102"]);
+  });
+
+  test("heading counts matches of all questions", async () => {
+    const state = await makeSampleState();
+    const view = makeListView(state);
+    view.search.query = "log folder";
+    refreshListView(view, state);
+
     assert.equal(drawQuestionList(view, 40, 8, paintNothing)[0], "Questions 1 of 2");
   });
 
-  test("shows the picked question's text in 40 columns", async () => {
+  test("shows picked text within 40 columns", async () => {
     const view = makeListView(await makeSampleState());
 
     const rows = drawQuestionList(view, 40, 16, paintNothing);
@@ -171,12 +180,13 @@ describe("drawQuestionList", () => {
     assert.ok(rows.every((row) => row.length <= 40));
   });
 
-  test("fits the rows it is given, keys last", async () => {
+  test("cuts long text, keeping the keys row", async () => {
     const view = makeListView(await makeSampleState());
 
-    const rows = drawQuestionList(view, 40, 6, paintNothing);
+    const rows = drawQuestionList(view, 40, 7, paintNothing);
 
-    assert.equal(rows.length, 6);
-    assert.match(rows.at(-1), /search/);
+    assert.equal(rows.length, 7);
+    assert.match(rows.at(-2), /^↓ \d+ more$/);
+    assert.match(rows.at(-1), /Enter open/);
   });
 });
