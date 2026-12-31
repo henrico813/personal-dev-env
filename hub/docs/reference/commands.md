@@ -212,7 +212,8 @@ It prints one line, or two with a warning, and exits 0. Each report
 version, blocked state, timed message and board crossing prints once.
 So does each failed check, finished request, freed slot and needed
 rebase, also after `hub next` or the watch restarts. `hub watch wake`
-finds those four, and [watch](#watch) lists when one comes late or not at all.
+finds those four, and [watch](#watch) lists when one comes late or
+not at all.
 
 | Line | When |
 | --- | --- |
@@ -939,21 +940,23 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
-| `Handoff PATH` | A note the card gets, with the worker's session. `notes.md` gets a line too. |
-| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, and Pi as `--name`. |
+| `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
+| `Handoff PATH` | A note the card gets, with the worker's session. An agy worker's card gets no session, since Herdr reports no session ID for agy. `notes.md` gets a line too. |
+| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, Pi as `--name`, and agy as `/rename`, sent before the handoff prompt. |
 
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
-| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. | |
+| 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
 | The failed step's | `started NAME, sent the handoff prompt, added the card note, but REASON` | A failure after the start. The line lists each later step that finished. | The hub does the rest by hand. Running it again refuses, since NAME already runs. |
 | 3 | A line that names the cause | With `--successor`, before it changes anything, outside OpenCode, or when no live agent runs the caller's session or that session has no reply to take its model from. | |
 | 3 | `hub cannot launch a successor from a Pi session yet` | With `--successor`, for a Pi caller. | |
-| 2 | An `error:` line | `--successor` with `--model` or `--workspace`. | |
+| 2 | An `error:` line | `--successor` with `--harness`, `--model` or `--workspace`. | |
 
 ### watch
 
@@ -1036,13 +1039,13 @@ waits listed then and sends nothing.
 `hub watch wake` runs one scan. A scan reads the board once and hands
 each running hub its wakeups, the changes its `next` prints as
 `pr check failed`, `request finished`, `capacity available` and
-`rebase needed`. The watch never scans in its own checks, since a board read can take over
-a minute on a large board. The watch starts `hub watch wake` as a
-child instead, a minute after the last scan began or when that one
-ends, whichever is later. After 10 minutes, the watch sends KILL to
-the process group of a scan that still runs. That also ends each
-program the scan runs in its group, such as a `card` that hangs on
-the network drive. The watch log then says
+`rebase needed`. The watch never scans in its own checks, since a
+board read can take over a minute on a large board. The watch starts
+`hub watch wake` as a child instead, a minute after the last scan
+began or when that one ends, whichever is later. After 10 minutes, the
+watch sends KILL to the process group of a scan that still runs. That
+also ends each program the scan runs in its group, such as a `card`
+that hangs on the network drive. The watch log then says
 `wake scan killed after 10 minutes`. The watch does not wait for the
 killed scan. A later check reaps it, and the next scan starts after
 that.
@@ -1056,10 +1059,10 @@ only the last scan's output. A Herdr or board read failure leaves one line in
 nothing alerts on it. When the scan must read the
 request folder and cannot, it hands no line of any kind. A run whose
 log cannot be read is left out, and the scan still exits 0. That run
-may own a check or a request, so the scan then hands only freed slots
-and writes a line to `wake.log` that names the run. It also saves no
-new waiting request, so a request filed and answered while any run's
-log cannot be read prints no line.
+may own a check, a request or a rebase, so the scan then hands only
+freed slots and writes a line to `wake.log` that names the run. It
+also saves no new waiting request, so a request filed and answered
+while any run's log cannot be read prints no line.
 
 - A failed check is a pull request that a card's note links and whose
   checks fail in `~/.cache/prs/list.json`. The job `prs` refreshes
@@ -1103,38 +1106,42 @@ log cannot be read prints no line.
   before saw every slot taken or a todo card became ready since. The
   first scan saves the counts and hands nothing.
 
-When another hub took over a finished auto run with
-[adopt](#adopt), that run's failed checks, finished requests and needed rebases go
-to the adopting run, while it is open. The scan follows one adoption
-only. When the adopting run was itself adopted, the lines wait. A
-line handed to the auto run after its hub's last `next` and before
-the adoption stays in the auto run's log, and no hub prints it.
+When another hub took over a finished auto run with [adopt](#adopt),
+that run's failed checks, finished requests and needed rebases go to
+the adopting run, while it is open. The scan follows one adoption
+only. When the adopting run was itself adopted, the lines wait. A line
+handed to the auto run after its hub's last `next` and before the
+adoption stays in the auto run's log, and no hub prints it.
 
 `hub/wakeups.json` keeps what a scan needs from the one before: the
-failing pull requests it handed, the requests that waited, the
-rebases it handed or saved, and the slot counts with the ready cards. It also keeps each finished request
-and freed slot it handed, by ID and time, as a record that no scan
-reads. So each change is handed once, even
+failing pull requests it handed, the requests that waited, the rebases
+it handed or saved, and the slot counts with the ready cards. It also
+keeps each finished request and freed slot it handed, by ID and time,
+as a record that no scan reads. So each change is handed once, even
 after the watch or `hub next` restarts. A scan saves the file before
 it hands any line, so a run whose log cannot be written loses that
 scan's lines and never gets one twice. The entry of a failing pull
 request stays while it fails, and a scan with a fresh list that no
 longer shows it failing drops it. The entry of a needed rebase stays
 while the board read still finds that card behind or in conflict with
-the same base commit. A rebase that no open run could take is saved
-with `no_hub_since` and handed once an open run has the card's
-worker. The record of a finished request
-or a freed slot is cut after 7 days. A board read that could not list every card hands
-no failed check and no freed slot in that scan. A file that does not
-parse fails every scan, so `wake.log` shows that error, and nothing
-alerts on it. To recover, delete
-`~/.local/state/pde/hub/wakeups.json`. The next scan
-then hands each failing pull request and needed rebase once more,
-forgets the requests that waited and hands no freed slot.
+the same base commit. A handed one stays 7 days after the last read
+that needed it, so only a card left with no check for longer hears of
+the same commit again. A rebase that no open run could take is saved
+with `no_hub_since` and handed once an open run has the card's worker.
+The record of a finished request or a freed slot is cut after 7 days.
+A board read that could not list every card hands no failed check, no
+freed slot and no needed rebase in that scan, and drops no saved
+rebase. A file that does not parse fails every scan, so `wake.log`
+shows that error, and nothing alerts on it. To recover, delete
+`~/.local/state/pde/hub/wakeups.json`. The next scan then hands each
+failing pull request and needed rebase once more, forgets the requests
+that waited and hands no freed slot.
 
 Each scan that reads every run's log also writes the wakeups that no
 running hub could take, one per card, whole to
-`~/.local/state/pde/hub/wake-faults.json`. A scan
+`~/.local/state/pde/hub/wake-faults.json`. A scan with a running
+hub whose card list could not be read writes no file, so the last
+file stands. A scan
 with no running hub saves nothing in `wakeups.json`, so a hub that
 starts later still gets each wakeup.
 

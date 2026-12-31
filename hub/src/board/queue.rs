@@ -26,7 +26,9 @@ use crate::decisions::waits::{
     Fault, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers, list_waits,
     read_pane_lines, read_session_waits, set_gone_sessions,
 };
-use crate::external::cards::{CardBoardCounts, CardError, CardKey, CardNote, ListedCard, Stage};
+use crate::external::cards::{
+    CardBoardCounts, CardError, CardKey, CardList, CardNote, ListedCard, Stage,
+};
 use crate::external::git::{self, GitError, MergeTreeState, WorktreeLists};
 use crate::external::herdr::Agent;
 use crate::external::requests::SavedRequest;
@@ -256,7 +258,7 @@ pub(crate) fn read_reading_with_cards(
     tools: &Tools<'_>,
     hubs: &Hubs,
     time_zone: &TimeZone,
-    listed: Option<Result<Vec<ListedCard>, CardError>>,
+    listed: Option<Result<CardList, CardError>>,
 ) -> Result<BoardReading, HubError> {
     let started = Instant::now();
     let now = Timestamp::now().to_zoned(time_zone.clone());
@@ -326,19 +328,25 @@ pub(crate) fn read_reading_with_cards(
     let away_events = since_events::read_events(&away_runs, &away_feed, time_zone)?;
     // One `card list` call serves the questions and the cards, since
     // it is the slowest part of a read on a large board.
-    let listed = listed.unwrap_or_else(|| tools.cards.list_cards());
+    let listed = listed.unwrap_or_else(|| tools.cards.list_cards_and_skipped());
     let questions = match &listed {
-        Ok(cards) => split_open_items(cards).questions,
+        Ok(list) => split_open_items(&list.cards).questions,
         Err(error) => {
             problems.push(format!("questions: {error}"));
             Vec::new()
         }
     };
     let Some(first_run) = runs.first() else {
-        let cards = listed.unwrap_or_else(|error| {
-            problems.push(format!("cards: {error}"));
-            Vec::new()
-        });
+        let cards = match listed {
+            Ok(list) => {
+                problems.extend(list.describe_skipped());
+                list.cards
+            }
+            Err(error) => {
+                problems.push(format!("cards: {error}"));
+                Vec::new()
+            }
+        };
         let run_stalls =
             add_run_stall_faults(&all_runs, &agents, &cards, &questions, &now, &mut faults);
         let pending = read_pending_requests(tools, now.timestamp(), &mut problems);

@@ -70,7 +70,8 @@ does not list, or when a session runs on another machine.
   take the room first. A hub that runs no auto run starts a card as
   SKILL.md's Cards says. An auto hub starts no card outside its own
   run's list. It starts the next card of its run that has not
-  started, as steps 5 and 6 of the `auto-run` skill say.
+  started: it works out the card's stack and starts its worker, as
+  The auto hub section of the `auto-run` skill says.
 - `rebase needed <KEY>: behind by N` or
   `rebase needed <KEY>: conflict (N files)`: the branch of card
   `<KEY>` lacks N commits of the repository's default branch, or N of
@@ -79,8 +80,8 @@ does not list, or when a session runs on another machine.
   comes and what its check reads. It comes only while a session
   works on the card on this PC, and waits while no open run has that
   session. No second line comes for the same commit of the default
-  branch, even after you send. A line for a newer commit replaces
-  the earlier one, so act on the newest. Act by the case:
+  branch, even after you send. A line for a newer commit makes the
+  earlier one out of date, so act on the newest. Act by the case:
   - Only behind: do nothing, whatever the card's stage. The
     [merge worker](merge-worker.md) merges the pull request's base in
     at merge time. That base is the default branch, or the parent

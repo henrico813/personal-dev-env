@@ -4,6 +4,9 @@
 //! to read first, and the watch starts that command each minute with
 //! `start_scan_when_idle`, so a slow board read never holds up the
 //! watch's checks.
+//!
+//! Each kind of wakeup, such as a failed check, is a `WakeupSource` in
+//! `SOURCES`, and `pass_on_wakeups` hands what each finds.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -19,12 +22,15 @@ use serde::{Deserialize, Serialize};
 use super::{background, faults, find_watched_runs, jobs, names_hub_later};
 use crate::board::Hubs;
 use crate::board::card_state::Readiness;
-use crate::board::pull_request_list::{CheckResult, read_fetch_time, read_pull_requests};
+use crate::board::pull_request_list::{
+    CheckResult, PullRequestLine, read_fetch_time, read_pull_requests,
+};
 use crate::board::queue::{BoardReading, CardLine, read_base_check, read_board_reading};
 use crate::decisions::waits::read_session_waits;
 use crate::external::cards::{CardKey, CardNote, Stage};
 use crate::external::git::{MergeTreeState, WorktreeLists};
 use crate::external::herdr::Agent;
+use crate::external::requests::SavedRequest;
 use crate::shared::events::{self, AddedWorker, Event, EventKind};
 use crate::shared::run_folder::{RunFolder, try_take_file_lock, write_file_whole};
 use crate::shared::wakeups::{CHECK_FAILED_PREFIX, REBASE_NEEDED_PREFIX, Wakeup};
@@ -47,7 +53,9 @@ const SCAN_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// How long the file keeps a finished request that no open run could
 /// take, and the ID of each handed finished request and freed slot. No
 /// scan reads those IDs; they are a record of what was handed. A
-/// failing pull request's entry stays as long as it fails.
+/// failing pull request's entry stays as long as it fails. A needed
+/// rebase's entry stays while its card needs it, and a handed one this
+/// long after the last read that needed it.
 const KEPT_FOR: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// How old the `prs` list may be for its failing checks to count. The
@@ -95,8 +103,10 @@ struct WakeupFile {
     capacity: Option<SeenCapacity>,
 }
 
-/// One wakeup a run was handed, by the ID `Wakeup::make_id` gives, such
-/// as `{"id": "pr-check-failed:demo/app#498", "at": "2026-12-14T18:30:00Z"}`.
+/// One wakeup a run was handed, or a needed rebase saved for a later
+/// hub, by the ID `Wakeup::make_id` gives, such as
+/// `{"id": "pr-check-failed:demo/app#498", "at": "2026-12-14T18:30:00Z"}`.
+/// A handed rebase's `at` is the last read that still needed it.
 #[derive(Debug, Serialize, Deserialize)]
 struct HandedWakeup {
     id: String,
@@ -132,6 +142,104 @@ struct SeenCapacity {
     /// The todo cards that could start.
     ready: Vec<CardKey>,
 }
+
+impl WakeupFile {
+    /// Records `id` as handed at `at`, in place of an older entry.
+    fn record_handed(&mut self, id: String, at: Timestamp) {
+        self.wakeups.retain(|entry| entry.id != id);
+        self.wakeups.push(HandedWakeup {
+            id,
+            at,
+            no_hub_since: None,
+        });
+    }
+}
+
+/// What one scan read in full.
+struct ScanReads {
+    /// Every run's log was read, so the run that owns each session is
+    /// known.
+    has_every_log: bool,
+    /// The `prs` list was saved less than `LIST_FRESH_FOR` ago.
+    has_fresh_list: bool,
+    /// The board read gave every card and its notes.
+    has_every_card: bool,
+}
+
+/// What every source reads in one scan.
+struct Scan<'s> {
+    tools: &'s Tools<'s>,
+    reading: &'s BoardReading,
+    runs: &'s [ScannedRun],
+    now: Timestamp,
+    reads: ScanReads,
+}
+
+/// A wakeup a source found, with the runs whose `hub next` prints it.
+struct FoundWakeup<'s> {
+    wakeup: Wakeup,
+    /// Empty while no open run takes it, such as a handed check whose
+    /// run's hub ended. The scan then hands it to no run.
+    runs: Vec<&'s ScannedRun>,
+    /// The card and fault text shown when `runs` is empty, such as
+    /// `DEMO-12` and `PR #498 fails`. `None` for a wakeup with no card, a
+    /// card with no session, or a pull request a run reads for another card.
+    no_hub: Option<(String, String)>,
+}
+
+/// What a scan with no open run reads to find the cards whose hub
+/// ended. It reads no board.
+struct NoHubScan<'s> {
+    tools: &'s Tools<'s>,
+    local_agents: Vec<&'s Agent>,
+    /// The card each local session's or saved wait's name gives, such as
+    /// `DEMO-12` for `demo-12-impl`.
+    session_cards: BTreeMap<String, CardKey>,
+    notes: BTreeMap<CardKey, CardNote>,
+    now: Timestamp,
+}
+
+/// One kind of wakeup a scan finds, such as a failed check. To add a
+/// kind, implement this for a new type and add it to `SOURCES`.
+trait WakeupSource {
+    /// Tells whether `reads` are full enough to trust what this source
+    /// finds.
+    fn can_trust(&self, reads: &ScanReads) -> bool;
+
+    /// Returns this kind's new wakeups and updates its part of `file`,
+    /// such as the requests that wait.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::File` when a file the source reads cannot be read.
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError>;
+
+    /// Tells whether the saved entry `id` stays past `KEPT_FOR`, which
+    /// only a source that drops its own entries wants.
+    fn is_kept_past_age(&self, _id: &str) -> bool {
+        false
+    }
+
+    /// Adds to `unowned`, by card, what this kind finds for the cards in
+    /// `scan`, for a scan with no open run. A kind with no card, such as
+    /// a freed slot, finds nothing. It is apart from `find_wakeups`, since
+    /// that scan reads no board and changes nothing in `wakeups.json`.
+    fn add_unowned_without_hub(
+        &self,
+        _scan: &NoHubScan<'_>,
+        _unowned: &mut BTreeMap<String, String>,
+        _failures: &mut Vec<HubError>,
+    ) {
+    }
+}
+
+/// Every kind of wakeup, in the order a scan hands them.
+const SOURCES: &[&dyn WakeupSource] =
+    &[&FinishedRequests, &FailedChecks, &FreedSlot, &NeededRebases];
 
 /// Starts `program watch wake` in the background once the scan in
 /// `scan` has ended and `SCAN_EVERY` has passed since it started, with
@@ -188,11 +296,10 @@ pub(super) fn start_scan_when_idle(
 /// `a scan already runs` when another scan holds the lock. A Herdr or
 /// board failure goes to `log` and ends the scan with no error, since
 /// the next scan finds the same changes. A run whose log cannot be read
-/// goes to `log` too, and that scan hands only freed slots, since the
-/// unread run may own a check or a request. With no open run and every
-/// log read, it reads no board, only the cards that local sessions and
-/// saved waits name. A scan that read every log writes what no open
-/// run can take to `wake-faults.json`.
+/// goes to `log` too. With no open run and every log read, it reads no
+/// board, only the cards that local sessions and saved waits name. A
+/// scan that read every log, and every card when a run is open, writes
+/// what no open run can take to `wake-faults.json`.
 ///
 /// # Errors
 ///
@@ -231,6 +338,7 @@ pub fn run_watch_wake(
     }
     let has_every_log = unread.is_empty();
     let has_open_run = runs.iter().any(|run| run.is_open);
+    let at = now.timestamp();
     let mut failures = Vec::new();
     let unowned = if has_open_run {
         // Read before the board, so the list the board read loads is at
@@ -241,26 +349,40 @@ pub fn run_watch_wake(
             Ok(reading) => reading,
             Err(error) => return Ok(finish_scan_without_read(log, &error)),
         };
-        pass_on_wakeups(
-            tools,
-            &reading,
-            &runs,
-            now.timestamp(),
-            fetched,
+        let has_fresh_list =
+            fetched.is_some_and(|fetched| at.duration_since(fetched) < LIST_FRESH_FOR);
+        let has_every_card = !reading
+            .problems
+            .iter()
+            .any(|problem| problem.starts_with(CARDS_PROBLEM));
+        let reads = ScanReads {
             has_every_log,
-            &mut failures,
-        )?
+            has_fresh_list,
+            has_every_card,
+        };
+        let scan = Scan {
+            tools,
+            reading: &reading,
+            runs: &runs,
+            now: at,
+            reads,
+        };
+        let unowned = pass_on_wakeups(&scan, &mut failures)?;
+        // A short card list leaves out the checks, the rebases and the
+        // cards of request filers, so their faults are not known.
+        has_every_card.then_some(unowned)
     } else if has_every_log {
         // No hub would read a wakeup, so the slow board read is left out.
-        find_unowned_without_hub(tools, &agents, now.timestamp(), &mut failures)
+        Some(find_unowned_without_hub(tools, &agents, at, &mut failures))
     } else {
         // An unread run may be open, so no fault is known.
         return Ok(Outcome { lines: Vec::new() });
     };
     // An unread run may own a worker, which would make its fault false.
-    // Then no file is written, and the last one ages out.
-    if has_every_log {
-        faults::save_no_hub_faults(tools.state_folder, &unowned, now.timestamp())?;
+    // Then, as after a short card list, no file is written, and the last
+    // one ages out.
+    if has_every_log && let Some(unowned) = unowned {
+        faults::save_no_hub_faults(tools.state_folder, &unowned, at)?;
     }
     let mut failures = failures.into_iter();
     let Some(first_failure) = failures.next() else {
@@ -280,96 +402,146 @@ fn finish_scan_without_read(log: &mut dyn Write, error: &HubError) -> Outcome {
     Outcome { lines: Vec::new() }
 }
 
-/// Records the wakeups of `reading` in `wakeups.json`, then appends
-/// each to its run's log as a `wakeup_handed` event. `fetched` is when
-/// `prs` got its list, read before the board. Without `has_every_log`,
-/// only a freed slot is handed and no new waiting request is saved, so
-/// a request filed and answered while a log cannot be read prints no
-/// line. A needed rebase with no open run is saved with
-/// `no_hub_since`, and handed once an open run gets its card's worker's
-/// lines. Returns what no open run could take, by card, such as
-/// `DEMO-12` and `PR #498 fails`.
+/// Asks each source in `SOURCES` that can trust this scan's reads for
+/// its wakeups, records the ones a run takes in `wakeups.json`, then
+/// appends each to its runs' logs as a `wakeup_handed` event. Returns
+/// what no open run could take, by card, such as `DEMO-12` and
+/// `PR #498 fails`.
 ///
 /// # Errors
 ///
-/// `HubError::File` when the file or the request folder cannot be read
-/// or written. Nothing is handed then.
+/// `HubError::File` when the file cannot be read or written, or a file
+/// a source reads cannot be read. Nothing is handed then.
 fn pass_on_wakeups(
-    tools: &Tools<'_>,
-    reading: &BoardReading,
-    runs: &[ScannedRun],
-    now: Timestamp,
-    fetched: Option<Timestamp>,
-    has_every_log: bool,
+    scan: &Scan<'_>,
     failures: &mut Vec<HubError>,
 ) -> Result<BTreeMap<String, String>, HubError> {
-    let path = tools.state_folder.join(FOLDER).join(FILE_NAME);
+    let path = scan.tools.state_folder.join(FOLDER).join(FILE_NAME);
     let mut file = read_wakeup_file(&path)?.unwrap_or_default();
+    let mut found = Vec::new();
+    for source in SOURCES {
+        // A source left out keeps its saved state for a later scan.
+        if source.can_trust(&scan.reads) {
+            found.extend(source.find_wakeups(scan, &mut file)?);
+        }
+    }
+    // `SOURCES`' order decides which fault a card keeps.
     let mut unowned = BTreeMap::new();
-    // An unread run may own a check or a request, and another run would
-    // get its line.
-    let mut handed = if has_every_log {
-        find_finished_requests(tools, reading, runs, &mut file, now, &mut unowned)?
-    } else {
-        Vec::new()
-    };
-    let has_every_card = !reading
-        .problems
-        .iter()
-        .any(|problem| problem.starts_with(CARDS_PROBLEM));
-    let has_fresh_list =
-        fetched.is_some_and(|fetched| now.duration_since(fetched) < LIST_FRESH_FOR);
-    if has_every_card {
-        // An old list hands no failure and clears none.
-        if has_fresh_list && has_every_log {
-            handed.extend(find_failed_checks(reading, runs, &mut file, &mut unowned));
-        }
-        // A freed slot has no card, so every run hears of it.
-        if let Some(wakeup) = find_freed_slot(reading, &mut file) {
-            let open = runs.iter().filter(|run| run.is_open);
-            handed.extend(open.map(|run| (run, wakeup.clone())));
-        }
+    let not_taken = found.iter().filter(|found| found.runs.is_empty());
+    for (card, what) in not_taken.filter_map(|found| found.no_hub.clone()) {
+        add_unowned(&mut unowned, &card, what);
     }
-    // A failed card list finds no rebase, and the cut below keeps the
-    // saved ones.
-    let (rebases, needed_rebases) =
-        find_needed_rebases(reading, runs, &mut file, now, &mut unowned);
-    // As with a failed check, an unread run may own the card's worker.
-    if has_every_log {
-        handed.extend(rebases);
-    }
+    let handed = keep_first_taken_of_each_id(found);
+    let now = scan.now;
     file.wakeups.retain(|entry| {
-        let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
-        // Keep a rebase its card still needs, or the next scan hands it
-        // again for the same base commit.
-        let is_needed_rebase = needed_rebases.contains(&entry.id);
-        // A failed card list cannot tell which saved rebases are needed.
-        let is_rebase = entry.id.starts_with(REBASE_NEEDED_PREFIX);
-        let is_unchecked_rebase = is_rebase && !has_every_card;
-        let was_handed = entry.no_hub_since.is_none();
+        let is_kept_by_source = SOURCES
+            .iter()
+            .any(|source| source.is_kept_past_age(&entry.id));
         let is_recent = now.duration_since(entry.at) < KEPT_FOR;
-        is_failed_check || is_needed_rebase || is_unchecked_rebase || (was_handed && is_recent)
+        is_kept_by_source || is_recent
     });
-    for (_, wakeup) in &handed {
-        let id = wakeup.make_id();
-        file.wakeups.retain(|entry| entry.id != id);
-        file.wakeups.push(HandedWakeup {
-            id,
-            at: now,
-            no_hub_since: None,
-        });
+    for found in &handed {
+        file.record_handed(found.wakeup.make_id(), now);
     }
     // Recorded before any is handed, so a failed append loses a line
     // and never prints one twice.
     write_wakeup_file(&path, &file)?;
-    for (run, wakeup) in handed {
-        let id = wakeup.make_id();
-        let kind = EventKind::WakeupHanded { id, wakeup };
-        let appended = events::append_event(&run.run, &Event { at: now, kind });
-        // The other runs still get their wakeups.
-        failures.extend(appended.err());
+    for found in handed {
+        let id = found.wakeup.make_id();
+        for run in found.runs {
+            let kind = EventKind::WakeupHanded {
+                id: id.clone(),
+                wakeup: found.wakeup.clone(),
+            };
+            let appended = events::append_event(&run.run, &Event { at: now, kind });
+            // The other runs still get their wakeups.
+            failures.extend(appended.err());
+        }
     }
     Ok(unowned)
+}
+
+/// Keeps the first found wakeup of each ID that a run takes. A pull
+/// request that two cards link is found twice and handed once.
+fn keep_first_taken_of_each_id(found: Vec<FoundWakeup<'_>>) -> Vec<FoundWakeup<'_>> {
+    let mut ids = BTreeSet::new();
+    let is_first_taken = |found: &FoundWakeup<'_>| {
+        let is_taken = !found.runs.is_empty();
+        // Taken is checked first, so a wakeup no run takes leaves its
+        // ID to another card's.
+        is_taken && ids.insert(found.wakeup.make_id())
+    };
+    found.into_iter().filter(is_first_taken).collect()
+}
+
+/// Adds what no open run could take for `card`, keeping the first found
+/// for a card, since one fault names each card.
+fn add_unowned(unowned: &mut BTreeMap<String, String>, card: &str, what: String) {
+    unowned.entry(card.to_owned()).or_insert(what);
+}
+
+/// Returns what no run can take, by card, as `pass_on_wakeups` does,
+/// for a scan with no open run. Each source in `SOURCES` adds its own
+/// from one `NoHubScan`. It records nothing in `wakeups.json`, so a run
+/// that claims the worker later is still handed each wakeup. A file
+/// that cannot be read adds its error to `failures`, and a card that
+/// cannot be read is left out.
+fn find_unowned_without_hub(
+    tools: &Tools<'_>,
+    agents: &[Agent],
+    now: Timestamp,
+    failures: &mut Vec<HubError>,
+) -> BTreeMap<String, String> {
+    let local_agents: Vec<&Agent> = agents
+        .iter()
+        .filter(|agent| agent.machine.is_none())
+        .collect();
+    let session_cards = list_session_cards(tools, &local_agents, failures);
+    let mut unowned = BTreeMap::new();
+    if session_cards.is_empty() {
+        return unowned;
+    }
+    let keys: BTreeSet<CardKey> = session_cards.values().cloned().collect();
+    let keys: Vec<CardKey> = keys.into_iter().collect();
+    // A name of a key's shape may name no card, so a failed read only
+    // leaves that name out.
+    let notes: BTreeMap<CardKey, CardNote> = keys
+        .iter()
+        .cloned()
+        .zip(tools.cards.read_cards(&keys))
+        .filter_map(|(key, note)| Some((key, note.ok()?)))
+        .collect();
+    let scan = NoHubScan {
+        tools,
+        local_agents,
+        session_cards,
+        notes,
+        now,
+    };
+    // Same order as `pass_on_wakeups`, since a card keeps its first fault.
+    for source in SOURCES {
+        source.add_unowned_without_hub(&scan, &mut unowned, failures);
+    }
+    unowned
+}
+
+/// Returns the card that each local session's name gives, and each
+/// saved wait's session too, since a wait can outlast its tab.
+fn list_session_cards(
+    tools: &Tools<'_>,
+    local_agents: &[&Agent],
+    failures: &mut Vec<HubError>,
+) -> BTreeMap<String, CardKey> {
+    let mut names: Vec<String> = local_agents
+        .iter()
+        .map(|agent| agent.name.clone())
+        .collect();
+    match read_session_waits(tools.state_folder) {
+        Ok(saved) => names.extend(saved.waits.into_iter().map(|wait| wait.session)),
+        Err(error) => failures.push(error),
+    }
+    let find_card = |name: String| CardKey::find_in_name(&name).map(|key| (name, key));
+    names.into_iter().filter_map(find_card).collect()
 }
 
 /// For each run in `runs_folder` whose log names a hub, reads its hubs,
@@ -475,461 +647,381 @@ fn find_reading_run<'a>(runs: &'a [ScannedRun], owner: &'a ScannedRun) -> Option
     Some(adopter.unwrap_or(owner)).filter(|run| run.is_open)
 }
 
-/// Returns a wakeup for each card whose branch is behind its base or
-/// conflicts with it in text, with the open run that gets the card's
-/// worker's lines, and the ID of every rebase this read still needs. A
-/// card and base commit that was handed gives no second wakeup. With
-/// no such run, the rebase is saved in the file with `no_hub_since`,
-/// which keeps its first time. A structural conflict gives none, since
-/// the user settles it.
-fn find_needed_rebases<'a>(
-    reading: &BoardReading,
-    runs: &'a [ScannedRun],
-    file: &mut WakeupFile,
-    now: Timestamp,
-    unowned: &mut BTreeMap<String, String>,
-) -> (Vec<(&'a ScannedRun, Wakeup)>, BTreeSet<String>) {
-    let mut needed = BTreeSet::new();
-    let mut found = Vec::new();
-    for card in &reading.cards {
-        let Some(check) = reading.base_checks.get(&card.key) else {
-            continue;
+/// Pull requests a card links whose checks fail now and that no scan
+/// has handed since they last turned to fails, each for the run that
+/// gets the card's worker's lines. The file keeps a failing pull
+/// request's entry until a read no longer lists it as failing, so a
+/// second failure after a fix is handed again.
+struct FailedChecks;
+
+impl WakeupSource for FailedChecks {
+    // An old list hands no failure and clears none. An unread log may
+    // own the card's worker, and another run would get the line.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_card && reads.has_fresh_list && reads.has_every_log
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let reading = scan.reading;
+        // Without the list, no pull request is known to fail or to be fixed.
+        let Some(pull_requests) = &reading.pull_requests else {
+            return Ok(Vec::new());
         };
-        let is_behind = matches!(check.state, MergeTreeState::CleanBehind { .. });
-        let has_text_conflict = matches!(check.state, MergeTreeState::TextConflict { .. });
-        if !is_behind && !has_text_conflict {
-            continue;
+        let mut failing = BTreeSet::new();
+        // A pull request that two cards link has one ID, so while a run
+        // reads it for one card, it is no card's fault.
+        let mut read_ids = BTreeSet::new();
+        let mut found = Vec::new();
+        for card in &reading.cards {
+            let links = reading.notes.get(&card.key).map(|note| note.prs.as_slice());
+            let links = links.unwrap_or_default();
+            for line in filter_failing_linked(pull_requests, links) {
+                let wakeup = Wakeup::PrCheckFailed {
+                    card: card.key.as_str().to_owned(),
+                    repo: line.name_with_owner.clone(),
+                    pr: line.number,
+                };
+                let id = wakeup.make_id();
+                // A failed check goes to the run that has the worker now.
+                let owner = find_owning_run(scan.runs, &card.workers, Timestamp::MAX);
+                let reader = owner.and_then(|owner| find_reading_run(scan.runs, owner));
+                let has_reader = reader.is_some();
+                if has_reader {
+                    read_ids.insert(id.clone());
+                }
+                let was_failing = file.wakeups.iter().any(|entry| entry.id == id);
+                failing.insert(id);
+                // A handed check is never handed again, but once no open
+                // run reads its card, it is a fault.
+                let was_handed_to_reader = was_failing && has_reader;
+                if was_handed_to_reader {
+                    continue;
+                }
+                let runs = reader.into_iter().collect();
+                // A card with no session lost no hub.
+                let has_workers = !card.workers.is_empty();
+                let what = format!("PR #{} fails", line.number);
+                let no_hub = has_workers.then(|| (card.key.as_str().to_owned(), what));
+                found.push(FoundWakeup {
+                    wakeup,
+                    runs,
+                    no_hub,
+                });
+            }
         }
-        let wakeup = Wakeup::RebaseNeeded {
-            card: card.key.as_str().to_owned(),
-            state: check.state.clone(),
-            base_commit: check.base_commit.clone(),
+        for found in &mut found {
+            let is_read_for_a_card = read_ids.contains(&found.wakeup.make_id());
+            if is_read_for_a_card {
+                found.no_hub = None;
+            }
+        }
+        file.wakeups.retain(|entry| {
+            let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
+            !is_failed_check || failing.contains(&entry.id)
+        });
+        Ok(found)
+    }
+
+    // `find_wakeups` drops the entry once its pull request stops failing.
+    fn is_kept_past_age(&self, id: &str) -> bool {
+        id.starts_with(CHECK_FAILED_PREFIX)
+    }
+
+    // Adds the first failing pull request that each read card links,
+    // from a `prs` list fetched in the last 30 minutes.
+    fn add_unowned_without_hub(
+        &self,
+        scan: &NoHubScan<'_>,
+        unowned: &mut BTreeMap<String, String>,
+        _failures: &mut Vec<HubError>,
+    ) {
+        let tools = scan.tools;
+        let has_fresh_list = read_fetch_time(tools.pr_list)
+            .is_some_and(|fetched| scan.now.duration_since(fetched) < LIST_FRESH_FOR);
+        if !has_fresh_list {
+            return;
+        }
+        let Some(pull_requests) = read_pull_requests(tools.pr_list) else {
+            return;
         };
-        let id = wakeup.make_id();
-        needed.insert(id.clone());
-        let saved = file.wakeups.iter().find(|entry| entry.id == id);
-        let is_saved = saved.is_some();
-        let was_handed = saved.is_some_and(|entry| entry.no_hub_since.is_none());
-        if was_handed {
-            continue;
-        }
-        // Like a failed check, a rebase goes to the run that has the
-        // worker now, so a saved one reaches a hub that starts later.
-        let owner = find_owning_run(runs, &card.workers, Timestamp::MAX);
-        let reader = owner.and_then(|owner| find_reading_run(runs, owner));
-        if reader.is_none() {
-            add_unowned(unowned, card.key.as_str(), "needs a rebase".to_owned());
-        }
-        match reader {
-            Some(run) => found.push((run, wakeup)),
-            None if is_saved => {}
-            None => file.wakeups.push(HandedWakeup {
-                id,
-                at: now,
-                no_hub_since: Some(now),
-            }),
+        for (key, note) in &scan.notes {
+            let failing = filter_failing_linked(&pull_requests, &note.prs).next();
+            if let Some(line) = failing {
+                add_unowned(unowned, key.as_str(), format!("PR #{} fails", line.number));
+            }
         }
     }
-    (found, needed)
 }
 
-/// Returns a wakeup for each pull request a card links whose checks
-/// fail now and that no scan has handed since they last turned to
-/// fails, with the run that gets the card's worker's lines. The file
-/// keeps a failing pull request's entry until a read no longer lists it
-/// as failing, so a second failure after a fix is handed again.
-fn find_failed_checks<'a>(
-    reading: &BoardReading,
-    runs: &'a [ScannedRun],
-    file: &mut WakeupFile,
-    unowned: &mut BTreeMap<String, String>,
-) -> Vec<(&'a ScannedRun, Wakeup)> {
-    // Without the list, no pull request is known to fail or to be fixed.
-    let Some(pull_requests) = &reading.pull_requests else {
-        return Vec::new();
-    };
-    let mut failing = BTreeSet::new();
-    let mut found: Vec<(&ScannedRun, Wakeup)> = Vec::new();
-    for card in &reading.cards {
-        let links = reading.notes.get(&card.key).map(|note| note.prs.as_slice());
-        let links = links.unwrap_or_default();
-        let fails_for_card = pull_requests.iter().filter(|line| {
-            let fails = line.check == CheckResult::Fails;
-            let is_linked = links.iter().any(|link| line.is_named_by(link));
-            fails && is_linked
-        });
-        for line in fails_for_card {
-            let wakeup = Wakeup::PrCheckFailed {
-                card: card.key.as_str().to_owned(),
-                repo: line.name_with_owner.clone(),
-                pr: line.number,
+/// Returns the lines of `pull_requests` whose checks fail and that one
+/// of `links` names, such as `https://github.com/demo/app/pull/498`.
+fn filter_failing_linked<'a>(
+    pull_requests: &'a [PullRequestLine],
+    links: &'a [String],
+) -> impl Iterator<Item = &'a PullRequestLine> {
+    pull_requests.iter().filter(move |line| {
+        let fails = line.check == CheckResult::Fails;
+        let is_linked = links.iter().any(|link| line.is_named_by(link));
+        fails && is_linked
+    })
+}
+
+/// Approval requests that were pending at the last read and have
+/// finished, each for the run of the session that filed it. It saves
+/// the requests pending now. A request that is approved or running is
+/// kept until it ends, and a finished one whose run is not open until
+/// `KEPT_FOR` after the request last changed.
+struct FinishedRequests;
+
+impl WakeupSource for FinishedRequests {
+    // An unread log may own the filer, and another run would get the
+    // line. No new request is saved then, so one filed and answered
+    // while a log cannot be read prints no line.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_log
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let reading = scan.reading;
+        let runs = scan.runs;
+        let now = scan.now;
+        let saved = &file.pending_requests;
+        let find_saved = |id: &str| saved.iter().find(|entry| entry.id == id);
+        let mut pending: Vec<PendingRequest> = reading
+            .approvals
+            .iter()
+            .map(|line| {
+                let saved = find_saved(&line.id);
+                // A filer that ended while its request waited is still known.
+                let saved_session = saved.and_then(|entry| entry.session.clone());
+                let session = line.session.clone().or(saved_session);
+                let seen = saved.map_or(now, |entry| entry.seen);
+                // Each scan looks for the owning run until one is found. A
+                // run that is not open is saved too, so the request waits
+                // for it.
+                let saved_run = saved.and_then(|entry| entry.run.clone());
+                let run = saved_run.or_else(|| {
+                    find_owning_run(runs, session.as_slice(), seen)
+                        .map(|owner| owner.run.path().to_owned())
+                });
+                PendingRequest {
+                    id: line.id.clone(),
+                    session,
+                    seen,
+                    run,
+                }
+            })
+            .collect();
+        let is_listed = |id: &str| reading.approvals.iter().any(|line| line.id == id);
+        let left: Vec<&PendingRequest> =
+            saved.iter().filter(|entry| !is_listed(&entry.id)).collect();
+        let mut found = Vec::new();
+        if left.is_empty() {
+            file.pending_requests = pending;
+            return Ok(found);
+        }
+        let listed = scan
+            .tools
+            .requests
+            .list_saved_requests(now)
+            .map_err(|source| HubError::File {
+                path: scan.tools.requests.folder().to_owned(),
+                source,
+            })?;
+        let find_request = |id: &str| listed.requests.iter().find(|request| request.id == id);
+        for entry in left {
+            let Some(request) = find_request(&entry.id) else {
+                // A file that did not parse may be this request, half written.
+                if listed.bad_files > 0 {
+                    pending.push(entry.clone());
+                }
+                continue;
             };
-            let id = wakeup.make_id();
-            let was_failing = file.wakeups.iter().any(|entry| entry.id == id);
-            // A pull request that two cards link is handed once.
-            let was_handed = found.iter().any(|(_, handed)| handed.make_id() == id);
-            failing.insert(id);
-            if was_failing || was_handed {
+            if !has_request_finished(request) {
+                pending.push(entry.clone());
                 continue;
             }
-            // A failed check goes to the run that has the worker now.
-            // While that run is not open, nothing is recorded, so a
-            // later scan hands it.
-            let owner = find_owning_run(runs, &card.workers, Timestamp::MAX);
-            match owner.and_then(|owner| find_reading_run(runs, owner)) {
-                Some(run) => found.push((run, wakeup)),
-                // A card with no session lost no hub.
-                None if card.workers.is_empty() => {}
-                None => add_unowned(
-                    unowned,
-                    card.key.as_str(),
-                    format!("PR #{} fails", line.number),
-                ),
-            }
-        }
-    }
-    file.wakeups.retain(|entry| {
-        let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
-        !is_failed_check || failing.contains(&entry.id)
-    });
-    found
-}
-
-/// Returns a wakeup for each request that was pending at the last read
-/// and has finished, with the run of the session that filed it, and
-/// saves the requests pending now. A request that is approved or
-/// running is kept until it ends, and a finished one whose run is not
-/// open until `KEPT_FOR` after the request last changed.
-fn find_finished_requests<'a>(
-    tools: &Tools<'_>,
-    reading: &BoardReading,
-    runs: &'a [ScannedRun],
-    file: &mut WakeupFile,
-    now: Timestamp,
-    unowned: &mut BTreeMap<String, String>,
-) -> Result<Vec<(&'a ScannedRun, Wakeup)>, HubError> {
-    let saved = &file.pending_requests;
-    let find_saved = |id: &str| saved.iter().find(|entry| entry.id == id);
-    let mut pending: Vec<PendingRequest> = reading
-        .approvals
-        .iter()
-        .map(|line| {
-            let saved = find_saved(&line.id);
-            // A filer that ended while its request waited is still known.
-            let saved_session = saved.and_then(|entry| entry.session.clone());
-            let session = line.session.clone().or(saved_session);
-            let seen = saved.map_or(now, |entry| entry.seen);
-            // Each scan looks for the owning run until one is found. A
-            // run that is not open is saved too, so the request waits
-            // for it.
-            let saved_run = saved.and_then(|entry| entry.run.clone());
-            let run = saved_run.or_else(|| {
-                find_owning_run(runs, session.as_slice(), seen)
-                    .map(|owner| owner.run.path().to_owned())
-            });
-            PendingRequest {
-                id: line.id.clone(),
-                session,
-                seen,
-                run,
-            }
-        })
-        .collect();
-    let is_listed = |id: &str| reading.approvals.iter().any(|line| line.id == id);
-    let left: Vec<&PendingRequest> = saved.iter().filter(|entry| !is_listed(&entry.id)).collect();
-    let mut found = Vec::new();
-    if left.is_empty() {
-        file.pending_requests = pending;
-        return Ok(found);
-    }
-    let listed = tools
-        .requests
-        .list_saved_requests(now)
-        .map_err(|source| HubError::File {
-            path: tools.requests.folder().to_owned(),
-            source,
-        })?;
-    let find_request = |id: &str| listed.requests.iter().find(|request| request.id == id);
-    for entry in left {
-        let Some(request) = find_request(&entry.id) else {
-            // A file that did not parse may be this request, half written.
-            if listed.bad_files > 0 {
-                pending.push(entry.clone());
-            }
-            continue;
-        };
-        let has_finished = !request.is_open && !request.may_be_open;
-        if !has_finished {
-            pending.push(entry.clone());
-            continue;
-        }
-        // While the owning run is not open, the request waits for it,
-        // since another run with the filer's name never filed it.
-        let owner = match entry.run.as_deref() {
-            Some(path) => runs.iter().find(|run| run.run.path() == path),
-            None => find_owning_run(runs, entry.session.as_slice(), entry.seen),
-        };
-        if let Some(run) = owner.and_then(|owner| find_reading_run(runs, owner)) {
+            // While the owning run is not open, the request waits for it,
+            // since another run with the filer's name never filed it.
+            let owner = match entry.run.as_deref() {
+                Some(path) => runs.iter().find(|run| run.run.path() == path),
+                None => find_owning_run(runs, entry.session.as_slice(), entry.seen),
+            };
             let wakeup = Wakeup::RequestFinished {
                 ref_id: request.reference(),
                 state: request.state.clone(),
                 summary: request.summary.clone(),
             };
-            found.push((run, wakeup));
-            continue;
-        }
-        let is_recent = request
-            .changed
-            .is_some_and(|changed| now.duration_since(changed) < KEPT_FOR);
-        if !is_recent {
-            continue;
-        }
-        pending.push(entry.clone());
-        // A run that adopted the filer after `seen` gets no wakeup, but
-        // the request has a hub now, so it raises no fault either.
-        let live_owner = find_owning_run(runs, entry.session.as_slice(), Timestamp::MAX);
-        let live_reader = live_owner.and_then(|owner| find_reading_run(runs, owner));
-        if live_reader.is_some() {
-            continue;
-        }
-        // A request names no card, so the filer's card stands for it.
-        let filer = entry.session.as_deref();
-        let filer_card = reading.cards.iter().find(|card| {
-            let is_filer = |worker: &String| Some(worker.as_str()) == filer;
-            card.workers.iter().any(is_filer)
-        });
-        if let Some(card) = filer_card {
-            let what = format!("request {} {}", request.reference(), request.state);
-            add_unowned(unowned, card.key.as_str(), what);
-        }
-    }
-    file.pending_requests = pending;
-    Ok(found)
-}
-
-/// Adds what no open run could take for `card`, keeping the first found
-/// for a card, since one fault names each card.
-fn add_unowned(unowned: &mut BTreeMap<String, String>, card: &str, what: String) {
-    unowned.entry(card.to_owned()).or_insert(what);
-}
-
-/// Returns what no run can take, by card, as `pass_on_wakeups` does,
-/// for a scan with no open run. It reads only the cards that the names
-/// of local sessions and saved waits give, such as `DEMO-12` for
-/// `demo-12-impl`. It records nothing in `wakeups.json`, so a run that
-/// claims the worker later is still handed each wakeup. A file that
-/// cannot be read adds its error to `failures`, and a card that cannot
-/// be read is left out.
-fn find_unowned_without_hub(
-    tools: &Tools<'_>,
-    agents: &[Agent],
-    now: Timestamp,
-    failures: &mut Vec<HubError>,
-) -> BTreeMap<String, String> {
-    let local_agents: Vec<&Agent> = agents
-        .iter()
-        .filter(|agent| agent.machine.is_none())
-        .collect();
-    let session_cards = list_session_cards(tools, &local_agents, failures);
-    let mut unowned = BTreeMap::new();
-    if session_cards.is_empty() {
-        return unowned;
-    }
-    let keys: BTreeSet<CardKey> = session_cards.values().cloned().collect();
-    let keys: Vec<CardKey> = keys.into_iter().collect();
-    // A name of a key's shape may name no card, so a failed read only
-    // leaves that name out.
-    let notes: BTreeMap<CardKey, CardNote> = keys
-        .iter()
-        .cloned()
-        .zip(tools.cards.read_cards(&keys))
-        .filter_map(|(key, note)| Some((key, note.ok()?)))
-        .collect();
-    // Same order as `pass_on_wakeups`, since a card keeps its first fault.
-    add_finished_requests_without_hub(tools, &session_cards, &notes, now, &mut unowned, failures);
-    add_failed_checks_without_hub(tools, &notes, now, &mut unowned);
-    add_rebases_without_hub(
-        &local_agents,
-        &session_cards,
-        &notes,
-        &mut unowned,
-        failures,
-    );
-    unowned
-}
-
-/// Returns the card that each local session's name gives, and each
-/// saved wait's session too, since a wait can outlast its tab.
-fn list_session_cards(
-    tools: &Tools<'_>,
-    local_agents: &[&Agent],
-    failures: &mut Vec<HubError>,
-) -> BTreeMap<String, CardKey> {
-    let mut names: Vec<String> = local_agents
-        .iter()
-        .map(|agent| agent.name.clone())
-        .collect();
-    match read_session_waits(tools.state_folder) {
-        Ok(saved) => names.extend(saved.waits.into_iter().map(|wait| wait.session)),
-        Err(error) => failures.push(error),
-    }
-    let find_card = |name: String| CardKey::find_in_name(&name).map(|key| (name, key));
-    names.into_iter().filter_map(find_card).collect()
-}
-
-/// Adds each request that a scan with a hub saved as pending and that
-/// has finished since, when a session of a read card filed it. A
-/// request filed after the last such scan is not known here.
-fn add_finished_requests_without_hub(
-    tools: &Tools<'_>,
-    session_cards: &BTreeMap<String, CardKey>,
-    notes: &BTreeMap<CardKey, CardNote>,
-    now: Timestamp,
-    unowned: &mut BTreeMap<String, String>,
-    failures: &mut Vec<HubError>,
-) {
-    let path = tools.state_folder.join(FOLDER).join(FILE_NAME);
-    let file = match read_wakeup_file(&path) {
-        Ok(file) => file.unwrap_or_default(),
-        Err(error) => {
-            failures.push(error);
-            return;
-        }
-    };
-    let mut filed = Vec::new();
-    for entry in &file.pending_requests {
-        let card = entry
-            .session
-            .as_ref()
-            .and_then(|filer| session_cards.get(filer));
-        let card = card.filter(|key| notes.contains_key(*key));
-        filed.extend(card.map(|key| (entry, key)));
-    }
-    if filed.is_empty() {
-        return;
-    }
-    let listed = match tools.requests.list_saved_requests(now) {
-        Ok(listed) => listed,
-        Err(source) => {
-            let path = tools.requests.folder().to_owned();
-            failures.push(HubError::File { path, source });
-            return;
-        }
-    };
-    for (entry, key) in filed {
-        let request = listed
-            .requests
-            .iter()
-            .find(|request| request.id == entry.id);
-        let Some(request) = request else {
-            continue;
-        };
-        let has_finished = !request.is_open && !request.may_be_open;
-        let is_recent = request
-            .changed
-            .is_some_and(|changed| now.duration_since(changed) < KEPT_FOR);
-        if has_finished && is_recent {
-            let what = format!("request {} {}", request.reference(), request.state);
-            add_unowned(unowned, key.as_str(), what);
-        }
-    }
-}
-
-/// Adds the first failing pull request that each read card links, from
-/// a `prs` list fetched in the last 30 minutes.
-fn add_failed_checks_without_hub(
-    tools: &Tools<'_>,
-    notes: &BTreeMap<CardKey, CardNote>,
-    now: Timestamp,
-    unowned: &mut BTreeMap<String, String>,
-) {
-    let has_fresh_list = read_fetch_time(tools.pr_list)
-        .is_some_and(|fetched| now.duration_since(fetched) < LIST_FRESH_FOR);
-    if !has_fresh_list {
-        return;
-    }
-    let Some(pull_requests) = read_pull_requests(tools.pr_list) else {
-        return;
-    };
-    for (key, note) in notes {
-        let failing = pull_requests.iter().find(|line| {
-            let fails = line.check == CheckResult::Fails;
-            let is_linked = note.prs.iter().any(|link| line.is_named_by(link));
-            fails && is_linked
-        });
-        if let Some(line) = failing {
-            add_unowned(unowned, key.as_str(), format!("PR #{} fails", line.number));
-        }
-    }
-}
-
-/// Adds each active or in-review read card whose branch, in a local
-/// session's worktree, is behind its base or conflicts with it in
-/// text, as the board read checks it.
-fn add_rebases_without_hub(
-    local_agents: &[&Agent],
-    session_cards: &BTreeMap<String, CardKey>,
-    notes: &BTreeMap<CardKey, CardNote>,
-    unowned: &mut BTreeMap<String, String>,
-    failures: &mut Vec<HubError>,
-) {
-    let mut lists = WorktreeLists::default();
-    for agent in local_agents {
-        let Some(key) = session_cards.get(&agent.name) else {
-            continue;
-        };
-        let stage = notes.get(key).and_then(|note| note.stage);
-        let is_worked_on = matches!(stage, Some(Stage::Active | Stage::InReview));
-        if !is_worked_on {
-            continue;
-        }
-        let check = match read_base_check(&mut lists, agent, key) {
-            Ok(Some(check)) => check,
-            Ok(None) => continue,
-            Err(error) => {
-                failures.push(HubError::NotDone(format!("git: {error}")));
+            if let Some(run) = owner.and_then(|owner| find_reading_run(runs, owner)) {
+                found.push(FoundWakeup {
+                    wakeup,
+                    runs: vec![run],
+                    no_hub: None,
+                });
                 continue;
             }
+            if !is_request_recent(request, now) {
+                continue;
+            }
+            pending.push(entry.clone());
+            // A run that adopted the filer after `seen` gets no wakeup, but
+            // the request has a hub now, so it raises no fault either.
+            let live_owner = find_owning_run(runs, entry.session.as_slice(), Timestamp::MAX);
+            let live_reader = live_owner.and_then(|owner| find_reading_run(runs, owner));
+            if live_reader.is_some() {
+                continue;
+            }
+            // A request names no card, so the filer's card stands for it.
+            let filer = entry.session.as_deref();
+            let filer_card = reading.cards.iter().find(|card| {
+                let is_filer = |worker: &String| Some(worker.as_str()) == filer;
+                card.workers.iter().any(is_filer)
+            });
+            if let Some(card) = filer_card {
+                let what = format!("request {} {}", request.reference(), request.state);
+                found.push(FoundWakeup {
+                    wakeup,
+                    runs: Vec::new(),
+                    no_hub: Some((card.key.as_str().to_owned(), what)),
+                });
+            }
+        }
+        file.pending_requests = pending;
+        Ok(found)
+    }
+
+    // Adds each request that a scan with a hub saved as pending and that
+    // has finished since, when a session of a read card filed it. A
+    // request filed after the last such scan is not known here.
+    fn add_unowned_without_hub(
+        &self,
+        scan: &NoHubScan<'_>,
+        unowned: &mut BTreeMap<String, String>,
+        failures: &mut Vec<HubError>,
+    ) {
+        let tools = scan.tools;
+        let path = tools.state_folder.join(FOLDER).join(FILE_NAME);
+        let file = match read_wakeup_file(&path) {
+            Ok(file) => file.unwrap_or_default(),
+            Err(error) => {
+                failures.push(error);
+                return;
+            }
         };
-        let needs_rebase = matches!(
-            check.state,
-            MergeTreeState::CleanBehind { .. } | MergeTreeState::TextConflict { .. }
-        );
-        if needs_rebase {
-            add_unowned(unowned, key.as_str(), "needs a rebase".to_owned());
+        let mut filed = Vec::new();
+        for entry in &file.pending_requests {
+            let card = entry
+                .session
+                .as_ref()
+                .and_then(|filer| scan.session_cards.get(filer));
+            let card = card.filter(|key| scan.notes.contains_key(*key));
+            filed.extend(card.map(|key| (entry, key)));
+        }
+        if filed.is_empty() {
+            return;
+        }
+        let listed = match tools.requests.list_saved_requests(scan.now) {
+            Ok(listed) => listed,
+            Err(source) => {
+                let path = tools.requests.folder().to_owned();
+                failures.push(HubError::File { path, source });
+                return;
+            }
+        };
+        for (entry, key) in filed {
+            let request = listed
+                .requests
+                .iter()
+                .find(|request| request.id == entry.id);
+            let Some(request) = request else {
+                continue;
+            };
+            let has_finished = has_request_finished(request);
+            let is_recent = is_request_recent(request, scan.now);
+            if has_finished && is_recent {
+                let what = format!("request {} {}", request.reference(), request.state);
+                add_unowned(unowned, key.as_str(), what);
+            }
         }
     }
 }
 
-/// Returns a wakeup when a worker slot is free and either every slot
-/// was taken at the last read or a todo card became ready since, and
-/// saves this read's slots and ready cards. The first read saves them
-/// and gives nothing.
-fn find_freed_slot(reading: &BoardReading, file: &mut WakeupFile) -> Option<Wakeup> {
-    let board = reading.board.as_ref()?;
-    let ready: Vec<CardKey> = reading
-        .cards
-        .iter()
-        .filter(|card| is_ready_todo(card))
-        .map(|card| card.key.clone())
-        .collect();
-    let has_room = board.active < board.active_limit;
-    let wakeup = Wakeup::CapacityAvailable {
-        active: board.active,
-        limit: board.active_limit,
-        ready_todo: ready.len(),
-    };
-    let saved = file.capacity.take();
-    let was_full = saved.as_ref().is_some_and(|saved| saved.full);
-    let has_new_ready_card = saved
-        .as_ref()
-        .is_some_and(|saved| ready.iter().any(|key| !saved.ready.contains(key)));
-    file.capacity = Some(SeenCapacity {
-        full: !has_room,
-        ready,
-    });
-    let is_news = was_full || has_new_ready_card;
-    (has_room && is_news).then_some(wakeup)
+/// Tells whether `request` is no longer open and cannot be, such as a
+/// request that ran.
+fn has_request_finished(request: &SavedRequest) -> bool {
+    !request.is_open && !request.may_be_open
+}
+
+/// Tells whether `request` changed less than `KEPT_FOR` before `now`.
+fn is_request_recent(request: &SavedRequest, now: Timestamp) -> bool {
+    request
+        .changed
+        .is_some_and(|changed| now.duration_since(changed) < KEPT_FOR)
+}
+
+/// A worker slot that is free now, when every slot was taken at the
+/// last read or a todo card became ready since. It saves this read's
+/// slots and ready cards, so the first read saves them and finds
+/// nothing.
+struct FreedSlot;
+
+impl WakeupSource for FreedSlot {
+    // A short card list would make every ready card look new.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_card
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let Some(board) = scan.reading.board.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let ready: Vec<CardKey> = scan
+            .reading
+            .cards
+            .iter()
+            .filter(|card| is_ready_todo(card))
+            .map(|card| card.key.clone())
+            .collect();
+        let has_room = board.active < board.active_limit;
+        let wakeup = Wakeup::CapacityAvailable {
+            active: board.active,
+            limit: board.active_limit,
+            ready_todo: ready.len(),
+        };
+        let saved = file.capacity.take();
+        let was_full = saved.as_ref().is_some_and(|saved| saved.full);
+        let has_new_ready_card = saved
+            .as_ref()
+            .is_some_and(|saved| ready.iter().any(|key| !saved.ready.contains(key)));
+        file.capacity = Some(SeenCapacity {
+            full: !has_room,
+            ready,
+        });
+        let is_news = was_full || has_new_ready_card;
+        let is_found = has_room && is_news;
+        if !is_found {
+            return Ok(Vec::new());
+        }
+        // A freed slot has no card, so every open run hears of it.
+        let runs = scan.runs.iter().filter(|run| run.is_open).collect();
+        Ok(vec![FoundWakeup {
+            wakeup,
+            runs,
+            no_hub: None,
+        }])
+    }
 }
 
 /// Tells whether the card is a todo card that could start now.
@@ -938,6 +1030,140 @@ fn is_ready_todo(card: &CardLine) -> bool {
     let state = card.state.as_ref();
     let is_ready = state.is_some_and(|state| state.readiness == Readiness::Ready);
     is_todo && is_ready
+}
+
+/// Cards whose branch is behind its base or conflicts with it in text,
+/// each for the run that gets the card's worker's lines, once per card
+/// and base commit. With no such run, the rebase is saved with
+/// `no_hub_since`, which keeps its first time, and handed once a run
+/// gets the worker's lines. A structural conflict gives none, since the
+/// user settles it.
+struct NeededRebases;
+
+impl WakeupSource for NeededRebases {
+    // An unread log may own the card's worker. A short card list cannot
+    // tell which saved rebases are still needed.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_log && reads.has_every_card
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let reading = scan.reading;
+        let runs = scan.runs;
+        let now = scan.now;
+        let mut needed = BTreeSet::new();
+        let mut found = Vec::new();
+        for card in &reading.cards {
+            let Some(check) = reading.base_checks.get(&card.key) else {
+                continue;
+            };
+            if !is_rebase_needed(&check.state) {
+                continue;
+            }
+            let wakeup = Wakeup::RebaseNeeded {
+                card: card.key.as_str().to_owned(),
+                state: check.state.clone(),
+                base_commit: check.base_commit.clone(),
+            };
+            let id = wakeup.make_id();
+            needed.insert(id.clone());
+            let entry = file.wakeups.iter_mut().find(|entry| entry.id == id);
+            let has_entry = entry.is_some();
+            let handed = entry.filter(|entry| entry.no_hub_since.is_none());
+            let was_handed = handed.is_some();
+            if let Some(handed) = handed {
+                // The 7 days count from the last read that needed it.
+                handed.at = now;
+            }
+            // Like a failed check, a rebase goes to the run that has the
+            // worker now, so a saved one reaches a hub that starts later.
+            let owner = find_owning_run(runs, &card.workers, Timestamp::MAX);
+            let reader = owner.and_then(|owner| find_reading_run(runs, owner));
+            let has_reader = reader.is_some();
+            // A handed rebase is never handed again, but once no open run
+            // reads its card, it is a fault.
+            let was_handed_to_reader = was_handed && has_reader;
+            if was_handed_to_reader {
+                continue;
+            }
+            if !has_reader && !has_entry {
+                file.wakeups.push(HandedWakeup {
+                    id,
+                    at: now,
+                    no_hub_since: Some(now),
+                });
+            }
+            found.push(FoundWakeup {
+                wakeup,
+                runs: reader.into_iter().collect(),
+                no_hub: Some((card.key.as_str().to_owned(), "needs a rebase".to_owned())),
+            });
+        }
+        // A handed rebase stays 7 days after the last read that needed it,
+        // or the next scan hands it again for the same base commit. A
+        // saved one goes once its branch no longer needs a rebase.
+        file.wakeups.retain(|entry| {
+            let is_rebase = entry.id.starts_with(REBASE_NEEDED_PREFIX);
+            let is_needed = needed.contains(&entry.id);
+            let was_handed = entry.no_hub_since.is_none();
+            let is_recent = now.duration_since(entry.at) < KEPT_FOR;
+            !is_rebase || is_needed || (was_handed && is_recent)
+        });
+        Ok(found)
+    }
+
+    // `find_wakeups` drops a handed entry 7 days after its card last
+    // needed it, and a saved one at once.
+    fn is_kept_past_age(&self, id: &str) -> bool {
+        id.starts_with(REBASE_NEEDED_PREFIX)
+    }
+
+    // Adds each active or in-review read card whose branch, in a local
+    // session's worktree, is behind its base or conflicts with it in
+    // text, as the board read checks it.
+    fn add_unowned_without_hub(
+        &self,
+        scan: &NoHubScan<'_>,
+        unowned: &mut BTreeMap<String, String>,
+        failures: &mut Vec<HubError>,
+    ) {
+        let mut lists = WorktreeLists::default();
+        for agent in &scan.local_agents {
+            let Some(key) = scan.session_cards.get(&agent.name) else {
+                continue;
+            };
+            let stage = scan.notes.get(key).and_then(|note| note.stage);
+            let is_worked_on = matches!(stage, Some(Stage::Active | Stage::InReview));
+            if !is_worked_on {
+                continue;
+            }
+            let check = match read_base_check(&mut lists, agent, key) {
+                Ok(Some(check)) => check,
+                Ok(None) => continue,
+                Err(error) => {
+                    failures.push(HubError::NotDone(format!("git: {error}")));
+                    continue;
+                }
+            };
+            if is_rebase_needed(&check.state) {
+                add_unowned(unowned, key.as_str(), "needs a rebase".to_owned());
+            }
+        }
+    }
+}
+
+/// Tells whether a branch in `state` needs a rebase, since it is behind
+/// its base or conflicts with it in text. A structural conflict does
+/// not, since the user settles it.
+fn is_rebase_needed(state: &MergeTreeState) -> bool {
+    matches!(
+        state,
+        MergeTreeState::CleanBehind { .. } | MergeTreeState::TextConflict { .. }
+    )
 }
 
 #[cfg(test)]

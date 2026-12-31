@@ -340,7 +340,8 @@ Start a worker from a handoff
 - `<NAME>`: The worker's agent name, such as demo-kb-007-impl
 - `<HANDOFF>`: The handoff file the worker reads first
 - `--run <DIR>`: The hub's run folder
-- `--model <MODEL>`: The worker's OpenCode model and effort
+- `--harness <HARNESS>`: The program the worker runs in; the default is opencode (values opencode, agy)
+- `--model <MODEL>`: The worker's model, required for opencode
 - `--workspace <LABEL>`: Open in the workspace with this label, made when missing
 - `--successor`: Start this session's successor beside it, on its model
 
