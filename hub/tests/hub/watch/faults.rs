@@ -74,17 +74,18 @@ fn find_faults_names_hub_not_listening() {
 
 /// A hub in a long turn or of unknown state may still be listening,
 /// and so is one whose `hub next` waits or already announced the
-/// report. A fault for any would teach the user to ignore the one that
-/// matters.
+/// report. A hub often reads a report a few minutes after it lands. A
+/// fault for any would teach the user to ignore the one that matters.
 #[test]
 fn find_faults_skips_busy_or_listening_hub() {
     let cases = [
-        ("hub in a long turn", AgentStatus::Working, false, false),
-        ("hub next waits", AgentStatus::Idle, true, false),
-        ("hub state unknown", AgentStatus::Unknown, false, false),
-        ("hub next announced it", AgentStatus::Idle, false, true),
+        ("hub in a long turn", AgentStatus::Working, false, false, 11),
+        ("hub next waits", AgentStatus::Idle, true, false, 11),
+        ("hub state unknown", AgentStatus::Unknown, false, false, 11),
+        ("hub next announced it", AgentStatus::Idle, false, true, 11),
+        ("report too new", AgentStatus::Idle, false, false, 9),
     ];
-    for (name, hub_status, next_waits, was_announced) in cases {
+    for (name, hub_status, next_waits, was_announced, minutes) in cases {
         let mut test_tools = TestTools::new();
         let run = make_watched_run(&mut test_tools);
         test_tools.herdr.agents.last_mut().unwrap().status = hub_status;
@@ -94,24 +95,10 @@ fn find_faults_skips_busy_or_listening_hub() {
         }
         let _next_lock = next_waits.then(|| hold_next_lock(&run));
 
-        let faults = find_faults_after(&test_tools, 11);
+        let faults = find_faults_after(&test_tools, minutes);
 
         assert!(faults.is_empty(), "{name}: {faults:?}");
     }
-}
-
-/// A hub often reads a report a few minutes after it lands. A fault
-/// before 10 minutes would show for every report and teach the user to
-/// ignore it.
-#[test]
-fn find_faults_skips_report_under_ten_minutes() {
-    let mut test_tools = TestTools::new();
-    let run = make_watched_run(&mut test_tools);
-    write_report(&run, "demo-kb-007-impl");
-
-    let faults = find_faults_after(&test_tools, 9);
-
-    assert!(faults.is_empty(), "{faults:?}");
 }
 
 /// Each run numbers its hubs from 1, so an ended run can name the hub
@@ -218,7 +205,7 @@ fn read_saved_fault_ids(test_tools: &TestTools) -> Vec<String> {
 /// the pass must carry its faults to the board. A file the scan
 /// stopped writing must not keep an old fault on the board.
 #[test]
-fn save_found_faults_carries_only_fresh_wake_faults() {
+fn save_found_faults_ages_out_wake_faults() {
     let cases = [
         ("scan 14 minutes ago", 14, vec!["fault:no-hub:DEMO-KB-007"]),
         ("scan 16 minutes ago", 16, vec![]),

@@ -451,7 +451,7 @@ fn run_clean_orphans_closes_nothing_if_unreadable() {
 /// sends its end brief, so `--orphans` must leave that run alone and
 /// say why.
 #[test]
-fn run_clean_orphans_skips_auto_run_under_way() {
+fn run_clean_orphans_skips_unfinished_auto_run() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
     fs::write(ended_run.join("approved.md"), "# Auto run 22\n").unwrap();
