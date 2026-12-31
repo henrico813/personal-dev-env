@@ -1,27 +1,20 @@
 /**
  * The /qq answer list. The user picks a waiting question from a list of
- * card keys and titles, picks a choice or types an answer, and confirms
+ * card keys and titles, which `/` searches, picks a choice or types an answer, and confirms
  * before it saves. The list then shows again, until Esc closes it, and
  * follows each board read while it is open. With no question it says so
  * and stays open. Its state and the steps of one answer are in
  * answer-list-view.ts, where tests reach them. Start with
  * `openAnswerList`.
  */
-import { type ExtensionCommandContext, getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { decodeKittyPrintable, Key, matchesKey, SelectList, truncateToWidth } from "@earendil-works/pi-tui";
-import { type AnswerListView, answerFromList, drawEmptyList, drawListNote, LIST_KEYS, refreshListView } from "./answer-list-view.ts";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { decodeKittyPrintable, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { type AnswerListView, answerFromList, drawEmptyList, drawListNote, drawQuestionList, moveSelection, refreshListView } from "./answer-list-view.ts";
 import type { AnswerActions } from "./answer-screen.ts";
 import type { BoardState, Question } from "./board.ts";
+import { BOTTOM_HALF, halfOf } from "./answer-layout.ts";
 import { paint } from "./colors.ts";
-
-/** Rows of the question list, so the picked row stays on a phone screen. */
-const LIST_ROWS = 5;
-
-/** Sent to the list as the Down and Up arrow codes, so j and k wrap at the ends as the arrows do. */
-const ARROW_FOR_KEY = new Map([
-  ["j", "\x1b[B"],
-  ["k", "\x1b[A"],
-]);
+import { typeIntoSearch } from "./question-search.ts";
 
 /** Lists the waiting questions and saves an answer to each one picked, until the user closes the list. */
 export async function openAnswerList(
@@ -39,10 +32,11 @@ export async function openAnswerList(
 }
 
 /**
- * Shows the questions as card key and title, a few rows at a time, or
- * why none shows. It redraws from each board read while it is open.
- * Enter resolves with the picked question, Esc with null, and `?` with
- * null after it prints the help.
+ * Shows the questions as card key and title, with the picked one's full
+ * text under them, in the bottom half of the pane. `/` searches the
+ * list. It redraws from each board read while it is open. Enter
+ * resolves with the picked question, Esc with null after it clears any
+ * search, and `?` with null after it prints the help.
  */
 async function showQuestionList(
   ctx: ExtensionCommandContext,
@@ -51,12 +45,10 @@ async function showQuestionList(
   actions: AnswerActions,
 ): Promise<Question | null> {
   try {
-    return await ctx.ui.custom<Question | null>((tui, theme, _keybindings, done) => {
-      let list = makeSelectList(view, done);
+    return await ctx.ui.custom<Question | null>((tui, _theme, _keybindings, done) => {
       state.screen = {
         refresh(): void {
           refreshListView(view, state);
-          list = makeSelectList(view, done);
           tui.requestRender();
         },
       };
@@ -67,48 +59,62 @@ async function showQuestionList(
           // The note comes first, so a short screen cuts the keys and never the note.
           const note = drawListNote(view, width, paint);
           if (view.empty !== null) return [...note, ...drawEmptyList(view.empty, width, paint)].map(cut);
-          const heading = theme.fg("accent", `Waiting questions (${view.questions.length})`);
-          // Plain lines, not a Container of Text parts, so no padding
-          // rows push the last rows off a phone screen.
-          return [...note, heading, ...list.render(width), paint("quiet", LIST_KEYS)].map(cut);
+          const rows = Math.max(1, halfOf(tui.terminal.rows) - note.length);
+          return [...note, ...drawQuestionList(view, width, rows, paint)].map(cut);
         },
         invalidate(): void {},
         handleInput(data: string): void {
-          const key = decodeKittyPrintable(data) ?? data;
           view.note = null;
-          // The list would hide help printed into the chat, so `?` closes it first.
-          if (key === "?") {
-            done(null);
-            actions.showHelp("qq");
-          } else if (matchesKey(data, Key.escape)) {
-            // Pi may hold the first Esc as a possible sequence start,
-            // so close here instead of relying on the list's cancel.
-            done(null);
-          } else {
-            list.handleInput(ARROW_FOR_KEY.get(key) ?? data);
-          }
+          if (view.search.typing) typeListSearch(view, state, data);
+          else handleListKey(view, data, done, actions);
           tui.requestRender();
         },
       };
-    });
+    }, BOTTOM_HALF);
   } finally {
     // A screen left here would take every later read's refresh.
     state.screen = null;
   }
 }
 
-/** Returns Pi's list of the view's questions, on the view's picked row. Enter calls `done` with the picked question. */
-function makeSelectList(view: AnswerListView, done: (picked: Question | null) => void): SelectList {
-  const items = view.questions.map((question, place) => ({
-    value: String(place),
-    label: `${question.key} ${question.title}`,
-  }));
-  const list = new SelectList(items, Math.min(items.length, LIST_ROWS), getSelectListTheme());
-  list.setSelectedIndex(view.selected);
-  list.onSelectionChange = (item) => {
-    view.selected = Number(item.value);
-  };
-  list.onSelect = (item) => done(view.questions[Number(item.value)] ?? null);
-  list.onCancel = () => done(null);
-  return list;
+/** Moves, opens, searches, shows help or closes. Esc clears a kept search before it closes. */
+function handleListKey(view: AnswerListView, data: string, done: (picked: Question | null) => void, actions: AnswerActions): void {
+  const key = decodeKittyPrintable(data) ?? data;
+  if (key === "?") {
+    // The list would hide help printed into the chat, so `?` closes it first.
+    done(null);
+    actions.showHelp("qq");
+  } else if (key === "/") {
+    view.search.typing = true;
+  } else if (matchesKey(data, Key.escape) && view.search.query !== "") {
+    clearListSearch(view);
+  } else if (matchesKey(data, Key.escape)) {
+    done(null);
+  } else if (matchesKey(data, Key.enter)) {
+    const picked = view.questions[view.selected];
+    if (picked !== undefined) done(picked);
+  } else if (key === "j" || matchesKey(data, Key.down)) {
+    moveSelection(view, 1);
+  } else if (key === "k" || matchesKey(data, Key.up)) {
+    moveSelection(view, -1);
+  }
+}
+
+/** Types one key into the search line and filters the list again. */
+function typeListSearch(view: AnswerListView, state: BoardState, data: string): void {
+  const key = decodeKittyPrintable(data) ?? data;
+  if (matchesKey(data, Key.enter)) typeIntoSearch(view.search, "enter");
+  else if (matchesKey(data, Key.escape)) typeIntoSearch(view.search, "escape");
+  else if (matchesKey(data, Key.backspace)) typeIntoSearch(view.search, "backspace");
+  else if (key.length === 1 && key >= " ") typeIntoSearch(view.search, key);
+  else return;
+  view.selected = 0;
+  refreshListView(view, state);
+}
+
+/** Drops the search and shows every question again. */
+function clearListSearch(view: AnswerListView): void {
+  view.search.query = "";
+  view.questions = view.all;
+  view.selected = 0;
 }

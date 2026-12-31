@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { answerFromList, drawEmptyList, drawListNote, makeListView, refreshListView } from "./answer-list-view.ts";
+import { answerFromList, drawEmptyList, drawListNote, drawQuestionList, makeListView, refreshListView } from "./answer-list-view.ts";
 import { hideSaved, makeBoardState, readBoard } from "./board.ts";
 
 /** The sample reply of `hub board --json`, whose questions are DEMO-102 Q1 and DEMO-31 Q3. */
@@ -148,5 +148,35 @@ describe("answerFromList", () => {
     await answerFromList(state, screens, async () => ({ kind: "saved-with-note", note }));
 
     assert.deepEqual(notes[1], ["saved, but DEMO-102 still shows it open;", "tell the hub"]);
+  });
+});
+
+describe("drawQuestionList", () => {
+  test("search keeps only questions that match", async () => {
+    const view = makeListView(await makeSampleState());
+    view.search.query = "log folder";
+
+    refreshListView(view, await makeSampleState());
+
+    assert.deepEqual(view.questions.map((question) => question.key), ["DEMO-102"]);
+    assert.equal(drawQuestionList(view, 40, 8, paintNothing)[0], "Questions 1 of 2");
+  });
+
+  test("shows the picked question's text in 40 columns", async () => {
+    const view = makeListView(await makeSampleState());
+
+    const rows = drawQuestionList(view, 40, 16, paintNothing);
+
+    assert.ok(rows.some((row) => row.startsWith("The log folder grew to 40 GB")));
+    assert.ok(rows.every((row) => row.length <= 40));
+  });
+
+  test("fits the rows it is given, keys last", async () => {
+    const view = makeListView(await makeSampleState());
+
+    const rows = drawQuestionList(view, 40, 6, paintNothing);
+
+    assert.equal(rows.length, 6);
+    assert.match(rows.at(-1), /search/);
   });
 });
