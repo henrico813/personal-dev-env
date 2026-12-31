@@ -1,11 +1,11 @@
 //! Tests of `hub rules`.
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use hub::decisions::rules::AdapterStep::Run;
+use hub::decisions::adapters::AdapterStep::Run;
 use hub::decisions::rules::{RuleChange, run_rule_change, run_rules};
 use hub::external::cards::Stage;
 use hub::external::herdr::AgentStatus;
@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::commands::decisions::{
     DAY_RULE, HOUR_RULE, WEEK_RULE, approve_change, call_adapter, make_hub_folder,
+    write_fake_request,
 };
 use crate::common::{TestTools, approve_rules};
 
@@ -404,34 +405,6 @@ fn make_rules_folder(test_tools: &TestTools, rules: &[&str]) -> PathBuf {
 fn write_rules(folder: &Path, rules: &[&str]) {
     let text: String = rules.iter().map(|rule| format!("{rule}\n")).collect();
     fs::write(folder.join("rules.md"), text).unwrap();
-}
-
-/// A stand-in for pdev's `request`. It saves what hub handed it in the run
-/// folder (`args.txt`, `request.json`), runs `hub approval prepare` on it
-/// into `prepared.json`, and exits 3 for no answer yet, or 2 after a refusal.
-/// The `set_request_*` helpers change what it prints and how it exits.
-fn write_fake_request(test_tools: &TestTools) -> PathBuf {
-    let script = test_tools.path().join("request");
-    let text = "#!/bin/sh\n\
-         here=$(dirname \"$0\")\n\
-         args=\n\
-         while [ $# -gt 1 ]; do args=\"$args $1\"; action=$1; shift; done\n\
-         echo \"${args# }\" > args.txt\n\
-         cat \"$1\" > request.json\n\
-         printf '{\"protocol\":1,\"action\":\"%s\",\"directory\":\"%s\",\"input\":%s}' \
-         \"$action\" \"$PWD\" \"$(cat request.json)\" | \"HUB\" approval prepare > prepared.json\n\
-         if [ -f \"$here/request-complaint\" ]; then cat \"$here/request-complaint\" >&2;\n\
-         else echo 'request: waiting' >&2; fi\n\
-         if [ -f \"$here/request-output\" ]; then cat \"$here/request-output\"; fi\n\
-         if [ -f \"$here/request-kills-hub\" ]; then kill -KILL $PPID; fi\n\
-         if [ -f \"$here/request-kills-itself\" ]; then kill -KILL $$; fi\n\
-         if [ -f \"$here/request-exit\" ]; then exit \"$(cat \"$here/request-exit\")\"; fi\n\
-         if grep -q '\"refused\"' prepared.json; then exit 2; fi\n\
-         exit 3\n"
-        .replace("HUB", env!("CARGO_BIN_EXE_hub"));
-    fs::write(&script, text).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    script
 }
 
 /// Makes the stand-in `request` print `output` and exit with `code` from now

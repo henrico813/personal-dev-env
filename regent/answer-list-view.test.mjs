@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { answerFromList, drawEmptyList, drawListNote, makeListView, refreshListView } from "./answer-list-view.ts";
+import { answerFromList, drawEmptyList, drawListNote, countNeededRows, drawQuestionList, makeListView, refreshListView } from "./answer-list-view.ts";
 import { hideSaved, makeBoardState, readBoard } from "./board.ts";
 
 /** The sample reply of `hub board --json`, whose questions are DEMO-102 Q1 and DEMO-31 Q3. */
@@ -148,5 +148,64 @@ describe("answerFromList", () => {
     await answerFromList(state, screens, async () => ({ kind: "saved-with-note", note }));
 
     assert.deepEqual(notes[1], ["saved, but DEMO-102 still shows it open;", "tell the hub"]);
+  });
+});
+
+describe("drawQuestionList", () => {
+  test("refreshListView keeps only matching questions", async () => {
+    const state = await makeSampleState();
+    const view = makeListView(state);
+    view.search.query = "log folder";
+
+    refreshListView(view, state);
+
+    assert.deepEqual(view.questions.map((question) => question.key), ["DEMO-102"]);
+  });
+
+  test("heading counts matches of all questions", async () => {
+    const state = await makeSampleState();
+    const view = makeListView(state);
+    view.search.query = "log folder";
+    refreshListView(view, state);
+
+    assert.equal(drawQuestionList(view, 40, 8, paintNothing)[0], "Questions 1 of 2");
+  });
+
+  test("shows picked text within 40 columns", async () => {
+    const view = makeListView(await makeSampleState());
+
+    const rows = drawQuestionList(view, 40, 16, paintNothing);
+
+    assert.ok(rows.some((row) => row.startsWith("The log folder grew to 40 GB")));
+    assert.ok(rows.every((row) => row.length <= 40));
+  });
+
+  test("cuts long text, keeping the keys row", async () => {
+    const view = makeListView(await makeSampleState());
+
+    const rows = drawQuestionList(view, 40, 7, paintNothing);
+
+    assert.equal(rows.length, 7);
+    assert.match(rows.at(-2), /^↓ \d+ more$/);
+    assert.match(rows.at(-1), /Enter open/);
+  });
+
+  test("needed rows show five of seven questions", async () => {
+    const questions = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...SAMPLE.questions[0], key: `DEMO-${n}`, card_number: n }));
+    const view = makeListView(await makeSampleState({ questions }));
+
+    const rows = drawQuestionList(view, 40, countNeededRows(view), paintNothing);
+
+    assert.equal(rows.filter((row) => /^[> ] DEMO-\d/.test(row)).length, 5);
+    assert.ok(rows.includes("The log folder grew to 40 GB last week,"));
+  });
+
+  test("countNeededRows adds a row for search", async () => {
+    const questions = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...SAMPLE.questions[0], key: `DEMO-${n}`, card_number: n }));
+    const view = makeListView(await makeSampleState({ questions }));
+
+    assert.equal(countNeededRows(view), 11);
+    view.search.query = "log";
+    assert.equal(countNeededRows(view), 12);
   });
 });

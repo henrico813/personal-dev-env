@@ -1,13 +1,14 @@
-//! Does the work of `hub approval`. It is the adapter that pdev's
-//! `request` program starts for a change to `rules.md`. `prepare` checks
-//! the change and builds the card the user reads, and `run` writes the
-//! change after the user's yes. Read `run_approval_adapter` first. Each
-//! refusal is a `String`, the text that `request` prints.
+//! Holds the adapter of the tool `hub-rules`. `hub approval` runs it when
+//! `hub rules` asks the user to approve a change to `rules.md`. Read
+//! `prepare_rule_change` first, which checks the change and builds the
+//! card the user reads, then `write_approved_change`, which writes the
+//! change after the user's yes. Each refusal is a `String`, the text that
+//! `request` prints.
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -17,14 +18,12 @@ use super::{
     ARCHIVE_FILE, RULE_START, RULES_FILES, RULES_LOCK, append_to_archive, hash_line,
     read_approved_hashes, remove_adopt_marker, write_approved_hashes,
 };
-use crate::shared::HubError;
-use crate::shared::Outcome;
+use crate::decisions::adapters::{
+    AdapterCall, AdapterStep, CARD_WIDTH, RunFailure, cut_preview_rows,
+};
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
-use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in};
+use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 
-/// The widest row a card may hold. Herdr's popup shows 37 columns of a row
-/// and cuts the rest with no mark.
-const CARD_WIDTH: usize = 37;
 /// Ends the card's `where` row, after the run folder's name.
 const WHERE_ROW_END: &str = "/rules.md";
 /// The rows Herdr's popup has left for the preview under a session line.
@@ -95,14 +94,6 @@ impl FromStr for ApprovalAction {
     }
 }
 
-/// Which half of an approval `request` wants. Prepare comes before
-/// it asks the user, and run comes after the user's yes.
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
-pub enum AdapterStep {
-    Prepare,
-    Run,
-}
-
 /// The lines of one change. Hub compares and writes each line byte for byte.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -130,22 +121,6 @@ struct ApprovedPayload {
     lines: RuleLines,
 }
 
-/// One call from `request`, as JSON on standard input.
-#[derive(Deserialize)]
-struct AdapterCall {
-    protocol: u32,
-    action: String,
-    /// The folder `request` ran in, which must be a hub's run folder.
-    directory: PathBuf,
-    /// The JSON of the request file, sent to prepare.
-    /// Hub reads the lines from the call's text, as `PrepareInput` says.
-    #[serde(default)]
-    input: Value,
-    /// What prepare returned for the request, sent to run.
-    #[serde(default)]
-    payload: Value,
-}
-
 /// The request file inside a prepare call, read from the call's text. There
 /// serde refuses a key written twice, where a parsed `Value` keeps the last
 /// copy without a word.
@@ -169,53 +144,10 @@ struct CheckedChange {
     run: RunFolder,
 }
 
-/// Why a run failed, where `unchanged` means it changed no file.
-struct RunFailure {
-    reason: String,
-    unchanged: bool,
-}
-
-/// Answers one JSON call from `request` with one JSON line, where a refusal
-/// or a failed run is an `Ok` reply. `runs_folder` is the folder hubs make
-/// their run folders in, and a change to a folder that is not right inside it
-/// is refused.
-///
-/// # Errors
-/// Returns an error only when the call does not parse or its protocol is not
-/// 1. After such an error `request` cannot tell whether run wrote.
-pub fn run_approval_adapter(
-    step: AdapterStep,
-    call_text: &str,
-    runs_folder: &Path,
-) -> Result<Outcome, HubError> {
-    let call: AdapterCall = serde_json::from_str(call_text)
-        .map_err(|error| HubError::Usage(format!("not an adapter call, {error}")))?;
-    if call.protocol != 1 {
-        return Err(HubError::Usage(format!(
-            "adapter protocol {} is not 1",
-            call.protocol
-        )));
-    }
-    let mut reply = match step {
-        AdapterStep::Prepare => prepare_rule_change(&call, call_text, runs_folder)
-            .unwrap_or_else(|reason| json!({"refused": reason})),
-        AdapterStep::Run => match write_approved_change(&call, call_text, runs_folder) {
-            Ok(output) => json!({"exit": 0, "output": output, "unchanged": false}),
-            Err(failure) => json!({
-                "exit": 1,
-                "output": failure.reason,
-                "unchanged": failure.unchanged,
-            }),
-        },
-    };
-    reply["protocol"] = Value::from(1);
-    Ok(Outcome::from_line(reply.to_string()))
-}
-
 /// Checks a change and returns the payload and the approval card, which
 /// both come from the lines read here. It only reads files, and each `Err`
 /// holds the refusal text that `request` prints.
-fn prepare_rule_change(
+pub(crate) fn prepare_rule_change(
     call: &AdapterCall,
     call_text: &str,
     runs_folder: &Path,
@@ -420,11 +352,7 @@ pub(super) fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<Ru
     let Some(path_text) = resolved.to_str() else {
         return Err("the folder's path is not UTF-8 text. Rename the folder.".to_owned());
     };
-    // A link in the path of `runs_folder` is resolved too, as the folder's is.
-    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
-    // The resolved path is tested, so a `herdr-hub.*` link to a folder
-    // elsewhere is refused.
-    if !is_run_folder_in(&resolved, &runs_folder) {
+    if resolve_run_folder_in(&resolved, runs_folder).is_none() {
         return Err(format!(
             "{} is no hub run folder. Hubs make their run folders as \
              {}/{RUN_PREFIX}*. {USE_RUN_FOLDER}",
@@ -528,7 +456,8 @@ fn build_approval_card(action: ApprovalAction, lines: &RuleLines, folder: &Path)
         [(_, line)] if line.chars().count() <= CARD_WIDTH => (line.to_string(), "ask"),
         _ => (describe_line_count(action, marked.len()), "notice"),
     };
-    let preview_rows = cut_preview_rows(diff.iter().flat_map(|line| wrap_diff_line(line)));
+    let rows = diff.iter().flat_map(|line| wrap_diff_line(line)).collect();
+    let preview_rows = cut_preview_rows(rows, PREVIEW_ROWS, "rows");
     json!({
         "tool": "Hub",
         "action": action.as_str().replace('-', " "),
@@ -579,22 +508,10 @@ fn wrap_diff_line(line: &str) -> Vec<String> {
     }
 }
 
-/// Keeps the rows that fit the popup. When some do not fit, the last row
-/// kept counts the rows left out, so no row is hidden without a mark.
-fn cut_preview_rows(rows: impl Iterator<Item = String>) -> Vec<String> {
-    let mut rows: Vec<String> = rows.collect();
-    if rows.len() > PREVIEW_ROWS {
-        let left_out = rows.len() - (PREVIEW_ROWS - 1);
-        rows.truncate(PREVIEW_ROWS - 1);
-        rows.push(format!("({left_out} more rows; v shows all)"));
-    }
-    rows
-}
-
 /// Writes an approved change after every check of prepare passed again. A
 /// failure that may have left a file changed sets `unchanged` to false, so
 /// `request` keeps the request for a check by hand.
-fn write_approved_change(
+pub(crate) fn write_approved_change(
     call: &AdapterCall,
     call_text: &str,
     runs_folder: &Path,

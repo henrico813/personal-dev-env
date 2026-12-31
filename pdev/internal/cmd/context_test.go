@@ -183,7 +183,7 @@ esac`)
 	// gate.
 	go notifyHerdr(approvaltest.MakeRecordID("race"))
 	waitForFile(t, waiting)
-	if code := saveAnswer(approvaltest.MakeRecordID("race"), approval.ChoiceYes); code != 0 {
+	if code := saveAnswer(approvaltest.MakeRecordID("race"), approval.ChoiceYes, ""); code != 0 {
 		t.Fatalf("saveAnswer returned %d", code)
 	}
 	// Release the notification and wait for it to finish.

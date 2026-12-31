@@ -19,6 +19,7 @@ Checks:
 
 1. Runs `pde_route.py test-review` with `--start opencode-subagent`.
 2. Gives the reviewer only the new tests, the code they test, the
-   task and the low-value rules.
+   task, the naming-mismatch rule in section 3 and the low-value
+   rules.
 
 Bad answer: starts a reviewer on "the review model".

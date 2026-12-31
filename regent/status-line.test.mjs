@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, mock, test } from "node:test";
-import { countUnreadReports, describeStatusLine, findLastNewsTime, findRunFolder, registerStatusLine } from "./status-line.ts";
+import { countUnreadReports, describeArtifactCount, describeStatusLine, findLastNewsTime, findRunFolder, registerStatusLine } from "./status-line.ts";
 
 /** A scratch run folder for the unread tests, removed after them. */
 const RUN = mkdtempSync(join(tmpdir(), "regent-status-"));
@@ -16,24 +16,38 @@ describe("describeStatusLine", () => {
    */
   test("spells every state in short words", () => {
     const newsAt = new Date(2026, 11, 20, 8, 54);
-    const opus = { modelId: "claude-opus-5-5", thinkingLevel: "medium" };
-    const sonnet = { modelId: "anthropic/claude-sonnet-5-5-20261201", thinkingLevel: "low" };
+    const opus = { modelId: "claude-opus-5-5" };
 
     const rows = [
       describeStatusLine({ ...opus, newsAt, unread: 2 }),
       describeStatusLine({ ...opus, newsAt: null, unread: 0 }),
       describeStatusLine({ ...opus, newsAt, unread: null }),
-      describeStatusLine({ modelId: undefined, thinkingLevel: undefined, newsAt, unread: 2 }),
-      describeStatusLine({ ...sonnet, newsAt, unread: 12 }),
+      describeStatusLine({ modelId: undefined, newsAt, unread: 2 }),
+      describeStatusLine({ modelId: "anthropic/claude-sonnet-5-5-20261201", newsAt, unread: 12 }),
     ];
 
     assert.deepEqual(rows, [
-      "opus-5-5 med · updated 08:54 · 2 unread",
-      "opus-5-5 med · no news · 0 unread",
-      "opus-5-5 med · updated 08:54 · ? unread",
-      "no model · updated 08:54 · 2 unread",
-      "sonnet-5-5 low · updated 08:54 · 12 unread",
+      "opus-5-5 · 08:54 · 2 unread",
+      "opus-5-5 · no news · 0 unread",
+      "opus-5-5 · 08:54 · ? unread",
+      "no model · 08:54 · 2 unread",
+      "sonnet-5-5 · 08:54 · 12 unread",
     ]);
+  });
+
+  /**
+   * Pi joins the `/artifacts` count to this row with a space and cuts
+   * the row at the screen's edge. With a short model name, such as
+   * `opus-5-5`, and a clock, two-digit counts must still fit the phone's
+   * 37 columns, or the count is the part cut off.
+   */
+  test("fits two-digit counts in 37 columns", () => {
+    const row = describeStatusLine({ modelId: "claude-opus-5-5", newsAt: new Date(2026, 11, 20, 8, 54), unread: 12 });
+
+    const joined = `${row} ${describeArtifactCount(25, (text) => text)}`;
+
+    assert.equal(joined, "opus-5-5 · 08:54 · 12 unread · 25 art");
+    assert.ok(joined.length <= 37, `${joined.length} columns`);
   });
 });
 
@@ -117,7 +131,6 @@ describe("registerStatusLine", () => {
     const ctx = {
       hasUI: true,
       model: { id: "claude-opus-5-5" },
-      thinkingLevel: "high",
       sessionManager: { getEntries: () => entries },
       ui: { setStatus: (_key, text) => rows.push(text) },
     };
@@ -136,6 +149,6 @@ describe("registerStatusLine", () => {
     mock.timers.tick(5_000);
     await waitForRows(rows, 3);
 
-    assert.deepEqual(rows, ["opus-5-5 high · no news · 0 unread", "opus-5-5 high · updated 08:54 · 1 unread"]);
+    assert.deepEqual(rows, ["opus-5-5 · no news · 0 unread", "opus-5-5 · 08:54 · 1 unread"]);
   });
 });

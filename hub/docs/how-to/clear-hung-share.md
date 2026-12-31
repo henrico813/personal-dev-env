@@ -40,7 +40,7 @@ You need:
    ```
 
 The watch reads the file each minute, so it needs no restart.
-[hub commands](../reference/commands.md#watch) says what the watch
+[hub full help](../reference/full-help.md#hub-watch) says what the watch
 does with it.
 
 ## Check it

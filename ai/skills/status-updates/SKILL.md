@@ -165,6 +165,10 @@ path or command. Say where to run each command.
 - Give only numbers and outcomes you checked, such as "31 of 32 tests
   pass", and say what you did not check. Leave out or mark unchecked
   any other claim. Never make up a number, link or time.
+- When saying an agent reviewed a plan or pull request, name each
+  kind of review that ran, such as code quality or tests, and any
+  kind the work's skills require that did not run, except a review a
+  user setting turned off.
 - Correct a wrong earlier claim in its own line.
 - Before you repeat the steps of an older plan or update, in its
   words or your own, drop each step that the user has since said is

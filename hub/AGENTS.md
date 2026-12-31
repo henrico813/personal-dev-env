@@ -77,8 +77,9 @@ To wire a new command under an existing capability:
    `commands::run`.
 4. Place the work in `src/<capability>/` and its behavior tests in
    `tests/hub/commands/<capability>/<command>.rs`.
-5. Add the command's section to `docs/reference/commands.md`: what
-   it prints and its exit codes.
+5. After the command's first `///` paragraphs in `src/commands/cli.rs`,
+   list what it prints and its exit codes, one paragraph per line or
+   case.
 6. Run `make docs`, then `make check`, and commit the pages that
    `make docs` rewrites.
 
@@ -130,7 +131,7 @@ the `rust-development` skill's advice to keep tests beside the code:
 Top-level test targets and fixtures stay under `tests/`:
 
 - `tests/layers.rs` checks layer boundaries and work file names.
-- `tests/drift/` (`flags.rs`, `repomap.rs`, `help_list.rs`, rooted
+- `tests/drift/` (`help_pages.rs`, `repomap.rs`, `help_list.rs`, rooted
   at `tests/drift/main.rs`) holds drift tests. `make test` skips it;
   `make check` runs it with `cargo test --test drift`.
 - `tests/adapters.rs` tests the calls in `src/external/`, and
@@ -145,11 +146,11 @@ Top-level test targets and fixtures stay under `tests/`:
 [docs/README.md](docs/README.md), which points to each doc type:
 
 - Generated reference pages (written by `make docs`, kept in Git,
-  never edited by hand): `docs/reference/flags.md` and
-  `docs/reference/repomap.md`.
-- Hand-written reference pages: `docs/reference/dictionary.md` and
-  `docs/reference/commands.md`. When a command's output or exit
-  codes change, update its section in `commands.md` by hand.
+  never edited by hand): `docs/reference/short-help.md`, every
+  command's `-h`; `docs/reference/full-help.md`, every command's
+  `--help`; and `docs/reference/repomap.md`. When a command's output
+  or exit codes change, update its help in `src/commands/cli.rs`.
+- Hand-written reference page: `docs/reference/dictionary.md`.
 - Guides and narratives: `docs/tutorials/`, `docs/how-to/` and
   `docs/explanation/`.
 
@@ -178,7 +179,7 @@ it, since no check can run without it.
 
 Fix each drift failure at its source:
 
-- On a `tests/drift/flags.rs` or `tests/drift/repomap.rs` page
+- On a `tests/drift/help_pages.rs` or `tests/drift/repomap.rs` page
   drift failure, run `make docs` and commit the updated pages.
 - On a `tests/drift/help_list.rs` failure, edit that command's line
   in `help_template` in `src/commands/cli.rs`. The line must match

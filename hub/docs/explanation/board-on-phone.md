@@ -3,7 +3,7 @@
 The board strip and `/board` show the whole pipeline in regent without
 starting a process. This page explains what the feature is, why it
 exists, which outside idea it follows and why `hub` needs it. For the board
-JSON, read [hub commands](../reference/commands.md#board).
+JSON, read [hub full help](../reference/full-help.md#hub-board).
 
 ## What it is
 

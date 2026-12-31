@@ -5,7 +5,7 @@ says how the work ended. `hub report` checks the header and saves it as
 a `report_recorded` event, with the files and the tree hash that git
 gives. This page explains what the feature is, why it exists, which outside
 idea it follows and why `hub` needs it. For the fields and exit
-codes, read [hub commands](../reference/commands.md).
+codes, read [hub full help](../reference/full-help.md).
 
 ## What it is
 

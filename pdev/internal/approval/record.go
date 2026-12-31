@@ -85,6 +85,8 @@ type Record struct {
 	// "exit status 4: moshi-hook: can't ask on your phone: ...". Cleared when
 	// a new question starts.
 	MoshiError string `json:"moshi_error,omitempty"`
+	// What the user typed in the popup after declining, for the agent's rerun.
+	Comment string `json:"comment,omitempty"`
 
 	// Who asked, shown to the approver.
 	SessionID    string `json:"session_id,omitempty"`

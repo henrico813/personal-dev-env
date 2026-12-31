@@ -186,9 +186,10 @@ A new skill needs these on top of the steps in "Change a skill":
    request gives that reason in Changes.
 2. Run the checks in `ai/evals/skill-routing.md` when its opening says
    to.
-3. Get the two reviews in "Review a skill change".
+3. Draft the pull request text, then get both reviews in "Review a
+   skill change" for each changed skill.
 4. Open the pull request with the `pull-request` skill only after both
-   reviews ran.
+   reviews ran for each changed skill.
 
 ## Write a fix into skill text
 
@@ -278,8 +279,10 @@ skill-lessons retire <skill> <id>...
 
 ## Review a skill change
 
-The author of the change starts two fresh agents. Neither one wrote
-the change, and neither one starts another agent. The two find
+For each skill a pull request changes, the author starts both fresh
+agents below, not one pair for the whole pull request, so each
+reviewer stays focused on one skill. Neither one
+wrote the change, and neither one starts another agent. The two find
 different problems: one compares the change with the other skills,
 and the other reads it as someone who never saw the task.
 
@@ -298,13 +301,15 @@ so whoever gave you the task arranges them.
    conflicts, because two skills can disagree in different words. One
    skill may say to ask an open question once while another says to
    repeat it in every update.
-2. A new-reader reviewer gets only the changed skill's files, never
-   the task. It reports each sentence it cannot follow, each term it
-   does not know, and each step where it would not know what to do.
-   It also reports each rule whose reason is neither obvious nor
-   given beside it.
-   If it loads this skill, it still reads no file outside the changed
-   skill and runs no command.
+2. A new-reader reviewer gets only the changed skill's files and, when
+   one exists, the draft pull request text, never the task brief. That
+   draft is the one file allowed outside the skill so the reviewer
+   catches unclear terms in it too. The reviewer reports each sentence
+   it cannot follow, each term it does not know,
+   and each step where it would not know what to do. It also reports
+   each rule whose reason is neither obvious nor given beside it.
+   If it loads this skill, it still reads no other file outside the
+   changed skill and runs no command.
 
 Fix each required finding. When the fixes are large, run a new
 reviewer of the same kind once more.
@@ -360,7 +365,8 @@ that output reports the missing output as a finding.
 - No skill, command, doc or routing line still offers the older way
   the change replaced.
 - No skill has a rule that conflicts with the change.
-- Both reviews ran, or your report says they did not.
+- Both reviews ran for each changed skill, or your report says they
+  did not.
 - The skill names no plan, card or pull request, and no repository a
   step does not run in.
 

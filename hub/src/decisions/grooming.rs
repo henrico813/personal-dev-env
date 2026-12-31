@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::external::cards::{CardKey, CardNote, Stage};
 use crate::external::groomer::GroomRequest;
 use crate::sessions::starting::{
-    ProjectRow, ask_script_for_model, format_table_key, list_projects_with_goals, read_project_row,
+    ProjectRow, ask_route_script, format_table_key, list_projects_with_goals, read_project_row,
 };
 use crate::shared::proposals::{
     Decline, Proposal, ProposalKind, ProposalLock, ProposalState, ProposalStore,
@@ -91,11 +91,10 @@ struct ReplyItem {
 
 /// The titles and cards that a new proposal may not repeat. They are
 /// every card's title, and the new-card title or refined card of each
-/// proposal that waits or passed earlier in this run.
+/// proposal that waits or passed earlier in this run. Titles are kept
+/// as `normalize_title` gives them.
 struct TakenTargets {
-    /// Titles as `normalize_title` gives them.
     titles: BTreeSet<String>,
-    /// The drafts that a waiting or passed refinement changes.
     refined_cards: BTreeSet<CardKey>,
 }
 
@@ -330,7 +329,7 @@ impl GroomRun {
         let card_titles = cards.iter().map(|card| normalize_title(&card.title));
         self.taken.titles.extend(card_titles);
         let request = GroomRequest {
-            model: ask_script_for_model(tools, JOB_KIND)?,
+            model: ask_route_script(tools, JOB_KIND, "opencode-cli")?,
             message: render_message(&row.repo, self.allowance),
             bundle: render_bundle(&goals, &drafts, &self.waiting, &self.declines, &done_titles),
         };
