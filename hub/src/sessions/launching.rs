@@ -12,6 +12,7 @@ use crate::external::herdr::Agent;
 use crate::external::programs::{ProgramError, Role, SessionRef, StartRequest, agy, opencode};
 use crate::layout::sidebar;
 use crate::sessions::parking::find_card_workspace;
+use crate::sessions::starting::ask_route_script;
 use crate::sessions::starting_values::{
     SessionPlace, make_handoff_prompt, make_session_title, read_handoff_topic,
     start_program_in_place,
@@ -39,12 +40,13 @@ pub enum WorkerStart {
     /// Runs OpenCode on a model that holds its effort, such as
     /// `github-copilot/claude-sonnet-5#high`.
     OpenCode { model: String },
-    /// Runs Antigravity on a model such as `gemini-4-neon-high`, or on
-    /// its default model when `None`. It starts with no approval or
+    /// Runs Antigravity on a model such as `claude-opus-5-5-high`. When
+    /// `model` is `None`, the routing script picks it for the job
+    /// `kind`, such as `orchestrator`. It starts with no approval or
     /// folder trust prompt, as `agy::build_start` says, and gets its
     /// title through `/rename`. Its card gets no session link, since
     /// Herdr reports no session ID for an Antigravity pane.
-    Agy { model: Option<String> },
+    Agy { model: Option<String>, kind: String },
 }
 
 /// Who picks the new session's program, model and place.
@@ -75,7 +77,9 @@ pub enum LaunchMode {
 ///
 /// `HubError::NotDone` before anything changes, for a missing handoff,
 /// a running agent named NAME, no workspace to open in, or an
-/// Antigravity worker whose `cwd` is not UTF-8. For a
+/// Antigravity worker whose `cwd` is not UTF-8. `HubError::File`, also
+/// before anything changes, when the routing script finds no model
+/// for an Antigravity worker. For a
 /// successor, also when no agent runs the caller's session or the
 /// session has no reply to take the model from. `HubError::Card` when
 /// `Cards::move_to_active` refuses the move, also before the start. A
@@ -157,6 +161,14 @@ pub(crate) fn launch_with_source(
             (place, WorkerStart::OpenCode { model }, Some(caller))
         }
     };
+    // The script probes each model, so it runs after the cheap checks.
+    let worker_start = match worker_start {
+        WorkerStart::Agy { model: None, kind } => WorkerStart::Agy {
+            model: Some(ask_route_script(tools, &kind, "agy-cli")?),
+            kind,
+        },
+        other => other,
+    };
     let title = make_session_title(name, &topic);
     let program_start = match &worker_start {
         WorkerStart::OpenCode { model } => {
@@ -170,7 +182,7 @@ pub(crate) fn launch_with_source(
                 .get(opencode::PROGRAM)
                 .build_start(&start_request)?
         }
-        WorkerStart::Agy { model } => {
+        WorkerStart::Agy { model, .. } => {
             // Antigravity matches trusted folders by their text, which a
             // lossy conversion would change.
             let Some(folder) = request.cwd.to_str() else {
@@ -240,10 +252,12 @@ pub(crate) fn launch_with_source(
     let pane = &ids.root_pane_id;
     let started_line = match &worker_start {
         WorkerStart::OpenCode { model } => format!("started {name} ({pane}) on {model}"),
-        WorkerStart::Agy { model: Some(model) } => {
+        WorkerStart::Agy {
+            model: Some(model), ..
+        } => {
             format!("started {name} ({pane}) in agy on {model}")
         }
-        WorkerStart::Agy { model: None } => format!("started {name} ({pane}) in agy"),
+        WorkerStart::Agy { model: None, .. } => format!("started {name} ({pane}) in agy"),
     };
     let mut lines = vec![started_line];
     if let Some(error) = rename_failure {
