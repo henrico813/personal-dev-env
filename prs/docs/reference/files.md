@@ -8,7 +8,7 @@ The cache is `$XDG_CACHE_HOME/prs`, which is `~/.cache/prs` when
 
 | File                             | Holds                                                                                        | Written by                                                        |
 | -------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `list.json`                      | The PR list, with every field the details show, and `fetchedAt`, when prs got it from GitHub | The first start and each refresh that works                       |
+| `list.json`                      | The PR list, with every field the details show, and `fetchedAt`, when prs got it from GitHub | The first start, each refresh that works and `prs refresh`        |
 | `OWNER+REPO#NUMBER@UPDATED.json` | One pull request's description, up to 100 files, and its comments, reviews and code threads  | The background fetch, or a screen that found it missing           |
 | `OWNER+REPO#NUMBER@UPDATED.diff` | That pull request's whole diff, as `gh pr diff --color=never` prints it                      | The background fetch, or the diff screen when it found it missing |
 | `NAME.tmp*`                      | A file being written, renamed to `NAME` when complete                                        | Any of the above                                                  |

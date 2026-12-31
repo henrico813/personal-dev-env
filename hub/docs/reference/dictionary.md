@@ -113,6 +113,11 @@ folder under `src/` and one folder under `src/commands/`.
 | minute pass | The slow check in `hub next`, at most once a minute. |
 | `hub watch` | One program per machine, outside every chat. It prods idle workers, runs scheduled jobs and marks blocked sessions. |
 | job | A scheduled command in `~/.config/pde/hub-jobs.toml` that `hub watch` runs. |
+| wakeup | A change a hub hears of without asking: a pull request's checks that turned to fails, a finished approval request or a freed worker slot. Its run is handed it once, and `hub next` prints it. |
+| scan | One run of `hub watch wake`, which reads the board once and hands each running hub its new wakeups. |
+| wakeup source | One kind of wakeup a scan finds, such as failed checks. It says which reads it needs, finds its wakeups and names the runs that get each. |
+| slot | One of the places in `active` that `card board`'s active limit allows, as in a freed slot. It is not the file-watch slot that the board shows as `WATCH`. |
+| guard | A job key that holds a due job back until it allows a start: `idle_for`, `quiet_hours` or `when_away`. |
 | idle | Said of a worker that sits without working. |
 | prod | A line `hub watch` has Herdr type into a worker's pane. |
 | handoff ask | The one message asking an idle session past 150K context to hand off. |

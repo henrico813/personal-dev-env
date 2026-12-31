@@ -173,7 +173,8 @@ src/
 │   ├── mod.rs                   Holds what every capability uses.
 │   ├── parked_records.rs        Keeps the parked records.
 │   ├── run_folder.rs            Names the files in the hub's run folder.
-│   └── run_folder_search.rs     Finds the run folder a command works on.
+│   ├── run_folder_search.rs     Finds the run folder a command works on.
+│   └── wakeups.rs               Names the changes a scan tells a hub session of.
 ├── watch/
 │   ├── background.rs            Starts a program that outlives the command that started it.
 │   ├── events.rs                Keeps what the watch did in the run's `events.jsonl`.
@@ -186,7 +187,8 @@ src/
 │   ├── process.rs               Tells whether a process still runs, for `hub wait --pid`.
 │   ├── share.rs                 Clears a network share that hangs, for `hub watch`.
 │   ├── update.rs                Tells the phone when `pde-installer update` fails or skips.
-│   └── wake_after_job.rs        Does the work of `hub wait`.
+│   ├── wake_after_job.rs        Does the work of `hub wait`.
+│   └── wakeups.rs               Finds each wakeup and hands it to the run that owns it.
 ├── lib.rs                       Lists each folder of `src/` except `bin/` as a module.
 └── main.rs                      Runs one hub command and exits with its code.
 ```
