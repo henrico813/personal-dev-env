@@ -5,7 +5,7 @@ The layout capability keeps Herdr's sidebar in order, keeps the user's
 session's "needs you" mark, and moves the user's screen to a session.
 This page explains how its parts work together and where its code is.
 For what each command prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -97,4 +97,4 @@ the "go to" list, the desk workspace and the order of the sidebar.
   the sidebar and the screen.
 - [Decisions](decisions.md), which builds the wait list.
 - [Sessions](sessions.md), which never closes a session on the desk.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.

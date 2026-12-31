@@ -18,11 +18,10 @@
   `hub COMMAND --help`.
 - To have the watch clear a network share that hangs, read
   [Clear a hung share](how-to/clear-hung-share.md).
-- To look up an exit code or output line, read
-  [hub commands](reference/commands.md).
-- To look up or compare the flags, values and arguments of every
-  command, read [hub flags](reference/flags.md), which `make docs`
-  writes from the code.
+- To look up an exit code, output line or flag of any command, read
+  [hub full help](reference/full-help.md), every command's `--help`.
+  [hub short help](reference/short-help.md) holds every command's
+  `-h`. `make docs` writes both from the code.
 - To find the source file that does a piece of the hub's work, read
   [hub repo map](reference/repomap.md), which `make docs` writes from
   the code.

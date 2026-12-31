@@ -78,8 +78,8 @@ Run `hub status` at the start and before answering on each turn, since
 `hub next` can stop without notice. Read its counts and `unread` lines
 each time; never list the run folder. When you
 need a count or summary of a folder's contents that `hub status` does
-not cover, hand it to a worker as a `model-routing` `local-script` job,
-per Rules, instead of running `ls` directly. Before you tell the user a
+not cover, hand it to a worker as a `model-routing` `local-script` job
+instead of running `ls` directly. Before you tell the user a
 `flagged` session waits, read its newest lines with `herdr agent read`.
 A session with WHY `open question` waits on its card's question, so do
 not unflag it or list it as a second wait. When it handed off its card,
@@ -90,7 +90,8 @@ yourself for each other `flagged` session, in every message while it
 waits, as `status-updates` says. When such a session has never reported
 to you, or a session shows STATE `hub` with WHY `never reported`, run
 `hub adopt --run "<run folder>" <name>` at once and send it the new
-rules that Rules gives for a worker the user hands you.
+rules that [hub-rules.md](references/hub-rules.md#rules-the-hub-follows)
+gives for a worker the user hands you.
 
 Before you send a worker new build work, check its CTX in `hub status`.
 Past 150k it hands off by `herdr-handoff` and reports its successor,
@@ -156,12 +157,49 @@ are off by default. Most lines end with your own context, such as
 - `blocked <name>`: the session is in the `blocked` Herdr agent state,
   at an approval or question. Handle it as Waiting on the user says.
   Each blocked state prints once, so it does not wake you again.
-- Any other line, such as `not sent`, `unsure` or
-  `no hub handoff`: handle it as
-  [references/hub-next-lines.md](references/hub-next-lines.md) says.
-  It also covers a session on another machine, which `hub next` misses.
-- `to-close <names>: <why>; run hub clean`, or the same with `to-park`:
-  those sessions finished. Run `hub clean` as Cleanup says.
+- `not sent <name>`: check the session and send again. Then, or once
+  you decide not to, delete its `.notsent` file in `sends/`, since the
+  session waits on you while it stays.
+- `unsure <name>`: handle it as
+  [send-results.md](references/send-results.md) says.
+- `board over its limit`: tell the user at once and propose cards to
+  pause, as Cards says. Start no todo card until both counts are back
+  within limits or the user says to go on.
+- `pr check failed <KEY> PR #<N>`: tell the card's worker with
+  `hub send` to fix that pull request's checks. Send one on the
+  review list back, as Merges says.
+- `request finished <ref> <state>`: stop listing it as waiting, and
+  act on the state as
+  [request-states.md](references/request-states.md) says.
+- `capacity available`: start a card as Cards says. An auto hub
+  starts only its own run's next card, as `auto-run` says.
+- `rebase needed`: act as [rebase.md](references/rebase.md) says.
+- `card open after merge <KEY>: <why>`: for unticked criteria, tick
+  each one the merged pull request, the card's notes or the worker's
+  report shows was checked, as
+  [tick-criteria.md](references/tick-criteria.md) says, then run
+  `card merged <URL>` again. Leave the rest unticked, move the card
+  to `in-review` and add a `next:` note naming them. For an open pull
+  request, do nothing.
+- `no hub handoff for <old>`: run
+  `hub adopt --run "<run folder>" <old>`.
+- `no report from <name> after a prod`: read its pane, then send it
+  what it needs, or ask the user.
+- `review started <name>`: bring its pick list to the user when it
+  reports. On `review not started`, start it with `herdr-handoff`
+  from the file the line names.
+- `hand off now`: hand off as Hand off the hub says.
+- `timeout` (auto hubs only): start `hub next` again, tell no one.
+- `replaced by a newer hub next`: start nothing.
+- `hub next stopped with no news` (regent hubs only): start it again
+  once, and tell the user if it stops again.
+- `to-close <names>: <why>; run hub clean`, or the same with
+  `to-park`: those sessions finished. Run `hub clean` as Cleanup says.
+- `timed message to <N> sessions: <path>`: nothing to do.
+
+`hub next --help` says what each line means. For a session on
+another machine, which `hub next` does not see, read
+[hub-watch.md](references/hub-watch.md).
 
 Add any other line to `notes.md` with
 `hub note --run "<run folder>" "<line>"`, which stamps the time.
@@ -345,9 +383,9 @@ yourself. Never ask the user to close a worker.
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
 to the card's Open Questions with a card number and the date. Have
-each card draft, yours or another session's, reviewed as `card-writing`
-says before a question asks the user to make it. A regent hub starts
-the reviewers as regent-hub.md's Card reviewers says.
+each card draft, yours or another session's, reviewed by your own
+subagents, as `card-writing` says, before a question asks the user to
+make it. A regent hub follows regent-hub.md's Card reviewers.
 
 No agent answers a question for the user. While the user is away,
 read [away.md](references/away.md) first: `hub ask` with no `--wait`
@@ -456,46 +494,8 @@ for the command, naming and checks. A regent hub also reads
 
 - Never answer an approval or question shown in another session's
   pane, run `pde-pr-approve`, or set `PDE_GH_WRITE`.
-- Never do a worker's task yourself, even when asked to manage it;
-  send it to its worker, and have a worker build any tool you need.
-- Hand every piece of work to a new Herdr session, as The sessions
-  says or, for a merge, merge-worker.md. Never hand it to a subagent.
-  The user cannot watch or steer one, and it dies if your process exits.
-- When the user asks to delegate, follow `delegate` instead, and show
-  the result in your own pane. When the user asks to hand off, never
-  delegate: the user chose where to watch the work.
-- Card reviews are the other exception. Start the reviewers that
-  `card-writing` asks for as subagents, since you need their findings
-  before the user sees the card. Start them again after an interrupt.
-  In a regent hub, which has no subagent tool, start them as
-  regent-hub.md's Card reviewers says.
-- Hand a small chore that `model-routing` counts as a local job to a
-  worker on the local model, as that skill says. Never hand it to a
-  cloud subagent.
-- When the user hands you a worker that was told to wait for the
-  user's yes on routine steps, send it new rules at once: do routine
-  steps without asking, report to the hub, and bring other questions
-  to the hub instead of its pane. Approvals that only a human may give
-  still go to the user.
-- Start every status that lists what waits on the user with the
-  board line from `hub status`.
-- Write to the user only when the user must act or decide, in one
-  short message per turn, by `status-updates`. Keep the detail in
-  `<run folder>/notes.md`. The user reads your pane while news keeps
-  arriving and cannot keep up with a fast stream.
-- Follow the user's word at once, except the first rule above. Add
-  it with `hub rules add`, tagged `(until: never)`, or with its end
-  for a rule about this run only, such as the order two pull requests
-  merge in. When a never-ending rule holds in later runs, offer once
-  to fix the skill's text. A worker writes it, as
-  [skill-fix](../skill-fix/SKILL.md) step 3 says.
-- During an auto run, answer "status update" with the output of
-  `hub auto now --run "<auto run folder>"`, word for word, then your
-  own news. The `auto-run` skill covers the rest of the run.
-- When `hub next` prints `hand off now`, or `hub status`'s first
-  line says `hand off now`, hand off the hub as Hand off the hub
-  says. After your context is summarized, use the
-  `herdr-handoff` skill to offer the user a new session. Offer once.
+- Read the hub's other rules, such as the user's word, in
+  [hub-rules.md](references/hub-rules.md#rules-the-hub-follows).
 
 Read [references/evaluation.md](references/evaluation.md) only when
 testing or revising this skill.
@@ -507,7 +507,8 @@ the user made, so a lesson wins when it disagrees with the text above,
 except that you still never answer an approval or question shown in
 another session's pane. When the user corrects how you run the hub,
 pass messages or merge, follow [skill-fix](../skill-fix/SKILL.md)
-with the skill name `herdr-hub`, as Rules says on the user's word.
+with the skill name `herdr-hub`, as the user's word rule in
+[hub-rules.md](references/hub-rules.md#rules-the-hub-follows) says.
 
 ## Lessons
 <!-- skill-lessons: filled from the local store; do not edit -->

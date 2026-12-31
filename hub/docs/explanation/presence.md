@@ -4,7 +4,7 @@ The presence capability saves one fact, whether the user is
 [away](../reference/dictionary.md#presence) or back. Every hub on the
 PC reads the same fact, and several other capabilities act on it. This
 page explains what the fact changes and where its code is. For what
-each command prints, read [hub commands](../reference/commands.md).
+each command prints, read [hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -83,4 +83,4 @@ are in `hub/tests/hub/commands/presence/`.
 - [Decisions](decisions.md), for the wait list and the picks.
 - [Watch](watch.md), for the notices the phone gets.
 - [Sessions](sessions.md), for `hub status`.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.

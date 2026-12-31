@@ -5,7 +5,7 @@ A [message](../reference/dictionary.md#the-run-folder) goes from the
 hub to a session, and a report or a note comes back into the run
 folder. This page explains how its parts work together and where its
 code is. For what each command prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -100,4 +100,4 @@ Everything is in the run folder.
   [Messages](python-hub.md#messages).
 - [Watch](watch.md), which delivers held messages and tells the hub of
   each new report.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.
