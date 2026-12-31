@@ -70,7 +70,8 @@ does not list, or when a session runs on another machine.
   take the room first. A hub that runs no auto run starts a card as
   SKILL.md's Cards says. An auto hub starts no card outside its own
   run's list. It starts the next card of its run that has not
-  started, as steps 5 and 6 of the `auto-run` skill say.
+  started: it works out the card's stack and starts its worker, as
+  the auto hub section of the `auto-run` skill says.
 - `card open after merge <KEY>: <why>`: a pull request of card
   `<KEY>` merged, and `card merged` left the card in its stage.
   `<why>` lists what holds it, joined by commas, such as

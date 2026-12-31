@@ -793,13 +793,23 @@ fn run_watch_wake_skips_unlinked_card() {
 
 /// Two cards can link one pull request, such as a fix and its review.
 /// The hub fixes it once, so two lines would send two workers after
-/// one failure.
+/// one failure. A card no session works on must not take the line.
 #[test]
 fn run_watch_wake_hands_shared_check_once() {
     let mut test_tools = TestTools::new();
     let run = make_run_with_card_worker(&mut test_tools);
     let link = "https://github.com/demo/app/pull/2";
     add_card_with_worker(&mut test_tools, &run, "DEMO-KB-001", &[link]);
+    // This card sorts first, links the pull request and has no worker.
+    let stages = &mut test_tools.cards.stages;
+    stages.insert("DEMO-KB-000".to_owned(), Stage::Active);
+    let note = CardNote {
+        project: "Demo".to_owned(),
+        prs: vec![link.to_owned()],
+        ..CardNote::default()
+    };
+    let notes = &mut test_tools.cards.card_notes;
+    notes.insert("DEMO-KB-000".to_owned(), note);
 
     save_pull_request_check(&test_tools, "FAILURE");
     scan_for_wakeups(&test_tools);

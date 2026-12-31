@@ -70,6 +70,33 @@ with no `hub next` line goes back to
 the hub as a line its next `hub next` prints. It goes to the phone
 only when the hub is gone.
 
+Now follow one scan. `hub watch wake` calls `run_watch_wake` in
+`watch/wakeups.rs`. It takes `wakeups.lock`, so two scans never hand
+one change twice. It asks Herdr for its sessions and reads each run's
+log, to learn which run owns each session. When no run is open, it
+stops there. Otherwise it reads when the `prs` list was saved, then
+the board, and notes in `ScanReads` which of these reads were full.
+
+Each kind of wakeup is a `WakeupSource` listed in `SOURCES`: finished
+requests, failed checks and the freed slot. A source first says
+whether it can trust this scan's reads. A failed check needs every
+card, every log and a list saved in the last 30 minutes. A source
+left out keeps its saved state for a later scan. Each other source
+finds its wakeups and names the runs that get each. The scan keeps
+the first wakeup of each ID that an open run takes, and records
+those in `wakeups.json`. Only then does it append a `wakeup_handed`
+line to each run's log, so a failed append loses a line and never
+prints one twice.
+
+To add a kind of wakeup, add a `Wakeup` value and its ID in
+`shared/wakeups.rs`, and its line in `format_wakeup_line` in
+`watch/news.rs`. Then add a type in `watch/wakeups.rs` that implements
+`WakeupSource`, and list it in `SOURCES`. Its `is_kept_past_age`
+keeps its entries past 7 days when the source drops them itself. Add
+its line to the `next` table in
+[hub commands](../reference/commands.md#next) and to the `herdr-hub`
+skill's `references/hub-next-lines.md`.
+
 The watch does not decide whether an auto run stalled. It asks
 `auto/stall.rs` in the [auto](auto.md) capability and sends the
 answer to the phone. Each minute it also sets every worker's "needs

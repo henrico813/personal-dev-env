@@ -4,6 +4,9 @@
 //! to read first, and the watch starts that command each minute with
 //! `start_scan_when_idle`, so a slow board read never holds up the
 //! watch's checks.
+//!
+//! Each kind of wakeup, such as a failed check, is a `WakeupSource` in
+//! `SOURCES`, and `pass_on_wakeups` hands what each finds.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -126,6 +129,71 @@ struct SeenCapacity {
     ready: Vec<CardKey>,
 }
 
+impl WakeupFile {
+    /// Records `id` as handed at `at`, in place of an older entry.
+    fn record_handed(&mut self, id: String, at: Timestamp) {
+        self.wakeups.retain(|entry| entry.id != id);
+        self.wakeups.push(HandedWakeup { id, at });
+    }
+}
+
+/// What one scan read in full.
+struct ScanReads {
+    /// Every run's log was read, so the run that owns each session is
+    /// known.
+    has_every_log: bool,
+    /// The `prs` list was saved less than `LIST_FRESH_FOR` ago.
+    has_fresh_list: bool,
+    /// The board read gave every card and its notes.
+    has_every_card: bool,
+}
+
+/// What every source reads in one scan.
+struct Scan<'s> {
+    tools: &'s Tools<'s>,
+    reading: &'s BoardReading,
+    runs: &'s [ScannedRun],
+    now: Timestamp,
+    reads: ScanReads,
+}
+
+/// A wakeup a source found, with the runs whose `hub next` prints it.
+struct FoundWakeup<'s> {
+    wakeup: Wakeup,
+    /// Empty while no open run takes it. It is then not recorded, so a
+    /// later scan finds it again.
+    runs: Vec<&'s ScannedRun>,
+}
+
+/// One kind of wakeup a scan finds, such as a failed check. To add a
+/// kind, implement this for a new type and add it to `SOURCES`.
+trait WakeupSource {
+    /// Tells whether `reads` are full enough to trust what this source
+    /// finds.
+    fn can_trust(&self, reads: &ScanReads) -> bool;
+
+    /// Returns this kind's new wakeups and updates its part of `file`,
+    /// such as the requests that wait.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::File` when a file the source reads cannot be read.
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError>;
+
+    /// Tells whether the saved entry `id` stays past `KEPT_FOR`, since
+    /// this source drops it itself.
+    fn is_kept_past_age(&self, _id: &str) -> bool {
+        false
+    }
+}
+
+/// Every kind of wakeup, in the order a scan hands them.
+const SOURCES: &[&dyn WakeupSource] = &[&FinishedRequests, &FailedChecks, &FreedSlot];
+
 /// Starts `program watch wake` in the background once the scan in
 /// `scan` has ended and `SCAN_EVERY` has passed since it started, with
 /// `now` as the time. It kills the process group of a scan older than
@@ -181,8 +249,7 @@ pub(super) fn start_scan_when_idle(
 /// `a scan already runs` when another scan holds the lock. A Herdr or
 /// board failure goes to `log` and ends the scan with no error, since
 /// the next scan finds the same changes. A run whose log cannot be read
-/// goes to `log` too, and that scan hands only freed slots, since the
-/// unread run may own a check or a request.
+/// goes to `log` too.
 ///
 /// # Errors
 ///
@@ -227,16 +294,26 @@ pub fn run_watch_wake(
         Ok(reading) => reading,
         Err(error) => return Ok(finish_scan_without_read(log, &error)),
     };
-    let mut failures = Vec::new();
-    pass_on_wakeups(
+    let at = now.timestamp();
+    let has_fresh_list = fetched.is_some_and(|fetched| at.duration_since(fetched) < LIST_FRESH_FOR);
+    let has_every_card = !reading
+        .problems
+        .iter()
+        .any(|problem| problem.starts_with(CARDS_PROBLEM));
+    let reads = ScanReads {
+        has_every_log: unread.is_empty(),
+        has_fresh_list,
+        has_every_card,
+    };
+    let scan = Scan {
         tools,
-        &reading,
-        &runs,
-        now.timestamp(),
-        fetched,
-        unread.is_empty(),
-        &mut failures,
-    )?;
+        reading: &reading,
+        runs: &runs,
+        now: at,
+        reads,
+    };
+    let mut failures = Vec::new();
+    pass_on_wakeups(&scan, &mut failures)?;
     let mut failures = failures.into_iter();
     let Some(first_failure) = failures.next() else {
         return Ok(Outcome { lines: Vec::new() });
@@ -255,73 +332,65 @@ fn finish_scan_without_read(log: &mut dyn Write, error: &HubError) -> Outcome {
     Outcome { lines: Vec::new() }
 }
 
-/// Records the wakeups of `reading` in `wakeups.json`, then appends
-/// each to its run's log as a `wakeup_handed` event. `fetched` is when
-/// `prs` got its list, read before the board. Without `has_every_log`,
-/// only a freed slot is handed and no new waiting request is saved, so
-/// a request filed and answered while a log cannot be read prints no
-/// line.
+/// Asks each source in `SOURCES` that can trust this scan's reads for
+/// its wakeups, records the ones a run takes in `wakeups.json`, then
+/// appends each to its runs' logs as a `wakeup_handed` event.
 ///
 /// # Errors
 ///
 /// `HubError::File` when the file or the request folder cannot be read
 /// or written. Nothing is handed then.
-fn pass_on_wakeups(
-    tools: &Tools<'_>,
-    reading: &BoardReading,
-    runs: &[ScannedRun],
-    now: Timestamp,
-    fetched: Option<Timestamp>,
-    has_every_log: bool,
-    failures: &mut Vec<HubError>,
-) -> Result<(), HubError> {
-    let path = tools.state_folder.join(FOLDER).join(FILE_NAME);
+fn pass_on_wakeups(scan: &Scan<'_>, failures: &mut Vec<HubError>) -> Result<(), HubError> {
+    let path = scan.tools.state_folder.join(FOLDER).join(FILE_NAME);
     let mut file = read_wakeup_file(&path)?.unwrap_or_default();
-    // An unread run may own a check or a request, and another run would
-    // get its line.
-    let mut handed = if has_every_log {
-        find_finished_requests(tools, reading, runs, &mut file, now)?
-    } else {
-        Vec::new()
-    };
-    let has_every_card = !reading
-        .problems
-        .iter()
-        .any(|problem| problem.starts_with(CARDS_PROBLEM));
-    let has_fresh_list =
-        fetched.is_some_and(|fetched| now.duration_since(fetched) < LIST_FRESH_FOR);
-    if has_every_card {
-        // An old list hands no failure and clears none.
-        if has_fresh_list && has_every_log {
-            handed.extend(find_failed_checks(reading, runs, &mut file));
-        }
-        // A freed slot has no card, so every run hears of it.
-        if let Some(wakeup) = find_freed_slot(reading, &mut file) {
-            let open = runs.iter().filter(|run| run.is_open);
-            handed.extend(open.map(|run| (run, wakeup.clone())));
+    let mut found = Vec::new();
+    for source in SOURCES {
+        // A source left out keeps its saved state for a later scan.
+        if source.can_trust(&scan.reads) {
+            found.extend(source.find_wakeups(scan, &mut file)?);
         }
     }
+    let handed = keep_first_taken_of_each_id(found);
+    let now = scan.now;
     file.wakeups.retain(|entry| {
-        let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
+        let is_kept_by_source = SOURCES
+            .iter()
+            .any(|source| source.is_kept_past_age(&entry.id));
         let is_recent = now.duration_since(entry.at) < KEPT_FOR;
-        is_failed_check || is_recent
+        is_kept_by_source || is_recent
     });
-    for (_, wakeup) in &handed {
-        let id = wakeup.make_id();
-        file.wakeups.retain(|entry| entry.id != id);
-        file.wakeups.push(HandedWakeup { id, at: now });
+    for found in &handed {
+        file.record_handed(found.wakeup.make_id(), now);
     }
     // Recorded before any is handed, so a failed append loses a line
     // and never prints one twice.
     write_wakeup_file(&path, &file)?;
-    for (run, wakeup) in handed {
-        let id = wakeup.make_id();
-        let kind = EventKind::WakeupHanded { id, wakeup };
-        let appended = events::append_event(&run.run, &Event { at: now, kind });
-        // The other runs still get their wakeups.
-        failures.extend(appended.err());
+    for found in handed {
+        let id = found.wakeup.make_id();
+        for run in found.runs {
+            let kind = EventKind::WakeupHanded {
+                id: id.clone(),
+                wakeup: found.wakeup.clone(),
+            };
+            let appended = events::append_event(&run.run, &Event { at: now, kind });
+            // The other runs still get their wakeups.
+            failures.extend(appended.err());
+        }
     }
     Ok(())
+}
+
+/// Keeps the first found wakeup of each ID that a run takes. A pull
+/// request that two cards link is found twice and handed once.
+fn keep_first_taken_of_each_id(found: Vec<FoundWakeup<'_>>) -> Vec<FoundWakeup<'_>> {
+    let mut ids = BTreeSet::new();
+    let is_first_taken = |found: &FoundWakeup<'_>| {
+        let is_taken = !found.runs.is_empty();
+        // Taken is checked first, so a wakeup no run takes leaves its
+        // ID to another card's.
+        is_taken && ids.insert(found.wakeup.make_id())
+    };
+    found.into_iter().filter(is_first_taken).collect()
 }
 
 /// For each run in `runs_folder` whose log names a hub, reads its hubs,
@@ -427,182 +496,233 @@ fn find_reading_run<'a>(runs: &'a [ScannedRun], owner: &'a ScannedRun) -> Option
     Some(adopter.unwrap_or(owner)).filter(|run| run.is_open)
 }
 
-/// Returns a wakeup for each pull request a card links whose checks
-/// fail now and that no scan has handed since they last turned to
-/// fails, with the run that gets the card's worker's lines. The file
-/// keeps a failing pull request's entry until a read no longer lists it
-/// as failing, so a second failure after a fix is handed again.
-fn find_failed_checks<'a>(
-    reading: &BoardReading,
-    runs: &'a [ScannedRun],
-    file: &mut WakeupFile,
-) -> Vec<(&'a ScannedRun, Wakeup)> {
-    // Without the list, no pull request is known to fail or to be fixed.
-    let Some(pull_requests) = &reading.pull_requests else {
-        return Vec::new();
-    };
-    let mut failing = BTreeSet::new();
-    let mut found: Vec<(&ScannedRun, Wakeup)> = Vec::new();
-    for card in &reading.cards {
-        let links = reading.notes.get(&card.key).map(|note| note.prs.as_slice());
-        let links = links.unwrap_or_default();
-        let fails_for_card = pull_requests.iter().filter(|line| {
-            let fails = line.check == CheckResult::Fails;
-            let is_linked = links.iter().any(|link| line.is_named_by(link));
-            fails && is_linked
+/// Pull requests a card links whose checks fail now and that no scan
+/// has handed since they last turned to fails, each for the run that
+/// gets the card's worker's lines. The file keeps a failing pull
+/// request's entry until a read no longer lists it as failing, so a
+/// second failure after a fix is handed again.
+struct FailedChecks;
+
+impl WakeupSource for FailedChecks {
+    // An old list hands no failure and clears none. An unread log may
+    // own the card's worker, and another run would get the line.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_card && reads.has_fresh_list && reads.has_every_log
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let reading = scan.reading;
+        // Without the list, no pull request is known to fail or to be fixed.
+        let Some(pull_requests) = &reading.pull_requests else {
+            return Ok(Vec::new());
+        };
+        let mut failing = BTreeSet::new();
+        let mut found = Vec::new();
+        for card in &reading.cards {
+            let links = reading.notes.get(&card.key).map(|note| note.prs.as_slice());
+            let links = links.unwrap_or_default();
+            let fails_for_card = pull_requests.iter().filter(|line| {
+                let fails = line.check == CheckResult::Fails;
+                let is_linked = links.iter().any(|link| line.is_named_by(link));
+                fails && is_linked
+            });
+            for line in fails_for_card {
+                let wakeup = Wakeup::PrCheckFailed {
+                    card: card.key.as_str().to_owned(),
+                    repo: line.name_with_owner.clone(),
+                    pr: line.number,
+                };
+                let id = wakeup.make_id();
+                let was_failing = file.wakeups.iter().any(|entry| entry.id == id);
+                failing.insert(id);
+                if was_failing {
+                    continue;
+                }
+                // A failed check goes to the run that has the worker now.
+                let owner = find_owning_run(scan.runs, &card.workers, Timestamp::MAX);
+                let reader = owner.and_then(|owner| find_reading_run(scan.runs, owner));
+                let runs = reader.into_iter().collect();
+                found.push(FoundWakeup { wakeup, runs });
+            }
+        }
+        file.wakeups.retain(|entry| {
+            let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
+            !is_failed_check || failing.contains(&entry.id)
         });
-        for line in fails_for_card {
-            let wakeup = Wakeup::PrCheckFailed {
-                card: card.key.as_str().to_owned(),
-                repo: line.name_with_owner.clone(),
-                pr: line.number,
+        Ok(found)
+    }
+
+    // `find_wakeups` drops the entry once its pull request stops failing.
+    fn is_kept_past_age(&self, id: &str) -> bool {
+        id.starts_with(CHECK_FAILED_PREFIX)
+    }
+}
+
+/// Approval requests that were pending at the last read and have
+/// finished, each for the run of the session that filed it. It saves
+/// the requests pending now. A request that is approved or running is
+/// kept until it ends, and a finished one whose run is not open until
+/// `KEPT_FOR` after the request last changed.
+struct FinishedRequests;
+
+impl WakeupSource for FinishedRequests {
+    // An unread log may own the filer, and another run would get the
+    // line. No new request is saved then, so one filed and answered
+    // while a log cannot be read prints no line.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_log
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let reading = scan.reading;
+        let runs = scan.runs;
+        let now = scan.now;
+        let saved = &file.pending_requests;
+        let find_saved = |id: &str| saved.iter().find(|entry| entry.id == id);
+        let mut pending: Vec<PendingRequest> = reading
+            .approvals
+            .iter()
+            .map(|line| {
+                let saved = find_saved(&line.id);
+                // A filer that ended while its request waited is still known.
+                let saved_session = saved.and_then(|entry| entry.session.clone());
+                let session = line.session.clone().or(saved_session);
+                let seen = saved.map_or(now, |entry| entry.seen);
+                // Each scan looks for the owning run until one is found. A
+                // run that is not open is saved too, so the request waits
+                // for it.
+                let saved_run = saved.and_then(|entry| entry.run.clone());
+                let run = saved_run.or_else(|| {
+                    find_owning_run(runs, session.as_slice(), seen)
+                        .map(|owner| owner.run.path().to_owned())
+                });
+                PendingRequest {
+                    id: line.id.clone(),
+                    session,
+                    seen,
+                    run,
+                }
+            })
+            .collect();
+        let is_listed = |id: &str| reading.approvals.iter().any(|line| line.id == id);
+        let left: Vec<&PendingRequest> =
+            saved.iter().filter(|entry| !is_listed(&entry.id)).collect();
+        let mut found = Vec::new();
+        if left.is_empty() {
+            file.pending_requests = pending;
+            return Ok(found);
+        }
+        let listed = scan
+            .tools
+            .requests
+            .list_saved_requests(now)
+            .map_err(|source| HubError::File {
+                path: scan.tools.requests.folder().to_owned(),
+                source,
+            })?;
+        let find_request = |id: &str| listed.requests.iter().find(|request| request.id == id);
+        for entry in left {
+            let Some(request) = find_request(&entry.id) else {
+                // A file that did not parse may be this request, half written.
+                if listed.bad_files > 0 {
+                    pending.push(entry.clone());
+                }
+                continue;
             };
-            let id = wakeup.make_id();
-            let was_failing = file.wakeups.iter().any(|entry| entry.id == id);
-            // A pull request that two cards link is handed once.
-            let was_handed = found.iter().any(|(_, handed)| handed.make_id() == id);
-            failing.insert(id);
-            if was_failing || was_handed {
+            let has_finished = !request.is_open && !request.may_be_open;
+            if !has_finished {
+                pending.push(entry.clone());
                 continue;
             }
-            // A failed check goes to the run that has the worker now.
-            // While that run is not open, nothing is recorded, so a
-            // later scan hands it.
-            let owner = find_owning_run(runs, &card.workers, Timestamp::MAX);
+            // While the owning run is not open, the request waits for it,
+            // since another run with the filer's name never filed it.
+            let owner = match entry.run.as_deref() {
+                Some(path) => runs.iter().find(|run| run.run.path() == path),
+                None => find_owning_run(runs, entry.session.as_slice(), entry.seen),
+            };
             if let Some(run) = owner.and_then(|owner| find_reading_run(runs, owner)) {
-                found.push((run, wakeup));
+                let wakeup = Wakeup::RequestFinished {
+                    ref_id: request.reference(),
+                    state: request.state.clone(),
+                    summary: request.summary.clone(),
+                };
+                found.push(FoundWakeup {
+                    wakeup,
+                    runs: vec![run],
+                });
+                continue;
             }
-        }
-    }
-    file.wakeups.retain(|entry| {
-        let is_failed_check = entry.id.starts_with(CHECK_FAILED_PREFIX);
-        !is_failed_check || failing.contains(&entry.id)
-    });
-    found
-}
-
-/// Returns a wakeup for each request that was pending at the last read
-/// and has finished, with the run of the session that filed it, and
-/// saves the requests pending now. A request that is approved or
-/// running is kept until it ends, and a finished one whose run is not
-/// open until `KEPT_FOR` after the request last changed.
-fn find_finished_requests<'a>(
-    tools: &Tools<'_>,
-    reading: &BoardReading,
-    runs: &'a [ScannedRun],
-    file: &mut WakeupFile,
-    now: Timestamp,
-) -> Result<Vec<(&'a ScannedRun, Wakeup)>, HubError> {
-    let saved = &file.pending_requests;
-    let find_saved = |id: &str| saved.iter().find(|entry| entry.id == id);
-    let mut pending: Vec<PendingRequest> = reading
-        .approvals
-        .iter()
-        .map(|line| {
-            let saved = find_saved(&line.id);
-            // A filer that ended while its request waited is still known.
-            let saved_session = saved.and_then(|entry| entry.session.clone());
-            let session = line.session.clone().or(saved_session);
-            let seen = saved.map_or(now, |entry| entry.seen);
-            // Each scan looks for the owning run until one is found. A
-            // run that is not open is saved too, so the request waits
-            // for it.
-            let saved_run = saved.and_then(|entry| entry.run.clone());
-            let run = saved_run.or_else(|| {
-                find_owning_run(runs, session.as_slice(), seen)
-                    .map(|owner| owner.run.path().to_owned())
-            });
-            PendingRequest {
-                id: line.id.clone(),
-                session,
-                seen,
-                run,
-            }
-        })
-        .collect();
-    let is_listed = |id: &str| reading.approvals.iter().any(|line| line.id == id);
-    let left: Vec<&PendingRequest> = saved.iter().filter(|entry| !is_listed(&entry.id)).collect();
-    let mut found = Vec::new();
-    if left.is_empty() {
-        file.pending_requests = pending;
-        return Ok(found);
-    }
-    let listed = tools
-        .requests
-        .list_saved_requests(now)
-        .map_err(|source| HubError::File {
-            path: tools.requests.folder().to_owned(),
-            source,
-        })?;
-    let find_request = |id: &str| listed.requests.iter().find(|request| request.id == id);
-    for entry in left {
-        let Some(request) = find_request(&entry.id) else {
-            // A file that did not parse may be this request, half written.
-            if listed.bad_files > 0 {
+            let is_recent = request
+                .changed
+                .is_some_and(|changed| now.duration_since(changed) < KEPT_FOR);
+            if is_recent {
                 pending.push(entry.clone());
             }
-            continue;
-        };
-        let has_finished = !request.is_open && !request.may_be_open;
-        if !has_finished {
-            pending.push(entry.clone());
-            continue;
         }
-        // While the owning run is not open, the request waits for it,
-        // since another run with the filer's name never filed it.
-        let owner = match entry.run.as_deref() {
-            Some(path) => runs.iter().find(|run| run.run.path() == path),
-            None => find_owning_run(runs, entry.session.as_slice(), entry.seen),
-        };
-        if let Some(run) = owner.and_then(|owner| find_reading_run(runs, owner)) {
-            let wakeup = Wakeup::RequestFinished {
-                ref_id: request.reference(),
-                state: request.state.clone(),
-                summary: request.summary.clone(),
-            };
-            found.push((run, wakeup));
-            continue;
-        }
-        let is_recent = request
-            .changed
-            .is_some_and(|changed| now.duration_since(changed) < KEPT_FOR);
-        if is_recent {
-            pending.push(entry.clone());
-        }
+        file.pending_requests = pending;
+        Ok(found)
     }
-    file.pending_requests = pending;
-    Ok(found)
 }
 
-/// Returns a wakeup when a worker slot is free and either every slot
-/// was taken at the last read or a todo card became ready since, and
-/// saves this read's slots and ready cards. The first read saves them
-/// and gives nothing.
-fn find_freed_slot(reading: &BoardReading, file: &mut WakeupFile) -> Option<Wakeup> {
-    let board = reading.board.as_ref()?;
-    let ready: Vec<CardKey> = reading
-        .cards
-        .iter()
-        .filter(|card| is_ready_todo(card))
-        .map(|card| card.key.clone())
-        .collect();
-    let has_room = board.active < board.active_limit;
-    let wakeup = Wakeup::CapacityAvailable {
-        active: board.active,
-        limit: board.active_limit,
-        ready_todo: ready.len(),
-    };
-    let saved = file.capacity.take();
-    let was_full = saved.as_ref().is_some_and(|saved| saved.full);
-    let has_new_ready_card = saved
-        .as_ref()
-        .is_some_and(|saved| ready.iter().any(|key| !saved.ready.contains(key)));
-    file.capacity = Some(SeenCapacity {
-        full: !has_room,
-        ready,
-    });
-    let is_news = was_full || has_new_ready_card;
-    (has_room && is_news).then_some(wakeup)
+/// A worker slot that is free while every slot was taken at the last
+/// read, or while a todo card became ready since. It saves this read's
+/// slots and ready cards, so the first read saves them and finds
+/// nothing.
+struct FreedSlot;
+
+impl WakeupSource for FreedSlot {
+    // A short card list would make every ready card look new.
+    fn can_trust(&self, reads: &ScanReads) -> bool {
+        reads.has_every_card
+    }
+
+    fn find_wakeups<'s>(
+        &self,
+        scan: &Scan<'s>,
+        file: &mut WakeupFile,
+    ) -> Result<Vec<FoundWakeup<'s>>, HubError> {
+        let Some(board) = scan.reading.board.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let ready: Vec<CardKey> = scan
+            .reading
+            .cards
+            .iter()
+            .filter(|card| is_ready_todo(card))
+            .map(|card| card.key.clone())
+            .collect();
+        let has_room = board.active < board.active_limit;
+        let wakeup = Wakeup::CapacityAvailable {
+            active: board.active,
+            limit: board.active_limit,
+            ready_todo: ready.len(),
+        };
+        let saved = file.capacity.take();
+        let was_full = saved.as_ref().is_some_and(|saved| saved.full);
+        let has_new_ready_card = saved
+            .as_ref()
+            .is_some_and(|saved| ready.iter().any(|key| !saved.ready.contains(key)));
+        file.capacity = Some(SeenCapacity {
+            full: !has_room,
+            ready,
+        });
+        let is_news = was_full || has_new_ready_card;
+        let is_found = has_room && is_news;
+        if !is_found {
+            return Ok(Vec::new());
+        }
+        // A freed slot has no card, so every open run hears of it.
+        let runs = scan.runs.iter().filter(|run| run.is_open).collect();
+        Ok(vec![FoundWakeup { wakeup, runs }])
+    }
 }
 
 /// Tells whether the card is a todo card that could start now.
