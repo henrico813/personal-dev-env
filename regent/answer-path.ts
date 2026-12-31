@@ -217,7 +217,9 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
  * when `first` is null, until the user closes it. After `e` it hands the
  * terminal to the editor on an edit copy, saves the copy with `hub
  * proposal edit`, and opens /qg again on that proposal with the result
- * on its last row. The folder of edit copies is removed when /qg closes.
+ * on its last row. A refused edit keeps its copy, so `e` opens the
+ * user's own text again. The folder of edit copies is removed when /qg
+ * closes.
  */
 async function reviewProposals(ctx: ExtensionCommandContext, actions: ProposalActions, first: string | null): Promise<void> {
   let start: ProposalStart = { id: first, last: null };
@@ -231,7 +233,6 @@ async function reviewProposals(ctx: ExtensionCommandContext, actions: ProposalAc
       const file = writeEditCopy(folder, proposal);
       const editorLine = await editInTerminal(ctx, pickEditor(process.env), file);
       const last = editorLine === null ? await decideProposal(proposal, { kind: "edit", file }, actions.exec) : { ok: false, line: editorLine, reread: false };
-      // A refused edit keeps the copy, so `e` opens the user's own text again.
       if (last.ok) rmSync(file, { force: true });
       start = { id: proposal.id, last };
     }
@@ -245,7 +246,8 @@ async function reviewProposals(ctx: ExtensionCommandContext, actions: ProposalAc
  * show after it, or null when the editor exited 0. The run sits in a new
  * screen's factory, as in Pi's interactive-shell example, and never in a
  * key handler, since `tui.stop` ends the input reader that calls the
- * handler.
+ * handler. Pi drops the empty screen it returns at once, since `done`
+ * already ran.
  */
 function editInTerminal(ctx: ExtensionCommandContext, editor: Editor, file: string): Promise<string | null> {
   return ctx.ui.custom<string | null>((tui, _theme, _keybindings, done) => {
@@ -259,7 +261,6 @@ function editInTerminal(ctx: ExtensionCommandContext, editor: Editor, file: stri
       spawn: spawnSync,
     }, editor, file);
     done(line);
-    // Pi drops this empty screen at once, since `done` already ran.
     return { render: () => [], invalidate: () => {} };
   });
 }

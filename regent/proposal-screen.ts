@@ -38,7 +38,9 @@ const NO_PROPOSALS = "No proposal waits";
 /**
  * Reads the waiting proposals and opens the screen on `start.id`, or on
  * the first when that one is gone. Shows a notice instead when the read
- * fails or none waits. Resolves when the screen closes.
+ * fails or none waits. With none waiting, the notice is `start.last`'s
+ * line when there is one, such as a saved edit's. Resolves when the
+ * screen closes.
  */
 export async function openProposalScreen(ctx: ExtensionCommandContext, actions: ProposalActions, start: ProposalStart): Promise<ProposalClosing> {
   const proposals = await readProposals(actions.exec);
@@ -47,7 +49,6 @@ export async function openProposalScreen(ctx: ExtensionCommandContext, actions: 
     return { kind: "closed", notice: null };
   }
   if (proposals.length === 0) {
-    // An edit's line still shows when the proposal left meanwhile.
     ctx.ui.notify(start.last?.line ?? NO_PROPOSALS, "info");
     return { kind: "closed", notice: null };
   }
@@ -117,13 +118,12 @@ class ProposalScreen implements Component, Focusable {
     this.input.focused = value;
   }
 
-  /** Returns the screen's rows, each no wider than `width`. */
+  /** Returns the screen's rows, each no wider than `width`. The row count is read on each draw, since the phone's keyboard changes it while the screen is open. */
   render(width: number): string[] {
     const proposal = this.proposals[this.index];
     if (proposal === undefined) return [];
     const place = { index: this.index, total: this.proposals.length };
     const { top, text } = drawProposal(proposal, place, width, this.view);
-    // Read on each draw, since the phone's keyboard changes the row count while the screen is open.
     const screenRows = this.tui.terminal.rows;
     const scrolls = text.length > screenRows - top.length - this.drawBottom(proposal, width, false).length;
     const bottom = this.drawBottom(proposal, width, scrolls);
@@ -160,11 +160,10 @@ class ProposalScreen implements Component, Focusable {
     return rows;
   }
 
-  /** Returns the last row, which says what to press now; `scrolls` adds the scroll keys. */
+  /** Returns the last row, which says what to press now; `scrolls` adds the scroll keys. The key row fits 40 columns without them, and the move question wraps for a card key over 22 characters. */
   private describeKeys(proposal: ProposalCard, scrolls: boolean): string {
     if (this.mode === "saving") return "Working...";
     if (this.status !== "") return this.status;
-    // `Move DEMO-1234 to todo? y/n` takes 27 columns; a key over 22 characters wraps the question onto a second row.
     const question = this.mode === "todo" ? askMoveToTodo(proposal) : null;
     if (question !== null) return question;
     if (this.mode === "reason") return "type why, Enter next  Esc back";
@@ -172,7 +171,6 @@ class ProposalScreen implements Component, Focusable {
     const isConfirming = this.mode === "confirm";
     const hasDecision = decision !== null;
     if (isConfirming && hasDecision) return `${describeChoice(decision.choice)}? Enter / Esc`;
-    // The row fits 40 columns as `a accept  e edit  x decline  d  n p  ?`; the scroll keys may wrap it.
     const scroll = scrolls ? "  jk" : "";
     return `a accept  e edit  x decline  d  n p${scroll}  ?`;
   }
@@ -254,7 +252,9 @@ class ProposalScreen implements Component, Focusable {
   /**
    * Runs the chosen decision once, on the proposal it was chosen for.
    * The result's line shows on the last row, and the list is read again
-   * when the result asks, so a decided proposal leaves the screen.
+   * when the result asks, so a decided proposal leaves the screen. The
+   * screen leaves `saving` even when the command throws, since in
+   * `saving` it ignores every key, Esc included.
    */
   private async runDecision(): Promise<void> {
     const decision = this.decision;
@@ -268,7 +268,6 @@ class ProposalScreen implements Component, Focusable {
     } catch (error) {
       result = { ok: false, line: `${choice.kind} failed: ${String(error)}; press r`, reread: false };
     }
-    // A screen left in "saving" ignores every key, Esc included.
     this.decision = null;
     this.mode = "keys";
     this.showResult(result);
@@ -278,7 +277,8 @@ class ProposalScreen implements Component, Focusable {
 
   /**
    * Reads the list again and keeps the place on the same proposal, or on
-   * the one after a proposal that left. A choice not yet run on a
+   * the one after a proposal that left. The place is taken after the
+   * read, since `n` and `p` work while it runs. A choice not yet run on a
    * proposal that left is dropped with `CHANGED_LINE`. Closes with the
    * last row's line when none waits. A failed read keeps the list and
    * shows why.
@@ -290,7 +290,6 @@ class ProposalScreen implements Component, Focusable {
       this.setStatus(proposals, "problem");
       return;
     }
-    // Taken after the await, since `n` and `p` work while the read runs.
     const current = this.proposals[this.index];
     this.proposals = proposals;
     const kept = proposals.findIndex((proposal) => proposal.id === current?.id);
@@ -299,13 +298,11 @@ class ProposalScreen implements Component, Focusable {
     if (hasLeft) this.view = "proposal";
     const isMidDecision = this.mode === "todo" || this.mode === "reason" || this.mode === "confirm";
     if (hasLeft && isMidDecision) {
-      // The screen now shows another proposal, so a choice made on the one that left is dropped.
       this.decision = null;
       this.mode = "keys";
       this.setStatus(CHANGED_LINE, "problem");
     }
     this.scroll = 0;
-    // The last row's line, such as an accept's, goes out as the closing notice.
     if (proposals.length === 0) this.closeOnce({ kind: "closed", notice: this.status === "" ? NO_PROPOSALS : this.status });
     this.tui.requestRender();
   }

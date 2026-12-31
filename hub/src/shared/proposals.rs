@@ -370,8 +370,6 @@ pub fn parse_card_text(text: &str) -> Result<CardText, HubError> {
             continue;
         }
         let is_kept = match section.as_str() {
-            // Above the first section hub keeps only the front matter's
-            // title, so a word typed there would be lost.
             "" => {
                 if let Some(value) = line.strip_prefix("title:") {
                     value.trim().clone_into(&mut title);
@@ -385,7 +383,6 @@ pub fn parse_card_text(text: &str) -> Result<CardText, HubError> {
                 true
             }
             "acceptance criteria" => add_item_line(&mut acceptance_criteria, line),
-            // The Appendix, since every other section is refused above.
             _ => add_check_line(&mut checks, &mut is_in_checks_part, line),
         };
         if !is_kept {

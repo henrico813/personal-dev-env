@@ -36,7 +36,8 @@ struct LogDetails {
 
 /// Writes an accepted proposal to its card, or makes the new card,
 /// then removes the proposal. `to_todo` also releases a rewritten
-/// draft to todo.
+/// draft to todo. The store lock is held to the end, so two accepts of
+/// one new card cannot both make it.
 ///
 /// # Errors
 ///
@@ -57,8 +58,6 @@ pub fn accept_proposal(
     now: Timestamp,
 ) -> Result<Outcome, HubError> {
     let store = ProposalStore::new(tools.state_folder);
-    // Held to the end, so two accepts of one new card cannot both
-    // find no made card and make two.
     let _lock = take_store_lock(&store)?;
     let proposal = find_proposal(&store, id)?;
     let is_new_card = proposal.kind == ProposalKind::NewCard;
@@ -245,7 +244,11 @@ fn find_proposal(store: &ProposalStore, id: &str) -> Result<Proposal, HubError> 
 }
 
 /// Rewrites the draft the proposal names. The card is written before
-/// the proposal file is removed, so a failed write loses nothing.
+/// the proposal file is removed, so a failed write loses nothing, and
+/// the move to todo runs after it, so a refused move leaves no
+/// proposal to call the card changed. A card no longer in draft is
+/// refused too, since a move keeps its text and hash. A scratch file
+/// left by a failed remove is ignored.
 fn accept_refinement(
     tools: &Tools<'_>,
     store: &ProposalStore,
@@ -262,8 +265,6 @@ fn accept_refinement(
     let note = tools.cards.read_card(key).map_err(HubError::Card)?;
     let body_sha256 = &note.content_sha256;
     let card_changed = body_sha256 != expected_sha256;
-    // A move out of draft keeps the text and its hash, so check the
-    // stage too; a worker may have started.
     let is_draft = note.stage == Some(Stage::Draft);
     let is_stale = proposal.state == ProposalState::Stale;
     if card_changed || !is_draft || is_stale {
@@ -271,7 +272,6 @@ fn accept_refinement(
     }
     let file = write_card_file(tools, proposal)?;
     let written = tools.cards.replace_context_and_criteria(key, &file);
-    // A failed remove leaves only a scratch file in the state folder.
     let _ = fs::remove_file(&file);
     written.map_err(HubError::Card)?;
     let answer = if to_todo { "todo" } else { "draft" };
@@ -291,8 +291,6 @@ fn accept_refinement(
     if !to_todo {
         return Ok(Outcome::from_line(done));
     }
-    // The proposal is gone by now, so a refused move cannot make the
-    // next accept say the card changed.
     match tools.cards.move_to_todo(key) {
         Ok(()) => Ok(Outcome::from_line(format!(
             "{name} rewritten and moved to todo"

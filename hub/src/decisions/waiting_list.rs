@@ -61,7 +61,8 @@ struct WaitRead {
 /// `5 wait on you: 1 approval, 2 questions, 2 tabs.`, or `Nothing
 /// waits on you.` Each wait follows in list order, a question as its
 /// `**Q3. TITLE (KEY, asked 2026-11-25)**` line and the lines under
-/// it, and every other wait as the one line `format_wait_line` gives.
+/// it, every proposal folded into one row at the first one's place,
+/// and every other wait as the one line `format_wait_line` gives.
 ///
 /// The number in each title line is the question number that
 /// `give_and_save_numbers` gives, the same in every hub on this PC, so
@@ -95,7 +96,6 @@ pub fn run_waiting(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubError> 
         if let Some(question) = question {
             lines.extend(format_question_block(question));
         } else if wait.kind == WaitKind::Proposal {
-            // Every proposal folds into one row, at the first one's place.
             if is_first_proposal {
                 lines.push(format_proposal_row(proposal_count));
             }

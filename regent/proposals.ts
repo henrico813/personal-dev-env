@@ -121,7 +121,10 @@ export function answerMoveToTodo(key: string | null, isEscape: boolean): Proposa
 /**
  * Runs `hub proposal accept`, `edit` or `decline` after the confirm
  * line. Before an accept it reads the list again and runs nothing when
- * the proposal differs from `shown`, since accept takes only the ID.
+ * the proposal differs from `shown`, since accept takes only the ID. A
+ * killed run counts as timed out even with code 0. Of the other
+ * failures only exit 3, a refusal, reads the list again, since the
+ * proposal may be stale or gone.
  */
 export async function decideProposal(shown: ProposalCard, choice: ProposalChoice, exec: Exec): Promise<ActResult> {
   if (choice.kind === "accept") {
@@ -133,9 +136,7 @@ export async function decideProposal(shown: ProposalCard, choice: ProposalChoice
   const args = listDecisionArgs(shown.id, choice);
   const run = await exec("hub", args, { timeout: HUB_TIMEOUT_MS });
   const command = `hub proposal ${choice.kind}`;
-  // A killed run can still report code 0, so `killed` comes first.
   if (run.killed) return { ok: false, line: `${command} timed out; press r`, reread: true };
-  // Exit 3 is a refusal, after which the proposal may be stale or gone.
   if (run.code !== 0) return { ok: false, line: readErrorLine(run.stderr) ?? `${command} exited ${run.code}`, reread: run.code === 3 };
   return { ok: true, line: run.stdout.trim().split("\n")[0] ?? "", reread: true };
 }

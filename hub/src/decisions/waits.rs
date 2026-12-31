@@ -242,6 +242,8 @@ pub(crate) struct WaitFacts<'a> {
 /// Returns everything that waits on the user, each wait once. Faults
 /// come first, then approvals, then every wait older than a day with
 /// the oldest first, then the rest by kind and by age within a kind.
+/// The sort is stable, so faults, approvals and proposals keep the
+/// order they came in.
 pub(crate) fn list_waits(facts: &WaitFacts<'_>) -> Vec<Wait> {
     let mut waits: Vec<Wait> = facts.faults.iter().map(make_fault_wait).collect();
     waits.extend(facts.approvals.iter().map(make_approval_wait));
@@ -274,7 +276,6 @@ pub(crate) fn list_waits(facts: &WaitFacts<'_>) -> Vec<Wait> {
             .is_some_and(|card| asking_cards.contains(card));
         !(is_tab && has_asking_card)
     });
-    // The sort is stable, so faults, approvals and proposals keep the order they came in.
     waits.sort_by_key(|wait| make_sort_key(wait, facts.now));
     waits
 }
