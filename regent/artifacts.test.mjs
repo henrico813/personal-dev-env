@@ -4,6 +4,7 @@ import {
   applySendResult,
   buildCommentMessage,
   makeListState,
+  mapRowsToSourceLines,
   openReader,
   orderDocParts,
   parseDocNames,
@@ -16,9 +17,8 @@ import {
 
 describe("wrapSourceLines", () => {
   /**
-   * The reader must know each row's source line, or a comment names the
-   * wrong line. It must break only at spaces, except a word wider than a
-   * row, such as a URL, whose end a cut row would hide.
+   * Labels, notices and drafts must break only at spaces, except a word
+   * wider than a row, such as a URL, whose end a cut row would hide.
    */
   test("splits only words wider than a row", () => {
     const url = "https://example.com/a/very/long/path/that/is/wider/than/the/screen";
@@ -35,6 +35,31 @@ describe("wrapSourceLines", () => {
       { text: "wider/than/the/", sourceLine: 3 },
       { text: "screen", sourceLine: 3 },
     ]);
+  });
+});
+
+describe("mapRowsToSourceLines", () => {
+  /**
+   * The reader shows rendered markdown, so a line comment must still name
+   * the file line the row came from, or the agent edits the wrong line.
+   * The rows are what Pi's renderer draws for the source.
+   */
+  test("maps wrapped and table rows to lines", () => {
+    const source = ["# Retry uploads", "", "Retry each upload three times before it fails.", "", "| Step | Limit |", "| --- | --- |", "| retry | 3 |"];
+    const rows = [
+      "Retry uploads",
+      "",
+      "Retry each upload three",
+      "times before it fails.",
+      "",
+      "┌───────┬───────┐",
+      "│ Step  │ Limit │",
+      "├───────┼───────┤",
+      "│ retry │ 3     │",
+      "└───────┴───────┘",
+    ];
+
+    assert.deepEqual(mapRowsToSourceLines(rows, source), [1, 1, 3, 3, 3, 3, 5, 5, 7, 7]);
   });
 });
 
@@ -167,18 +192,48 @@ describe("refreshListState", () => {
 });
 
 describe("pressScreenKey", () => {
-  /** A list with one session and one design doc the reader opens. */
-  function openSampleReader() {
-    const artifact = { kind: "design", label: "Retry uploads", source: { kind: "file", path: "/vault/DESIGN-Retry uploads.md" } };
-    const list = makeListState([{ name: "retry-plan", card: "DEMO-12", artifacts: [artifact] }]);
-    return openReader(list, "retry-plan", artifact, "DESIGN-Retry uploads.md", ["# Design", "", "Line three"]);
+  /** The design doc that the sample list holds. */
+  const artifact = { kind: "design", label: "Retry uploads", source: { kind: "file", path: "/vault/DESIGN-Retry uploads.md" } };
+
+  /** A list with one session and its one design doc. */
+  function makeSampleList() {
+    return makeListState([{ name: "retry-plan", card: "DEMO-12", artifacts: [artifact] }]);
   }
+
+  /** The reader open on the sample design doc. */
+  function openSampleReader() {
+    return openReader(makeSampleList(), "retry-plan", artifact, "DESIGN-Retry uploads.md", ["# Design", "", "Line three"]);
+  }
+
+  /** A 10-row reader that wraps plain text at 39 columns. */
+  const viewport = { rows: 10, layOut: (lines) => wrapSourceLines(lines, 39) };
 
   /** Feeds each key to the screen in turn, and returns the last screen and effect. */
   function pressKeys(screen, keys) {
     let result = { screen, effect: { kind: "none" } };
-    for (const key of keys) result = pressScreenKey(result.screen, key, { columns: 39, rows: 10 });
+    for (const key of keys) result = pressScreenKey(result.screen, key, viewport);
     return result;
+  }
+
+  const decisionCases = [
+    { where: "list", open: () => ({ kind: "list", list: makeSampleList() }), letter: "y", decision: "approved" },
+    { where: "reader", open: openSampleReader, letter: "n", decision: "rejected" },
+  ];
+  for (const { where, open, letter, decision } of decisionCases) {
+    /**
+     * A decision must go to the session whose row the user picked and
+     * name the artifact's file, or the wrong agent acts on it.
+     */
+    test(`${letter} in the ${where} sends ${decision}`, () => {
+      const { effect } = pressKeys(open(), [{ name: "text", text: letter }]);
+
+      assert.deepEqual(effect, {
+        kind: "decide",
+        session: "retry-plan",
+        artifact,
+        target: { session: "retry-plan", fileName: "DESIGN-Retry uploads.md", decision },
+      });
+    });
   }
 
   /**
@@ -206,7 +261,7 @@ describe("pressScreenKey", () => {
     const sent = pressKeys(openSampleReader(), [{ name: "text", text: "f" }, { name: "text", text: "x" }, { name: "enter" }]);
     const doc = applySendResult(sent.screen.doc, { outcome: "unsure", line: "unsure retry-plan: timed out" });
 
-    const { effect } = pressScreenKey({ ...sent.screen, doc }, { name: "text", text: "r" }, { columns: 39, rows: 10 });
+    const { effect } = pressScreenKey({ ...sent.screen, doc }, { name: "text", text: "r" }, viewport);
 
     assert.deepEqual(effect, { kind: "none" });
   });

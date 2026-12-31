@@ -1,11 +1,14 @@
 /**
- * The `/artifacts` screens, drawn in a full-terminal overlay so a phone
- * with its keyboard up still shows the key help. It holds the current
- * `Screen`; each key goes to `pressScreenKey` in artifacts.ts, and the
- * effect it returns runs here. Start with `openArtifactScreen`.
+ * The `/artifacts` screens. They cover the bottom half of the terminal,
+ * so Pi's chat stays in view above them and the footer's last row below
+ * them, and they take every color from Pi's theme. The reader renders an
+ * artifact's markdown as Pi renders agent output. The screen holds the
+ * current `Screen`; each key goes to `pressScreenKey` in artifacts.ts,
+ * and the effect it returns runs here. Start with `openArtifactScreen`.
  */
-import type { ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, decodeKittyPrintable, Key, matchesKey, type TUI, truncateToWidth } from "@earendil-works/pi-tui";
+import { type ExtensionCommandContext, getMarkdownTheme, type KeybindingsManager, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
+import { type Component, decodeKittyPrintable, Key, Markdown, matchesKey, stripTerminalSequences, type TUI, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import type { ArtifactRead, ListProgress } from "./artifact-source.ts";
 import {
@@ -13,22 +16,30 @@ import {
   applySendResult,
   type CommentBox,
   type CommentTarget,
+  type Decision,
+  type DecisionTarget,
   type DocKey,
   type Effect,
+  fenceFrontMatter,
   findRowIndex,
   keepInView,
   type ListRow,
   type ListState,
+  makeDecisionKey,
   makeListState,
+  makeSendNotice,
+  mapRowsToSourceLines,
+  type Notice,
   type OpenArtifact,
   openReader,
   pressScreenKey,
   refreshListState,
   type Screen,
   type SendResult,
+  type Viewport,
+  type WrappedRow,
   wrapSourceLines,
 } from "./artifacts.ts";
-import { paint } from "./colors.ts";
 
 /** What the screen calls to list, load and send. Each gives the result the screen shows. */
 export interface ScreenDeps {
@@ -36,10 +47,22 @@ export interface ScreenDeps {
   readList(show: (progress: ListProgress) => void, fresh: boolean): Promise<unknown>;
   load(artifact: Artifact): Promise<ArtifactRead>;
   send(target: CommentTarget): Promise<SendResult>;
+  decide(target: DecisionTarget): Promise<SendResult>;
+  /** Each sent decision, under `makeDecisionKey`. The screen adds one after each `sent` result. */
+  decisions: Map<string, Decision>;
 }
 
-/** Columns before an artifact's label in the list, as in `> research `. */
-const LABEL_COLUMN = 11;
+/** Columns before an artifact's label in the list, as in `> ✓ research `. */
+const LABEL_COLUMN = 13;
+
+/** Rows of Pi's footer left in view under the screen. */
+const FOOTER_ROWS_SHOWN = 1;
+
+/** The fewest rows the screen takes, so a short terminal still shows a body row and the keys. */
+const MIN_ROWS = 6;
+
+/** Rows the reader's title and its two key rows take. */
+const READER_FRAME_ROWS = 3;
 
 /** The words each failed step puts before its message. */
 const STEP_NAMES: Record<string, string> = {
@@ -48,6 +71,12 @@ const STEP_NAMES: Record<string, string> = {
   list: "the artifact list",
 };
 
+/** A screen's rows, the body from the top and the footer that stays on the bottom rows. */
+interface Drawn {
+  body: string[];
+  footer: string[];
+}
+
 /**
  * Shows the screen at once with an empty list and reads the list while
  * the user waits, drawing rows as they arrive. Runs keys until the user
@@ -55,9 +84,9 @@ const STEP_NAMES: Record<string, string> = {
  */
 export async function openArtifactScreen(ctx: ExtensionCommandContext, deps: ScreenDeps): Promise<void> {
   const start: Screen = { kind: "list", list: makeListState([]) };
-  await ctx.ui.custom<void>((tui, theme, _keybindings, done) => new ArtifactScreen(tui, theme, start, deps, done).startList(false), {
+  await ctx.ui.custom<void>((tui, theme, keybindings, done) => new ArtifactScreen(tui, theme, keybindings, start, deps, done).startList(false), {
     overlay: true,
-    overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
+    overlayOptions: { anchor: "bottom-center", width: "100%", margin: { bottom: FOOTER_ROWS_SHOWN } },
   });
 }
 
@@ -67,6 +96,8 @@ class ArtifactScreen implements Component {
   private readerTop = 0;
   /** A step that runs, such as `Reading the artifacts...`, or null. Keys wait until it ends. */
   private busy: string | null = null;
+  /** False while a send runs, so Escape waits and the user sees the send's result. */
+  private busyCanClose = true;
   /** True after a page key, so the next draw puts the cursor row at the top and the text moves a whole page. */
   private paged = false;
   /** What a running list read still does, such as `Reading 12 more sessions...`, or null. Keys keep working meanwhile. */
@@ -75,10 +106,13 @@ class ArtifactScreen implements Component {
   private listRead = 0;
   /** True once the overlay closed. Reads that still run only fill the reader's kept cards. */
   private closed = false;
+  /** The last rendered artifact, kept until its lines or the width change, since rendering markdown is slow. */
+  private layout: { lines: string[]; columns: number; rows: WrappedRow[] } | null = null;
 
   constructor(
     private readonly tui: TUI,
     private readonly theme: Theme,
+    private readonly keybindings: KeybindingsManager,
     private screen: Screen,
     private readonly deps: ScreenDeps,
     private readonly done: () => void,
@@ -125,14 +159,30 @@ class ArtifactScreen implements Component {
     this.done();
   }
 
-  invalidate(): void {}
+  invalidate(): void {
+    this.layout = null;
+  }
 
-  /** Returns exactly the terminal's row count of lines, none wider than `width`. */
+  /** Returns the screen's height, half the terminal, so the chat above and the footer's last row below stay in view. */
+  private measureHeight(): number {
+    const rows = this.tui.terminal.rows;
+    const half = Math.max(MIN_ROWS, Math.ceil(rows / 2));
+    return Math.max(1, Math.min(rows - FOOTER_ROWS_SHOWN, half));
+  }
+
+  /**
+   * Returns exactly the screen's height of lines, each padded to `width`
+   * so no chat text shows beside a short row. The footer takes the
+   * bottom rows and the body is cut to fit above it.
+   */
   render(width: number): string[] {
-    const height = Math.max(4, this.tui.terminal.rows);
-    const lines = this.drawLines(width, height).map((line) => truncateToWidth(line, width, "~"));
-    const blank = Array<string>(Math.max(0, height - lines.length)).fill("");
-    return [...lines, ...blank].slice(0, height);
+    const height = this.measureHeight();
+    const { body, footer } = this.drawLines(width, height);
+    const shownFooter = footer.slice(-height);
+    const room = height - shownFooter.length;
+    const top = body.slice(0, room);
+    const gap = Array<string>(room - top.length).fill("");
+    return [...top, ...gap, ...shownFooter].map((line) => padToWidth(truncateToWidth(line, width, "~"), width));
   }
 
   handleInput(data: string): void {
@@ -142,22 +192,36 @@ class ArtifactScreen implements Component {
       for (const escape of data) this.handleInput(escape);
       return;
     }
-    const key = readKey(data);
+    const key: DocKey | null = this.keybindings.matches(data, "app.editor.external") ? { name: "editor" } : readKey(data);
     if (key === null) return;
-    const isSending = this.screen.kind === "reader" && this.screen.doc.comment?.sending === true;
     if (this.busy !== null) {
-      // Escape still closes during a slow list read, but never while a comment is being sent, so its result is seen.
-      if (key.name === "escape" && !isSending) this.close();
+      // Escape still closes during a slow read, but never while a send runs, so its result is seen.
+      if (key.name === "escape" && this.busyCanClose) this.close();
       return;
     }
     const columns = Math.max(1, this.tui.terminal.columns - 1);
-    const bodyRows = Math.max(1, this.tui.terminal.rows - 4);
+    const viewport: Viewport = { rows: this.measureReaderRows(), layOut: (lines) => this.layOutReader(lines, columns) };
     const isReading = this.screen.kind === "reader" && this.screen.doc.comment === null;
     this.paged = isReading && isPageKey(key);
-    const { screen, effect } = pressScreenKey(this.screen, key, { columns, rows: bodyRows });
+    const { screen, effect } = pressScreenKey(this.screen, key, viewport);
     this.screen = screen;
     void this.runEffect(effect);
     this.tui.requestRender();
+  }
+
+  /** Returns the reader's body rows, the screen's height without its title and key rows. */
+  private measureReaderRows(): number {
+    return Math.max(1, this.measureHeight() - READER_FRAME_ROWS);
+  }
+
+  /** Renders an artifact's lines at `columns`, or returns the rows rendered last time for the same lines and width. */
+  private layOutReader(lines: string[], columns: number): WrappedRow[] {
+    const cached = this.layout;
+    const isCached = cached !== null && cached.lines === lines && cached.columns === columns;
+    if (isCached) return cached.rows;
+    const rows = renderMarkdownRows(lines, columns);
+    this.layout = { lines, columns, rows };
+    return rows;
   }
 
   /** Runs what a key asked for, and shows its result. */
@@ -170,32 +234,78 @@ class ArtifactScreen implements Component {
       this.startList(true);
       return;
     }
-    if (effect.kind === "load") {
-      await this.runWhileBusy("Opening the artifact...", async () => {
-        if (this.screen.kind !== "list" || effect.artifact.source.kind !== "file") return;
-        const read = await this.deps.load(effect.artifact);
-        // Rows may have arrived while the file was read.
-        const list = this.screen.kind === "list" ? this.screen.list : makeListState([]);
-        if (read.ok) {
-          this.readerTop = 0;
-          const fileName = basename(effect.artifact.source.path);
-          this.screen = openReader(list, effect.session, effect.artifact, fileName, read.lines);
-        } else {
-          const readError = { session: effect.session, artifact: effect.artifact, message: read.message };
-          this.screen = { kind: "list", list: { ...list, readError } };
-        }
+    if (effect.kind === "load") return this.openArtifact(effect.session, effect.artifact);
+    if (effect.kind === "edit") return this.editArtifact(effect.artifact);
+    if (effect.kind === "decide") {
+      const words = effect.target.decision === "approved" ? "Sending the approval..." : "Sending the rejection...";
+      await this.runWhileBusy(words, false, async () => {
+        const result = await this.deps.decide(effect.target);
+        if (result.outcome === "sent") this.deps.decisions.set(makeDecisionKey(effect.session, effect.artifact), effect.target.decision);
+        this.showNotice(makeSendNotice(result));
       });
       return;
     }
-    await this.runWhileBusy("Sending the comment...", async () => {
+    await this.runWhileBusy("Sending the comment...", false, async () => {
       const result = await this.deps.send(effect.target);
       if (this.screen.kind === "reader") this.screen = { ...this.screen, doc: applySendResult(this.screen.doc, result) };
     });
   }
 
-  /** Runs `step` with `words` shown, then draws again. */
-  private async runWhileBusy(words: string, step: () => Promise<void>): Promise<void> {
+  /** Reads an artifact and opens the reader on it, or names the failed read under the list. */
+  private async openArtifact(session: string, artifact: Artifact): Promise<void> {
+    await this.runWhileBusy("Opening the artifact...", true, async () => {
+      if (this.screen.kind !== "list" || artifact.source.kind !== "file") return;
+      const read = await this.deps.load(artifact);
+      // Rows may have arrived while the file was read.
+      const list = this.screen.kind === "list" ? this.screen.list : makeListState([]);
+      if (read.ok) {
+        this.readerTop = 0;
+        this.screen = openReader(list, session, artifact, basename(artifact.source.path), read.lines);
+      } else {
+        this.screen = { kind: "list", list: { ...list, readError: { session, artifact, message: read.message } } };
+      }
+    });
+  }
+
+  /**
+   * Opens the artifact's file in the editor Pi's ctrl+g opens, with Pi's
+   * screen stopped until the editor exits. An open reader then shows the
+   * file as the editor left it.
+   */
+  private async editArtifact(artifact: Artifact): Promise<void> {
+    if (artifact.source.kind !== "file") return;
+    const path = artifact.source.path;
+    this.tui.stop();
+    let failure: string | null;
+    try {
+      failure = await runEditor(findEditorCommand(), path);
+    } finally {
+      this.tui.start();
+      this.tui.requestRender(true);
+    }
+    if (failure !== null) return this.showNotice({ text: failure, tone: "problem" });
+    if (this.screen.kind !== "reader") return;
+    await this.runWhileBusy("Reading the artifact again...", true, async () => {
+      const read = await this.deps.load(artifact);
+      if (this.screen.kind !== "reader") return;
+      const doc = this.screen.doc;
+      const next = read.ok ? { ...doc, lines: read.lines } : { ...doc, notice: { text: read.message, tone: "problem" as const } };
+      this.screen = { ...this.screen, doc: next };
+    });
+  }
+
+  /** Shows a notice under the list or the reader, whichever is open. */
+  private showNotice(notice: Notice): void {
+    const screen = this.screen;
+    if (screen.kind === "list") this.screen = { ...screen, list: { ...screen.list, notice } };
+    if (screen.kind === "reader") this.screen = { ...screen, doc: { ...screen.doc, notice } };
+    this.tui.requestRender();
+  }
+
+  /** Runs `step` with `words` shown, then draws again. `canClose` lets Escape close the screen meanwhile. */
+  private async runWhileBusy(words: string, canClose: boolean, step: () => Promise<void>): Promise<void> {
     this.busy = words;
+    this.busyCanClose = canClose;
     this.tui.requestRender();
     try {
       await step();
@@ -205,8 +315,8 @@ class ArtifactScreen implements Component {
     }
   }
 
-  /** Returns the lines of the current screen, before they are cut to the width. */
-  private drawLines(width: number, height: number): string[] {
+  /** Returns the rows of the current screen, before they are cut to the width. */
+  private drawLines(width: number, height: number): Drawn {
     const screen = this.screen;
     if (screen.kind === "failure") return this.drawFailure(screen.step, screen.message, width);
     if (screen.kind === "list") return this.drawList(screen.list, width, height);
@@ -214,48 +324,84 @@ class ArtifactScreen implements Component {
     return this.drawReader(screen.doc, width, height);
   }
 
-  /** Paints headings in the accent color of Pi's theme. */
-  private paintAccent(text: string): string {
-    return this.theme.fg("accent", text);
+  /** Paints text in one of Pi's theme colors. */
+  private color(color: ThemeColor, text: string): string {
+    return this.theme.fg(color, text);
+  }
+
+  /** A title row, as in `─ Artifacts ──── 3 in 2 sessions ─`, with `left` already colored. */
+  private drawTitle(left: string, right: string, width: number): string {
+    const tail = right === "" ? "" : ` ${right} ─`;
+    const room = Math.max(1, width - 3 - visibleWidth(tail) - 1);
+    const title = truncateToWidth(left, room, "~");
+    const fill = Math.max(1, width - 3 - visibleWidth(title) - visibleWidth(tail));
+    const end = right === "" ? "" : ` ${this.color("muted", right)} ${this.color("border", "─")}`;
+    return `${this.color("border", "─ ")}${title}${this.color("border", ` ${"─".repeat(fill)}`)}${end}`;
+  }
+
+  /** Returns the bold accent title text, as Pi draws a heading. */
+  private drawHeading(text: string): string {
+    return this.theme.bold(this.color("accent", text));
+  }
+
+  /** Key hints as Pi draws them, each key dim and its words muted, as in `y approve  n reject`. */
+  private drawKeys(pairs: [string, string][]): string {
+    return pairs.map(([key, words]) => this.color("dim", key) + this.color("muted", ` ${words}`)).join("  ");
+  }
+
+  /** The keys row, or the running step in its place. */
+  private drawKeyRows(rows: [string, string][][]): string[] {
+    if (this.busy !== null) return [this.color("muted", this.busy)];
+    return rows.map((pairs) => this.drawKeys(pairs));
+  }
+
+  /** A notice wrapped to the width, green for a send that arrived and red for a failure. */
+  private drawNotice(notice: Notice, width: number): string[] {
+    const color: ThemeColor = notice.tone === "done" ? "success" : "error";
+    return wrapPlain(notice.text, width).map((line) => this.color(color, line));
+  }
+
+  /** The mark of a decision, a green check or a red cross, or "" before a decision. */
+  private drawMark(decision: Decision | undefined): string {
+    if (decision === "approved") return this.color("success", "✓");
+    if (decision === "rejected") return this.color("error", "✗");
+    return "";
   }
 
   /** The screen that names a failed list read. */
-  private drawFailure(step: string, message: string, width: number): string[] {
+  private drawFailure(step: string, message: string, width: number): Drawn {
     const why = `${STEP_NAMES[step] ?? step}: ${message}`;
-    return [
-      this.paintAccent("Artifacts"),
-      "",
-      paint("problem", "Could not read the artifacts"),
-      ...wrapPlain(why, width).map((line) => paint("problem", line)),
-      "",
-      paint("quiet", this.busy ?? "r retry  esc close"),
-    ];
+    return {
+      body: [
+        this.drawTitle(this.drawHeading("Artifacts"), "", width),
+        this.color("error", "Could not read the artifacts"),
+        ...wrapPlain(why, width).map((line) => this.color("error", line)),
+      ],
+      footer: this.drawKeyRows([[["r", "retry"], ["esc", "close"]]]),
+    };
   }
 
   /** The list of each session's artifacts, scrolled so the selected row stays in view. */
-  private drawList(list: ListState, width: number, height: number): string[] {
+  private drawList(list: ListState, width: number, height: number): Drawn {
     const artifactCount = list.rows.filter((row) => row.kind === "artifact").length;
     const sessionCount = list.rows.length - artifactCount;
-    if (artifactCount === 0 && this.loading !== null) {
-      return [this.paintAccent("Artifacts"), "", paint("quiet", this.loading), "", paint("quiet", "esc close")];
-    }
+    const loading = this.loading === null ? [] : [this.color("muted", this.loading)];
     if (artifactCount === 0) {
-      return [
-        this.paintAccent("Artifacts"),
-        "",
-        paint("quiet", "No session artifacts"),
-        ...wrapPlain("No session's card or report names a plan, design doc or research note yet.", width).map((line) => paint("quiet", line)),
-        "",
-        paint("quiet", this.busy ?? "r reload  esc close"),
-      ];
+      const title = this.drawTitle(this.drawHeading("Artifacts"), "", width);
+      const why = wrapPlain("No session's card or report names a plan, design doc or research note yet.", width);
+      const body = this.loading === null ? [title, this.color("muted", "No session artifacts"), ...why.map((line) => this.color("muted", line))] : [title];
+      return { body, footer: [...loading, ...this.drawKeyRows([[["r", "reload"], ["esc", "close"]]])] };
     }
     const sessions = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
-    const header = this.paintAccent(`Artifacts  ${artifactCount} in ${sessions}`);
-    const readError = list.readError === null ? [] : wrapPlain(list.readError.message, width).map((line) => paint("problem", line));
-    const retryKey = list.readError === null ? "r reload" : "r retry";
-    const keys = this.busy === null ? ["j/k move  enter read", `${retryKey}  esc close`] : [this.busy];
-    const loading = this.loading === null ? [] : [paint("waits", this.loading)];
-    const footer = [...readError, ...loading, ...keys.map((line) => paint("quiet", line))];
+    const header = this.drawTitle(this.drawHeading("Artifacts"), `${artifactCount} in ${sessions}`, width);
+    const readError = list.readError === null ? [] : wrapPlain(list.readError.message, width).map((line) => this.color("error", line));
+    const notice = list.notice === null ? [] : this.drawNotice(list.notice, width);
+    const retryKey = list.readError === null ? "reload" : "retry";
+    const keys = this.drawKeyRows([
+      [["y", "approve"], ["n", "reject"], ["enter", "read"]],
+      [["j/k", "move"], ["^g", "edit"], ["r", retryKey], ["esc", "close"]],
+    ]);
+    const footer = [...readError, ...notice, ...loading, ...keys];
     const bodyRows = Math.max(1, height - 1 - footer.length);
     const body: string[] = [];
     let selectedFirst = 0;
@@ -269,34 +415,48 @@ class ArtifactScreen implements Component {
     // Keep the session heading above the first artifact in view at the top.
     const first = list.rows[list.selected - 1]?.kind === "session" ? Math.max(0, selectedFirst - 1) : selectedFirst;
     this.listTop = keepInView(this.listTop, first, selectedLast, bodyRows);
-    return [header, ...body.slice(this.listTop, this.listTop + bodyRows), ...footer];
+    return { body: [header, ...body.slice(this.listTop, this.listTop + bodyRows)], footer };
   }
 
-  /** One list row, a session heading or an artifact with its kind and its label wrapped under the label. */
+  /**
+   * One list row, a session heading or an artifact with its decision
+   * mark, its kind and its label wrapped under the label. An approved
+   * label is green and a rejected one red, and the selected row takes
+   * the accent color, as Pi's own lists do.
+   */
   private drawListRow(row: ListRow, isSelected: boolean, width: number): string[] {
-    if (row.kind === "session") return [this.paintAccent(row.card === null ? row.name : `${row.name}  ${row.card}`)];
+    if (row.kind === "session") {
+      const card = row.card === null ? "" : `  ${this.color("muted", row.card)}`;
+      return [this.theme.bold(this.color("text", row.name)) + card];
+    }
     const { artifact } = row;
     const isMissing = artifact.source.kind === "missing";
     const label = artifact.source.kind === "missing" ? `missing: ${artifact.source.reason}  ${artifact.label}` : artifact.label;
-    const marker = isSelected ? "> " : "  ";
-    const head = `${marker}${artifact.kind.padEnd(LABEL_COLUMN - 2)}`;
+    const decision = this.deps.decisions.get(makeDecisionKey(row.session, artifact));
+    const marker = isSelected ? this.color("accent", "> ") : "  ";
+    const mark = decision === undefined ? "  " : `${this.drawMark(decision)} `;
+    const labelColor = pickLabelColor(isMissing, isSelected, decision);
+    const kindColor: ThemeColor = isMissing || isSelected ? labelColor : "muted";
+    const kind = this.color(kindColor, artifact.kind.padEnd(LABEL_COLUMN - 4));
     const labelRows = wrapPlain(label, Math.max(1, width - LABEL_COLUMN));
-    const kind = isMissing ? "problem" : isSelected ? "works" : null;
     return labelRows.map((text, at) => {
-      const prefix = at === 0 ? head : " ".repeat(LABEL_COLUMN);
-      return kind === null ? prefix + text : paint(kind, prefix + text);
+      const prefix = at === 0 ? marker + mark + kind : " ".repeat(LABEL_COLUMN);
+      return prefix + this.color(labelColor, text);
     });
   }
 
-  /** The reader, with a title and the line position, the wrapped text with the cursor row marked, and the keys. */
-  private drawReader(doc: OpenArtifact, width: number, height: number): string[] {
-    const rows = wrapSourceLines(doc.lines, width - 1);
-    const position = `L ${doc.cursor.line}/${doc.lines.length}`;
-    const title = truncateToWidth(`${doc.artifact.kind}  ${doc.artifact.label}`, Math.max(1, width - position.length - 2), "~");
-    const gap = " ".repeat(Math.max(1, width - title.length - position.length));
-    const notice = doc.notice === null ? [] : wrapPlain(doc.notice, width).map((line) => paint("done", line));
-    const keys = this.busy === null ? ["j/k scroll  space/b page", "c comment  f file note  esc list"] : [this.busy];
-    const footer = [...notice, ...keys.map((line) => paint("quiet", line))];
+  /** The reader, with a title and the line position, the rendered text with the cursor row marked, and the keys. */
+  private drawReader(doc: OpenArtifact, width: number, height: number): Drawn {
+    const rows = this.layOutReader(doc.lines, width - 1);
+    const decision = this.deps.decisions.get(makeDecisionKey(doc.session, doc.artifact));
+    const mark = decision === undefined ? "" : `${this.drawMark(decision)} `;
+    const title = this.drawTitle(mark + this.drawHeading(`${doc.artifact.kind}  ${doc.artifact.label}`), `L ${doc.cursor.line}/${doc.lines.length}`, width);
+    const notice = doc.notice === null ? [] : this.drawNotice(doc.notice, width);
+    const keys = this.drawKeyRows([
+      [["y", "approve"], ["n", "reject"], ["^g", "edit"], ["esc", "back"]],
+      [["j/k space/b", "move"], ["c/f", "line/file note"]],
+    ]);
+    const footer = [...notice, ...keys];
     const bodyRows = Math.max(1, height - 1 - footer.length);
     const cursor = findRowIndex(rows, doc.cursor);
     if (this.paged) this.readerTop = Math.min(cursor, Math.max(0, rows.length - bodyRows));
@@ -304,45 +464,86 @@ class ArtifactScreen implements Component {
     this.readerTop = keepInView(this.readerTop, cursor, cursor, bodyRows);
     const body = rows.slice(this.readerTop, this.readerTop + bodyRows).map((row, at) => {
       const isCursor = this.readerTop + at === cursor;
-      const text = truncateToWidth(row.text, width - 1, "~");
-      return (isCursor ? paint("waits", ">") : " ") + text;
+      return (isCursor ? this.color("accent", ">") : " ") + row.text;
     });
-    return [this.paintAccent(title) + gap + this.paintAccent(position), ...body, ...footer];
+    return { body: [title, ...body], footer };
   }
 
   /** The comment box, with the draft, and after a failed send the hub's line and what the user can do. */
-  private drawComment(doc: OpenArtifact, box: CommentBox, width: number, height: number): string[] {
+  private drawComment(doc: OpenArtifact, box: CommentBox, width: number, height: number): Drawn {
     const scope = box.scope.kind === "line" ? `L${box.scope.line}` : "whole file";
     // Wrapped, so a long session name never hides the scope.
-    const top = wrapPlain(`To ${doc.session} · ${doc.artifact.kind} · ${scope}`, width).map((line) => this.paintAccent(line));
+    const top = wrapPlain(`To ${doc.session} · ${doc.artifact.kind} · ${scope}`, width).map((line) => this.drawHeading(line));
     const failure = box.sendFailure;
     let help: string[];
-    if (box.sending) help = [paint("quiet", this.busy ?? "Sending the comment...")];
+    if (box.sending) help = [this.color("muted", this.busy ?? "Sending the comment...")];
     else if (failure?.outcome === "not-sent") {
-      top.unshift(this.paintAccent("Comment not sent"));
+      top.unshift(this.color("error", "Comment not sent"));
       help = [
-        ...wrapPlain(failure.line, width).map((line) => paint("problem", line)),
-        paint("held", "Your draft is still here."),
-        paint("held", "It is read-only until you press e."),
-        paint("quiet", "r retry  e edit  esc reader"),
+        ...wrapPlain(failure.line, width).map((line) => this.color("error", line)),
+        this.color("warning", "Your draft is still here."),
+        this.color("warning", "It is read-only until you press e."),
+        this.drawKeys([["r", "retry"], ["e", "edit"], ["esc", "reader"]]),
       ];
     } else if (failure !== null) {
-      top.unshift(this.paintAccent("Comment may not be sent"));
+      top.unshift(this.color("warning", "Comment may not be sent"));
       help = [
-        ...wrapPlain(failure.line, width).map((line) => paint("waits", line)),
-        paint("held", "Your draft is still here."),
-        paint("held", "Do not send it again yet."),
-        paint("quiet", "e edit  esc reader"),
+        ...wrapPlain(failure.line, width).map((line) => this.color("warning", line)),
+        this.color("warning", "Your draft is still here."),
+        this.color("warning", "Do not send it again yet."),
+        this.drawKeys([["e", "edit"], ["esc", "reader"]]),
       ];
     } else {
-      help = [paint("works", "Enter send  \\+Enter newline"), paint("quiet", "esc cancel  backspace edits")];
+      help = [this.drawKeys([["enter", "send"], ["\\+enter", "new line"]]), this.drawKeys([["esc", "cancel"], ["backspace", "edits"]])];
     }
     const cursorMark = box.editable ? "_" : "";
     const draft = (box.text + cursorMark).split("\n").flatMap((line) => wrapPlain(line, width));
     // A long draft shows its end, where the user types.
     const room = Math.max(1, height - top.length - help.length - 1);
-    return [...top, ...draft.slice(-room), "", ...help];
+    return { body: [...top, ...draft.slice(-room)], footer: ["", ...help] };
   }
+}
+
+/** Returns a label's color, by whether its row is missing, selected, approved or rejected. */
+function pickLabelColor(isMissing: boolean, isSelected: boolean, decision: Decision | undefined): ThemeColor {
+  if (isMissing) return "warning";
+  if (isSelected) return "accent";
+  if (decision === "approved") return "success";
+  if (decision === "rejected") return "error";
+  return "text";
+}
+
+/**
+ * Renders an artifact's lines as Pi renders agent output, each row with
+ * the source line it came from, so a line comment names a line of the
+ * file. An empty file gives one blank row.
+ */
+function renderMarkdownRows(lines: string[], columns: number): WrappedRow[] {
+  const markdown = new Markdown(fenceFrontMatter(lines).join("\n"), 0, 0, getMarkdownTheme());
+  const rendered = [...markdown.render(Math.max(1, columns))];
+  if (rendered.length === 0) return [{ text: "", sourceLine: 1 }];
+  const sourceLines = mapRowsToSourceLines(rendered.map(stripTerminalSequences), lines);
+  return rendered.map((text, at) => ({ text, sourceLine: sourceLines[at] }));
+}
+
+/** Returns the editor command Pi's own ctrl+g falls back to, from `VISUAL` or `EDITOR`. */
+function findEditorCommand(): string {
+  return process.env.VISUAL || process.env.EDITOR || "nano";
+}
+
+/** Runs `command` on `path` in this terminal and waits for it to exit. Returns null, or why it failed. */
+function runEditor(command: string, path: string): Promise<string | null> {
+  const [program = "nano", ...args] = command.split(" ").filter(Boolean);
+  return new Promise((resolve) => {
+    const child = spawn(program, [...args, path], { stdio: "inherit" });
+    child.on("error", (error) => resolve(`could not start ${program}: ${error.message}`));
+    child.on("close", (code, signal) => resolve(code === 0 ? null : `${program} ended with ${code ?? signal}`));
+  });
+}
+
+/** Pads a line with spaces to `width` columns. */
+function padToWidth(line: string, width: number): string {
+  return line + " ".repeat(Math.max(0, width - visibleWidth(line)));
 }
 
 /** Wraps plain text at spaces to `width`, as the reader does, with each row no wider than `width`. */

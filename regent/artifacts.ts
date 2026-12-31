@@ -1,9 +1,10 @@
 /**
  * Pure state for `/artifacts`, with the artifact types, the list rows, word
- * wrapping, the key rules, the comment message and `hub send` results.
- * It imports nothing from Pi, so `node --test` loads it directly. Start
- * with `pressScreenKey`, which every key goes through.
+ * wrapping, the key rules, the comment and decision messages and `hub send`
+ * results. It imports nothing from Pi, so `node --test` loads it directly.
+ * Start with `pressScreenKey`, which every key goes through.
  */
+import { basename } from "node:path";
 
 /** A kind of vault note that a session's card or reports link or name. */
 export type ArtifactKind = "plan" | "design" | "research";
@@ -126,18 +127,25 @@ export function flattenSessions(sessions: SessionArtifacts[]): ListRow[] {
     ]);
 }
 
+/** A line shown once under the list or the reader, such as the hub's answer to a send. The next key clears it. */
+export interface Notice {
+  text: string;
+  tone: "done" | "problem";
+}
+
 /** The list screen's state. `readError` holds the artifact whose read failed, so `r` retries it. */
 export interface ListState {
   rows: ListRow[];
   /** The index in `rows` of the selected artifact row, or -1 when the list is empty. */
   selected: number;
   readError: { session: string; artifact: Artifact; message: string } | null;
+  notice: Notice | null;
 }
 
 /** Makes the list state with the first artifact selected. */
 export function makeListState(sessions: SessionArtifacts[]): ListState {
   const rows = flattenSessions(sessions);
-  return { rows, selected: rows.findIndex((row) => row.kind === "artifact"), readError: null };
+  return { rows, selected: rows.findIndex((row) => row.kind === "artifact"), readError: null, notice: null };
 }
 
 /**
@@ -148,22 +156,27 @@ export function makeListState(sessions: SessionArtifacts[]): ListState {
 export function refreshListState(list: ListState, sessions: SessionArtifacts[]): ListState {
   const fresh = makeListState(sessions);
   const old = list.rows[list.selected];
-  if (old?.kind !== "artifact") return { ...fresh, readError: list.readError };
+  const kept = { readError: list.readError, notice: list.notice };
+  if (old?.kind !== "artifact") return { ...fresh, ...kept };
   const isSameRow = (row: ListRow): boolean =>
     row.kind === "artifact" && row.session === old.session && row.artifact.label === old.artifact.label && row.artifact.kind === old.artifact.kind;
-  const kept = fresh.rows.findIndex(isSameRow);
-  return { ...fresh, selected: kept === -1 ? fresh.selected : kept, readError: list.readError };
+  const at = fresh.rows.findIndex(isSameRow);
+  return { ...fresh, ...kept, selected: at === -1 ? fresh.selected : at };
 }
 
-/** A key the screens use. `text` carries what a printable key typed. */
+/** A key the screens use. `text` carries what a printable key typed, and `editor` is Pi's external editor key, ctrl+g. */
 export type DocKey =
-  | { name: "up" | "down" | "pageUp" | "pageDown" | "enter" | "escape" | "backspace" }
+  | { name: "up" | "down" | "pageUp" | "pageDown" | "enter" | "escape" | "backspace" | "editor" }
   | { name: "text"; text: string };
 
-/** The width of the text area in columns, and the body height in rows. */
+/**
+ * The reader's body height in rows, and how it lays out an artifact's
+ * lines at the current width. The screen renders markdown as Pi shows
+ * agent output; a test may pass `wrapSourceLines`.
+ */
 export interface Viewport {
-  columns: number;
   rows: number;
+  layOut(lines: string[]): WrappedRow[];
 }
 
 /** One row of wrapped text. */
@@ -216,6 +229,53 @@ function splitWideWord(word: string, width: number): string[] {
   return pieces;
 }
 
+/** Shortest row text, in letters and digits, that may move a row to a later source line. */
+const MIN_MATCH_LENGTH = 3;
+
+/** Keeps only letters and digits, one space apart, so `| **Retry** |` and `│ Retry │` both read `retry`. */
+function normalizeForMatch(text: string): string {
+  return text
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Returns the one-based source line of each rendered markdown row, so a
+ * line comment names a line of the file. Rendering keeps the source's
+ * order, so each row maps to the first line at or after the previous
+ * row's line whose text holds the row's letters and digits. A row that
+ * matches no line, such as a blank row or a table border, keeps the
+ * previous row's line.
+ *
+ * @example
+ * mapRowsToSourceLines(["Design", "", "Line three"], ["# Design", "", "Line three"]) // [1, 1, 3]
+ */
+export function mapRowsToSourceLines(rows: string[], source: string[]): number[] {
+  const lines = source.map(normalizeForMatch);
+  let at = 0;
+  return rows.map((row) => {
+    const probe = normalizeForMatch(row);
+    if (probe.length >= MIN_MATCH_LENGTH) {
+      const found = lines.findIndex((line, index) => index >= at && line.includes(probe));
+      if (found !== -1) at = found;
+    }
+    return Math.min(at, Math.max(0, source.length - 1)) + 1;
+  });
+}
+
+/**
+ * Turns a note's YAML front matter into a fenced code block, so the
+ * markdown renderer does not read its closing `---` as a heading line.
+ * The line count stays the same.
+ */
+export function fenceFrontMatter(lines: string[]): string[] {
+  if (lines[0]?.trim() !== "---") return lines;
+  const end = lines.findIndex((line, at) => at > 0 && line.trim() === "---");
+  if (end === -1) return lines;
+  return lines.map((line, at) => (at === 0 ? "```yaml" : at === end ? "```" : line));
+}
+
 /** Where a comment points, at one source line or at the whole file. */
 export type CommentScope = { kind: "line"; line: number } | { kind: "file" };
 
@@ -245,6 +305,37 @@ export function buildCommentMessage(target: CommentTarget): string | null {
     `Comment: ${text}`,
     "Answer in your next report.",
   ].join("\n");
+}
+
+/** What the user decided about an artifact with `y` or `n`. */
+export type Decision = "approved" | "rejected";
+
+/** A decision, with the artifact's file name and the session whose row the user picked. */
+export interface DecisionTarget {
+  session: string;
+  fileName: string;
+  decision: Decision;
+}
+
+/** Builds the text that `hub send` delivers for an approval or a rejection. */
+export function buildDecisionMessage(target: DecisionTarget): string {
+  return [
+    `Regent: the user ${target.decision} your artifact.`,
+    `Artifact: ${target.fileName}`,
+    `Decision: ${target.decision}`,
+    "Answer in your next report.",
+  ].join("\n");
+}
+
+/** Returns the key the screen keeps a decision under, one per session and file. */
+export function makeDecisionKey(session: string, artifact: Artifact): string {
+  const where = artifact.source.kind === "file" ? artifact.source.path : artifact.label;
+  return `${session}\n${where}`;
+}
+
+/** Returns the notice the screen shows for a send, the hub's line in green after `sent` and red otherwise. */
+export function makeSendNotice(result: SendResult): Notice {
+  return { text: result.line, tone: result.outcome === "sent" ? "done" : "problem" };
 }
 
 /** The outcome of `hub send`, and the line the hub printed, which the screen shows. */
@@ -312,8 +403,7 @@ export interface OpenArtifact {
   lines: string[];
   cursor: Position;
   comment: CommentBox | null;
-  /** A line shown once, such as the result of a sent comment. The next key clears it. */
-  notice: string | null;
+  notice: Notice | null;
 }
 
 /** The one screen the viewer shows. The reader keeps the list it came from, so Escape returns to it. */
@@ -328,7 +418,9 @@ export type Effect =
   | { kind: "close" }
   | { kind: "reload" }
   | { kind: "load"; session: string; artifact: Artifact }
-  | { kind: "send"; target: CommentTarget };
+  | { kind: "send"; target: CommentTarget }
+  | { kind: "decide"; session: string; artifact: Artifact; target: DecisionTarget }
+  | { kind: "edit"; artifact: Artifact };
 
 /** The next screen after a key, and the effect the key asks for. */
 export interface KeyResult {
@@ -358,8 +450,12 @@ function pressFailureKey(screen: Screen, key: DocKey): KeyResult {
   return { screen, effect: NONE };
 }
 
-/** Keys on the list, which move, open, retry or reload, and close. */
-function pressListKey(list: ListState, key: DocKey): KeyResult {
+/** The decision each letter makes, in the list and in the reader. */
+const DECISION_LETTERS: Record<string, Decision> = { y: "approved", n: "rejected" };
+
+/** Keys on the list, which move, open, approve, reject, edit, retry or reload, and close. */
+function pressListKey(shown: ListState, key: DocKey): KeyResult {
+  const list = { ...shown, notice: null };
   const letter = readTypedLetter(key);
   const stay = (next: ListState, effect: Effect = NONE): KeyResult => ({ screen: { kind: "list", list: next }, effect });
   if (key.name === "escape") return stay(list, { kind: "close" });
@@ -371,9 +467,19 @@ function pressListKey(list: ListState, key: DocKey): KeyResult {
     return stay(list, { kind: "load", session: failed.session, artifact: failed.artifact });
   }
   const row = list.rows[list.selected];
-  const canOpen = key.name === "enter" && row?.kind === "artifact" && row.artifact.source.kind === "file";
-  if (canOpen) return stay({ ...list, readError: null }, { kind: "load", session: row.session, artifact: row.artifact });
+  const isFileRow = row?.kind === "artifact" && row.artifact.source.kind === "file";
+  if (!isFileRow) return stay(list);
+  if (key.name === "enter") return stay({ ...list, readError: null }, { kind: "load", session: row.session, artifact: row.artifact });
+  if (key.name === "editor") return stay(list, { kind: "edit", artifact: row.artifact });
+  const decision = DECISION_LETTERS[letter ?? ""];
+  if (decision !== undefined) return stay(list, makeDecideEffect(row.session, row.artifact, decision));
   return stay(list);
+}
+
+/** Asks to send a decision on a file artifact to the session whose row the user picked. */
+function makeDecideEffect(session: string, artifact: Artifact, decision: Decision): Effect {
+  const fileName = artifact.source.kind === "file" ? basename(artifact.source.path) : artifact.label;
+  return { kind: "decide", session, artifact, target: { session, fileName, decision } };
 }
 
 /** Returns the index of the next artifact row in `direction`, or the current one at either end. */
@@ -398,13 +504,16 @@ export function openReader(list: ListState, session: string, artifact: Artifact,
   return { kind: "reader", list, doc };
 }
 
-/** Keys in the reader, which scroll, start a comment, and go back to the list. */
+/** Keys in the reader, which scroll, start a comment, approve, reject, edit, and go back to the list. */
 function pressReaderKey(screen: Screen & { kind: "reader" }, key: DocKey, viewport: Viewport): KeyResult {
   const letter = readTypedLetter(key);
   const doc = { ...screen.doc, notice: null };
-  const stay = (next: OpenArtifact): KeyResult => ({ screen: { ...screen, doc: next }, effect: NONE });
+  const stay = (next: OpenArtifact, effect: Effect = NONE): KeyResult => ({ screen: { ...screen, doc: next }, effect });
   if (key.name === "escape") return { screen: { kind: "list", list: screen.list }, effect: NONE };
-  const rows = wrapSourceLines(doc.lines, viewport.columns);
+  if (key.name === "editor") return stay(doc, { kind: "edit", artifact: doc.artifact });
+  const decision = DECISION_LETTERS[letter ?? ""];
+  if (decision !== undefined) return stay(doc, makeDecideEffect(doc.session, doc.artifact, decision));
+  const rows = viewport.layOut(doc.lines);
   const page = Math.max(1, viewport.rows - 1);
   const steps: Record<string, number> = { j: 1, k: -1, " ": page, b: -page, down: 1, up: -1, pageDown: page, pageUp: -page };
   const step = steps[letter ?? key.name];
@@ -465,14 +574,21 @@ function sendBox(screen: Screen & { kind: "reader" }, box: CommentBox): KeyResul
 /** Closes the box with a notice after `sent`. Keeps the draft, read-only, with the hub's line after a failure. */
 export function applySendResult(doc: OpenArtifact, result: SendResult): OpenArtifact {
   if (doc.comment === null) return doc;
-  if (result.outcome === "sent") return { ...doc, comment: null, notice: result.line };
+  if (result.outcome === "sent") return { ...doc, comment: null, notice: makeSendNotice(result) };
   return { ...doc, comment: { ...doc.comment, sending: false, editable: false, sendFailure: result } };
 }
 
-/** Returns the index in `rows` of a position, or the nearest row when the line has fewer rows now. */
+/**
+ * Returns the index in `rows` of a position, or the nearest row when the
+ * line has fewer rows now. A line with no rows, such as one the editor
+ * removed, gives the first row of a later line, or the last row.
+ */
 export function findRowIndex(rows: WrappedRow[], position: Position): number {
   const first = rows.findIndex((row) => row.sourceLine === position.line);
-  if (first < 0) return 0;
+  if (first < 0) {
+    const later = rows.findIndex((row) => row.sourceLine > position.line);
+    return later < 0 ? Math.max(0, rows.length - 1) : later;
+  }
   let last = first;
   while (rows[last + 1]?.sourceLine === position.line) last += 1;
   return Math.min(first + position.row, last);

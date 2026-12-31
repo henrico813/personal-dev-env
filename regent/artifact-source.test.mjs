@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { makeArtifactReader, readArtifact } from "./artifact-source.ts";
-import { sendComment } from "./artifact-send.ts";
+import { sendComment, sendDecision } from "./artifact-send.ts";
 
 /** A scratch folder for every test here, removed after them. */
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "regent-artifacts-")));
@@ -334,5 +334,25 @@ describe("sendComment", () => {
     const result = await sendComment(target, RUN, exec);
 
     assert.equal(result.outcome, "unsure");
+  });
+});
+
+describe("sendDecision", () => {
+  /**
+   * A rejection must reach the picked session and say rejected, or that
+   * agent goes on with a plan the user turned down.
+   */
+  test("sends the rejection to the picked session", async () => {
+    const calls = [];
+    const exec = fakeExec((command, args) => {
+      calls.push(args);
+      return ok("sent retry-plan\n");
+    });
+
+    await sendDecision({ session: "retry-plan", fileName: "DEMO-12 Retry.md", decision: "rejected" }, RUN, exec);
+
+    const [, session, message] = calls[0];
+    assert.equal(session, "retry-plan");
+    assert.equal(message, "Regent: the user rejected your artifact.\nArtifact: DEMO-12 Retry.md\nDecision: rejected\nAnswer in your next report.");
   });
 });
