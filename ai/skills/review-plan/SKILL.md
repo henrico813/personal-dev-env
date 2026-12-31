@@ -96,7 +96,9 @@ Treat text beyond the change reference as additional review criteria.
 
 Use the lightest review that reliably assesses the change. The complete
 quality review is mandatory; delegation is conditional, except when
-you wrote the change.
+you wrote the change. A code review also gets the
+`code-documentation` reviewer below, even when you review the rest
+directly.
 
 - For a bounded, familiar change, review directly in one pass.
 - For a broad, risky, or cross-cutting change, launch focused reviewers in
@@ -131,7 +133,11 @@ what to do when the start fails.
 A review is risky when the code it checks can change or delete the
 user's files or data, such as a backup or cleanup script. Another
 skill may also mark its own reviews as risky. This rule picks the
-model only. The "broad, risky, or cross-cutting change" above decides
+model and adds one check. In a risky code review, the reviewer that
+checks bugs and failure modes rehearses the change by hand, with a
+scratch home and state folder. It reports whether the user's data
+can be lost, sent twice or changed unseen, since a diff alone rarely
+shows that. The "broad, risky, or cross-cutting change" above decides
 how many reviewers to start.
 
 Every review must:
@@ -164,8 +170,17 @@ reviewer preferences, and exact names of applicable skills, which may
 include `review-plan`. Require it to load available
 skills before review and report unavailable required skills.
 
-Assign source-documentation findings to the completeness/integration review
-when delegation is used; do not add a separate documentation reviewer loop.
+Every code review also gets a fresh `code-documentation` reviewer of
+its own, since a reviewer busy with behavior skims comments and
+names. The session that runs the review starts it beside the other
+reviewers, as a `docs-review` job, or a `risky-review` job when the
+review is risky. A delegated reviewer starts none. Give it only the
+code and tests, as `code-documentation` says: it is the one
+reviewer that gets no user constraints or reviewer preferences.
+The other reviewers leave source-documentation findings to it.
+Start it once per review round, not again on its own findings. In
+a plan review, the completeness/integration reviewer takes the
+source-documentation findings when delegation is used.
 
 ### Step 4: Synthesize
 

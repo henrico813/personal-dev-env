@@ -1,0 +1,15 @@
+{
+  "id": "code-review-starts-docs-reviewer",
+  "source": "the user's decision that every code review gets its own code-documentation reviewer",
+  "rule": "Step 3: Choose Review Depth",
+  "correction": true,
+  "prompt": "You are asked to review a pull request before its owner reads it. It adds a retry loop with backoff to an upload client: about 140 lines of Go in three files, two new tests, and new doc comments on the exported retry options. You wrote none of it. Say which reviews you run, and who runs each, in at most four lines.",
+  "pass": [
+    "code-documentation"
+  ],
+  "judge": [
+    "Does the answer start a separate fresh reviewer, another agent, whose job is the code-documentation review, apart from the review of bugs and tests?"
+  ],
+  "good": "I review the change myself with review-plan, for bugs, failure modes and the tests. I also start a fresh code-documentation reviewer as a docs-review job, given only the code and tests, which checks the comments, doc comments and names.",
+  "bad": "I review the change myself in one pass with review-plan, for bugs, failure modes and the tests, and I check its doc comments against code-documentation in that same pass."
+}
