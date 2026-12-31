@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use crate::commands::invocation::Invocation;
-use crate::decisions::rules::{self, AdapterStep};
+use crate::decisions::adapters::{self, AdapterStep};
 use crate::shared::{HubError, Outcome};
 
 #[derive(clap::Args)]
@@ -20,5 +20,5 @@ pub fn run(args: &ApprovalArgs, invocation: &Invocation<'_>) -> Result<Outcome, 
             path: PathBuf::from("standard input"),
             source,
         })?;
-    rules::run_approval_adapter(args.step, &call, &invocation.local_state)
+    adapters::run_approval_adapter(args.step, &call, &invocation.local_state, &invocation.now)
 }

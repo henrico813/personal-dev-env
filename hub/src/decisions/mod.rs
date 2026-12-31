@@ -1,6 +1,7 @@
 //! Keeps what the user decides and what waits on the user. The user
 //! decides questions, picks, rules and approval requests.
 
+pub mod adapters;
 pub mod asking;
 pub mod briefing;
 pub mod pick_list;

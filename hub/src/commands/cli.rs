@@ -64,7 +64,7 @@ one used last.
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
   rules*   List or change the rules
-  approval Check or write a rule change
+  approval Check or write an approval
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -288,16 +288,17 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules(decisions::rules::RulesArgs),
-    /// Check or write a rule change
+    /// Check or write an approval
     ///
     /// The adapter that request, pdev's approval program, starts for a
-    /// change to rules.md. hub rules add, change, end and import file
-    /// such a change, so no person or agent types this command. With
-    /// prepare, it checks the change, which arrives as JSON on
+    /// change to rules.md or the start of an auto run. hub rules add,
+    /// change, end and import, and hub auto approve, file such a
+    /// request, so no person or agent types this command. With
+    /// prepare, it checks the request, which arrives as JSON on
     /// standard input, and builds the card the user reads. With run,
     /// it writes the change after the user's yes. The registry file
-    /// hub-rules.json in
-    /// ~/.config/pde/approval-adapters.d/ names hub as the adapter.
+    /// hub-rules.json in ~/.config/pde/approval-adapters.d/ names hub
+    /// as the adapter of both.
     #[command(after_help = "Example: hub approval prepare \\\n  < call.json")]
     Approval(decisions::approval::ApprovalArgs),
     /// Put a question on a card

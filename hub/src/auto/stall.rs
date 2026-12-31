@@ -134,7 +134,7 @@ pub(crate) fn describe_stall_or_end(
 }
 
 /// Returns the time on the `Approved: 2026-11-20 12:30` line that
-/// `hub auto approve` writes, in `now`'s time zone, as it wrote it.
+/// `hub approval run` writes, in `now`'s time zone, as it wrote it.
 pub(crate) fn read_approval_time(approved_text: &str, now: &Zoned) -> Option<Zoned> {
     let text = approved_text
         .lines()

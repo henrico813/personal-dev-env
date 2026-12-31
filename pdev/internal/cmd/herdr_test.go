@@ -505,9 +505,9 @@ func TestMarkerStaysWhileSamePaneWaits(t *testing.T) {
 		}
 	}
 
-	saveAnswer(approvaltest.MakeRecordID("first"), approval.ChoiceNo)
+	saveAnswer(approvaltest.MakeRecordID("first"), approval.ChoiceNo, "")
 	afterFirst, _ := os.ReadFile(log)
-	saveAnswer(approvaltest.MakeRecordID("second"), approval.ChoiceNo)
+	saveAnswer(approvaltest.MakeRecordID("second"), approval.ChoiceNo, "")
 	afterSecond, _ := os.ReadFile(log)
 
 	if len(afterFirst) != 0 {

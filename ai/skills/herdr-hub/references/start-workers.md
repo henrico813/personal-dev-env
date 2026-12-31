@@ -181,8 +181,10 @@ and its kind in Herdr and in `hub launch` are both `agy`.
   question, even in a new worktree. Pass no approval flags yourself.
   It also sends `/rename` to title the session. When a prompt still
   shows, treat the worker as blocked, as for any other worker.
-- `--model` is optional for `agy`. Choose it as `herdr-handoff` says
-  for `agy`, and pass it to `hub launch` as `--model <name>`.
+- Without `--model`, `hub launch` picks an `agy` worker's model by
+  `model-routing` for the job kind in `--kind`, `orchestrator` by
+  default, such as `code-review` for a reviewer. Pass
+  `--model <name>` only for a model the user names.
 - Herdr gives an `agy` worker no session ID, so `hub launch` skips
   `card link --session`. The card's `sessions` list has no entry for
   it; find the worker by its agent name, which starts with the card's
