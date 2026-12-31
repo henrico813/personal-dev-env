@@ -132,7 +132,12 @@ async function streamSessionArtifacts(
     ok: true,
     sessions: sessions.map((session): SessionArtifacts => ({ name: session.name, card: session.card, artifacts: rows.get(session) ?? [] })),
   });
-  const toRead = sessions.filter((session) => session.card !== null || session.notes.length > 0);
+  const toRead = sessions.filter((session) => {
+    const hasCard = session.card !== null;
+    const hasNotes = session.notes.length > 0;
+    // A done or dropped card's artifacts wait on no review, so its session is not read and lists nothing.
+    return !session.cardClosed && (hasCard || hasNotes);
+  });
   show({ list: makeList(), sessionsLeft: toRead.length });
   await Promise.all(
     toRead.map(async (session) => {
@@ -158,7 +163,18 @@ async function readSessionRows(session: SessionCard, reads: KeptReads): Promise<
   const found = reportGroups.filter((group) => !isNotFound(group[0]));
   // A stable sort, so each kind keeps the card's order, then the reports' order.
   const groups = [...cardGroups, ...found].sort((a, b) => KIND_ORDER.indexOf(a[0].kind) - KIND_ORDER.indexOf(b[0].kind));
-  return dropRepeatedFiles(groups);
+  return Promise.all(dropRepeatedFiles(groups).map(addModifiedTime));
+}
+
+/**
+ * Returns a file row with its file's last change time, read now, since
+ * the kept rows of a card may be older than the file. A file `stat`
+ * cannot read keeps no time.
+ */
+async function addModifiedTime(artifact: Artifact): Promise<Artifact> {
+  if (artifact.source.kind !== "file") return artifact;
+  const modified = await stat(artifact.source.path).then((info) => info.mtimeMs, () => undefined);
+  return modified === undefined ? artifact : { ...artifact, source: { ...artifact.source, modified } };
 }
 
 /** Reports whether a row stands for a name `nobs find` found no note for. */

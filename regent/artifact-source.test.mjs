@@ -47,7 +47,8 @@ function agentList(...names) {
 
 /**
  * A new hub state folder with each parked record given, and a board
- * snapshot where DEMO-12 is active and DEMO-14 in review.
+ * snapshot where DEMO-12 is active, DEMO-14 in review and DEMO-15 done,
+ * so the snapshot gives DEMO-15 no stage.
  */
 function makePlaces(parked = []) {
   const stateFolder = mkdtempSync(join(ROOT, "state-"));
@@ -57,7 +58,7 @@ function makePlaces(parked = []) {
     { key: "DEMO-12", stage: "Active" },
     { key: "DEMO-14", stage: "InReview" },
   ];
-  writeFileSync(join(stateFolder, "board-snapshot.json"), JSON.stringify({ card_keys: ["DEMO-12", "DEMO-14"], cards }));
+  writeFileSync(join(stateFolder, "board-snapshot.json"), JSON.stringify({ card_keys: ["DEMO-12", "DEMO-14", "DEMO-15"], cards }));
   return { stateFolder, ownPane: "hub-pane" };
 }
 
@@ -229,9 +230,22 @@ describe("readList sessions", () => {
 
     const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
 
-    assert.deepEqual(list.sessions[0].artifacts, [
-      { kind: "research", label: "Retry limits", source: { kind: "file", path: join(VAULT, "RESEARCH-Retry limits.md") } },
-    ]);
+    const rows = list.sessions[0].artifacts.map((artifact) => [artifact.kind, artifact.label, artifact.source.path]);
+    assert.deepEqual(rows, [["research", "Retry limits", join(VAULT, "RESEARCH-Retry limits.md")]]);
+  });
+
+  /**
+   * The user reviews only work still open, so a session whose card is
+   * done or dropped must list nothing, even when its report names a note.
+   */
+  test("lists nothing for a done card", async () => {
+    const run = mkdtempSync(join(ROOT, "run-"));
+    writeFileSync(join(run, "report-demo-15-retry.md"), `Research note written: ${join(VAULT, "RESEARCH-Retry limits.md")}\n`);
+    const exec = fakeExec((command, args) => (command === "herdr" ? agentList("demo-15-retry") : command === "card" ? PLAN_CARD : findInVault(args)));
+
+    const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
+
+    assert.deepEqual(list.sessions[0].artifacts, []);
   });
 
   /** The list must not wait for its slowest card; the rows already read show first. */

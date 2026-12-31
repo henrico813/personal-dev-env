@@ -14,8 +14,12 @@ export interface Artifact {
   kind: ArtifactKind;
   /** The note name, without a `DESIGN-` or `RESEARCH-` prefix. */
   label: string;
-  /** Where the file is, or why the row cannot be opened. */
-  source: { kind: "file"; path: string } | { kind: "missing"; reason: string };
+  /**
+   * Where the file is, or why the row cannot be opened. `modified` is the
+   * file's last change in milliseconds since 1970, which each list read
+   * gets from `stat`. It is left out when `stat` failed.
+   */
+  source: { kind: "file"; path: string; modified?: number } | { kind: "missing"; reason: string };
 }
 
 /** A session with the notes its card or reports link or name. */
@@ -117,14 +121,61 @@ export type ListRow =
   | { kind: "session"; name: string; card: string | null }
   | { kind: "artifact"; session: string; artifact: Artifact };
 
-/** Flattens sessions into rows, leaving out a session with no artifacts. */
+/**
+ * Flattens sessions into rows, the most recently changed file first, with
+ * a session heading above each run of one session's rows. A session can
+ * get several headings. Missing rows come last, in the sessions' order.
+ */
 export function flattenSessions(sessions: SessionArtifacts[]): ListRow[] {
-  return sessions
-    .filter((session) => session.artifacts.length > 0)
-    .flatMap((session): ListRow[] => [
-      { kind: "session", name: session.name, card: session.card },
-      ...session.artifacts.map((artifact): ListRow => ({ kind: "artifact", session: session.name, artifact })),
-    ]);
+  const changedAt = (artifact: Artifact): number => (artifact.source.kind === "file" ? (artifact.source.modified ?? -1) : -1);
+  const items = sessions.flatMap((session) => session.artifacts.map((artifact) => ({ session, artifact })));
+  // A stable sort, so rows that changed at the same time keep the sessions' order.
+  items.sort((a, b) => changedAt(b.artifact) - changedAt(a.artifact));
+  const rows: ListRow[] = [];
+  for (const [at, { session, artifact }] of items.entries()) {
+    const isNewRun = items[at - 1]?.session !== session;
+    if (isNewRun) rows.push({ kind: "session", name: session.name, card: session.card });
+    rows.push({ kind: "artifact", session: session.name, artifact });
+  }
+  return rows;
+}
+
+/** A saved approval or rejection of one file. */
+export interface SavedDecision {
+  decision: Decision;
+  /** When the user decided, in milliseconds since 1970. */
+  at: number;
+  /** The file's last change when the user decided, or null when `stat` failed. */
+  modified: number | null;
+}
+
+/**
+ * Reports whether a saved decision still covers a file. An approval
+ * covers it for good. A rejection covers it until the file changes, so
+ * a file its agent revised waits on the user's review again.
+ */
+export function isStillDecided(saved: SavedDecision, modified: number | undefined): boolean {
+  if (saved.decision === "approved") return true;
+  return modified === undefined || modified === saved.modified;
+}
+
+/**
+ * Leaves out each file that a saved decision still covers, so the list
+ * holds only what waits on the user's review. `findSaved` gives the
+ * decision on a path, or undefined. Missing rows stay.
+ */
+export function keepWaitingArtifacts(sessions: SessionArtifacts[], findSaved: (path: string) => SavedDecision | undefined): SessionArtifacts[] {
+  const isWaiting = (artifact: Artifact): boolean => {
+    if (artifact.source.kind !== "file") return true;
+    const saved = findSaved(artifact.source.path);
+    return saved === undefined || !isStillDecided(saved, artifact.source.modified);
+  };
+  return sessions.map((session) => ({ ...session, artifacts: session.artifacts.filter(isWaiting) }));
+}
+
+/** Counts the file rows of sessions, the number the yellow count shows. Missing rows do not count. */
+export function countFileArtifacts(sessions: SessionArtifacts[]): number {
+  return sessions.reduce((count, session) => count + session.artifacts.filter((artifact) => artifact.source.kind === "file").length, 0);
 }
 
 /** A line shown once under the list or the reader, such as the hub's answer to a send. The next key clears it. */
@@ -138,6 +189,8 @@ export interface ListState {
   rows: ListRow[];
   /** The index in `rows` of the selected artifact row, or -1 when the list is empty. */
   selected: number;
+  /** True once the user moved the selection. Until then the newest artifact stays selected as rows arrive. */
+  moved: boolean;
   readError: { session: string; artifact: Artifact; message: string } | null;
   notice: Notice | null;
 }
@@ -145,19 +198,21 @@ export interface ListState {
 /** Makes the list state with the first artifact selected. */
 export function makeListState(sessions: SessionArtifacts[]): ListState {
   const rows = flattenSessions(sessions);
-  return { rows, selected: rows.findIndex((row) => row.kind === "artifact"), readError: null, notice: null };
+  return { rows, selected: rows.findIndex((row) => row.kind === "artifact"), moved: false, readError: null, notice: null };
 }
 
 /**
- * Puts newer rows in the list, as each card read ends, and keeps the
- * same artifact selected, so a row that arrives above it never moves the
- * user's place. A selected row that is gone selects the first artifact.
+ * Puts newer rows in the list, as each card read ends. After the user
+ * moved, it keeps the same artifact selected, so a row that arrives
+ * above it never moves the user's place. Before that, or when the
+ * selected row is gone, it selects the first artifact.
  */
 export function refreshListState(list: ListState, sessions: SessionArtifacts[]): ListState {
   const fresh = makeListState(sessions);
   const old = list.rows[list.selected];
-  const kept = { readError: list.readError, notice: list.notice };
-  if (old?.kind !== "artifact") return { ...fresh, ...kept };
+  const kept = { readError: list.readError, notice: list.notice, moved: list.moved };
+  const isArtifactSelected = old?.kind === "artifact";
+  if (!list.moved || !isArtifactSelected) return { ...fresh, ...kept };
   const isSameRow = (row: ListRow): boolean =>
     row.kind === "artifact" && row.session === old.session && row.artifact.label === old.artifact.label && row.artifact.kind === old.artifact.kind;
   const at = fresh.rows.findIndex(isSameRow);
@@ -332,12 +387,6 @@ export function buildDecisionMessage(target: DecisionTarget): string {
   ].join("\n");
 }
 
-/** Returns the key the screen keeps a decision under, one per session and file. */
-export function makeDecisionKey(session: string, artifact: Artifact): string {
-  const where = artifact.source.kind === "file" ? artifact.source.path : artifact.label;
-  return `${session}\n${where}`;
-}
-
 /** Returns the notice the screen shows for a send, the hub's line in green after `sent` and red otherwise. */
 export function makeSendNotice(result: SendResult): Notice {
   return { text: result.line, tone: result.outcome === "sent" ? "done" : "problem" };
@@ -475,9 +524,10 @@ function pressListKey(shown: ListState, key: DocKey, viewport: Viewport): KeyRes
   const stay = (next: ListState, effect: Effect = NONE): KeyResult => ({ screen: { kind: "list", list: next }, effect });
   if (key.name === "escape") return stay(list, { kind: "close" });
   const stepDirection = readStepDirection(key, letter);
-  if (stepDirection !== undefined) return stay({ ...list, selected: stepArtifactRow(list, stepDirection) });
+  if (stepDirection !== undefined) return stay({ ...list, moved: true, selected: stepArtifactRow(list, stepDirection) });
   const pageDirection = PAGE_DIRECTIONS[letter ?? key.name];
-  if (pageDirection !== undefined) return stay({ ...list, selected: pageArtifactRow(list, pageDirection, Math.max(1, viewport.rows - 1)) });
+  const page = Math.max(1, viewport.rows - 1);
+  if (pageDirection !== undefined) return stay({ ...list, moved: true, selected: pageArtifactRow(list, pageDirection, page) });
   if (letter === "r") {
     const failed = list.readError;
     if (failed === null) return stay(list, { kind: "reload" });

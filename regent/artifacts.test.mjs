@@ -4,6 +4,7 @@ import {
   applySendResult,
   buildCommentMessage,
   fenceFrontMatter,
+  keepWaitingArtifacts,
   makeListState,
   mapRowsToSourceLines,
   openReader,
@@ -191,22 +192,74 @@ describe("buildCommentMessage", () => {
   });
 });
 
-describe("refreshListState", () => {
+describe("makeListState", () => {
   /**
-   * Rows arrive while the user moves through the list. A row that lands
-   * above the selected one must not move the selection to another note.
+   * The user reads the newest work first, so files sort by their last
+   * change across sessions. Each row must still sit under its own
+   * session's heading, or a comment goes to the wrong worker.
    */
-  test("keeps the selected artifact as rows arrive", () => {
-    const note = (label) => ({ kind: "design", label, source: { kind: "file", path: `/vault/${label}.md` } });
-    const later = { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache")] };
-    const list = makeListState([later]);
+  test("lists newest file first under its session", () => {
+    const note = (label, modified) => ({ kind: "design", label, source: { kind: "file", path: `/vault/${label}.md`, modified } });
+    const sessions = [
+      { name: "retry-plan", card: "DEMO-12", artifacts: [note("Retry", 100), note("Retry - UI", 300)] },
+      { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache", 200)] },
+    ];
 
-    const sessions = [{ name: "retry-plan", card: "DEMO-12", artifacts: [note("Retry"), note("Retry - UI")] }, later];
-    const next = refreshListState(list, sessions);
+    const { rows } = makeListState(sessions);
 
-    const row = next.rows[next.selected];
-    assert.equal(row.artifact.label, "Cache");
+    const shown = rows.map((row) => (row.kind === "session" ? `# ${row.name}` : row.artifact.label));
+    assert.deepEqual(shown, ["# retry-plan", "Retry - UI", "# cache-fix", "Cache", "# retry-plan", "Retry"]);
   });
+});
+
+describe("keepWaitingArtifacts", () => {
+  /** A design doc changed at 100. */
+  const doc = (path) => ({ kind: "design", label: path, source: { kind: "file", path, modified: 100 } });
+  const cases = [
+    { id: "approved", saved: { decision: "approved", at: 50, modified: 90 }, shown: false },
+    { id: "rejected-unchanged", saved: { decision: "rejected", at: 150, modified: 100 }, shown: false },
+    { id: "rejected-changed", saved: { decision: "rejected", at: 50, modified: 90 }, shown: true },
+    { id: "undecided", saved: undefined, shown: true },
+  ];
+  for (const { id, saved, shown } of cases) {
+    /**
+     * The list holds only what waits on the user's review. An approval
+     * hides a file for good, but a file its agent changed after a
+     * rejection must come back, or the fix is never reviewed.
+     */
+    test(`shows ${id} file: ${shown}`, () => {
+      const sessions = [{ name: "retry-plan", card: "DEMO-12", artifacts: [doc("/vault/DESIGN-Retry.md")] }];
+
+      const kept = keepWaitingArtifacts(sessions, () => saved);
+
+      assert.equal(kept[0].artifacts.length === 1, shown);
+    });
+  }
+});
+
+describe("refreshListState", () => {
+  const cases = [
+    { id: "after a move", moved: true, label: "Cache" },
+    { id: "before a move", moved: false, label: "Retry" },
+  ];
+  for (const { id, moved, label } of cases) {
+    /**
+     * Rows arrive while the user moves through the list. Once the user
+     * moved, a row that lands above the selected one must not move the
+     * selection to another note. Before that, the newest row must stay
+     * selected, or the list opens in its middle.
+     */
+    test(`keeps selection only ${id}`, () => {
+      const note = (name, modified) => ({ kind: "design", label: name, source: { kind: "file", path: `/vault/${name}.md`, modified } });
+      const older = { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache", 100)] };
+      const list = { ...makeListState([older]), moved };
+
+      const newer = { name: "retry-plan", card: "DEMO-12", artifacts: [note("Retry", 300), note("Retry - UI", 200)] };
+      const next = refreshListState(list, [newer, older]);
+
+      assert.equal(next.rows[next.selected].artifact.label, label);
+    });
+  }
 });
 
 describe("pressScreenKey", () => {

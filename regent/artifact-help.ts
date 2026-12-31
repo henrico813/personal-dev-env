@@ -8,12 +8,12 @@ import type { HelpSection } from "./help.ts";
 export const ARTIFACTS_HELP: HelpSection[] = [
   {
     command: "artifacts",
-    usage: "read and comment on session artifacts",
-    title: "Read, approve, reject and comment on the plans, design docs and research notes each session's card or reports name.",
+    usage: "review the artifacts sessions wrote",
+    title: "Read, approve, reject and comment on the plans, design docs and research notes that wait on your review.",
     rows: [
       { term: "j/k", text: "move one artifact in the list, or one row in the reader" },
       { term: "space/b", text: "page down or up in the list or the reader" },
-      { term: "swipe", text: "a swipe or the mouse wheel scrolls the list or the reader" },
+      { term: "swipe", text: "scroll the list or the reader, as the mouse wheel does" },
       { term: "Enter", text: "read the artifact" },
       { term: "y", text: "approve the artifact" },
       { term: "n", text: "reject the artifact" },
@@ -25,9 +25,11 @@ export const ARTIFACTS_HELP: HelpSection[] = [
       { term: "e", text: "edit a draft after a failed send" },
       { term: "Esc", text: "back, then close" },
       { term: "", text: "The screen covers the bottom half, so the chat stays in view. The reader shows markdown as the chat does." },
+      { term: "", text: "The list shows each artifact a session's card or reports name, the newest file first. It leaves out a card that is done or dropped." },
       { term: "", text: "The list opens at once and fills in as sessions are read. A card read once shows at once the next time, until r." },
       { term: "", text: "An approval, a rejection or a comment goes to the session whose row you picked, with hub send. Its agent answers in its own tab and its next report." },
-      { term: "", text: "A green ✓ marks an approved artifact and a red ✗ a rejected one, until Pi reloads." },
+      { term: "", text: "A green ✓ marks an approved artifact and a red ✗ a rejected one. The next list leaves both out. A rejected file comes back once its agent changes it." },
+      { term: "", text: "A yellow row under the board strip, such as 3 /artifacts to review, counts the files the list shows." },
     ],
   },
 ];

@@ -24,6 +24,8 @@ const OPEN_STAGES = new Set(["Draft", "Todo", "Active"]);
 export interface SessionCard {
   name: string;
   card: string | null;
+  /** True when the board snapshot says the card is done or dropped, so its artifacts wait on no one. */
+  cardClosed: boolean;
   /** Design doc and research note names from all of the session's reports, newest report first. */
   notes: string[];
 }
@@ -36,7 +38,11 @@ export interface HubPlaces {
   ownPane: string | null;
 }
 
-/** The card keys and open stages from the board snapshot, or null when there is none. */
+/**
+ * The card keys and stages from the board snapshot, or null when there
+ * is none. `keys` holds every card, done and dropped ones too, and
+ * `stages` only the cards on the board.
+ */
 interface Board {
   keys: Set<string>;
   stages: Map<string, string>;
@@ -62,7 +68,7 @@ export async function readRunSessions(run: string, exec: Exec, places: HubPlaces
     agents.map(async (name): Promise<SessionCard> => {
       const texts = await readReportTexts(run, reports.get(name) ?? []);
       const card = chooseSessionCard(findKeyInName(name, board), findReportedKeys(texts[0] ?? "", board), board);
-      return { name, card, notes: parseReportNoteNames(texts.join("\n")) };
+      return { name, card, cardClosed: isCardClosed(card, board), notes: parseReportNoteNames(texts.join("\n")) };
     }),
   );
   const stillParked = await Promise.all(
@@ -70,7 +76,7 @@ export async function readRunSessions(run: string, exec: Exec, places: HubPlaces
       .filter((record) => !live.has(record.name))
       .map(async (record): Promise<SessionCard> => {
         const texts = await readReportTexts(run, reports.get(record.name) ?? []);
-        return { ...record, notes: parseReportNoteNames(texts.join("\n")) };
+        return { ...record, cardClosed: isCardClosed(record.card, board), notes: parseReportNoteNames(texts.join("\n")) };
       }),
   );
   return [...running, ...stillParked];
@@ -93,7 +99,7 @@ async function listAgentNames(exec: Exec, ownPane: string | null): Promise<strin
 }
 
 /** A parked session's name and the card its record names. */
-type ParkedCard = Omit<SessionCard, "notes">;
+type ParkedCard = Omit<SessionCard, "notes" | "cardClosed">;
 
 /** Returns each parked record's name and card. A folder or file that cannot be read gives no record. */
 async function readParkedCards(folder: string): Promise<ParkedCard[]> {
@@ -110,7 +116,7 @@ async function readParkedCards(folder: string): Promise<ParkedCard[]> {
   return records.flat().sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Reads the card keys and the open cards' stages that `hub board` last saved. */
+/** Reads the card keys and the stages of the cards on the board that `hub board` last saved. */
 async function readBoardSnapshot(path: string): Promise<Board | null> {
   const snapshot = parseJson(await readFile(path, "utf8").catch(() => ""));
   if (!isRecord(snapshot) || !Array.isArray(snapshot["card_keys"])) return null;
@@ -162,6 +168,16 @@ function findReportedKeys(text: string, board: Board | null): string[] {
 function findKeyInName(name: string, board: Board | null): string | null {
   const key = KEY_IN_NAME.exec(name)?.[0].toUpperCase() ?? null;
   return key !== null && isOnBoard(key, board) ? key : null;
+}
+
+/**
+ * Reports whether a card is done or dropped. The snapshot lists every
+ * card's key but gives a stage only to the cards on the board, so a
+ * known key with no stage is closed. Without a snapshot no card is.
+ */
+function isCardClosed(card: string | null, board: Board | null): boolean {
+  if (card === null || board === null) return false;
+  return board.keys.has(card) && !board.stages.has(card);
 }
 
 /** Without a snapshot every key counts, and a key with no card later gives a `card show` missing row. */

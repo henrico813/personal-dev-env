@@ -37,7 +37,6 @@ import {
   keepInView,
   type ListRow,
   type ListState,
-  makeDecisionKey,
   makeListState,
   makeSendNotice,
   mapRowsToSourceLines,
@@ -59,9 +58,10 @@ export interface ScreenDeps {
   readList(show: (progress: ListProgress) => void, fresh: boolean): Promise<unknown>;
   load(artifact: Artifact): Promise<ArtifactRead>;
   send(target: CommentTarget): Promise<SendResult>;
-  decide(target: DecisionTarget): Promise<SendResult>;
-  /** Each sent decision, under `makeDecisionKey`. The screen adds one after each `sent` result. */
-  decisions: Map<string, Decision>;
+  /** Sends a decision on `artifact`, and saves it after a `sent` result. */
+  decide(target: DecisionTarget, artifact: Artifact): Promise<SendResult>;
+  /** Returns the saved decision that still covers an artifact, which its row marks, or undefined. */
+  findMark(artifact: Artifact): Decision | undefined;
 }
 
 /** Columns before an artifact's label in the list, as in `> ✓ research `. */
@@ -274,8 +274,7 @@ class ArtifactScreen implements Component {
     if (effect.kind === "decide") {
       const words = effect.target.decision === "approved" ? "Sending the approval..." : "Sending the rejection...";
       await this.runWhileBusy(words, false, async () => {
-        const result = await this.deps.decide(effect.target);
-        if (result.outcome === "sent") this.deps.decisions.set(makeDecisionKey(effect.session, effect.artifact), effect.target.decision);
+        const result = await this.deps.decide(effect.target, effect.artifact);
         this.showNotice(makeSendNotice(result));
       });
       return;
@@ -429,8 +428,8 @@ class ArtifactScreen implements Component {
     const loading = this.loading === null ? [] : [this.color("muted", this.loading)];
     if (artifactCount === 0) {
       const title = this.drawTitle(this.drawHeading("Artifacts"), "", width);
-      const why = wrapPlain("No session's card or report names a plan, design doc or research note yet.", width);
-      const body = this.loading === null ? [title, this.color("muted", "No session artifacts"), ...why.map((line) => this.color("muted", line))] : [title];
+      const why = wrapPlain("A plan, design doc or research note shows here until you approve or reject it, or its card is done.", width);
+      const body = this.loading === null ? [title, this.color("muted", "No artifacts to review"), ...why.map((line) => this.color("muted", line))] : [title];
       return { body, footer: [...loading, ...this.drawKeyRows([[["r", "reload"], ["esc", "close"]]])] };
     }
     const sessions = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
@@ -476,7 +475,7 @@ class ArtifactScreen implements Component {
     const { artifact } = row;
     const isMissing = artifact.source.kind === "missing";
     const label = artifact.source.kind === "missing" ? `missing: ${artifact.source.reason}  ${artifact.label}` : artifact.label;
-    const decision = this.deps.decisions.get(makeDecisionKey(row.session, artifact));
+    const decision = this.deps.findMark(artifact);
     const marker = isSelected ? this.color("accent", "> ") : "  ";
     const mark = decision === undefined ? "  " : `${this.drawMark(decision)} `;
     const labelColor = pickLabelColor(isMissing, isSelected, decision);
@@ -492,7 +491,7 @@ class ArtifactScreen implements Component {
   /** The reader, with a title and the line position, the rendered text with the cursor row marked, and the keys. */
   private drawReader(doc: OpenArtifact, width: number, height: number): Drawn {
     const rows = this.layOutReader(doc.lines, width - 1);
-    const decision = this.deps.decisions.get(makeDecisionKey(doc.session, doc.artifact));
+    const decision = this.deps.findMark(doc.artifact);
     const mark = decision === undefined ? "" : `${this.drawMark(decision)} `;
     const title = this.drawTitle(mark + this.drawHeading(`${doc.artifact.kind}  ${doc.artifact.label}`), `L ${doc.cursor.line}/${doc.lines.length}`, width);
     const notice = doc.notice === null ? [] : this.drawNotice(doc.notice, width);
