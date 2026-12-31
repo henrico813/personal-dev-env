@@ -666,7 +666,7 @@ pub(crate) fn read_base_check(
     let base_commit = git::read_commit_id(&worktree, &base_ref)?;
     // The commit just read, not the branch name, so a fetch between
     // the two calls cannot pair this state with another commit's ID.
-    let state = git::check_merge_tree(&worktree, &base_commit)?;
+    let state = git::read_merge_tree_state(&worktree, &base_commit)?;
     Ok(Some(BaseCheck { state, base_commit }))
 }
 

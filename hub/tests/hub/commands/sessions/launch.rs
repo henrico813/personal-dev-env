@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::commands::{make_invocation, run_hub};
 use crate::common::{
     OpenCodeRow, TestTools, make_agent, make_opencode_session, make_refusal, make_time,
-    read_events, write_opencode_db,
+    read_events, read_script_calls, write_opencode_db,
 };
 
 /// A launch with `--model` starts a worker on that model. Read as a
@@ -588,19 +588,32 @@ fn run_launch_error_names_finished_steps() {
     }
 }
 
-/// Runs `run_launch` for an Antigravity worker on its default model in
-/// CWD.
+/// The Antigravity model the fake routing script prints.
+const AGY_MODEL: &str = "claude-opus-5-5-low";
+
+/// Writes a routing script that prints `AGY_MODEL`.
+fn write_agy_route(test_tools: &TestTools) {
+    let routed = json!({"model": AGY_MODEL, "run_id": "rt-7f3a2c"});
+    test_tools.write_script("route", &format!("{routed}\n"), "", 0);
+}
+
+/// Runs `run_launch` for an Antigravity worker in CWD, on the model a
+/// routing script that prints `AGY_MODEL` picks for `orchestrator`.
 fn launch_agy_worker(
     test_tools: &TestTools,
     worker: &str,
     handoff: &Path,
     cwd: &Path,
 ) -> Result<Vec<String>, HubError> {
+    write_agy_route(test_tools);
     let request = LaunchRequest {
         name: worker.parse().unwrap(),
         handoff: handoff.to_owned(),
         mode: LaunchMode::Worker {
-            start: WorkerStart::Agy { model: None },
+            start: WorkerStart::Agy {
+                model: None,
+                kind: "orchestrator".to_owned(),
+            },
             workspace: None,
         },
         cwd: cwd.to_owned(),
@@ -629,14 +642,71 @@ fn run_launch_starts_agy_skipping_both_prompts() {
     let started = test_tools.herdr.started.borrow();
     assert_eq!(started[0].kind, "agy");
     assert_eq!(
-        started[0].args[..2],
+        started[0].args[2..4],
         ["--dangerously-skip-permissions", "--settings"]
     );
-    let settings: Value = serde_json::from_str(&started[0].args[2]).unwrap();
+    let settings: Value = serde_json::from_str(&started[0].args[4]).unwrap();
     assert_eq!(
         settings["trustedWorkspaces"],
         json!([folder.to_str().unwrap()])
     );
+}
+
+/// An agy launch with no --model must run the model the routing table
+/// gives its job kind, not Antigravity's default model, which the table
+/// does not choose.
+#[test]
+fn launch_agy_runs_model_routed_for_kind() {
+    let (test_tools, handoff) = make_launch_tools();
+    write_agy_route(&test_tools);
+    let run = test_tools.run_path();
+    let args = [
+        "launch",
+        "docs-agy",
+        handoff.to_str().unwrap(),
+        "--harness",
+        "agy",
+        "--kind",
+        "code-review",
+        "--run",
+        run.to_str().unwrap(),
+    ];
+
+    let lines = run_hub(&make_invocation(&test_tools), &args).unwrap();
+
+    let calls = read_script_calls(&test_tools.path().join("route"));
+    assert_eq!(calls, [["code-review", "--start", "agy-cli"]]);
+    assert_eq!(
+        test_tools.herdr.started.borrow()[0].args[..2],
+        ["--model", AGY_MODEL]
+    );
+    assert!(lines[0].ends_with(&format!("in agy on {AGY_MODEL}")));
+}
+
+/// When the routing script finds no model, the launch must stop before
+/// it moves the card or starts anything, and show the script's reason,
+/// so the hub can rerun it once a model is back.
+#[test]
+fn launch_agy_stops_before_changes_without_model() {
+    let (test_tools, handoff) = make_launch_tools();
+    let why = "pde_route: no model left for kind orchestrator";
+    test_tools.write_script("route", "", why, 1);
+    let run = test_tools.run_path();
+    let args = [
+        "launch",
+        "demo-kb-007-impl",
+        handoff.to_str().unwrap(),
+        "--harness",
+        "agy",
+        "--run",
+        run.to_str().unwrap(),
+    ];
+
+    let error = run_hub(&make_invocation(&test_tools), &args).unwrap_err();
+
+    assert!(error.to_string().contains(why), "{error}");
+    assert!(test_tools.herdr.started.borrow().is_empty());
+    assert_eq!(test_tools.cards.stages["DEMO-KB-007"], Stage::Todo);
 }
 
 /// Antigravity has no title flag, so `/rename` goes first, without a

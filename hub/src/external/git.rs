@@ -6,8 +6,8 @@
 //! worktree holds when a worker reports, so no report has to be
 //! trusted for it.
 //!
-//! `check_merge_tree` says whether a worktree's branch still merges
-//! with its base.
+//! `read_merge_tree_state` says whether a worktree's branch still
+//! merges with its base.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -37,7 +37,7 @@ pub enum Unsaved {
 }
 
 /// How a worktree's `HEAD` stands against its base, as
-/// `check_merge_tree` reads it.
+/// `read_merge_tree_state` reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MergeTreeState {
@@ -175,7 +175,7 @@ pub(crate) fn find_card_worktree(
     let lower_key = key.to_lowercase();
     let mut named_by_branch = None;
     for folder in folders {
-        if !folder.is_dir() || !is_in_repository(folder) {
+        if !is_usable_folder(folder) {
             continue;
         }
         // git prints each worktree's real path, without symbolic links.
@@ -243,7 +243,7 @@ pub(crate) fn find_default_branch(worktree: &Path) -> Result<String, GitError> {
 /// `git merge-tree` works the merge out in the object store, so no
 /// ref, index or file changes. Reads local refs only, so a base that
 /// moved on the remote counts once someone fetches it.
-pub fn check_merge_tree(worktree: &Path, base_ref: &str) -> Result<MergeTreeState, GitError> {
+pub fn read_merge_tree_state(worktree: &Path, base_ref: &str) -> Result<MergeTreeState, GitError> {
     let missing_commits = format!("HEAD..{base_ref}");
     let count = run_git(worktree, &["rev-list", "--count", &missing_commits])?;
     let Ok(commits) = count.parse::<u32>() else {
@@ -363,6 +363,11 @@ fn make_exit_error(folder: &Path, output: &Output) -> GitError {
             stderr
         },
     }
+}
+
+/// Tells whether the folder exists and it or a parent holds `.git`.
+fn is_usable_folder(folder: &Path) -> bool {
+    folder.is_dir() && is_in_repository(folder)
 }
 
 /// Tells whether the branch names the card's lower-case key as a whole

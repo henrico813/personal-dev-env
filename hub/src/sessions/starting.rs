@@ -148,7 +148,7 @@ pub fn run_start(
     // once its answer is used.
     let model = match &options.model {
         Some(model) => model.clone(),
-        None => ask_script_for_model(tools, options.role)?,
+        None => ask_route_script(tools, choose_job_kind(options.role), "opencode-cli")?,
     };
     if options.dry_run {
         let path = handoff.display().to_string();
@@ -295,9 +295,15 @@ fn choose_job_kind(role: Role) -> &'static str {
     }
 }
 
-/// Returns the model the routing script prints for the role's job
-/// kind, with its effort, such as `demo/model#high`.
-fn ask_script_for_model(tools: &Tools<'_>, role: Role) -> Result<String, HubError> {
+/// Returns the model the routing script prints for a job kind and a
+/// `--start` value, such as `demo/model#high` for `opencode-cli` or
+/// `claude-opus-5-5-low` for `agy-cli`. A script that finds no model
+/// fails with its own message, which names each model it skipped.
+pub(crate) fn ask_route_script(
+    tools: &Tools<'_>,
+    kind: &str,
+    start: &str,
+) -> Result<String, HubError> {
     let script = tools.route_script;
     let make_error = |source: io::Error| HubError::File {
         path: script.script.clone(),
@@ -305,7 +311,7 @@ fn ask_script_for_model(tools: &Tools<'_>, role: Role) -> Result<String, HubErro
     };
     let output = Command::new(&script.program)
         .arg(&script.script)
-        .args([choose_job_kind(role), "--start", "opencode-cli"])
+        .args([kind, "--start", start])
         .output()
         .map_err(&make_error)?;
     if !output.status.success() {

@@ -458,13 +458,17 @@ of either is damaged, and with `--retry`.
 `hub approval prepare|run` is the approval adapter of the tool
 `hub-rules`, which a registry file names, as
 `pdev/docs/reference/adapter-registry.md` says. No person and no
-agent types it. `hub rules add`, `change`, `end` and `import` file
-their change under that tool with
-`request`, the program of pdev, the approval gate. They hand the
-change over on standard input, so no request file is left in the run
-folder. pdev then starts `hub approval prepare` to check the change
-and build the card, asks the user, and starts `hub approval run` once
-after a yes. `prepare` checks each input the same, whoever filed it.
+agent types it. Hub picks the adapter by the call's action. The
+tables above describe the rules actions, and the action
+`start-auto-run` follows at the end of this section.
+
+`hub rules add`, `change`, `end` and `import` file their change under
+`hub-rules` with `request`, the program of pdev, the approval gate.
+They hand the change over on standard input, so no request file is
+left in the run folder. pdev then starts `hub approval prepare` to
+check the change and build the card, asks the user, and starts
+`hub approval run` once after a yes. `prepare` checks each input the
+same, whoever filed it.
 
 pdev sends `prepare` an action and one JSON object with lists of whole
 lines, such as `{"add": ["- keep app logs for a day"]}`, and the
@@ -507,6 +511,41 @@ any character, such as a character outside ASCII.
 `run` follows no symbolic link at `rules-archive.md`, at
 `rules.md.lock` or at the temporary file it writes `rules.md` through.
 A link put at the first two after the checks stops the run.
+
+`hub auto approve` files an auto run under the tool `hub-rules`, with
+the action `start-auto-run`. Its request file is one JSON object
+with `run_md`, the whole text of `run.md`, and `asked`, the time of
+the ask. `request` answers the same bytes with a saved result for 4
+hours, so the time makes each new ask a new request.
+
+For that action, `prepare` refuses:
+
+- A folder that is no `herdr-hub.*` folder right in `~/.local/state`.
+- A run folder that holds `approved.md`.
+- A `run_md` that is not the text of the folder's `run.md`.
+- A `run.md` with no `# Auto run N` title, no `Run tier:` line that
+  names T1, T2 or T3, or no card under `## Run`.
+
+It does not read the board, since `card list` can take longer than
+the 15 seconds pdev gives `prepare`. `hub auto approve` checks the
+cards' stages before it files the request.
+
+The card has the label `Hub`, the action `start auto run` and the
+run's number as its target. It has no place, since the number names
+the run. Its subject holds the tier, the count and the key of each
+card under `## Run`, such as `T1, 2 cards: DEMO-007, DEMO-011`, and
+is asked on the phone. The popup's preview shows one row for each
+card, cut to 37 characters with `...` at its end. The preview holds
+four rows. When the run has more cards, the fourth row reads
+`(N more cards; v shows all)`. The full text is `run.md in DIR`, then
+`run.md` whole.
+
+`run` repeats every check of `prepare`. It then writes `approved.md`,
+which holds `# Auto run N approved`, an `Approved:` line with the
+time, an `Approval request:` line with the request's ID, and the text
+of `run.md`. It replies `approved run N: K cards`. When a check
+fails, it writes nothing and replies with a nonzero `exit` and
+`unchanged`.
 
 ### brief
 
@@ -967,7 +1006,7 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`. Without `--model`, MODEL is the one the routing script picks for `--kind`, `orchestrator` by default. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
 | `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
@@ -977,6 +1016,8 @@ card list shows no KEY, so no card is linked
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
 | 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 2 | `--kind needs --harness agy` | `--kind` for an OpenCode worker. | |
+| 1 | The routing script's message after its path | With `--harness agy` and no `--model`, before it changes anything, when the script finds no model, such as when `agy models` lists none of the kind's models. | Launch again once a model is back, or pass `--model`. |
 | 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
@@ -1479,15 +1520,49 @@ describes the element JSON and the rules every such screen follows.
 | `hub auto todo` | The todo cards | They are also written to `todo.md`. |
 | `hub auto todo` | `No todo cards.` | No card is todo. |
 | `hub auto check` | `run N: K cards to run` | `run.md` passed the check. |
-| `hub auto approve N REPLY` | `approved run N: K cards` | REPLY is `approve run N`, so `approved.md` is saved. With `--given`, REPLY must name exactly the cards under `## Run`. |
+| `hub auto approve` | `approved run N: K cards` | The user said yes and `approved.md` is saved, or the run folder already holds `approved.md` for the same `run.md`. |
 | `hub auto now` | `Auto run N`, one line per card and `Questions for you: N` | Written to `brief-now.md` and printed. A card with an open question gets `(needs you)`. |
 | `hub auto now` | `- KEY Q3, asked DATE TITLE` | One for each open question on a card under `## Run`. |
 
 | Exit | Line | When |
 | --- | --- | --- |
-| 3 | One line per problem | `check` found problems in `run.md`. |
-| 3 | A `hub: ` line that gives the reason | `approve` approved nothing. |
+| 3 | One line per problem | `check` found problems in `run.md`, such as no `Run tier:` line that names T1, T2 or T3. |
 | 3 | `the run is not approved; start nothing` | `now` ran before the run was approved. |
+
+`hub auto approve` asks the user to approve `run.md`. The command
+checks the list as `hub auto check` does and files it with `request`, the program of
+pdev, the approval gate. The user answers in the Herdr popup, on
+the phone, or in a terminal with `pde-pr-approve ID`. The card
+shows the run's tier and cards, as [approval](#approval) says.
+After a yes, `hub approval run` writes `approved.md`, and the
+command prints `approved run N: K cards`. For a new request it
+first reads the board with `card list`, which can take half a
+minute. It then waits up to 90 seconds for the answer, and prints
+one line that starts with `hub: ` for each exit but 0:
+
+| Exit | What happened | What to do next |
+| --- | --- | --- |
+| 1 | The approval program is missing, failed or was stopped. | Do what the line says. |
+| 2 | `run.md` fails its check, the request was refused, or `approved.md` holds another list than `run.md`. The user was asked nothing. | Fix what the line names. |
+| 3 | The user has not answered yet. | Run the command again later, or when the user says they answered. Never answer the request yourself. |
+| 4 | The user said no. | Ask the user what to change in `run.md`. |
+| 5 | The user said yes, but `approved.md` was not written, such as when `run.md` changed after the user was asked. | Do what the line says. |
+| 6 | The write of `approved.md` was cut off. | Run the command again. |
+
+When `request` printed the request's ID, the line for exit 3 gives
+the `pde-pr-approve ID` command for a user whom no popup or phone
+question reached. Nothing wakes the hub when the user answers
+later, as for the rules commands.
+
+While an answer is not read, the command keeps its request as
+`approval-request.json` in the run folder, and hands it to `request`
+on standard input. A rerun for the same `run.md` hands over the same
+bytes and reads that answer. An edited `run.md`, and a rerun after
+exit 2, 4, 5 or 6, asks the user again, so it takes no `--retry` as
+the rules commands do. When the run folder holds
+`approved.md`, the command asks nothing. It prints the approval
+when `approved.md` ends with the text of `run.md`, and exits 2
+when `run.md` was edited after the yes.
 
 ## Commands for the user's screen
 

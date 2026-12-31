@@ -1,16 +1,23 @@
 //! Tests of `hub auto`.
 
 use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::SystemTime;
 
-use hub::auto::{AutoApproval, run_auto_approve, run_auto_check, run_auto_now, run_auto_todo};
+use hub::auto::{run_auto_approve, run_auto_check, run_auto_now, run_auto_todo};
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{AgentStatus, HerdrError};
 use hub::shared::HubError;
+use hub::shared::run_folder::RunFolder;
 use hub::watch::wake_after_job::{WaitRequest, run_wait};
 use jiff::SignedDuration;
+use serde_json::Value;
 
-use crate::common::{TestTools, make_agent, make_time, make_workspaces};
+use crate::commands::decisions::write_fake_request;
+use crate::common::{
+    TempFolder, TestTools, make_agent, make_run_md, make_time, make_workspaces, read_script_calls,
+};
 
 /// The time `run_auto_now` runs at in these tests, in UTC so the times
 /// it prints do not depend on the machine.
@@ -38,23 +45,44 @@ fn make_todo_cards(keys: &[&str]) -> TestTools {
     test_tools
 }
 
-/// Writes `run.md` for auto run 2 with these lines under `## Run`, then
-/// any further headings and their lines.
+/// Writes `run.md` as `make_run_md` makes it, with `run` as the lines
+/// under `## Run`, then any further headings and their lines.
 fn write_run_list(test_tools: &TestTools, run: &str, rest: &str) {
-    fs::write(
-        test_tools.run_path().join("run.md"),
-        format!("# Auto run 2\n\n## Run\n{run}\n{rest}"),
-    )
-    .unwrap();
+    let run_md = format!("{}{run}\n{rest}", make_run_md(&[]));
+    fs::write(test_tools.run_path().join("run.md"), run_md).unwrap();
 }
 
-/// An approval of run `number` with this reply.
-fn make_approval(number: u32, reply: &str, given: bool) -> AutoApproval {
-    AutoApproval {
-        number,
-        reply: reply.to_owned(),
-        given,
+/// The time of the first ask in the `run_auto_approve` tests.
+const ASKED: &str = "2026-11-11T22:14:00+00:00[UTC]";
+/// A later time, for an ask that follows the first.
+const ASKED_LATER: &str = "2026-11-11T22:20:00+00:00[UTC]";
+
+/// Writes a stand-in for pdev's `request` that saves the user's yes in the
+/// folder it runs in, as `hub approval run` does, and exits 0. Returns its
+/// path.
+fn write_request_saying_yes(test_tools: &TestTools) -> PathBuf {
+    let script = "#!/bin/sh\n\
+                  { printf '# Auto run 2 approved\\n\\nApproved: 2026-11-11 22:14\\n\\n'\n\
+                  cat run.md; } > approved.md\n";
+    test_tools.write_executable("request", script)
+}
+
+/// Asks at `time` with the stand-in `request`, and returns hub's exit code
+/// for an ask that left the run not approved.
+fn ask_and_read_exit_code(test_tools: &TestTools, request: &Path, time: &str) -> u8 {
+    let now = make_time(time);
+    let run = test_tools.run();
+    match run_auto_approve(&test_tools.tools(), &run, request, &now) {
+        Err(HubError::Exited { code, .. }) => code,
+        other => panic!("the ask did not end with an exit code: {other:?}"),
     }
+}
+
+/// Reads the request file `run_auto_approve` keeps in the run folder while
+/// an answer is not read, as JSON, or `None` when the folder holds none.
+fn read_request_file(test_tools: &TestTools) -> Option<Value> {
+    let text = fs::read_to_string(test_tools.run_path().join("approval-request.json")).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
 }
 
 /// The AI model sorts the cards ready to start from `todo.md` alone,
@@ -148,61 +176,9 @@ fn run_auto_check_prints_problems_or_count() {
     }
 }
 
-/// Auto run 1 started on a "go" the user meant for another question,
-/// so only the words `approve run N` may start a run, where N is the
-/// run's number in `run.md`. Any other reply stops with exit 3 and
-/// writes no `approved.md`.
-#[test]
-fn run_auto_approve_ignores_other_replies() {
-    struct Case {
-        name: &'static str,
-        number: u32,
-        reply: &'static str,
-    }
-    let cases = [
-        Case {
-            name: "go",
-            number: 2,
-            reply: "go",
-        },
-        Case {
-            name: "other-phrase",
-            number: 2,
-            reply: "approve run 3",
-        },
-        Case {
-            name: "edit",
-            number: 2,
-            reply: "approve run 2 without DEMO-KB-001",
-        },
-        Case {
-            name: "other-run",
-            number: 3,
-            reply: "approve run 3",
-        },
-    ];
-
-    for case in cases {
-        let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-        write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-        let approval = make_approval(case.number, case.reply, false);
-        let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
-
-        let result = run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now);
-
-        assert!(matches!(result, Err(HubError::NotDone(_))), "{}", case.name);
-        assert!(
-            !test_tools.run_path().join("approved.md").exists(),
-            "{}",
-            case.name
-        );
-    }
-}
-
-/// `run_auto_approve` re-checks `run.md`, so a card a run may not
-/// work, such as one the user has not refined, stops the approval and
-/// leaves no
-/// `approved.md` for workers to start from.
+/// The user approves what the card shows and trusts the hub that each
+/// card may run. A card the user has not refined must stop the ask before
+/// it reaches the user.
 #[test]
 fn run_auto_approve_stops_when_list_fails() {
     let mut test_tools = make_todo_cards(&["DEMO-KB-001"]);
@@ -211,146 +187,131 @@ fn run_auto_approve_stops_when_list_fails() {
         .stages
         .insert("DEMO-KB-001".to_owned(), Stage::Draft);
     write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let approval = make_approval(2, "approve run 2", false);
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+    let request = test_tools.write_script("request", "", "", 3);
+    let now = make_time(ASKED);
 
-    let result = run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now);
+    let result = run_auto_approve(&test_tools.tools(), &test_tools.run(), &request, &now);
 
-    assert!(matches!(result, Err(HubError::NotDone(_))));
-    assert!(!test_tools.run_path().join("approved.md").exists());
+    assert!(matches!(result, Err(HubError::Usage(_))));
+    assert!(read_script_calls(&request).is_empty());
 }
 
-/// `approved.md` records what the user approved, in the user's own
-/// words and with the time, so later sessions can check it. Case and a
-/// final period in the reply do not matter.
+/// `request` finds a saved request by the bytes of the request. A rerun
+/// while the user has not answered must hand over the same bytes, or the
+/// user is asked twice. After the hub edits `run.md`, the older request
+/// shows a list that is no longer the run's, so the next ask files the
+/// new text.
 #[test]
-fn run_auto_approve_saves_words_and_list() {
-    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let approval = make_approval(2, "Approve run 2.", false);
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
-
-    let outcome =
-        run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now).unwrap();
-
-    assert_eq!(outcome.lines, ["approved run 2: 1 cards"]);
-    assert_eq!(
-        fs::read_to_string(test_tools.run_path().join("approved.md")).unwrap(),
-        "# Auto run 2 approved\n\n\
-         Approved: 2026-11-11 22:14\n\
-         The user's words: Approve run 2.\n\n\
-         # Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n"
-    );
-}
-
-/// Words the user gave before the briefing are checked only by the
-/// cards they name. A card they did not name must not run. When the
-/// list leaves out a card they did name, the list is not what they
-/// approved.
-#[test]
-fn run_auto_approve_given_needs_exact_cards() {
-    let cases = [
-        ("card-missing", "go ahead with DEMO-KB-001"),
-        ("extra-card", "run DEMO-KB-001, DEMO-KB-002 and DEMO-KB-003"),
-        ("no-card", "you have my approval"),
-    ];
-
-    for (case_name, words) in cases {
-        let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002", "DEMO-KB-003"]);
-        write_run_list(
-            &test_tools,
-            "- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume",
-            "\n## Needs your hands\n- DEMO-KB-003 demo: plug in a disk\n",
-        );
-        let approval = make_approval(2, words, true);
-        let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
-
-        let result = run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now);
-
-        assert!(matches!(result, Err(HubError::NotDone(_))), "{case_name}");
-        assert!(
-            !test_tools.run_path().join("approved.md").exists(),
-            "{case_name}"
-        );
-    }
-}
-
-/// A user who approves a run before its briefing exists does so in
-/// their own words, and the hub records them rather than writing
-/// `approved.md` by hand. Keys count in lower case too.
-#[test]
-fn run_auto_approve_given_saves_own_words() {
+fn run_auto_approve_refiles_edited_list() {
     let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002"]);
+    write_run_list(
+        &test_tools,
+        "- DEMO-KB-001 demo: retry",
+        "\n## Left out\n- DEMO-KB-002 demo: resume\n",
+    );
+    let request = test_tools.write_script("request", "", "", 3);
+    ask_and_read_exit_code(&test_tools, &request, ASKED);
+    let first_filed = read_request_file(&test_tools);
+
+    ask_and_read_exit_code(&test_tools, &request, ASKED_LATER);
+    let rerun_filed = read_request_file(&test_tools);
     write_run_list(
         &test_tools,
         "- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume",
         "",
     );
-    let words = "Run demo-kb-001 and DEMO-KB-002 while I am away.";
-    let approval = make_approval(2, words, true);
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+    ask_and_read_exit_code(&test_tools, &request, ASKED_LATER);
 
-    run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now).unwrap();
-
-    let approved = fs::read_to_string(test_tools.run_path().join("approved.md")).unwrap();
-    assert!(approved.contains(&format!("The user's words: {words}\n")));
+    assert_eq!(rerun_filed, first_filed);
+    let filed = read_request_file(&test_tools).unwrap();
+    let edited = make_run_md(&["DEMO-KB-001 demo: retry", "DEMO-KB-002 demo: resume"]);
+    assert_eq!(filed["run_md"], edited);
 }
 
-/// Old cards keep `-KB-` keys while new cards get keys such as
-/// `DEMO-516`, so one run lists both. A shape the hub cannot read
-/// blocks the approval.
+/// The hub starts the run on exit 0. Once `approved.md` exists and
+/// `run.md` still holds the list the user approved, the command prints the
+/// approval and asks nothing more, so the user is not asked twice.
 #[test]
-fn run_auto_approve_given_reads_both_shapes() {
-    let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-516"]);
-    write_run_list(
-        &test_tools,
-        "- DEMO-KB-001 demo: retry\n- DEMO-516 demo: resume",
-        "",
-    );
-    let words = "Run demo-kb-001 and demo-516.";
-    let approval = make_approval(2, words, true);
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
-
-    run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now).unwrap();
-
-    assert!(test_tools.run_path().join("approved.md").exists());
-}
-
-/// The user's own words can hold a card-shaped word that is no card,
-/// such as `ISO-8601`. Only keys that `card list` gives may stand for
-/// a card of the run, or a date standard would block the approval.
-#[test]
-fn run_auto_approve_given_ignores_off_board() {
+fn run_auto_approve_passes_approved_list_unasked() {
     let test_tools = make_todo_cards(&["DEMO-KB-001"]);
     write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let approval = make_approval(2, "Run demo-kb-001 in the order given in ISO-8601.", true);
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+    write_approved_run(&test_tools);
+    let request = test_tools.write_script("request", "", "", 3);
+    let now = make_time(ASKED);
+    let run = test_tools.run();
 
-    let outcome =
-        run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now).unwrap();
+    let outcome = run_auto_approve(&test_tools.tools(), &run, &request, &now).unwrap();
+
+    assert_eq!(outcome.lines, ["approved run 2: 1 cards"]);
+    assert!(read_script_calls(&request).is_empty());
+}
+
+/// Once `approved.md` exists the command asks nothing more. A `run.md`
+/// edited after the yes is a list the user never saw, so the command must
+/// exit 2 and ask nothing, or the hub would start that list on exit 0.
+#[test]
+fn run_auto_approve_refuses_edited_list_unasked() {
+    let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002"]);
+    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
+    write_approved_run(&test_tools);
+    write_run_list(
+        &test_tools,
+        "- DEMO-KB-001 demo: retry\n- DEMO-KB-002 demo: resume",
+        "",
+    );
+    let request = test_tools.write_script("request", "", "", 3);
+    let now = make_time(ASKED);
+    let run = test_tools.run();
+
+    let result = run_auto_approve(&test_tools.tools(), &run, &request, &now);
+
+    let exit_code = result.err().map(|error| error.exit_code());
+    assert_eq!(exit_code, Some(2));
+    assert!(read_script_calls(&request).is_empty());
+}
+
+/// A user who answers inside the wait expects the run to start at once.
+/// `request` then exits 0 after `hub approval run` wrote `approved.md`.
+/// The command must print the approval, since the hub starts the run on
+/// exit 0 only.
+#[test]
+fn run_auto_approve_reads_yes_inside_wait() {
+    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
+    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
+    let request = write_request_saying_yes(&test_tools);
+    let now = make_time(ASKED);
+    let run = test_tools.run();
+
+    let outcome = run_auto_approve(&test_tools.tools(), &run, &request, &now).unwrap();
 
     assert_eq!(outcome.lines, ["approved run 2: 1 cards"]);
 }
 
-/// Later sessions check their work against `approved.md`. A second
-/// approval must not replace it, or the record would show a list or
-/// words other than the ones the user approved first.
+/// The real `request` sends the folder it ran in and the request to
+/// `hub approval`, which accepts only a `herdr-hub.*` run folder whose
+/// `run.md` holds the request's text. A refusal there means no auto run
+/// could ever be asked about.
 #[test]
-fn run_auto_approve_keeps_existing_approval() {
+fn run_auto_approve_request_passes_adapter_prepare() {
     let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
-    let first = "# Auto run 2 approved\n\nThe user's words: approve run 2\n";
-    fs::write(test_tools.run_path().join("approved.md"), first).unwrap();
-    let approval = make_approval(2, "approve run 2", false);
-    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+    // The built `hub` looks for run folders in `.local/state` under its home.
+    let folder = test_tools.path().join(".local/state/herdr-hub.auto2");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("run.md"),
+        make_run_md(&["DEMO-KB-001 demo: retry"]),
+    )
+    .unwrap();
+    let request = write_fake_request(&test_tools);
+    let run = RunFolder::open(&folder).unwrap();
+    let now = make_time(ASKED);
 
-    let result = run_auto_approve(&test_tools.tools(), &test_tools.run(), &approval, &now);
+    let _ = run_auto_approve(&test_tools.tools(), &run, &request, &now);
 
-    assert!(matches!(result, Err(HubError::NotDone(_))));
-    assert_eq!(
-        fs::read_to_string(test_tools.run_path().join("approved.md")).unwrap(),
-        first
-    );
+    let prepared = fs::read_to_string(folder.join("prepared.json")).unwrap();
+    let reply: Value = serde_json::from_str(&prepared).unwrap();
+    assert_eq!(reply.get("refused"), None, "{reply}");
+    assert_eq!(reply["card"]["target"], "2");
 }
 
 /// The hub the user talks to once answered "status update" with
@@ -381,7 +342,7 @@ fn run_auto_now_writes_brief_from_files() {
     let run_path = test_tools.run_path();
     fs::write(
         run_path.join("approved.md"),
-        "# Auto run 2 approved\n\nThe user's words: approve run 2\n\n\
+        "# Auto run 2 approved\n\nApproval request: demo-request\n\n\
          # Auto run 2\n\n## Run\n\
          - DEMO-KB-001 demo: retry\n\
          - DEMO-KB-002 demo: resize\n\
@@ -424,11 +385,15 @@ fn run_auto_now_stops_without_approval() {
 }
 
 /// An approved auto run 2 with one card, `DEMO-KB-001`, and no status
-/// or questions yet.
+/// or questions yet. It ends with the same `run.md` as
+/// `write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "")` writes.
 fn write_approved_run(test_tools: &TestTools) {
     fs::write(
         test_tools.run_path().join("approved.md"),
-        "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n",
+        format!(
+            "# Auto run 2 approved\n\n{}",
+            make_run_md(&["DEMO-KB-001 demo: retry"])
+        ),
     )
     .unwrap();
 }
@@ -691,4 +656,33 @@ fn run_auto_now_reports_end_not_stall() {
 
         assert_eq!(line.as_deref(), Some(expected), "{name}");
     }
+}
+
+/// The hub acts on the exit code of `hub auto approve` alone. Its folder
+/// flag must reach the command, and the exit code of `request` must reach
+/// the process, or a no reads as a failed program.
+#[test]
+fn hub_auto_approve_exits_with_request_code() {
+    let folder = TempFolder::new();
+    let runs_folder = folder.path().join(".local/state");
+    let auto_run = runs_folder.join("herdr-hub.auto2");
+    fs::create_dir_all(&auto_run).unwrap();
+    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
+    fs::write(auto_run.join("run.md"), run_md).unwrap();
+    let listed = r#"[{"key":"DEMO-KB-001","stage":"todo","project":"Demo","title":"Retry"}]"#;
+    folder.write_script("card", listed, "", 0);
+    // The stand-in `request` says the user said no.
+    folder.write_script("request", "", "", 4);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_hub"))
+        .args(["auto", "approve", "--run"])
+        .arg(&auto_run)
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", folder.path().display()))
+        .env("HOME", folder.path())
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(4), "{stderr}");
 }

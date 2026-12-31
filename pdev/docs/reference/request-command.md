@@ -64,6 +64,7 @@ agent. When the runner runs the change, no one sees that text.
 | `request: the request was refused:` | The adapter refused, or the request file is not JSON; the reason follows; exit 2 |
 | `request: the run of ID failed and changed nothing` | Exit 5; rerun with `--retry` before TOOL to ask again |
 | `request: declined ID` | Exit 4 |
+| `request: the user's comment:` | After `declined`, when the user typed a comment in the popup |
 | `request: the run of ID was cut off or failed` | Exit 6 |
 | `request: ID ran but its result was not saved` | The run ended, but pdev could not save its result. This command exits 0 or 5 from the run's `exit`, and reruns exit 6 |
 | `request: cannot run approved ID` | Exit 1; the request stays approved, so a rerun runs it once the cause is fixed |
