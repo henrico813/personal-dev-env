@@ -12,10 +12,10 @@ A card is the note `500 Zettelkasten/Projects/<Project>/<KEY>
 <Title>.md`. The key is the project code, a hyphen and a number of at
 least three digits, such as `PDEV-516`. A plan written for a card
 takes the card's key, so the two notes share a key. `card` counts a
-note as a card only when its `type` field is `card`. The hub and
-sweep read a new key only when its project code has exactly four
-characters, as `PDEV` has. The project code comes from a line in the
-project folder's `AGENTS.md`:
+note as a card only when its `type` field is `card`. The hub reads
+a new key only when its project code has exactly four characters, as
+`PDEV` has. The project code comes from a line in the project
+folder's `AGENTS.md`:
 
 ```markdown
 Project code: `PDEV`
@@ -62,6 +62,15 @@ named vault. The shape of the key and the file name comes from the
 
 `--user` records that the user decided. The tool cannot tell who
 types, so an agent passes it only when the user said so.
+
+A read on the vault's network share can hang. When a command looks
+for cards, it gives each note 5 seconds, then goes on without it and
+prints `card: skipped "PATH": no answer in 5s` on stderr. After 3 such
+notes the command fails, since the whole share likely gives no answer.
+`card show KEY` and the other commands that take one KEY fail when
+that card's note gave no answer, and name the note. Only this search
+is guarded. A command that changes a card, such as `card move`, then
+reads and writes that card's note itself, and can still hang on it.
 
 An **item** of a section is a line that is not blank or indented,
 with the indented lines right after it. `card edit` refuses an item
@@ -289,7 +298,7 @@ hands the card to the user.
 
 | Command | JSON |
 | --- | --- |
-| `card list --json` | A list of card objects, in the same order and with the same filters as the text. |
+| `card list --json` | A list of card objects, in the same order and with the same filters as the text. After them, each note that gave no answer adds an object with only `key`, `project` and `skipped`, the note's path. The stage and kind filters keep these, since the stage is unknown. |
 | `card show KEY --json` | One card object plus `sections`, which maps each section name to its text: the seven layout sections, then each other `##` heading of the card in file order. A section the card lacks maps to `""`. With `--section S`, `sections` holds only S. |
 | `card board --json` | `counts` per stage, `limits` for `active` and `in-review`, an `in-review` list of card objects oldest first, and a `blocked` list of card objects, longest wait first, each with `days` and `reason`. |
 | `card check --json` | `cards`, the number of cards read, and `problems`, one line per problem as the text prints it. |

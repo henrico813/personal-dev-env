@@ -32,12 +32,12 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "pick a question from a list, then answer it",
     title: "/qq: pick a question from a list, then answer it",
     rows: [
-      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it." },
+      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it. The list then shows again with the questions that still wait. Esc or No on a question goes back to the list too. A line that starts not saved: says why an answer was kept. The list follows the board while it is open. With no question it says so and stays open. /q shows the other waits." },
       { term: "j k", text: "pick a question" },
       { term: "Up Down", text: "pick a question" },
       { term: "Enter", text: "answer it" },
       { term: "?", text: "close, and print this help" },
-      { term: "Esc", text: "go back" },
+      { term: "Esc", text: "go back to the list, or close" },
     ],
   },
   {

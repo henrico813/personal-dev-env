@@ -115,6 +115,7 @@ src/
 │   │   ├── answers.rs           Turns Herdr's JSON answers into the hub's types.
 │   │   └── mod.rs               Calls Herdr through the `herdr` command and its socket.
 │   ├── programs/
+│   │   ├── agy.rs               Builds the start of an Antigravity (`agy`) worker.
 │   │   ├── mod.rs               Answers the hub's questions about agent sessions.
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.
@@ -183,6 +184,7 @@ src/
 │   ├── notices.rs               Tells the phone which waits came in while the user is away.
 │   ├── phone.rs                 Sends phone notifications through Moshi.
 │   ├── process.rs               Tells whether a process still runs, for `hub wait --pid`.
+│   ├── share.rs                 Clears a network share that hangs, for `hub watch`.
 │   ├── update.rs                Tells the phone when `pde-installer update` fails or skips.
 │   └── wake_after_job.rs        Does the work of `hub wait`.
 ├── lib.rs                       Lists each folder of `src/` except `bin/` as a module.

@@ -931,21 +931,23 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`, or `started NAME (PANE) in agy` without `--model`. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
-| `Handoff PATH` | A note the card gets, with the worker's session. `notes.md` gets a line too. |
-| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, and Pi as `--name`. |
+| `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
+| `Handoff PATH` | A note the card gets, with the worker's session. An agy worker's card gets no session, since Herdr reports no session ID for agy. `notes.md` gets a line too. |
+| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, Pi as `--name`, and agy as `/rename`, sent before the handoff prompt. |
 
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
-| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. | |
+| 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
 | The failed step's | `started NAME, sent the handoff prompt, added the card note, but REASON` | A failure after the start. The line lists each later step that finished. | The hub does the rest by hand. Running it again refuses, since NAME already runs. |
 | 3 | A line that names the cause | With `--successor`, before it changes anything, outside OpenCode, or when no live agent runs the caller's session or that session has no reply to take its model from. | |
 | 3 | `hub cannot launch a successor from a Pi session yet` | With `--successor`, for a Pi caller. | |
-| 2 | An `error:` line | `--successor` with `--model` or `--workspace`. | |
+| 2 | An `error:` line | `--successor` with `--harness`, `--model` or `--workspace`. | |
 
 ### watch
 
@@ -1079,6 +1081,51 @@ The first run that does not end `ok` sends the phone
 `hub job NAME failed`, and the first `ok` run after that sends
 `hub job NAME works again`. A job that keeps failing sends nothing
 more.
+
+The watch also clears a network share that hangs, when
+`~/.config/pde/hub-share.toml` names a probe and a clear command.
+Without that file it does nothing. The file has two fields, each a
+program and its arguments, run with no shell:
+
+```toml
+probe = ["cat", "/media/share/.hub-probe/probe.txt"]
+clear = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "nas", "sudo", "-n", "/usr/local/bin/endsmbsession"]
+```
+
+chezmoi does not install this file, since its values differ on each
+machine. [Clear a hung share](../how-to/clear-hung-share.md) sets it
+up for a Synology NAS. The watch reads the file each minute, so a
+change needs no restart.
+
+Each minute the watch starts the probe, unless the last one still
+runs. A probe that runs 30 seconds counts as a miss, and so does each
+later minute it goes on running. After two misses in a row the watch
+runs the clear command and stops it after 30 seconds. Its output goes
+to `~/.local/state/pde/hub/share-clear.log`.
+
+The watch clears at most once in 10 minutes. It counts them from the
+log's modified time, so the wait holds across a restart of the watch.
+One hang gets at most 3 clears; then the watch stops clearing. The
+watch keeps that count in memory, so a restart starts it again. A hang
+ends, and the count starts again, only when a probe exits 0. A probe
+that ends with an error, as a soft mount's read can while the server
+is down, ends no hang.
+
+The phone gets one of these notifications:
+
+- `Hung share not cleared`, with the command's last output line, when
+  the clear command fails.
+- `Hung share not cleared` when the clear command ran and the next
+  probe misses too.
+- `Share clearing stopped` once, when a fourth clear in the same hang
+  would be due.
+- `Share answers again` when a probe exits 0 after a clear.
+
+A share file that does not parse, and a probe that ends with an
+error, such as for a missing probe file, each add one line to the
+watch log. The check runs on a thread of its own, so a `card` call
+that waits on the hung share does not hold up the clear. When that
+thread ends, the watch log gets `share check stopped`.
 
 ### clean
 

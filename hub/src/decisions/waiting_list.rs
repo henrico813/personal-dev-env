@@ -154,9 +154,9 @@ pub(crate) fn count_waits(tools: &Tools<'_>, now: &Zoned) -> Result<usize, Strin
 fn read_wait_list(tools: &Tools<'_>, now: &Zoned) -> Result<WaitRead, String> {
     let listed = tools
         .cards
-        .list_cards()
+        .list_cards_and_skipped()
         .map_err(|error| format!("Questions could not be read: {error}"))?;
-    let ItemsByState { questions, picks } = split_open_items(&listed);
+    let ItemsByState { questions, picks } = split_open_items(&listed.cards);
     let session_waits = read_session_waits(tools.state_folder)
         .map_err(|error| format!("Session waits could not be read: {error}"))?
         .waits;

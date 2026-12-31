@@ -167,7 +167,7 @@ export interface BoardState {
   hidden: Map<QuestionId, number>;
   /** Waits answered or ended here since the last read started, by wait ID such as `sq:7`, with the hide time in ms. */
   hiddenWaits: Map<string, number>;
-  /** The open `/q` screen, which redraws from each new read, or null. */
+  /** The open `/q` screen or `/qq` list, which redraws from each new read, or null. */
   screen: { refresh(): void } | null;
   /** Called after each good or failed read. */
   onRead: (state: BoardState) => void;
@@ -424,7 +424,7 @@ export function readErrorLine(stderr: string): string | null {
 }
 
 /** Returns the id of `question`, such as `DEMO-102 Q1`. */
-function formatQuestionId(question: Question): QuestionId {
+export function formatQuestionId(question: Question): QuestionId {
   return `${question.key} Q${question.card_number}`;
 }
 

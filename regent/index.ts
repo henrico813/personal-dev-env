@@ -24,6 +24,7 @@ import { registerCutOffRepair } from "./cut-off-repair.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
 import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
 import { setHubCommandTimeout } from "./hub-timeout.ts";
+import { registerScratchDeleteRefusal } from "./scratch-delete.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
 import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
 import { registerColorTheme } from "./theme.ts";
@@ -36,6 +37,7 @@ import { registerUsage, USAGE_HELP } from "./usage.ts";
 export default function hubView(pi: ExtensionAPI): void {
   // The launcher loads regent before the Claude bridge, so masking and refusal run before the bridge sees a call or result.
   registerSecretMasking(pi);
+  registerScratchDeleteRefusal(pi);
   // Runs before the Claude bridge's handler, which gives a call with no timeout 120 seconds.
   pi.on("tool_call", (event) => {
     if (isToolCallEventType("bash", event)) setHubCommandTimeout(event.input);
