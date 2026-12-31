@@ -381,7 +381,7 @@ pub fn run_watch_wake(
     // An unread run may own a worker, which would make its fault false.
     // Then, as after a short card list, no file is written, and the last
     // one ages out.
-    if has_every_log && let Some(unowned) = unowned {
+    if let Some(unowned) = unowned.filter(|_| has_every_log) {
         faults::save_no_hub_faults(tools.state_folder, &unowned, at)?;
     }
     let mut failures = failures.into_iter();

@@ -51,7 +51,7 @@ pub struct SavedFault {
     /// Such as `fault:not-listening:kanban-hub-1`.
     pub id: String,
     pub text: String,
-    /// The session the fault names, when it names one.
+    /// When set, the board answers the fault with `go <session>`.
     pub session: Option<String>,
 }
 
