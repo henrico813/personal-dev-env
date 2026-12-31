@@ -50,10 +50,15 @@ harness:
   way too.
 - `claude-agent`: Claude Code's `Agent` tool.
 - `claude-cli`: `claude --model`, from the shell or in a Herdr tab.
-- `agy-cli`: Antigravity's `agy --model`, in a Herdr tab, such as
-  `hub launch --harness agy`. The printed model holds its effort,
-  such as `claude-opus-5-5-high`, so pass it as it is. A model that
-  `agy models` does not list is skipped.
+- `agy-cli`: `agy --model <model>`, the Antigravity CLI, in a Herdr
+  tab. `hub launch --harness agy` runs this pick itself for its
+  `--kind`, `orchestrator` by default, so run it yourself only for
+  another agy start. `agy` takes no effort flag, so the printed model
+  holds the effort, such as `claude-opus-5-5-high`, and the script
+  prints no `effort`. A kind at `none` gets `-low`. The script skips a
+  model that `agy models` does not list and tries the next one. A
+  kind with no `agy` list, such as `step-code`, exits 2: start it
+  with `opencode-cli` instead.
 
 The script prints one JSON line, such as:
 

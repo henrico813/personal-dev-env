@@ -326,9 +326,9 @@ say.
    the launcher prints close names and exits, so the start fails. Read
    those names with `herdr pane read <pane>`. Without `--model`,
    OpenCode uses the `model` set in `~/.config/opencode/opencode.json`.
-   For `agy`, pick the model by `model-routing` with
-   `--start agy-cli`, and put `--model <name>` after `--`. A name the
-   user gives must be one that `agy models` lists.
+   For `agy`, pick by `model-routing` with `--start agy-cli`, and
+   put the printed name after `--` as `--model <name>`, such as
+   `claude-opus-5-5-low`. `hub launch --harness agy` picks itself.
 
    Give the session a title, so the user finds it by typing the
    agent's name into the program's session search. Without one, the
