@@ -216,6 +216,31 @@ func TestPopupClosesUnsavedWhenRequestExpires(t *testing.T) {
 	}
 }
 
+// A tap report cut short must not keep the popup open after its request
+// expires, since the popup waits for its reader to stop.
+func TestPopupClosesWithTapReportCutShort(t *testing.T) {
+	master, _ := queueTwoRequests(t)
+	answerElsewhere(t, approvaltest.MakeRecordID("second"), approval.StateDeclined)
+	done := make(chan int, 1)
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
+	approvaltest.ReadUntil(t, master, "Typed:")
+	approvaltest.WriteTerminal(t, master, "\x1b[<0;5")
+
+	first, err := approval.LoadRecord(approvaltest.MakeRecordID("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Updated = time.Now().Add(-5 * time.Hour)
+	if err := approval.Write(first); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the popup stayed open behind a tap report cut short")
+	}
+}
+
 // Saves state on request id, as an answer on the phone or in a terminal does.
 func answerElsewhere(t *testing.T, id, state string) {
 	t.Helper()

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -104,6 +105,14 @@ type popupInput struct {
 // Sends one input for each request on want and stops when want closes.
 func readPopupInput(in *os.File, want <-chan struct{}, inputs chan<- popupInput) {
 	reader := bufio.NewReader(in)
+	// Reads the rest of a tap report. A report cut short would block a plain
+	// read, and the popup waits for this reader before it returns.
+	next := func() (byte, error) {
+		if reader.Buffered() == 0 && !waitForInput(in, want) {
+			return 0, errPopupClosed
+		}
+		return reader.ReadByte()
+	}
 	for range want {
 		if reader.Buffered() == 0 && !waitForInput(in, want) {
 			return
@@ -111,7 +120,10 @@ func readPopupInput(in *os.File, want <-chan struct{}, inputs chan<- popupInput)
 		var input popupInput
 		input.b, input.err = reader.ReadByte()
 		if input.err == nil && input.b == keyEscape {
-			input.mouse, input.isMouse, input.err = readMouse(reader)
+			input.mouse, input.isMouse, input.err = readMouse(reader, next)
+			if input.err == errPopupClosed {
+				return
+			}
 		}
 		select {
 		case inputs <- input:
@@ -156,7 +168,10 @@ type mouseReport struct {
 	press        bool
 }
 
-func readMouse(r *bufio.Reader) (mouseReport, bool, error) {
+// Returned by a read that stopped because the popup closed.
+var errPopupClosed = errors.New("popup closed")
+
+func readMouse(r *bufio.Reader, next func() (byte, error)) (mouseReport, bool, error) {
 	var result mouseReport
 	// A terminal sends a whole tap report at once, so an Esc with nothing
 	// buffered behind it is the Esc key.
@@ -173,7 +188,7 @@ func readMouse(r *bufio.Reader) (mouseReport, bool, error) {
 	if _, err := r.ReadByte(); err != nil {
 		return result, false, err
 	}
-	a, err := r.ReadByte()
+	a, err := next()
 	if err != nil {
 		return result, false, err
 	}
@@ -184,7 +199,7 @@ func readMouse(r *bufio.Reader) (mouseReport, bool, error) {
 	}
 	var text []byte
 	for {
-		b, err := r.ReadByte()
+		b, err := next()
 		if err != nil {
 			return result, false, err
 		}
