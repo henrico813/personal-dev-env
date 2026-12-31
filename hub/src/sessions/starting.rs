@@ -15,6 +15,7 @@ use crate::board::card_state::{CardFacts, Readiness, derive_card_state};
 use crate::external::cards::{CardKey, CardNote, ListedCard, Stage};
 use crate::shared::Outcome;
 use crate::shared::events::StartSource;
+use crate::shared::gate_record::{self, GateRecord};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
 
@@ -87,7 +88,8 @@ struct RoutedModel {
 }
 
 /// Starts the worker of a todo card from a handoff it writes, at
-/// `handoffs/YYYYMMDD-<key>-<role>.md` in the state folder. A dry run
+/// `handoffs/YYYYMMDD-<key>-<role>.md` in the state folder, and adds
+/// the worker to the card's gate record before the launch. A dry run
 /// prints the handoff, or its path and the model with `json`, and
 /// moves no card, writes no handoff and starts no worker.
 ///
@@ -159,6 +161,9 @@ pub fn run_start(
 
     write_handoff(key, &handoff, &text)?;
     let wrote = format!("wrote {}", handoff.display());
+    // A failed write must not stop the start, since the worker's first
+    // `hub gate verify` adds it again.
+    let gate_failure = add_worker_to_gate_record(tools, key, &name).err();
     let request = LaunchRequest {
         name,
         handoff,
@@ -181,7 +186,28 @@ pub fn run_start(
         other => other,
     })?;
     outcome.lines.insert(0, wrote);
+    if let Some(error) = gate_failure {
+        let line = format!("{} worker not added to gate record: {error}", key.as_str());
+        outcome.lines.push(line);
+    }
     Ok(outcome)
+}
+
+/// Adds NAME to the workers of KEY's gate record, and makes the record
+/// when the card has none, so the gate never takes this worker's review.
+fn add_worker_to_gate_record(
+    tools: &Tools<'_>,
+    key: &CardKey,
+    name: &AgentName,
+) -> Result<(), HubError> {
+    gate_record::update_gate_record(tools.state_folder, key, |record| {
+        let record = record.get_or_insert_with(GateRecord::default);
+        let worker = name.as_str().to_owned();
+        if !record.workers.contains(&worker) {
+            record.workers.push(worker);
+        }
+        Ok(())
+    })
 }
 
 /// Returns the refusal line for the first rule the card breaks, in
@@ -217,6 +243,7 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
         requests: &[],
         pull_request: None,
         run_stall: None,
+        at_correction_limit: false,
         all_keys: &all_keys,
         done_keys: &done_keys,
         dropped_keys: &dropped_keys,

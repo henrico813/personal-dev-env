@@ -199,6 +199,8 @@ pub(crate) struct ReportFacts {
     pub ever_reported: bool,
     /// The hub delivered a message after its last read report.
     pub replied_since_report: bool,
+    /// The newest report holds a review block.
+    pub newest_has_review: bool,
 }
 
 /// Applies the lifecycle rules in order and returns the first that
@@ -292,11 +294,16 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
         // Rule 7. The card's work goes on. A newer session owns the
         // worktree, so closing this tab changes no file. A card needing
         // the user's review that the newest report names counts too,
-        // since its worker may still have merges to run.
+        // since its worker may still have merges to run. A card review
+        // ends with the report that holds its review, and its worker
+        // keeps the worktree too.
         (Some(card), Some(Stage::Draft | Stage::Todo | Stage::Active | Stage::InReview))
             if card.stage != Stage::InReview || card.from_report =>
         {
-            if card.newer_session_live {
+            let is_review = is_card_review_session(&facts.name);
+            if is_review && facts.reports.newest_has_review {
+                make_close_unless_user_waits(facts, agent, "review read")
+            } else if card.newer_session_live {
                 make_close_unless_user_waits(facts, agent, "newer session")
             } else if !facts.reports.ever_reported {
                 // The hub adopts such a session, so it waits on the hub
@@ -322,6 +329,21 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
         (None, _) => find_kept_reason(facts, agent, false)
             .unwrap_or_else(|| make_verdict(Lifecycle::ToClose, "report read")),
     }
+}
+
+/// Tells whether a session reviews its card's code, as
+/// `demo-12-review-1` does. Its role, the part of its name after the
+/// card key, is `review-` and a number, so a role such as `reviewfix`
+/// is a worker's.
+pub(crate) fn is_card_review_session(name: &str) -> bool {
+    let Some(key) = CardKey::find_in_name(name) else {
+        return false;
+    };
+    let role = name.get(key.as_str().len()..).unwrap_or_default();
+    let number = role.strip_prefix("-review-").unwrap_or_default();
+    let has_number = !number.is_empty();
+    let is_all_digits = number.bytes().all(|byte| byte.is_ascii_digit());
+    has_number && is_all_digits
 }
 
 /// Returns why a live session waits in its tab for the user, `blocked`
@@ -520,6 +542,16 @@ mod tests {
             },
             ..make_facts(worker)
         };
+        let make_card_review_facts = |ever_reported, newest_has_review| SessionFacts {
+            name: "demo-kb-007-review-1".to_owned(),
+            agent: Some(make_agent("demo-kb-007-review-1", AgentStatus::Idle)),
+            reports: ReportFacts {
+                ever_reported,
+                newest_has_review,
+                ..ReportFacts::default()
+            },
+            ..make_facts_with_stage(Stage::Active)
+        };
         let make_parked_facts = |stage| SessionFacts {
             agent: None,
             parked: Some(make_parked_record(worker)),
@@ -590,6 +622,7 @@ mod tests {
                         unread: true,
                         ever_reported: true,
                         replied_since_report: false,
+                        newest_has_review: false,
                     },
                     ..make_facts(worker)
                 },
@@ -664,6 +697,21 @@ mod tests {
                     ever_reported: true,
                     ..ReportFacts::default()
                 }),
+                expected: Lifecycle::WaitsOnHub,
+            },
+            Row {
+                id: "card-review-read",
+                facts: make_card_review_facts(true, true),
+                expected: Lifecycle::ToClose,
+            },
+            Row {
+                id: "card-review-asked-question",
+                facts: make_card_review_facts(true, false),
+                expected: Lifecycle::WaitsOnHub,
+            },
+            Row {
+                id: "card-review-never-reported",
+                facts: make_card_review_facts(false, false),
                 expected: Lifecycle::WaitsOnHub,
             },
             Row {

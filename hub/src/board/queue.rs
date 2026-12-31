@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use jiff::civil::Date;
@@ -33,6 +33,7 @@ use crate::external::herdr::Agent;
 use crate::external::requests::SavedRequest;
 use crate::sessions::facts;
 use crate::sessions::lifecycle::{self, Lifecycle, describe_why};
+use crate::shared::gate_record::{self, GateRead};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools, events, format_span};
 use crate::watch;
@@ -555,7 +556,8 @@ struct StateSources<'a> {
 /// Returns the cards the board shows, each with the state
 /// `derive_card_state` gives it. Runs `card show` for each active and
 /// in-review card that `notes` lacks, and adds each note it reads to
-/// `notes` and each failure to `problems`.
+/// `notes` and each failure to `problems`. Reads each active card's
+/// gate record for the correction limit.
 fn build_card_lines(
     tools: &Tools<'_>,
     cards: Vec<ListedCard>,
@@ -580,6 +582,7 @@ fn build_card_lines(
             let requests = sources.requests.remove(&card.key).unwrap_or_default();
             let note = notes.get(&card.key);
             let pull_request = find_pull_request(note, sources.pull_requests);
+            let at_correction_limit = is_card_at_correction_limit(tools.state_folder, &card);
             let state = derive_card_state(&CardFacts {
                 listed: &card,
                 note,
@@ -588,6 +591,7 @@ fn build_card_lines(
                 requests: &requests,
                 pull_request: pull_request.as_ref(),
                 run_stall: sources.run_stalls.get(&card.key).map(String::as_str),
+                at_correction_limit,
                 all_keys: &all_keys,
                 done_keys: &done_keys,
                 dropped_keys: &dropped_keys,
@@ -602,6 +606,19 @@ fn build_card_lines(
             }
         })
         .collect()
+}
+
+/// True when an active card's gate record is at its correction limit.
+/// The record is read with no lock, and a missing or broken one reads as
+/// false, since `hub gate` refuses a broken record itself.
+fn is_card_at_correction_limit(state_folder: &Path, card: &ListedCard) -> bool {
+    if card.stage != Stage::Active {
+        return false;
+    }
+    match gate_record::find_gate_record(state_folder, &card.key) {
+        Ok(GateRead::Found(record)) => gate_record::is_at_correction_limit(&record),
+        _ => false,
+    }
 }
 
 /// Reads the note of each active and in-review card that `notes`

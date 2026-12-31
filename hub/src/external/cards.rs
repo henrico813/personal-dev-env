@@ -94,6 +94,10 @@ pub trait Cards {
     /// Moves a card ready to start into progress. `card` refuses a
     /// start past the work limit, with its reason.
     fn move_to_active(&self, key: &CardKey) -> Result<(), CardError>;
+    /// Moves an active card to in-review. With `why`, the move is made
+    /// for the user, so `card` lets it past the stage's limit and logs
+    /// the reason; without it, `card` refuses a full stage.
+    fn move_to_in_review(&self, key: &CardKey, why: Option<&str>) -> Result<(), CardError>;
     /// Adds `text` as a new entry at the end of a section; in Open
     /// Questions `card` puts a Q number and today's date in front. Each
     /// later line of `text` must start with two spaces, or `card` reads
@@ -301,6 +305,16 @@ impl Cards for CardCli {
     fn move_to_active(&self, key: &CardKey) -> Result<(), CardError> {
         self.run_card(&["move", key.as_str(), Stage::Active.as_str()])
             .map(drop)
+    }
+
+    fn move_to_in_review(&self, key: &CardKey, why: Option<&str>) -> Result<(), CardError> {
+        let mut args = vec!["move", key.as_str(), Stage::InReview.as_str()];
+        // The `=` form keeps a reason that starts with a dash a value.
+        let why = why.map(|why| format!("--why={why}"));
+        if let Some(why) = &why {
+            args.extend(["--user", why.as_str()]);
+        }
+        self.run_card(&args).map(drop)
     }
 
     fn add_entry(&self, key: &CardKey, section: &str, text: &str) -> Result<(), CardError> {

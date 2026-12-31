@@ -35,6 +35,8 @@ pub struct Invocation<'a> {
     pub current_folder: io::Result<PathBuf>,
     /// The user's own baselines for `hub week`.
     pub week_baselines: PathBuf,
+    /// `hub-factory.toml`, which holds each project's check profile.
+    pub factory_file: PathBuf,
     /// Opens standard input; tests return `io::empty()`.
     pub open_input: fn() -> Box<dyn BufRead>,
     /// Builds a second set of outside systems for the live board,

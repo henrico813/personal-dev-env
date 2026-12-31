@@ -216,6 +216,29 @@ pub(crate) enum EventKind {
         #[serde(default)]
         dirty: bool,
     },
+    /// `hub gate verify` ran the card's checks on `tree_hash`.
+    ChecksRan {
+        card: CardKey,
+        tree_hash: String,
+        passed: bool,
+    },
+    /// `hub gate review` saved SESSION's verdict on `tree_hash`.
+    ReviewRecorded {
+        card: CardKey,
+        session: String,
+        verdict: ReviewVerdict,
+        tree_hash: String,
+    },
+    /// A review asked for changes at the card's correction limit.
+    CorrectionLimitReached { card: CardKey, rounds: u8 },
+    /// `hub gate promote` moved the card to in-review. `tree_hash` is
+    /// missing after an override, which reads no tree.
+    CardPromoted {
+        card: CardKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree_hash: Option<String>,
+        overridden: bool,
+    },
 }
 
 /// The result a session gives in its report's header.
@@ -231,14 +254,14 @@ pub(crate) enum ReportStatus {
 }
 
 /// One check a session ran, with the exit code it reports.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct CheckRun {
     pub cmd: String,
     pub exit: i32,
 }
 
 /// A reviewer's verdict in a report's header.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct ReportReview {
     pub verdict: ReviewVerdict,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,7 +276,7 @@ pub(crate) struct ReportReview {
 }
 
 /// What a reviewer decided.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReviewVerdict {
     Approved,
@@ -351,6 +374,19 @@ pub(crate) struct Memory {
     /// The `since` of each name's last unanswered prod `run_next`
     /// printed.
     pub unanswered_told: BTreeMap<String, Timestamp>,
+    /// The review block of each name's newest report that had one.
+    pub reviews: BTreeMap<String, ReportedReview>,
+    /// The time of each name's newest report with no review block.
+    pub plain_reports: BTreeMap<String, Timestamp>,
+}
+
+/// A review block with the time and dirty flag of its report.
+#[derive(Clone, Debug)]
+pub(crate) struct ReportedReview {
+    pub review: ReportReview,
+    pub at: Timestamp,
+    /// The report came from a worktree with uncommitted changes.
+    pub dirty: bool,
 }
 
 impl Memory {
@@ -537,6 +573,24 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             EventKind::UnansweredTold { name, since } => {
                 memory.unanswered_told.insert(name, since);
             }
+            EventKind::ReportRecorded {
+                name,
+                review: Some(review),
+                dirty,
+                ..
+            } => {
+                let reported = ReportedReview {
+                    review,
+                    at: event.at,
+                    dirty,
+                };
+                memory.reviews.insert(name, reported);
+            }
+            EventKind::ReportRecorded {
+                name, review: None, ..
+            } => {
+                memory.plain_reports.insert(name, event.at);
+            }
             EventKind::Held { .. }
             | EventKind::Unsure { .. }
             | EventKind::NotSent { .. }
@@ -544,7 +598,10 @@ fn fold_events(events: impl IntoIterator<Item = Event>) -> Memory {
             | EventKind::Parked { .. }
             | EventKind::Reopened { .. }
             | EventKind::Closed { .. }
-            | EventKind::ReportRecorded { .. } => {}
+            | EventKind::ChecksRan { .. }
+            | EventKind::ReviewRecorded { .. }
+            | EventKind::CorrectionLimitReached { .. }
+            | EventKind::CardPromoted { .. } => {}
         }
     }
     memory

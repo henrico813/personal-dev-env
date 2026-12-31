@@ -50,6 +50,9 @@ src/
 │   │   ├── requests.rs          Reads the flags of `hub requests`.
 │   │   ├── rules.rs             Reads the flags of `hub rules`.
 │   │   └── waiting.rs           Reads the flags of `hub waiting`.
+│   ├── gate/
+│   │   ├── gate.rs              Reads the flags of `hub gate`.
+│   │   └── mod.rs               Lists the command files of the gate capability.
 │   ├── history/
 │   │   ├── mod.rs               Lists the command files of the history capability.
 │   │   ├── transcript.rs        Reads the flags of `hub transcript`.
@@ -128,6 +131,9 @@ src/
 │   ├── mod.rs                   Holds one module per external system capabilities share.
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
+├── gate/
+│   ├── check_profile.rs         Reads and runs a project's check profile.
+│   └── mod.rs                   Lets a card reach in-review only after checks and review.
 ├── history/
 │   ├── mod.rs                   Reads what the user and sessions did before now.
 │   ├── model_steps.rs           Does the work of `hub usage`.
@@ -173,6 +179,7 @@ src/
 │   └── tidy.rs                  Runs the tidy pass.
 ├── shared/
 │   ├── events.rs                Keeps the hub's memory as one append-only log.
+│   ├── gate_record.rs           Keeps one gate record per card in the hub's state folder.
 │   ├── mod.rs                   Holds what every capability uses.
 │   ├── parked_records.rs        Keeps the parked records.
 │   ├── proposals.rs             Keeps each groomer proposal until the user decides it.

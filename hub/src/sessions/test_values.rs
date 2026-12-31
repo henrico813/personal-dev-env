@@ -57,6 +57,7 @@ pub(crate) fn make_facts(name: &str) -> SessionFacts {
             unread: false,
             ever_reported: true,
             replied_since_report: false,
+            newest_has_review: false,
         },
         messages: MessageCounts::default(),
         unsaved: Unsaved::Clean,

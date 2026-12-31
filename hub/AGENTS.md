@@ -15,7 +15,7 @@ description says.
 ## Where code lives
 
 A capability is one thing the hub does for the user. `src/` has one
-folder for each of the nine that
+folder for each of the ten that
 [the dictionary](docs/reference/dictionary.md#capabilities) lists.
 
 - A command file, `src/commands/<capability>/<command>.rs`, defines
@@ -82,7 +82,7 @@ To wire a new command under an existing capability:
 6. Run `make docs`, then `make check`, and commit the pages that
    `make docs` rewrites.
 
-Add a new capability folder only when the work fits none of the nine
+Add a new capability folder only when the work fits none of the ten
 and the user approves it. Adding one also needs `pub mod` in
 `src/lib.rs` and `src/commands/mod.rs`, folders under `src/`,
 `src/commands/` and `tests/hub/`, and updates to this file and

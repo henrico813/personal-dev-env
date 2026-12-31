@@ -35,6 +35,7 @@ folder under `src/` and one folder under `src/commands/`.
 | board | The full-screen view of cards, questions, pull requests and sessions. |
 | layout | The Herdr sidebar, the user's desk and the "needs you" mark. |
 | history | What happened in past sessions: what the user typed, transcripts, model use and last week's message count. |
+| gate | The checks and card review a card passes before in-review: `hub gate`. |
 
 ## Code
 
@@ -64,7 +65,7 @@ folder under `src/` and one folder under `src/commands/`.
 | hub | The one Herdr session that other sessions report to. It starts workers for cards, reads their reports and passes questions to the user. |
 | front hub | The hub the user talks to. |
 | auto hub | The hub of an auto run, named `auto-hub-<n>`. |
-| worker | A session the hub started for one card. |
+| worker | A session that builds one card. `hub start` starts one, and any session that runs `hub gate verify` becomes one. So does a session whose name starts with the card's key when it sends a report with no review block, unless it is a card review session such as `demo-12-review-1`. |
 | running | Said of a session that Herdr lists now. |
 | handoff | A hub's takeover by a new hub, at about 150K tokens of context. `hub handoff` starts the next hub. |
 | old hub | The hub that a handoff or `hub adopt` replaces. |
@@ -116,7 +117,7 @@ folder under `src/` and one folder under `src/commands/`.
 | idle | Said of a worker that sits without working. |
 | prod | A line `hub watch` has Herdr type into a worker's pane. |
 | handoff ask | The one message asking an idle session past 150K context to hand off. |
-| stall | Said only of an approved auto run that went quiet. A worker is idle, never stalled. `hub --help` still says `hub watch` catches "stalled workers", which means idle ones. |
+| stall | Said only of an approved auto run that went quiet, or of an active card at its correction limit. A worker is idle, never stalled. `hub --help` still says `hub watch` catches "stalled workers", which means idle ones. |
 | `hub wait` | A worker's command that ends its turn until a long job ends. |
 
 ## Decisions
@@ -170,3 +171,19 @@ folder under `src/` and one folder under `src/commands/`.
 | --- | --- |
 | transcript | One session's messages as JSON, from `hub transcript`. |
 | model step | One reply of a model, with its tokens, as `hub usage` lists. |
+
+## Gate
+
+| Word | Means |
+| --- | --- |
+| gate | What `hub gate promote` checks before it moves an active card to in-review. A project with no check profile has no gate. `card move` by hand is never gated. |
+| gate rule | One of the seven checks of the gate that `hub gate check` prints, such as `gate.checks`. Promote refuses a card that breaks one of the first five: `gate.clean`, `gate.checks`, `gate.review`, `gate.reviewer` and `gate.answer`. `gate.rounds` and `gate.progress` refuse nothing; they end the fix loop. Write "gate rule", never "rule". |
+| check profile | A project's `checks` list, and its `check_timeout`, in `~/.config/pde/hub-factory.toml`. `hub gate verify` runs each check. |
+| gate record | One card's file in `~/.local/state/pde/hub/gates/`: its workers, the newest verify and card review, and its correction rounds. |
+| tree hash | The git hash of a commit's files. The gate compares the tree hash of `HEAD` with the ones its checks and card review saw. |
+| card review | A review of a card's code by a reviewer, saved with `hub gate review` from the reviewer's newest report with a review block. Not a session review. |
+| reviewer | A session that sends a card review. It is never one of the card's workers. |
+| correction round | One card review that asks for changes. |
+| correction limit | Reached at `MAX_CORRECTION_ROUNDS` (two) change requests, or at a change request whose tree hash, `p0` and `p1` equal the review before it. The card then waits for the user, and `hub gate reset` starts the rounds again. |
+| promote | To move an active card to in-review through `hub gate promote`. |
+| override | A promote that skips the gate rules with `--override-reason REASON`, which a card note records. |

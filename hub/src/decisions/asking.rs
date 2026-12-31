@@ -23,6 +23,7 @@ use crate::external::herdr::Agent;
 use crate::presence::away_file;
 use crate::sessions::facts;
 use crate::shared::Outcome;
+use crate::shared::gate_record;
 use crate::shared::{AgentName, HubError, Tools};
 
 /// The card section an answered question moves to.
@@ -361,7 +362,9 @@ fn close_session_question(
 
 /// Moves the card's open question Q`number` to Decisions, with `answer`
 /// as its last line. Prints a line such as
-/// `DEMO-KB-007 Q3 answered 'Deploy tonight?': A`.
+/// `DEMO-KB-007 Q3 answered 'Deploy tonight?': A`. Once the answer is on
+/// the card, `now` goes in the card's gate record, if it has one, so the
+/// gate waits for the worker's next report.
 ///
 /// # Errors
 ///
@@ -376,6 +379,7 @@ pub fn run_answer(
     key: &CardKey,
     number: u32,
     answer: &str,
+    now: &Zoned,
 ) -> Result<Outcome, HubError> {
     // `card` would read a second line as an entry or Log line of its own.
     if answer.trim().is_empty() || answer.contains(['\n', '\r']) {
@@ -409,6 +413,8 @@ pub fn run_answer(
     tools
         .cards
         .add_entry(key, DECISIONS, &format_entry(&decision, None))?;
+    // Saved before the rest can fail, since the answer is on the card.
+    let time_saved = gate_record::save_answer_time(tools.state_folder, key, now.timestamp());
     let make_partly_done = |error: HubError| HubError::PartlyDone {
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),
         error: Box::new(error),
@@ -417,14 +423,14 @@ pub fn run_answer(
     // every numbered item, the new Decisions line included, and Q1
     // becomes Q2. Read again and find the item by its text. Among equal
     // items, only the one that kept its number is surely the answered one.
-    let now = tools
+    let after = tools
         .cards
         .read_card(key)
         .map_err(|error| make_partly_done(HubError::Card(error)))?;
     let is_same = |open: &&OpenItem| {
         open.asked == item.asked && open.text == item.text && open.lines == item.lines
     };
-    let matches: Vec<&OpenItem> = now.open_questions.iter().filter(is_same).collect();
+    let matches: Vec<&OpenItem> = after.open_questions.iter().filter(is_same).collect();
     let current = match matches.as_slice() {
         [only] => Some(*only),
         _ => matches.iter().copied().find(|open| open.number == number),
@@ -443,11 +449,16 @@ pub fn run_answer(
         .cards
         .remove_question(key, current.number)
         .map_err(|error| make_partly_done(HubError::Card(error)))?;
-    Ok(Outcome::from_line(format!(
+    let mut outcome = Outcome::from_line(format!(
         "{} Q{number} answered '{}': {answer}",
         key.as_str(),
         item.text
-    )))
+    ));
+    if let Err(error) = time_saved {
+        let line = format!("{} answer time not saved: {error}", key.as_str());
+        outcome.lines.push(line);
+    }
+    Ok(outcome)
 }
 
 /// Records the user's reply to question number Q`number`, as
@@ -500,7 +511,7 @@ pub fn run_answer_number(
         }
     };
     let item = find_numbered_item(tools, &id, key, card_number, &entry.title)?;
-    run_answer(tools, key, card_number, answer)?;
+    let answered = run_answer(tools, key, card_number, answer, now)?;
     let mut echo = format!(
         "Q{number} ({}) {} -> {}",
         key.as_str(),
@@ -512,7 +523,10 @@ pub fn run_answer_number(
         echo.push(' ');
         echo.push_str(&compare_to_pick(&item.lines, answer, &choice));
     }
-    Ok(Outcome::from_line(echo))
+    let mut outcome = Outcome::from_line(echo);
+    // Keeps the warnings after `run_answer`'s first line.
+    outcome.lines.extend(answered.lines.into_iter().skip(1));
+    Ok(outcome)
 }
 
 /// Records the user's reply to pick number P`number` on its card, as
@@ -527,7 +541,12 @@ pub fn run_answer_number(
 /// P`number`, its card no longer has it open under the title the user
 /// saw, or the item now waits on the user, as a question or a held
 /// pick. Otherwise as `run_answer`.
-pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<Outcome, HubError> {
+pub fn run_answer_pick(
+    tools: &Tools<'_>,
+    number: u32,
+    answer: &str,
+    now: &Zoned,
+) -> Result<Outcome, HubError> {
     let batch = read_batch(tools.state_folder, NumberFile::Picks)?;
     let Some(entry) = batch.find_number(number) else {
         return Err(HubError::NotDone(format!(
@@ -551,14 +570,16 @@ pub fn run_answer_pick(tools: &Tools<'_>, number: u32, answer: &str) -> Result<O
             entry.title
         )));
     };
-    run_answer(tools, key, *card_number, answer)?;
-    Ok(Outcome::from_line(format!(
+    let answered = run_answer(tools, key, *card_number, answer, now)?;
+    let mut outcome = Outcome::from_line(format!(
         "P{number} ({}) {} -> {} {}",
         key.as_str(),
         entry.title,
         find_choice(&item.lines, answer),
         compare_to_pick(&item.lines, answer, &choice)
-    )))
+    ));
+    outcome.lines.extend(answered.lines.into_iter().skip(1));
+    Ok(outcome)
 }
 
 /// Returns the open item of card `key` that a number entry names by

@@ -6,6 +6,7 @@ pub mod board;
 pub mod commands;
 pub mod decisions;
 pub mod external;
+pub mod gate;
 pub mod history;
 pub mod layout;
 pub mod messages;

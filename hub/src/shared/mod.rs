@@ -3,6 +3,7 @@
 //! `AgentName` is a checked session name.
 
 pub(crate) mod events;
+pub(crate) mod gate_record;
 pub mod parked_records;
 pub mod proposals;
 pub mod run_folder;

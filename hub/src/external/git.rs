@@ -175,6 +175,36 @@ pub(crate) fn read_tree_hash_and_dirty_flag(worktree: &Path) -> Result<(String, 
     Ok((tree_hash, dirty))
 }
 
+/// Returns the full commit ID of `HEAD` in a worktree.
+pub(crate) fn read_head_commit(worktree: &Path) -> Result<String, GitError> {
+    run_git(worktree, &["rev-parse", "HEAD"])
+}
+
+/// True for a commit ID written in full, 40 or 64 hex digits. `HEAD`,
+/// a branch name, a short ID and `-x` are not.
+pub(crate) fn is_full_commit_id(id: &str) -> bool {
+    let is_hex = id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let is_full_length = matches!(id.len(), 40 | 64);
+    is_hex && is_full_length
+}
+
+/// Returns the tree of COMMIT in the worktree's repository, or `None`
+/// when COMMIT is not a full ID, the worktree is gone or the
+/// repository lacks that commit. Only a full ID reaches git.
+pub(crate) fn find_commit_tree(worktree: &Path, commit: &str) -> Result<Option<String>, GitError> {
+    if !is_full_commit_id(commit) || !worktree.is_dir() {
+        return Ok(None);
+    }
+    let as_commit = format!("{commit}^{{commit}}");
+    match run_git(worktree, &["rev-parse", "--verify", "--quiet", &as_commit]) {
+        Ok(_) => {}
+        // `--quiet` makes a missing commit a plain failure.
+        Err(GitError::Failed { .. }) => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    run_git(worktree, &["rev-parse", &format!("{commit}^{{tree}}")]).map(Some)
+}
+
 /// Tells whether a folder or one of its parents holds `.git`.
 fn is_in_repository(folder: &Path) -> bool {
     folder.ancestors().any(|path| path.join(".git").exists())

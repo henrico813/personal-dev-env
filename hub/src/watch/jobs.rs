@@ -619,34 +619,54 @@ fn run_job_command(
             return Ok((RunResult::Failed, None));
         }
     };
-    let deadline = Instant::now() + job.timeout.unsigned_abs();
-    if let Some(status) = wait_until(&mut child, deadline, Some(stop)).map_err(wrap_file_error)? {
-        let result = if status.success() {
-            RunResult::Ok
-        } else {
-            RunResult::Failed
-        };
-        return Ok((result, status.code()));
+    let end = wait_or_stop_group(&mut child, job.timeout.unsigned_abs(), stop)
+        .map_err(wrap_file_error)?;
+    match end {
+        GroupEnd::Exited(status) if status.success() => Ok((RunResult::Ok, status.code())),
+        GroupEnd::Exited(status) => Ok((RunResult::Failed, status.code())),
+        GroupEnd::TimedOut => Ok((RunResult::TimedOut, None)),
+        GroupEnd::Interrupted => Ok((RunResult::Interrupted, None)),
     }
-    // A caught signal goes on to the job as it is, and a timeout sends
-    // SIGTERM.
+}
+
+/// How a command that `wait_or_stop_group` waited on ended.
+#[derive(Debug)]
+pub(crate) enum GroupEnd {
+    Exited(ExitStatus),
+    TimedOut,
+    /// `stop` caught a signal, which went on to the group.
+    Interrupted,
+}
+
+/// Waits for `child`, which leads a process group of its own, until
+/// it ends, `timeout` passes or `stop` holds a caught signal. Only at
+/// the timeout or on a caught signal does the whole group get SIGTERM,
+/// or the caught signal, then SIGKILL after `STOP_GRACE`. A command
+/// that ends by itself gets no signal, so a program it left in the
+/// background lives on.
+pub(crate) fn wait_or_stop_group(
+    child: &mut Child,
+    timeout: Duration,
+    stop: &AtomicUsize,
+) -> io::Result<GroupEnd> {
+    let deadline = Instant::now() + timeout;
+    if let Some(status) = wait_until(child, deadline, Some(stop))? {
+        return Ok(GroupEnd::Exited(status));
+    }
     let caught = stop.load(Ordering::Relaxed);
-    let (signal_name, result) = match find_signal_name(caught) {
-        Some(signal_name) => (signal_name, RunResult::Interrupted),
-        None => ("TERM", RunResult::TimedOut),
+    let (signal_name, end) = match find_signal_name(caught) {
+        Some(signal_name) => (signal_name, GroupEnd::Interrupted),
+        None => ("TERM", GroupEnd::TimedOut),
     };
     send_signal_to_group(child.id(), signal_name);
     let grace_end = Instant::now() + STOP_GRACE;
-    if wait_until(&mut child, grace_end, None)
-        .map_err(wrap_file_error)?
-        .is_none()
-    {
+    if wait_until(child, grace_end, None)?.is_none() {
         send_signal_to_group(child.id(), "KILL");
         // Stops the command itself even when `kill` could not run.
         let _ = child.kill();
-        child.wait().map_err(wrap_file_error)?;
+        child.wait()?;
     }
-    Ok((result, None))
+    Ok(end)
 }
 
 /// Returns the name `kill` takes for a signal in `STOP_SIGNALS`, such as
