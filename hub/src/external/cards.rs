@@ -844,9 +844,10 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
 }
 
 /// Returns the SHA-256 of `# TITLE` and then, for each section but
-/// the Log in name order, `## NAME` and its trimmed text, one per line.
-/// Saved proposals and declines hold this hash, so a change to what is
-/// hashed makes every one of them stop matching its card.
+/// the Log in name order, `## NAME` and its trimmed text, one per line,
+/// with `\r\n` read as `\n`. Saved proposals and declines hold this
+/// hash, so a change to what is hashed makes every one of them stop
+/// matching its card.
 fn hash_card_content(title: &str, sections: &BTreeMap<String, String>) -> String {
     let mut hasher = Sha256::new();
     hasher.update(format!("# {title}\n"));

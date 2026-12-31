@@ -363,11 +363,11 @@ a merge, a done card, or never
     ///
     /// The groomer may use only read, glob and skill. It may read any
     /// file this user can read, except .env files, and the model's
-    /// provider gets what it reads. An inherited OPENCODE_* variable
-    /// cannot turn these rules off, but an allow rule in OpenCode's
-    /// system config, or on an agent, still wins. No command accepts or
-    /// declines a proposal yet. Read its file, and delete the file to
-    /// drop it.
+    /// provider gets what it reads. An inherited
+    /// OPENCODE_CONFIG_CONTENT cannot replace these rules, but an allow
+    /// rule in OpenCode's system config, or on an agent, still wins. No
+    /// command accepts or declines a proposal yet. Read its file, and
+    /// delete the file to drop it.
     #[command(after_help = "Example: hub groom --project Demo \\\n  --dry-run")]
     Groom(decisions::groom::GroomArgs),
     /// Save that the user is away

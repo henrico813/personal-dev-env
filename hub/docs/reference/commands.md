@@ -662,8 +662,8 @@ The waits follow the first line in this order: faults, then approvals, then ever
 
 | Proposal rule | The item |
 | --- | --- |
-| `proposal.target` | changes a card that is no draft of the project, a draft that changed since the groomer read it, or a draft that a waiting proposal, or an earlier item that broke no proposal rule, already changes |
-| `proposal.fields` | lacks a title, a Context, a criterion, a check or evidence |
+| `proposal.target` | changes a card that is no draft of the project, a draft that changed since the groomer read it, or a draft that a waiting proposal or an earlier passing item already changes. A new card that names a card or a hash breaks it too. |
+| `proposal.fields` | lacks a title, a Context, a criterion, a check or evidence, or is not the shape asked for |
 | `proposal.title` | is a new card with the title of a card that exists, of a waiting new card, or of an earlier new card that broke no proposal rule |
 | `proposal.declined` | was declined by the user under the same goals |
 

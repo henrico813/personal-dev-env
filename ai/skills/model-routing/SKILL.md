@@ -107,9 +107,12 @@ Each line says which jobs a kind covers. The table gives the models.
   review of every card, or to a local model, as Guardrails says.
   When no model is left, stop and report, as "When a model fails to
   start" says.
-- `card-groom`: the groomer that `hub groom` starts, which suggests
-  changes to draft cards and new cards for the user to accept or
-  decline. It runs on Sonnet only, as the card facts review does.
+- `card-groom`: the groomer that `hub groom` starts. It suggests
+  changes to draft cards, and new cards, for the user to accept or
+  decline. No skill names it, since `hub groom` passes it itself.
+  It runs on Sonnet only, with no Opus or local model, as
+  `card-facts-review` does. When no model is left, stop and report,
+  as "When a model fails to start" says.
 - `session-check`, `deploy-check`: a check of a session's token use,
   or of a deployed change.
 - `pr-text`: pull request text that no stronger model checks.
