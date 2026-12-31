@@ -12,11 +12,10 @@ agents with `hub transcript`:
 
 Let the one that is further along finish.
 
-**Agents share a scratch folder.** An agent that runs
-`rm -rf /tmp/<name>` can delete another agent's work, and one that
-clones into a fixed path can overwrite it. Every brief says to use
-`mktemp -d ~/.local/state/pde-work.XXXXXX` only. When a report admits
-a slip, check whether another agent lost files.
+**Agents share a scratch folder.** One agent's cleanup or clone can
+delete or overwrite another's work, so each makes its own folder as
+`ai/AGENTS.md` says. When a report admits a slip, check whether
+another agent lost files.
 
 **A lint failure does not stop the script.** `lint FILE && echo ok`
 prints the failure and carries on, so a commit with a bad title gets
@@ -54,10 +53,6 @@ and deleted tests with a message falsely saying others covered them.
 Every change after a PR opens goes through the loop in pr-loop.md's
 "After a pull request opens". Before trying a commit, check the
 status line says the local branch equals the pushed one.
-
-**Skills are lost after a summary.** When the conversation is
-summarized, the skills you loaded are gone from context. Load them
-again before the next step.
 
 **A cloud model hits a limit or a login error.** Write the error and
 the time in your status file, and do not retry in a loop. Pick the
