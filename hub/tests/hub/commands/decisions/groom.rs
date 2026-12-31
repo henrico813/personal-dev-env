@@ -4,7 +4,7 @@ use std::fs;
 
 use hub::decisions::grooming::{GroomOptions, run_groom};
 use hub::external::cards::{CardNote, Stage};
-use hub::shared::proposals::{Proposal, ProposalKind, ProposalState, ProposalStore};
+use hub::shared::proposals::{FollowUp, Proposal, ProposalKind, ProposalState, ProposalStore};
 use hub::shared::{HubError, Outcome};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -145,6 +145,33 @@ fn list_store_files(test_tools: &TestTools) -> Vec<String> {
     }
     names.sort();
     names
+}
+
+/// A follow-up note on `file` for `project`, reported by the session
+/// of the card `card`, or by a session with no card.
+fn make_follow_up(project: &str, card: Option<&str>, file: &str) -> FollowUp {
+    let card = card.map(|key| key.parse().unwrap());
+    let at = "2026-12-29T22:00:00Z".parse().unwrap();
+    FollowUp::new(project, card, file, "Uploads have no retry", at)
+}
+
+/// Saves the notes in the store, as `hub report` left them.
+fn save_notes(test_tools: &TestTools, notes: &[FollowUp]) {
+    let store = ProposalStore::new(test_tools.state_folder());
+    store.save_follow_ups(notes).unwrap();
+}
+
+/// The file of each note of `project` that no run has consumed, in
+/// order.
+fn list_unconsumed_files(test_tools: &TestTools, project: &str) -> Vec<String> {
+    let store = ProposalStore::new(test_tools.state_folder());
+    let unconsumed = store.list_unconsumed_follow_ups(project).unwrap();
+    unconsumed.into_iter().map(|note| note.file_ref).collect()
+}
+
+/// The file the groomer got on call `index`, counted from 0.
+fn read_bundle(test_tools: &TestTools, index: usize) -> String {
+    test_tools.groomer.requests.borrow()[index].bundle.clone()
 }
 
 /// Runs `hub groom --project Demo` at `2026-12-30T03:10`, with
@@ -496,4 +523,103 @@ fn run_groom_keeps_proposals_of_earlier_runs() {
         .collect();
     titles.sort();
     assert_eq!(titles, ["Add a dark theme", "Show upload speed"]);
+}
+
+/// The groomer may turn a note into a new card. A note it got twice
+/// would be suggested twice, and a note of another project would be
+/// suggested for the wrong board.
+#[test]
+fn run_groom_gives_groomer_project_notes_once() {
+    let test_tools = make_groom_tools();
+    let notes = [
+        make_follow_up("Demo", Some("DEMO-7"), "src/upload.rs"),
+        make_follow_up("Demo", None, "src/cli.rs"),
+        make_follow_up("Other", Some("OTH-2"), "src/theme.rs"),
+    ];
+    save_notes(&test_tools, &notes);
+    push_reply(&test_tools, &[]);
+    push_reply(&test_tools, &[]);
+
+    groom_demo(&test_tools, false).unwrap();
+    groom_demo(&test_tools, false).unwrap();
+
+    let first_bundle = read_bundle(&test_tools, 0);
+    let card_line = "- DEMO-7, src/upload.rs: Uploads have no retry\n";
+    let no_card_line = "- no card, src/cli.rs: Uploads have no retry\n";
+    assert!(first_bundle.contains(card_line), "{first_bundle}");
+    assert!(first_bundle.contains(no_card_line), "{first_bundle}");
+    assert!(!first_bundle.contains("src/theme.rs"), "{first_bundle}");
+    let second_bundle = read_bundle(&test_tools, 1);
+    let ends_with_no_notes = second_bundle.ends_with("# Follow-up notes\n\nNone.\n");
+    assert!(ends_with_no_notes, "{second_bundle}");
+    assert_eq!(
+        list_unconsumed_files(&test_tools, "Other"),
+        ["src/theme.rs"]
+    );
+}
+
+/// A dry run is a trial that saves no proposal. If it marked the
+/// notes consumed, the real run after it would never show them to the
+/// groomer.
+#[test]
+fn run_groom_dry_run_marks_no_note() {
+    let test_tools = make_groom_tools();
+    let note = make_follow_up("Demo", Some("DEMO-7"), "src/upload.rs");
+    save_notes(&test_tools, &[note]);
+    push_reply(&test_tools, &[]);
+
+    groom_demo(&test_tools, true).unwrap();
+
+    assert_eq!(
+        list_unconsumed_files(&test_tools, "Demo"),
+        ["src/upload.rs"]
+    );
+}
+
+/// A proposal save that fails after the groomer replied saved nothing
+/// the notes led to, so the run must leave them unconsumed.
+#[test]
+fn run_groom_failed_save_marks_no_note() {
+    let mut test_tools = make_groom_tools();
+    let note = make_follow_up("Demo", Some("DEMO-7"), "src/upload.rs");
+    save_notes(&test_tools, &[note]);
+    // The lock made the folder before the groomer starts, so a plain
+    // file put in its place now makes the save fail.
+    let proposals = test_tools.state_folder().join("hub/proposals");
+    test_tools.groomer.on_suggest = Some(Box::new(move || {
+        let _ = fs::remove_dir_all(&proposals);
+        fs::write(&proposals, "").unwrap();
+    }));
+    push_reply(&test_tools, &[make_refinement_item()]);
+
+    let failure = groom_demo(&test_tools, false).unwrap_err();
+
+    let proposals = test_tools.state_folder().join("hub/proposals");
+    assert!(
+        matches!(&failure, HubError::File { path, .. } if *path == proposals),
+        "{failure:?}"
+    );
+    assert_eq!(
+        list_unconsumed_files(&test_tools, "Demo"),
+        ["src/upload.rs"]
+    );
+}
+
+/// A groomer session takes minutes, and a worker can report in that
+/// time. The groomer never saw that note, so the run must leave it
+/// for the next one.
+#[test]
+fn run_groom_leaves_note_saved_during_session() {
+    let mut test_tools = make_groom_tools();
+    let early_note = make_follow_up("Demo", Some("DEMO-7"), "src/upload.rs");
+    save_notes(&test_tools, &[early_note]);
+    let late_notes = [make_follow_up("Demo", None, "src/cli.rs")];
+    let store = ProposalStore::new(test_tools.state_folder());
+    let save_late_notes = move || store.save_follow_ups(&late_notes).unwrap();
+    test_tools.groomer.on_suggest = Some(Box::new(save_late_notes));
+    push_reply(&test_tools, &[]);
+
+    groom_demo(&test_tools, false).unwrap();
+
+    assert_eq!(list_unconsumed_files(&test_tools, "Demo"), ["src/cli.rs"]);
 }

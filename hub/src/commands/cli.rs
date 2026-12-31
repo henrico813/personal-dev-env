@@ -361,6 +361,11 @@ a merge, a done card, or never
     /// draft changed or left the draft stage. Run it with --dry-run to
     /// see what it would save.
     ///
+    /// The groomer also gets the project's follow-up notes that hub
+    /// report saved and no run has consumed. A run that finishes marks
+    /// them consumed after its last save. A dry run marks none. A note
+    /// saved while the groomer works waits for the next run.
+    ///
     /// The groomer may use only read, glob and skill. It may read any
     /// file this user can read, except .env files, and the model's
     /// provider gets what it reads. An inherited OPENCODE_* variable

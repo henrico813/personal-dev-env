@@ -14,7 +14,9 @@ use sha2::{Digest, Sha256};
 use crate::external::cards::{CardKey, CardNote, Stage};
 use crate::external::groomer::GroomRequest;
 use crate::sessions::starting::{ask_script_for_model, format_table_key, read_project_row};
-use crate::shared::proposals::{Decline, Proposal, ProposalKind, ProposalState, ProposalStore};
+use crate::shared::proposals::{
+    Decline, FollowUp, Proposal, ProposalKind, ProposalState, ProposalStore,
+};
 use crate::shared::{HubError, Outcome, Tools};
 
 /// The most proposals that may wait for the user at once.
@@ -120,14 +122,23 @@ impl TakenTargets {
 /// only the first N items of the reply, N being the most it may save,
 /// so a refused item uses one of the N.
 ///
+/// The groomer also gets the project's follow-up notes that no run has
+/// consumed. The run marks them consumed last, after every save, so a
+/// run that stops early leaves them for the next one. A dry run marks
+/// none.
+///
 /// # Errors
 ///
 /// `HubError::NotDone`, before any model runs, for a project with no
 /// row or no `goals` and when 5 proposals wait. The same error when
 /// the groomer fails, or twice gives a reply that is not the JSON
 /// asked for. `HubError::File` when the projects file, a goal note,
-/// the routing script or the proposal store fails, and
-/// `HubError::Card` when `card` fails.
+/// the routing script, the proposal store or `follow-ups.jsonl`
+/// fails, and `HubError::Card` when `card` fails.
+/// `HubError::PartlyDone` when the proposals were saved and the
+/// notes could not be marked consumed. Its text lists the run's
+/// `saved` and `refused` lines, or says `no proposal saved`, and the
+/// next run gets the notes again.
 pub fn run_groom(
     tools: &Tools<'_>,
     options: &GroomOptions<'_>,
@@ -194,10 +205,21 @@ pub fn run_groom(
         taken.add_proposal(proposal);
     }
     let declines = store.read_declines()?;
+    // Listed before the groomer starts, and only these are marked at
+    // the end. A note that a report saves meanwhile waits for the next
+    // run.
+    let follow_ups = store.list_unconsumed_follow_ups(project)?;
     let request = GroomRequest {
         model: ask_script_for_model(tools, JOB_KIND)?,
         message: render_message(&row.repo, allowance),
-        bundle: render_bundle(&goals, &drafts, &waiting_proposals, &declines, &done_titles),
+        bundle: render_bundle(
+            &goals,
+            &drafts,
+            &waiting_proposals,
+            &declines,
+            &done_titles,
+            &follow_ups,
+        ),
     };
     let items = ask_groomer(tools, &request)?;
 
@@ -234,6 +256,20 @@ pub fn run_groom(
             store.save(&proposal)?;
             lines.push(format!("saved {} {summary}", proposal.id));
         }
+    }
+    let marks_notes = !options.dry_run;
+    if marks_notes {
+        let read_ids: Vec<String> = follow_ups.into_iter().map(|note| note.id).collect();
+        let marked = store.mark_follow_ups_consumed(&read_ids);
+        // The proposals are saved already, so the error lists them.
+        marked.map_err(|error| HubError::PartlyDone {
+            done: if lines.is_empty() {
+                "no proposal saved".to_owned()
+            } else {
+                lines.join("; ")
+            },
+            error: Box::new(error),
+        })?;
     }
     Ok(Outcome { lines })
 }
@@ -385,6 +421,9 @@ fn render_message(repo: &Path, allowance: usize) -> String {
          a card's title, Context and criteria.\n\
          The attached file holds the project's goals, its draft cards, the proposals \
          that wait for the user, what the user declined and the titles of done cards. \
+         Its last part holds follow-up notes, which sessions left about work outside \
+         their own cards. Each note names the card of the session that left it, or \
+         `no card` for a session with none. A note may be worth a new card. \
          The project's repository is {repo}; read it for evidence.\n\
          Suggest at most {allowance} proposals, the ones that serve the goals most. A \
          proposal is a new card, or a refinement of one draft that changes it only as \
@@ -401,14 +440,15 @@ fn render_message(repo: &Path, allowance: usize) -> String {
     )
 }
 
-/// Returns the file the groomer reads. Its Follow-up notes part says
-/// None, since nothing saves follow-up notes yet.
+/// Returns the file the groomer reads. Its last part lists the
+/// follow-up notes, each with the card it came from, or `no card`.
 fn render_bundle(
     goals: &str,
     drafts: &[Draft],
     waiting: &[Proposal],
     declines: &[Decline],
     done_titles: &[&str],
+    follow_ups: &[FollowUp],
 ) -> String {
     let mut bundle = format!("# Goals\n\n{goals}# Draft cards\n\n");
     for draft in drafts {
@@ -438,7 +478,16 @@ fn render_bundle(
     for title in done_titles {
         bundle.push_str(&format!("- {title}\n"));
     }
-    bundle.push_str("\n# Follow-up notes\n\nNone.\n");
+    bundle.push_str("\n# Follow-up notes\n\n");
+    if follow_ups.is_empty() {
+        bundle.push_str("None.\n");
+    }
+    for follow_up in follow_ups {
+        let source = &follow_up.source_card;
+        let card = source.as_ref().map_or("no card", CardKey::as_str);
+        let (file, note) = (&follow_up.file_ref, &follow_up.note);
+        bundle.push_str(&format!("- {card}, {file}: {note}\n"));
+    }
     bundle
 }
 

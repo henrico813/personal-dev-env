@@ -105,7 +105,7 @@ checks: [{ cmd: "make check", exit: 0 }]
 | `checks` | `cmd` and `exit` for each check the session ran. `completed` needs one with exit 0 |
 | `review` | From a reviewer: `verdict` (`approved`, `changes_requested` or `blocked`) and `commit`, the commit that was reviewed. Put `commit` in quotes, since YAML reads one made of digits as a number |
 | `review.p0`, `review.p1` | Two counts the reviewer gives, each 0 when left out. They are saved as given |
-| `follow_up_notes` | At most 3 notes, each with a `note` and a `file`. They are checked and not put in the event |
+| `follow_up_notes` | At most 3 notes on work outside the card, each with a `note` and a `file`, such as `follow_up_notes: [{ note: "Uploads have no retry", file: src/upload.rs }]`. They are saved for `hub groom` and not put in the event |
 
 Any other field must be YAML the parser accepts. It stays in the
 file and is otherwise ignored.
@@ -113,6 +113,8 @@ file and is otherwise ignored.
 | Line | When |
 | --- | --- |
 | `report NAME written, N lines` | The report is saved. |
+| `follow-up notes saved for PROJECT: N` | Added for a report with notes. N is the number of different notes in the report; a note listed twice counts once. |
+| `follow-up notes not saved: no card and no project` | Added in its place for a session with no card and no project. |
 | `worktree not recorded: REASON` | Added when git fails. The report is still saved, and its event has no tree hash. |
 | `hub watch restarted` | Added when the run has a hub and no watch runs. |
 | `hub watch did not restart: REASON` | Added when that restart fails. |
@@ -125,6 +127,17 @@ Each saved report adds a `report_recorded` event to `events.jsonl` with the head
 | `tree_hash` | The tree hash of `HEAD`. It is missing outside a linked worktree and when git failed. `files` is then empty and `dirty` is false, and neither says anything about the worktree. |
 | `dirty` | True when uncommitted or untracked files exist. |
 
+Follow-up notes are saved after the report and its event, in
+`~/.local/state/pde/hub/follow-ups.jsonl`, each with its project and,
+when there is one, its card. The card is the key the session's name
+starts with, when the board holds that card, and the project is the
+card's. A session with no card gets the project whose row in
+`~/.config/pde/hub-projects.toml` has the main checkout of the
+command's folder as its `repo`. The same note on the same file, from
+the same card and project, is saved once, so a report sent again adds
+no line. A line of that file that is not JSON makes every later note
+save and `hub groom` run fail until someone fixes or removes the line.
+
 A complete example is in `hub/tests/samples/report-with-header.md`,
 with the event it produces in
 `hub/tests/samples/report-with-header.event.json`:
@@ -135,6 +148,7 @@ with the event it produces in
 
 | Exit | Line | When |
 | --- | --- | --- |
+| 1 | `report NAME written, N lines, but follow-up notes not saved: REASON; send the report again once to save them` | The notes cannot be saved, and nothing else is printed. The report and its event are saved. Sending the report again saves the notes, and records the report a second time, as any report sent again does. |
 | 3 | `report header: FIELD: PROBLEM` | A header fails its checks, such as an unknown `status` word. Nothing is written. `--raw` sends the same text as a plain report. |
 | 3 | `report header: ---: no closing line` | The first line is `---` and no closing `---` line follows. A report whose first line is `---` is always read as a header. |
 | 3 | `report header: yaml: PROBLEM` | The header's YAML cannot be read. |
@@ -673,7 +687,8 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | 3 | `Demo lists no goals` | The project's row has no `goals`. No model runs. |
 | 3 | `project not mapped: add [project.Demo] to FILE` | The projects file has no row for the project. No model runs. |
 | 3 | A `hub: ` line that gives the reason | The groomer fails, or twice gives a reply that is not the JSON it was asked for. Nothing is saved. |
-| 1 | A `hub: ` line that gives the reason | `card`, the projects file, a goal note, the routing script or the proposal folder fails. |
+| 1 | A `hub: ` line that gives the reason | `card`, the projects file, a goal note, the routing script, the proposal folder or `follow-ups.jsonl` fails. |
+| 1 | `LINES, but REASON` | The proposals were saved and the notes cannot be marked consumed. LINES are the run's `saved` and `refused` lines joined by `; `, or `no proposal saved` when there are none. The next run gives the groomer the notes again. |
 
 ### away
 

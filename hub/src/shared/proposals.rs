@@ -3,6 +3,8 @@
 //! suggested new card. Each is one file,
 //! `~/.local/state/pde/hub/proposals/<id>.json`, and `declines.jsonl`
 //! beside that folder lists what the user turned down.
+//! `follow-ups.jsonl`, also beside it, holds each follow-up note a
+//! session's report left, and marks the ones a groom run consumed.
 
 use std::fs;
 use std::io;
@@ -10,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::HubError;
 use super::run_folder::{FileLock, take_file_lock, write_file_whole};
@@ -72,13 +75,67 @@ pub struct Decline {
     pub reason: String,
 }
 
+/// One line of `follow-ups.jsonl`, a note from a report about work
+/// outside its card. A groom run gives it to the groomer once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FollowUp {
+    /// The SHA-256 of the project, card, file reference and note in
+    /// lowercase hex, so the same note sent twice is one line.
+    pub id: String,
+    /// The card of the session that reported. `None`, saved as
+    /// `null`, for a session with no card.
+    #[serde(default)]
+    pub source_card: Option<CardKey>,
+    pub project: String,
+    /// The report's `file`, such as `src/upload.rs`.
+    pub file_ref: String,
+    pub note: String,
+    /// When the report that first held the note was sent.
+    pub at: Timestamp,
+    /// True once a groom run gave the note to the groomer and finished.
+    pub consumed: bool,
+}
+
+impl FollowUp {
+    /// Returns a note no groom run has consumed. Its `id` is made
+    /// from every argument but `at`, so a report sent again gives the
+    /// same `id`.
+    pub fn new(
+        project: &str,
+        source_card: Option<CardKey>,
+        file_ref: &str,
+        note: &str,
+        at: Timestamp,
+    ) -> FollowUp {
+        let card = source_card.as_ref().map_or("", CardKey::as_str);
+        let mut hasher = Sha256::new();
+        // A NUL byte ends each part, so `a` and `bc` never hash as
+        // `ab` and `c` do.
+        for part in [project, card, file_ref, note] {
+            hasher.update(part.as_bytes());
+            hasher.update([0]);
+        }
+        let digest = hasher.finalize();
+        FollowUp {
+            id: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+            source_card,
+            project: project.to_owned(),
+            file_ref: file_ref.to_owned(),
+            note: note.to_owned(),
+            at,
+            consumed: false,
+        }
+    }
+}
+
 /// Held while one run counts and saves proposals, so two runs cannot
 /// both save up to the limit.
 pub struct ProposalLock {
     _lock: FileLock,
 }
 
-/// The proposal files and the declines file of this PC.
+/// The proposal files, the declines file and the follow-up notes
+/// file of this PC.
 pub struct ProposalStore {
     /// `~/.local/state/pde/hub`.
     folder: PathBuf,
@@ -86,7 +143,7 @@ pub struct ProposalStore {
 
 impl ProposalStore {
     /// Returns the store under the state folder, `~/.local/state/pde`.
-    /// It makes no folder until `lock` or `save` runs.
+    /// It makes no folder until a method that writes runs.
     pub fn new(state_folder: &Path) -> ProposalStore {
         ProposalStore {
             folder: state_folder.join("hub"),
@@ -214,6 +271,92 @@ impl ProposalStore {
             .filter(|line| !line.trim().is_empty())
             .map(|line| serde_json::from_str(line).map_err(|error| make_data_error(&path, &error)))
             .collect()
+    }
+
+    /// Adds each note whose `id` no line of `follow-ups.jsonl` holds,
+    /// consumed or not. So a report sent twice adds no line, and never
+    /// brings back a note a groom run already consumed. It waits only
+    /// for that file's own lock, never for `lock`, which a groom run
+    /// holds for minutes.
+    pub fn save_follow_ups(&self, notes: &[FollowUp]) -> Result<(), HubError> {
+        if notes.is_empty() {
+            return Ok(());
+        }
+        let _lock = self.lock_follow_ups()?;
+        let mut lines = self.read_follow_ups()?;
+        for note in notes {
+            let is_new = lines.iter().all(|line| line.id != note.id);
+            if is_new {
+                lines.push(note.clone());
+            }
+        }
+        self.write_follow_ups(&lines)
+    }
+
+    /// Returns the project's notes that no groom run has consumed, oldest
+    /// first. A missing file reads as no notes. It takes no lock and
+    /// writes no file.
+    pub fn list_unconsumed_follow_ups(&self, project: &str) -> Result<Vec<FollowUp>, HubError> {
+        let lines = self.read_follow_ups()?;
+        let unconsumed = lines.into_iter().filter(|note| {
+            let is_of_project = note.project == project;
+            is_of_project && !note.consumed
+        });
+        Ok(unconsumed.collect())
+    }
+
+    /// Marks the notes with these IDs as consumed and removes no line.
+    /// A note saved after the IDs were listed stays unconsumed.
+    pub fn mark_follow_ups_consumed(&self, ids: &[String]) -> Result<(), HubError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let _lock = self.lock_follow_ups()?;
+        let mut lines = self.read_follow_ups()?;
+        for line in &mut lines {
+            if ids.contains(&line.id) {
+                line.consumed = true;
+            }
+        }
+        self.write_follow_ups(&lines)
+    }
+
+    /// Waits for the lock of `follow-ups.jsonl`, and makes the store's
+    /// folder when that is missing. A caller holds it for one read and
+    /// rewrite, so no caller waits long.
+    fn lock_follow_ups(&self) -> Result<FileLock, HubError> {
+        fs::create_dir_all(&self.folder).map_err(|source| HubError::File {
+            path: self.folder.clone(),
+            source,
+        })?;
+        take_file_lock(&self.folder.join("follow-ups.lock"))
+    }
+
+    /// Returns every line of `follow-ups.jsonl`, oldest first. A
+    /// missing file reads as no lines.
+    fn read_follow_ups(&self) -> Result<Vec<FollowUp>, HubError> {
+        let path = self.folder.join("follow-ups.jsonl");
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => return Err(HubError::File { path, source }),
+        };
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).map_err(|error| make_data_error(&path, &error)))
+            .collect()
+    }
+
+    /// Replaces `follow-ups.jsonl` with these lines, one JSON object
+    /// each. A reader sees the old file or the new one, never half.
+    fn write_follow_ups(&self, lines: &[FollowUp]) -> Result<(), HubError> {
+        let mut text = String::new();
+        for line in lines {
+            let json = serde_json::to_string(line).expect("a follow-up note always serializes");
+            text.push_str(&json);
+            text.push('\n');
+        }
+        write_file_whole(&self.folder.join("follow-ups.jsonl"), &text)
     }
 }
 

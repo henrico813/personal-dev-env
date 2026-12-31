@@ -286,6 +286,46 @@ pub(crate) fn read_project_row(file: &Path, project: &str) -> Result<Option<Proj
     Ok(Some(row))
 }
 
+/// Returns the name of the first row, in name order, whose `repo` is
+/// the folder `repo`, or `None` when the file or such a row is
+/// missing. It skips a row whose `repo` is relative, which
+/// `read_project_row` refuses, so that row never hides another
+/// project's row.
+///
+/// # Errors
+///
+/// `HubError::File` for a file that cannot be read or does not parse.
+pub(crate) fn find_project_by_repo(file: &Path, repo: &Path) -> Result<Option<String>, HubError> {
+    let make_error = |source: io::Error| HubError::File {
+        path: file.to_owned(),
+        source,
+    };
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(make_error(error)),
+    };
+    let parsed: ProjectsFile = toml::from_str(&text)
+        .map_err(|error| make_error(io::Error::new(io::ErrorKind::InvalidData, error)))?;
+    // A row may name its folder through a symbolic link, and git
+    // prints the real path.
+    let resolve_links = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let wanted_repo = resolve_links(repo);
+    for (name, row) in parsed.project {
+        // `read_project_row` refuses a relative `repo`, which would
+        // resolve against the folder `hub` runs in.
+        if !row.repo.is_absolute() {
+            continue;
+        }
+        let row_repo = resolve_links(&row.repo);
+        let is_same_repo = row_repo == wanted_repo;
+        if is_same_repo {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 /// Returns the job kind the routing script is asked for, such as
 /// `plan-write`. This is the one table that ties a role to a job kind.
 fn choose_job_kind(role: Role) -> &'static str {
