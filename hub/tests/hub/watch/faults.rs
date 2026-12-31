@@ -226,12 +226,11 @@ fn save_found_faults_ages_out_wake_faults() {
 /// The board reads only `faults.json`, so the pass must save the
 /// watcher's own faults beside the wake scan's. Saving only the scan's
 /// would hide every not-listening and orphans fault while a card has
-/// no hub.
+/// no hub. Here an open worker of a run whose hub ended gives the
+/// watcher's own `fault:orphans`.
 #[test]
 fn save_found_faults_also_saves_own_faults() {
     let mut test_tools = TestTools::new();
-    // An open worker of the run of `kanban-hub-2`, a hub Herdr no
-    // longer lists, gives the watcher's own `fault:orphans`.
     let ended_run = test_tools.path().join("herdr-hub.ended");
     fs::create_dir(&ended_run).unwrap();
     let started =

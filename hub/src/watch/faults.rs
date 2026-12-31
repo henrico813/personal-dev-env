@@ -56,9 +56,10 @@ pub struct SavedFault {
 }
 
 /// Finds the faults and writes `faults.json` whole, even with no
-/// fault, so the file's age tells the board the watcher runs. The
-/// watcher runs this once a minute. Returns a line for each part that
-/// could not be read, such as a run's log.
+/// fault, so the file's age tells the board the watcher runs. It adds
+/// the no-hub faults of a fresh `wake-faults.json`, since only the wake
+/// scan reads the cards. The watcher runs this once a minute. Returns a
+/// line for each part that could not be read, such as a run's log.
 ///
 /// # Errors
 ///
@@ -72,7 +73,6 @@ pub fn save_found_faults(
     let path = tools.state_folder.join(FOLDER).join(FILE_NAME);
     let mut failures = Vec::new();
     let mut faults = find_faults(tools, runs_folder, now, &mut failures)?;
-    // Only the wake scan reads the cards, so it finds the no-hub faults.
     let wake_path = tools.state_folder.join(FOLDER).join(WAKE_FILE_NAME);
     match read_fault_file(&wake_path) {
         Ok(Some(wake)) if now.timestamp().duration_since(wake.written_at) <= WAKE_FRESH_FOR => {
@@ -89,9 +89,10 @@ pub fn save_found_faults(
     Ok(failures)
 }
 
-/// Returns the faults the watcher can see now. A run that cannot be
-/// read adds a line to `failures`, and the other runs are still
-/// checked.
+/// Returns the faults the watcher can see now. It skips sessions on
+/// another machine, which that machine's own watch checks. A run that
+/// cannot be read adds a line to `failures`, and the other runs are
+/// still checked.
 ///
 /// # Errors
 ///
@@ -103,8 +104,6 @@ pub fn find_faults(
     now: &Zoned,
     failures: &mut Vec<String>,
 ) -> Result<Vec<SavedFault>, HubError> {
-    // The watch cannot read another machine's files, so it leaves that
-    // machine's sessions to its own watch.
     let agents: Vec<Agent> = tools
         .herdr
         .list_agents()?
@@ -141,14 +140,14 @@ pub fn find_faults(
 /// Returns the fault of a hub that stopped reading its run's reports,
 /// such as `kanban-hub-1 is not listening, 2 reports unread`. Finds
 /// one only when the hub's pane is not at work, no `hub next` holds
-/// the run's lock, and a report has been unread 10 minutes.
+/// the run's lock, and a report has been unread 10 minutes. An unknown
+/// pane status counts as at work, since a false fault is worse than a
+/// late one.
 fn find_not_listening_fault(
     watched: &WatchedRun,
     hub: &Agent,
     now: &Zoned,
 ) -> Result<Option<SavedFault>, HubError> {
-    // An unknown status counts as working, since a false fault is
-    // worse than a late one.
     let hub_is_busy = matches!(hub.status, AgentStatus::Working | AgentStatus::Unknown);
     let no_next_runs = !watched.run.is_watcher_running()?;
     let announced = &watched.memory.announced;
@@ -177,9 +176,10 @@ fn find_not_listening_fault(
 /// Returns the fault that counts the tabs left open by runs whose hub
 /// is gone, such as `40 tabs belong to no live hub`, or `None` when no
 /// such tab is open. `hub clean --orphans` reads the same list, so the
-/// count falls as it closes them. Each run that cannot be read adds
-/// its line to `failures` once, since `find_watched_runs` may have
-/// added the same line.
+/// count falls as it closes them. A tab that also holds a session that
+/// no ended run names is left out, as `hub clean --orphans` leaves it
+/// open. Each run that cannot be read adds its line to `failures`
+/// once, since `find_watched_runs` may have added the same line.
 fn find_orphans_fault(
     tools: &Tools<'_>,
     agents: &[Agent],
@@ -194,8 +194,6 @@ fn find_orphans_fault(
         }
     }
     let names: BTreeSet<&String> = ended_runs.iter().flat_map(|(_, names)| names).collect();
-    // `hub clean --orphans` keeps a tab that another session shares,
-    // so the fault leaves that tab out too.
     let kept_tabs: BTreeSet<&str> = agents
         .iter()
         .filter(|agent| !names.contains(&agent.name))

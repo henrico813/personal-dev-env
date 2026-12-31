@@ -288,8 +288,6 @@ fn run_clean_orphans_closes_ended_runs_tabs() {
 fn run_clean_orphans_keeps_live_run_sessions() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
-    // The open hub's worker reported to the ended run too, as after its
-    // hub moved to a new run folder.
     let archive = "report-demo-kb-001-impl.2214.read";
     let open_run = test_tools.path().join("herdr-hub.open");
     fs::copy(open_run.join(archive), ended_run.join(archive)).unwrap();
@@ -371,8 +369,6 @@ fn run_clean_orphans_keeps_saved_wait_session() {
 fn run_clean_orphans_keeps_hub_any_name() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
-    // The live run's hub `desk` has a plain name, and the ended run
-    // holds its read report.
     let folder = test_tools.path().to_owned();
     test_tools.herdr.agents.push(Agent {
         session_id: Some("ses_desk".to_owned()),
@@ -419,10 +415,11 @@ fn clean_orphans_dry_run_lists_without_closing() {
 
 /// A run whose log cannot be read, or a live run whose sessions cannot
 /// be read, may name any open session, even a live hub's worker. So
-/// `--orphans` must close no tab and say which folder stopped it.
+/// `--orphans` must close no tab and say which folder stopped it. Each
+/// case puts a folder in place of a file, which fails every read of
+/// that file.
 #[test]
 fn run_clean_orphans_closes_nothing_if_unreadable() {
-    // A folder in place of a file fails every read of it.
     let cases = [
         ("unreadable run log", "herdr-hub.broken", "events.jsonl"),
         ("unreadable live run", "herdr-hub.open", "notes.md"),
@@ -472,8 +469,9 @@ fn run_clean_orphans_skips_unfinished_auto_run() {
 
 /// Several ended runs can add one session, as when a newer hub took
 /// over its card. The session belongs to the run that added it last,
-/// so its tab stays while that run's auto run is under way. Judged by
-/// an older run, it would close.
+/// so its tab stays while that run's auto run is under way. A rule that
+/// let the last ended folder (`herdr-hub.ended`) or the first claim
+/// (`herdr-hub.alpha`) win would close it.
 #[test]
 fn run_clean_orphans_follows_latest_adding_run() {
     let mut test_tools = TestTools::new();
@@ -481,9 +479,6 @@ fn run_clean_orphans_follows_latest_adding_run() {
     let worker = "demo-kb-002-impl";
     let added = json!({"at": "2026-11-11T09:00:00Z", "event": "worker_added", "name": worker});
     append_event_line(&ended_run, &added);
-    // `herdr-hub.auto` comes before `herdr-hub.ended` in folder order,
-    // so a rule that lets the last folder win gives the session to the
-    // older run.
     let auto_run = test_tools.path().join("herdr-hub.auto");
     fs::create_dir(&auto_run).unwrap();
     let started =
@@ -492,9 +487,6 @@ fn run_clean_orphans_follows_latest_adding_run() {
     let added = json!({"at": "2026-11-11T10:00:00Z", "event": "worker_added", "name": worker});
     append_event_line(&auto_run, &added);
     fs::write(auto_run.join("approved.md"), "# Auto run 22\n").unwrap();
-    // `herdr-hub.alpha` comes first in folder order and added the
-    // session first, so a rule that lets the first claim win gives the
-    // session to it.
     let first_run = test_tools.path().join("herdr-hub.alpha");
     fs::create_dir(&first_run).unwrap();
     let started =
@@ -518,13 +510,12 @@ fn run_clean_orphans_follows_latest_adding_run() {
 
 /// An ended run whose sessions cannot be read claims none of them, so
 /// `--orphans` must say so and still clean the other ended runs. One
-/// damaged old run must not keep every orphan tab open.
+/// damaged old run must not keep every orphan tab open. A folder in
+/// place of `notes.md` fails the read of the damaged run's sessions.
 #[test]
 fn run_clean_orphans_survives_unreadable_ended_run() {
     let mut test_tools = TestTools::new();
     let ended_run = make_open_and_ended_runs(&mut test_tools);
-    // The run of `kanban-hub-3`, which ended, with a folder in place of
-    // `notes.md`, which fails the read of its sessions.
     let damaged_run = test_tools.path().join("herdr-hub.damaged");
     fs::create_dir_all(damaged_run.join("notes.md")).unwrap();
     let started =

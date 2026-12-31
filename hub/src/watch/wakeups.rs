@@ -236,7 +236,8 @@ trait WakeupSource {
     }
 }
 
-/// Every kind of wakeup, in the order a scan hands them.
+/// Every kind of wakeup, in the order a scan hands them. A card keeps
+/// the fault of the first source that finds one.
 const SOURCES: &[&dyn WakeupSource] =
     &[&FinishedRequests, &FailedChecks, &FreedSlot, &NeededRebases];
 
@@ -295,10 +296,14 @@ pub(super) fn start_scan_when_idle(
 /// `a scan already runs` when another scan holds the lock. A Herdr or
 /// board failure goes to `log` and ends the scan with no error, since
 /// the next scan finds the same changes. A run whose log cannot be read
-/// goes to `log` too. With no open run and every log read, it reads no
-/// board, only the cards that local sessions and saved waits name. A
-/// scan that read every log, and every card when a run is open, writes
-/// what no open run can take to `wake-faults.json`.
+/// goes to `log` too. With no open run and every log read, no hub would
+/// take a wakeup, so it reads no board, only the cards that local
+/// sessions and saved waits name. A scan that read every log, and every
+/// card when a run is open, writes what no open run can take to
+/// `wake-faults.json`. Any other scan writes no file, so the last
+/// file's faults stand until it is 15 minutes old. A short card list
+/// hides some faults, and an unread run may be open or own a worker,
+/// which would make a fault false.
 ///
 /// # Errors
 ///
@@ -367,19 +372,12 @@ pub fn run_watch_wake(
             reads,
         };
         let unowned = pass_on_wakeups(&scan, &mut failures)?;
-        // A short card list leaves out the checks, the rebases and the
-        // cards of request filers, so their faults are not known.
         has_every_card.then_some(unowned)
     } else if has_every_log {
-        // No hub would read a wakeup, so the slow board read is left out.
         Some(find_unowned_without_hub(tools, &agents, at, &mut failures))
     } else {
-        // An unread run may be open, so no fault is known.
         return Ok(Outcome { lines: Vec::new() });
     };
-    // An unread run may own a worker, which would make its fault false.
-    // Then, as after a short card list, no file is written, and the last
-    // one ages out.
     if let Some(unowned) = unowned.filter(|_| has_every_log) {
         faults::save_no_hub_faults(tools.state_folder, &unowned, at)?;
     }
@@ -424,7 +422,6 @@ fn pass_on_wakeups(
             found.extend(source.find_wakeups(scan, &mut file)?);
         }
     }
-    // `SOURCES`' order decides which fault a card keeps.
     let mut unowned = BTreeMap::new();
     let not_taken = found.iter().filter(|found| found.runs.is_empty());
     for (card, what) in not_taken.filter_map(|found| found.no_hub.clone()) {
@@ -484,7 +481,8 @@ fn add_unowned(unowned: &mut BTreeMap<String, String>, card: &str, what: String)
 /// from one `NoHubScan`. It records nothing in `wakeups.json`, so a run
 /// that claims the worker later is still handed each failed check and
 /// needed rebase. A file that cannot be read adds its error to
-/// `failures`, and a card that cannot be read is left out.
+/// `failures`, and a card that cannot be read is left out, since a name
+/// of a key's shape may name no card.
 fn find_unowned_without_hub(
     tools: &Tools<'_>,
     agents: &[Agent],
@@ -502,8 +500,6 @@ fn find_unowned_without_hub(
     }
     let keys: BTreeSet<CardKey> = session_cards.values().cloned().collect();
     let keys: Vec<CardKey> = keys.into_iter().collect();
-    // A name of a key's shape may name no card, so a failed read only
-    // leaves that name out.
     let notes: BTreeMap<CardKey, CardNote> = keys
         .iter()
         .cloned()
@@ -517,7 +513,6 @@ fn find_unowned_without_hub(
         notes,
         now,
     };
-    // Same order as `pass_on_wakeups`, since a card keeps its first fault.
     for source in SOURCES {
         source.add_unowned_without_hub(&scan, &mut unowned, failures);
     }

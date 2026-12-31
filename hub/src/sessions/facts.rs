@@ -127,7 +127,9 @@ pub(crate) fn is_missing_session(error: &HubError) -> bool {
 /// of every parked session that is not running again. A card,
 /// database, report or request file failure becomes a problem line,
 /// not an error. A request file that does not parse also keeps every
-/// running session. Finish times count back from `now`.
+/// running session, and so does a waits file that cannot be read,
+/// since it may hold a wait of any session. Finish times count back
+/// from `now`.
 pub(crate) fn collect_session_facts(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -234,8 +236,6 @@ pub(crate) fn collect_session_facts_with_cards(
             open_requests.bad_files
         ));
     }
-    // A file that cannot be read may hold a wait of any session, so
-    // every running session stays until the file is fixed.
     let (saved_waits, has_bad_waits) = match read_session_waits(tools.state_folder) {
         Ok(file) => (file.waits, false),
         Err(error) => {

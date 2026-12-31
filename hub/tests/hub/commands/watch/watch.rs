@@ -1738,7 +1738,6 @@ fn read_no_hub_faults(test_tools: &TestTools) -> Vec<(Value, Value)> {
 #[test]
 fn run_watch_wake_faults_check_until_claimed() {
     let mut test_tools = TestTools::new();
-    // The run's hub runs, but the run has not added the card's worker.
     let run = make_watched_run(&mut test_tools);
     add_failing_worker_without_hub(&mut test_tools);
 
@@ -1761,7 +1760,6 @@ fn run_watch_wake_faults_check_until_claimed() {
 #[test]
 fn run_watch_wake_faults_rebase_until_claimed() {
     let mut test_tools = TestTools::new();
-    // The run's hub runs, but the run has not added the worker.
     let run = make_watched_run(&mut test_tools);
     let main = add_worker_in_worktree(&mut test_tools);
     commit_file(&main, "one.txt", "base\n");
@@ -1779,13 +1777,12 @@ fn run_watch_wake_faults_rebase_until_claimed() {
     assert_eq!(read_no_hub_faults(&test_tools), [] as [(Value, Value); 0]);
 }
 
-/// A failed card list finds no check, no rebase and no filer's card.
-/// That scan must keep the last faults, or each one goes from the
-/// board for a scan and comes back as a new fault.
+/// While a hub runs, a failed card list finds no check, no rebase and
+/// no filer's card. That scan must keep the last faults, or each one
+/// goes from the board for a scan and comes back as a new fault.
 #[test]
 fn run_watch_wake_keeps_faults_without_cards() {
     let mut test_tools = TestTools::new();
-    // The run's hub runs, but the run has not added the worker.
     make_watched_run(&mut test_tools);
     let main = add_worker_in_worktree(&mut test_tools);
     commit_file(&main, "one.txt", "base\n");
@@ -1807,7 +1804,6 @@ fn run_watch_wake_keeps_faults_without_cards() {
 #[test]
 fn run_watch_wake_unread_log_keeps_faults() {
     let mut test_tools = TestTools::new();
-    // The run's hub runs, but the run has not added the worker.
     make_watched_run(&mut test_tools);
     add_failing_worker_without_hub(&mut test_tools);
     scan_for_wakeups(&test_tools);
@@ -1828,7 +1824,6 @@ fn run_watch_wake_unread_log_keeps_faults() {
 #[test]
 fn run_watch_wake_faults_request_until_claimed() {
     let mut test_tools = TestTools::new();
-    // The run's hub runs, but the run has not added the filer.
     let run = make_watched_run(&mut test_tools);
     let filer = make_agent(WORKER, AgentStatus::Working);
     test_tools.herdr.agents.push(filer);
@@ -2056,7 +2051,6 @@ fn run_watch_wake_faults_request_without_hub() {
     save_request_state(&test_tools, WORKER, "pending");
     scan_for_wakeups(&test_tools);
 
-    // The run's hub ends, and the request finishes.
     remove_first_hub(&mut test_tools);
     save_request_state(&test_tools, WORKER, "ran");
     scan_for_wakeups(&test_tools);
@@ -2079,7 +2073,6 @@ fn run_watch_wake_later_hub_gets_check() {
     add_failing_worker_without_hub(&mut test_tools);
 
     scan_for_wakeups(&test_tools);
-    // A hub starts and adds the worker after the scan with no hub.
     let run = make_watched_run(&mut test_tools);
     add_worker(run.path(), WORKER);
     scan_for_wakeups(&test_tools);
