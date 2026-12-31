@@ -254,6 +254,48 @@ describe("pressScreenKey", () => {
     });
   }
 
+  /** A list of two sessions with four design docs each, for paging. */
+  function makeLongList() {
+    const note = (label) => ({ kind: "design", label, source: { kind: "file", path: `/vault/DESIGN-${label}.md` } });
+    const session = (name, card) => ({ name, card, artifacts: ["A", "B", "C", "D"].map((part) => note(`${name} ${part}`)) });
+    return makeListState([session("retry-plan", "DEMO-12"), session("cache-fix", "DEMO-14")]);
+  }
+
+  /** Returns the label of the selected row. */
+  function readSelectedLabel(screen) {
+    return screen.list.rows[screen.list.selected].artifact.label;
+  }
+
+  /**
+   * A phone keyboard has no Page Down, so space and `b` must page a
+   * long list. A page that lands on a session heading must select an
+   * artifact, or `enter` opens nothing.
+   */
+  test("space and b page the list", () => {
+    // A page of five rows from `retry-plan A` lands on the `cache-fix` heading.
+    const pageViewport = { ...viewport, rows: 6 };
+    const start = { kind: "list", list: makeLongList() };
+
+    const down = pressScreenKey(start, { name: "text", text: " " }, pageViewport).screen;
+    const back = pressScreenKey(down, { name: "text", text: "b" }, pageViewport).screen;
+
+    assert.equal(readSelectedLabel(down), "cache-fix A");
+    assert.equal(readSelectedLabel(back), "retry-plan A");
+  });
+
+  /**
+   * Pi sends a swipe as wheel events. The reader must move by the
+   * event's rows, so a fast swipe goes far, and the list by one artifact
+   * per event, as Pi's own lists do.
+   */
+  test("wheel moves reader rows and list artifacts", () => {
+    const reader = pressKeys(openSampleReader(), [{ name: "wheel", rows: 2 }]).screen;
+    const list = pressKeys({ kind: "list", list: makeLongList() }, [{ name: "wheel", rows: 3 }]).screen;
+
+    assert.equal(reader.doc.cursor.line, 3);
+    assert.equal(readSelectedLabel(list), "retry-plan B");
+  });
+
   /** ctrl+g must open the artifact on screen in the editor, but never while the user types a comment. */
   test("editor key edits, except in a draft", () => {
     const reading = pressKeys(openSampleReader(), [{ name: "editor" }]);

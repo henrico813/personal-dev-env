@@ -164,10 +164,15 @@ export function refreshListState(list: ListState, sessions: SessionArtifacts[]):
   return { ...fresh, ...kept, selected: at === -1 ? fresh.selected : at };
 }
 
-/** A key the screens use. `text` carries what a printable key typed, and `editor` is Pi's external editor key, ctrl+g. */
+/**
+ * A key the screens use. `text` carries what a printable key typed, and
+ * `editor` is Pi's external editor key, ctrl+g. `wheel` is a turn of the
+ * mouse wheel or a swipe, in rendered rows, and a negative count scrolls up.
+ */
 export type DocKey =
   | { name: "up" | "down" | "pageUp" | "pageDown" | "enter" | "escape" | "backspace" | "editor" }
-  | { name: "text"; text: string };
+  | { name: "text"; text: string }
+  | { name: "wheel"; rows: number };
 
 /**
  * The reader's body height in rows, and how it lays out an artifact's
@@ -433,7 +438,7 @@ const NONE: Effect = { kind: "none" };
 /** Applies one key to the current screen and returns the next screen and its effect. */
 export function pressScreenKey(screen: Screen, key: DocKey, viewport: Viewport): KeyResult {
   if (screen.kind === "failure") return pressFailureKey(screen, key);
-  if (screen.kind === "list") return pressListKey(screen.list, key);
+  if (screen.kind === "list") return pressListKey(screen.list, key, viewport);
   if (screen.doc.comment !== null) return pressCommentKey(screen, screen.doc.comment, key);
   return pressReaderKey(screen, key, viewport);
 }
@@ -453,14 +458,26 @@ function pressFailureKey(screen: Screen, key: DocKey): KeyResult {
 /** The decision each letter makes, in the list and in the reader. */
 const DECISION_LETTERS: Record<string, Decision> = { y: "approved", n: "rejected" };
 
-/** Keys on the list, which move, open, approve, reject, edit, retry or reload, and close. */
-function pressListKey(shown: ListState, key: DocKey): KeyResult {
+/** The direction each key that moves one artifact goes in the list. */
+const STEP_DIRECTIONS: Record<string, 1 | -1> = { j: 1, k: -1, down: 1, up: -1 };
+
+/** The direction each page key goes in the list. */
+const PAGE_DIRECTIONS: Record<string, 1 | -1> = { " ": 1, b: -1, pageDown: 1, pageUp: -1 };
+
+/**
+ * Keys on the list, which move, page, open, approve, reject, edit, retry
+ * or reload, and close. A wheel event moves one artifact, as Pi's own
+ * lists do, and a page moves `viewport.rows - 1` rows.
+ */
+function pressListKey(shown: ListState, key: DocKey, viewport: Viewport): KeyResult {
   const list = { ...shown, notice: null };
   const letter = readTypedLetter(key);
   const stay = (next: ListState, effect: Effect = NONE): KeyResult => ({ screen: { kind: "list", list: next }, effect });
   if (key.name === "escape") return stay(list, { kind: "close" });
-  if (key.name === "down" || letter === "j") return stay({ ...list, selected: stepArtifactRow(list, 1) });
-  if (key.name === "up" || letter === "k") return stay({ ...list, selected: stepArtifactRow(list, -1) });
+  const stepDirection = readStepDirection(key, letter);
+  if (stepDirection !== undefined) return stay({ ...list, selected: stepArtifactRow(list, stepDirection) });
+  const pageDirection = PAGE_DIRECTIONS[letter ?? key.name];
+  if (pageDirection !== undefined) return stay({ ...list, selected: pageArtifactRow(list, pageDirection, Math.max(1, viewport.rows - 1)) });
   if (letter === "r") {
     const failed = list.readError;
     if (failed === null) return stay(list, { kind: "reload" });
@@ -482,10 +499,32 @@ function makeDecideEffect(session: string, artifact: Artifact, decision: Decisio
   return { kind: "decide", session, artifact, target: { session, fileName, decision } };
 }
 
+/** Returns the way a key moves one artifact in the list, or undefined for a key that does not. */
+function readStepDirection(key: DocKey, letter: string | null): 1 | -1 | undefined {
+  if (key.name !== "wheel") return STEP_DIRECTIONS[letter ?? key.name];
+  if (key.rows === 0) return undefined;
+  return key.rows < 0 ? -1 : 1;
+}
+
 /** Returns the index of the next artifact row in `direction`, or the current one at either end. */
 function stepArtifactRow(list: ListState, direction: 1 | -1): number {
   for (let at = list.selected + direction; at >= 0 && at < list.rows.length; at += direction) {
     if (list.rows[at].kind === "artifact") return at;
+  }
+  return list.selected;
+}
+
+/**
+ * Returns the index of the artifact row `page` rows away in `direction`.
+ * A session heading there gives the nearest artifact past it, or the one
+ * before it at the end of the list.
+ */
+function pageArtifactRow(list: ListState, direction: 1 | -1, page: number): number {
+  const target = Math.min(Math.max(0, list.selected + direction * page), list.rows.length - 1);
+  for (const way of [direction, -direction]) {
+    for (let at = target; at >= 0 && at < list.rows.length; at += way) {
+      if (list.rows[at].kind === "artifact") return at;
+    }
   }
   return list.selected;
 }
@@ -504,7 +543,11 @@ export function openReader(list: ListState, session: string, artifact: Artifact,
   return { kind: "reader", list, doc };
 }
 
-/** Keys in the reader, which scroll, start a comment, approve, reject, edit, and go back to the list. */
+/**
+ * Keys in the reader, which scroll, start a comment, approve, reject,
+ * edit, and go back to the list. A wheel event moves the cursor by its
+ * rows, and the screen scrolls the text by as many.
+ */
 function pressReaderKey(screen: Screen & { kind: "reader" }, key: DocKey, viewport: Viewport): KeyResult {
   const letter = readTypedLetter(key);
   const doc = { ...screen.doc, notice: null };
@@ -516,7 +559,7 @@ function pressReaderKey(screen: Screen & { kind: "reader" }, key: DocKey, viewpo
   const rows = viewport.layOut(doc.lines);
   const page = Math.max(1, viewport.rows - 1);
   const steps: Record<string, number> = { j: 1, k: -1, " ": page, b: -page, down: 1, up: -1, pageDown: page, pageUp: -page };
-  const step = steps[letter ?? key.name];
+  const step = key.name === "wheel" ? key.rows : steps[letter ?? key.name];
   if (step !== undefined) {
     const at = findRowIndex(rows, doc.cursor) + step;
     return stay({ ...doc, cursor: findPosition(rows, Math.min(Math.max(0, at), rows.length - 1)) });

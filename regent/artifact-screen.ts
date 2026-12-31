@@ -7,7 +7,19 @@
  * and the effect it returns runs here. Start with `openArtifactScreen`.
  */
 import { type ExtensionCommandContext, getMarkdownTheme, type KeybindingsManager, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { type Component, decodeKittyPrintable, Key, Markdown, matchesKey, stripTerminalSequences, type TUI, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  decodeKittyPrintable,
+  Key,
+  Markdown,
+  matchesKey,
+  stripTerminalSequences,
+  type TUI,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
+  truncateToWidth,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import type { ArtifactRead, ListProgress } from "./artifact-source.ts";
@@ -98,8 +110,10 @@ class ArtifactScreen implements Component {
   private busy: string | null = null;
   /** False while a send runs, so Escape waits and the user sees the send's result. */
   private busyCanClose = true;
-  /** True after a page key, so the next draw puts the cursor row at the top and the text moves a whole page. */
+  /** True after a page key, so the next draw puts the cursor row, or the list's selected row, at the top. */
   private paged = false;
+  /** Rows the wheel moved the reader's cursor since the last draw. The text scrolls as many, so the cursor keeps its screen row. */
+  private wheelRows = 0;
   /** What a running list read still does, such as `Reading 12 more sessions...`, or null. Keys keep working meanwhile. */
   private loading: string | null = null;
   /** Counts list reads, so rows from a read that `r` replaced are dropped. */
@@ -193,7 +207,24 @@ class ArtifactScreen implements Component {
       return;
     }
     const key: DocKey | null = this.keybindings.matches(data, "app.editor.external") ? { name: "editor" } : readKey(data);
-    if (key === null) return;
+    if (key !== null) this.pressKey(key);
+  }
+
+  /**
+   * Turns a mouse wheel turn or a swipe over the screen into a `wheel`
+   * key. It claims every wheel event, so Pi never scrolls the chat under
+   * the screen. Other mouse events go back to Pi, so its text selection
+   * still works.
+   */
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    if (event.type !== "wheel") return undefined;
+    const rows = event.wheelDelta ?? 0;
+    if (rows !== 0) this.pressKey({ name: "wheel", rows });
+    return { handled: true };
+  }
+
+  /** Applies one key from the keyboard or the wheel, unless a step runs. */
+  private pressKey(key: DocKey): void {
     if (this.busy !== null) {
       // Escape still closes during a slow read, but never while a send runs, so its result is seen.
       if (key.name === "escape" && this.busyCanClose) this.close();
@@ -202,7 +233,11 @@ class ArtifactScreen implements Component {
     const columns = Math.max(1, this.tui.terminal.columns - 1);
     const viewport: Viewport = { rows: this.measureReaderRows(), layOut: (lines) => this.layOutReader(lines, columns) };
     const isReading = this.screen.kind === "reader" && this.screen.doc.comment === null;
-    this.paged = isReading && isPageKey(key);
+    const isListing = this.screen.kind === "list";
+    const isScrolling = isReading || isListing;
+    const isWheel = key.name === "wheel";
+    this.paged = isScrolling && isPageKey(key);
+    if (isReading && isWheel) this.wheelRows += key.rows;
     const { screen, effect } = pressScreenKey(this.screen, key, viewport);
     this.screen = screen;
     void this.runEffect(effect);
@@ -260,6 +295,7 @@ class ArtifactScreen implements Component {
       const list = this.screen.kind === "list" ? this.screen.list : makeListState([]);
       if (read.ok) {
         this.readerTop = 0;
+        this.wheelRows = 0;
         this.screen = openReader(list, session, artifact, basename(artifact.source.path), read.lines);
       } else {
         this.screen = { kind: "list", list: { ...list, readError: { session, artifact, message: read.message } } };
@@ -329,7 +365,7 @@ class ArtifactScreen implements Component {
     return this.theme.fg(color, text);
   }
 
-  /** A title row, as in `─ Artifacts ──── 3 in 2 sessions ─`, with `left` already colored. */
+  /** A title row, as in `─ Artifacts ──── 1/3 · 2 sessions ─`, with `left` already colored. */
   private drawTitle(left: string, right: string, width: number): string {
     const tail = right === "" ? "" : ` ${right} ─`;
     const room = Math.max(1, width - 3 - visibleWidth(tail) - 1);
@@ -381,10 +417,15 @@ class ArtifactScreen implements Component {
     };
   }
 
-  /** The list of each session's artifacts, scrolled so the selected row stays in view. */
+  /**
+   * The list of each session's artifacts, scrolled so the selected row
+   * stays in view. The title shows the selected artifact's place, as in
+   * `3/11 · 5 sessions`.
+   */
   private drawList(list: ListState, width: number, height: number): Drawn {
-    const artifactCount = list.rows.filter((row) => row.kind === "artifact").length;
-    const sessionCount = list.rows.length - artifactCount;
+    const artifactRows = list.rows.filter((row) => row.kind === "artifact");
+    const artifactCount = artifactRows.length;
+    const sessionCount = new Set(artifactRows.map((row) => row.session)).size;
     const loading = this.loading === null ? [] : [this.color("muted", this.loading)];
     if (artifactCount === 0) {
       const title = this.drawTitle(this.drawHeading("Artifacts"), "", width);
@@ -393,13 +434,14 @@ class ArtifactScreen implements Component {
       return { body, footer: [...loading, ...this.drawKeyRows([[["r", "reload"], ["esc", "close"]]])] };
     }
     const sessions = sessionCount === 1 ? "1 session" : `${sessionCount} sessions`;
-    const header = this.drawTitle(this.drawHeading("Artifacts"), `${artifactCount} in ${sessions}`, width);
+    const place = list.rows.slice(0, list.selected + 1).filter((row) => row.kind === "artifact").length;
+    const header = this.drawTitle(this.drawHeading("Artifacts"), `${place}/${artifactCount} · ${sessions}`, width);
     const readError = list.readError === null ? [] : wrapPlain(list.readError.message, width).map((line) => this.color("error", line));
     const notice = list.notice === null ? [] : this.drawNotice(list.notice, width);
     const retryKey = list.readError === null ? "reload" : "retry";
     const keys = this.drawKeyRows([
-      [["y", "approve"], ["n", "reject"], ["enter", "read"]],
-      [["j/k", "move"], ["^g", "edit"], ["r", retryKey], ["esc", "close"]],
+      [["y", "approve"], ["n", "reject"], ["^g", "edit"], ["r", retryKey]],
+      [["j/k space/b", "move"], ["enter", "read"], ["esc", "close"]],
     ]);
     const footer = [...readError, ...notice, ...loading, ...keys];
     const bodyRows = Math.max(1, height - 1 - footer.length);
@@ -414,6 +456,8 @@ class ArtifactScreen implements Component {
     }
     // Keep the session heading above the first artifact in view at the top.
     const first = list.rows[list.selected - 1]?.kind === "session" ? Math.max(0, selectedFirst - 1) : selectedFirst;
+    if (this.paged) this.listTop = Math.min(first, Math.max(0, body.length - bodyRows));
+    this.paged = false;
     this.listTop = keepInView(this.listTop, first, selectedLast, bodyRows);
     return { body: [header, ...body.slice(this.listTop, this.listTop + bodyRows)], footer };
   }
@@ -459,8 +503,11 @@ class ArtifactScreen implements Component {
     const footer = [...notice, ...keys];
     const bodyRows = Math.max(1, height - 1 - footer.length);
     const cursor = findRowIndex(rows, doc.cursor);
-    if (this.paged) this.readerTop = Math.min(cursor, Math.max(0, rows.length - bodyRows));
+    const lastTop = Math.max(0, rows.length - bodyRows);
+    if (this.paged) this.readerTop = Math.min(cursor, lastTop);
     this.paged = false;
+    this.readerTop = Math.min(Math.max(0, this.readerTop + this.wheelRows), lastTop);
+    this.wheelRows = 0;
     this.readerTop = keepInView(this.readerTop, cursor, cursor, bodyRows);
     const body = rows.slice(this.readerTop, this.readerTop + bodyRows).map((row, at) => {
       const isCursor = this.readerTop + at === cursor;
@@ -551,7 +598,7 @@ function wrapPlain(text: string, width: number): string[] {
   return wrapSourceLines([text], width).map((row) => row.text);
 }
 
-/** Reports whether a key pages the reader, as space, `b`, Page Down and Page Up do. */
+/** Reports whether a key pages the list or the reader, as space, `b`, Page Down and Page Up do. */
 function isPageKey(key: DocKey): boolean {
   if (key.name === "text") return key.text === " " || key.text === "b";
   return key.name === "pageUp" || key.name === "pageDown";

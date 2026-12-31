@@ -11,8 +11,9 @@ export const ARTIFACTS_HELP: HelpSection[] = [
     usage: "read and comment on session artifacts",
     title: "Read, approve, reject and comment on the plans, design docs and research notes each session's card or reports name.",
     rows: [
-      { term: "j/k", text: "move, or scroll the reader" },
-      { term: "space/b", text: "page down or up in the reader" },
+      { term: "j/k", text: "move one artifact in the list, or one row in the reader" },
+      { term: "space/b", text: "page down or up in the list or the reader" },
+      { term: "swipe", text: "a swipe or the mouse wheel scrolls the list or the reader" },
       { term: "Enter", text: "read the artifact" },
       { term: "y", text: "approve the artifact" },
       { term: "n", text: "reject the artifact" },
