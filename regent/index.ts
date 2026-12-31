@@ -24,6 +24,7 @@ import { registerCutOffRepair } from "./cut-off-repair.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
 import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
 import { setHubCommandTimeout } from "./hub-timeout.ts";
+import { registerProcessTitle } from "./process-title.ts";
 import { registerScratchDeleteRefusal } from "./scratch-delete.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
 import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
@@ -35,6 +36,7 @@ import { registerUsage, USAGE_HELP } from "./usage.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
 export default function hubView(pi: ExtensionAPI): void {
+  registerProcessTitle(pi);
   // The launcher loads regent before the Claude bridge, so masking and refusal run before the bridge sees a call or result.
   registerSecretMasking(pi);
   registerScratchDeleteRefusal(pi);
