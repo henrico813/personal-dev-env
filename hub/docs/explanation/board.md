@@ -5,7 +5,7 @@ cards, sessions and machine gauges, sized for a phone first. It draws
 one [board reading](../reference/dictionary.md#board) at a time, and
 gives the same reading to agents and to the phone as JSON. This page
 explains how its parts work together and where its code is. For the
-keys, flags and output, read [hub commands](../reference/commands.md).
+keys, flags and output, read [hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -106,4 +106,4 @@ run folder.
   key that starts a todo card's worker.
 - [Decisions](decisions.md), which builds the wait list.
 - [Sessions](sessions.md), which works out each session's state.
-- [hub commands](../reference/commands.md), for each key and flag.
+- [hub full help](../reference/full-help.md), for each key and flag.

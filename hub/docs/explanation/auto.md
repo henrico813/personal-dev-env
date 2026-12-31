@@ -6,7 +6,7 @@ with its own run folder that works a list of cards the user approved,
 without the user, until each card stops at a pull request or a
 question. This page explains how its steps work together and where its
 code is. For what each step prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -92,4 +92,4 @@ Everything is in the auto run's own run folder.
 - [Sessions](sessions.md), which starts each card's worker.
 - [Presence](presence.md), for whether the user is away during an
   auto run.
-- [hub commands](../reference/commands.md), for each step's output.
+- [hub full help](../reference/full-help.md), for each step's output.

@@ -205,8 +205,8 @@ own Herdr pane, with `HUB_RUN` set to your run folder.
      result as the herdr-hub skill says. Otherwise tell the session
      that filed it, as step 5 says.
    - `capacity available: 2 of 3 active, 4 ready (hub 131k)`: a
-     worker slot is free. Act on it as the herdr-hub skill's
-     `references/hub-next-lines.md` says.
+     worker slot is free. Act on it as the herdr-hub skill's Wake on
+     news section says.
    - `to-close docs-fix: report read; run hub clean`, or the same
      with `to-park`: those sessions finished. Run step 6.
    - `no hub handoff for kanban-hub-3 -> hub adopt kanban-hub-3

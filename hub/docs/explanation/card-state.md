@@ -4,7 +4,7 @@ Card state is what `hub` works out about a card on each board read:
 whether the card is ready, what its next step is, and whether that step
 is the user's. This page explains what the feature is, why it exists,
 which outside idea it follows and why `hub` needs it. For the JSON fields,
-read [hub commands](../reference/commands.md).
+read [hub full help](../reference/full-help.md).
 
 ## What it is
 

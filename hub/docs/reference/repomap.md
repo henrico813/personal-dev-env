@@ -149,7 +149,7 @@ src/
 │   ├── away_file.rs             Keeps whether the user is away in `away.json`.
 │   └── mod.rs                   Saves whether the user is away.
 ├── reference/
-│   ├── flags.rs                 Builds flags.md from clap's command tree.
+│   ├── help.rs                  Builds the short and full help pages.
 │   ├── mod.rs                   Builds the generated pages from the code.
 │   └── repo_map.rs              Builds repomap.md from each file's one-line summary.
 ├── sessions/

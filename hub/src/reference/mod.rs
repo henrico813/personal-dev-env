@@ -2,7 +2,7 @@
 //! No file here may name the commands layer, so each caller passes
 //! clap's command tree in.
 
-pub mod flags;
+pub mod help;
 pub mod repo_map;
 
 use std::fs;
@@ -34,12 +34,14 @@ pub struct WrittenPages {
 /// `HubError::File` when a page or a source file cannot be read or a
 /// page cannot be written, such as when `docs/reference/` is missing.
 pub fn write_pages(root: &Path, cli: clap::Command) -> Result<WrittenPages, HubError> {
-    let flags_page = flags::build_flags_page(cli);
-    let flags_line = write_stale_page(root, flags::FLAGS_PAGE, &flags_page)?;
+    let short_page = help::build_help_page(cli.clone(), help::HelpLevel::Short);
+    let short_line = write_stale_page(root, help::SHORT_HELP_PAGE, &short_page)?;
+    let full_page = help::build_help_page(cli, help::HelpLevel::Full);
+    let full_line = write_stale_page(root, help::FULL_HELP_PAGE, &full_page)?;
     let (repo_map, warnings) = repo_map::build_repo_map(&root.join("src"))?;
     let repo_map_line = write_stale_page(root, repo_map::REPO_MAP_PAGE, &repo_map)?;
     Ok(WrittenPages {
-        lines: vec![flags_line, repo_map_line],
+        lines: vec![short_line, full_line, repo_map_line],
         warnings,
     })
 }
@@ -79,7 +81,7 @@ mod tests {
         let cli = clap::Command::new("hub").subcommand(clap::Command::new("park"));
 
         let first = write_pages(&root, cli.clone());
-        let written = fs::read_to_string(root.join(flags::FLAGS_PAGE));
+        let written = fs::read_to_string(root.join(help::FULL_HELP_PAGE));
         let written_map = fs::read_to_string(root.join(repo_map::REPO_MAP_PAGE));
         let second = write_pages(&root, cli.clone());
         // The results above are unwrapped only after this line, so a
@@ -89,11 +91,15 @@ mod tests {
         assert_eq!(
             first.unwrap().lines,
             [
-                "wrote docs/reference/flags.md",
+                "wrote docs/reference/short-help.md",
+                "wrote docs/reference/full-help.md",
                 "wrote docs/reference/repomap.md"
             ]
         );
-        assert_eq!(written.unwrap(), flags::build_flags_page(cli));
+        assert_eq!(
+            written.unwrap(),
+            help::build_help_page(cli.clone(), help::HelpLevel::Full)
+        );
         // The map lists `root/src` itself, so `main.rs` is at its top.
         let map = written_map.unwrap();
         assert!(
@@ -103,7 +109,8 @@ mod tests {
         assert_eq!(
             second.unwrap().lines,
             [
-                "unchanged docs/reference/flags.md",
+                "unchanged docs/reference/short-help.md",
+                "unchanged docs/reference/full-help.md",
                 "unchanged docs/reference/repomap.md"
             ]
         );

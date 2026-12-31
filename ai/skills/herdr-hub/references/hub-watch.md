@@ -19,3 +19,19 @@ as `missed report <name>`. Only when you are gone does the watch alert
 the user's phone. A worker that waits on a long job registers it with
 `hub wait` and ends its turn. The watch prods it when the job ends and
 never counts it as stalled meanwhile, so you do nothing for it.
+
+## Sessions on another machine
+
+A session started with `herdr --machine <label>` runs on that
+machine's Herdr server, and you cannot read its files, so `hub next`
+does not see it. Write in its handoff that it ends each turn with its
+report. Wait for the turn's end with the first command, in the
+background, and read the report with the second:
+
+    herdr --machine <label> agent wait <name> --until idle \
+      --until done --until blocked
+    herdr --machine <label> agent read <name> \
+      --source recent-unwrapped --lines 80
+
+`hub --machine <label> status --run "<run folder>"` lists that
+machine's sessions.

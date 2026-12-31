@@ -53,11 +53,12 @@ nothing, since `make docs` rewrites tracked pages.
    `cargo test sessions::park::`. The capability in front keeps the
    filter to that one command, as "Check a change" in `hub/AGENTS.md`
    says.
-4. When a command's output or exit codes change, update its section
-   in `hub/docs/reference/commands.md` by hand.
-5. After changing any flag, help line or `//!` file summary, run
-   `make docs` from `hub/` to update `hub/docs/reference/flags.md` and
-   `hub/docs/reference/repomap.md`.
+4. When a command's output or exit codes change, update its help in
+   `hub/src/commands/cli.rs`, as "Where docs live" in
+   `hub/AGENTS.md` says.
+5. After changing any flag, help text or `//!` file summary, run
+   `make docs` from `hub/` to rewrite the generated pages that
+   "Where docs live" in `hub/AGENTS.md` lists.
 6. Run `make check` from `hub/` before finishing so formatting, clippy,
    unit and behavior tests, layer tests and drift tests all pass.
 7. Fix each check failure at its source as "Check a change" in
@@ -67,8 +68,8 @@ nothing, since `make docs` rewrites tracked pages.
 
 ## Guardrails
 
-- Never hand-edit `hub/docs/reference/flags.md` or
-  `hub/docs/reference/repomap.md`, since `make docs` overwrites them.
+- Never hand-edit a page that `make docs` writes, since it
+  overwrites them.
 - Keep work out of `hub/src/commands/`; place it in the capability
   folder as "Where code lives" in `hub/AGENTS.md` says.
 - Do not stop after `cargo test <capability>::<command>::` or
@@ -89,8 +90,8 @@ nothing, since `make docs` rewrites tracked pages.
   its capability folder.
 - `cargo test <capability>::<command>::` passed for each changed
   command.
-- `hub/docs/reference/commands.md` matches each changed output or exit
-  code.
+- The help in `hub/src/commands/cli.rs` matches each changed output or
+  exit code.
 - `make docs` updated every affected generated page, with no manual
   edits to generated pages.
 - `make check` passed with zero drift, layer or summary errors.
