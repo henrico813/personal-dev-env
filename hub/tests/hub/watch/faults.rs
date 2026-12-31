@@ -77,7 +77,7 @@ fn find_faults_names_hub_not_listening() {
 /// report. A hub often reads a report a few minutes after it lands. A
 /// fault for any would teach the user to ignore the one that matters.
 #[test]
-fn find_faults_skips_busy_or_listening_hub() {
+fn find_faults_skips_hub_that_may_listen() {
     let cases = [
         ("hub in a long turn", AgentStatus::Working, false, false, 11),
         ("hub next waits", AgentStatus::Idle, true, false, 11),
@@ -221,4 +221,33 @@ fn save_found_faults_ages_out_wake_faults() {
         assert!(failures.is_empty(), "{name}: {failures:?}");
         assert_eq!(read_saved_fault_ids(&test_tools), expected, "{name}");
     }
+}
+
+/// The board reads only `faults.json`, so the pass must save the
+/// watcher's own faults beside the wake scan's. Saving only the scan's
+/// would hide every not-listening and orphans fault while a card has
+/// no hub.
+#[test]
+fn save_found_faults_also_saves_own_faults() {
+    let mut test_tools = TestTools::new();
+    // An open worker of the run of `kanban-hub-2`, a hub Herdr no
+    // longer lists, gives the watcher's own `fault:orphans`.
+    let ended_run = test_tools.path().join("herdr-hub.ended");
+    fs::create_dir(&ended_run).unwrap();
+    let started =
+        json!({"at": "2026-11-12T07:00:00Z", "event": "watch_started", "hub": "kanban-hub-2"});
+    append_event_line(&ended_run, &started);
+    add_worker(&ended_run, "demo-kb-008-impl");
+    let agent = make_agent("demo-kb-008-impl", AgentStatus::Idle);
+    test_tools.herdr.agents.push(agent);
+    write_wake_faults(&test_tools);
+    let now = NOW.parse::<Zoned>().unwrap();
+
+    let failures = save_found_faults(&test_tools.tools(), test_tools.path(), &now).unwrap();
+
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(
+        read_saved_fault_ids(&test_tools),
+        ["fault:orphans", "fault:no-hub:DEMO-KB-007"]
+    );
 }

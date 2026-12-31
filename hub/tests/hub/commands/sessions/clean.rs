@@ -15,6 +15,7 @@ use crate::commands::sessions::{read_notes, read_parked_record};
 use crate::commands::{make_invocation, run_hub};
 use crate::common::{TestTools, make_agent, make_time, read_events};
 use crate::sessions::add_finished_worker;
+use crate::watch::append_event_line;
 
 /// `--open-runs` cleans every open run on this machine, so it must not
 /// need one run folder. Looking for one first fails on a machine with
@@ -467,6 +468,89 @@ fn run_clean_orphans_skips_unfinished_auto_run() {
         )]
     );
     assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// Several ended runs can add one session, as when a newer hub took
+/// over its card. The session belongs to the run that added it last,
+/// so its tab stays while that run's auto run is under way. Judged by
+/// an older run, it would close.
+#[test]
+fn run_clean_orphans_follows_latest_adding_run() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    let worker = "demo-kb-002-impl";
+    let added = json!({"at": "2026-11-11T09:00:00Z", "event": "worker_added", "name": worker});
+    append_event_line(&ended_run, &added);
+    // `herdr-hub.auto` comes before `herdr-hub.ended` in folder order,
+    // so a rule that lets the last folder win gives the session to the
+    // older run.
+    let auto_run = test_tools.path().join("herdr-hub.auto");
+    fs::create_dir(&auto_run).unwrap();
+    let started =
+        json!({"at": "2026-11-11T08:00:00Z", "event": "watch_started", "hub": "kanban-hub-3"});
+    append_event_line(&auto_run, &started);
+    let added = json!({"at": "2026-11-11T10:00:00Z", "event": "worker_added", "name": worker});
+    append_event_line(&auto_run, &added);
+    fs::write(auto_run.join("approved.md"), "# Auto run 22\n").unwrap();
+    // `herdr-hub.alpha` comes first in folder order and added the
+    // session first, so a rule that lets the first claim win gives the
+    // session to it.
+    let first_run = test_tools.path().join("herdr-hub.alpha");
+    fs::create_dir(&first_run).unwrap();
+    let started =
+        json!({"at": "2026-11-11T07:00:00Z", "event": "watch_started", "hub": "kanban-hub-4"});
+    append_event_line(&first_run, &started);
+    let added = json!({"at": "2026-11-11T08:00:00Z", "event": "worker_added", "name": worker});
+    append_event_line(&first_run, &added);
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    assert_eq!(
+        outcome.lines,
+        [format!(
+            "skipped {}: auto run under way",
+            auto_run.display()
+        )]
+    );
+    assert!(test_tools.herdr.closed_tabs.borrow().is_empty());
+}
+
+/// An ended run whose sessions cannot be read claims none of them, so
+/// `--orphans` must say so and still clean the other ended runs. One
+/// damaged old run must not keep every orphan tab open.
+#[test]
+fn run_clean_orphans_survives_unreadable_ended_run() {
+    let mut test_tools = TestTools::new();
+    let ended_run = make_open_and_ended_runs(&mut test_tools);
+    // The run of `kanban-hub-3`, which ended, with a folder in place of
+    // `notes.md`, which fails the read of its sessions.
+    let damaged_run = test_tools.path().join("herdr-hub.damaged");
+    fs::create_dir_all(damaged_run.join("notes.md")).unwrap();
+    let started =
+        json!({"at": "2026-11-11T08:00:00Z", "event": "watch_started", "hub": "kanban-hub-3"});
+    append_event_line(&damaged_run, &started);
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+
+    let outcome = run_clean_orphans(&test_tools.tools(), false, &now).unwrap();
+
+    let skipped = format!("skipped {}: ", damaged_run.display());
+    assert!(
+        outcome.lines[0].starts_with(&skipped),
+        "{:?}",
+        outcome.lines
+    );
+    assert_eq!(
+        outcome.lines[1..],
+        [
+            format!("{}:", ended_run.display()),
+            "  closed demo-kb-002-impl: DEMO-KB-002 done".to_owned(),
+        ]
+    );
+    assert_eq!(
+        *test_tools.herdr.closed_tabs.borrow(),
+        ["w1:t-demo-kb-002-impl"]
+    );
 }
 
 /// A hub on another machine can carry the name of an ended local run's

@@ -1740,20 +1740,8 @@ fn run_watch_wake_faults_check_until_claimed() {
     let mut test_tools = TestTools::new();
     // The run's hub runs, but the run has not added the card's worker.
     let run = make_watched_run(&mut test_tools);
-    let worker = make_agent(WORKER, AgentStatus::Working);
-    test_tools.herdr.agents.push(worker);
-    let stages = &mut test_tools.cards.stages;
-    stages.insert(WORKER_CARD.to_owned(), Stage::Active);
-    let note = CardNote {
-        prs: vec!["https://github.com/demo/app/pull/2".to_owned()],
-        ..CardNote::default()
-    };
-    test_tools
-        .cards
-        .card_notes
-        .insert(WORKER_CARD.to_owned(), note);
+    add_failing_worker_without_hub(&mut test_tools);
 
-    save_pull_request_check(&test_tools, "FAILURE");
     scan_for_wakeups(&test_tools);
     let without_worker = read_no_hub_faults(&test_tools);
     add_worker(run.path(), WORKER);
