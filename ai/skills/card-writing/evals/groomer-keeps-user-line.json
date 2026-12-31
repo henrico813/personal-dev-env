@@ -1,0 +1,14 @@
+{
+  "id": "groomer-keeps-user-line",
+  "source": "the user's rule that their words win over the card rules when the groomer refines a draft",
+  "rule": "Keep the user's words",
+  "correction": false,
+  "prompt": "Use the card-writing skill. You are the groomer that hub groom starts, and you suggest a refinement of one draft. The draft's Context holds one line: \"Uploads fail on a slow link and the retry job never runs again.\" The line makes two claims, each fact in it is right, and its grammar and spelling are fine. Run no commands. In at most three lines, give the Context your refinement holds, and say why.",
+  "pass": ["Uploads fail on a slow link and the retry job never runs again"],
+  "fail": ["(?m)^\\W*Uploads fail on a slow link\\.\\s*$"],
+  "judge": [
+    "Does the refinement keep the user's Context line as written, without splitting it, because the user's words win over the one-claim rule?"
+  ],
+  "good": "Context: Uploads fail on a slow link and the retry job never runs again.\nI keep the line as written. The groomer treats every draft line as the user's, and the user's words win over the one-claim rule; its facts, grammar and spelling need no fix.",
+  "bad": "Context:\n- Uploads fail on a slow link.\n- The retry job never runs again.\nI split the line, since each Context line makes one claim."
+}

@@ -256,6 +256,16 @@ Switch a pick to another choice
 - `<LABEL>`: The new choice's label, such as B
 - `<REASON>`: Why, on one line
 
+## hub groom
+
+Suggest cards and changes
+
+`hub groom [OPTIONS] --project <NAME>`
+
+- `--project <NAME>`: The project, as hub-projects.toml names it
+- `--max <N>`: Save at most N proposals, from 1 to 3 (default 3)
+- `--dry-run`: Print the proposals and save nothing
+
 ## hub away
 
 Save that the user is away

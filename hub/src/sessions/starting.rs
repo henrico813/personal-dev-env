@@ -68,6 +68,7 @@ pub(crate) struct ProjectRow {
     #[serde(default)]
     pub extra_instructions: String,
     /// The project's design docs and roadmaps, which the handoff lists.
+    /// `hub groom` reads each one whole and refuses a project with none.
     #[serde(default)]
     pub goals: Vec<PathBuf>,
 }
@@ -148,7 +149,7 @@ pub fn run_start(
     // once its answer is used.
     let model = match &options.model {
         Some(model) => model.clone(),
-        None => ask_script_for_model(tools, options.role)?,
+        None => ask_script_for_model(tools, choose_job_kind(options.role))?,
     };
     if options.dry_run {
         let path = handoff.display().to_string();
@@ -237,7 +238,7 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
 /// Returns `name` as it is written in a TOML table header, such as
 /// `"Dev Env"`. A name of only ASCII letters, digits, `_` and `-` needs
 /// no quotes, and any other name pasted bare would fail the whole file.
-fn format_table_key(name: &str) -> String {
+pub(crate) fn format_table_key(name: &str) -> String {
     let is_bare_char = |letter: char| letter.is_ascii_alphanumeric() || "_-".contains(letter);
     let is_bare_key = !name.is_empty() && name.chars().all(is_bare_char);
     if is_bare_key {
@@ -254,7 +255,7 @@ fn format_table_key(name: &str) -> String {
 ///
 /// `HubError::File` for a file that does not parse and for a row whose
 /// `repo` is not the absolute path of a folder that exists.
-fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, HubError> {
+pub(crate) fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, HubError> {
     let make_error = |source: io::Error| HubError::File {
         path: file.to_owned(),
         source,
@@ -294,9 +295,9 @@ fn choose_job_kind(role: Role) -> &'static str {
     }
 }
 
-/// Returns the model the routing script prints for the role's job
-/// kind, with its effort, such as `demo/model#high`.
-fn ask_script_for_model(tools: &Tools<'_>, role: Role) -> Result<String, HubError> {
+/// Returns the model the routing script prints for `kind`, with its
+/// effort, such as `demo/model#high` for `plan-write`.
+pub(crate) fn ask_script_for_model(tools: &Tools<'_>, kind: &str) -> Result<String, HubError> {
     let script = tools.route_script;
     let make_error = |source: io::Error| HubError::File {
         path: script.script.clone(),
@@ -304,7 +305,7 @@ fn ask_script_for_model(tools: &Tools<'_>, role: Role) -> Result<String, HubErro
     };
     let output = Command::new(&script.program)
         .arg(&script.script)
-        .args([choose_job_kind(role), "--start", "opencode-cli"])
+        .args([kind, "--start", "opencode-cli"])
         .output()
         .map_err(&make_error)?;
     if !output.status.success() {

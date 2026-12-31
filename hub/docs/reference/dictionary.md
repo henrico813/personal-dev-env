@@ -29,7 +29,7 @@ folder under `src/` and one folder under `src/commands/`.
 | sessions | Starting, launching, tracking, parking, handing off and closing agent sessions in Herdr. |
 | messages | Text between the hub and its workers: messages, held messages, reports and notes. |
 | watch | The watchers, which check jobs and events, notice what needs the hub or the user and wake them. |
-| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules and approval requests. |
+| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules, approval requests and proposals. |
 | presence | Whether the user is away or back. |
 | auto | Auto runs, which build approved cards without the user. |
 | board | The full-screen view of cards, questions, pull requests and sessions. |
@@ -130,6 +130,9 @@ folder under `src/` and one folder under `src/commands/`.
 | question number | The Q1 to Q9 number `hub waiting` gives an open question, shared by every hub on the PC. |
 | asker | The session that asked a question. |
 | pick | An open question whose work goes on with its recommended choice until the user answers. `hub picks` numbers picks P1 to P9. |
+| groomer | A model session that reads one project's goals and draft cards and suggests new cards and changes to drafts. `hub groom` starts it and gives it only tools that read. |
+| proposal | One suggestion of the groomer that passed the proposal rules: a refinement, which suggests changes to a draft and keeps the user's words, or a new card. It waits in the state folder until the user decides it, and is stale once its draft changed or left the draft stage. |
+| proposal rule | One of the checks `hub groom` runs on each item of the groomer's reply, such as `proposal.target`. An item that breaks one is not saved. Write "proposal rule", never "rule". |
 | rule | One line of `rules.md`, a standing decision. `hub rules` changes one only after the user approves. |
 | approval request | A saved action, such as a pull request merge, that waits for the user's approval. `hub requests` lists them. |
 | brief | `hub brief`, everything that waits on the user. |

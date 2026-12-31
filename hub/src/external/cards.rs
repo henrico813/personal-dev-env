@@ -17,6 +17,7 @@ use jiff::civil::Date;
 use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// A card key in either shape, such as `DEMO-KB-007` or `AB-1`. A new
 /// key's code has 2 to 5 characters and its number 1 to 5 digits. An
@@ -563,6 +564,10 @@ pub struct CardNote {
     pub title: String,
     /// The folder the card is in, such as `DevEnv`.
     pub project: String,
+    /// The SHA-256, in lowercase hex, of the title and each section
+    /// but the Log. A note or a move adds only a Log line, so this
+    /// changes only when the card's own text does.
+    pub content_sha256: String,
     /// The card's stage, or `None` for a stage word this hub does not
     /// know.
     pub stage: Option<Stage>,
@@ -823,6 +828,7 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
                     .to_owned()
             })
             .collect(),
+        content_sha256: hash_card_content(&card.title, &card.sections),
         title: card.title,
         project: card.project,
         prs: card.prs,
@@ -835,6 +841,24 @@ fn parse_card_note(text: &str) -> Result<CardNote, CardError> {
         next_step,
         paused_handoff,
     })
+}
+
+/// Returns the SHA-256 of `# TITLE` and then, for each section but
+/// the Log in name order, `## NAME` and its trimmed text, one per line.
+/// Saved proposals and declines hold this hash, so a change to what is
+/// hashed makes every one of them stop matching its card.
+fn hash_card_content(title: &str, sections: &BTreeMap<String, String>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(format!("# {title}\n"));
+    for (name, text) in sections {
+        if name == "Log" {
+            continue;
+        }
+        let text = text.replace("\r\n", "\n");
+        hasher.update(format!("## {name}\n{}\n", text.trim()));
+    }
+    let digest = hasher.finalize();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Returns the path after `paused; handoff ` in a Log line's words, in
@@ -1171,9 +1195,63 @@ mod tests {
                 context: "- Uploads fail on a slow link.".to_owned(),
                 acceptance_criteria: "- [ ] A failed upload retries.".to_owned(),
                 decisions: "- Retry three times.".to_owned(),
+                // The hash has its own test below.
+                content_sha256: note.content_sha256.clone(),
                 ..CardNote::default()
             }
         );
+    }
+
+    /// Returns the content hash of the draft `DEMO-KB-001`, titled
+    /// `Retry failed uploads`, as `card show --json` gives it with this
+    /// Context and Log.
+    fn hash_shown_card(context: &str, log: &str) -> String {
+        let card = serde_json::json!({
+            "key": "DEMO-KB-001",
+            "title": "Retry failed uploads",
+            "stage": "draft",
+            "project": "Demo",
+            "sections": {"Context": context, "Log": log},
+        });
+        parse_card_note(&card.to_string()).unwrap().content_sha256
+    }
+
+    /// A proposal and a decline are matched to a draft by this hash.
+    /// A hash that moved with the Log would bring a declined refinement
+    /// back after any note, and one that ignored the Context would let
+    /// a refinement land on text the user has since changed.
+    #[test]
+    fn parse_card_note_hashes_text_without_log() {
+        let first = hash_shown_card("---\n\n- Uploads fail.", "---\n\n- 2026-11-10 draft");
+        let with_note = hash_shown_card(
+            "---\n\n- Uploads fail.",
+            "---\n\n- 2026-11-10 draft\n- 2026-11-11 note (hub): seen",
+        );
+        let edited = hash_shown_card(
+            "---\n\n- Uploads fail on a slow link.",
+            "---\n\n- 2026-11-10 draft",
+        );
+
+        // SHA-256 of "# Retry failed uploads\n## Context\n---\n\n- Uploads fail.\n".
+        assert_eq!(
+            first,
+            "d42695097d3141aaf50d27146d37044eea8ad909216c60493476ceaf6bd55110"
+        );
+        assert_eq!(with_note, first);
+        assert_ne!(edited, first);
+    }
+
+    /// A note saved with `\r\n` line ends holds the same text as one
+    /// with `\n`. A hash that differed would mark its draft as changed
+    /// and remove the draft's proposals as stale.
+    #[test]
+    fn parse_card_note_hashes_crlf_as_lf() {
+        let log = "---\n\n- 2026-11-10 draft";
+
+        let with_lf = hash_shown_card("---\n\n- Uploads fail.", log);
+        let with_crlf = hash_shown_card("---\r\n\r\n- Uploads fail.", log);
+
+        assert_eq!(with_crlf, with_lf);
     }
 
     /// The details page lists the pull request links, and a card in

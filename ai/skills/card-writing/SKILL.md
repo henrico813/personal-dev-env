@@ -199,6 +199,12 @@ stay short. Detail that only an agent needs goes in the Appendix.
   as a file name that does not exist. Propose changing only the
   wrong words. Show the old text and the new text below the card.
   Change the card only after the user says yes to that change.
+- `hub groom` starts the groomer, a model session that suggests
+  refinements, which change drafts. The groomer treats every draft line
+  as the user's, since a card file marks no agent line. The user's
+  words win over the other rules here, so a refinement only fixes wrong
+  facts, grammar and spelling, and adds criteria to a draft with none.
+  The user's yes to a refinement is the yes those fixes need.
 - A title or any section line you wrote is your wording.
   Write "(my wording)" after it in the review message, never in the
   file for `card new`, since `card` copies section text as written.
@@ -300,6 +306,8 @@ Some cards skip a review:
 - A hub question card or adopted card skips this whole section. Its
   text holds a question for the user or describes work already
   running, so it sets no new scope.
+- A groomer proposal skips this whole section, since `hub` starts no
+  reviewers. The user reviews each proposal before it changes a card.
 - A card whose title, Context and criteria the user dictated gets
   the facts review only. The new-reader review finds only faults in
   how the card reads, and the user's words stay as given. Each facts

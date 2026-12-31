@@ -652,6 +652,29 @@ The waits follow the first line in this order: faults, then approvals, then ever
 | 1 | A `hub: ` line that gives the reason | `change`: Herdr cannot list the agents, or the runs folder or a run's `approved.md` cannot be read. |
 | 1 | A `hub: ` line that gives the reason | `change`: the `Pick:` line was added and the Log note failed. |
 
+### groom
+
+| Line | When |
+| --- | --- |
+| `saved ID KIND CARD: TITLE` | One line per saved proposal, such as `saved 3f9a... refinement DEMO-KB-007: Retry failed uploads`. KIND is `refinement` or `new_card`, and CARD is `new` for a new card. The proposal is kept as `~/.local/state/pde/hub/proposals/ID.json`. |
+| `would save KIND CARD: TITLE` | With `--dry-run`, in place of `saved`. The proposal's text follows, indented two spaces. |
+| `refused item 2: RULE` | Item 2 of the groomer's reply broke RULE, a proposal rule from the table below, and is not saved. |
+
+| Proposal rule | The item |
+| --- | --- |
+| `proposal.target` | changes a card that is no draft of the project, a draft that changed since the groomer read it, or a draft that a waiting proposal, or an earlier item that broke no proposal rule, already changes |
+| `proposal.fields` | lacks a title, a Context, a criterion, a check or evidence |
+| `proposal.title` | is a new card with the title of a card that exists, of a waiting new card, or of an earlier new card that broke no proposal rule |
+| `proposal.declined` | was declined by the user under the same goals |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `5 proposals wait` | 5 proposals wait. No model runs. |
+| 3 | `Demo lists no goals` | The project's row has no `goals`. No model runs. |
+| 3 | `project not mapped: add [project.Demo] to FILE` | The projects file has no row for the project. No model runs. |
+| 3 | A `hub: ` line that gives the reason | The groomer fails, or twice gives a reply that is not the JSON it was asked for. Nothing is saved. |
+| 1 | A `hub: ` line that gives the reason | `card`, the projects file, a goal note, the routing script or the proposal folder fails. |
+
 ### away
 
 | Line | When |
@@ -914,7 +937,8 @@ goals = ["/srv/demo-docs/roadmap.md"]
 - `extra_instructions`: text that the handoff of each of the
   project's cards holds.
 - `goals`: the project's design docs and roadmaps, which the handoff
-  lists.
+  lists. `hub groom` reads each one whole and refuses a project with
+  none.
 
 Only `repo` is required. An unknown field fails the whole file, for
 every project.
