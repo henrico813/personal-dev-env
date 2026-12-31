@@ -9,10 +9,10 @@
  */
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { decodeKittyPrintable, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { type AnswerListView, answerFromList, drawEmptyList, drawListNote, drawQuestionList, moveSelection, refreshListView } from "./answer-list-view.ts";
+import { type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawQuestionList, moveSelection, refreshListView } from "./answer-list-view.ts";
 import type { AnswerActions } from "./answer-screen.ts";
 import type { BoardState, Question } from "./board.ts";
-import { BOTTOM_HALF, countHalfRows } from "./answer-layout.ts";
+import { BOTTOM_GROWING, countHalfRows } from "./answer-layout.ts";
 import { paint } from "./colors.ts";
 import { typeIntoSearch } from "./question-search.ts";
 
@@ -59,7 +59,11 @@ async function showQuestionList(
           // The note comes first, so a short screen cuts the keys and never the note.
           const note = drawListNote(view, width, paint);
           if (view.empty !== null) return [...note, ...drawEmptyList(view.empty, width, paint)].map(cut);
-          const rows = Math.max(1, countHalfRows(tui.terminal.rows) - note.length);
+          // Half the pane, or more when 5 questions and two rows of text need it.
+          const terminalRows = tui.terminal.rows;
+          // A save note takes rows of its own, so 5 questions still fit under it.
+          const wanted = Math.max(countHalfRows(terminalRows), countNeededRows(view) + note.length);
+          const rows = Math.max(1, Math.min(terminalRows, wanted) - note.length);
           return [...note, ...drawQuestionList(view, width, rows, paint)].map(cut);
         },
         invalidate(): void {},
@@ -70,7 +74,7 @@ async function showQuestionList(
           tui.requestRender();
         },
       };
-    }, BOTTOM_HALF);
+    }, BOTTOM_GROWING);
   } finally {
     // A screen left here would take every later read's refresh.
     state.screen = null;

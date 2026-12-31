@@ -147,6 +147,20 @@ function cutText(body: string[], room: number): string[] {
 /** Rows of the question list that show at once. */
 const LIST_ROWS = 5;
 
+/** Rows under the rule that show at the least: the title, a row of text and the `↓ more` marker. */
+const MIN_TEXT_ROWS = 3;
+
+/**
+ * Returns the rows /qq needs to show up to 5 questions and the start
+ * of the picked one's text: 11 on a plain list of 5 or more, 12 with a
+ * search line. A screen grows past half the pane to fit them.
+ */
+export function countNeededRows(view: AnswerListView): number {
+  const searchRows = drawSearchLine(view.search) === null ? 0 : 1;
+  const listRows = Math.max(1, Math.min(LIST_ROWS, view.questions.length));
+  return 1 + searchRows + listRows + 1 + MIN_TEXT_ROWS + 1;
+}
+
 /** Draws up to `room` rows around the picked one, as `> KEY title` with the key in magenta. */
 function drawRows(view: AnswerListView, room: number, columns: number, paint: Paint): string[] {
   const first = Math.max(0, Math.min(view.selected - room + 1, view.questions.length - room));

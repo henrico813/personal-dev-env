@@ -68,6 +68,12 @@ export const BOTTOM_HALF = {
   overlayOptions: { anchor: "bottom-left", width: "100%", maxHeight: "50%", margin: 0 },
 } as const;
 
+/** Like `BOTTOM_HALF`, but the screen may grow up past half, as /qq does to show 5 questions. */
+export const BOTTOM_GROWING = {
+  overlay: true,
+  overlayOptions: { anchor: "bottom-left", width: "100%", maxHeight: "100%", margin: 0 },
+} as const;
+
 /** Returns the rows of the bottom half of a pane `rows` tall. */
 export function countHalfRows(rows: number): number {
   return Math.floor(rows / 2);

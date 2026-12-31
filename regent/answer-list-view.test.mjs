@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { answerFromList, drawEmptyList, drawListNote, drawQuestionList, makeListView, refreshListView } from "./answer-list-view.ts";
+import { answerFromList, drawEmptyList, drawListNote, countNeededRows, drawQuestionList, makeListView, refreshListView } from "./answer-list-view.ts";
 import { hideSaved, makeBoardState, readBoard } from "./board.ts";
 
 /** The sample reply of `hub board --json`, whose questions are DEMO-102 Q1 and DEMO-31 Q3. */
@@ -188,5 +188,24 @@ describe("drawQuestionList", () => {
     assert.equal(rows.length, 7);
     assert.match(rows.at(-2), /^↓ \d+ more$/);
     assert.match(rows.at(-1), /Enter open/);
+  });
+
+  test("needed rows show five of seven questions", async () => {
+    const questions = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...SAMPLE.questions[0], key: `DEMO-${n}`, card_number: n }));
+    const view = makeListView(await makeSampleState({ questions }));
+
+    const rows = drawQuestionList(view, 40, countNeededRows(view), paintNothing);
+
+    assert.equal(rows.filter((row) => /^[> ] DEMO-\d/.test(row)).length, 5);
+    assert.ok(rows.includes("The log folder grew to 40 GB last week,"));
+  });
+
+  test("countNeededRows adds a row for search", async () => {
+    const questions = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...SAMPLE.questions[0], key: `DEMO-${n}`, card_number: n }));
+    const view = makeListView(await makeSampleState({ questions }));
+
+    assert.equal(countNeededRows(view), 11);
+    view.search.query = "log";
+    assert.equal(countNeededRows(view), 12);
   });
 });
