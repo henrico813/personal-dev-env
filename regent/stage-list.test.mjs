@@ -110,7 +110,7 @@ describe("readTodoCards", () => {
 
     const read = await readTodoCards(exec);
 
-    assert.deepEqual(read, { cards: [cards[1], cards[2]], error: null });
+    assert.deepEqual(read, { cards: [cards[1], cards[2]], queue: { keys: [], state: null }, error: null });
     assert.deepEqual(calls, ["hub board --json --todo"]);
   });
 
@@ -121,7 +121,7 @@ describe("readTodoCards", () => {
 
     const read = await readTodoCards(exec);
 
-    assert.deepEqual(read, { cards: [cards[0]], error: null });
+    assert.deepEqual(read, { cards: [cards[0]], queue: { keys: [], state: null }, error: null });
   });
 
   /** Hub exits 0 with no cards when `card list` fails, and `/qt` must not then tell the user that no card waits. */
@@ -131,12 +131,30 @@ describe("readTodoCards", () => {
 
     const read = await readTodoCards(exec);
 
-    assert.deepEqual(read, { cards: [], error: "no default vault" });
+    assert.deepEqual(read, { cards: [], queue: { keys: [], state: null }, error: "no default vault" });
   });
 });
 
 /** The run folder the screen's starts go to. */
 const RUN = "/runs/hub";
+
+/**
+ * A run of `hub board --json --todo` that lists `cards` as the todo
+ * cards, the first `queued` of them in the pickup queue, in the queue
+ * state `state`.
+ */
+function makeQueueBoardRun(cards, queued, state) {
+  const sample = JSON.parse(readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8"));
+  const todo = { count: cards.length, ready: cards.length, queued, queue_state: state, items: cards.map((card) => card.key) };
+  return makeJsonRun({ ...sample, cards, problems: [], todo });
+}
+
+/** Reads the todo cards from `run` and opens `/qt` on them, as `/qt` does. */
+async function openQueueScreen(run) {
+  const { exec } = makeRecordingExec({ "hub board --json --todo": run });
+  const read = await readTodoCards(exec);
+  return makeTodoScreen(read.cards, RUN, read.queue);
+}
 
 /** The dry run of DEMO-12 in `RUN`, as `makeRecordingExec` records the call. */
 const PREVIEW_CALL = "hub start --run /runs/hub DEMO-12 --dry-run --json";
@@ -293,15 +311,25 @@ describe("pressTodoKey", () => {
     assert.equal(screen.note, "no run folder; set HUB_RUN or run hub next --run DIR");
   });
 
-  /** Esc must leave the confirm line for good, so a later Enter opens details and starts nothing. */
+  /**
+   * Esc must leave either confirm line for good and go back to the list, so a later Enter opens details.
+   * Otherwise that Enter starts the card, or adds it to a queue that is on.
+   */
   test("pressTodoKey cancels on Esc", async () => {
-    const { calls, exec } = makeRecordingExec(TODO_RUNS);
-    const screen = makeTwoCardScreen();
+    const queueBoard = makeQueueBoardRun([makeRow("DEMO-11"), makeRow("DEMO-12")], 0, "active");
+    const cases = [
+      { id: "start", runs: TODO_RUNS, screen: makeTwoCardScreen(), key: "s", expected: [PREVIEW_CALL] },
+      { id: "queue", runs: {}, screen: await openQueueScreen(queueBoard), key: "q", expected: [] },
+    ];
 
-    await pressKeys(screen, ["j", "s", "escape", "enter"], exec);
+    for (const { id, runs, screen, key, expected } of cases) {
+      const { calls, exec } = makeRecordingExec(runs);
 
-    assert.deepEqual(calls, [PREVIEW_CALL]);
-    assert.equal(screen.view.kind, "detail");
+      await pressKeys(screen, ["j", key, "escape", "enter"], exec);
+
+      assert.deepEqual(calls, expected, id);
+      assert.equal(screen.view.kind, "detail", id);
+    }
   });
 
   /** The model read takes up to a minute, and a confirm line that opens after Esc would catch the next Enter. */
@@ -417,6 +445,108 @@ describe("pressTodoKey", () => {
 
     assert.equal(outcome, "help");
   });
+
+  /**
+   * `q` must add a card that is not queued and take a queued one off, and never run `hub start`.
+   * Hub's line then says what `q` did or why hub refused, and the list must show the queue as hub now has it.
+   * A refusal such as `not queued` means the screen was old, so the list must be read again after it too.
+   */
+  test("pressTodoKey q toggles queue, shows hub line", async () => {
+    const rows = [makeRow("DEMO-12"), makeRow("DEMO-11")];
+    const cases = [
+      {
+        id: "queued",
+        selected: 1,
+        call: "hub queue add DEMO-11",
+        run: { stdout: "queued DEMO-11 as q2\n", stderr: "", code: 0, killed: false },
+        queuedAfter: 2,
+        lines: ["Todo 2 of 2 · queue off · 2 queued", "  q1   DEMO-12 Faster search", "> q2   DEMO-11 Faster search", "queued DEMO-11 as q2"],
+      },
+      {
+        id: "refused",
+        selected: 0,
+        call: "hub queue remove DEMO-12",
+        run: { stdout: "", stderr: "hub: DEMO-12 not queued\n", code: 3, killed: false },
+        queuedAfter: 0,
+        lines: ["Todo 1 of 2 · queue off", "> rdy  DEMO-12 Faster search", "  rdy  DEMO-11 Faster search", "DEMO-12 not queued"],
+      },
+    ];
+
+    for (const { id, selected, call, run, queuedAfter, lines } of cases) {
+      // The screen opens with DEMO-12 as q1, and the read after the key gives hub's new queue.
+      const reread = makeQueueBoardRun(rows, queuedAfter, "paused");
+      const { calls, exec } = makeRecordingExec({ "hub board --json --todo": reread, [call]: run });
+      const screen = { ...(await openQueueScreen(makeQueueBoardRun(rows, 1, "paused"))), selected };
+
+      await pressKeys(screen, ["q"], exec);
+
+      assert.deepEqual(calls, [call, "hub board --json --todo"], id);
+      assert.deepEqual(drawTodoScreen(screen, 40, cutAscii).slice(0, -1), lines, id);
+    }
+  });
+
+  /** While the queue is on, a queued card may then start by itself, so a stray `q` must ask first and add the card only on an Enter a second after the line shows. */
+  test("pressTodoKey asks before queueing while on", async () => {
+    const board = makeQueueBoardRun([makeRow("DEMO-12"), makeRow("DEMO-11")], 1, "active");
+    const { calls, exec } = makeRecordingExec({ "hub board --json --todo": board, "hub queue add DEMO-11": QUIET_RUN });
+    const screen = { ...(await openQueueScreen(board)), selected: 1 };
+
+    await pressKeys(screen, ["q"], exec);
+    const question = drawTodoScreen(screen, 40, cutAscii);
+    await pressTodoKey(screen, "enter", exec, () => {}, () => 2999);
+    const callsBeforeEnter = [...calls];
+    await pressTodoKey(screen, "enter", exec, () => {}, readLateClock);
+
+    assert.deepEqual(question, ["Queue DEMO-11? Enter / Esc"]);
+    assert.deepEqual(callsBeforeEnter, []);
+    assert.deepEqual(calls, ["hub queue add DEMO-11", "hub board --json --todo"]);
+  });
+
+  /**
+   * Pi does not wait for one key to finish before it passes the next, so a queue key pressed while `hub queue` runs
+   * must run nothing. Otherwise a double tap runs a second command on places the first one moved.
+   */
+  test("pressTodoKey ignores keys while queueing", async () => {
+    let finishQueue = () => {};
+    const held = new Promise((resolve) => (finishQueue = resolve));
+    const board = makeQueueBoardRun([makeRow("DEMO-12"), makeRow("DEMO-11")], 2, "paused");
+    const calls = [];
+    // The remove call does not answer until `finishQueue` runs.
+    const exec = async (command, args) => {
+      const call = [command, ...args].join(" ");
+      calls.push(call);
+      if (call === "hub queue remove DEMO-11") await held;
+      return call === "hub board --json --todo" ? board : QUIET_RUN;
+    };
+    const screen = { ...(await openQueueScreen(board)), selected: 1 };
+
+    const first = pressTodoKey(screen, "q", exec, () => {}, readLateClock);
+    const others = ["q", "K", "J"].map((key) => pressTodoKey(screen, key, exec, () => {}, readLateClock));
+    finishQueue();
+    await Promise.all([first, ...others]);
+
+    assert.deepEqual(calls, ["hub queue remove DEMO-11", "hub board --json --todo"]);
+  });
+
+  /** `K` must move the card up and `J` down, and the selection must follow the moved card, or a second `K` moves another card. */
+  test("pressTodoKey moves card, keeps selection", async () => {
+    const cases = [
+      { id: "up", key: "K", call: "hub queue move DEMO-11 --up", after: ["DEMO-11", "DEMO-12", "DEMO-13"] },
+      { id: "down", key: "J", call: "hub queue move DEMO-11 --down", after: ["DEMO-12", "DEMO-13", "DEMO-11"] },
+    ];
+
+    for (const { id, key, call, after } of cases) {
+      const before = makeQueueBoardRun([makeRow("DEMO-12"), makeRow("DEMO-11"), makeRow("DEMO-13")], 3, "paused");
+      const moved = makeQueueBoardRun(after.map((cardKey) => makeRow(cardKey)), 3, "paused");
+      const { calls, exec } = makeRecordingExec({ "hub board --json --todo": moved, [call]: QUIET_RUN });
+      const screen = { ...(await openQueueScreen(before)), selected: 1 };
+
+      await pressKeys(screen, [key], exec);
+
+      assert.deepEqual(calls, [call, "hub board --json --todo"], id);
+      assert.equal(screen.cards[screen.selected].key, "DEMO-11", id);
+    }
+  });
 });
 
 describe("drawTodoScreen", () => {
@@ -434,6 +564,8 @@ describe("drawTodoScreen", () => {
       makeConfirm(MODEL),
       makeConfirm(`a-provider/${"m".repeat(45)}`),
       { kind: "starting", key: "DEMO-12" },
+      { kind: "queue-confirm", key: "DEMO-12", shownAt: 0 },
+      { kind: "queueing", line: "removing DEMO-12..." },
     ];
 
     for (const view of views) {
@@ -462,6 +594,45 @@ describe("drawTodoScreen", () => {
       "> wait DEMO-12 Faster search",
       "  blocked_external DEMO-13 Faster search",
     ]);
+  });
+
+  /**
+   * A queued card must show its place, counted from 1 as `hub queue`
+   * prints it, and only the first `queued` keys of the reply are queued,
+   * or the user moves or removes a card that is not in the queue.
+   */
+  test("drawTodoScreen shows queued places", async () => {
+    const cards = [makeRow("DEMO-12"), makeRow("DEMO-11", { readiness: "waiting_on", waiting_on: "DEMO-9" }), makeRow("DEMO-13")];
+    const screen = await openQueueScreen(makeQueueBoardRun(cards, 2, "paused"));
+
+    const lines = drawTodoScreen({ ...screen, selected: 1 }, 40, cutAscii);
+
+    assert.deepEqual(lines.slice(1, -1), [
+      "  q1   DEMO-12 Faster search",
+      "> q2   DEMO-11 Faster search",
+      "  rdy  DEMO-13 Faster search",
+    ]);
+  });
+
+  /**
+   * The heading's `queue on` or `queue off` tells the user whether `q`
+   * asks first, so a cut on a 35-column phone must drop the count and
+   * keep the state. Only an active queue may read as on.
+   */
+  test("drawTodoScreen heading keeps queue state", async () => {
+    const cards = Array.from({ length: 34 }, (_, index) => makeRow(`DEMO-${index + 1}`));
+    const cases = [
+      { state: "paused", heading: "Todo 12 of 34 · queue off · 3 queu~" },
+      { state: "active", heading: "Todo 12 of 34 · queue on · 3 queued" },
+    ];
+
+    for (const { state, heading } of cases) {
+      const screen = await openQueueScreen(makeQueueBoardRun(cards, 3, state));
+
+      const lines = drawTodoScreen({ ...screen, selected: 11 }, 35, cutAscii);
+
+      assert.equal(lines[0], heading, state);
+    }
   });
 
   /**

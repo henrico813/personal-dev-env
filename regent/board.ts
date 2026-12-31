@@ -93,8 +93,10 @@ export interface PendingApproval {
 export interface TodoCounts {
   count: number;
   ready: number;
-  /** How many cards the pickup queue holds, 0 until the hub has one. */
+  /** How many cards the pickup queue holds. They are the first `queued` keys of `items`, in queue order. */
   queued: number;
+  /** `active` while queued cards may start, else `paused`. A `hub` older than the field leaves it out. */
+  queue_state?: string;
   items: string[];
 }
 
@@ -415,6 +417,11 @@ export function drawStrip(state: BoardState, width: number, paint: Paint, cut: C
   const events = noEvents.slice(away.length).map((_row, at) => describeEvent(board.events[at], paint));
   const counts = describeStripRow(board, width, paint);
   return [...away, counts, describeNews(state.error, board, paint), ...events].map((row) => cut(row, width));
+}
+
+/** Returns the queued cards' keys in queue order, such as `["DEMO-22", "DEMO-21"]` for `q1` and `q2`. */
+export function listQueuedKeys(todo: TodoCounts): string[] {
+  return todo.items.slice(0, todo.queued);
 }
 
 /** Returns the first line of a failed run's stderr without `hub: `. */

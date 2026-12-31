@@ -158,7 +158,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     },
   });
   pi.registerCommand("qt", {
-    description: "List the todo cards and start one",
+    description: "List the todo cards; start or queue one",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "qt");
       await openTodoList(ctx, exec, actions);

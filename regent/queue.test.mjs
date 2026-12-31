@@ -174,6 +174,37 @@ describe("drawPipeline", () => {
   });
 
   /**
+   * Queued cards start first, so QUEUE must list them first in queue order with their places,
+   * then the ready cards not queued, and count a queued card that is ready only once.
+   */
+  test("drawPipeline lists queued first, counts ready once", async () => {
+    const todo = { count: 3, ready: 2, queued: 2, queue_state: "paused", items: ["DEMO-22", "DEMO-21", "DEMO-20"] };
+
+    const lines = drawPipeline(await readBoardFrom({ ...SAMPLE, todo }), 40, cutAscii);
+
+    assert.deepEqual(lines.slice(-4), [
+      "QUEUE (3 todo · 2 ready · 2 queued)",
+      "  q1  DEMO-22 Share a search",
+      "  q2  DEMO-21 Sort by date",
+      "  rdy DEMO-20 Export to CSV",
+    ]);
+  });
+
+  /**
+   * QUEUE lists five cards at most, so its last line must count the queued and the ready cards it left out.
+   * A ready queued card counts only as queued, or the user looks for ready cards that are not there.
+   */
+  test("drawPipeline counts unlisted queued and ready", async () => {
+    const [card] = SAMPLE.cards;
+    const cards = Array.from({ length: 9 }, (_item, at) => ({ ...card, key: `DEMO-${at}`, stage: "todo", readiness: "ready" }));
+    const todo = { count: 9, ready: 9, queued: 7, queue_state: "paused", items: cards.map((row) => row.key) };
+
+    const lines = drawPipeline(await readBoardFrom({ ...SAMPLE, cards, todo }), 40, cutAscii);
+
+    assert.deepEqual(lines.slice(-2), ["  q5  DEMO-4 Faster search", "  ... (+2 queued, +2 ready, /qt)"]);
+  });
+
+  /**
    * Proposals are answered on a screen of their own, so NEEDS YOU must
    * count them in one row, not list each. The hub sends no such wait
    * yet, so only this test draws the row.

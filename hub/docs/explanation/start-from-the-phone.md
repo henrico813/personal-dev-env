@@ -21,6 +21,16 @@ short pause with no other input before it.
 
 A card that cannot start shows the reason `hub start` gives instead.
 
+`/qt` also fills the pickup queue, the todo cards `hub` starts in
+order as worker slots open. `q` runs `hub queue add` on a card, or
+`hub queue remove` on a queued one, and `K` and `J` (shift-k and
+shift-j) run `hub queue move` with `--up` or `--down`. A queued card
+shows its place, such as `q1`, in place of its readiness, and the
+queued cards come first. The heading says `queue on` or `queue off`.
+The queue starts nothing until `hub queue start`, and while it is on,
+`q` asks `Queue DEMO-12? Enter / Esc` before it adds a card. Each key
+shows the line `hub queue` prints, a refusal included.
+
 ## Why it exists
 
 `hub start` is a command. Starting a ready card from the phone should
@@ -34,6 +44,6 @@ follows that idea: it shows what will run, then runs only that.
 
 ## Why `hub` needs it
 
-This is the manual form of a pickup queue, on the same code path. The
-user can start cards by hand and see the same checks that a queue will
-use, before anything starts by itself.
+This is the manual form of the pickup queue, on the same code path.
+The user can start cards by hand and see the same checks that the
+queue uses, before anything starts by itself.
