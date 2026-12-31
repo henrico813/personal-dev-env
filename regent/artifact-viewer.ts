@@ -1,13 +1,12 @@
 /**
- * Registers `/artifacts` and the yellow `N /artifacts to review` row
- * under the board strip, and connects the screens to the hub. It finds
+ * Registers `/artifacts` and its yellow count, such as `· 3 art`, at the
+ * end of the footer's status row, and connects the screens to the hub. It finds
  * the run folder, lists the artifacts that wait on the user's review,
  * sends a comment, an approval or a rejection to the session whose row
  * the user picked, and saves each sent decision. Start with
  * `registerArtifactViewer`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type DecisionStore, findDecisionFile, openDecisionStore } from "./artifact-decisions.ts";
@@ -19,7 +18,7 @@ import { type ArtifactList, countFileArtifacts, keepWaitingArtifacts, type Saved
 import type { Exec } from "./board.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
 import { findHubNextKeep } from "./hub-next.ts";
-import { findRunFolder } from "./status-line.ts";
+import { ARTIFACT_STATUS_KEY, describeArtifactCount, findRunFolder } from "./status-line.ts";
 
 /** How long the count waits after a list read ends before it reads again. */
 const COUNT_GAP_MS = 30_000;
@@ -27,23 +26,21 @@ const COUNT_GAP_MS = 30_000;
 /** One count read in this many reads every card again, so a plan a card links later is counted. */
 const FRESH_READ_EVERY = 10;
 
-/** The widget key of the count row. Pi draws widgets in the order they are set, so it sits under the strip. */
-const COUNT_WIDGET = "artifact-count";
-
 /**
  * The yellow count, shared by the background reads, the screen and the
- * widget. The count is worked out again from `latest` after each
+ * footer. The count is worked out again from `latest` after each
  * decision, so it drops at once.
  */
 interface ReviewCount {
   /** The newest whole list, before decided files are hidden, or null before one or after a failed read. */
   latest: SessionArtifacts[] | null;
-  /** The number the row shows, or null for no row. */
+  /** The number the footer shows, or null for no count. */
   shown: number | null;
+  /** Shows `shown` in the footer of the session that runs now. */
   redraw(): void;
 }
 
-/** Registers the `/artifacts` command, which takes no arguments but `--help`, and the count row. */
+/** Registers the `/artifacts` command, which takes no arguments but `--help`, and the count. */
 export function registerArtifactViewer(pi: ExtensionAPI): void {
   // After a reload or a new session, the old `pi.exec` throws at once.
   const exec: Exec = async (command, args, options) => {
@@ -154,9 +151,9 @@ async function readWaitingList(
 }
 
 /**
- * Sets the count row at each session start and reads the list in the
+ * Shows the count at each session start and reads the list in the
  * background, 30 seconds after each read ends, until session shutdown.
- * The row shows nothing while the count is 0 or the list cannot be read.
+ * The footer shows no count while it is 0 or the list cannot be read.
  */
 function registerReviewCount(pi: ExtensionAPI, tools: ViewerTools): void {
   // Each session start and shutdown bumps `session`, so an older loop stops.
@@ -166,7 +163,7 @@ function registerReviewCount(pi: ExtensionAPI, tools: ViewerTools): void {
     session += 1;
     clearTimeout(timer);
     if (!ctx.hasUI) return;
-    showCountRow(ctx, tools.count);
+    showCountStatus(ctx, tools.count);
     const mine = session;
     let reads = 0;
     const refresh = async (): Promise<void> => {
@@ -189,21 +186,25 @@ function registerReviewCount(pi: ExtensionAPI, tools: ViewerTools): void {
   pi.on("session_shutdown", () => {
     session += 1;
     clearTimeout(timer);
+    // The ended session's ctx may throw, so a decision or read that ends later shows nothing.
+    tools.count.redraw = () => {};
   });
 }
 
-/** Sets the widget that draws the count row in Pi's warning yellow, and keeps its redraw in `count`. */
-function showCountRow(ctx: ExtensionContext, count: ReviewCount): void {
-  ctx.ui.setWidget(COUNT_WIDGET, (tui, theme) => {
-    count.redraw = () => tui.requestRender();
-    return {
-      render: (width: number) => (count.shown === null ? [] : [truncateToWidth(theme.fg("warning", `${count.shown} /artifacts to review`), width, "~")]),
-      invalidate: () => {},
-    };
-  });
+/**
+ * Shows the count in Pi's warning yellow at the end of the footer's
+ * status row, as in `opus-5-5 · 08:54 · 2 unread · 3 art`, and keeps
+ * that step in `count.redraw`. A count of 0 or none clears it.
+ */
+function showCountStatus(ctx: ExtensionContext, count: ReviewCount): void {
+  count.redraw = () => {
+    const text = count.shown === null ? undefined : describeArtifactCount(count.shown, (words) => ctx.ui.theme.fg("warning", words));
+    ctx.ui.setStatus(ARTIFACT_STATUS_KEY, text);
+  };
+  count.redraw();
 }
 
-/** Works out the count from the newest list and the saved decisions, and redraws the row when it changed. */
+/** Works out the count from the newest list and the saved decisions, and redraws it when it changed. */
 function showReviewCount(count: ReviewCount, store: DecisionStore): void {
   // No cutoff, so a decision made a moment ago already lowers the count.
   const waiting = count.latest === null ? 0 : countFileArtifacts(keepWaitingArtifacts(count.latest, (path) => store.find(path)));

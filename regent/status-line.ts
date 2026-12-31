@@ -1,9 +1,11 @@
 /**
  * Shows the hub's status row in Pi's footer, such as
- * `opus-5-5 med · updated 08:54 · 2 unread`. Every 5 seconds it reads the model
- * and thinking level, finds the newest hub news line in the session and
- * counts the unread reports in the hub's run folder. Start with
- * `registerStatusLine`; `describeStatusLine` holds all of the row's text.
+ * `opus-5-5 · 08:54 · 2 unread · 3 art`. Every 5 seconds it reads the
+ * model, finds the newest hub news line in the session and counts the
+ * unread reports in the hub's run folder. The yellow `3 art` is the
+ * `/artifacts` count, which artifact-viewer.ts sets under its own key.
+ * Start with `registerStatusLine`; `describeStatusLine` and
+ * `describeArtifactCount` hold all of the row's text.
  */
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { readdir } from "node:fs/promises";
@@ -16,21 +18,25 @@ const REFRESH_MS = 5_000;
 /** Pi joins every extension's status, sorted by key, on one footer row. */
 const STATUS_KEY = "hub-status";
 
+/**
+ * The key of the `/artifacts` count. It starts with `STATUS_KEY`, so it
+ * sorts right after it and Pi puts the count at the end of this row.
+ */
+export const ARTIFACT_STATUS_KEY = `${STATUS_KEY}-artifacts`;
+
 /** An unread report, such as `report-docs-fix.md`. `hub read` renames it to `report-docs-fix.<time>.read`. */
 const UNREAD_REPORT = /^report-[^.]+\.md$/;
-
-/** Short words for Pi's thinking levels. A level not listed shows as it is. */
-const SHORT_LEVELS: Record<string, string> = { minimal: "min", medium: "med" };
 
 /** The `/help` legend for the footer status row. */
 export const STATUS_HELP: HelpSection[] = [
   {
     title: "Footer status row:",
     rows: [
-      { term: "opus-5-5 med", text: "the model and its thinking level" },
-      { term: "updated 08:54", text: "the time of the newest hub news line" },
+      { term: "opus-5-5", text: "the model" },
+      { term: "08:54", text: "the time of the newest hub news line" },
       { term: "2 unread", text: "reports hub read has not archived" },
-      { term: "", text: "no news before the first news; ? unread when the run folder cannot be read." },
+      { term: "3 art", text: "artifacts that wait on your review in /artifacts, in yellow" },
+      { term: "", text: "no news before the first news; ? unread when the run folder cannot be read. No art count while it is 0." },
     ],
   },
 ];
@@ -39,8 +45,6 @@ export const STATUS_HELP: HelpSection[] = [
 export interface StatusFacts {
   /** Pi's model id, such as `claude-opus-5-5`, or undefined when no model is set. */
   modelId: string | undefined;
-  /** Pi's thinking level, such as `medium`. */
-  thinkingLevel: string | undefined;
   /** The newest news time, or null before the first news. */
   newsAt: Date | null;
   /** The unread report count, or null when the run folder could not be read. */
@@ -81,15 +85,25 @@ export function registerStatusLine(pi: ExtensionAPI): void {
 }
 
 /**
- * Returns the row, such as `opus-5-5 med · updated 08:54 · 2 unread`. The row
- * is never shortened; a screen too narrow for it cuts off the end.
+ * Returns the row, such as `opus-5-5 · 08:54 · 2 unread`. It leaves out
+ * the thinking level and the word `updated`, so with a short model name
+ * and a clock, the row and a two-digit `/artifacts` count fit a
+ * 37-column phone screen. A screen too narrow for it cuts off the end.
  */
 export function describeStatusLine(facts: StatusFacts): string {
   const model = facts.modelId === undefined ? "no model" : shortenModelId(facts.modelId);
-  const level = facts.thinkingLevel === undefined ? "" : ` ${SHORT_LEVELS[facts.thinkingLevel] ?? facts.thinkingLevel}`;
-  const news = facts.newsAt === null ? "no news" : `updated ${formatClock(facts.newsAt)}`;
+  const news = facts.newsAt === null ? "no news" : formatClock(facts.newsAt);
   const reports = facts.unread === null ? "? unread" : `${facts.unread} unread`;
-  return `${model}${level} · ${news} · ${reports}`;
+  return `${model} · ${news} · ${reports}`;
+}
+
+/**
+ * Returns the `/artifacts` count that follows the row, such as `· 3 art`,
+ * with `paint` applied to `3 art`, as Pi's warning yellow does. Pi joins
+ * each status with a space, so the text starts with the separator.
+ */
+export function describeArtifactCount(count: number, paint: (text: string) => string): string {
+  return `· ${paint(`${count} art`)}`;
 }
 
 /** Returns the time of the newest hub news line in `entries`, or null when none came. */
@@ -131,7 +145,7 @@ async function readStatusLine(ctx: ExtensionContext): Promise<string> {
   const newsAt = findLastNewsTime(ctx.sessionManager.getEntries());
   const runFolder = findRunFolder(findHubNextKeep().command, process.env.HUB_RUN);
   const unread = await countUnreadReports(runFolder);
-  return describeStatusLine({ modelId: ctx.model?.id, thinkingLevel: ctx.thinkingLevel, newsAt, unread });
+  return describeStatusLine({ modelId: ctx.model?.id, newsAt, unread });
 }
 
 /** Returns the model id without its provider, `claude-` and date, such as `opus-5-5`. */

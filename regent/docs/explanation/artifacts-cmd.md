@@ -8,7 +8,8 @@ the session that wrote it, so you never open a long vault path by
 hand. `/artifacts --help` prints the keys in the chat.
 
 The screen covers the bottom half of the terminal. The chat stays in
-view above it, and the last row of Pi's footer below it.
+view above it, and the last row of Pi's footer, with the yellow count,
+below it.
 
 The words session, worker, parked, run folder, report and message
 mean what the [hub dictionary](../../../hub/docs/reference/dictionary.md)
@@ -129,9 +130,20 @@ Regent saves each decision in
 
 ### The Yellow Count
 
-A yellow row under the board strip, such as `3 /artifacts to review`,
-counts the files the list would show. Missing rows do not count. The
-row is gone while the count is 0 or the list cannot be read.
+The count sits at the end of the footer's status row, in yellow, as
+`3 art` in this row:
+
+```text
+opus-5-5 · 09:41 · 2 unread · 3 art
+```
+
+It counts the files the list would show. Missing rows do not count.
+The count is gone while it is 0 or the list cannot be read. The row
+leaves out the thinking level and the word `updated` before the
+clock. So with a short model name, such as `opus-5-5`, and a clock,
+two-digit counts still fit a 37-column phone screen. Pi cuts a row
+that is still too wide at its end, such as one with a longer model
+name or `no news`.
 
 Regent reads the list in the background 30 seconds after each read
 ends, and every tenth background read reads every card again. A

@@ -32,7 +32,7 @@ export const ARTIFACTS_HELP: HelpSection[] = [
       { term: "", text: "The list opens at once and fills in as sessions are read. A card read once shows at once the next time, until r." },
       { term: "", text: "An approval, a rejection or a comment goes to the session whose row you picked, with hub send. Its agent answers in its own tab and its next report." },
       { term: "", text: "A green ✓ marks an approved artifact and a red ✗ a rejected one. The next list leaves both out. A rejected file comes back once its agent changes it or one of its part pages." },
-      { term: "", text: "A yellow row under the board strip, such as 3 /artifacts to review, counts the files the list shows." },
+      { term: "", text: "A yellow count at the end of the footer's status row, such as 3 art, counts the files the list shows." },
     ],
   },
 ];
