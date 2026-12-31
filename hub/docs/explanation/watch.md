@@ -82,14 +82,16 @@ Each kind of wakeup is a `WakeupSource` listed in `SOURCES`: finished
 requests, failed checks, the freed slot and needed rebases. A source
 first says whether it can trust this scan's reads. A failed check
 needs every card, every log and a list saved in the last 30 minutes. A
-needed rebase needs every card and every log. A source left out keeps
-its saved state for a later scan. Each other source finds its wakeups
-and names the runs that get each. `find_owning_run` gives the run that
-had the session, and `find_reading_run` passes its lines to a run that
-adopted it. The scan keeps the first wakeup of each ID that an open
-run takes, and records those in `wakeups.json`. Only then does it
-append a `wakeup_handed` line to each run's log, so a failed append
-loses a line and never prints one twice.
+needed rebase needs every card and every log, and comes from the
+branch check that [board](board.md#how-the-parts-work-together)
+explains. A source left out keeps its saved state for a later scan.
+Each other source finds its wakeups and names the runs that get each.
+`find_owning_run` gives the run that had the session, and
+`find_reading_run` passes its lines to a run that adopted it. The scan
+keeps the first wakeup of each ID that an open run takes, and records
+those in `wakeups.json`. Only then does it append a `wakeup_handed`
+line to each run's log, so a failed append loses a line and never
+prints one twice.
 
 To add a kind of wakeup, add a `Wakeup` value and its ID in
 `shared/wakeups.rs`, and its line in `format_wakeup_line` and its JSON

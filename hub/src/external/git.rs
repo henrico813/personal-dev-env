@@ -1,4 +1,4 @@
-//! Finds a card's linked worktrees and their unsaved work. No fetch
+//! Finds a card's worktrees, unsaved work and merge state. No fetch
 //! runs, so a branch pushed from elsewhere looks unpushed and its
 //! session stays.
 //!

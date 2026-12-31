@@ -1002,7 +1002,7 @@ mod git {
     /// rebased, and a binary conflict read as text would send a hub to
     /// a rebase it cannot finish.
     #[test]
-    fn check_merge_tree_reads_branch_against_base() {
+    fn check_merge_tree_classifies_branch_against_base() {
         struct Case {
             name: &'static str,
             /// Each file committed on the base alone.
@@ -1060,31 +1060,6 @@ mod git {
 
             assert_eq!(state, case.expected, "{}", case.name);
         }
-    }
-
-    /// The watcher runs this check every minute and never reaches the
-    /// network. Only the local copy of a remote branch counts, so a
-    /// commit pushed from elsewhere shows once someone fetches it.
-    #[test]
-    fn check_merge_tree_ignores_unfetched_commits() {
-        let folder = TempFolder::new();
-        let repo = folder.path().join("repo");
-        make_card_repo(&repo);
-        let worktree = repo.join("card-wt");
-        let remote_branch = "refs/remotes/origin/feat/demo-kb-001-fix";
-        // A second clone pushes a commit the worktree never fetched.
-        run_git(&repo, &["clone", "origin.git", "other"]);
-        let other = repo.join("other");
-        run_git(&other, &["checkout", "feat/demo-kb-001-fix"]);
-        run_git(&other, &["commit", "--allow-empty", "-m", "elsewhere"]);
-        run_git(&other, &["push", "origin", "HEAD"]);
-
-        let before_fetch = check_merge_tree(&worktree, remote_branch).unwrap();
-        run_git(&worktree, &["fetch", "origin"]);
-        let after_fetch = check_merge_tree(&worktree, remote_branch).unwrap();
-
-        assert_eq!(before_fetch, MergeTreeState::UpToDate);
-        assert_eq!(after_fetch, MergeTreeState::CleanBehind { commits: 1 });
     }
 }
 

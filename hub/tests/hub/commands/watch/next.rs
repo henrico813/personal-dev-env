@@ -897,6 +897,18 @@ fn run_next_prints_wakeup_once() {
             json!({"kind": "capacity_available", "active": 2, "limit": 3, "ready_todo": 4}),
             "capacity available: 2 of 3 active, 4 ready (hub -)",
         ),
+        (
+            "rebase-behind",
+            json!({"kind": "rebase_needed", "card": "DEMO-12", "base_commit": "0a1b2c3",
+                "state": {"clean_behind": {"commits": 3}}}),
+            "rebase needed DEMO-12: behind by 3 (hub -)",
+        ),
+        (
+            "rebase-text-conflict",
+            json!({"kind": "rebase_needed", "card": "DEMO-13", "base_commit": "0a1b2c3",
+                "state": {"text_conflict": {"files": ["a.rs", "b.rs"]}}}),
+            "rebase needed DEMO-13: conflict (2 files) (hub -)",
+        ),
     ];
 
     for (case_name, wakeup, line) in cases {
@@ -915,38 +927,6 @@ fn run_next_prints_wakeup_once() {
         assert_eq!(first, line, "{case_name}");
         assert_eq!(second, "timeout (hub -)", "{case_name}");
     }
-}
-
-/// A hub acts on the rebase line alone, so the line must name the
-/// card and say how its branch stands. A conflict printed as `behind`
-/// would have the hub expect a rebase that needs no hand edits.
-#[test]
-fn run_next_prints_rebase_line() {
-    let test_tools = TestTools::new();
-    // A scan hands each rebase with the state it read and the base's
-    // commit.
-    let make_handed = |card: &str, state: Value| {
-        json!({"at": "2026-11-12T08:30:00Z", "event": "wakeup_handed",
-            "id": format!("rebase-needed:{card}:0a1b2c3"),
-            "wakeup": {"kind": "rebase_needed", "card": card, "state": state,
-                "base_commit": "0a1b2c3"}})
-    };
-    let behind = make_handed("DEMO-12", json!({"clean_behind": {"commits": 3}}));
-    let conflict = make_handed(
-        "DEMO-13",
-        json!({"text_conflict": {"files": ["a.rs", "b.rs"]}}),
-    );
-    fs::write(
-        test_tools.run_path().join("events.jsonl"),
-        format!("{behind}\n{conflict}\n"),
-    )
-    .unwrap();
-
-    let first = check_once(&test_tools);
-    let second = check_once(&test_tools);
-
-    assert_eq!(first, "rebase needed DEMO-12: behind by 3 (hub -)");
-    assert_eq!(second, "rebase needed DEMO-13: conflict (2 files) (hub -)");
 }
 
 /// A worker that ignores a second prod, for a later report it owes,

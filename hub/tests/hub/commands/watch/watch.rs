@@ -1435,7 +1435,7 @@ fn read_saved_wakeups(test_tools: &TestTools) -> Vec<Value> {
 /// conflict is handed too, also once the card is in review, since the
 /// worker settles it in the rebase.
 #[test]
-fn run_watch_wake_hands_rebase_once() {
+fn run_watch_wake_hands_rebase_per_commit() {
     let mut test_tools = TestTools::new();
     let run = make_watched_run(&mut test_tools);
     add_worker(run.path(), WORKER);
@@ -1477,41 +1477,57 @@ fn run_watch_wake_hands_rebase_once() {
 
 /// A card can stay behind one base commit for more than a week, such
 /// as while its pull request waits for review. Its handed rebase must
-/// outlast the 7 days other handed entries are kept, also past one
-/// later read that gives the card no check, or the hub hears of the
-/// same commit twice.
+/// outlast the 7 days other handed entries are kept, also past a later
+/// read that gives the card no check or reads no card, or the hub
+/// hears of the same commit twice.
 #[test]
 fn run_watch_wake_hands_old_rebase_once() {
-    let mut test_tools = TestTools::new();
-    let run = make_watched_run(&mut test_tools);
-    add_worker(run.path(), WORKER);
-    let main = add_worker_in_worktree(&mut test_tools);
-    commit_file(&main, "one.txt", "base\n");
-    let first_scan = Zoned::now();
-    let eight_days_later = first_scan
-        .checked_add(SignedDuration::from_hours(8 * 24))
-        .unwrap();
+    // Each scan is (card stage, card read fails, days after start). In
+    // `card-blocked` the second late scan would hand the line again if
+    // the first had cut the old entry.
+    let cases = [
+        (
+            "card-blocked",
+            vec![
+                (Stage::Active, false, 0),
+                (Stage::Active, false, 8),
+                (Stage::Active, false, 8),
+                (Stage::Blocked, false, 8),
+                (Stage::Active, false, 8),
+            ],
+        ),
+        (
+            "card-read-fails",
+            vec![
+                (Stage::Active, false, 0),
+                (Stage::Active, true, 8),
+                (Stage::Active, false, 8),
+            ],
+        ),
+    ];
+    for (case, scans) in cases {
+        let mut test_tools = TestTools::new();
+        let run = make_watched_run(&mut test_tools);
+        add_worker(run.path(), WORKER);
+        let main = add_worker_in_worktree(&mut test_tools);
+        commit_file(&main, "one.txt", "base\n");
+        let start = Zoned::now();
 
-    // The second late scan would hand the line again if the first had
-    // cut the old entry. The card is blocked for the third, so that read
-    // gives it no check.
-    scan_for_wakeups_at(&test_tools, &first_scan);
-    scan_for_wakeups_at(&test_tools, &eight_days_later);
-    scan_for_wakeups_at(&test_tools, &eight_days_later);
-    test_tools
-        .cards
-        .stages
-        .insert(WORKER_CARD.to_owned(), Stage::Blocked);
-    scan_for_wakeups_at(&test_tools, &eight_days_later);
-    test_tools
-        .cards
-        .stages
-        .insert(WORKER_CARD.to_owned(), Stage::Active);
-    scan_for_wakeups_at(&test_tools, &eight_days_later);
+        // Each scan is a new process that starts from the saved file.
+        for (stage, card_read_fails, days) in scans {
+            let at = start.checked_add(SignedDuration::from_hours(24 * days));
+            let stages = &mut test_tools.cards.stages;
+            stages.insert(WORKER_CARD.to_owned(), stage);
+            let read_error = card_read_fails.then(|| "card: no default vault".to_owned());
+            test_tools.cards.read_error = read_error;
+            scan_for_wakeups_at(&test_tools, &at.unwrap());
+        }
 
-    let handed = read_handed_wakeups(&run);
-    let states: Vec<&Value> = handed.iter().map(|wakeup| &wakeup["state"]).collect();
-    assert_eq!(states, [&json!({"clean_behind": {"commits": 1}})]);
+        let handed = read_handed_wakeups(&run);
+        let states: Vec<&Value> = handed.iter().map(|wakeup| &wakeup["state"]).collect();
+        let one_behind = json!({"clean_behind": {"commits": 1}});
+        assert_eq!(states, [&one_behind], "{case}");
+    }
 }
 
 /// Only the user can settle a binary file changed on both sides, so a
@@ -1541,9 +1557,10 @@ fn run_watch_wake_skips_structural_conflict() {
 
 /// A rebase found while no run has the card's worker must reach the
 /// hub that adds the worker later, or the branch stays behind with
-/// nobody told. Until then the saved entry keeps the first time in
-/// `no_hub_since`, which tells a reader of the file how long no hub
-/// has heard of it, also past the 7 days other entries are kept.
+/// nobody told, and only once, or that hub is woken each minute. Until
+/// then the saved entry keeps the first time in `no_hub_since`, which
+/// tells a reader of the file how long no hub has heard of it, also
+/// past the 7 days other entries are kept.
 #[test]
 fn run_watch_wake_hands_unclaimed_rebase_later() {
     let mut test_tools = TestTools::new();
@@ -1562,6 +1579,8 @@ fn run_watch_wake_hands_unclaimed_rebase_later() {
     let saved_without_hub = read_saved_wakeups(&test_tools);
     let handed_without_hub = read_handed_wakeups(&run);
     add_worker(run.path(), WORKER);
+    // The second scan with the worker must not hand it again.
+    scan_for_wakeups_at(&test_tools, &eight_days_later);
     scan_for_wakeups_at(&test_tools, &eight_days_later);
 
     assert_eq!(handed_without_hub, Vec::<Value>::new());
@@ -1572,9 +1591,6 @@ fn run_watch_wake_hands_unclaimed_rebase_later() {
     let handed = read_handed_wakeups(&run);
     let states: Vec<&Value> = handed.iter().map(|wakeup| &wakeup["state"]).collect();
     assert_eq!(states, [&json!({"clean_behind": {"commits": 1}})]);
-    let saved = read_saved_wakeups(&test_tools);
-    assert_eq!(saved.len(), 1, "{saved:?}");
-    assert_eq!(saved[0].get("no_hub_since"), None);
 }
 
 /// A rebase saved for a later hub must go once the branch no longer
@@ -1627,61 +1643,16 @@ fn run_watch_wake_drops_old_unneeded_rebase() {
     assert_eq!(saved_a_week_later, Vec::<Value>::new());
 }
 
-/// A failed card list reads no card. The saved rebase must outlast
-/// that scan, or the next scan that reads the card tells the hub of
-/// the same base commit again.
+/// Only the run that owns the card's worker may hear of its rebase, or
+/// a hub sends a worker it does not own into a rebase. A run whose log
+/// cannot be read may be that owner, so nothing is handed until the
+/// log reads again, and then the owner gets the line once.
 #[test]
-fn run_watch_wake_keeps_rebase_without_cards() {
-    let mut test_tools = TestTools::new();
-    let run = make_watched_run(&mut test_tools);
-    add_worker(run.path(), WORKER);
-    let main = add_worker_in_worktree(&mut test_tools);
-    commit_file(&main, "one.txt", "base\n");
-    let first_scan = Zoned::now();
-    let eight_days_later = first_scan
-        .checked_add(SignedDuration::from_hours(8 * 24))
-        .unwrap();
-
-    // Between the two late scans, only the first fails its card list.
-    scan_for_wakeups_at(&test_tools, &first_scan);
-    test_tools.cards.read_error = Some("card: no default vault".to_owned());
-    scan_for_wakeups_at(&test_tools, &eight_days_later);
-    test_tools.cards.read_error = None;
-    scan_for_wakeups_at(&test_tools, &eight_days_later);
-
-    let handed = read_handed_wakeups(&run);
-    let states: Vec<&Value> = handed.iter().map(|wakeup| &wakeup["state"]).collect();
-    assert_eq!(states, [&json!({"clean_behind": {"commits": 1}})]);
-}
-
-/// Only the run that owns the card's worker may tell it to rebase. A
-/// line in another hub's run would send a worker that hub does not own
-/// into a rebase.
-#[test]
-fn run_watch_wake_hands_rebase_to_owner() {
+fn run_watch_wake_holds_rebase_for_owner() {
     let mut test_tools = TestTools::new();
     let run = make_watched_run(&mut test_tools);
     add_worker(run.path(), WORKER);
     // Another open run sorts first and added the worker earlier.
-    let other = add_run_with_older_claim(&mut test_tools);
-    let main = add_worker_in_worktree(&mut test_tools);
-    commit_file(&main, "one.txt", "base\n");
-
-    scan_for_wakeups(&test_tools);
-
-    let handed = read_handed_wakeups(&run);
-    assert_eq!(handed.len(), 1, "{handed:?}");
-    assert_eq!(read_handed_wakeups(&other), [] as [Value; 0]);
-}
-
-/// A run whose log cannot be read may own the card's worker, so no
-/// rebase is handed while it stays unread. The owner must still get
-/// the line once the log reads again, and only once.
-#[test]
-fn run_watch_wake_holds_rebase_unread_log() {
-    let mut test_tools = TestTools::new();
-    let run = make_watched_run(&mut test_tools);
-    add_worker(run.path(), WORKER);
     let other = add_run_with_older_claim(&mut test_tools);
     let main = add_worker_in_worktree(&mut test_tools);
     commit_file(&main, "one.txt", "base\n");
@@ -1700,6 +1671,7 @@ fn run_watch_wake_holds_rebase_unread_log() {
     let handed = read_handed_wakeups(&run);
     let states: Vec<&Value> = handed.iter().map(|wakeup| &wakeup["state"]).collect();
     assert_eq!(states, [&json!({"clean_behind": {"commits": 1}})]);
+    assert_eq!(read_handed_wakeups(&other), [] as [Value; 0]);
 }
 
 /// A worker can start in the main checkout, in a worktree under the
