@@ -5,7 +5,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
 )
+
+// Starts pde-pr-approve as the approval popup, as the Herdr plugin manifest
+// runs it.
+const PopupFlag = "--herdr-popup"
 
 type Popup struct {
 	PID       int    `json:"pid"`
@@ -56,4 +64,41 @@ func RemovePopup(pid int) {
 		return
 	}
 	_ = os.Remove(popupPath())
+}
+
+// Reports whether popup names a running approval popup. Other tools, such as
+// comment review, save a name, and a dead popup's PID can be reused, so the
+// process's own arguments decide.
+func IsApprovalPopup(popup Popup) bool {
+	if popup.Name != "" || popup.PID <= 0 {
+		return false
+	}
+	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", popup.PID))
+	if err != nil {
+		return false
+	}
+	return slices.Contains(strings.Split(string(cmdline), "\x00"), PopupFlag)
+}
+
+// Ends an approval popup, waits up to wait for it to exit and reports whether
+// it did. Closing is not an answer, so the requests it showed
+// stay pending.
+func ClosePopup(popup Popup, wait time.Duration) bool {
+	if !IsApprovalPopup(popup) {
+		return false
+	}
+	if syscall.Kill(popup.PID, syscall.SIGTERM) != nil {
+		return false
+	}
+	deadline := time.Now().Add(wait)
+	for IsApprovalPopup(popup) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// SIGTERM skips the popup's own removal, and a kept marker would stop the
+	// new popup from saving its own.
+	RemovePopup(popup.PID)
+	return true
 }

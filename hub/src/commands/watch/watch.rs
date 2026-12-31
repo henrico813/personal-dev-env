@@ -7,7 +7,8 @@ use crate::commands::cli::RunArg;
 use crate::commands::invocation::Invocation;
 use crate::shared::{HubError, Outcome};
 use crate::watch::jobs::{self, JobPaths, RunBy};
-use crate::watch::{self, WatchOptions, WatchStart};
+use crate::watch::share::SharePaths;
+use crate::watch::{self, WatchOptions, WatchStart, wakeups};
 
 #[derive(clap::Args)]
 pub struct WatchArgs {
@@ -59,6 +60,15 @@ pub enum WatchStep {
         #[arg(long, hide = true)]
         by_watch: bool,
     },
+    /// Hand each hub its new wakeups
+    ///
+    /// Reads the board once and hands each running hub the changes it
+    /// must hear of, which are a pull request whose checks turned to
+    /// fails, a finished approval request and a freed worker slot. hub
+    /// next prints each once. The watch starts it each minute. When
+    /// another scan runs, it prints "a scan already runs".
+    #[command(after_help = "Example: hub watch wake")]
+    Wake,
 }
 
 pub fn run(args: &WatchArgs, invocation: &Invocation<'_>) -> Result<Outcome, HubError> {
@@ -80,6 +90,10 @@ pub fn run(args: &WatchArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hub
                 notifier: PathBuf::from("moshi-hook"),
                 program: invocation.find_this_program()?,
                 jobs: find_job_paths(&invocation.home, tools.state_folder),
+                share: SharePaths {
+                    share_file: invocation.home.join(".config/pde/hub-share.toml"),
+                    clear_log: tools.state_folder.join("hub/share-clear.log"),
+                },
             };
             // The watch log, or systemd's journal, gets this output.
             watch::run_watch(tools, &options, &mut io::stderr())
@@ -95,6 +109,11 @@ pub fn run(args: &WatchArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hub
                 invocation.now.timestamp(),
                 &stop,
             )
+        }
+        WatchStep::Wake => {
+            let runs_folder = &invocation.local_state;
+            // The watch's `wake.log` gets this output.
+            wakeups::run_watch_wake(tools, runs_folder, &invocation.now, &mut io::stderr())
         }
     }
 }

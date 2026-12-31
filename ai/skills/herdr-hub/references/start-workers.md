@@ -11,6 +11,7 @@ worker.
 - When the start fails after the move
 - A shared workspace
 - Every other worker
+- An Antigravity worker
 - What both commands do
 
 ## A todo card
@@ -148,6 +149,7 @@ handoff holds, so each starts with `hub launch`:
 - A card that is not todo, such as an active card whose worker
   stopped.
 - A successor, whose handoff the worker it replaces writes.
+- A worker that runs Antigravity, as "An Antigravity worker" says.
 - A todo card that a handoff paused. Pass the path its `hub start`
   refusal printed as `<handoff>`, and write no new handoff, since a
   new one would drop what the paused session left.
@@ -163,6 +165,38 @@ the current folder, so run it from the folder the worker belongs in,
 such as the repository of its work.
 
 An auto run's workers start as `auto-run` says.
+
+## An Antigravity worker
+
+Read this when the user or a handoff asks for a worker that runs
+Antigravity, Google's coding agent, in place of OpenCode. Its command
+and its kind in Herdr and in `hub launch` are both `agy`.
+
+- Write its handoff and start it with the `hub launch` command of "Every
+  other worker", and add `--harness agy`. `hub start` always starts
+  OpenCode, so a todo card's agy worker starts this way too. `--harness`
+  takes `opencode`, the default, or `agy`.
+- `hub launch` adds Antigravity's approval and trust flags itself.
+  The worker then stops at no permission prompt and no folder trust
+  question, even in a new worktree. Pass no approval flags yourself.
+  It also sends `/rename` to title the session. When a prompt still
+  shows, treat the worker as blocked, as for any other worker.
+- Without `--model`, `hub launch` picks an `agy` worker's model by
+  `model-routing` for the job kind in `--kind`, `orchestrator` by
+  default, such as `code-review` for a reviewer. Pass
+  `--model <name>` only for a model the user names.
+- Herdr gives an `agy` worker no session ID, so `hub launch` skips
+  `card link --session`. The card's `sessions` list has no entry for
+  it; find the worker by its agent name, which starts with the card's
+  key.
+- An `agy` worker's CTX in `hub status` is `-`, so the 150k check
+  cannot tell you when it should hand off. Ask it to hand off at the
+  end of each pull request instead.
+- `hub alive` needs a session ID, so it cannot check the worker. Read
+  its pane with `herdr agent read <name>`, and report it dead only
+  when the pane shows that Antigravity has exited.
+- Everything else, such as `HUB_RUN` and `hub report`, works as for
+  an OpenCode worker.
 
 ## What both commands do
 

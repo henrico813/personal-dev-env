@@ -215,6 +215,9 @@ It prints one line, or two with a warning, and exits 0. Each report version, blo
 | `report NAME (hub 131k)` | NAME wrote a report. |
 | `missed report NAME (hub 131k)` | The report waited 10 minutes with no `next` line. |
 | `blocked NAME (hub 131k)` | NAME waits for the user. |
+| `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that card DEMO-12 links turned to fails. |
+| `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. |
+| `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. |
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
@@ -454,13 +457,17 @@ of either is damaged, and with `--retry`.
 `hub approval prepare|run` is the approval adapter of the tool
 `hub-rules`, which a registry file names, as
 `pdev/docs/reference/adapter-registry.md` says. No person and no
-agent types it. `hub rules add`, `change`, `end` and `import` file
-their change under that tool with
-`request`, the program of pdev, the approval gate. They hand the
-change over on standard input, so no request file is left in the run
-folder. pdev then starts `hub approval prepare` to check the change
-and build the card, asks the user, and starts `hub approval run` once
-after a yes. `prepare` checks each input the same, whoever filed it.
+agent types it. Hub picks the adapter by the call's action. The
+tables above describe the rules actions, and the action
+`start-auto-run` follows at the end of this section.
+
+`hub rules add`, `change`, `end` and `import` file their change under
+`hub-rules` with `request`, the program of pdev, the approval gate.
+They hand the change over on standard input, so no request file is
+left in the run folder. pdev then starts `hub approval prepare` to
+check the change and build the card, asks the user, and starts
+`hub approval run` once after a yes. `prepare` checks each input the
+same, whoever filed it.
 
 pdev sends `prepare` an action and one JSON object with lists of whole
 lines, such as `{"add": ["- keep app logs for a day"]}`, and the
@@ -503,6 +510,41 @@ any character, such as a character outside ASCII.
 `run` follows no symbolic link at `rules-archive.md`, at
 `rules.md.lock` or at the temporary file it writes `rules.md` through.
 A link put at the first two after the checks stops the run.
+
+`hub auto approve` files an auto run under the tool `hub-rules`, with
+the action `start-auto-run`. Its request file is one JSON object
+with `run_md`, the whole text of `run.md`, and `asked`, the time of
+the ask. `request` answers the same bytes with a saved result for 4
+hours, so the time makes each new ask a new request.
+
+For that action, `prepare` refuses:
+
+- A folder that is no `herdr-hub.*` folder right in `~/.local/state`.
+- A run folder that holds `approved.md`.
+- A `run_md` that is not the text of the folder's `run.md`.
+- A `run.md` with no `# Auto run N` title, no `Run tier:` line that
+  names T1, T2 or T3, or no card under `## Run`.
+
+It does not read the board, since `card list` can take longer than
+the 15 seconds pdev gives `prepare`. `hub auto approve` checks the
+cards' stages before it files the request.
+
+The card has the label `Hub`, the action `start auto run` and the
+run's number as its target. It has no place, since the number names
+the run. Its subject holds the tier, the count and the key of each
+card under `## Run`, such as `T1, 2 cards: DEMO-007, DEMO-011`, and
+is asked on the phone. The popup's preview shows one row for each
+card, cut to 37 characters with `...` at its end. The preview holds
+four rows. When the run has more cards, the fourth row reads
+`(N more cards; v shows all)`. The full text is `run.md in DIR`, then
+`run.md` whole.
+
+`run` repeats every check of `prepare`. It then writes `approved.md`,
+which holds `# Auto run N approved`, an `Approved:` line with the
+time, an `Approval request:` line with the request's ID, and the text
+of `run.md`. It replies `approved run N: K cards`. When a check
+fails, it writes nothing and replies with a nonzero `exit` and
+`unchanged`.
 
 ### brief
 
@@ -752,8 +794,39 @@ Longest gap 111 min (base 60)
 | Exit | Line | When |
 | --- | --- | --- |
 | 2 | `hub knows no program whose session IDs look like ID; pass --program` | The shape of ID cannot tell its program, and `--program` is not given. |
-| 3 | A `hub: ` line that gives the reason | No session is named and none is found. |
-| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, or the program's data cannot be read. |
+| 3 | A `hub: ` line that gives the reason | No session is named and none is found, or `--card` names a key no card has. |
+| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, the program's data cannot be read, or with `--card` the card cannot be read. |
+
+- `--card KEY` prints one such line for each session of the card,
+  oldest first, and nothing for a card with no sessions. A session
+  its program no longer has is left out and named on standard error.
+
+### timeline
+
+```text
+state: in_progress, next: wait_worker
+2026-12-14       active: by worker-1
+2026-12-14 09:00 merge_wait_told card=DEMO-KB-007 why=checks
+2026-12-14 09:30 delivered name=demo-kb-007-impl via=prompt
+```
+
+| Line | When |
+| --- | --- |
+| `state: in_progress, next: wait_worker` | The first line: the card's state now, as one board read gives it. It holds the `readiness` word of `hub board --json`, then the `next:` line of the card's details page. A done or dropped card has none. When the board cannot be read, as without Herdr, the line is left out and standard error says why. |
+| `2026-12-14       active: by worker-1` | One line of the card's Log: its day, a blank time, then its text. A Log line has no time, so a day's Log lines come before that day's events. |
+| `2026-12-14 09:30 delivered name=demo-kb-007-impl via=prompt` | One event about the card from a run's `events.jsonl`: its local time, its event word, then each other field as `name=value`, with a list of texts joined by commas. A field whose value is an object, null, an empty list or a list that holds anything but texts is left out. An event is about the card when its `card` field is KEY, or when it names a session of the card: one the card's Log links, or one whose name starts with the key in any case. |
+
+| With | It prints |
+| --- | --- |
+| `--json` | One JSON object per line. The state line is `{"state":CARD}`, where CARD is the card's object in the `cards` list of `hub board --json`. A Log line is `{"day":"2026-12-14","log":"active: by worker-1"}`, and an event is the object of its `events.jsonl` line, with every field. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no card KEY` | No card has KEY. |
+| 1 | A `hub: ` line that gives the reason | The card or a run folder cannot be read. |
+
+- The last 7 days are today and the 7 days before it, by local day.
+  A card with nothing in them prints only its state line.
 
 ### usage
 
@@ -788,6 +861,7 @@ Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ projec
 | SESSION | `-` when no live session filed the request. |
 | AGE | Counts from the last change. |
 | SUMMARY | From the `card` object every tool saves in its request file: the tool's label when the card has one, the action and its target, then the place. A card with a label and no action shows `Tracker, PROJ project`. It is `-` for a file with no card or an empty one. `--json` gives it under the `summary` key. |
+| `time_left` | `--json` only. How long a pending request has before it expires, such as `3h55m`. `null` for a request in any other state, and when the hub cannot read when the request last changed. |
 | `No requests from live sessions in the last day.` | There are no rows. |
 | `requests: N files did not parse` | A last line, which names unreadable files. |
 
@@ -931,21 +1005,25 @@ card list shows no KEY, so no card is linked
 
 | Line or text | When |
 | --- | --- |
-| `started NAME (PANE) on MODEL` | The worker started. |
+| `started NAME (PANE) on MODEL` | The worker started. With `--harness agy` it reads `started NAME (PANE) in agy on MODEL`. Without `--model`, MODEL is the one the routing script picks for `--kind`, `orchestrator` by default. |
 | `new workspace LABEL` | Only when it made a workspace. |
 | `card list shows no KEY, so no card is linked` | Only when NAME holds a key that no card has. |
-| `Handoff PATH` | A note the card gets, with the worker's session. `notes.md` gets a line too. |
-| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, and Pi as `--name`. |
+| `the session has no title, since /rename failed: REASON` | Only for an agy worker whose `/rename` failed. The launch goes on. |
+| `Handoff PATH` | A note the card gets, with the worker's session. An agy worker's card gets no session, since Herdr reports no session ID for agy. `notes.md` gets a line too. |
+| The session's title | NAME and then the card's title, or for work with no card the first `# ` heading of HANDOFF, without a leading `Handoff:`. The words after NAME end at the last whole word within 48 characters, and a HANDOFF with no heading gives NAME alone. OpenCode takes the title as `--title` of PDE's `opencode` launcher, Pi as `--name`, and agy as `/rename`, sent before the handoff prompt. |
 
 | Exit | Line | When | Next step |
 | --- | --- | --- | --- |
-| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. | |
+| 2 | `--model is required for an OpenCode worker` | `--harness opencode` without `--model`. | |
+| 2 | `--kind needs --harness agy` | `--kind` for an OpenCode worker. | |
+| 1 | The routing script's message after its path | With `--harness agy` and no `--model`, before it changes anything, when the script finds no model, such as when `agy models` lists none of the kind's models. | Launch again once a model is back, or pass `--model`. |
+| 3 | A line that names the cause | Before it changes anything, when HANDOFF does not exist, a live agent is named NAME, or work with no card runs outside the hub's pane. With `--harness agy`, also when the current folder's path is not UTF-8. | |
 | 1 | `card`'s message | `card` refuses the move to active, such as past the active limit. Nothing changed. | |
 | The failed step's | `moved KEY to active, but REASON` | A failure after the move. | |
 | The failed step's | `started NAME, sent the handoff prompt, added the card note, but REASON` | A failure after the start. The line lists each later step that finished. | The hub does the rest by hand. Running it again refuses, since NAME already runs. |
 | 3 | A line that names the cause | With `--successor`, before it changes anything, outside OpenCode, or when no live agent runs the caller's session or that session has no reply to take its model from. | |
 | 3 | `hub cannot launch a successor from a Pi session yet` | With `--successor`, for a Pi caller. | |
-| 2 | An `error:` line | `--successor` with `--model` or `--workspace`. | |
+| 2 | An `error:` line | `--successor` with `--harness`, `--model` or `--workspace`. | |
 
 ### watch
 
@@ -955,12 +1033,15 @@ card list shows no KEY, so no card is linked
 | `hub watch runs; it watches the workers of NAME` | `watch start` found a watch that runs on this machine. |
 | `job clean ok` | `watch job clean` ran the job. The last word says how it ended. A run past its timeout ends `timed_out`, and one whose runner got a signal is recorded as `interrupted`. |
 | `job NAME already runs` | `watch job NAME` found the job running. |
+| `a scan already runs` | `watch wake` found another scan running. |
 
 | Exit | Line | When |
 | --- | --- | --- |
 | 3 | `hub watch reads only DIR/herdr-hub.* folders` | `watch start` with any other run folder. |
 | 3 | `hub watch run did not start: REASON` | `watch start` could not start the watch. |
 | 0 | `job NAME` and how it ended | `watch job`, however the job ends. |
+| 0 | nothing, or `a scan already runs` | `watch wake`, also when Herdr or the board read fails. |
+| 1 | `hub: REASON` | `watch wake` could not read or write a file of its own, list the runs folder, read the request folder or write a run's log. |
 
 The watch is one program per machine, outside every chat. Every 5
 seconds it reads each `~/.local/state/herdr-hub.*` run that has a
@@ -1030,11 +1111,12 @@ machines' agents through its own filter.
 
 The watch also runs the jobs in `~/.config/pde/hub-jobs.toml`.
 chezmoi installs that file from `chezmoi/dot_config/pde/hub-jobs.toml`
-with one job, `clean`, which runs `hub clean --open-runs` every 30
-minutes. An edit to the installed file is lost at the next
-`pde-installer install`, so edit the repository's copy and install
-it. The watch reads the file again each minute, so a change needs no
-restart. Each `[[job]]` table has these fields, and no others:
+with two jobs. `prs` runs `prs refresh` every 10 minutes, and `clean`
+runs `hub clean --open-runs` every 30 minutes. An edit to the
+installed file is lost at the next `pde-installer install`, so edit
+the repository's copy and install it. The watch reads the file again
+each minute, so a change needs no restart. Each `[[job]]` table has
+these fields, and no others:
 
 - `name`: 1 to 32 lowercase letters, digits and hyphens. No two jobs
   may share a name.
@@ -1042,9 +1124,41 @@ restart. Each `[[job]]` table has these fields, and no others:
   as `24h`, since `1d` does not parse.
 - `run`: the program and its arguments, run with no shell. The
   watch's runs look the program up on the `hub-watch` unit's `PATH`,
-  `~/.local/bin:/usr/local/bin:/usr/bin:/bin`, so a program in any
-  other folder needs its full path.
+  `~/.local/bin:~/.local/share/aquaproj-aqua/bin:/usr/local/bin:/usr/bin:/bin`,
+  so a program in any other folder needs its full path. The `gh` in
+  `~/.local/bin` is a wrapper that runs aqua's `gh`.
 - `timeout`: how long a run may take, `10m` when left out.
+- `idle_for`: optional. The watch starts the job only after no
+  session on this PC has worked for this long, such as `1h`. Hub
+  sessions do not count, but every other session on this PC does,
+  also one that no hub started.
+  The count starts again when the watch restarts, and when a check
+  fails, as it does while Herdr cannot list its agents.
+- `quiet_hours`: optional. The watch does not start the job between
+  these two local times, such as `"22:00-07:00"`.
+- `when_away`: optional. With `true`, the watch starts the job only
+  while the user is away.
+
+A job the watch holds back stays due, and starts in the first minute
+each key it names allows. `hub watch job NAME` runs it at once.
+This job runs once a day, on an idle PC, in the daytime, while the
+user is away:
+
+```toml
+[[job]]
+name = "tidy"
+every = "24h"
+run = ["hub", "clean", "--open-runs"]
+idle_for = "1h"
+quiet_hours = "22:00-07:00"
+when_away = true
+```
+
+An older `hub` treats the three keys as unknown fields, and an older
+`prs` has no `refresh`. To go back to an older version, install it as
+usual and change nothing by hand. `pde-installer install` runs
+`chezmoi apply --force`, which puts back that version's job file,
+with no `prs` job and none of the three keys.
 
 A file that does not parse, an unknown field, a bad value or a name
 that comes twice stops every job, not just one. The watch log says
@@ -1078,7 +1192,54 @@ The runner's files are in `~/.local/state/pde/hub/jobs/`:
 The first run that does not end `ok` sends the phone
 `hub job NAME failed`, and the first `ok` run after that sends
 `hub job NAME works again`. A job that keeps failing sends nothing
-more.
+more. `prs refresh` tries a failed fetch once more after 5 seconds, so
+a brief GitHub or network failure sends nothing. A longer outage
+still sends `hub job prs failed`, then `hub job prs works again`.
+
+The watch also clears a network share that hangs, when
+`~/.config/pde/hub-share.toml` names a probe and a clear command.
+Without that file it does nothing. The file has two fields, each a
+program and its arguments, run with no shell:
+
+```toml
+probe = ["cat", "/media/share/.hub-probe/probe.txt"]
+clear = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "nas", "sudo", "-n", "/usr/local/bin/endsmbsession"]
+```
+
+chezmoi does not install this file, since its values differ on each
+machine. [Clear a hung share](../how-to/clear-hung-share.md) sets it
+up for a Synology NAS. The watch reads the file each minute, so a
+change needs no restart.
+
+Each minute the watch starts the probe, unless the last one still
+runs. A probe that runs 30 seconds counts as a miss, and so does each
+later minute it goes on running. After two misses in a row the watch
+runs the clear command and stops it after 30 seconds. Its output goes
+to `~/.local/state/pde/hub/share-clear.log`.
+
+The watch clears at most once in 10 minutes. It counts them from the
+log's modified time, so the wait holds across a restart of the watch.
+One hang gets at most 3 clears; then the watch stops clearing. The
+watch keeps that count in memory, so a restart starts it again. A hang
+ends, and the count starts again, only when a probe exits 0. A probe
+that ends with an error, as a soft mount's read can while the server
+is down, ends no hang.
+
+The phone gets one of these notifications:
+
+- `Hung share not cleared`, with the command's last output line, when
+  the clear command fails.
+- `Hung share not cleared` when the clear command ran and the next
+  probe misses too.
+- `Share clearing stopped` once, when a fourth clear in the same hang
+  would be due.
+- `Share answers again` when a probe exits 0 after a clear.
+
+A share file that does not parse, and a probe that ends with an
+error, such as for a missing probe file, each add one line to the
+watch log. The check runs on a thread of its own, so a `card` call
+that waits on the hung share does not hold up the clear. When that
+thread ends, the watch log gets `share check stopped`.
 
 ### clean
 
@@ -1192,7 +1353,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
 | 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
 | 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
-| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
+| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. A card's page ends with a `TIMELINE` block of the Log and event lines `hub timeline KEY` prints, `nothing in the last 7 days` when it has none, or `could not read the timeline: REASON`, and `could not read the card: REASON` when `card show` fails. The board reads the card's note and timeline each time the page opens, never on its 10-second read, and the page shows `reading the timeline` meanwhile, or `reading the card` when it has no note yet. |
 
 Page 5's pull requests come only from the `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card only when the card's `prs:` link names the same repository and number. The read gets the note of every active and in-review card, so each in-review card whose link names an open pull request shows its line. A card whose note cannot be read shows no pull request line, and its pull request is listed under OTHER PULL REQUESTS.
 
@@ -1314,15 +1475,49 @@ describes the element JSON and the rules every such screen follows.
 | `hub auto todo` | The todo cards | They are also written to `todo.md`. |
 | `hub auto todo` | `No todo cards.` | No card is todo. |
 | `hub auto check` | `run N: K cards to run` | `run.md` passed the check. |
-| `hub auto approve N REPLY` | `approved run N: K cards` | REPLY is `approve run N`, so `approved.md` is saved. With `--given`, REPLY must name exactly the cards under `## Run`. |
+| `hub auto approve` | `approved run N: K cards` | The user said yes and `approved.md` is saved, or the run folder already holds `approved.md` for the same `run.md`. |
 | `hub auto now` | `Auto run N`, one line per card and `Questions for you: N` | Written to `brief-now.md` and printed. A card with an open question gets `(needs you)`. |
 | `hub auto now` | `- KEY Q3, asked DATE TITLE` | One for each open question on a card under `## Run`. |
 
 | Exit | Line | When |
 | --- | --- | --- |
-| 3 | One line per problem | `check` found problems in `run.md`. |
-| 3 | A `hub: ` line that gives the reason | `approve` approved nothing. |
+| 3 | One line per problem | `check` found problems in `run.md`, such as no `Run tier:` line that names T1, T2 or T3. |
 | 3 | `the run is not approved; start nothing` | `now` ran before the run was approved. |
+
+`hub auto approve` asks the user to approve `run.md`. The command
+checks the list as `hub auto check` does and files it with `request`, the program of
+pdev, the approval gate. The user answers in the Herdr popup, on
+the phone, or in a terminal with `pde-pr-approve ID`. The card
+shows the run's tier and cards, as [approval](#approval) says.
+After a yes, `hub approval run` writes `approved.md`, and the
+command prints `approved run N: K cards`. For a new request it
+first reads the board with `card list`, which can take half a
+minute. It then waits up to 90 seconds for the answer, and prints
+one line that starts with `hub: ` for each exit but 0:
+
+| Exit | What happened | What to do next |
+| --- | --- | --- |
+| 1 | The approval program is missing, failed or was stopped. | Do what the line says. |
+| 2 | `run.md` fails its check, the request was refused, or `approved.md` holds another list than `run.md`. The user was asked nothing. | Fix what the line names. |
+| 3 | The user has not answered yet. | Run the command again later, or when the user says they answered. Never answer the request yourself. |
+| 4 | The user said no. | Ask the user what to change in `run.md`. |
+| 5 | The user said yes, but `approved.md` was not written, such as when `run.md` changed after the user was asked. | Do what the line says. |
+| 6 | The write of `approved.md` was cut off. | Run the command again. |
+
+When `request` printed the request's ID, the line for exit 3 gives
+the `pde-pr-approve ID` command for a user whom no popup or phone
+question reached. Nothing wakes the hub when the user answers
+later, as for the rules commands.
+
+While an answer is not read, the command keeps its request as
+`approval-request.json` in the run folder, and hands it to `request`
+on standard input. A rerun for the same `run.md` hands over the same
+bytes and reads that answer. An edited `run.md`, and a rerun after
+exit 2, 4, 5 or 6, asks the user again, so it takes no `--retry` as
+the rules commands do. When the run folder holds
+`approved.md`, the command asks nothing. It prints the approval
+when `approved.md` ends with the text of `run.md`, and exits 2
+when `run.md` was edited after the yes.
 
 ## Commands for the user's screen
 

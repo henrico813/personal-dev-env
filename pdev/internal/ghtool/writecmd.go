@@ -179,6 +179,9 @@ func reportOrRunOutput(id string, adapter approval.Runner, output io.Writer) int
 		return result.Exit
 	case approval.OutcomeDeclined:
 		fmt.Fprintf(stderr, "pde-gh-write: declined %s\n", id)
+		if comment := approval.ReadComment(id); comment != "" {
+			fmt.Fprintf(stderr, "pde-gh-write: the user's comment: %s\n", comment)
+		}
 		return exitDeclined
 	case approval.OutcomeInterrupted:
 		fmt.Fprintf(stderr, "pde-gh-write: interrupted %s\n", id)

@@ -257,6 +257,23 @@ mod herdr_cli {
         );
     }
 
+    /// A slash command such as `/rename` starts no turn, so `--wait`
+    /// would time out and fail an Antigravity launch.
+    #[test]
+    fn herdr_cli_prompt_without_wait_omits_wait() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("herdr", OK_ANSWER, "", 0);
+        let herdr = HerdrCli::new(script.clone(), None, folder.path().join("herdr.sock"));
+        let text = "/rename demo-kb-007-agy Retry failed uploads";
+
+        herdr.prompt_without_wait("demo-kb-007-agy", text).unwrap();
+
+        assert_eq!(
+            read_script_calls(&script),
+            [["agent", "prompt", "demo-kb-007-agy", text]]
+        );
+    }
+
     /// `run_handoff` makes a tab with `HUB_RUN` set and starts the next
     /// hub in that tab's pane. A pane ID read from the wrong field, or
     /// the model passed before `--`, starts nothing or the wrong model.
@@ -668,8 +685,9 @@ mod herdr_cli {
 mod card_cli {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
 
-    use hub::external::cards::{CardCli, CardKey, Cards};
+    use hub::external::cards::{CardCli, CardError, CardKey, Cards, SkippedNote};
 
     use super::common::{TempFolder, read_script_calls};
 
@@ -690,6 +708,25 @@ mod card_cli {
             read_script_calls(&script),
             [["note", "--", "DEMO-KB-007", "merged #9"]]
         );
+    }
+
+    /// `hub timeline` and `hub transcript --card` exit 3 for an unknown
+    /// key only when this error names it. Read as any other failure, a
+    /// mistyped key would exit 1 like a broken `card`. Read as an unknown
+    /// key, a broken `card` would tell the user the card does not exist.
+    #[test]
+    fn card_cli_read_card_names_unknown_key() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "card: no card DEMO-KB-005", 1);
+        let broken = folder.write_script("broken-card", "", "card: no default vault", 1);
+        let key: CardKey = "DEMO-KB-005".parse().unwrap();
+
+        let result = CardCli::new(script).read_card(&key);
+        let failed = CardCli::new(broken).read_card(&key);
+
+        assert!(matches!(result, Err(CardError::NoCard(unknown)) if unknown == key));
+        let no_vault = "card: no default vault";
+        assert!(matches!(failed, Err(CardError::Failed(message)) if message == no_vault));
     }
 
     /// A message to a worker with a successor goes to the newest running
@@ -869,6 +906,50 @@ mod card_cli {
         let error = cards.read_board().unwrap_err();
 
         assert_eq!(error.to_string(), "card: no default vault");
+    }
+
+    /// A `card` stuck on a vault note froze the hub, and stuck calls
+    /// piled up behind it. A call past its limit must fail and name the
+    /// command, so the hub goes on without the cards.
+    #[test]
+    fn card_cli_fails_call_that_never_ends() {
+        let folder = TempFolder::new();
+        let script = folder.path().join("card");
+        fs::write(&script, "#!/bin/sh\nexec sleep 600\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let cards = CardCli::new(script).with_call_limit(Duration::from_millis(500));
+        let started = Instant::now();
+
+        let error = cards.read_board().unwrap_err();
+
+        assert_eq!(error.to_string(), "card board gave no answer in 500ms");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// The hub keeps a skipped card's sessions only when it reads the
+    /// skipped entry. The JSON here copies the fields of `card`'s
+    /// `skippedReply`, so a renamed field on either side fails here
+    /// instead of closing workers.
+    #[test]
+    fn card_cli_reads_skipped_notes_from_list() {
+        let folder = TempFolder::new();
+        let card_list = r#"[
+            {"key": "DEMO-KB-001", "stage": "active", "project": "Demo"},
+            {"key": "DEMO-KB-007", "project": "Demo", "skipped": "/v/Demo/DEMO-KB-007 Retry.md"}
+        ]"#;
+        let script = folder.write_script("card", card_list, "", 0);
+
+        let list = CardCli::new(script).list_cards_and_skipped().unwrap();
+
+        let keys: Vec<&str> = list.cards.iter().map(|card| card.key.as_str()).collect();
+        assert_eq!(keys, ["DEMO-KB-001"]);
+        assert_eq!(
+            list.skipped,
+            [SkippedNote {
+                key: "DEMO-KB-007".parse().unwrap(),
+                path: "/v/Demo/DEMO-KB-007 Retry.md".to_owned(),
+            }]
+        );
     }
 }
 

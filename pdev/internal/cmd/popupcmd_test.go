@@ -223,3 +223,63 @@ func answerElsewhere(t *testing.T, id, state string) {
 		t.Fatal(err)
 	}
 }
+
+// After a decline the popup asks why. Enter saves the typed comment with the
+// decline; an empty Enter skips it and still declines. Esc, which an arrow key
+// also sends, must not skip.
+func TestPopupDeclineSavesTypedComment(t *testing.T) {
+	cases := []struct {
+		name, keys, want string
+	}{
+		{name: "typed", keys: "  wrong base\r", want: "wrong base"},
+		{name: "skipped", keys: "\r", want: ""},
+		{name: "arrow key keeps text", keys: "wrong\x1b[D\r", want: "wrong"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			master, layout := queueTwoRequests(t)
+			answerElsewhere(t, approvaltest.MakeRecordID("second"), approval.StateApproved)
+			press := fmt.Sprintf("\x1b[<0;10;%dM", layout.DeclineTop)
+			done := make(chan int, 1)
+			go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
+			approvaltest.ReadUntil(t, master, "Typed:")
+			approvaltest.ShownBeforeAnswer(t, master, "Typed:", done)
+
+			approvaltest.WriteTerminal(t, master, press)
+			approvaltest.ShownBeforeAnswer(t, master, "tap DECLINE again to confirm", done)
+			approvaltest.WriteTerminal(t, master, press)
+			approvaltest.ShownBeforeAnswer(t, master, "Tell the agent why?", done)
+			approvaltest.WriteTerminal(t, master, tc.keys)
+			code := approvaltest.Receive(t, done)
+
+			first, err := approval.LoadRecord(approvaltest.MakeRecordID("first"))
+			if code != 0 || err != nil || first.State != approval.StateDeclined || first.Comment != tc.want {
+				t.Fatalf("exit %d, first = %#v, %v; want declined with comment %q", code, first, err, tc.want)
+			}
+		})
+	}
+}
+
+// The decline waits for the comment, so a phone answer can come first. The
+// popup must then save nothing, or a decline typed late would look accepted.
+func TestPopupCommentYieldsToAnswerElsewhere(t *testing.T) {
+	master, layout := queueTwoRequests(t)
+	answerElsewhere(t, approvaltest.MakeRecordID("second"), approval.StateApproved)
+	press := fmt.Sprintf("\x1b[<0;10;%dM", layout.DeclineTop)
+	done := make(chan int, 1)
+	go func() { done <- approvePopup(approvaltest.MakeRecordID("first")) }()
+	approvaltest.ReadUntil(t, master, "Typed:")
+	approvaltest.ShownBeforeAnswer(t, master, "Typed:", done)
+	approvaltest.WriteTerminal(t, master, press)
+	approvaltest.ShownBeforeAnswer(t, master, "tap DECLINE again to confirm", done)
+	approvaltest.WriteTerminal(t, master, press)
+	approvaltest.ShownBeforeAnswer(t, master, "Tell the agent why?", done)
+
+	answerElsewhere(t, approvaltest.MakeRecordID("first"), approval.StateApproved)
+	code := approvaltest.Receive(t, done)
+
+	first, err := approval.LoadRecord(approvaltest.MakeRecordID("first"))
+	if code != 0 || err != nil || first.State != approval.StateApproved || first.Comment != "" {
+		t.Fatalf("exit %d, first = %#v, %v; want approved with no comment", code, first, err)
+	}
+}

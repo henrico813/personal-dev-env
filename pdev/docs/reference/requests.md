@@ -128,6 +128,7 @@ Status lines on standard error:
 | `pde-gh-write: already ran ID, exit N` | A rerun of a request that ran; the saved `gh` output follows |
 | `pde-gh-write: to ask for approval again` | After `already ran` when `N` is not 0; rerun with `--retry` before `pr` to ask again |
 | `pde-gh-write: declined ID` | A rerun of a declined request; exit 4 |
+| `pde-gh-write: the user's comment:` | After `declined`, when `comment` is set; the line holds what the user typed |
 | `pde-gh-write: interrupted ID` | A rerun of an interrupted request; exit 6 |
 
 ## pde-pr-approve Exit Codes
@@ -193,6 +194,17 @@ through a shim fails at once instead of spinning.
 | `q` | Dismiss: the request stays pending but no longer opens on its own |
 | Esc or an arrow key | Nothing; Esc interrupts the agent and Up recalls its history, so neither dismisses |
 
+After a decline, the popup asks for a comment before it saves the
+decline:
+
+| Input | Effect |
+|---|---|
+| Text, then Enter | Decline and save the text, trimmed, in `comment`; at most 200 characters |
+| Enter with nothing typed, or a tap on `[ SKIP ]` | Decline with no comment |
+| Backspace or Delete | Remove the last typed character |
+| Esc, an arrow key, or a tap elsewhere | Nothing |
+| The request is answered elsewhere or expires | Close the screen; the decline is not saved |
+
 Only the press of a left-button tap counts. Input typed before the screen
 draws is discarded, and taps and Enter are ignored for 600 ms after each
 request appears, while the popup shows `one moment...`. The popup
@@ -227,6 +239,16 @@ the notification. `herdr plugin log list` shows them.
 
 While it runs, `pde-pr-approve --herdr-popup` saves its process ID and
 the workspace ID from `HERDR_PLUGIN_CONTEXT_JSON` in the `open-popup` file and removes it on exit.
+
+When Herdr refuses the popup with `ui_busy` and `open-popup` names a
+running approval popup, the inbox stops that popup's process, removes
+its `open-popup` entry and opens its own in the focused workspace.
+Closing is not an answer, so every request the old popup showed stays
+pending; the inbox shows the oldest one, and a new request's popup shows
+that request first. A new request does the same only when the approval popup is
+in a workspace other than the focused one. Neither closes another
+tool's popup, such as comment review. A process counts as an approval
+popup only when its arguments include `--herdr-popup`.
 
 ### Context Lines
 
@@ -288,7 +310,7 @@ Settings, or Copy mode is open. The notification body then says:
 
 | Body | When |
 |---|---|
-| `Approval waiting: answer the popup in NAME` | `ui_busy`, and `open-popup` names a running approval popup; `NAME` is its workspace label |
+| `Approval waiting: answer the popup in NAME` | `ui_busy`, and `open-popup` names a running approval popup that was not closed, such as one in the focused workspace for a new request; `NAME` is its workspace label |
 | `POPUP is open in NAME. Close it, then press Ctrl+b a` | `ui_busy`, and `open-popup` names a running popup of another PDE tool; `POPUP` is its `name`, such as `Comment review` |
 | `Close the open Herdr popup or menu, then press Ctrl+b a` | `ui_busy` without a running popup in `open-popup` |
 | `Cannot open the approval popup: REASON` | Any other failure, such as no Herdr socket |
@@ -484,6 +506,7 @@ optional. Every tool's record has them:
 | `moshi_pid`, `runner_pid` (optional) | Process IDs of the running phone question and runner |
 | `dismissed` (optional) | Dismissed from the popup |
 | `moshi_error` (optional) | Why the last phone question ended without an answer; cleared when a new one starts |
+| `comment` (optional) | What the user typed in the popup after declining; reruns print it |
 | `session_id` (optional) | OpenCode session that asked |
 | `session_title`, `workspace` (optional) | Herdr agent title and workspace label |
 | `pane_id` (optional) | Herdr pane of the agent that asked |

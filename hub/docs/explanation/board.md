@@ -56,6 +56,11 @@ agent program. So a second thread reads every 10 seconds while the
 first thread draws and takes keys. The live board saves each reading
 and draws the last saved one while its first read runs.
 
+On the live board, opening a card's details page reads that card's
+note and its [timeline](history.md) on a thread of its own, through
+`build_timeline` in `history/card_events.rs`. It reads them each time
+the page opens, and never on the 10-second read.
+
 The SINCE YOU LEFT block lists what happened since the user's last key
 or tap on the board. It does not read [presence](presence.md). Only
 the live board saves that time. The JSON, print, dump and control

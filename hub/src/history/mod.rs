@@ -1,5 +1,7 @@
 //! Reads what the user and sessions did before now.
 
+pub(crate) mod card_events;
+pub mod card_history;
 pub mod model_steps;
 pub mod session_messages;
 pub mod typed_since;

@@ -64,7 +64,7 @@ one used last.
   brief*   What waits on the user
   waiting* Open questions, Q1 to Q9
   rules*   List or change the rules
-  approval Check or write a rule change
+  approval Check or write an approval
   ask      Put a question on a card
   answer   Save the user's answer
   picks    List, add and change picks
@@ -72,8 +72,9 @@ one used last.
   back     Save that the user is back
   typed    Print what the user typed
   week     Count last week's messages
-  transcript Print a session as JSON
+  transcript Print sessions as JSON
   usage    Print a day's model steps
+  timeline Print a card's history
   handoff* Start the next hub
   start*   Put a worker on a todo card
   launch*  Start a worker from a handoff
@@ -287,16 +288,17 @@ a merge, a done card, or never
 (until: card DEMO-KB-007 done)
 (until: never)")]
     Rules(decisions::rules::RulesArgs),
-    /// Check or write a rule change
+    /// Check or write an approval
     ///
     /// The adapter that request, pdev's approval program, starts for a
-    /// change to rules.md. hub rules add, change, end and import file
-    /// such a change, so no person or agent types this command. With
-    /// prepare, it checks the change, which arrives as JSON on
+    /// change to rules.md or the start of an auto run. hub rules add,
+    /// change, end and import, and hub auto approve, file such a
+    /// request, so no person or agent types this command. With
+    /// prepare, it checks the request, which arrives as JSON on
     /// standard input, and builds the card the user reads. With run,
     /// it writes the change after the user's yes. The registry file
-    /// hub-rules.json in
-    /// ~/.config/pde/approval-adapters.d/ names hub as the adapter.
+    /// hub-rules.json in ~/.config/pde/approval-adapters.d/ names hub
+    /// as the adapter of both.
     #[command(after_help = "Example: hub approval prepare \\\n  < call.json")]
     Approval(decisions::approval::ApprovalArgs),
     /// Put a question on a card
@@ -397,7 +399,7 @@ a merge, a done card, or never
     /// It reads only this machine's sessions.
     #[command(after_help = "Example: hub week --send")]
     Week(history::week::WeekArgs),
-    /// Print a session as JSON
+    /// Print sessions as JSON
     ///
     /// Prints one line of JSON with a session's messages, model steps,
     /// tool calls and subagents, from any program hub reads. Without
@@ -408,6 +410,9 @@ a merge, a done card, or never
     /// PI_SESSION_FILE. When neither is set, as in a command a Pi
     /// tool runs, it asks Herdr which session runs in the
     /// HERDR_PANE_ID pane.
+    ///
+    /// With --card it prints one line for each session of that card,
+    /// oldest first. A key no card has exits 3.
     #[command(after_help = "Example: hub transcript")]
     Transcript(history::transcript::TranscriptArgs),
     /// Print a day's model steps
@@ -423,6 +428,14 @@ a merge, a done card, or never
     /// program keeps it.
     #[command(after_help = "Example: hub usage --date 2026-12-16")]
     Usage(history::usage::UsageArgs),
+    /// Print a card's history
+    ///
+    /// Prints one card's state as the board gives it, then its Log
+    /// lines and the hub's events about it from the last 7 days,
+    /// oldest first. With --json each line is one JSON object. A key
+    /// no card has exits 3.
+    #[command(after_help = "Example: hub timeline DEMO-KB-007")]
+    Timeline(history::timeline::TimelineArgs),
     /// Start the next hub
     ///
     /// Starts the next hub in a new tab, in OpenCode or regent, on the
@@ -699,6 +712,7 @@ impl Command {
             Command::Week { .. } => "week",
             Command::Transcript { .. } => "transcript",
             Command::Usage { .. } => "usage",
+            Command::Timeline { .. } => "timeline",
             Command::Handoff { .. } => "handoff",
             Command::Start { .. } => "start",
             Command::Launch { .. } => "launch",
@@ -778,6 +792,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Week { .. }
         | Command::Transcript { .. }
         | Command::Usage { .. }
+        | Command::Timeline { .. }
         | Command::Handoff { .. }
         | Command::Start { .. }
         | Command::Launch { .. }

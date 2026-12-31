@@ -7,6 +7,7 @@ the first sentence of the file's `//!` comment.
 ```text
 src/
 ├── auto/
+│   ├── approval_adapter.rs      Holds the adapter of the action `start-auto-run`.
 │   ├── mod.rs                   Works approved cards without the user, in auto runs.
 │   └── stall.rs                 Tells whether an approved auto run has stalled.
 ├── bin/
@@ -51,6 +52,7 @@ src/
 │   │   └── waiting.rs           Reads the flags of `hub waiting`.
 │   ├── history/
 │   │   ├── mod.rs               Lists the command files of the history capability.
+│   │   ├── timeline.rs          Reads the flags of `hub timeline`.
 │   │   ├── transcript.rs        Reads the flags of `hub transcript`.
 │   │   ├── typed.rs             Reads the flags of `hub typed`.
 │   │   ├── usage.rs             Reads the flags of `hub usage`.
@@ -96,10 +98,11 @@ src/
 │   └── mod.rs                   Holds one folder per capability.
 ├── decisions/
 │   ├── rules/
-│   │   ├── approval_adapter.rs  Does the work of `hub approval`.
+│   │   ├── approval_adapter.rs  Holds the adapter of the tool `hub-rules`.
 │   │   ├── change.rs            Asks the user before a rule changes.
 │   │   ├── import.rs            Does the work of `hub rules import`.
 │   │   └── mod.rs               Does the work of `hub rules` and `hub rules prune`.
+│   ├── adapters.rs              Runs `hub approval`, the adapter of the tool `hub-rules`.
 │   ├── asking.rs                Does the work of `hub ask` and `hub answer`.
 │   ├── briefing.rs              Prints the briefing, everything that waits on the user.
 │   ├── mod.rs                   Keeps what the user decides and what waits on the user.
@@ -115,6 +118,7 @@ src/
 │   │   ├── answers.rs           Turns Herdr's JSON answers into the hub's types.
 │   │   └── mod.rs               Calls Herdr through the `herdr` command and its socket.
 │   ├── programs/
+│   │   ├── agy.rs               Builds the start of an Antigravity (`agy`) worker.
 │   │   ├── mod.rs               Answers the hub's questions about agent sessions.
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.
@@ -125,6 +129,8 @@ src/
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
 ├── history/
+│   ├── card_events.rs           Builds one card's timeline of Log lines and events.
+│   ├── card_history.rs          Does the work of `hub timeline`.
 │   ├── mod.rs                   Reads what the user and sessions did before now.
 │   ├── model_steps.rs           Does the work of `hub usage`.
 │   ├── session_messages.rs      Does the work of `hub transcript`.
@@ -172,7 +178,8 @@ src/
 │   ├── mod.rs                   Holds what every capability uses.
 │   ├── parked_records.rs        Keeps the parked records.
 │   ├── run_folder.rs            Names the files in the hub's run folder.
-│   └── run_folder_search.rs     Finds the run folder a command works on.
+│   ├── run_folder_search.rs     Finds the run folder a command works on.
+│   └── wakeups.rs               Names the changes a scan tells a hub session of.
 ├── watch/
 │   ├── background.rs            Starts a program that outlives the command that started it.
 │   ├── events.rs                Keeps what the watch did in the run's `events.jsonl`.
@@ -183,8 +190,10 @@ src/
 │   ├── notices.rs               Tells the phone which waits came in while the user is away.
 │   ├── phone.rs                 Sends phone notifications through Moshi.
 │   ├── process.rs               Tells whether a process still runs, for `hub wait --pid`.
+│   ├── share.rs                 Clears a network share that hangs, for `hub watch`.
 │   ├── update.rs                Tells the phone when `pde-installer update` fails or skips.
-│   └── wake_after_job.rs        Does the work of `hub wait`.
+│   ├── wake_after_job.rs        Does the work of `hub wait`.
+│   └── wakeups.rs               Finds each wakeup and hands it to the run that owns it.
 ├── lib.rs                       Lists each folder of `src/` except `bin/` as a module.
 └── main.rs                      Runs one hub command and exits with its code.
 ```

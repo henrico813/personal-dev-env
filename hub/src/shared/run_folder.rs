@@ -21,7 +21,7 @@ const MINUTE_MARK_FILE: &str = ".minute-pass.json";
 /// `hub watch start` in the run.
 const RECORDED_HUB_FILE: &str = ".recorded-hub.json";
 
-/// The file `run_auto_approve` writes once the user approves an auto
+/// The file `hub approval run` writes once the user approves an auto
 /// run. No other run folder has one.
 pub(crate) const APPROVED_FILE: &str = "approved.md";
 

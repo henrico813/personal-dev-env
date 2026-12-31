@@ -11,7 +11,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hub::external::cards::{
-    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardNote, Cards, ListedCard, Stage,
+    BlockedCard, CardBoard, CardBoardCounts, CardError, CardKey, CardList, CardNote, Cards,
+    ListedCard, SkippedNote, Stage,
 };
 use hub::external::github::PullRequests;
 use hub::external::herdr::{
@@ -116,6 +117,9 @@ pub struct InMemoryHerdr {
     /// Each `prompt` call, as the agent name and the text, failed ones
     /// included.
     pub prompts: RefCell<Vec<(String, String)>>,
+    /// Each `prompt` and `prompt_without_wait` call in call order, as
+    /// the method name, agent name and text.
+    pub prompt_order: RefCell<Vec<(&'static str, String, String)>>,
     /// The agent name of each `press_enter` call.
     pub pressed: RefCell<Vec<String>>,
     /// Each `create_workspace` call.
@@ -226,10 +230,22 @@ impl Herdr for InMemoryHerdr {
         self.prompts
             .borrow_mut()
             .push((name.to_owned(), text.to_owned()));
+        self.prompt_order
+            .borrow_mut()
+            .push(("prompt", name.to_owned(), text.to_owned()));
         if let Some(on_prompt) = &self.on_prompt {
             on_prompt();
         }
         self.take_failure("prompt")
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.prompt_order.borrow_mut().push((
+            "prompt_without_wait",
+            name.to_owned(),
+            text.to_owned(),
+        ));
+        self.take_failure("prompt_without_wait")
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
@@ -500,6 +516,10 @@ impl Herdr for &InMemoryHerdr {
         (**self).prompt(name, text)
     }
 
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        (**self).prompt_without_wait(name, text)
+    }
+
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {
         (**self).read_screen(name)
     }
@@ -638,6 +658,9 @@ pub struct InMemoryCards {
     pub reads: RefCell<Vec<String>>,
     /// How many times `list_cards` ran.
     pub list_calls: Cell<usize>,
+    /// Only `list_cards_and_skipped` gives these, and `list_cards`
+    /// leaves them out, as with `CardCli`.
+    pub skipped: Vec<SkippedNote>,
     /// What `Cards::read_card` gives for a card once any entry was
     /// written, as after a hand edit in Obsidian. Cards not here keep
     /// their `card_notes`.
@@ -740,6 +763,13 @@ impl Cards for InMemoryCards {
             .collect())
     }
 
+    fn list_cards_and_skipped(&self) -> Result<CardList, CardError> {
+        Ok(CardList {
+            cards: self.list_cards()?,
+            skipped: self.skipped.clone(),
+        })
+    }
+
     fn list_todo(&self) -> Result<Vec<CardKey>, CardError> {
         Ok(self.todo.iter().map(|key| key.parse().unwrap()).collect())
     }
@@ -753,7 +783,7 @@ impl Cards for InMemoryCards {
             .filter(|_| has_written)
             .or_else(|| self.card_notes.get(key.as_str()))
             .cloned()
-            .ok_or_else(|| CardError::Failed(format!("card: no card {}", key.as_str())))
+            .ok_or_else(|| CardError::NoCard(key.clone()))
     }
 
     fn read_board(&self) -> Result<CardBoard, CardError> {
@@ -1030,6 +1060,11 @@ impl TestTools {
         self.folder.write_script(name, stdout, stderr, exit_code)
     }
 
+    /// Writes a program as `TempFolder::write_executable` does.
+    pub fn write_executable(&self, name: &str, body: &str) -> PathBuf {
+        self.folder.write_executable(name, body)
+    }
+
     /// The state folder that stands in for `~/.local/state/pde`.
     pub fn state_folder(&self) -> &Path {
         &self.state_folder
@@ -1197,6 +1232,16 @@ fn open_session_table(path: &Path) -> Connection {
 /// A fixed local time, such as `2026-11-11T22:14:00+00:00[UTC]`.
 pub fn make_time(text: &str) -> Zoned {
     text.parse().unwrap()
+}
+
+/// The `run.md` of auto run 2 with run tier T1 and one line for each of
+/// `card_lines` under `## Run`, such as `DEMO-KB-001 demo: retry`.
+pub fn make_run_md(card_lines: &[&str]) -> String {
+    let cards: String = card_lines
+        .iter()
+        .map(|line| format!("- {line}\n"))
+        .collect();
+    format!("# Auto run 2\n\nRun tier: T1\n\n## Run\n{cards}")
 }
 
 /// The clock at `18:30` on the day of the away samples, in which the
@@ -1383,9 +1428,16 @@ impl TempFolder {
             out = script.with_extension("out").display(),
             err = script.with_extension("err").display(),
         );
-        fs::write(&script, body).unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        script
+        self.write_executable(name, &body)
+    }
+
+    /// Writes `body` as the program `name` in this folder, such as a
+    /// stand-in shell script, and returns its path.
+    pub fn write_executable(&self, name: &str, body: &str) -> PathBuf {
+        let program = self.path.join(name);
+        fs::write(&program, body).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        program
     }
 }
 

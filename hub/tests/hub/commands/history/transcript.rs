@@ -3,9 +3,11 @@
 use std::fs;
 use std::path::Path;
 
+use hub::external::cards::CardNote;
 use hub::external::herdr::{Agent, AgentKind, AgentStatus};
 use hub::external::programs::pi;
-use hub::history::session_messages::run_transcript;
+use hub::history::session_messages::{run_card_transcripts, run_transcript};
+use hub::shared::HubError;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -229,4 +231,78 @@ fn run_transcript_asks_program_for_unknown_shape() {
         "hub knows no program whose session IDs look like demo-session; pass --program"
     );
     assert_eq!(error.exit_code(), 2);
+}
+
+/// A card outlives its sessions, since a session may be deleted or
+/// may live on another machine. Stopping at the forgotten session, or
+/// printing only the first one, would hide the transcripts the user
+/// asked for.
+#[test]
+fn run_card_transcripts_skips_forgotten_session() {
+    let mut test_tools = TestTools::new();
+    let database = test_tools.build_opencode_path();
+    let make_row = |session| OpenCodeRow {
+        session,
+        kind: "assistant",
+        updated_ms: 1_000,
+        data: json!({ "tokens": { "input": 3 } }),
+    };
+    write_opencode_db(&database, &[make_row("ses_first"), make_row("ses_last")]);
+    write_opencode_title(&database, "ses_first", "Plan the fix");
+    write_opencode_title(&database, "ses_last", "Build the fix");
+    let note = CardNote {
+        sessions: vec![
+            "ses_first".to_owned(),
+            "ses_gone".to_owned(),
+            "ses_last".to_owned(),
+        ],
+        ..CardNote::default()
+    };
+    test_tools
+        .cards
+        .card_notes
+        .insert("DEMO-1".to_owned(), note);
+
+    let outcome = run_card_transcripts(&test_tools.tools(), &"DEMO-1".parse().unwrap()).unwrap();
+
+    let sessions: Vec<Value> = outcome
+        .lines
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["session"].clone())
+        .collect();
+    assert_eq!(sessions, [json!("ses_first"), json!("ses_last")]);
+}
+
+/// Only a session its program no longer has is left out. A session
+/// that cannot be read, such as one in a broken database, must stop the
+/// command, or the user would take a partial list for the whole card.
+#[test]
+fn run_card_transcripts_stops_on_unreadable_session() {
+    let mut test_tools = TestTools::new();
+    fs::write(test_tools.build_opencode_path(), "not a database").unwrap();
+    let note = CardNote {
+        sessions: vec!["ses_first".to_owned()],
+        ..CardNote::default()
+    };
+    test_tools
+        .cards
+        .card_notes
+        .insert("DEMO-1".to_owned(), note);
+
+    let result = run_card_transcripts(&test_tools.tools(), &"DEMO-1".parse().unwrap());
+
+    assert!(matches!(result, Err(HubError::Program(_))));
+}
+
+/// A mistyped key must exit 3 with a refusal, so a script can tell it
+/// from a card with no sessions, which prints nothing and exits 0.
+#[test]
+fn run_card_transcripts_refuses_unknown_key() {
+    let test_tools = TestTools::new();
+
+    let result = run_card_transcripts(&test_tools.tools(), &"DEMO-1".parse().unwrap());
+
+    let error = result.unwrap_err();
+    assert!(matches!(error, HubError::NotDone(_)));
+    assert_eq!(error.exit_code(), 3);
 }

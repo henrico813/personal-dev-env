@@ -51,6 +51,9 @@ pub trait Herdr {
     /// Submits text and waits up to 30 seconds until the agent works
     /// or blocks.
     fn prompt(&self, name: &str, text: &str) -> Result<(), HerdrError>;
+    /// Submits text without waiting for a state change, for commands
+    /// such as `/rename` that start no turn.
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError>;
     /// Returns the visible part of the agent's terminal.
     fn read_screen(&self, name: &str) -> Result<String, HerdrError>;
     /// Sends one Enter key press to the agent.
@@ -247,6 +250,10 @@ impl Herdr for HerdrCli {
             PROMPT_TIME_LIMIT_MS,
         ];
         self.run_herdr(&args).map(drop)
+    }
+
+    fn prompt_without_wait(&self, name: &str, text: &str) -> Result<(), HerdrError> {
+        self.run_herdr(&["agent", "prompt", name, text]).map(drop)
     }
 
     fn read_screen(&self, name: &str) -> Result<String, HerdrError> {

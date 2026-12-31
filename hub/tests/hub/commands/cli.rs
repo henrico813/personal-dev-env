@@ -11,19 +11,19 @@ use crate::common::TempFolder;
 /// stopped command (3) apart by exit code, and a tool failure also
 /// shows Herdr's or `card`'s own words. The `no-report` case finds its
 /// run folder through `HUB_RUN` alone, as a worker's pane gives it.
-/// The `auto-other-reply` case also checks that `hub auto approve`
-/// takes the run number before the reply. The `auto-no-run` case
-/// checks that `hub auto` steps never search for a folder, since a
-/// search would write into the user's usual hub's folder. The
-/// `board-json-card` case checks that `hub board --json` still exits 0
-/// when `card` fails, since the failure goes into its reply instead.
+/// The `auto-no-run` case checks that `hub auto` steps never search for
+/// a folder, since a search would write into the user's usual hub's
+/// folder. The `board-json-card` case checks that `hub board --json`
+/// still exits 0 when `card` fails, since the failure goes into its
+/// reply instead.
 /// The `board-todo-dump` case checks that `--todo` fails beside a flag
 /// that excludes `--json`, since clap would otherwise drop `--todo`
 /// without a word.
 /// In the `flag-no-why` case Herdr's empty reply would fail any call,
 /// so exit code 3 shows that the refusal comes before a mark is set.
 /// The clap cases pin rules that help does not show, such as
-/// `launch` needing `--model` or `--successor`. The
+/// `launch` needing `--model` or `--successor`, and an OpenCode
+/// `--harness` needing `--model` too. The
 /// `waiting-ignores-run` case checks that `hub waiting` reads no
 /// `--run`, since every hub on a PC shares the question numbers.
 /// The `ask-wait-pick` case checks that a question cannot both wait
@@ -213,15 +213,6 @@ fn hub_exit_code_follows_failure_kind() {
             says: "--todo",
         },
         Case {
-            name: "auto-other-reply",
-            herdr_stdout: "",
-            herdr_exit_code: 0,
-            args: &["auto", "approve", "2", "go"],
-            hub_run: true,
-            exit_code: 3,
-            says: "hub: the reply is not 'approve run 2'; nothing was approved\n",
-        },
-        Case {
             name: "launch-needs-model",
             herdr_stdout: "",
             herdr_exit_code: 0,
@@ -229,6 +220,15 @@ fn hub_exit_code_follows_failure_kind() {
             hub_run: false,
             exit_code: 2,
             says: "--model <MODEL>",
+        },
+        Case {
+            name: "launch-opencode-harness-needs-model",
+            herdr_stdout: "",
+            herdr_exit_code: 0,
+            args: &["launch", "--harness", "opencode", "demo-impl", "handoff.md"],
+            hub_run: true,
+            exit_code: 2,
+            says: "hub: --model is required for an OpenCode worker\n",
         },
         Case {
             name: "clean-open-runs-with-run",
