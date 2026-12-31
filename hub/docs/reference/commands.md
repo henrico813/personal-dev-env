@@ -1389,10 +1389,12 @@ the `pde-pr-approve ID` command for a user whom no popup or phone
 question reached. Nothing wakes the hub when the user answers
 later, as for the rules commands.
 
-While an answer is not read, the command keeps its request file as
-`approval-request.json` in the run folder, and a rerun for the same
-`run.md` reads that answer. An edited `run.md`, and a rerun after
-exit 2, 4, 5 or 6, asks the user again. When the run folder holds
+While an answer is not read, the command keeps its request as
+`approval-request.json` in the run folder, and hands it to `request`
+on standard input. A rerun for the same `run.md` hands over the same
+bytes and reads that answer. An edited `run.md`, and a rerun after
+exit 2, 4, 5 or 6, asks the user again, so it takes no `--retry` as
+the rules commands do. When the run folder holds
 `approved.md`, the command asks nothing. It prints the approval
 when `approved.md` ends with the text of `run.md`, and exits 2
 when `run.md` was edited after the yes.

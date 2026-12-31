@@ -18,7 +18,9 @@ use super::{
     ARCHIVE_FILE, RULE_START, RULES_FILES, RULES_LOCK, append_to_archive, hash_line,
     read_approved_hashes, remove_adopt_marker, write_approved_hashes,
 };
-use crate::decisions::adapters::{AdapterCall, AdapterStep, CARD_WIDTH, RunFailure};
+use crate::decisions::adapters::{
+    AdapterCall, AdapterStep, CARD_WIDTH, RunFailure, cut_preview_rows,
+};
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
 use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 
@@ -454,7 +456,8 @@ fn build_approval_card(action: ApprovalAction, lines: &RuleLines, folder: &Path)
         [(_, line)] if line.chars().count() <= CARD_WIDTH => (line.to_string(), "ask"),
         _ => (describe_line_count(action, marked.len()), "notice"),
     };
-    let preview_rows = cut_preview_rows(diff.iter().flat_map(|line| wrap_diff_line(line)));
+    let rows = diff.iter().flat_map(|line| wrap_diff_line(line)).collect();
+    let preview_rows = cut_preview_rows(rows, PREVIEW_ROWS, "rows");
     json!({
         "tool": "Hub",
         "action": action.as_str().replace('-', " "),
@@ -503,18 +506,6 @@ fn wrap_diff_line(line: &str) -> Vec<String> {
         }
         rest = after;
     }
-}
-
-/// Keeps the rows that fit the popup. When some do not fit, the last row
-/// kept counts the rows left out, so no row is hidden without a mark.
-fn cut_preview_rows(rows: impl Iterator<Item = String>) -> Vec<String> {
-    let mut rows: Vec<String> = rows.collect();
-    if rows.len() > PREVIEW_ROWS {
-        let left_out = rows.len() - (PREVIEW_ROWS - 1);
-        rows.truncate(PREVIEW_ROWS - 1);
-        rows.push(format!("({left_out} more rows; v shows all)"));
-    }
-    rows
 }
 
 /// Writes an approved change after every check of prepare passed again. A

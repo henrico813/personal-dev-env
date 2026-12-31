@@ -5,9 +5,12 @@
 //! picks the tool's adapter and wraps what the adapter returns as the
 //! reply. `rules::approval_adapter` holds the adapter of `hub-rules`, and
 //! `auto::approval_adapter` the adapter of `hub-auto-run`. The commands
-//! that file a request read its ID with `find_request_id`.
+//! that file a request start `request` with `run_request_program`, and
+//! share the words they print about its answer.
 
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
 use jiff::Zoned;
@@ -19,6 +22,7 @@ use super::rules::{self, RULES_TOOL};
 use crate::auto::approval_adapter::{self as auto_adapter, AUTO_RUN_TOOL};
 use crate::shared::HubError;
 use crate::shared::Outcome;
+use AdapterStep::{Prepare, Run};
 
 /// The widest row a card may hold. Herdr's popup shows 37 columns of a row
 /// and cuts the rest with no mark.
@@ -27,8 +31,8 @@ pub(crate) const CARD_WIDTH: usize = 37;
 /// The version of the adapter protocol hub speaks. pdev sends it in each
 /// call and reads it in each reply.
 const PROTOCOL: u32 = 1;
-/// The tool of a call that names none.
-const UNNAMED_TOOL: &str = "";
+/// The path `request` reads its own standard input by, in place of a file.
+const STANDARD_INPUT: &str = "/dev/stdin";
 
 /// A request's ID as pdev prints it, the 64 hex digits of a SHA-256.
 static REQUEST_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[0-9a-f]{64}\b").unwrap());
@@ -45,9 +49,7 @@ pub enum AdapterStep {
 #[derive(Deserialize)]
 pub(crate) struct AdapterCall {
     protocol: u32,
-    /// Picks the adapter. pdev sends the name it found this program by,
-    /// and a call that names none goes to the rules adapter.
-    #[serde(default)]
+    /// Picks the adapter. pdev sends the name it found this program by.
     tool: String,
     pub(crate) action: String,
     /// The folder `request` ran in, which must be a hub's run folder.
@@ -73,11 +75,14 @@ pub(crate) struct RunFailure {
     pub(crate) unchanged: bool,
 }
 
-/// The adapters of `hub approval`, one for each of hub's tools.
-#[derive(Clone, Copy)]
-enum Adapter {
-    Rules,
-    AutoRun,
+/// What the approval program left when it ended.
+pub(crate) struct ProgramResult {
+    /// `None` when a signal stopped the program.
+    pub(crate) code: Option<i32>,
+    /// After a yes, holds the line that `hub approval run` printed.
+    pub(crate) stdout: String,
+    /// Worded for a caller that ran the program by hand.
+    pub(crate) stderr: String,
 }
 
 /// Answers one JSON call from `request` with one JSON line, where a refusal
@@ -103,36 +108,23 @@ pub fn run_approval_adapter(
             call.protocol
         )));
     }
-    let adapter = match call.tool.as_str() {
-        AUTO_RUN_TOOL => Adapter::AutoRun,
-        RULES_TOOL | UNNAMED_TOOL => Adapter::Rules,
-        other => {
+    let mut reply = match (call.tool.as_str(), step) {
+        (AUTO_RUN_TOOL, Prepare) => {
+            reply_to_prepare(auto_adapter::prepare_run_request(&call, runs_folder))
+        }
+        (AUTO_RUN_TOOL, Run) => {
+            reply_to_run(auto_adapter::write_approved_run(&call, runs_folder, now))
+        }
+        (RULES_TOOL, Prepare) => {
+            reply_to_prepare(rules::prepare_rule_change(&call, call_text, runs_folder))
+        }
+        (RULES_TOOL, Run) => {
+            reply_to_run(rules::write_approved_change(&call, call_text, runs_folder))
+        }
+        (other, _) => {
             return Err(HubError::Usage(format!(
                 "hub approval has no adapter for the tool {other}"
             )));
-        }
-    };
-    let mut reply = match step {
-        AdapterStep::Prepare => {
-            let prepared = match adapter {
-                Adapter::AutoRun => auto_adapter::prepare_run_request(&call, runs_folder),
-                Adapter::Rules => rules::prepare_rule_change(&call, call_text, runs_folder),
-            };
-            prepared.unwrap_or_else(|reason| json!({"refused": reason}))
-        }
-        AdapterStep::Run => {
-            let written = match adapter {
-                Adapter::AutoRun => auto_adapter::write_approved_run(&call, runs_folder, now),
-                Adapter::Rules => rules::write_approved_change(&call, call_text, runs_folder),
-            };
-            match written {
-                Ok(output) => json!({"exit": 0, "output": output, "unchanged": false}),
-                Err(failure) => json!({
-                    "exit": 1,
-                    "output": failure.reason,
-                    "unchanged": failure.unchanged,
-                }),
-            }
         }
     };
     reply["protocol"] = Value::from(PROTOCOL);
@@ -141,8 +133,117 @@ pub fn run_approval_adapter(
 
 /// Returns the ID of the request that the approval program named on its
 /// standard error, which is the SHA-256 that pdev names the request by.
-pub(crate) fn find_request_id(stderr: &str) -> Option<String> {
+fn find_request_id(stderr: &str) -> Option<String> {
     REQUEST_ID
         .find(stderr)
         .map(|found| found.as_str().to_owned())
+}
+
+/// Returns the reply to a prepare step, where a refusal is an `Ok` reply.
+fn reply_to_prepare(prepared: Result<Value, String>) -> Value {
+    prepared.unwrap_or_else(|reason| json!({"refused": reason}))
+}
+
+/// Returns the reply to a run step, where a failed write is an `Ok` reply.
+fn reply_to_run(written: Result<String, RunFailure>) -> Value {
+    match written {
+        Ok(output) => json!({"exit": 0, "output": output, "unchanged": false}),
+        Err(failure) => json!({
+            "exit": 1,
+            "output": failure.reason,
+            "unchanged": failure.unchanged,
+        }),
+    }
+}
+
+/// Runs `request ARGS /dev/stdin` in `folder` and writes `filed` to its
+/// standard input. `request` reads that path as its file, and takes the
+/// folder it runs in as the request's folder. It finds an earlier request
+/// by the tool, the action, these bytes and that folder.
+///
+/// # Errors
+/// Returns `HubError::Exited` with code 1 when the program cannot start.
+pub(crate) fn run_request_program(
+    program: &Path,
+    args: &[&str],
+    folder: &Path,
+    filed: &str,
+) -> Result<ProgramResult, HubError> {
+    let started = Command::new(program)
+        .args(args)
+        .arg(STANDARD_INPUT)
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let output = started.and_then(|mut child| {
+        // A program that ends without reading fails this write, and its exit
+        // code then says what happened.
+        if let Some(mut input) = child.stdin.take() {
+            let _ = input.write_all(filed.as_bytes());
+        }
+        child.wait_with_output()
+    });
+    let output = output.map_err(|source| {
+        let is_missing = source.kind() == io::ErrorKind::NotFound;
+        let what = if is_missing {
+            "the approval program is not installed".to_owned()
+        } else {
+            format!("the approval program cannot start ({})", source.kind())
+        };
+        HubError::Exited {
+            code: 1,
+            next_step: format!(
+                "{what}; ask the user to run pde-installer install. Then run this same \
+                 command again."
+            ),
+        }
+    })?;
+    Ok(ProgramResult {
+        code: output.status.code(),
+        stdout: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+/// Says what the agent does while the user has not answered, from the
+/// `stderr` of `request`. Hub cannot tell whether a popup or a phone
+/// question reached the user, so it always passes on the command the user
+/// answers with in a terminal. `what_waits` names what waits when
+/// `request` printed no ID, such as `a change to the hub's rules`.
+pub(crate) fn describe_wait(stderr: &str, what_waits: &str) -> String {
+    let wait = "the user has not answered yet. Nothing changes until the user says yes. \
+                Run this same command again later to read the answer. If no popup or \
+                phone question reached the user,";
+    match find_request_id(stderr) {
+        Some(id) => format!(
+            "{wait} tell them to answer in a terminal with pde-pr-approve {id}. Never \
+             run that command yourself, since only the user answers."
+        ),
+        None => format!("{wait} tell them that {what_waits} waits for an answer."),
+    }
+}
+
+/// Returns what `request` printed on `stderr` as one line, without the
+/// `request: ` that starts each of its lines.
+pub(crate) fn join_program_lines(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(|line| line.strip_prefix("request: ").unwrap_or(line).trim())
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.join(" ")
+}
+
+/// Keeps the first `limit` rows of a card's preview. When more do not fit,
+/// the last row kept counts the rows left out, such as
+/// `(2 more cards; v shows all)`, so none is hidden without a mark.
+pub(crate) fn cut_preview_rows(mut rows: Vec<String>, limit: usize, noun: &str) -> Vec<String> {
+    if rows.len() > limit {
+        let left_out = rows.len() - (limit - 1);
+        rows.truncate(limit - 1);
+        rows.push(format!("({left_out} more {noun}; v shows all)"));
+    }
+    rows
 }

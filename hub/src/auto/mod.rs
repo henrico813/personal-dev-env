@@ -30,14 +30,13 @@ pub(crate) mod stall;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::LazyLock;
 
 use jiff::Zoned;
 use regex::Regex;
 
 use self::approval_adapter::{AUTO_RUN_TOOL, RunRequest, START_ACTION};
-use crate::decisions::adapters::find_request_id;
+use crate::decisions::adapters::{describe_wait, join_program_lines, run_request_program};
 use crate::decisions::questions::read_open_questions;
 use crate::external::cards::{CardKey, CardNote, KEY_PATTERN, ListedCard, Stage};
 use crate::layout::sidebar;
@@ -223,34 +222,25 @@ pub fn run_auto_approve(
         forget_ask(auto_run);
         return read_approval(auto_run, &run_md);
     }
-    let request_path = auto_run.path().join(REQUEST_FILE);
-    if !is_waiting_request(auto_run, &run_md)? {
-        // The board is read only for a new ask, since `card list` is slow.
-        check_run_text(&tools.cards.list_cards()?, &run_md).map_err(|_| failed_check())?;
-        let request = RunRequest {
-            run_md: run_md.clone(),
-            asked: Some(now.timestamp().to_string()),
-        };
-        let request_text = serde_json::to_string(&request).expect("text always serializes");
-        run_folder::write_file_whole(&request_path, &request_text)?;
-    }
-    // `request` takes the folder it runs in as the folder of the request.
+    let request_text = match read_waiting_request(auto_run, &run_md)? {
+        Some(saved) => saved,
+        None => {
+            // The board is read only for a new ask, since `card list` is slow.
+            check_run_text(&tools.cards.list_cards()?, &run_md).map_err(|_| failed_check())?;
+            let request = RunRequest {
+                run_md: run_md.clone(),
+                asked: Some(now.timestamp().to_string()),
+            };
+            let text = serde_json::to_string(&request).expect("text always serializes");
+            run_folder::write_file_whole(&auto_run.path().join(REQUEST_FILE), &text)?;
+            text
+        }
+    };
     // `hub approval` accepts only a `herdr-hub.*` run folder whose `run.md`
     // holds the request's text.
-    let output = Command::new(program)
-        .args([AUTO_RUN_TOOL, START_ACTION])
-        .arg(&request_path)
-        .current_dir(auto_run.path())
-        .output()
-        .map_err(|source| HubError::Exited {
-            code: 1,
-            next_step: format!(
-                "the approval program cannot start ({}), so the user was not asked. Ask \
-                 the user to run pde-installer install. Then run this same command again.",
-                source.kind()
-            ),
-        })?;
-    let exit = RequestExit::from_code(output.status.code());
+    let args = [AUTO_RUN_TOOL, START_ACTION];
+    let result = run_request_program(program, &args, auto_run.path(), &request_text)?;
+    let exit = RequestExit::from_code(result.code);
     // Only `hub approval run` writes `approved.md`, so the file is the yes.
     let is_approved = auto_run.is_approved_auto_run()?;
     let is_ask_over = exit.is_ask_over();
@@ -260,9 +250,7 @@ pub fn run_auto_approve(
     if is_approved {
         return read_approval(auto_run, &run_md);
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let next_step = describe_unapproved_run(exit, stdout.trim(), &stderr);
+    let next_step = describe_unapproved_run(exit, &result.stdout, &result.stderr);
     Err(HubError::Exited {
         code: exit.to_hub_code(),
         next_step,
@@ -329,14 +317,15 @@ fn read_approval(auto_run: &RunFolder, run_md: &str) -> Result<Outcome, HubError
     ))))
 }
 
-/// Tells whether `REQUEST_FILE` holds an ask about this text of `run.md`
-/// whose last answer hub has not read.
-fn is_waiting_request(auto_run: &RunFolder, run_md: &str) -> Result<bool, HubError> {
+/// Returns the text of `REQUEST_FILE` when it holds an ask about this text
+/// of `run.md` whose last answer hub has not read.
+fn read_waiting_request(auto_run: &RunFolder, run_md: &str) -> Result<Option<String>, HubError> {
     let Some(saved) = auto_run.read_file_if_exists(REQUEST_FILE)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let request: Option<RunRequest> = serde_json::from_str(&saved).ok();
-    Ok(request.is_some_and(|request| request.run_md == run_md))
+    let is_same_list = request.is_some_and(|request| request.run_md == run_md);
+    Ok(is_same_list.then_some(saved))
 }
 
 /// Ends an ask whose last answer was read, so the next run of the command
@@ -351,18 +340,10 @@ fn forget_ask(auto_run: &RunFolder) {
 /// which says what the hub does next. `stdout` is the reason
 /// `hub approval run` gave, and `stderr` what `request` said of the ask.
 fn describe_unapproved_run(exit: RequestExit, stdout: &str, stderr: &str) -> String {
-    // `request` starts each of its lines with its name.
-    let said: Vec<&str> = stderr
-        .lines()
-        .map(|line| line.strip_prefix("request: ").unwrap_or(line).trim())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let all_said = said.join(" ");
+    let all_said = join_program_lines(stderr);
     // `request` fails with a line that starts with `cannot run approved`
     // when it could not start the run step after a yes.
-    let could_not_start_run_step = said
-        .iter()
-        .any(|line| line.starts_with("cannot run approved"));
+    let could_not_start_run_step = all_said.contains("cannot run approved");
     match exit {
         RequestExit::Refused => {
             let reason = all_said
@@ -370,7 +351,7 @@ fn describe_unapproved_run(exit: RequestExit, stdout: &str, stderr: &str) -> Str
                 .map_or(all_said.as_str(), |(_, reason)| reason);
             format!("the user was not asked, since {reason}")
         }
-        RequestExit::NoAnswerYet => describe_unanswered_ask(&said),
+        RequestExit::NoAnswerYet => describe_wait(stderr, "the start of the auto run"),
         RequestExit::Declined => format!(
             "the user said no, so {NOTHING_STARTS}. Ask the user what to change in \
              run.md. This command asks the user again when you run it again."
@@ -406,24 +387,6 @@ fn describe_unapproved_run(exit: RequestExit, stdout: &str, stderr: &str) -> Str
              whether the user was asked. Run this same command again to read the answer."
                 .to_owned()
         }
-    }
-}
-
-/// Says what the hub does while the user has not answered, from `said`,
-/// the lines of `request`. Hub cannot tell whether a popup or a phone
-/// question reached the user, so the line gives the command the user
-/// answers with in a terminal.
-fn describe_unanswered_ask(said: &[&str]) -> String {
-    let wait = format!(
-        "the user has not answered yet, so {NOTHING_STARTS}. Run this same command again \
-         later to read the answer. If no popup or phone question reached the user,"
-    );
-    match said.iter().find_map(|line| find_request_id(line)) {
-        Some(id) => format!(
-            "{wait} tell them to answer in a terminal with pde-pr-approve {id}. Never run \
-             that command yourself, since only the user answers."
-        ),
-        None => format!("{wait} tell them that the start of the auto run waits for an answer."),
     }
 }
 

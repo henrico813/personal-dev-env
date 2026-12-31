@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{check_run_shape, describe_approved_run, list_run_card_lines, read_run_list};
-use crate::decisions::adapters::{AdapterCall, CARD_WIDTH, RunFailure};
+use crate::decisions::adapters::{AdapterCall, CARD_WIDTH, RunFailure, cut_preview_rows};
 use crate::shared::run_folder::{APPROVED_FILE, RunFolder, write_file_whole};
 use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 
@@ -181,7 +181,12 @@ fn build_approval_card(checked: &CheckedRun) -> Value {
         1 => "1 card".to_owned(),
         count => format!("{count} cards"),
     };
-    let preview_rows = build_preview_rows(&checked.card_lines);
+    let rows = checked
+        .card_lines
+        .iter()
+        .map(|line| cut_to_card_width(line))
+        .collect();
+    let preview_rows = cut_preview_rows(rows, PREVIEW_ROWS, "cards");
     // The run's number names the request, so the card has no `where` row.
     json!({
         "tool": "Hub",
@@ -197,22 +202,6 @@ fn build_approval_card(checked: &CheckedRun) -> Value {
         "risk": "normal",
         "phone": "ask",
     })
-}
-
-/// Returns one row for each card, cut to `CARD_WIDTH`. When the cards need
-/// more than `PREVIEW_ROWS`, the last row counts the cards left out, so no
-/// card is hidden without a mark.
-fn build_preview_rows(card_lines: &[String]) -> Vec<String> {
-    let mut rows: Vec<String> = card_lines
-        .iter()
-        .map(|line| cut_to_card_width(line))
-        .collect();
-    if rows.len() > PREVIEW_ROWS {
-        let left_out = rows.len() - (PREVIEW_ROWS - 1);
-        rows.truncate(PREVIEW_ROWS - 1);
-        rows.push(format!("({left_out} more cards; v shows all)"));
-    }
-    rows
 }
 
 /// Returns `line` when it fits a row, else its start with `CUT_MARK` at the
