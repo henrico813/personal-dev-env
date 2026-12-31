@@ -10,7 +10,9 @@
  * line starts the hub's next turn. A footer row shows the model, when the
  * last news came and how many reports wait unread. It repairs the session files after
  * a failed write, such as on a full disk. It draws Pi's `/tree` screen over the
- * whole terminal, so the selected row stays in view on a phone. Load it with `pi -ne -e <path>/index.ts`.
+ * whole terminal, so the selected row stays in view on a phone. `/artifacts`
+ * lists the plans, design docs and research notes that each session's card
+ * or reports name, reads one, and sends a comment on it to that session. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
 import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
@@ -19,6 +21,8 @@ import { Text } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ANSWER_HELP } from "./answer-help.ts";
+import { ARTIFACTS_HELP } from "./artifact-help.ts";
+import { registerArtifactViewer } from "./artifact-viewer.ts";
 import { registerAnswerPath } from "./answer-path.ts";
 import { registerCutOffRepair } from "./cut-off-repair.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
@@ -51,12 +55,13 @@ export default function hubView(pi: ExtensionAPI): void {
   registerStatusLine(pi);
   registerUsage(pi);
   registerTreeScreen(pi);
+  registerArtifactViewer(pi);
   pi.registerMessageRenderer(HUB_NEWS_TYPE, renderHubNews);
   pi.registerCommand("tools", {
     description: "Show or hide full tool output",
     handler: async (args, ctx) => (isHelpRequest(args) ? showHelp(pi, "tools") : toggleTools(ctx)),
   });
-  registerHelp(pi, [...ANSWER_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP, ...TREE_HELP]);
+  registerHelp(pi, [...ANSWER_HELP, ...ARTIFACTS_HELP, ...STATUS_HELP, ...TOOL_HELP, ...USAGE_HELP, ...TREE_HELP]);
 }
 
 /** Flips full tool output for every tool line. The `/tools` handler. */

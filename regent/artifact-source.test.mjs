@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { makeArtifactReader, readArtifact } from "./artifact-source.ts";
+import { sendComment } from "./artifact-send.ts";
+
+/** A scratch folder for every test here, removed after them. */
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "regent-artifacts-")));
+after(() => rmSync(ROOT, { recursive: true, force: true }));
+
+/** A vault folder with a design doc, one part page and a plan. */
+const VAULT = join(ROOT, "vault");
+mkdirSync(VAULT);
+writeFileSync(join(VAULT, "DESIGN-Retry.md"), "# Retry\n\n- [[DESIGN-Retry - UI|UI]]\n");
+writeFileSync(join(VAULT, "DESIGN-Retry - UI.md"), "# UI\n");
+writeFileSync(join(VAULT, "DEMO-12 Retry uploads.md"), "# Plan\n");
+writeFileSync(join(VAULT, "RESEARCH-Retry limits.md"), "# Limits\n");
+
+/** A run folder that holds a report, which the list must never show. */
+const RUN = join(ROOT, "run");
+mkdirSync(RUN);
+writeFileSync(join(RUN, "report-retry-plan.md"), "# Report\n");
+
+/** A command result that worked and printed `stdout`. */
+function ok(stdout) {
+  return { stdout, stderr: "", code: 0, killed: false };
+}
+
+/** A fake `exec` whose `answer(command, args)` gives each result, or throws for an error. */
+function fakeExec(answer) {
+  return async (command, args) => answer(command, args);
+}
+
+/** `nobs find` that finds each note in VAULT by its name. */
+function findInVault(args) {
+  const path = join(VAULT, `${args[1]}.md`);
+  const names = ["DESIGN-Retry", "DESIGN-Retry - UI", "DEMO-12 Retry uploads", "RESEARCH-Retry limits"];
+  return names.includes(args[1]) ? ok(JSON.stringify({ status: "found", path })) : ok('{"status":"not_found"}');
+}
+
+/** `herdr agent list` with one agent for each name, none in the hub's own pane. */
+function agentList(...names) {
+  return ok(JSON.stringify({ result: { agents: names.map((name, at) => ({ name, pane_id: `p${at}` })) } }));
+}
+
+/**
+ * A new hub state folder with each parked record given, and a board
+ * snapshot where DEMO-12 is active and DEMO-14 in review.
+ */
+function makePlaces(parked = []) {
+  const stateFolder = mkdtempSync(join(ROOT, "state-"));
+  mkdirSync(join(stateFolder, "parked"));
+  for (const record of parked) writeFileSync(join(stateFolder, "parked", `${record.name}.json`), JSON.stringify(record));
+  const cards = [
+    { key: "DEMO-12", stage: "Active" },
+    { key: "DEMO-14", stage: "InReview" },
+  ];
+  writeFileSync(join(stateFolder, "board-snapshot.json"), JSON.stringify({ card_keys: ["DEMO-12", "DEMO-14"], cards }));
+  return { stateFolder, ownPane: "hub-pane" };
+}
+
+/** Reads the list once with a new reader and no screen. */
+function readOnce(exec, places = makePlaces()) {
+  return makeArtifactReader(exec, places).readList(RUN, () => {}, false);
+}
+
+/** A card that links one plan, which VAULT holds. */
+const PLAN_CARD = ok(JSON.stringify({ plans: ["[[DEMO-12 Retry uploads]]"], sections: {} }));
+
+describe("readArtifact", () => {
+  /**
+   * The reader must open only vault notes. A sibling folder with the
+   * vault's name as a prefix, or a symlink inside the vault that points
+   * out, would let a card open any file on the PC.
+   */
+  test("opens only files inside the vault", async () => {
+    mkdirSync(join(ROOT, "vault2"));
+    writeFileSync(join(ROOT, "vault2", "note.md"), "outside\n");
+    writeFileSync(join(ROOT, "secret.md"), "outside\n");
+    symlinkSync(join(ROOT, "secret.md"), join(VAULT, "link.md"));
+    writeFileSync(join(VAULT, "..dots.md"), "inside\n");
+
+    const sibling = await readArtifact(join(ROOT, "vault2", "note.md"), VAULT);
+    const linked = await readArtifact(join(VAULT, "link.md"), VAULT);
+    const dotted = await readArtifact(join(VAULT, "..dots.md"), VAULT);
+
+    assert.equal(sibling.ok, false);
+    assert.equal(linked.ok, false);
+    assert.deepEqual(dotted, { ok: true, lines: ["inside"] });
+  });
+
+  /** When `nobs vault path` failed, the vault is unknown and nothing may open. */
+  test("opens nothing when the vault is unknown", async () => {
+    const read = await readArtifact(join(VAULT, "DESIGN-Retry.md"), null);
+
+    assert.equal(read.ok, false);
+  });
+
+  /** The reader holds every line in memory, so a huge file must be refused, not read. */
+  test("refuses a file over the size cap", async () => {
+    writeFileSync(join(VAULT, "big.md"), "x".repeat(2_000_001));
+
+    const read = await readArtifact(join(VAULT, "big.md"), VAULT);
+
+    assert.deepEqual(read, { ok: false, message: "big.md is too large to read here" });
+  });
+});
+
+describe("readList", () => {
+  /**
+   * The user decided the list shows plans, design docs and research
+   * notes, and never handoffs or reports, though a card's Log names them.
+   */
+  test("lists only plans, docs and research", async () => {
+    const log = [
+      "- 2026-12-30 note (retry-plan): Paused; handoff /state/handoffs/20261230-retry.md",
+      '- 2026-12-30 note (retry-plan): Report "report-retry-plan.md" and design "DESIGN-Retry.md"',
+    ].join("\n");
+    const card = { plans: ["[[DEMO-12 Retry uploads]]"], sections: { Notes: "[[RESEARCH-Retry limits]]", Log: log } };
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList("demo-12-retry");
+      if (command === "card") return ok(JSON.stringify(card));
+      return findInVault(args);
+    });
+
+    const list = await readOnce(exec);
+
+    const rows = list.sessions[0].artifacts.map((artifact) => `${artifact.kind} ${artifact.label}`);
+    assert.deepEqual(rows, ["plan DEMO-12 Retry uploads", "design Retry", "design Retry - UI", "research Retry limits"]);
+  });
+
+  /**
+   * A card may link a design doc's part page as well as the doc. The
+   * part must list once, after its main page, or the user reads it out
+   * of order or twice.
+   */
+  test("lists a linked part page once", async () => {
+    const card = { plans: [], sections: { Notes: "[[DESIGN-Retry - UI]] and [[DESIGN-Retry]]" } };
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList("demo-12-retry");
+      if (command === "card") return ok(JSON.stringify(card));
+      return findInVault(args);
+    });
+
+    const list = await readOnce(exec);
+
+    const labels = list.sessions[0].artifacts.map((artifact) => artifact.label);
+    assert.deepEqual(labels, ["Retry", "Retry - UI"]);
+  });
+
+  const sessionFailures = [
+    { id: "herdr exits 1", answer: () => ({ stdout: "", stderr: "no herdr server\n", code: 1, killed: false }), step: "sessions", message: "no herdr server" },
+    {
+      id: "exec throws",
+      answer: () => {
+        throw new Error("disk gone");
+      },
+      step: "list",
+      message: "Error: disk gone",
+    },
+  ];
+  for (const { id, answer, step, message } of sessionFailures) {
+    /** A list read that fails must name its step, never show an empty list. */
+    test(`fails the list when ${id}`, async () => {
+      const list = await readOnce(fakeExec(answer));
+
+      assert.deepEqual(list, { ok: false, step, message });
+    });
+  }
+
+  const missingRows = [
+    { id: "card-exit-1", card: { stdout: "", stderr: "two notes have this key\n", code: 1, killed: false }, nobs: null, reason: "two notes have this key" },
+    { id: "nobs-not-found", card: null, nobs: ok('{"status":"not_found"}'), reason: "not found" },
+    { id: "nobs-ambiguous", card: null, nobs: ok('{"status":"ambiguous"}'), reason: "ambiguous name" },
+  ];
+  for (const { id, card, nobs, reason } of missingRows) {
+    /** One card or note that cannot be read must give one missing row, so the rest of the list still opens. */
+    test(`gives one missing row on ${id}`, async () => {
+      const exec = fakeExec((command) => {
+        if (command === "herdr") return agentList("demo-12-retry");
+        if (command === "card") return card ?? PLAN_CARD;
+        return nobs;
+      });
+
+      const list = await readOnce(exec);
+
+      const artifacts = list.sessions[0].artifacts;
+      assert.equal(artifacts.length, 1);
+      assert.deepEqual(artifacts[0].source, { kind: "missing", reason });
+    });
+  }
+});
+
+describe("readList sessions", () => {
+  /**
+   * Many workers' names hold no card key, and a parked session is not
+   * in Herdr at all. Without these cards their artifacts never list. An
+   * older report may name a card the worker has left.
+   */
+  test("takes cards from newest report and parked", async () => {
+    const run = mkdtempSync(join(ROOT, "run-"));
+    writeFileSync(join(run, "report-retry-helper.1100.read"), "Merged DEMO-12.\n");
+    writeFileSync(join(run, "report-retry-helper.md"), "DEMO-14 waits on the user's review.\n");
+    utimesSync(join(run, "report-retry-helper.1100.read"), new Date(2026, 0, 1), new Date(2026, 0, 1));
+    const places = makePlaces([{ name: "parked-docs", card: "DEMO-12" }]);
+    const exec = fakeExec((command, args) => (command === "herdr" ? agentList("retry-helper") : command === "card" ? PLAN_CARD : findInVault(args)));
+
+    const list = await makeArtifactReader(exec, places).readList(run, () => {}, false);
+
+    const cards = list.sessions.map((session) => [session.name, session.card]);
+    assert.deepEqual(cards, [
+      ["retry-helper", "DEMO-14"],
+      ["parked-docs", "DEMO-12"],
+    ]);
+  });
+
+  /**
+   * A research worker's card may link nothing, and its name holds no
+   * card key, so its report is the only record of the note it wrote.
+   * Prose that only looks like a note name must not add a row.
+   */
+  test("lists found notes a report names", async () => {
+    const run = mkdtempSync(join(ROOT, "run-"));
+    const report = `Research note written: ${join(VAULT, "RESEARCH-Retry limits.md")}\nNext, a DESIGN-Retry follow-up.md\n`;
+    writeFileSync(join(run, "report-sync-research.md"), report);
+    const exec = fakeExec((command, args) => (command === "herdr" ? agentList("sync-research") : findInVault(args)));
+
+    const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
+
+    assert.deepEqual(list.sessions[0].artifacts, [
+      { kind: "research", label: "Retry limits", source: { kind: "file", path: join(VAULT, "RESEARCH-Retry limits.md") } },
+    ]);
+  });
+
+  /** The list must not wait for its slowest card; the rows already read show first. */
+  test("streams rows before a slow card ends", async () => {
+    let releaseSlowCard;
+    const slowCard = new Promise((resolve) => (releaseSlowCard = resolve));
+    const exec = fakeExec(async (command, args) => {
+      if (command === "herdr") return agentList("demo-12-retry", "demo-14-cache");
+      if (command === "card" && args[1] === "DEMO-14") return slowCard.then(() => PLAN_CARD);
+      if (command === "card") return PLAN_CARD;
+      return findInVault(args);
+    });
+    let showPartial;
+    const partial = new Promise((resolve) => (showPartial = resolve));
+    const show = (progress) => (progress.sessionsLeft === 1 ? showPartial(progress) : undefined);
+
+    const reading = makeArtifactReader(exec, makePlaces()).readList(RUN, show, false);
+    const progress = await partial;
+    releaseSlowCard();
+    await reading;
+
+    const counts = progress.list.sessions.map((session) => session.artifacts.length);
+    assert.deepEqual(counts, [1, 0]);
+  });
+
+  /**
+   * Sessions that share a card, and a second open, must reuse the card
+   * already read without `card show`, which is what makes it fast. `r`
+   * must read it again.
+   */
+  test("reads each card key once unless fresh", async () => {
+    const cardReads = [];
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList("demo-12-retry", "demo-12-review");
+      if (command === "card") cardReads.push(args[1]);
+      return command === "card" ? PLAN_CARD : findInVault(args);
+    });
+    const reader = makeArtifactReader(exec, makePlaces());
+
+    await reader.readList(RUN, () => {}, false);
+    await reader.readList(RUN, () => {}, false);
+    const keptReads = [...cardReads];
+    await reader.readList(RUN, () => {}, true);
+
+    assert.deepEqual(keptReads, ["DEMO-12"]);
+    assert.deepEqual(cardReads, ["DEMO-12", "DEMO-12"]);
+  });
+
+  /**
+   * A timeout may not repeat, so a card whose read timed out must be read
+   * again on the next open. Kept, it would show a missing row until `r`.
+   */
+  test("retries a card that timed out", async () => {
+    const timedOut = { stdout: "", stderr: "", code: 1, killed: true };
+    let cardReads = 0;
+    const exec = fakeExec((command, args) => {
+      if (command === "herdr") return agentList("demo-12-retry");
+      if (command !== "card") return findInVault(args);
+      cardReads += 1;
+      return cardReads === 1 ? timedOut : PLAN_CARD;
+    });
+    const reader = makeArtifactReader(exec, makePlaces());
+
+    const first = await reader.readList(RUN, () => {}, false);
+    const second = await reader.readList(RUN, () => {}, false);
+
+    assert.deepEqual(first.sessions[0].artifacts[0].source, { kind: "missing", reason: "card show timed out" });
+    assert.equal(second.sessions[0].artifacts[0].label, "DEMO-12 Retry uploads");
+  });
+});
+
+describe("sendComment", () => {
+  const target = { session: "retry-plan", fileName: "DESIGN-Retry.md", scope: { kind: "file" }, text: "looks good" };
+
+  /**
+   * The comment must reach the picked session as one argument, with
+   * `--run`, so no shell splits it and `hub send` finds the run.
+   */
+  test("sends one argv item with --run", async () => {
+    const calls = [];
+    const exec = fakeExec((command, args) => {
+      calls.push([command, ...args]);
+      return ok("sent retry-plan\n");
+    });
+
+    await sendComment(target, RUN, exec);
+
+    assert.equal(calls.length, 1);
+    const [command, verb, session, message, flag, run] = calls[0];
+    assert.deepEqual([command, verb, session, flag, run], ["hub", "send", "retry-plan", "--run", RUN]);
+    assert.match(message, /^Regent: the user commented on your artifact\.\nArtifact: DESIGN-Retry\.md\n/);
+  });
+
+  /** Only `not-sent` may offer a retry. A throw may come after the send arrived, so it must read as `unsure`. */
+  test("reads a throw as unsure", async () => {
+    const exec = fakeExec(() => {
+      throw new Error("exec gone");
+    });
+
+    const result = await sendComment(target, RUN, exec);
+
+    assert.equal(result.outcome, "unsure");
+  });
+});

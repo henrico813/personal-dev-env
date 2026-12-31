@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  applySendResult,
+  buildCommentMessage,
+  makeListState,
+  openReader,
+  orderDocParts,
+  parseDocNames,
+  parseReportNoteNames,
+  pressScreenKey,
+  readSendResult,
+  refreshListState,
+  wrapSourceLines,
+} from "./artifacts.ts";
+
+describe("wrapSourceLines", () => {
+  /**
+   * The reader must know each row's source line, or a comment names the
+   * wrong line. It must break only at spaces, except a word wider than a
+   * row, such as a URL, whose end a cut row would hide.
+   */
+  test("splits only words wider than a row", () => {
+    const url = "https://example.com/a/very/long/path/that/is/wider/than/the/screen";
+    const rows = wrapSourceLines(["# Title", "one two three four five six seven", url], 15);
+
+    assert.deepEqual(rows, [
+      { text: "# Title", sourceLine: 1 },
+      { text: "one two three", sourceLine: 2 },
+      { text: "four five six", sourceLine: 2 },
+      { text: "seven", sourceLine: 2 },
+      { text: "https://example", sourceLine: 3 },
+      { text: ".com/a/very/lon", sourceLine: 3 },
+      { text: "g/path/that/is/", sourceLine: 3 },
+      { text: "wider/than/the/", sourceLine: 3 },
+      { text: "screen", sourceLine: 3 },
+    ]);
+  });
+});
+
+describe("parseDocNames", () => {
+  /**
+   * The list shows only the design docs and research notes this finds,
+   * so a missed name hides a doc the user wants to read, a link's alias
+   * or heading kept in the name makes a row that never opens, and a
+   * repeat shows the doc twice.
+   */
+  test("finds doc links once, in card order", () => {
+    const sections = {
+      Notes: "- See [[DESIGN-Retry uploads|the design]] and [[DEMO-12 Retry uploads]].",
+      Appendix: "- Sources in [[RESEARCH-Retry limits#Sources]].",
+      Log: '- 2026-12-30 note (retry-2): Design doc "DESIGN-Retry uploads.md"',
+    };
+
+    assert.deepEqual(parseDocNames(sections), ["DESIGN-Retry uploads", "RESEARCH-Retry limits"]);
+  });
+
+  /**
+   * `card note` writes plain text, so a Log line names a doc in quotes.
+   * Quotes elsewhere in a card often name another card's notes, so they
+   * must not add rows.
+   */
+  test("reads quoted names only in Log", () => {
+    const sections = {
+      Appendix: '- The note "RESEARCH-Upload sizes.md" belongs to another card.',
+      Log: '- 2026-12-30 note (retry-2): Design docs "DESIGN-Retry uploads.md" and `DESIGN-Retry screens`',
+    };
+
+    assert.deepEqual(parseDocNames(sections), ["DESIGN-Retry uploads", "DESIGN-Retry screens"]);
+  });
+});
+
+describe("parseReportNoteNames", () => {
+  /**
+   * A research worker's card may name no note, so its report is the only
+   * record of the note it wrote. A report gives the note's full path,
+   * with spaces, or its name in quotes, and two names on one line must
+   * stay two, or the row never opens.
+   */
+  test("finds paths and quoted names in order", () => {
+    const report = [
+      "Research note written: /vault/Notes/RESEARCH-Sync issues (part 1).md",
+      'Design "DESIGN-Retry uploads" and RESEARCH-Retry limits.md are linked.',
+      "Handoff /state/handoffs/20261230-retry.md, report report-retry.md",
+    ].join("\n");
+
+    assert.deepEqual(parseReportNoteNames(report), ["RESEARCH-Sync issues (part 1)", "DESIGN-Retry uploads", "RESEARCH-Retry limits"]);
+  });
+});
+
+describe("orderDocParts", () => {
+  /**
+   * A design doc's part pages must list in the order its main page
+   * links them, so the user reads them in the order the doc was written.
+   * A link with an alias or a table's escaped pipe still counts, and a
+   * part the main page never links must still list, last.
+   */
+  test("orders by main page links, unlinked last", () => {
+    const parts = ["DESIGN-Retry - Tests", "DESIGN-Retry - UI", "DESIGN-Retry - Appendix", "DESIGN-Retry - Interfaces"];
+    const main = ["# Retry", "- [[DESIGN-Retry - UI|UI]]", "| [[DESIGN-Retry - Interfaces\\|Interfaces]] |", "- [[DESIGN-Retry - Tests]]"];
+
+    assert.deepEqual(orderDocParts(parts, main), ["DESIGN-Retry - UI", "DESIGN-Retry - Interfaces", "DESIGN-Retry - Tests", "DESIGN-Retry - Appendix"]);
+  });
+});
+
+describe("readSendResult", () => {
+  const cases = [
+    { id: "not-sent", code: 1, stdout: "", stderr: "hub: not sent retry-plan: Herdr refused\n", timedOut: false, outcome: "not-sent", line: "not sent retry-plan: Herdr refused" },
+    { id: "unsure", code: 1, stdout: "", stderr: "hub: unsure retry-plan: no echo; see sends/a.md\n", timedOut: false, outcome: "unsure", line: "unsure retry-plan: no echo; see sends/a.md" },
+    { id: "sent-but", code: 1, stdout: "", stderr: "hub: sent retry-plan, but cannot write the log\n", timedOut: false, outcome: "sent", line: "sent retry-plan, but cannot write the log" },
+    { id: "timeout", code: 1, stdout: "", stderr: "", timedOut: true, outcome: "unsure", line: "hub send timed out" },
+    { id: "other-error", code: 1, stdout: "", stderr: "hub: run folder is locked\n", timedOut: false, outcome: "unsure", line: "run folder is locked" },
+  ];
+  for (const { id, code, stdout, stderr, timedOut, outcome, line } of cases) {
+    /**
+     * Only `not-sent` may offer a one-key retry. Reading a send that may
+     * have arrived as `not-sent` would let the user deliver a duplicate.
+     */
+    test(`reads ${id} as ${outcome}`, () => {
+      assert.deepEqual(readSendResult(code, stdout, stderr, timedOut), { outcome, line });
+    });
+  }
+});
+
+describe("buildCommentMessage", () => {
+  /**
+   * The first line tells the agent that the user wrote the comment in
+   * regent, and the agent needs the file and line to act on it.
+   */
+  test("names the file, scope and comment", () => {
+    const message = buildCommentMessage({
+      session: "retry-plan",
+      fileName: "DEMO-12 Retry uploads.md",
+      scope: { kind: "line", line: 12 },
+      text: "  keep the retry limit explicit ",
+    });
+
+    assert.equal(
+      message,
+      [
+        "Regent: the user commented on your artifact.",
+        "Artifact: DEMO-12 Retry uploads.md",
+        "Scope: line 12",
+        "Comment: keep the retry limit explicit",
+        "Answer in your next report.",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("refreshListState", () => {
+  /**
+   * Rows arrive while the user moves through the list. A row that lands
+   * above the selected one must not move the selection to another note.
+   */
+  test("keeps the selected artifact as rows arrive", () => {
+    const note = (label) => ({ kind: "design", label, source: { kind: "file", path: `/vault/${label}.md` } });
+    const later = { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache")] };
+    const list = makeListState([later]);
+
+    const sessions = [{ name: "retry-plan", card: "DEMO-12", artifacts: [note("Retry"), note("Retry - UI")] }, later];
+    const next = refreshListState(list, sessions);
+
+    const row = next.rows[next.selected];
+    assert.equal(row.artifact.label, "Cache");
+  });
+});
+
+describe("pressScreenKey", () => {
+  /** A list with one session and one design doc the reader opens. */
+  function openSampleReader() {
+    const artifact = { kind: "design", label: "Retry uploads", source: { kind: "file", path: "/vault/DESIGN-Retry uploads.md" } };
+    const list = makeListState([{ name: "retry-plan", card: "DEMO-12", artifacts: [artifact] }]);
+    return openReader(list, "retry-plan", artifact, "DESIGN-Retry uploads.md", ["# Design", "", "Line three"]);
+  }
+
+  /** Feeds each key to the screen in turn, and returns the last screen and effect. */
+  function pressKeys(screen, keys) {
+    let result = { screen, effect: { kind: "none" } };
+    for (const key of keys) result = pressScreenKey(result.screen, key, { columns: 39, rows: 10 });
+    return result;
+  }
+
+  /**
+   * `c` must comment on the line under the cursor, and the message must
+   * go to the session whose row the user picked, or the agent edits the
+   * wrong line or never sees the comment.
+   */
+  test("sends line comment to picked session", () => {
+    const typed = [..."fix it"].map((text) => ({ name: "text", text }));
+    const keys = [{ name: "text", text: "j" }, { name: "text", text: "j" }, { name: "text", text: "c" }, ...typed, { name: "enter" }];
+
+    const { effect } = pressKeys(openSampleReader(), keys);
+
+    assert.deepEqual(effect, {
+      kind: "send",
+      target: { session: "retry-plan", fileName: "DESIGN-Retry uploads.md", scope: { kind: "line", line: 3 }, text: "fix it" },
+    });
+  });
+
+  /**
+   * After an `unsure` send the draft is read-only and `r` must do
+   * nothing, since the comment may already have arrived.
+   */
+  test("offers no retry after an unsure send", () => {
+    const sent = pressKeys(openSampleReader(), [{ name: "text", text: "f" }, { name: "text", text: "x" }, { name: "enter" }]);
+    const doc = applySendResult(sent.screen.doc, { outcome: "unsure", line: "unsure retry-plan: timed out" });
+
+    const { effect } = pressScreenKey({ ...sent.screen, doc }, { name: "text", text: "r" }, { columns: 39, rows: 10 });
+
+    assert.deepEqual(effect, { kind: "none" });
+  });
+});
