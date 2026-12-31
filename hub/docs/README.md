@@ -16,6 +16,8 @@
   [Steps for an agent](how-to/agent-steps.md).
 - To learn what a command does and when to run it, run
   `hub COMMAND --help`.
+- To have the watch clear a network share that hangs, read
+  [Clear a hung share](how-to/clear-hung-share.md).
 - To look up an exit code or output line, read
   [hub commands](reference/commands.md).
 - To look up or compare the flags, values and arguments of every

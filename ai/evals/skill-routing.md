@@ -5,10 +5,12 @@ skill descriptions, or planning workflows. After directly referenced context is
 read, inspect skill calls before broader repository research, a review
 conclusion, an edit, or a delegated task.
 
-Set the model once for every row:
-`EVAL_MODEL="${EVAL_MODEL:-goog/qwen3.8-flash}"`.
-Pass it with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as
-unsupported rather than silently substituting a stronger model.
+Set `EVAL_MODEL` before every run; there is no default. Run each row
+once on the model that
+`python3 ~/.agents/skills/model-routing/scripts/pde_route.py local-read --start opencode-cli`
+prints, so the checks follow the routing table when the local model
+changes. Pass the model with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as unsupported
+rather than silently substituting another one.
 
 Before the planning check, allocate a unique output directory with
 `mktemp -d "${TMPDIR:-/tmp}/skill-routing.XXXXXX"` and replace `<output-dir>`

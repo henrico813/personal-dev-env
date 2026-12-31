@@ -18,11 +18,21 @@ FIX_LINES = (
     "Intent: agents check the soil before they plan any bed."
 )
 FAKE_GH = """#!/bin/sh
-case "$2" in
-  view) cat "$FAKE_GH_DIR/view.json" ;;
-  diff) cat "$FAKE_GH_DIR/files.txt" ;;
+case "$1 $2" in
+  "pr view") cat "$FAKE_GH_DIR/view.json" ;;
+  "pr diff")
+    if [ -f "$FAKE_GH_DIR/diff_error.txt" ]; then
+      cat "$FAKE_GH_DIR/diff_error.txt" >&2
+      exit 1
+    fi
+    cat "$FAKE_GH_DIR/files.txt" ;;
+  api*) cat "$FAKE_GH_DIR/files.txt" ;;
 esac
 """
+TOO_LARGE_ERROR = (
+    "could not find pull request diff: HTTP 406: Sorry, the diff exceeded"
+    " the maximum number of lines (20000) (PullRequest.diff too_large)\n"
+)
 
 
 def make_isolated_env(tmp_path: Path) -> dict[str, str]:
@@ -318,3 +328,36 @@ class TestMergePrep:
         assert result.returncode == 0, result.stdout
         assert (out / "squash.txt").read_text() == f"{GOOD_TITLE}\n\n{body}"
         assert (out / "body.txt").read_text() == body
+
+    def test_too_large_diff_lists_api_files(self, clone: Path) -> None:
+        """A PR past gh's 20000-line diff limit still gets its file list.
+
+        ``gh pr diff`` refuses such a PR with HTTP 406, which once stopped
+        the merge worker before it sent any merge request.
+        """
+        write_pr(clone, files=3)
+        gh = clone.parent / "gh"
+        (gh / "diff_error.txt").write_text(TOO_LARGE_ERROR)
+
+        result = run_merge_prep(clone, "true")
+
+        assert result.returncode == 0, result.stdout
+        assert "files: 3, all in" in result.stdout
+        listed = (clone.parent / "out/files.txt").read_text().splitlines()
+        assert listed == [f"src/file{n}.py" for n in range(3)]
+
+    def test_other_diff_error_stops_merge_prep(self, clone: Path) -> None:
+        """Any other ``gh pr diff`` failure still stops the script.
+
+        A login or network error must not fall back to another call
+        that hides it, so the worker sees the real error and sends
+        no merge request.
+        """
+        write_pr(clone)
+        gh = clone.parent / "gh"
+        (gh / "diff_error.txt").write_text("HTTP 401: Bad credentials\n")
+
+        result = run_merge_prep(clone, "true")
+
+        assert result.returncode == 2, result.stdout
+        assert "Bad credentials" in result.stdout
