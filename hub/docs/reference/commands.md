@@ -1040,13 +1040,12 @@ waits listed then and sends nothing.
 each running hub its wakeups, the changes its `next` prints as
 `pr check failed`, `request finished`, `capacity available` and
 `rebase needed`. The watch never scans in its own checks, since a
-board read can take over
-a minute on a large board. The watch starts `hub watch wake` as a
-child instead, a minute after the last scan began or when that one
-ends, whichever is later. After 10 minutes, the watch sends KILL to
-the process group of a scan that still runs. That also ends each
-program the scan runs in its group, such as a `card` that hangs on
-the network drive. The watch log then says
+board read can take over a minute on a large board. The watch starts
+`hub watch wake` as a child instead, a minute after the last scan
+began or when that one ends, whichever is later. After 10 minutes, the
+watch sends KILL to the process group of a scan that still runs. That
+also ends each program the scan runs in its group, such as a `card`
+that hangs on the network drive. The watch log then says
 `wake scan killed after 10 minutes`. The watch does not wait for the
 killed scan. A later check reaps it, and the next scan starts after
 that.
@@ -1105,37 +1104,36 @@ while any run's log cannot be read prints no line.
   before saw every slot taken or a todo card became ready since. The
   first scan saves the counts and hands nothing.
 
-When another hub took over a finished auto run with
-[adopt](#adopt), that run's failed checks, finished requests and
-needed rebases go
-to the adopting run, while it is open. The scan follows one adoption
-only. When the adopting run was itself adopted, the lines wait. A
-line handed to the auto run after its hub's last `next` and before
-the adoption stays in the auto run's log, and no hub prints it.
+When another hub took over a finished auto run with [adopt](#adopt),
+that run's failed checks, finished requests and needed rebases go to
+the adopting run, while it is open. The scan follows one adoption
+only. When the adopting run was itself adopted, the lines wait. A line
+handed to the auto run after its hub's last `next` and before the
+adoption stays in the auto run's log, and no hub prints it.
 
 `hub/wakeups.json` keeps what a scan needs from the one before: the
-failing pull requests it handed, the requests that waited, the
-rebases it handed or saved, and the slot counts with the ready
-cards. It also keeps each finished request
-and freed slot it handed, by ID and time, as a record that no scan
-reads. So each change is handed once, even
+failing pull requests it handed, the requests that waited, the rebases
+it handed or saved, and the slot counts with the ready cards. It also
+keeps each finished request and freed slot it handed, by ID and time,
+as a record that no scan reads. So each change is handed once, even
 after the watch or `hub next` restarts. A scan saves the file before
 it hands any line, so a run whose log cannot be written loses that
 scan's lines and never gets one twice. The entry of a failing pull
 request stays while it fails, and a scan with a fresh list that no
 longer shows it failing drops it. The entry of a needed rebase stays
 while the board read still finds that card behind or in conflict with
-the same base commit. A rebase that no open run could take is saved
-with `no_hub_since` and handed once an open run has the card's
-worker. The record of a finished request
-or a freed slot is cut after 7 days. A board read that could not
-list every card hands no failed check, no freed slot and no needed
-rebase in that scan, and drops no saved rebase. A file that does not
-parse fails every scan, so `wake.log` shows that error, and nothing
-alerts on it. To recover, delete
-`~/.local/state/pde/hub/wakeups.json`. The next scan
-then hands each failing pull request and needed rebase once more,
-forgets the requests that waited and hands no freed slot.
+the same base commit. A handed one stays 7 days after the last read
+that needed it, so only a card left with no check for longer hears of
+the same commit again. A rebase that no open run could take is saved
+with `no_hub_since` and handed once an open run has the card's worker.
+The record of a finished request or a freed slot is cut after 7 days.
+A board read that could not list every card hands no failed check, no
+freed slot and no needed rebase in that scan, and drops no saved
+rebase. A file that does not parse fails every scan, so `wake.log`
+shows that error, and nothing alerts on it. To recover, delete
+`~/.local/state/pde/hub/wakeups.json`. The next scan then hands each
+failing pull request and needed rebase once more, forgets the requests
+that waited and hands no freed slot.
 
 The watch also does what `hub restore` does in each check.
 Every 5 minutes it sets the missing `go_to` tags and the desk row on

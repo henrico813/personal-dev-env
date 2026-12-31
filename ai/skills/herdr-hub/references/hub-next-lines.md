@@ -80,8 +80,8 @@ does not list, or when a session runs on another machine.
   comes and what its check reads. It comes only while a session
   works on the card on this PC, and waits while no open run has that
   session. No second line comes for the same commit of the default
-  branch, even after you send. A line for a newer commit replaces
-  the earlier one, so act on the newest. Act by the case:
+  branch, even after you send. A line for a newer commit makes the
+  earlier one out of date, so act on the newest. Act by the case:
   - Only behind: do nothing, whatever the card's stage. The
     [merge worker](merge-worker.md) merges the pull request's base in
     at merge time. That base is the default branch, or the parent

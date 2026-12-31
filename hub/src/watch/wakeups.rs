@@ -50,8 +50,8 @@ const SCAN_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// take, and the ID of each handed finished request and freed slot. No
 /// scan reads those IDs; they are a record of what was handed. A
 /// failing pull request's entry stays as long as it fails. A needed
-/// rebase's entry stays while its card needs it, and a handed one at
-/// least this long.
+/// rebase's entry stays while its card needs it, and a handed one this
+/// long after the last read that needed it.
 const KEPT_FOR: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// How old the `prs` list may be for its failing checks to count. The
@@ -102,6 +102,7 @@ struct WakeupFile {
 /// One wakeup a run was handed, or a needed rebase saved for a later
 /// hub, by the ID `Wakeup::make_id` gives, such as
 /// `{"id": "pr-check-failed:demo/app#498", "at": "2026-12-14T18:30:00Z"}`.
+/// A handed rebase's `at` is the last read that still needed it.
 #[derive(Debug, Serialize, Deserialize)]
 struct HandedWakeup {
     id: String,
@@ -779,9 +780,11 @@ impl WakeupSource for NeededRebases {
             let Some(check) = reading.base_checks.get(&card.key) else {
                 continue;
             };
-            let is_behind = matches!(check.state, MergeTreeState::CleanBehind { .. });
-            let has_text_conflict = matches!(check.state, MergeTreeState::TextConflict { .. });
-            if !is_behind && !has_text_conflict {
+            let needs_rebase = matches!(
+                check.state,
+                MergeTreeState::CleanBehind { .. } | MergeTreeState::TextConflict { .. }
+            );
+            if !needs_rebase {
                 continue;
             }
             let wakeup = Wakeup::RebaseNeeded {
@@ -791,10 +794,12 @@ impl WakeupSource for NeededRebases {
             };
             let id = wakeup.make_id();
             needed.insert(id.clone());
-            let saved = file.wakeups.iter().find(|entry| entry.id == id);
-            let is_saved = saved.is_some();
-            let was_handed = saved.is_some_and(|entry| entry.no_hub_since.is_none());
-            if was_handed {
+            let entry = file.wakeups.iter_mut().find(|entry| entry.id == id);
+            let has_entry = entry.is_some();
+            let handed = entry.filter(|entry| entry.no_hub_since.is_none());
+            if let Some(handed) = handed {
+                // The 7 days count from the last read that needed it.
+                handed.at = now;
                 continue;
             }
             // Like a failed check, a rebase goes to the run that has the
@@ -805,7 +810,7 @@ impl WakeupSource for NeededRebases {
                     wakeup,
                     runs: vec![run],
                 }),
-                None if is_saved => {}
+                None if has_entry => {}
                 None => file.wakeups.push(HandedWakeup {
                     id,
                     at: now,
@@ -813,9 +818,9 @@ impl WakeupSource for NeededRebases {
                 }),
             }
         }
-        // A handed rebase stays while its card needs it, or the next scan
-        // hands it again for the same base commit. A saved one goes once
-        // its branch no longer needs a rebase.
+        // A handed rebase stays 7 days after the last read that needed it,
+        // or the next scan hands it again for the same base commit. A
+        // saved one goes once its branch no longer needs a rebase.
         file.wakeups.retain(|entry| {
             let is_rebase = entry.id.starts_with(REBASE_NEEDED_PREFIX);
             let is_needed = needed.contains(&entry.id);
@@ -826,7 +831,8 @@ impl WakeupSource for NeededRebases {
         Ok(found)
     }
 
-    // `find_wakeups` drops the entry once its card no longer needs it.
+    // `find_wakeups` drops a handed entry 7 days after its card last
+    // needed it, and a saved one at once.
     fn is_kept_past_age(&self, id: &str) -> bool {
         id.starts_with(REBASE_NEEDED_PREFIX)
     }
