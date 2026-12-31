@@ -20,7 +20,7 @@ use super::{
 };
 use crate::decisions::adapters::{AdapterCall, AdapterStep, CARD_WIDTH, RunFailure};
 use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
-use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in};
+use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 
 /// Ends the card's `where` row, after the run folder's name.
 const WHERE_ROW_END: &str = "/rules.md";
@@ -350,11 +350,7 @@ pub(super) fn open_hub_folder(directory: &Path, runs_folder: &Path) -> Result<Ru
     let Some(path_text) = resolved.to_str() else {
         return Err("the folder's path is not UTF-8 text. Rename the folder.".to_owned());
     };
-    // A link in the path of `runs_folder` is resolved too, as the folder's is.
-    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
-    // The resolved path is tested, so a `herdr-hub.*` link to a folder
-    // elsewhere is refused.
-    if !is_run_folder_in(&resolved, &runs_folder) {
+    if resolve_run_folder_in(&resolved, runs_folder).is_none() {
         return Err(format!(
             "{} is no hub run folder. Hubs make their run folders as \
              {}/{RUN_PREFIX}*. {USE_RUN_FOLDER}",

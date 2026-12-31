@@ -45,7 +45,7 @@ use crate::layout::sidebar;
 use crate::shared::Outcome;
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::run_folder::{self, APPROVED_FILE, RunFolder};
-use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in};
+use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 use crate::shared::{HubError, Tools};
 use crate::watch;
 
@@ -297,17 +297,17 @@ fn check_asking_hub_folder(
     hub_run: &RunFolder,
     runs_folder: &Path,
 ) -> Result<(), HubError> {
-    let resolve = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let hub_folder = resolve(hub_run.path());
-    if !is_run_folder_in(&hub_folder, &resolve(runs_folder)) {
-        return Err(HubError::Usage(format!(
+    let hub_folder = resolve_run_folder_in(hub_run.path(), runs_folder).ok_or_else(|| {
+        HubError::Usage(format!(
             "--hub-run {} is no hub's run folder; pass your own run folder, a {RUN_PREFIX}* \
              folder in {}",
             hub_run.path().display(),
             runs_folder.display()
-        )));
-    }
-    if hub_folder == resolve(auto_run.path()) {
+        ))
+    })?;
+    let auto_folder =
+        fs::canonicalize(auto_run.path()).unwrap_or_else(|_| auto_run.path().to_owned());
+    if hub_folder == auto_folder {
         return Err(HubError::Usage(
             "--hub-run names the auto run's folder; pass your own run folder, the one \
              your hub next watches"

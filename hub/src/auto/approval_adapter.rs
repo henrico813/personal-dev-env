@@ -10,7 +10,6 @@
 //! and `card list` can take longer. So `hub auto approve` checks the cards'
 //! stages before it files the request.
 
-use std::fs;
 use std::path::Path;
 
 use jiff::Zoned;
@@ -20,7 +19,7 @@ use serde_json::{Value, json};
 use super::{describe_approved_run, find_run_tier, list_run_card_lines, read_run_list};
 use crate::decisions::adapters::{AdapterCall, CARD_WIDTH, RunFailure};
 use crate::shared::run_folder::{APPROVED_FILE, RunFolder, write_file_whole};
-use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in};
+use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 
 /// The tool name pdev finds this adapter by, which a registry file names.
 pub(crate) const AUTO_RUN_TOOL: &str = "hub-auto-run";
@@ -180,11 +179,7 @@ fn check_run_request(
 /// names. It refuses a folder that is no `herdr-hub.*` folder right in
 /// `runs_folder`.
 fn open_run_folder(directory: &Path, runs_folder: &Path) -> Result<RunFolder, String> {
-    // A link in the path of `runs_folder` is resolved too, as the folder's is.
-    let runs_folder = fs::canonicalize(runs_folder).unwrap_or_else(|_| runs_folder.to_owned());
-    let resolved = fs::canonicalize(directory).ok();
-    let run_folder = resolved.filter(|path| is_run_folder_in(path, &runs_folder));
-    let Some(run_folder) = run_folder else {
+    let Some(run_folder) = resolve_run_folder_in(directory, runs_folder) else {
         return Err(format!(
             "{} is no run folder. Make the run's folder as {}/{RUN_PREFIX}XXXXXX, and pass \
              it to hub auto approve with --run.",
