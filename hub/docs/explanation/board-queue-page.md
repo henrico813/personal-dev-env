@@ -7,8 +7,12 @@ ids, read [hub commands](../reference/commands.md).
 
 ## What it is
 
-Page 6, QUEUE, lists the todo and draft cards in three groups:
+Page 6, QUEUE, lists the todo and draft cards in four groups:
 
+- AUTO QUEUE: the todo cards in the pickup queue that `hub queue`
+  keeps, in its order, each row starting with its place, such as
+  `q1`. It shows only when a card is queued, and a queued card lists
+  under no other group.
 - READY: todo cards that can start.
 - WAITING ON DEP: todo cards held back by a card in `depends_on`, each
   with the key it waits on.
@@ -39,5 +43,5 @@ one project, so it has nothing to filter.
 
 Before `hub` starts cards by itself, the user must be able to see what it
 would start next. The queue page shows it, with the reason each card is
-held back. When a pickup queue exists later, this page is where its
-choices are visible first.
+held back. AUTO QUEUE shows the cards the user queued with `hub queue`
+and the order they come in.

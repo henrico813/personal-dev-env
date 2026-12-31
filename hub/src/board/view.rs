@@ -26,7 +26,7 @@ use super::elements::{
 use super::glance::{self, Glance};
 use super::groups::{self, FilterAndSort, Group, Item, Target};
 use super::panels::{self, GLANCE_HELP, Panel, PanelText, WIDE_COLUMNS};
-use super::queue::{BoardReading, NO_HUB};
+use super::reading::{BoardReading, NO_HUB};
 use super::sessions::{self, SessionGroup};
 use super::since;
 use super::since_events;
@@ -294,6 +294,7 @@ impl Board {
                 Group::NeedsYou,
                 Group::Working,
                 Group::NoWorker,
+                Group::AutoQueue,
                 Group::Ready,
                 Group::WaitingOnDep,
                 Group::InReview,
@@ -1610,11 +1611,12 @@ pub(super) mod tests {
     use crate::board::card_state::{CardState, NextStep, Readiness};
     use crate::board::machine::{Gauges, Usage};
     use crate::board::pull_request_list::{CheckResult, PullRequestLine};
-    use crate::board::queue::{CardLine, SessionLine, SessionRow};
+    use crate::board::reading::{CardLine, SessionLine, SessionRow};
     use crate::board::since_events::AwayEvent;
     use crate::decisions::questions::OpenQuestion;
     use crate::external::cards::Stage;
     use crate::sessions::lifecycle::{KeptReason, Lifecycle};
+    use crate::sessions::pickup::QueueState;
 
     /// The state of a todo card with `readiness`, whose next step is
     /// `next`.
@@ -1819,6 +1821,8 @@ pub(super) mod tests {
             approvals: Vec::new(),
             waits: Vec::new(),
             session_questions: Vec::new(),
+            queue_order: Vec::new(),
+            queue_state: QueueState::Paused,
         }
     }
 
@@ -2461,14 +2465,47 @@ pub(super) mod tests {
         assert_eq!(lines, expected);
     }
 
+    /// Queued cards must list under AUTO QUEUE in the pickup queue's
+    /// order, each with its place, and under no other group. A queued
+    /// card also under READY looks like two cards, and one out of order
+    /// misstates which card the queue starts next.
+    #[test]
+    fn render_lines_lists_queue_once_in_order() {
+        let mut queue = make_queue_reading();
+        queue.queue_order = vec![
+            "DEMO-KB-021".parse().unwrap(),
+            "APPS-KB-002".parse().unwrap(),
+        ];
+
+        let (_, lines) = draw_queue_page(queue);
+
+        let expected = [
+            "< 6 QUEUE  all  in-progress first",
+            "v AUTO QUEUE 2",
+            " none q1 DEMO-KB-021 Cache the ~ Demo",
+            "   waits on DEMO-KB-001",
+            " you  q2 APPS-KB-002 Page on a ~ apps",
+            "v READY 1",
+            " none DEMO-KB-020 Sort ready ca~ Demo",
+            "v WAITING ON DEP 0",
+            "> DRAFT 1",
+        ];
+        assert_eq!(lines[..9], expected);
+    }
+
     /// `f` must show one project's cards at a time, in name order
     /// whatever the letter case, name that project on the top line, and
-    /// come back to all after the last project. A filter that hides
-    /// nothing, skips a project or never returns leaves the user
-    /// reading every project's cards, or none.
+    /// come back to all after the last project, AUTO QUEUE included. A
+    /// filter that hides nothing, skips a project or never returns leaves
+    /// the user reading every project's cards, or none.
     #[test]
     fn handle_input_f_cycles_project_filter() {
-        let (mut board, _) = draw_queue_page(make_queue_reading());
+        let mut queue = make_queue_reading();
+        queue.queue_order = vec![
+            "DEMO-KB-021".parse().unwrap(),
+            "APPS-KB-002".parse().unwrap(),
+        ];
+        let (mut board, _) = draw_queue_page(queue);
         let mut screens = Vec::new();
 
         for _ in 0..3 {
@@ -2484,12 +2521,13 @@ pub(super) mod tests {
         ];
         assert_eq!(tops, expected_tops);
         let expected_apps_rows = [
-            "v READY 1",
-            " you  APPS-KB-002 Page on a ful~ apps",
+            "v AUTO QUEUE 1",
+            " you  q2 APPS-KB-002 Page on a ~ apps",
+            "v READY 0",
             "v WAITING ON DEP 0",
             "> DRAFT 0",
         ];
-        assert_eq!(screens[0][1..5], expected_apps_rows);
+        assert_eq!(screens[0][1..6], expected_apps_rows);
     }
 
     /// `o` must put the cards that wait on the user first in their

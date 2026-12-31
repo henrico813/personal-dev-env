@@ -82,6 +82,7 @@ one used last.
   adopt*   Take on an old hub or worker
   clean*   Close and park finished tabs
   park*    Close one tab, keep its ID
+  queue    Todo cards to start in order
   stop*    Close one worker's tab now
   auto     The steps of an auto run
   flag     Mark a pane \"needs you\"
@@ -564,6 +565,13 @@ a merge, a done card, or never
     /// another. hub clean parks the same way.
     #[command(after_help = "Example: hub park docs-fix")]
     Park(sessions::park::ParkArgs),
+    /// Todo cards to start in order
+    ///
+    /// Keeps the user's pickup queue, the todo cards to start in order
+    /// as worker slots open. The user adds cards and turns the queue on
+    /// and off; each add and start is written to the wait log.
+    #[command(after_help = "Example: hub queue add DEMO-KB-007")]
+    Queue(sessions::queue::QueueArgs),
     /// Close one worker's tab now
     ///
     /// Saves the worker's session on its card, then closes its tab. A
@@ -736,6 +744,7 @@ impl Command {
             Command::Adopt { .. } => "adopt",
             Command::Clean { .. } => "clean",
             Command::Park { .. } => "park",
+            Command::Queue { .. } => "queue",
             Command::Stop { .. } => "stop",
             Command::Auto { .. } => "auto",
             Command::Flag { .. } => "flag",
@@ -817,6 +826,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Adopt { .. }
         | Command::Clean { .. }
         | Command::Park { .. }
+        | Command::Queue { .. }
         | Command::Stop { .. }
         | Command::Auto { .. }
         | Command::Alive { .. }

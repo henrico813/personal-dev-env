@@ -33,6 +33,7 @@ use crate::external::herdr::Agent;
 use crate::external::requests::SavedRequest;
 use crate::sessions::facts;
 use crate::sessions::lifecycle::{self, Lifecycle, describe_why};
+use crate::sessions::pickup::{self, PickupQueue, QueueItem, QueueState};
 use crate::shared::gate_record::{self, GateRead};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools, events, format_span};
@@ -120,6 +121,14 @@ pub(crate) struct BoardReading {
     /// first, so the board reply can give their choices.
     #[serde(default)]
     pub session_questions: Vec<SessionWait>,
+    /// The queued todo cards in the pickup queue's order, so the first
+    /// is `q1`. A read saved before this field holds none.
+    #[serde(default)]
+    pub queue_order: Vec<CardKey>,
+    /// Whether queued cards may start. A read saved before this field
+    /// reads as paused.
+    #[serde(default)]
+    pub queue_state: QueueState,
 }
 
 /// One card and the sessions that work on it.
@@ -291,6 +300,7 @@ pub(crate) fn read_reading_with_cards(
     // One `card list` call serves the questions and the cards, since
     // it is the slowest part of a read on a large board.
     let listed = listed.unwrap_or_else(|| tools.cards.list_cards_and_skipped());
+    let queue = read_board_queue(tools.state_folder, &mut problems);
     let questions = match &listed {
         Ok(list) => split_open_items(&list.cards).questions,
         Err(error) => {
@@ -320,9 +330,11 @@ pub(crate) fn read_reading_with_cards(
             requests: BTreeMap::new(),
             pull_requests: pull_requests.as_deref(),
             run_stalls,
+            queue_items: &queue.items,
         };
         let mut notes = BTreeMap::new();
         let cards = build_card_lines(tools, cards, sources, &mut notes, &mut problems);
+        let queue_order = list_queued_todo_keys(&queue, &cards);
         let reading = BoardReading {
             read_at: format_read_time(time_zone),
             read_on: now.date(),
@@ -343,6 +355,8 @@ pub(crate) fn read_reading_with_cards(
             approvals: list_approvals(&pending, &agents, now.timestamp()),
             waits: Vec::new(),
             session_questions: Vec::new(),
+            queue_order,
+            queue_state: queue.state,
         };
         return Ok(add_wait_list(tools, reading, &agents, now.timestamp()));
     };
@@ -448,9 +462,11 @@ pub(crate) fn read_reading_with_cards(
         requests,
         pull_requests: pull_requests.as_deref(),
         run_stalls,
+        queue_items: &queue.items,
     };
     let mut notes = collected.notes;
     let cards = build_card_lines(tools, collected.cards, sources, &mut notes, &mut problems);
+    let queue_order = list_queued_todo_keys(&queue, &cards);
     let reading = BoardReading {
         read_at: format_read_time(time_zone),
         read_on: now.date(),
@@ -471,6 +487,8 @@ pub(crate) fn read_reading_with_cards(
         approvals: list_approvals(&pending, &agents, now.timestamp()),
         waits: Vec::new(),
         session_questions: Vec::new(),
+        queue_order,
+        queue_state: queue.state,
     };
     Ok(add_wait_list(tools, reading, &agents, now.timestamp()))
 }
@@ -551,6 +569,28 @@ struct StateSources<'a> {
     pull_requests: Option<&'a [PullRequestLine]>,
     /// Why each card of a stalled auto run waits.
     run_stalls: BTreeMap<CardKey, String>,
+    /// The pickup queue's items, in order.
+    queue_items: &'a [QueueItem],
+}
+
+/// Reads the pickup queue for the board. A broken file adds a problem
+/// line, and the queue then reads as empty and paused.
+fn read_board_queue(state_folder: &Path, problems: &mut Vec<String>) -> PickupQueue {
+    pickup::read_pickup_queue(state_folder).unwrap_or_else(|error| {
+        problems.push(format!("queue: {error}"));
+        PickupQueue::default()
+    })
+}
+
+/// Returns the keys of the queued cards that are todo on the board, in
+/// queue order.
+fn list_queued_todo_keys(queue: &PickupQueue, cards: &[CardLine]) -> Vec<CardKey> {
+    let is_todo = |key: &CardKey| {
+        let card = cards.iter().find(|card| card.key == *key);
+        card.is_some_and(|card| card.stage == Stage::Todo)
+    };
+    let keys = queue.items.iter().map(|item| &item.key);
+    keys.filter(|key| is_todo(key)).cloned().collect()
 }
 
 /// Returns the cards the board shows, each with the state
@@ -575,6 +615,7 @@ fn build_card_lines(
     let done_keys = list_keys_in(Stage::Done);
     let dropped_keys = list_keys_in(Stage::Dropped);
     let failed_keys = read_missing_notes(tools, &cards, notes, problems);
+    let queue_items = sources.queue_items;
     let on_board = cards.into_iter().filter(|card| is_on_board(card.stage));
     on_board
         .map(|card| {
@@ -595,6 +636,7 @@ fn build_card_lines(
                 all_keys: &all_keys,
                 done_keys: &done_keys,
                 dropped_keys: &dropped_keys,
+                queued: queue_items.iter().find(|item| item.key == card.key),
             });
             CardLine {
                 workers: workers.into_iter().map(|worker| worker.name).collect(),

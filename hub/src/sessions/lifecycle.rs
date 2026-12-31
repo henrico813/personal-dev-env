@@ -20,7 +20,7 @@ use super::hub_names::is_hub_name;
 use crate::external::cards::{CardKey, Stage};
 use crate::external::git::Unsaved;
 use crate::external::herdr::{Agent, AgentKind, AgentStatus};
-use crate::messages::queue::MessageCounts;
+use crate::messages::outbox::MessageCounts;
 use crate::shared::parked_records::ParkedRecord;
 
 /// How long a finished session keeps its tab, so the user can still

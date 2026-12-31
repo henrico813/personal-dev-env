@@ -17,13 +17,13 @@ use super::card_state::{CardState, Readiness};
 use super::control::wrap_output_error;
 use super::draw::{count_active, count_failing_prs, count_in_review};
 use super::groups;
-use super::queue::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
+use super::reading::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
 use super::since;
 use crate::decisions::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
 use crate::decisions::waits::{SessionWait, Wait};
-use crate::external::cards::Stage;
+use crate::external::cards::{CardKey, Stage};
 use crate::presence::away_file::{self, SavedTime};
 use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
@@ -99,10 +99,12 @@ struct TodoJson {
     /// How many have the readiness `ready`, which means criteria and
     /// no open `depends_on`. An open question does not lower it.
     ready: usize,
-    /// How many the user put in the pickup queue. No queue exists yet,
-    /// so it is always 0.
+    /// How many are in the pickup queue. They come first in `items`.
     queued: usize,
-    /// Ready cards first, then the others, each in `card list` order.
+    /// `active` when queued cards may start, else `paused`.
+    queue_state: &'static str,
+    /// Queued cards in queue order, then ready cards, then the others,
+    /// each in `card list` order.
     items: Vec<String>,
 }
 
@@ -248,7 +250,7 @@ fn build_board_json(
             }
         })
         .collect();
-    let (todo, todo_cards) = list_todo_cards(&queue.cards, every_todo);
+    let (todo, todo_cards) = list_todo_cards(queue, every_todo);
     let in_work = queue
         .cards
         .iter()
@@ -302,11 +304,11 @@ fn build_board_json(
     }
 }
 
-/// Returns the todo counts and the todo cards the reply lists, ready
-/// cards first. It lists `TODO_LIMIT` of them unless `every_todo` is
-/// set, while the counts cover them all.
-fn list_todo_cards(cards: &[CardLine], every_todo: bool) -> (TodoJson, Vec<&CardLine>) {
-    let is_ready = |card: &&CardLine| {
+/// Returns the todo counts and the todo cards the reply lists, queued
+/// cards first, then ready cards. It lists `TODO_LIMIT` of them unless
+/// `every_todo` is set, while the counts cover them all.
+fn list_todo_cards(queue: &BoardReading, every_todo: bool) -> (TodoJson, Vec<&CardLine>) {
+    let is_ready = |card: &CardLine| {
         matches!(
             &card.state,
             Some(CardState {
@@ -315,16 +317,35 @@ fn list_todo_cards(cards: &[CardLine], every_todo: bool) -> (TodoJson, Vec<&Card
             })
         )
     };
-    let todo_cards = cards.iter().filter(|card| card.stage == Stage::Todo);
-    let (ready, others): (Vec<&CardLine>, Vec<&CardLine>) = todo_cards.partition(is_ready);
-    let count = ready.len() + others.len();
-    let ready_count = ready.len();
+    let todo_cards: Vec<&CardLine> = queue
+        .cards
+        .iter()
+        .filter(|card| card.stage == Stage::Todo)
+        .collect();
+    let count = todo_cards.len();
+    let ready_count = todo_cards.iter().filter(|card| is_ready(card)).count();
+    // `queue_order` holds only todo cards, so each key finds its card.
+    let find_card = |key: &CardKey| todo_cards.iter().copied().find(|card| card.key == *key);
+    let queued: Vec<&CardLine> = queue.queue_order.iter().filter_map(find_card).collect();
+    let not_queued = todo_cards
+        .iter()
+        .copied()
+        .filter(|card| !queue.queue_order.contains(&card.key));
+    let (ready, others): (Vec<&CardLine>, Vec<&CardLine>) =
+        not_queued.partition(|card| is_ready(card));
+    let queued_count = queued.len();
     let limit = if every_todo { count } else { TODO_LIMIT };
-    let listed: Vec<&CardLine> = ready.into_iter().chain(others).take(limit).collect();
+    let listed: Vec<&CardLine> = queued
+        .into_iter()
+        .chain(ready)
+        .chain(others)
+        .take(limit)
+        .collect();
     let todo = TodoJson {
         count,
         ready: ready_count,
-        queued: 0,
+        queued: queued_count,
+        queue_state: queue.queue_state.as_str(),
         items: listed
             .iter()
             .map(|card| card.key.as_str().to_owned())

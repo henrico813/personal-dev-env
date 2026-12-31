@@ -6,7 +6,7 @@ use jiff::SignedDuration;
 use crate::external::cards::{CardKey, Stage};
 use crate::external::git::Unsaved;
 use crate::external::herdr::{Agent, AgentKind, AgentStatus};
-use crate::messages::queue::MessageCounts;
+use crate::messages::outbox::MessageCounts;
 use crate::sessions::lifecycle::{CardFacts, ReportFacts, SessionFacts};
 use crate::shared::parked_records::ParkedRecord;
 

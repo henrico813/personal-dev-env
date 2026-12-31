@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::phone::PhoneBackoff;
 use crate::board::Hubs;
-use crate::board::queue::read_board_reading;
+use crate::board::reading::read_board_reading;
 use crate::decisions::waits::Wait;
 use crate::presence::away_file::{self, SavedTime};
 use crate::shared::run_folder::write_file_whole;

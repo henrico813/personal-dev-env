@@ -35,7 +35,7 @@ folder's `sends/` before it calls Herdr, so a crash leaves the text on
 disk. The file's name ends in the message's state, such as
 `docs-fix.20261110-221502.1.held`.
 
-`choose_delivery` in `messages/queue.rs` then decides what happens. It
+`choose_delivery` in `messages/outbox.rs` then decides what happens. It
 holds every rule about when a message goes. Some agent programs take a
 message while they work, and others only when idle. A session that is
 blocked, or whose pane the user is in, waits for its message. So does
@@ -71,7 +71,7 @@ The capability folder is `hub/src/messages/`.
 | `hub read` | `hub/src/commands/messages/read.rs` | `messages/reports.rs` |
 | `hub note` | `hub/src/commands/messages/note.rs` | `messages/reports.rs` |
 
-`messages/queue.rs` holds the message rules that `hub send` and
+`messages/outbox.rs` holds the message rules that `hub send` and
 `hub next` share. The tests are in `hub/tests/hub/commands/messages/`.
 
 ## What it saves

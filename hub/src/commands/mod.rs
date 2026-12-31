@@ -67,6 +67,7 @@ pub fn run(cli: &Cli, invocation: &Invocation<'_>) -> Result<Outcome, HubError> 
         Command::Adopt(args) => sessions::adopt::run(args, invocation),
         Command::Clean(args) => sessions::clean::run(args, invocation),
         Command::Park(args) => sessions::park::run(args, invocation),
+        Command::Queue(args) => sessions::queue::run(args, invocation),
         Command::Stop(args) => sessions::stop::run(args, invocation),
         Command::Auto(args) => auto::auto::run(args, invocation),
         Command::Flag(args) => layout::flag::run(args, cli.machine.as_deref(), invocation),

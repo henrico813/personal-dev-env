@@ -1012,6 +1012,38 @@ goals = ["/srv/demo-docs/roadmap.md"]
 Only `repo` is required. An unknown field fails the whole file, for
 every project.
 
+### queue
+
+| Step | Line | When |
+| --- | --- | --- |
+| `hub queue add KEY` | `queued KEY as qN` | The todo card is queued last. For a queued card whose criteria changed, its new criteria are saved in the same place. |
+| `hub queue add KEY` | `KEY already queued as qN` | The card is queued with the same criteria. |
+| `hub queue remove KEY` | `removed KEY` | The card left the queue. |
+| `hub queue move KEY --up`, `--down` or `--to N` | `moved KEY to qN` | `q1` is first. |
+| `hub queue list` | `queue paused, 2 of 10 started today` or `queue on, ...` | Its first line. A new queue is paused. |
+| `hub queue list` | `q1 KEY ready`, `waits on KEY`, `reapprove` or `not listed` | One line per queued card. It leaves out each card that `card list` gives outside todo. |
+| `hub queue list` | `DEMO-7 pending demo-7-impl 12m` | One line per launch. |
+| `hub queue start` | `queue on` | The failed launches are dropped. |
+| `hub queue pause` | `queue paused` | The queue is off. |
+
+`hub queue` keeps the pickup queue, the user's ordered list of todo
+cards to start, in `~/.local/state/pde/hub/pickup-queue.json`. Only
+the user runs `hub queue add` and `hub queue start`, and each use is
+written to `session-waits-log.jsonl` as a `user_command` line. Nothing
+starts a queued card yet.
+
+`add`, `remove` and `move` drop each queued card that `card list`
+gives outside todo, unless it was queued after that list began. A card
+the list leaves out keeps its place and lists as `not listed`. `start`
+and `pause` read no card list.
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | A line of [start](#start) | `add`: `hub start` would refuse the card. |
+| 3 | `KEY no criteria hash: update the card program` | `add`: `card list` gives the card no criteria hash. |
+| 3 | `KEY not queued` | `remove` and `move`: the card is not queued. |
+| 1 | `FILE: REASON` | The queue file cannot be read or parsed. Each edit stops and leaves it as it is. |
+
 ### launch
 
 Output:
@@ -1331,7 +1363,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 3 | ACTIVE | WORKING, NO WORKER, IDLE and BLOCKED, and its breadcrumb carries the ACTIVE counts. BLOCKED starts folded and shows only when it holds a card. IDLE is folded below 100 columns and open from 100, and a tap folds or opens it until the width crosses 100 again. The todo and draft cards are on page 6, so page 3 has no `group:todo`, `more:todo`, `group:draft` or `more:draft`. |
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
 | 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
-| 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
+| 6 | QUEUE | The todo and draft cards in four groups. AUTO QUEUE holds the queued todo cards in queue order, each row starting with its place, such as `q1`, and shows only when a card is queued; its cards list under no other group. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
 | A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
 
 Page 5's pull requests come only from the `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card only when the card's `prs:` link names the same repository and number. The read gets the note of every active and in-review card, so each in-review card whose link names an open pull request shows its line. A card whose note cannot be read shows no pull request line, and its pull request is listed under OTHER PULL REQUESTS.
@@ -1394,7 +1426,7 @@ The fields of `--json`:
 | `problems` | The faults, and a `questions:` or `cards:` line for a failed `card` read. |
 | `away_since` | The time the user went away as `away.json` saves it, such as `2026-12-14T17:51:00+00:00`, or null. |
 | `cards` | Each active and in-review card, then the first 20 todo cards, ready ones first, or every todo card with `--todo`. |
-| `todo` | `count`, `ready`, `queued`, which is 0 until a pickup queue exists, and `items`, the keys of the listed todo cards. `count` and `ready` cover every todo card, while `items` holds at most 20 keys, or every key with `--todo`. `ready` counts the cards whose `readiness` is `ready`. |
+| `todo` | `count`, `ready`, `queued`, the number of queued todo cards, `queue_state`, `paused` or `active`, and `items`, the keys of the listed todo cards, the queued ones first in queue order. `count` and `ready` cover every todo card, while `items` holds at most 20 keys, or every key with `--todo`. `ready` counts the cards whose `readiness` is `ready`. |
 | `blocked_count` and `draft_count` | The blocked and the draft cards, which `cards` does not list. |
 | `pending_approvals` | Each pending request with `ref`, `id`, `summary`, `session` and `time_left`. |
 
@@ -1431,8 +1463,8 @@ The element ids that `--dump` and `--send` print:
 | `chosen` | The chosen row. A tap on a row does what Enter on it does. |
 | `open:SLUG` | On the bottom line, with `machine` for page 4. |
 | `help` | On the bottom line. |
-| `group:ready`, `group:waiting-on-dep` and `group:draft` | Page 6's headings. |
-| `more:ready`, `more:waiting-on-dep` and `more:draft` | Page 6's `+ N more` rows. |
+| `group:auto-queue`, `group:ready`, `group:waiting-on-dep` and `group:draft` | Page 6's headings. |
+| `more:auto-queue`, `more:ready`, `more:waiting-on-dep` and `more:draft` | Page 6's `+ N more` rows. |
 | `card:KEY` | A card's row on page 6, such as `card:DEMO-KB-007`. |
 | None | Page 6's filter and sort. Read them from `lines[0]`, the top line in the JSON. |
 
@@ -1453,8 +1485,8 @@ describes the element JSON and the rules every such screen follows.
 | --- | --- | --- |
 | `hub auto todo` | The todo cards | They are also written to `todo.md`. |
 | `hub auto todo` | `No todo cards.` | No card is todo. |
-| `hub auto check` | `run N: K cards to run` | `run.md` passed the check. |
-| `hub auto approve N REPLY` | `approved run N: K cards` | REPLY is `approve run N`, so `approved.md` is saved. With `--given`, REPLY must name exactly the cards under `## Run`. |
+| `hub auto check` | `run N: K cards to run` | `run.md` passed the check. With `--subset`, `run.md` may leave todo cards out. |
+| `hub auto approve N REPLY` | `approved run N: K cards` | REPLY is `approve run N`, so `approved.md` is saved. With `--given`, REPLY must name exactly the cards under `## Run`. It checks `run.md` again as `hub auto check` does, and only with `--subset` may it leave todo cards out. |
 | `hub auto now` | `Auto run N`, one line per card and `Questions for you: N` | Written to `brief-now.md` and printed. A card with an open question gets `(needs you)`. |
 | `hub auto now` | `- KEY Q3, asked DATE TITLE` | One for each open question on a card under `## Run`. |
 

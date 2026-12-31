@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::queue::BoardReading;
+use super::reading::BoardReading;
 use crate::shared::HubError;
 use crate::shared::run_folder::write_file_whole;
 

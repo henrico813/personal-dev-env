@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::external::cards::{CardKey, Cards};
 use crate::external::herdr::Agent;
-use crate::messages::queue;
+use crate::messages::outbox;
 use crate::sessions::hub_names::is_hub_name;
 use crate::shared::HubError;
 use crate::shared::Outcome;
@@ -121,7 +121,7 @@ pub(crate) fn hold_due_messages(
             }
         };
         for name in &names {
-            queue::hold_message(run, name, None, &message.text, now)?;
+            outbox::hold_message(run, name, None, &message.text, now)?;
         }
         let held = Event {
             at: now.timestamp(),

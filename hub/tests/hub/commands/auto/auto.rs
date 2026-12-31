@@ -3,7 +3,9 @@
 use std::fs::{self, File};
 use std::time::SystemTime;
 
-use hub::auto::{AutoApproval, run_auto_approve, run_auto_check, run_auto_now, run_auto_todo};
+use hub::auto::{
+    AutoApproval, ListScope, run_auto_approve, run_auto_check, run_auto_now, run_auto_todo,
+};
 use hub::external::cards::{CardNote, OpenItem, Stage};
 use hub::external::herdr::{AgentStatus, HerdrError};
 use hub::shared::HubError;
@@ -54,6 +56,7 @@ fn make_approval(number: u32, reply: &str, given: bool) -> AutoApproval {
         number,
         reply: reply.to_owned(),
         given,
+        scope: ListScope::EveryTodo,
     }
 }
 
@@ -105,13 +108,16 @@ fn run_auto_todo_describes_each_todo_card() {
 
 /// The auto hub reads this output to fix `run.md` before the user sees
 /// it. A problem left out of the output goes to the user's briefing
-/// unfixed, and a wrong card count misstates what the run works.
+/// unfixed, and a wrong card count misstates what the run works. With
+/// `--subset` a list that leaves a todo card out passes, so a run can
+/// work only the cards the user picked.
 #[test]
 fn run_auto_check_prints_problems_or_count() {
     struct Case {
         name: &'static str,
         run: &'static str,
         rest: &'static str,
+        scope: ListScope,
         expected: Result<&'static str, &'static str>,
     }
     let cases = [
@@ -119,6 +125,14 @@ fn run_auto_check_prints_problems_or_count() {
             name: "complete",
             run: "- DEMO-KB-001 demo: retry",
             rest: "\n## Needs your hands\n- DEMO-KB-002 demo: plug in a disk\n",
+            scope: ListScope::EveryTodo,
+            expected: Ok("run 2: 1 cards to run"),
+        },
+        Case {
+            name: "subset",
+            run: "- DEMO-KB-001 demo: retry",
+            rest: "",
+            scope: ListScope::Subset,
             expected: Ok("run 2: 1 cards to run"),
         },
         Case {
@@ -127,6 +141,7 @@ fn run_auto_check_prints_problems_or_count() {
                   - DEMO-KB-001 demo: retry\n\
                   - DEMO-KB-009 demo: export",
             rest: "",
+            scope: ListScope::EveryTodo,
             expected: Err("DEMO-KB-001 is listed more than once\n\
                            DEMO-KB-009 is not on the board\n\
                            todo card DEMO-KB-002 is missing from run.md"),
@@ -137,7 +152,7 @@ fn run_auto_check_prints_problems_or_count() {
         let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002"]);
         write_run_list(&test_tools, case.run, case.rest);
 
-        let printed = match run_auto_check(&test_tools.tools(), &test_tools.run()) {
+        let printed = match run_auto_check(&test_tools.tools(), &test_tools.run(), case.scope) {
             Ok(outcome) => Ok(outcome.lines.join("\n")),
             Err(HubError::NotDone(problems)) => Err(problems),
             Err(error) => panic!("{}: {error}", case.name),
@@ -241,6 +256,27 @@ fn run_auto_approve_saves_words_and_list() {
          The user's words: Approve run 2.\n\n\
          # Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n"
     );
+}
+
+/// Without `--subset`, approval is the last check that run.md names
+/// every todo card, so the briefing accounts for each one. With it, a
+/// list that passed `hub auto check --subset` must still be approvable.
+#[test]
+fn run_auto_approve_partial_list_needs_subset() {
+    let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002"]);
+    write_run_list(&test_tools, "- DEMO-KB-001 demo: retry", "");
+    let mut approval = make_approval(2, "approve run 2", false);
+    let now = make_time("2026-11-11T22:14:00+00:00[UTC]");
+    let approve = |approval: &AutoApproval| {
+        run_auto_approve(&test_tools.tools(), &test_tools.run(), approval, &now)
+    };
+
+    let every_todo = approve(&approval);
+    approval.scope = ListScope::Subset;
+    let subset = approve(&approval);
+
+    assert!(matches!(every_todo, Err(HubError::NotDone(_))));
+    assert_eq!(subset.unwrap().lines, ["approved run 2: 1 cards"]);
 }
 
 /// Words the user gave before the briefing are checked only by the

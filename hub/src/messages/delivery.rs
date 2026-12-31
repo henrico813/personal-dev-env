@@ -1,11 +1,11 @@
 //! Does the work of `hub send` and `hub inbox`. The message rules live
-//! in `messages/queue.rs`, which `run_next` shares.
+//! in `messages/outbox.rs`, which `run_next` shares.
 
 use jiff::Zoned;
 
 use crate::external::cards::CardKey;
 use crate::external::herdr::Herdr;
-use crate::messages::queue::{self, Delivery, SendOutcome, SendState, StoredMessage, Target};
+use crate::messages::outbox::{self, Delivery, SendOutcome, SendState, StoredMessage, Target};
 use crate::sessions::parking;
 use crate::shared::Outcome;
 use crate::shared::events::{self, Event, EventKind, Via};
@@ -57,28 +57,28 @@ pub fn run_send(
                 // Only a name with a card key can have a successor on its
                 // card.
                 (None, Some(_)) => {
-                    queue::find_card_successor(tools.cards, name, &tools.herdr.list_agents()?)
+                    outbox::find_card_successor(tools.cards, name, &tools.herdr.list_agents()?)
                 }
                 (None, None) => Target::Gone,
             }
         }
         Err(error) => return Err(error.into()),
     };
-    let older_waiting = queue::list_messages(run, Some(name))?.len();
+    let older_waiting = outbox::list_messages(run, Some(name))?.len();
     let machine = request.machine.as_deref();
-    match queue::choose_delivery(&target, older_waiting) {
+    match outbox::choose_delivery(&target, older_waiting) {
         Delivery::Now => {
             let stored =
-                queue::write_message(run, name, machine, &request.text, SendState::Sending, now)?;
+                outbox::write_message(run, name, machine, &request.text, SendState::Sending, now)?;
             deliver_now(tools.herdr, run, stored, now)?;
             Ok(Outcome::from_line(format!("sent {name}")))
         }
         Delivery::Hold(why) => {
-            queue::hold_message(run, name, machine, &request.text, now)?;
+            outbox::hold_message(run, name, machine, &request.text, now)?;
             Ok(Outcome::from_line(format!("held {name}: {}", why.words())))
         }
         Delivery::Reopen(record) => {
-            queue::hold_message(run, name, machine, &request.text, now)?;
+            outbox::hold_message(run, name, machine, &request.text, now)?;
             let reopened = tools
                 .parked
                 .take_tidy_lock()
@@ -92,7 +92,7 @@ pub fn run_send(
             )))
         }
         Delivery::MoveTo(successor) => {
-            let stored = queue::write_message(
+            let stored = outbox::write_message(
                 run,
                 &successor,
                 machine,
@@ -126,7 +126,7 @@ pub fn run_send(
 /// before it writes its handoff.
 pub fn run_inbox(run: &RunFolder, name: &AgentName, now: &Zoned) -> Result<Outcome, HubError> {
     let name = name.as_str();
-    let taken = queue::take_held_messages(run, name, now)?;
+    let taken = outbox::take_held_messages(run, name, now)?;
     let mut lines = vec![match taken.len() {
         0 => format!("no held messages for {name}"),
         count => format!("{count} held messages for {name}"),
@@ -147,7 +147,7 @@ fn deliver_now(
     stored: StoredMessage,
     now: &Zoned,
 ) -> Result<(), HubError> {
-    match queue::deliver_message(herdr, run, stored, Via::Send, now)? {
+    match outbox::deliver_message(herdr, run, stored, Via::Send, now)? {
         SendOutcome::Delivered => Ok(()),
         SendOutcome::NotSent { name, reason } => Err(HubError::NotSent { name, reason }),
         SendOutcome::Unsure { name, reason, file } => Err(HubError::Unsure { name, reason, file }),

@@ -7,6 +7,7 @@ mod clean;
 mod handoff;
 mod launch;
 mod park;
+mod queue;
 mod start;
 mod status;
 mod stop;

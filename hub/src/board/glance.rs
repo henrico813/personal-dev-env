@@ -20,7 +20,7 @@ use super::draw;
 use super::elements::{Action, Element, HiddenBy, Kind, Place, build_text_element};
 use super::groups::{Group, Item, Status, Target, pick_queue_group};
 use super::panels::{Panel, WIDE_COLUMNS};
-use super::queue::{BoardReading, CardLine, NO_HUB};
+use super::reading::{BoardReading, CardLine, NO_HUB};
 use super::sessions::fit;
 use super::since::{self, CardEvents};
 use super::since_events;

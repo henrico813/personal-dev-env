@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use regex::Regex;
 
 use crate::external::programs::{ProgramError, ProgramName, Programs, UserMessage};
-use crate::messages::queue::SEND_PREFIX;
+use crate::messages::outbox::SEND_PREFIX;
 use crate::watch::PROD_PREFIX;
 
 /// How hubs and the watch started their messages before `SEND_PREFIX`,

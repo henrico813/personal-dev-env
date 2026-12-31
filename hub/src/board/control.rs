@@ -17,7 +17,7 @@ use jiff::tz::TimeZone;
 
 use super::ScreenSize;
 use super::elements::ScreenDump;
-use super::queue::{Hubs, read_board_reading};
+use super::reading::{Hubs, read_board_reading};
 use super::seen::Visits;
 use super::view::{Board, Step};
 use crate::shared::Outcome;
