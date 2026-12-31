@@ -1,13 +1,14 @@
 /**
  * Wires the answer path into Pi. A timer reads the board, the strip, an
- * open `/q` screen and the hub's sidebar count follow, the user picks an
- * answer in `/q` or `/qq`, `saveAnswer` or `saveSessionAnswer` saves it,
- * `sendAnswerMessage` tells the hub agent, and a new read follows. `/q`
- * also runs `hub go` and `hub unflag` through `actOnWait`. `/qr` and
- * `/ql` list the in-review and active cards. `/qt` lists every todo
- * card and starts one. `/qa` lists the pending approval requests and
- * runs the approval command for one. `/board` prints all that waits on
- * the user and every open card. Start with `registerAnswerPath`.
+ * open `/q` or `/qq` screen and the hub's sidebar count follow, the
+ * user picks an answer in `/q` or `/qq`, `saveAnswer` or
+ * `saveSessionAnswer` saves it, `sendAnswerMessage` tells the hub
+ * agent, and a new read follows. `/q` also runs `hub go` and
+ * `hub unflag` through `actOnWait`. `/qr` and `/ql` list the in-review
+ * and active cards. `/qt` lists every todo card and starts one. `/qa`
+ * lists the pending approval requests and runs the approval command
+ * for one. `/board` prints all that waits on the user and every open
+ * card. Start with `registerAnswerPath`.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
@@ -166,7 +167,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       redrawStrip(true);
     },
   });
-  // A command and not a tool, so the model can never open or answer a request.
+  // A command and not a tool, so no tool call of the model opens /qa.
   pi.registerCommand("qa", {
     description: "List the approval requests and open one",
     handler: async (args, ctx) => {

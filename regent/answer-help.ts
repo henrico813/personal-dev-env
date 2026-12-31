@@ -32,12 +32,12 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "pick a question from a list, then answer it",
     title: "/qq: pick a question from a list, then answer it",
     rows: [
-      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it." },
+      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it. The list then shows again with the questions that still wait. Esc or No on a question goes back to the list too. A line that starts not saved: says why an answer was kept. The list follows the board while it is open. With no question it says so and stays open. /q shows the other waits." },
       { term: "j k", text: "pick a question" },
       { term: "Up Down", text: "pick a question" },
       { term: "Enter", text: "answer it" },
       { term: "?", text: "close, and print this help" },
-      { term: "Esc", text: "go back" },
+      { term: "Esc", text: "go back to the list, or close" },
     ],
   },
   {
@@ -87,7 +87,7 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list the approval requests and open one",
     title: "/qa: list approval requests, open one",
     rows: [
-      { term: "", text: "Each row is a pending request's time left, such as 3h12m, then its summary. The line under the list gives the selected request's reference and the session that filed it. Enter hands this pane to pde-pr-approve, which shows the request's full text, then asks you to type yes or no. Regent passes it the request's ID and nothing else, and never answers for you. When the command ends, the list is read again. A line says how the command failed, if it did. The list closes when nothing is pending." },
+      { term: "", text: "Each row is a pending request's time left, such as 3h12m, then its summary. The line under the list names the selected request and the session that filed it. Enter hands this pane to pde-pr-approve, which shows the request, then asks you to type yes or no. Regent passes only the ID and never answers for you. Then the list is read again, with a line if the command failed, and closes when nothing is pending." },
       { term: "j k", text: "move through the requests" },
       { term: "g G", text: "first or last request" },
       { term: "Enter", text: "run pde-pr-approve for the request" },

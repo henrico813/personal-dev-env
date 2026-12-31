@@ -34,7 +34,7 @@ payload holds `gh`.
 
 | State | What it means | What to do |
 |---|---|---|
-| `pending`, `dismissed: true` | You dismissed it, so it no longer opens on its own | Press Ctrl+b and then `a` in Herdr, run `pde-pr-approve ID`, or have the agent rerun the command |
+| `pending`, `dismissed: true` | You dismissed it, so it no longer opens on its own | Press Ctrl+b and then `a` in Herdr, run `pde-pr-approve ID` or `/qa` in Regent, or have the agent rerun the command |
 | `pending` | Nobody has answered | Check the runner and the phone question in step 3 |
 | `approved` | Answered, but the request has not run | Check the runner and the registry file in step 3 |
 | `declined` | Declined | Ask again with a change, or after four hours |

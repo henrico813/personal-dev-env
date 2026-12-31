@@ -10,8 +10,10 @@
 //! its adapter in each `Programs::new` call. `Programs::new` takes one
 //! adapter per entry of `ALL`, so the compiler finds each call once
 //! `ALL` or the adapters grow, and a test fails when two programs share
-//! a name, Herdr kind or variable.
+//! a name, Herdr kind or variable. The `agy` module only builds a
+//! worker's start, as its doc says.
 
+pub mod agy;
 pub mod opencode;
 pub mod pi;
 

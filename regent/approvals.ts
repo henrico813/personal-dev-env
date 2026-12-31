@@ -74,13 +74,11 @@ export interface ApprovalTerminal {
 }
 
 /**
- * Runs `pde-pr-approve ID` on the terminal, between `stop` and `start`,
- * and returns null after exit 0, else the line to show, such as
- * `pde-pr-approve exited 1`. The ID is the only argument and no shell
- * reads it. Regent pipes nothing in, so it has no way to answer for
- * the user. Run it inside `ignoreInterruptsDuring`, or Ctrl-C at the
- * command ends Pi too. An `id` that is not a request ID runs nothing
- * and leaves the terminal alone.
+ * Runs `pde-pr-approve ID` between `stop` and `start`, with no shell
+ * and no input, and returns null after exit 0, else the line to show,
+ * such as `pde-pr-approve exited 1`. An `id` that is not a request ID
+ * runs nothing. Run it inside `ignoreInterruptsDuring`, or Ctrl-C at
+ * the command ends Pi too.
  */
 export function runApprovalCommand(id: string, terminal: ApprovalTerminal): string | null {
   if (!isRequestId(id)) return NOT_AN_ID;
@@ -186,7 +184,7 @@ export function drawApprovalScreen(screen: ApprovalScreen, width: number, cut: C
   return [heading, ...rows, cut(`${request.ref} ${filedBy}`, columns), ...notes, cut(LIST_HINT, columns)];
 }
 
-/** Returns one list row, such as `> 3h12m demo #358 merge` for the selected request. */
+/** Returns one list row, such as `> 3h12m merge #20, demo/app` for the selected request. */
 function drawRequestRow(request: PendingApproval, isSelected: boolean): string {
   const timeLeft = (request.time_left ?? "-").padEnd(TIME_COLUMNS);
   return `${isSelected ? ">" : " "} ${timeLeft} ${request.summary.replace(/\s+/g, " ").trim()}`;

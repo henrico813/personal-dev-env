@@ -76,8 +76,8 @@ shows "timed out"; answering it changes nothing.
 
 ## In Regent
 
-Use this in a hub that runs in Regent, to answer without leaving the
-chat, such as on the phone.
+Use this in a hub in Regent, the Pi extension hubs run in, to answer
+without leaving the chat, such as on the phone.
 
 1. Type `/qa` in the chat. It lists each pending request on one line,
    with its time left and its summary.
@@ -86,10 +86,10 @@ chat, such as on the phone.
 3. Read the request in `less`, then press `q`.
 4. At `Approve this request?`, type `yes` or `no` and press Enter.
 
-You type the answer yourself. Regent passes nothing but the ID, and
-its agent has no tool that opens or answers a request. Once you answer
-yes or no, the list shows again without the request, and closes when
-nothing is pending.
+You type the answer yourself. `/qa` is a command you type, not a
+tool the hub's agent can call. Once you answer yes or no, the list
+shows again without the request, and closes when nothing is pending.
+
 `/qa --help` lists every key.
 
 ## Decline a Request You Do Not Recognize
