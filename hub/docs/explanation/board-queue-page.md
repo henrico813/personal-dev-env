@@ -3,7 +3,7 @@
 The queue page is page 6 of `hub board`. It lists the cards that wait to
 be started. This page explains what the feature is, why it exists, which
 outside idea it follows and why `hub` needs it. For the keys and element
-ids, read [hub commands](../reference/commands.md).
+ids, read [hub full help](../reference/full-help.md).
 
 ## What it is
 

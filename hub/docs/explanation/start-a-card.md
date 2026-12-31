@@ -2,9 +2,8 @@
 
 `hub start KEY` starts the worker of a todo card with one command. This
 page explains what the feature is, why it exists, which outside idea it
-follows and why `hub` needs it. For the flags, read
-[hub flags](../reference/flags.md). For the exit codes, read
-[hub commands](../reference/commands.md#start).
+follows and why `hub` needs it. For the flags and
+exit codes, read [hub full help](../reference/full-help.md#hub-start).
 
 ## What it is
 

@@ -6,7 +6,9 @@ import (
 	"pdev/internal/approval"
 )
 
-func saveAnswer(id, choice string) int {
+// saveAnswer saves choice, and comment with a decline, while request id is
+// pending.
+func saveAnswer(id, choice, comment string) int {
 	lockFile, err := approval.Lock(id)
 	if err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
@@ -21,6 +23,9 @@ func saveAnswer(id, choice string) int {
 		return 0
 	}
 	ask := rec.MoshiPID
+	if choice == approval.ChoiceNo {
+		rec.Comment = comment
+	}
 	if _, err := recordAnswer(rec, choice); err != nil {
 		fmt.Fprintf(stderr, "pde-pr-approve: %v\n", err)
 		return exitFailed

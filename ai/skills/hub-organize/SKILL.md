@@ -62,9 +62,9 @@ which rewrites tracked pages.
 7. Update `hub/AGENTS.md` wherever the move or rename makes a path,
    file or test target it names false, not only when a capability
    folder changes.
-8. Run `make docs` inside `hub/`. It rewrites
-   `hub/docs/reference/repomap.md` and `hub/docs/reference/flags.md`.
-   Commit both with the change, since the drift tests fail otherwise.
+8. Run `make docs` inside `hub/`. Commit the pages it rewrites, which
+   "Where docs live" in `hub/AGENTS.md` lists, since the drift tests
+   fail otherwise.
    Then run `make check` inside `hub/`.
 
 ## Guardrails
@@ -84,7 +84,8 @@ which rewrites tracked pages.
 - Code sits in the right capability or layer folder per
   `hub/AGENTS.md`, and any new capability folder has user approval.
 - A new command is wired at every entry point listed under "Add a
-  command or capability" in `hub/AGENTS.md`.
+  command or capability" in `hub/AGENTS.md`, and its `///` help
+  lists what it prints and its exit codes.
 - Work file names and `//!` summaries follow "Name a work file and
   summarize each file" in `hub/AGENTS.md`.
 - Behavior tests sit at the matching path under `hub/tests/hub/`.

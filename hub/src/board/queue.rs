@@ -30,6 +30,7 @@ use crate::decisions::waits::{
 use crate::external::cards::{
     CardBoardCounts, CardError, CardKey, CardList, CardNote, ListedCard, Stage,
 };
+use crate::external::git::{self, GitError, MergeTreeState, WorktreeLists};
 use crate::external::herdr::Agent;
 use crate::external::requests::SavedRequest;
 use crate::sessions::facts;
@@ -37,6 +38,7 @@ use crate::sessions::lifecycle::{self, Lifecycle, describe_why};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools, events, format_span};
 use crate::watch;
+use crate::watch::faults::{SavedFault, read_fresh_faults};
 
 /// How long a worker counts as working after its status file last
 /// changed, even while Herdr shows it idle.
@@ -120,6 +122,20 @@ pub(crate) struct BoardReading {
     /// first, so the board reply can give their choices.
     #[serde(default)]
     pub session_questions: Vec<SessionWait>,
+    /// How the branch of each active and in-review card stands against
+    /// its base, for the cards with a worker on this PC. A read saved
+    /// before this field holds none.
+    #[serde(default)]
+    pub base_checks: BTreeMap<CardKey, BaseCheck>,
+}
+
+/// How one card's branch stands against its base.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct BaseCheck {
+    pub state: MergeTreeState,
+    /// The full ID of the base's commit at the check. A rebase wakeup
+    /// is handed once for each.
+    pub base_commit: String,
 }
 
 /// One card and the sessions that work on it.
@@ -269,13 +285,36 @@ pub(crate) fn read_reading_with_cards(
         }
     };
     let mut faults = Vec::new();
+    let mut saved_faults = Vec::new();
     // The board tests pass a given run and start no watch.
-    if matches!(hubs, Hubs::Live(_)) && !runs.is_empty() {
-        match watch::is_watch_running(tools.state_folder) {
-            Ok(true) => {}
-            Ok(false) => faults.push(WATCH_STOPPED.to_owned()),
-            Err(error) => problems.push(format!("watch: {error}")),
+    if matches!(hubs, Hubs::Live(_)) {
+        // The watcher writes `faults.json` once a minute. A fresh file
+        // shows its faults even with no hub running, and an old or
+        // missing one means the watcher stopped, as a free lock does.
+        let file_is_stale = match read_fresh_faults(tools.state_folder, now.timestamp()) {
+            Ok(Some(fresh)) => {
+                saved_faults = fresh.into_iter().map(make_fault_from_saved).collect();
+                false
+            }
+            Ok(None) => true,
+            Err(error) => {
+                problems.push(format!("faults: {error}"));
+                false
+            }
+        };
+        let lock_is_free = match watch::is_watch_running(tools.state_folder) {
+            Ok(is_running) => !is_running,
+            Err(error) => {
+                problems.push(format!("watch: {error}"));
+                false
+            }
+        };
+        let a_hub_runs = !runs.is_empty();
+        let watch_stopped = lock_is_free || file_is_stale;
+        if a_hub_runs && watch_stopped {
+            faults.push(WATCH_STOPPED.to_owned());
         }
+        faults.extend(saved_faults.iter().map(|fault| fault.text.clone()));
     }
     let all_runs: Vec<&RunFolder> = runs.iter().chain(&gone).collect();
     // SINCE YOU LEFT also reads the runs of gone hubs, so what a hub did
@@ -316,11 +355,13 @@ pub(crate) fn read_reading_with_cards(
         let proposals = read_proposal_lines(tools);
         // No hub runs, so no card has a worker and no request has a
         // card.
+        let base_checks = BTreeMap::new();
         let sources = StateSources {
             workers: BTreeMap::new(),
             requests: BTreeMap::new(),
             pull_requests: pull_requests.as_deref(),
             run_stalls,
+            base_checks: &base_checks,
             proposal_keys: list_proposal_card_keys(&proposals),
         };
         let mut notes = BTreeMap::new();
@@ -345,11 +386,13 @@ pub(crate) fn read_reading_with_cards(
             approvals: list_approvals(&pending, &agents, now.timestamp()),
             waits: Vec::new(),
             session_questions: Vec::new(),
+            base_checks,
         };
         return Ok(add_wait_list(
             tools,
             reading,
             &agents,
+            saved_faults,
             proposals,
             now.timestamp(),
         ));
@@ -380,6 +423,8 @@ pub(crate) fn read_reading_with_cards(
     let pending = read_pending_requests(tools, now.timestamp(), &mut problems);
     let mut workers: BTreeMap<CardKey, Vec<WorkerFact>> = BTreeMap::new();
     let mut requests: BTreeMap<CardKey, Vec<SavedRequest>> = BTreeMap::new();
+    let mut base_checks: BTreeMap<CardKey, BaseCheck> = BTreeMap::new();
+    let mut worktree_lists = WorktreeLists::default();
     let mut waiting = Vec::new();
     let mut sessions = Vec::new();
     for session in &collected.sessions {
@@ -414,6 +459,25 @@ pub(crate) fn read_reading_with_cards(
                     status_line: row.status.as_ref().map(|status| status.line.clone()),
                     tab_wait,
                 });
+            // git can read only a worktree on this PC.
+            let local_agent = session
+                .agent
+                .as_ref()
+                .filter(|agent| agent.machine.is_none());
+            let is_worked_on = matches!(card.stage, Stage::Active | Stage::InReview);
+            let is_unchecked = !base_checks.contains_key(&card.key);
+            if let Some(agent) = local_agent
+                && is_worked_on
+                && is_unchecked
+            {
+                match read_base_check(&mut worktree_lists, agent, &card.key) {
+                    Ok(Some(check)) => {
+                        base_checks.insert(card.key.clone(), check);
+                    }
+                    Ok(None) => {}
+                    Err(error) => facts::add_problem_once(&mut problems, format!("git: {error}")),
+                }
+            }
         }
         if let (Some(card), Some(agent)) = (&session.card, &session.agent) {
             let filed = pending
@@ -457,6 +521,7 @@ pub(crate) fn read_reading_with_cards(
         requests,
         pull_requests: pull_requests.as_deref(),
         run_stalls,
+        base_checks: &base_checks,
         proposal_keys: list_proposal_card_keys(&proposals),
     };
     let mut notes = collected.notes;
@@ -481,14 +546,32 @@ pub(crate) fn read_reading_with_cards(
         approvals: list_approvals(&pending, &agents, now.timestamp()),
         waits: Vec::new(),
         session_questions: Vec::new(),
+        base_checks,
     };
     Ok(add_wait_list(
         tools,
         reading,
         &agents,
+        saved_faults,
         proposals,
         now.timestamp(),
     ))
+}
+
+/// Makes the wait list's fault from one the watcher saved. The file
+/// holds no answer, so the ID picks one, and a fault that names a
+/// session is answered with `go` instead.
+fn make_fault_from_saved(saved: SavedFault) -> Fault {
+    let answer_with = match saved.id.as_str() {
+        "fault:orphans" => "hub clean --orphans --dry-run",
+        _ => "hub status",
+    };
+    Fault {
+        id: saved.id,
+        text: saved.text,
+        session: saved.session,
+        answer_with: answer_with.to_owned(),
+    }
 }
 
 /// Reads the waiting proposals once for a board read, as the wait
@@ -515,18 +598,20 @@ fn list_proposal_card_keys(proposals: &Result<Vec<ProposalLine>, HubError>) -> B
 }
 
 /// Returns `reading` with its wait list and session questions filled.
-/// When a file the list needs cannot be read, or `proposals` holds the
-/// store's failure, both stay empty and a problem line says why, since
-/// a list that left waits out would give a wrong count.
+/// `saved_faults` are the faults of a fresh `faults.json`. When a file
+/// the list needs cannot be read, or `proposals` holds the store's
+/// failure, both stay empty and a problem line says why, since a list
+/// that left waits out would give a wrong count.
 fn add_wait_list(
     tools: &Tools<'_>,
     mut reading: BoardReading,
     agents: &[Agent],
+    saved_faults: Vec<Fault>,
     proposals: Result<Vec<ProposalLine>, HubError>,
     now: Timestamp,
 ) -> BoardReading {
     let listed = proposals.and_then(|proposals| {
-        list_board_waits_and_questions(tools, &reading, agents, &proposals, now)
+        list_board_waits_and_questions(tools, &reading, agents, saved_faults, &proposals, now)
     });
     match listed {
         Ok((waits, session_questions)) => {
@@ -550,6 +635,7 @@ fn list_board_waits_and_questions(
     tools: &Tools<'_>,
     reading: &BoardReading,
     agents: &[Agent],
+    saved_faults: Vec<Fault>,
     proposals: &[ProposalLine],
     now: Timestamp,
 ) -> Result<(Vec<Wait>, Vec<SessionWait>), HubError> {
@@ -562,7 +648,7 @@ fn list_board_waits_and_questions(
         .problems
         .iter()
         .any(|problem| problem == WATCH_STOPPED);
-    let faults: Vec<Fault> = watch_stopped
+    let mut faults: Vec<Fault> = watch_stopped
         .then(|| Fault {
             id: "fault:watcher".to_owned(),
             text: WATCH_STOPPED.to_owned(),
@@ -571,6 +657,7 @@ fn list_board_waits_and_questions(
         })
         .into_iter()
         .collect();
+    faults.extend(saved_faults);
     let waits = list_waits(&WaitFacts {
         cards: &reading.cards,
         questions: &reading.questions,
@@ -596,8 +683,29 @@ struct StateSources<'a> {
     pull_requests: Option<&'a [PullRequestLine]>,
     /// Why each card of a stalled auto run waits.
     run_stalls: BTreeMap<CardKey, String>,
+    base_checks: &'a BTreeMap<CardKey, BaseCheck>,
     /// The cards with a waiting proposal.
     proposal_keys: BTreeSet<CardKey>,
+}
+
+/// Returns how the card's branch stands against its default branch,
+/// read in the worktree that holds the agent's folder, else in one
+/// whose branch names the card. Returns `None` when the agent's
+/// folders give no such worktree. Runs no fetch.
+pub(crate) fn read_base_check(
+    lists: &mut WorktreeLists,
+    agent: &Agent,
+    key: &CardKey,
+) -> Result<Option<BaseCheck>, GitError> {
+    let Some(worktree) = git::find_card_worktree(lists, &agent.folders, key)? else {
+        return Ok(None);
+    };
+    let base_ref = git::find_default_branch(&worktree)?;
+    let base_commit = git::read_commit_id(&worktree, &base_ref)?;
+    // The commit just read, not the branch name, so a fetch between
+    // the two calls cannot pair this state with another commit's ID.
+    let state = git::read_merge_tree_state(&worktree, &base_commit)?;
+    Ok(Some(BaseCheck { state, base_commit }))
 }
 
 /// Returns the cards the board shows, each with the state
@@ -635,6 +743,7 @@ fn build_card_lines(
                 workers: &workers,
                 requests: &requests,
                 pull_request: pull_request.as_ref(),
+                merge_tree: sources.base_checks.get(&card.key).map(|check| &check.state),
                 run_stall: sources.run_stalls.get(&card.key).map(String::as_str),
                 has_proposal: sources.proposal_keys.contains(&card.key),
                 all_keys: &all_keys,

@@ -3,8 +3,8 @@
  * card or session question it labels each choice with the key that
  * picks it and asks for a confirm before it saves. On any other wait it
  * shows the wait and the key or command that acts on it, such as `g`
- * for a session's tab. It covers the whole terminal, as the tree screen
- * does, so a phone shows the whole question. It replaces the input box
+ * for a session's tab. `/` searches the waits. It takes the bottom half
+ * of the pane, as /qq does. It replaces the input box
  * through `ctx.ui.custom()` until the user closes it, or until Enter on
  * a proposal wait closes it to open /qg. Start with `openAnswerScreen`.
  */
@@ -16,8 +16,10 @@ import { findProposalToOpen } from "./answers.ts";
 import { listWaitScreens, type PickedAnswer, type SaveOutcome, type WaitScreen } from "./answers.ts";
 import { type BoardState, describeNoBoard, findUnreadReason, isWaitHidden, type Question } from "./board.ts";
 import type { SessionQuestion, Wait } from "./board.ts";
-import { layOutAnswer } from "./answer-layout.ts";
+import { BOTTOM_HALF, countHalfRows, layOutAnswer } from "./answer-layout.ts";
 import { type ColorKind, paint } from "./colors.ts";
+import { searchFields } from "./answer-list-view.ts";
+import { drawSearchLine, makeSearch, matchesSearch, typeIntoSearch } from "./question-search.ts";
 
 /** What the screens ask of the rest of the extension. */
 export interface AnswerActions {
@@ -76,10 +78,7 @@ export async function openAnswerScreen(
     if (unread !== null) screen.showProblem(unread);
     state.screen = screen;
     return screen;
-  }, {
-    overlay: true,
-    overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
-  });
+  }, BOTTOM_HALF);
   state.screen = null;
   if (closing.kind === "proposal") return closing.id;
   if (closing.text !== null) ctx.ui.notify(closing.text, "info");
@@ -119,6 +118,8 @@ class AnswerScreen implements Component, Focusable {
   private statusKind: ColorKind = "quiet";
   private hasFocus = false;
   private closed = false;
+  /** The search line; `screens` holds only the waits that match it. */
+  private readonly search = makeSearch();
 
   constructor(listScreens: () => WaitScreen[], actions: AnswerActions, tui: TUI, theme: Theme, done: (closing: AnswerClosing) => void) {
     this.listScreens = listScreens;
@@ -154,22 +155,24 @@ class AnswerScreen implements Component, Focusable {
   /** Returns the screen's rows, each no wider than `width`. */
   render(width: number): string[] {
     const screen = this.screens[this.index];
-    if (screen === undefined) return [];
-    if (screen.kind === "other") return this.drawOtherWait(screen, width);
+    const searchLine = drawSearchLine(this.search);
+    const searchRows = searchLine === null ? [] : [paint("works", truncateToWidth(searchLine, width))];
+    if (screen === undefined) return [...searchRows, "No wait matches", paint("quiet", "Esc clears the search")];
+    if (screen.kind === "other") return fitRows([...searchRows, ...this.drawOtherWait(screen, width)], countHalfRows(this.tui.terminal.rows));
     const question = screen.question;
     // Read on each draw, since the phone's keyboard changes the row count while the screen is open.
-    const screenRows = this.tui.terminal.rows;
+    const screenRows = countHalfRows(this.tui.terminal.rows);
     const top = [this.drawHeading(screen, width), ...this.drawTitle(question, width)];
     const text = this.wrapText(question, width);
-    const scrolls = text.length > screenRows - top.length - this.drawBottom(question, width, false).length;
-    const bottom = this.drawBottom(question, width, scrolls);
+    const scrolls = text.length > screenRows - top.length - this.drawBottom(question, width, false, searchRows).length;
+    const bottom = this.drawBottom(question, width, scrolls, searchRows);
     const layout = layOutAnswer({ top, text, bottom }, this.scroll, screenRows);
     this.scroll = layout.scroll;
     return layout.rows;
   }
 
   /** Draws the choices, If no reply, the text box when typing, and the keys row. */
-  private drawBottom(question: Question | SessionQuestion, width: number, scrolls: boolean): string[] {
+  private drawBottom(question: Question | SessionQuestion, width: number, scrolls: boolean, searchRows: string[]): string[] {
     const rows: string[] = [];
     for (const choice of question.choices) {
       const rec = choice.label === question.recommended ? " (rec)" : "";
@@ -179,6 +182,8 @@ class AnswerScreen implements Component, Focusable {
       rows.push(...wrapTextWithAnsi(`If no reply: ${question.if_no_reply}`, width));
     }
     if (this.mode === "typing") rows.push(...this.input.render(width));
+    // The search line sits just over the keys, since a short screen cuts rows from the top first.
+    rows.push(...searchRows);
     const kind = this.mode !== "saving" && this.status !== "" ? this.statusKind : "quiet";
     rows.push(...wrapTextWithAnsi(paint(kind, this.describeKeys(question, scrolls)), width));
     return rows;
@@ -192,7 +197,8 @@ class AnswerScreen implements Component, Focusable {
    * move, and Esc goes back.
    */
   handleInput(data: string): void {
-    if (this.mode === "typing") this.input.handleInput(data);
+    if (this.search.typing) this.typeSearch(data);
+    else if (this.mode === "typing") this.input.handleInput(data);
     else if (this.mode === "confirm") this.handleConfirmKey(data);
     else if (this.mode === "ending") this.handleEndKey(data);
     else if (this.mode === "choices") this.handleChoiceKey(data);
@@ -213,18 +219,48 @@ class AnswerScreen implements Component, Focusable {
     // so `savePick` and `runKey` refresh when they end.
     if (this.mode === "saving") return;
     const current = this.screens[this.index];
-    const screens = this.listScreens();
+    const every = this.listScreens();
+    const screens = this.filterScreens(every);
     this.screens = screens;
     const kept = screens.findIndex((screen) => screen.wait.id === current?.wait.id);
     if (kept >= 0) {
       this.index = kept;
-    } else if (current !== undefined) {
+    } else if (current === undefined) {
+      // A search that matched nothing left no place, so a new match starts at the first.
+      this.showWait(0);
+    } else if (screens.length > 0) {
       this.showWait(Math.min(this.index, screens.length - 1));
       this.setStatus(`'${describeScreen(current)}' no longer waits`, "quiet");
     }
     // The last row's message, such as a save's note, goes out as the closing notice.
-    if (screens.length === 0) this.closeOnce(this.status === "" ? NOTHING_WAITS : this.status);
+    if (every.length === 0) this.closeOnce(this.status === "" ? NOTHING_WAITS : this.status);
     this.tui.requestRender();
+  }
+
+  /** Keeps the waits of `screens` that match the search. */
+  private filterScreens(screens: WaitScreen[]): WaitScreen[] {
+    return screens.filter((screen) => matchesSearch(screenFields(screen), this.search.query));
+  }
+
+  /** Drops the search and stays on the wait the user was on. */
+  private clearSearch(): void {
+    const current = this.screens[this.index];
+    typeIntoSearch(this.search, "escape");
+    this.screens = this.listScreens();
+    const kept = this.screens.findIndex((screen) => screen.wait.id === current?.wait.id);
+    this.showWait(Math.max(0, kept));
+  }
+
+  /** Types one key into the search line and shows the first wait that matches. */
+  private typeSearch(data: string): void {
+    const key = readPrintableKey(data);
+    if (matchesKey(data, Key.enter)) typeIntoSearch(this.search, "enter");
+    else if (matchesKey(data, Key.escape)) typeIntoSearch(this.search, "escape");
+    else if (matchesKey(data, Key.backspace)) typeIntoSearch(this.search, "backspace");
+    else if (key !== null) typeIntoSearch(this.search, key);
+    else return;
+    this.screens = this.filterScreens(this.listScreens());
+    this.showWait(0);
   }
 
   /**
@@ -277,6 +313,7 @@ class AnswerScreen implements Component, Focusable {
   private describeKeys(question: Question | SessionQuestion, scrolls: boolean): string {
     if (this.mode === "saving") return "Saving...";
     if (this.status !== "") return this.status;
+    if (this.search.typing) return "Enter keep  Esc clear";
     if (this.mode === "typing") return "Enter next  Esc back";
     if (this.mode === "confirm" && this.pick !== null) {
       const answer = this.pick.kind === "choice" ? `${this.pick.choice.label}: ${this.pick.choice.text}` : this.pick.text;
@@ -284,17 +321,23 @@ class AnswerScreen implements Component, Focusable {
     }
     const labels = question.choices.map((choice) => choice.label.toLowerCase()).join(" ");
     const rec = question.recommended === null ? "" : "  Enter rec";
-    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  hl  t type  ?  Esc`; the scroll keys `jk` may wrap it.
+    // Four choices with every key fit 40 columns, as `a b c d  Enter rec  hl  t type  / ?  Esc`; the scroll keys `jk` may wrap it.
     const scroll = scrolls ? "jk " : "";
-    return `${labels}${rec}  ${scroll}hl  t type  ?  Esc`;
+    return `${labels}${rec}  ${scroll}hl  t type  / ?  Esc`;
   }
 
   /** Picks a choice, starts typing, runs `g` or `x`, moves, or closes. */
   private handleChoiceKey(data: string): void {
+    const key = readPrintableKey(data);
+    if (key === "/") {
+      this.setStatus("", "quiet");
+      this.search.typing = true;
+      return;
+    }
+    if (matchesKey(data, Key.escape) && this.search.query !== "") return this.clearSearch();
     const screen = this.screens[this.index];
     if (screen === undefined) return;
     this.setStatus("", "quiet");
-    const key = readPrintableKey(data);
     const question = screen.kind === "other" ? null : screen.question;
     const isQuestion = question !== null;
     const hasKey = key !== null;
@@ -469,6 +512,19 @@ class AnswerScreen implements Component, Focusable {
 /** Returns the words that name a wait in a status line, a question's title or the wait's text. */
 function describeScreen(screen: WaitScreen): string {
   return screen.kind === "other" ? screen.wait.text : screen.question.title;
+}
+
+/** Keeps the first `rows - 1` rows and the last row, the keys, so a short screen keeps its keys. */
+function fitRows(lines: string[], rows: number): string[] {
+  if (lines.length <= rows) return lines;
+  return [...lines.slice(0, Math.max(0, rows - 1)), ...lines.slice(-1)];
+}
+
+/** Returns the text a search looks in for one wait. */
+function screenFields(screen: WaitScreen): string[] {
+  if (screen.kind === "question") return searchFields(screen.question);
+  if (screen.kind === "other") return [screen.wait.text, screen.wait.card ?? "", screen.wait.session ?? ""];
+  return [screen.question.session, screen.question.title, ...screen.question.text];
 }
 
 /** Returns the printable character a key sends, such as `a`, or null. */

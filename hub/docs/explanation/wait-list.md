@@ -4,13 +4,15 @@ The wait list is one ordered list of everything that waits on the user.
 `hub` also keeps each worker's "needs you" mark in step with it. This
 page explains what the feature is, why it exists, which outside idea it
 follows and why `hub` needs it. For the output, read
-[hub commands](../reference/commands.md#waiting).
+[hub full help](../reference/full-help.md#hub-waiting).
 
 ## What it is
 
 `hub waiting` and `hub board --json` print the same list, which holds:
 
-- faults, such as a stopped watcher,
+- faults, such as a stopped watcher, a hub that stopped listening to
+  its workers' reports, tabs left open by runs whose hub ended, or a
+  card's wakeup that no running hub can take,
 - approvals,
 - sessions that wait in their tabs,
 - questions, including saved session questions,

@@ -16,9 +16,10 @@ use serde_json::{Value, json};
 
 use crate::commands::{make_invocation, run_hub};
 use crate::common::{
-    InMemoryCards, InMemoryHerdr, ListedFacts, QUESTION, TestTools, make_agent, make_time,
-    make_time_1830, read_saved_waits, run_hub_next,
+    InMemoryCards, InMemoryHerdr, ListedFacts, QUESTION, TestTools, commit_file, make_agent,
+    make_card_repo, make_time, make_time_1830, read_saved_waits, run_hub_next,
 };
+use crate::watch::{WORKER, add_worker, make_watched_run};
 
 /// `--json` prints the wait list as one JSON line for a program to
 /// read, and `--set-count` only labels the sidebar row, as regent
@@ -543,6 +544,41 @@ fn run_waiting_prints_card_wait_line() {
             "card DEMO-KB-002: Retry failed uploads (depends on dropped card DEMO-KB-001)",
         ]
     );
+}
+
+/// A binary file changed on both sides is a conflict no rebase can
+/// settle, so no hub is woken for it. The card must show in the wait
+/// list with the conflict, or nobody learns its branch cannot merge.
+#[test]
+fn run_waiting_prints_structural_conflict_card() {
+    let mut test_tools = TestTools::new();
+    let run = make_watched_run(&mut test_tools);
+    add_worker(run.path(), WORKER);
+    // The card's branch and its base each commit another binary file
+    // under one name.
+    let main = make_card_repo(&test_tools.path().join("repo"));
+    let worktree = test_tools.path().join("repo/card-wt");
+    commit_file(&main, "image.bin", "\0base");
+    commit_file(&worktree, "image.bin", "\0card");
+    let worker = Agent {
+        folders: vec![worktree],
+        ..make_agent(WORKER, AgentStatus::Working)
+    };
+    test_tools.herdr.agents.push(worker);
+    let cards = &mut test_tools.cards;
+    cards.stages.insert("DEMO-KB-007".to_owned(), Stage::Active);
+    let note = CardNote {
+        title: "Retry failed uploads".to_owned(),
+        ..CardNote::default()
+    };
+    cards.card_notes.insert("DEMO-KB-007".to_owned(), note);
+
+    let outcome = run_waiting(&test_tools.tools(), &make_time_1830()).unwrap();
+
+    // The hub's own session can add lines, so only the card's is read.
+    let card_line = "card DEMO-KB-007: Retry failed uploads (conflict (1 file), binary)";
+    let lists_the_card = outcome.lines.iter().any(|line| line == card_line);
+    assert!(lists_the_card, "{:?}", outcome.lines);
 }
 
 /// A pull request whose checks pass waits only for the user's review.

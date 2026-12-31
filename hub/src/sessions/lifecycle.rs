@@ -165,6 +165,10 @@ pub(crate) struct SessionFacts {
     /// The run folder holds a wait record of this session that the watch
     /// has not ended, as while the worker waits on CI before a merge.
     pub wait_open: bool,
+    /// `session-waits.json` holds a flag or a question of this session
+    /// that the user has not answered, or the file cannot be read. The
+    /// session then stays, even when its pane shows no mark.
+    pub has_saved_wait: bool,
     /// A `handoff` event of this run named this session's OpenCode
     /// session ID as the old hub.
     pub handed_off: bool,
@@ -252,6 +256,9 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
     // Rule 3. Only the user can move these on.
     if let Some(why) = find_tab_wait(agent) {
         return make_verdict(Lifecycle::WaitsOnUser, why);
+    }
+    if facts.has_saved_wait {
+        return make_verdict(Lifecycle::WaitsOnUser, "saved wait");
     }
     if facts
         .card
@@ -550,6 +557,14 @@ mod tests {
                     agent.marked = true;
                 }),
                 expected: Lifecycle::Working,
+            },
+            Row {
+                id: "saved-wait-no-mark",
+                facts: SessionFacts {
+                    has_saved_wait: true,
+                    ..make_facts(worker)
+                },
+                expected: Lifecycle::WaitsOnUser,
             },
             Row {
                 id: "blocked-card-done",

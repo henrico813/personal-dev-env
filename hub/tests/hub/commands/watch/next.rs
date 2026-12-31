@@ -897,6 +897,18 @@ fn run_next_prints_wakeup_once() {
             json!({"kind": "capacity_available", "active": 2, "limit": 3, "ready_todo": 4}),
             "capacity available: 2 of 3 active, 4 ready (hub -)",
         ),
+        (
+            "rebase-behind",
+            json!({"kind": "rebase_needed", "card": "DEMO-12", "base_commit": "0a1b2c3",
+                "state": {"clean_behind": {"commits": 3}}}),
+            "rebase needed DEMO-12: behind by 3 (hub -)",
+        ),
+        (
+            "rebase-text-conflict",
+            json!({"kind": "rebase_needed", "card": "DEMO-13", "base_commit": "0a1b2c3",
+                "state": {"text_conflict": {"files": ["a.rs", "b.rs"]}}}),
+            "rebase needed DEMO-13: conflict (2 files) (hub -)",
+        ),
     ];
 
     for (case_name, wakeup, line) in cases {

@@ -3,6 +3,7 @@
 //! than one file share.
 
 mod background;
+mod faults;
 mod jobs;
 mod share;
 
@@ -807,7 +808,7 @@ fn check_once_phones_only_when_hub_gone() {
 }
 
 /// Approves an auto run of one card, DEMO-KB-001, at APPROVED, such as
-/// `2026-11-20 12:00` in UTC, as `hub auto approve` writes it, with no
+/// `2026-11-20 12:00` in UTC, as `hub approval run` writes it, with no
 /// worker started.
 fn write_approved_run(run: &RunFolder, approved: &str) {
     fs::write(

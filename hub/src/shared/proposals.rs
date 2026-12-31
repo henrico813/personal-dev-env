@@ -83,9 +83,9 @@ pub struct ProposalLock {
     _lock: FileLock,
 }
 
-/// The proposal files and the declines file of this PC.
+/// The proposal files and the declines file of this PC, under
+/// `~/.local/state/pde/hub`.
 pub struct ProposalStore {
-    /// `~/.local/state/pde/hub`.
     folder: PathBuf,
 }
 

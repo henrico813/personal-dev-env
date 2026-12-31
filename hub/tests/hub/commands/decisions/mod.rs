@@ -15,13 +15,13 @@ mod waiting;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hub::decisions::rules::AdapterStep::{self, Prepare, Run};
-use hub::decisions::rules::run_approval_adapter;
+use hub::decisions::adapters::AdapterStep::{self, Prepare, Run};
+use hub::decisions::adapters::run_approval_adapter;
 use hub::external::cards::{CardKey, CardNote, OpenItem};
 use hub::external::herdr::AgentStatus;
 use serde_json::{Value, json};
 
-use crate::common::{TestTools, make_agent};
+use crate::common::{TestTools, make_agent, make_time};
 
 /// Doubles with the card `DEMO-KB-007`, which shows `note`.
 pub fn make_tools_with_card(note: CardNote) -> TestTools {
@@ -81,16 +81,22 @@ pub fn make_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
     make_folder(test_tools, &format!("herdr-hub.{name}"))
 }
 
-/// Sends `call_text` to `hub approval` and returns its reply. `runs_folder`
-/// is the folder hubs make their run folders in.
+/// The time `send_call` gives `hub approval`, which an approved auto run
+/// records as `2026-11-11 22:14`.
+pub const ADAPTER_NOW: &str = "2026-11-11T22:14:00+00:00[UTC]";
+
+/// Sends `call_text` to `hub approval` at `ADAPTER_NOW` and returns its
+/// reply. `runs_folder` is the folder hubs make their run folders in.
 pub fn send_call(runs_folder: &Path, step: AdapterStep, call_text: &str) -> Value {
-    let outcome = run_approval_adapter(step, call_text, runs_folder).unwrap();
+    let now = make_time(ADAPTER_NOW);
+    let outcome = run_approval_adapter(step, call_text, runs_folder, &now).unwrap();
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
 
-/// Sends one call to `hub approval` for the folder at `folder`, where hubs
-/// make their run folders in `runs_folder`. `body` is the request file for
-/// prepare, or the saved payload for run.
+/// Sends one call to `hub approval` as pdev's `request` does for the request
+/// `demo-request` in the folder at `folder`, where hubs make their run
+/// folders in `runs_folder`. `body` is the request file for prepare, or the
+/// saved payload for run.
 pub fn call_adapter_in(
     runs_folder: &Path,
     folder: &Path,
@@ -103,6 +109,7 @@ pub fn call_adapter_in(
         "tool": "hub-rules",
         "action": action,
         "directory": folder,
+        "request_id": "demo-request",
     });
     let key = match step {
         Prepare => "input",
@@ -124,4 +131,33 @@ pub fn approve_change(folder: &Path, action: &str, change: Value) -> Value {
     let prepared = call_adapter(folder, Prepare, action, change);
     assert_eq!(prepared.get("refused"), None, "prepare refused {action}");
     call_adapter(folder, Run, action, prepared["payload"].clone())
+}
+
+/// A stand-in for pdev's `request`, written in the test folder. It saves
+/// what hub handed it in the folder it runs in (`args.txt`,
+/// `request.json`), runs the built `hub approval prepare` on it into
+/// `prepared.json`, and exits 3 for no answer yet, or 2 after a refusal.
+/// That `hub` looks for run folders in `.local/state` under the test
+/// folder. The `set_request_*` helpers of the rules tests change what it
+/// prints and how it exits.
+pub fn write_fake_request(test_tools: &TestTools) -> PathBuf {
+    let text = "#!/bin/sh\n\
+         here=$(dirname \"$0\")\n\
+         args=\n\
+         while [ $# -gt 1 ]; do args=\"$args $1\"; action=$1; shift; done\n\
+         echo \"${args# }\" > args.txt\n\
+         cat \"$1\" > request.json\n\
+         printf '{\"protocol\":1,\"action\":\"%s\",\"directory\":\"%s\",\"input\":%s}' \
+         \"$action\" \"$PWD\" \"$(cat request.json)\" \
+         | HOME=\"$here\" \"HUB\" approval prepare > prepared.json\n\
+         if [ -f \"$here/request-complaint\" ]; then cat \"$here/request-complaint\" >&2;\n\
+         else echo 'request: waiting' >&2; fi\n\
+         if [ -f \"$here/request-output\" ]; then cat \"$here/request-output\"; fi\n\
+         if [ -f \"$here/request-kills-hub\" ]; then kill -KILL $PPID; fi\n\
+         if [ -f \"$here/request-kills-itself\" ]; then kill -KILL $$; fi\n\
+         if [ -f \"$here/request-exit\" ]; then exit \"$(cat \"$here/request-exit\")\"; fi\n\
+         if grep -q '\"refused\"' prepared.json; then exit 2; fi\n\
+         exit 3\n"
+        .replace("HUB", env!("CARGO_BIN_EXE_hub"));
+    test_tools.write_executable("request", &text)
 }

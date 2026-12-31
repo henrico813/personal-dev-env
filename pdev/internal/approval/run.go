@@ -135,6 +135,16 @@ func ReadMoshiError(id string) string {
 	return rec.MoshiError
 }
 
+// Returns what the user typed when declining request id, or "" when they
+// typed nothing or the request cannot be read.
+func ReadComment(id string) string {
+	rec, err := LoadRecord(id)
+	if err != nil {
+		return ""
+	}
+	return rec.Comment
+}
+
 // The caller holds the request lock. The request is saved as running before
 // the run, so a crash during it leaves a request that is never run again.
 func runLocked(rec *Record, r Runner) (Outcome, RunResult, error) {

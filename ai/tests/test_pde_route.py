@@ -1,7 +1,7 @@
 """Behavior tests for pde_route.py, the script that picks agent models.
 
 Each test runs the script as callers do, in a temporary home with a
-fake ``opencode`` and a fake ``claude`` first on PATH. The fakes give
+fake ``opencode``, ``claude`` and ``agy`` first on PATH. The fakes give
 the answer a test sets and record each call, so a test can count
 model-list refreshes and probes.
 """
@@ -45,6 +45,11 @@ ALL_NAMES = [
     MAIN_XHIGH,
     QWEN,
 ]
+AGY_NAMES = [
+    f"claude-{model}-5-5-{effort}"
+    for model in ("opus", "sonnet")
+    for effort in ("low", "medium", "high")
+]
 WITHOUT_OPUS_CC = [name for name in ALL_NAMES if name != OPUS_CC]
 OPUS_HIGH = {
     "providerID": "claude-code",
@@ -81,6 +86,10 @@ if program == "opencode" and args[0] == "models":
     if isinstance(reply, str):
         fail_as(reply)
     print("\\n".join(reply))
+elif program == "agy" and args[0] == "models":
+    print("\\n".join(f"{{name}}\\t{{name}} title" for name in answers["agy"]))
+elif program == "agy":
+    print(json.dumps({{"status": "SUCCESS", "response": "OK"}}))
 elif program == "opencode":
     model = args[args.index("-m") + 1].partition("#")[0]
     kind = answers["run"].get(model, "ok")
@@ -102,7 +111,7 @@ else:
 
 
 class Machine:
-    """A temporary home with fake ``opencode`` and ``claude`` on PATH."""
+    """A temporary home with fake ``opencode``, ``claude`` and ``agy``."""
 
     def __init__(self, tmp_path: Path) -> None:
         """Write the fakes and an environment that keeps state in tmp.
@@ -116,7 +125,7 @@ class Machine:
         bin_dir = tmp_path / "bin"
         for folder in (self.home, self.fake_dir, bin_dir):
             folder.mkdir()
-        for program in ("opencode", "claude"):
+        for program in ("opencode", "claude", "agy"):
             fake = bin_dir / program
             fake.write_text(FAKE.format(python=sys.executable))
             fake.chmod(0o755)
@@ -142,6 +151,7 @@ class Machine:
         models: list[Any] | None = None,
         run: dict[str, str] | None = None,
         claude: dict[str, str] | None = None,
+        agy: list[str] | None = None,
     ) -> None:
         """Set what the fakes answer.
 
@@ -155,11 +165,14 @@ class Machine:
             claude: ``claude -p`` answer by alias, such as
                 ``is-error``, ``empty``, ``exit-1`` or ``sleep``.
                 Other aliases reply OK.
+            agy: The names ``agy models`` lists. The default lists
+                Opus and Sonnet at each effort. Every name replies OK.
         """
         answers = {
             "models": models if models is not None else [ALL_NAMES],
             "run": run or {},
             "claude": claude or {},
+            "agy": agy if agy is not None else AGY_NAMES,
         }
         (self.fake_dir / "answers.json").write_text(json.dumps(answers))
 
@@ -349,6 +362,37 @@ class TestPick:
         assert line["skipped"] == [
             {"model": OPUS_CC, "reason": "not on this machine"}
         ]
+
+    def test_agy_pick_skips_name_agy_lacks(self, machine: Machine) -> None:
+        """An agy pick skips a model ``agy models`` lacks for the next.
+
+        Antigravity spells the effort into the name, so the check must
+        use that spelling, or every agy pick would skip every model.
+        """
+        sonnet_only = [n for n in AGY_NAMES if "sonnet" not in n]
+        machine.set_answers(agy=sonnet_only)
+
+        printed = run_pick(machine, "code-review", "agy-cli")
+
+        assert printed["model"] == "claude-opus-5-5-medium"
+        [line] = machine.read_log()
+        assert line["skipped"] == [
+            {"model": "claude-sonnet-5-5", "reason": "not on this machine"}
+        ]
+
+    def test_agy_pick_fails_when_none_listed(self, machine: Machine) -> None:
+        """An agy pick with no listed model exits 1 and names each skip.
+
+        A worker must not start on Antigravity's default model when the
+        table's models are gone, so the hub needs a failed pick.
+        """
+        machine.set_answers(agy=["gemini-4-neon-high"])
+
+        result = machine.run_script("code-review", "--start", "agy-cli")
+
+        assert result.returncode == 1
+        assert "claude-sonnet-5-5: not on this machine" in result.stderr
+        assert "claude-opus-5-5: not on this machine" in result.stderr
 
     @pytest.mark.parametrize(
         "answers",
