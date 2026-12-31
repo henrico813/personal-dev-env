@@ -25,16 +25,16 @@ worker that waits in its tab. Only then do the rules for the card's
 stage apply. The function reads no file and no clock.
 
 One fact is how the card's branch stands against the repository's
-default branch, which the board read takes from git for an active or
-in-review card with a running worker on this PC. A conflict that no
-rebase can settle, such as a binary file changed on both sides, gives
-`resolve_conflict` before every other step of the stage, and that
-step is the user's. An in-review card whose branch conflicts in text
-with the default branch gives `rebase_pr`, after `fix_ci` and before
-`wait_worker`. The herdr-hub skill's `hub-next-lines.md` says what
-the hub has the worker do. A branch that is only behind can still be
-reviewed, so it keeps the usual steps, and `review_pr` adds `behind`
-to its detail, such as `PR #7, behind`.
+default branch, from the branch check that
+[board](board.md#how-the-parts-work-together) explains. A conflict
+that no rebase can settle, such as a binary file changed on both
+sides, gives `resolve_conflict` before every other step of the stage,
+and that step is the user's. An in-review card whose branch conflicts
+in text with the default branch gives `rebase_pr`, after `fix_ci` and
+before `wait_worker`. The herdr-hub skill's `hub-next-lines.md` says
+what the hub has the worker do. A branch that is only behind can
+still be reviewed, so it keeps the usual steps, and `review_pr` adds
+`behind` to its detail, such as `PR #7, behind`.
 
 `hub board --json` carries the state of each card and the pending
 approvals. A card's details page prints its `next` step.

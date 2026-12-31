@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -138,34 +139,157 @@ func TestNotificationTitleNamesToolAndComputer(t *testing.T) {
 	}
 }
 
-// Herdr shows one popup at a time, so a popup open in another workspace
-// blocks every approval. The inbox must say where that popup is and go
-// there, or the user cannot find it.
-func TestInboxMovesToOpenPopup(t *testing.T) {
+// Herdr shows one popup at a time, so another tool's popup in another
+// workspace blocks every approval. Closing it could lose the user's unsaved
+// work, so the inbox must leave it open, say where it is and go there.
+func TestInboxMovesToOtherToolsPopup(t *testing.T) {
+	// This test process stands in for comment review, open in workspace w1G.
+	popup := fmt.Sprintf(`{"pid":%d,"workspace_id":"w1G","name":"Comment review"}`, os.Getpid())
+
+	code, calls := openInboxWhileHerdrRefuses(t, popup)
+
+	wantBody := "Comment review is open in docs. Close it, then press Ctrl+b a"
+	if code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if !strings.Contains(calls, "workspace focus w1G") {
+		t.Errorf("did not move to w1G: %q", calls)
+	}
+	if !strings.Contains(calls, "notification show Approval --body "+wantBody) {
+		t.Errorf("notification does not say %q: %q", wantBody, calls)
+	}
+}
+
+// An approval popup left open in a workspace the user had left once blocked
+// Ctrl+b a for 15 minutes while three requests waited unseen. The inbox must
+// close that popup, forget its marker and open its own on the waiting request.
+func TestInboxClosesOpenApprovalPopup(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	discardStderr(t)
+	if err := buildTrackerRecord("waiting", approval.StatePending).SaveChange(); err != nil {
+		t.Fatal(err)
+	}
+	popup := startApprovalPopup(t, "w1G")
+	opened := startHerdrRefusingOnce(t)
+
+	code := openInbox()
+
+	if code != 0 {
+		t.Errorf("exit = %d, want 0", code)
+	}
+	if approval.IsApprovalPopup(popup) {
+		t.Error("the old approval popup is still running")
+	}
+	if got := approvaltest.Receive(t, opened); got != approvaltest.MakeRecordID("waiting") {
+		t.Errorf("new popup shows %q, want the waiting request", got)
+	}
+	if _, err := approval.LoadPopup(); err == nil {
+		t.Error("the closed popup's marker is still saved")
+	}
+}
+
+// A new request once opened its popup in the workspace the user was in, and
+// the user then moved away; later requests waited behind a popup out of
+// sight. A new request must close an approval popup the user cannot see, but
+// leave one in the focused workspace, which reaches the request on its own.
+func TestNotifyRequestClosesOnlyHiddenPopup(t *testing.T) {
 	tests := []struct {
-		name     string
-		popup    string
-		wantBody string
+		name      string
+		popupIn   string
+		wantClose bool
 	}{
-		{"approval popup", `{"pid":%d,"workspace_id":"w1G"}`, "Approval waiting: answer the popup in docs"},
-		{"other tool's popup", `{"pid":%d,"workspace_id":"w1G","name":"Comment review"}`, "Comment review is open in docs. Close it, then press Ctrl+b a"},
+		{
+			name:      "popup in another workspace",
+			popupIn:   "w1",
+			wantClose: true,
+		},
+		{
+			name:      "popup in the focused workspace",
+			popupIn:   "w3",
+			wantClose: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// This test process stands in for the popup open in workspace w1G.
-			code, calls := openInboxWhileHerdrRefuses(t, fmt.Sprintf(tt.popup, os.Getpid()))
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			t.Setenv("HERDR_ENV", "1")
+			rec := buildTrackerRecord("new", approval.StatePending)
+			if err := rec.SaveChange(); err != nil {
+				t.Fatal(err)
+			}
+			popup := startApprovalPopup(t, tt.popupIn)
+			_ = startHerdrRefusingOnce(t)
 
-			if code != 1 {
-				t.Errorf("exit = %d, want 1", code)
-			}
-			if !strings.Contains(calls, "workspace focus w1G") {
-				t.Errorf("did not move to w1G: %q", calls)
-			}
-			if !strings.Contains(calls, "notification show Approval --body "+tt.wantBody) {
-				t.Errorf("notification does not say %q: %q", tt.wantBody, calls)
+			notifyRequest(rec)
+
+			closed := !approval.IsApprovalPopup(popup)
+			if closed != tt.wantClose {
+				t.Errorf("popup closed = %v, want %v", closed, tt.wantClose)
 			}
 		})
 	}
+}
+
+// Starts a process that runs with the approval popup's flag, as Herdr runs
+// the popup, and saves it as the open popup in workspace.
+func startApprovalPopup(t *testing.T, workspace string) approval.Popup {
+	t.Helper()
+	// The trailing no-op command keeps sh from replacing itself with sleep,
+	// which would drop the flag from the process's arguments.
+	cmd := exec.Command("sh", "-c", "sleep 30; :", approval.PopupFlag)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Waiting reaps the closed process, as Herdr does, so it does not linger.
+	go func() { _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	popup := approval.Popup{PID: cmd.Process.Pid, Workspace: workspace}
+	if err := approval.SavePopup(popup); err != nil {
+		t.Fatal(err)
+	}
+	return popup
+}
+
+// A fake Herdr that refuses the first popup as busy and opens the next one,
+// sending its PDE_REQUEST_ID on the returned channel. It focuses workspace
+// w3 of w1 and w3.
+func startHerdrRefusingOnce(t *testing.T) <-chan string {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "herdr.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	opened := make(chan string, 1)
+	go func() {
+		for refused := false; ; refused = true {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			var message struct {
+				Params struct {
+					Env map[string]string `json:"env"`
+				} `json:"params"`
+			}
+			_ = json.NewDecoder(conn).Decode(&message)
+			if !refused {
+				_, _ = conn.Write([]byte(`{"error":{"code":"ui_busy","message":"a popup pane is already open"}}` + "\n"))
+			} else {
+				_, _ = conn.Write([]byte("{}\n"))
+				opened <- message.Params.Env["PDE_REQUEST_ID"]
+			}
+			conn.Close()
+		}
+	}()
+	approvaltest.FakeHerdr(t, `case "$1 $2" in
+"status server") echo socket: $HERDR_TEST_SOCKET ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","focused":false},{"workspace_id":"w3","focused":true}]}}' ;;
+esac`)
+	t.Setenv("HERDR_TEST_SOCKET", socket)
+	return opened
 }
 
 // Herdr can kill a popup before it removes its file. The inbox must ignore

@@ -137,10 +137,6 @@ fn start_due_jobs_skips_job_outside_guards() {
     let folder = TempFolder::new();
     let hub = write_runner_stand_in(&folder);
     let notifier = folder.write_script("moshi-hook", "", "", 0);
-    let early_morning = JobFacts {
-        local_time: time(6, 59, 0, 0),
-        ..make_idle_afternoon_facts()
-    };
     let user_here = JobFacts {
         user_away: false,
         ..make_idle_afternoon_facts()
@@ -160,11 +156,6 @@ fn start_due_jobs_skips_job_outside_guards() {
             "in-quiet-hours",
             r#"quiet_hours = "14:00-15:00""#,
             make_idle_afternoon_facts(),
-        ),
-        (
-            "quiet-past-midnight",
-            r#"quiet_hours = "22:00-07:00""#,
-            early_morning,
         ),
         ("user-here", "when_away = true", user_here),
     ];

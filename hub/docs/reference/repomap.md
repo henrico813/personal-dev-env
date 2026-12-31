@@ -51,6 +51,7 @@ src/
 │   │   └── waiting.rs           Reads the flags of `hub waiting`.
 │   ├── history/
 │   │   ├── mod.rs               Lists the command files of the history capability.
+│   │   ├── timeline.rs          Reads the flags of `hub timeline`.
 │   │   ├── transcript.rs        Reads the flags of `hub transcript`.
 │   │   ├── typed.rs             Reads the flags of `hub typed`.
 │   │   ├── usage.rs             Reads the flags of `hub usage`.
@@ -120,12 +121,14 @@ src/
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.
 │   ├── cards.rs                 Calls the `card` command and reads what it prints.
-│   ├── git.rs                   Finds a card's linked worktrees and their unsaved work.
+│   ├── git.rs                   Finds a card's worktrees, unsaved work and merge state.
 │   ├── github.rs                Calls `gh` to learn whether a pull request merged.
 │   ├── mod.rs                   Holds one module per external system capabilities share.
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
 ├── history/
+│   ├── card_events.rs           Builds one card's timeline of Log lines and events.
+│   ├── card_history.rs          Does the work of `hub timeline`.
 │   ├── mod.rs                   Reads what the user and sessions did before now.
 │   ├── model_steps.rs           Does the work of `hub usage`.
 │   ├── session_messages.rs      Does the work of `hub transcript`.
@@ -186,6 +189,7 @@ src/
 │   ├── notices.rs               Tells the phone which waits came in while the user is away.
 │   ├── phone.rs                 Sends phone notifications through Moshi.
 │   ├── process.rs               Tells whether a process still runs, for `hub wait --pid`.
+│   ├── share.rs                 Clears a network share that hangs, for `hub watch`.
 │   ├── update.rs                Tells the phone when `pde-installer update` fails or skips.
 │   ├── wake_after_job.rs        Does the work of `hub wait`.
 │   └── wakeups.rs               Finds each wakeup and hands it to the run that owns it.

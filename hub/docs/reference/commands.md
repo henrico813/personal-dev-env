@@ -208,22 +208,17 @@ no session: DEMO-KB-004 active
 
 ### next
 
-It prints one line, or two with a warning, and exits 0. Each report
-version, blocked state, timed message and board crossing prints once.
-So does each failed check, finished request, freed slot and needed
-rebase, also after `hub next` or the watch restarts. `hub watch wake`
-finds those four, and [watch](#watch) lists when one comes late or
-not at all.
+It prints one line, or two with a warning, and exits 0. Each report version, blocked state, timed message and board crossing prints once.
 
 | Line | When |
 | --- | --- |
 | `report NAME (hub 131k)` | NAME wrote a report. |
 | `missed report NAME (hub 131k)` | The report waited 10 minutes with no `next` line. |
 | `blocked NAME (hub 131k)` | NAME waits for the user. |
-| `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that the card DEMO-12 links turned to fails. The line needs a session that still works on the card. A session that waits to be closed or parked does not count. The line comes only after the `prs` job or the `prs` screen refreshed the saved list. With `--json`, `news` is `pr_check_failed`, `name` the card and `detail` `demo/app#498`. |
-| `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. The state is `ran`, `declined`, `expired` (it waited 4 hours), `interrupted` (its run ended without pdev knowing whether the change was made), `running` (a run that died, 4 hours after its last change), `unknown version` or `needs a newer hub`. With `--json`, `news` is `request_finished`, `name` the reference and `detail` the rest of the line. |
-| `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. Every running hub gets this line. With `--json`, `news` is `capacity_available` and `detail` is `2 of 3 active, 4 ready`. |
-| `rebase needed DEMO-12: behind by 3 (hub 131k)` | The branch of the card DEMO-12 lacks 3 commits of the repository's default branch. A branch stacked on another card's branch is also compared with the default branch, not with its parent branch. A branch whose text conflicts with the default branch prints `rebase needed DEMO-12: conflict (2 files) (hub 131k)`, where 2 counts the files in conflict. The line comes only while the card's worker runs on this PC, since the check reads that worker's worktree. The hub of the card's worker gets one line each time the default branch's newest commit changes, so no hub is woken twice for one commit. The check reads local refs and never runs `git fetch`, so a board read changes no repository. It sees a remote commit only after a fetch in any worktree of the repository. A conflict that no rebase can settle, such as a binary file, prints no line. The card's next step is then `resolve_conflict`, and it shows in `hub waiting`. What a hub does with the line is in the herdr-hub skill's `hub-next-lines.md`. While no open run has the card's worker, as while its hub's pane restarts, the line waits for one. With `--json`, `news` is `rebase_needed`, `name` the card and `detail` the words after the colon. |
+| `pr check failed DEMO-12 PR #498 (hub 131k)` | The checks of a pull request that card DEMO-12 links turned to fails. |
+| `request finished A0016cd declined: merge #20, demo/app (hub 131k)` | An approval request that a session of this run filed is no longer open. |
+| `capacity available: 2 of 3 active, 4 ready (hub 131k)` | A worker slot came free, or a todo card became ready while one was free. |
+| `rebase needed DEMO-12: behind by 3 (hub 131k)` | The branch of the card DEMO-12 lacks 3 commits of the repository's default branch. A branch stacked on another card's branch is also compared with the default branch, not with its parent branch. A branch whose text conflicts with the default branch prints `rebase needed DEMO-12: conflict (2 files) (hub 131k)`, where 2 counts the files in conflict. The line comes only while the card's worker runs on this PC, since the check reads that worker's worktree. The hub of the card's worker gets one line each time the default branch's newest commit changes, so no hub is woken twice for one commit. The check reads local refs and never runs `git fetch`, so a board read moves no ref and changes no worktree. It sees a remote commit only after a fetch in any worktree of the repository. A conflict that no rebase can settle, such as a binary file, prints no line. The card's next step is then `resolve_conflict`, and it shows in `hub waiting`. What a hub does with the line is in the herdr-hub skill's `hub-next-lines.md`. While no open run has the card's worker, as while its hub's pane restarts, the line waits for one. With `--json`, `news` is `rebase_needed`, `name` the card and `detail` the words after the colon. |
 | `no report from NAME after a prod (hub 131k)` | The watch prodded NAME once for a report it owes, and NAME sat idle 10 more minutes without it. `next` skips the line once NAME has reported since. |
 | `not sent NAME: REASON (hub 131k)` | A held message did not arrive. |
 | `unsure NAME: REASON (hub 131k)` | A held message may have arrived. |
@@ -761,8 +756,39 @@ Longest gap 111 min (base 60)
 | Exit | Line | When |
 | --- | --- | --- |
 | 2 | `hub knows no program whose session IDs look like ID; pass --program` | The shape of ID cannot tell its program, and `--program` is not given. |
-| 3 | A `hub: ` line that gives the reason | No session is named and none is found. |
-| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, or the program's data cannot be read. |
+| 3 | A `hub: ` line that gives the reason | No session is named and none is found, or `--card` names a key no card has. |
+| 1 | A `hub: ` line that gives the reason | The named session is not on this machine, the program's data cannot be read, or with `--card` the card cannot be read. |
+
+- `--card KEY` prints one such line for each session of the card,
+  oldest first, and nothing for a card with no sessions. A session
+  its program no longer has is left out and named on standard error.
+
+### timeline
+
+```text
+state: in_progress, next: wait_worker
+2026-12-14       active: by worker-1
+2026-12-14 09:00 merge_wait_told card=DEMO-KB-007 why=checks
+2026-12-14 09:30 delivered name=demo-kb-007-impl via=prompt
+```
+
+| Line | When |
+| --- | --- |
+| `state: in_progress, next: wait_worker` | The first line: the card's state now, as one board read gives it. It holds the `readiness` word of `hub board --json`, then the `next:` line of the card's details page. A done or dropped card has none. When the board cannot be read, as without Herdr, the line is left out and standard error says why. |
+| `2026-12-14       active: by worker-1` | One line of the card's Log: its day, a blank time, then its text. A Log line has no time, so a day's Log lines come before that day's events. |
+| `2026-12-14 09:30 delivered name=demo-kb-007-impl via=prompt` | One event about the card from a run's `events.jsonl`: its local time, its event word, then each other field as `name=value`, with a list of texts joined by commas. A field whose value is an object, null, an empty list or a list that holds anything but texts is left out. An event is about the card when its `card` field is KEY, or when it names a session of the card: one the card's Log links, or one whose name starts with the key in any case. |
+
+| With | It prints |
+| --- | --- |
+| `--json` | One JSON object per line. The state line is `{"state":CARD}`, where CARD is the card's object in the `cards` list of `hub board --json`. A Log line is `{"day":"2026-12-14","log":"active: by worker-1"}`, and an event is the object of its `events.jsonl` line, with every field. |
+
+| Exit | Line | When |
+| --- | --- | --- |
+| 3 | `no card KEY` | No card has KEY. |
+| 1 | A `hub: ` line that gives the reason | The card or a run folder cannot be read. |
+
+- The last 7 days are today and the 7 days before it, by local day.
+  A card with nothing in them prints only its state line.
 
 ### usage
 
@@ -797,6 +823,7 @@ Aaa0002  demo-007-impl     expired  5h00m  Tracker: close issue #12, PROJ projec
 | SESSION | `-` when no live session filed the request. |
 | AGE | Counts from the last change. |
 | SUMMARY | From the `card` object every tool saves in its request file: the tool's label when the card has one, the action and its target, then the place. A card with a label and no action shows `Tracker, PROJ project`. It is `-` for a file with no card or an empty one. `--json` gives it under the `summary` key. |
+| `time_left` | `--json` only. How long a pending request has before it expires, such as `3h55m`. `null` for a request in any other state, and when the hub cannot read when the request last changed. |
 | `No requests from live sessions in the last day.` | There are no rows. |
 | `requests: N files did not parse` | A last line, which names unreadable files. |
 
@@ -1036,114 +1063,18 @@ parse error. To recover, delete
 `~/.local/state/pde/hub/wait-notices.json`; the next check saves the
 waits listed then and sends nothing.
 
-`hub watch wake` runs one scan. A scan reads the board once and hands
-each running hub its wakeups, the changes its `next` prints as
-`pr check failed`, `request finished`, `capacity available` and
-`rebase needed`. The watch never scans in its own checks, since a
-board read can take over a minute on a large board. The watch starts
-`hub watch wake` as a child instead, a minute after the last scan
-began or when that one ends, whichever is later. After 10 minutes, the
-watch sends KILL to the process group of a scan that still runs. That
-also ends each program the scan runs in its group, such as a `card`
-that hangs on the network drive. The watch log then says
-`wake scan killed after 10 minutes`. The watch does not wait for the
-killed scan. A later check reaps it, and the next scan starts after
-that.
-
-With no running hub, a scan reads no board, only the cards that the
+Once a minute the watch starts a scan, `hub watch wake`, which reads
+the board and hands each wakeup, such as a failed check or a needed
+rebase, to the hub that owns it, as [watch](../explanation/watch.md)
+explains. With no running hub, a scan reads only the cards that the
 names of local sessions and saved waits give, such as `DEMO-12` for
-`demo-12-impl`, and hands nothing. The watch empties
-`wake.log` in its folder before it starts each scan, so the file holds
-only the last scan's output. A Herdr or board read failure leaves one line in
-`wake.log`. The error of a scan that exits 1 goes there too, and
-nothing alerts on it. When the scan must read the
-request folder and cannot, it hands no line of any kind. A run whose
-log cannot be read is left out, and the scan still exits 0. That run
-may own a check, a request or a rebase, so the scan then hands only
-freed slots and writes a line to `wake.log` that names the run. It
-also saves no new waiting request, so a request filed and answered
-while any run's log cannot be read prints no line.
-
-- A failed check is a pull request that a card's note links and whose
-  checks fail in `~/.cache/prs/list.json`. The job `prs` refreshes
-  that list every 10 minutes. The `prs` screen refreshes it when it
-  opens and at each press of `r`. So the
-  line comes within about 10 minutes plus one scan, also while the
-  user is away. A job file that does not parse stops the `prs` job, so
-  the line then waits for the `prs` screen. A list that is missing or
-  more than 30 minutes old hands no failed check. The line goes to the
-  run that last added a session that still works on the card as a
-  worker, among every run the watch watches. While that run is not
-  open, as while its hub's pane restarts, the line waits. A session
-  that waits to be closed or parked does not count, so a card whose
-  worker reported gets no line until a session works on it again. A
-  pull request prints again when it fails after a read showed it not
-  failing, such as when it passed or its checks ran again. The first
-  scan after an install hands each linked pull request that already
-  fails. The `prs` list holds only the 50 pull requests updated last.
-  So a failing pull request past those 50 prints no line, and one
-  that drops out of the list and comes back still failing prints
-  again.
-- A finished request is one that a scan saw waiting and that a later
-  scan finds no longer open, in any state the `request finished` line
-  of [next](#next) lists. A request filed and answered between two
-  scans prints nothing. Each scan that sees a request waiting looks
-  for the run that owned the session that filed it, also while that
-  run is not open, and saves the first run it finds. The scan learns
-  the filer's name from Herdr, so a request whose filer's pane closed
-  before any scan saw it prints no line. Once a scan saw the filer,
-  the line goes to that run only while it is open, also after the
-  session ended or handed off. A request that a hub filed goes to
-  that hub's run, also when the hub handed off before a scan saw the
-  request, while its old pane was still open. A worker that started
-  its successor still owns the requests it filed before. While that
-  run is not open, the finished request waits. While no hub runs on
-  this PC, no scan reads the requests, so a request filed and
-  answered then prints no line.
-  Once the request has not changed for 7 days, the scan drops it with
-  no line.
-- A freed slot is an active count under its limit, when the scan
-  before saw every slot taken or a todo card became ready since. The
-  first scan saves the counts and hands nothing.
-
-When another hub took over a finished auto run with [adopt](#adopt),
-that run's failed checks, finished requests and needed rebases go to
-the adopting run, while it is open. The scan follows one adoption
-only. When the adopting run was itself adopted, the lines wait. A line
-handed to the auto run after its hub's last `next` and before the
-adoption stays in the auto run's log, and no hub prints it.
-
-`hub/wakeups.json` keeps what a scan needs from the one before: the
-failing pull requests it handed, the requests that waited, the rebases
-it handed or saved, and the slot counts with the ready cards. It also
-keeps each finished request and freed slot it handed, by ID and time,
-as a record that no scan reads. So each change is handed once, even
-after the watch or `hub next` restarts. A scan saves the file before
-it hands any line, so a run whose log cannot be written loses that
-scan's lines and never gets one twice. The entry of a failing pull
-request stays while it fails, and a scan with a fresh list that no
-longer shows it failing drops it. The entry of a needed rebase stays
-while the board read still finds that card behind or in conflict with
-the same base commit. A handed one stays 7 days after the last read
-that needed it, so only a card left with no check for longer hears of
-the same commit again. A rebase that no open run could take is saved
-with `no_hub_since` and handed once an open run has the card's worker.
-The record of a finished request or a freed slot is cut after 7 days.
-A board read that could not list every card hands no failed check, no
-freed slot and no needed rebase in that scan, and drops no saved
-rebase. A file that does not parse fails every scan, so `wake.log`
-shows that error, and nothing alerts on it. To recover, delete
-`~/.local/state/pde/hub/wakeups.json`. The next scan then hands each
-failing pull request and needed rebase once more, forgets the requests
-that waited and hands no freed slot.
-
-Each scan that reads every run's log also writes the wakeups that no
-running hub could take, one per card, whole to
-`~/.local/state/pde/hub/wake-faults.json`. A scan with a running
-hub whose card list could not be read writes no file, so the last
-file stands. A scan
-with no running hub saves nothing in `wakeups.json`, so a hub that
-starts later still gets each failed check and needed rebase.
+`demo-12-impl`, and hands nothing. Each scan that reads every run's
+log also writes the wakeups that no running hub could take, one per
+card, whole to `~/.local/state/pde/hub/wake-faults.json`. A scan with
+a running hub whose card list could not be read writes no file, so the
+last file stands. A scan with no running hub saves nothing in
+`hub/wakeups.json`, so a hub that starts later still gets each failed
+check and needed rebase.
 
 Once a minute the watch also looks for faults and writes them whole to
 `~/.local/state/pde/hub/faults.json`, even when it finds none. The
@@ -1257,6 +1188,51 @@ The first run that does not end `ok` sends the phone
 more. `prs refresh` tries a failed fetch once more after 5 seconds, so
 a brief GitHub or network failure sends nothing. A longer outage
 still sends `hub job prs failed`, then `hub job prs works again`.
+
+The watch also clears a network share that hangs, when
+`~/.config/pde/hub-share.toml` names a probe and a clear command.
+Without that file it does nothing. The file has two fields, each a
+program and its arguments, run with no shell:
+
+```toml
+probe = ["cat", "/media/share/.hub-probe/probe.txt"]
+clear = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "nas", "sudo", "-n", "/usr/local/bin/endsmbsession"]
+```
+
+chezmoi does not install this file, since its values differ on each
+machine. [Clear a hung share](../how-to/clear-hung-share.md) sets it
+up for a Synology NAS. The watch reads the file each minute, so a
+change needs no restart.
+
+Each minute the watch starts the probe, unless the last one still
+runs. A probe that runs 30 seconds counts as a miss, and so does each
+later minute it goes on running. After two misses in a row the watch
+runs the clear command and stops it after 30 seconds. Its output goes
+to `~/.local/state/pde/hub/share-clear.log`.
+
+The watch clears at most once in 10 minutes. It counts them from the
+log's modified time, so the wait holds across a restart of the watch.
+One hang gets at most 3 clears; then the watch stops clearing. The
+watch keeps that count in memory, so a restart starts it again. A hang
+ends, and the count starts again, only when a probe exits 0. A probe
+that ends with an error, as a soft mount's read can while the server
+is down, ends no hang.
+
+The phone gets one of these notifications:
+
+- `Hung share not cleared`, with the command's last output line, when
+  the clear command fails.
+- `Hung share not cleared` when the clear command ran and the next
+  probe misses too.
+- `Share clearing stopped` once, when a fourth clear in the same hang
+  would be due.
+- `Share answers again` when a probe exits 0 after a clear.
+
+A share file that does not parse, and a probe that ends with an
+error, such as for a missing probe file, each add one line to the
+watch log. The check runs on a thread of its own, so a `card` call
+that waits on the hung share does not hold up the clear. When that
+thread ends, the watch log gets `share check stopped`.
 
 ### clean
 
@@ -1380,7 +1356,7 @@ Keys 1 to 6 open the pages, each under a breadcrumb such as `< 3 ACTIVE`. Pages 
 | 4 | SESSIONS AND MACHINE | The faults as red `!` rows, or a green `hub watcher ok` row when there is none. Then come the file-watch slots in use (`WATCH`, with `high` from 90%), free disk (`DISK`) and the sessions, grouped as `hub clean` decides: NEEDS YOU, AT WORK OR WAITING ON THE HUB, then one fold row for the rest, such as `> KEPT 11 · SAFE TO CLOSE 3 · PARKED 18`. When it fits, the AT WORK OR WAITING ON THE HUB heading also counts the sessions at work, such as `AT WORK OR WAITING ON THE HUB 2 · 1 working`; at 40 columns it has no room. A tap on the fold row shows or hides those three groups. Each session row shows the name, a context bar full at 150K tokens, the context in thousands and why the session is in its group, such as `unpushed review`. A why too long for the row goes on the line below it. |
 | 5 | IN REVIEW AND PULL REQUESTS | IN REVIEW, each card with its pull request's line below it, such as `Demo #301 fails`, then OTHER PULL REQUESTS, failing first, such as `Demo #60 DEMO-KB-002 Faster board` tagged `fails`, `running` or `pass`. A card whose branch is behind the default branch, or conflicts with it, adds `behind` or `conflict (2 files)` to its pull request's line, such as `Demo #301 pass, behind`. Under OTHER PULL REQUESTS the words show on a line below the card's pull request. Only an active or in-review card with a running worker on this PC is checked. A pull request's label is the project of a card the read got whose `prs:` link names the same repository, else the repository name after `/`, such as `app`. Passing pull requests of no card share one row, such as `+ 2 pass, no card: #48 #52`. The IN REVIEW heading adds its limit, such as `, max 12`, and the OTHER PULL REQUESTS heading its failing count, such as ` · 1 failing`. |
 | 6 | QUEUE | The todo and draft cards in three groups. READY holds the todo cards that can start. WAITING ON DEP holds the todo cards held back by a card in `depends_on`, each with a line below such as `waits on DEMO-KB-001`. DRAFT holds the todo cards with no acceptance criteria, then the draft cards, and starts folded. A row starts with `you` when its card's next step is the user's. The top line names the filter and the sort, such as `< 6 QUEUE  all  in-progress first` or `< 6 QUEUE  [DevEnv]  needs-you first`, and cuts a long project name with `~`. A card with no project shows only under `all`. |
-| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. |
+| A row's Enter, space or tap | A card's details | Its open questions under the title, and each worker's status line with its age, such as `api-build 12m ago: tests pass`. It prints the step that `--json` gives as `next`, such as `next: review_pr (PR #498)`, or `next: pick_up` when the step has no detail. A waiting session's page adds its own status line. A question's page shows `KEY Q3, asked DATE` and how many days ago it was asked. A card's page ends with a `TIMELINE` block of the Log and event lines `hub timeline KEY` prints, `nothing in the last 7 days` when it has none, or `could not read the timeline: REASON`, and `could not read the card: REASON` when `card show` fails. The board reads the card's note and timeline each time the page opens, never on its 10-second read, and the page shows `reading the timeline` meanwhile, or `reading the card` when it has no note yet. |
 
 Page 5's pull requests come only from the `prs` tool's cache, `~/.cache/prs/list.json`. One belongs to a card only when the card's `prs:` link names the same repository and number. The read gets the note of every active and in-review card, so each in-review card whose link names an open pull request shows its line. A card whose note cannot be read shows no pull request line, and its pull request is listed under OTHER PULL REQUESTS.
 
@@ -1439,7 +1415,7 @@ The fields of `--json`:
 | `session_questions` | Each question saved with `hub ask --session`, oldest first, with its `id`, `session` and `title` and the same split parts. |
 | `active` and `in_review` | The numbers the ACTIVE and IN REVIEW headings show. Each holds `count` and `limit`, `active` holds `working` too and `in_review` holds `failing`. When `card board` fails, both limits are null. |
 | `events` | The five newest SINCE YOU LEFT rows over all events, each with `time` and `text`. |
-| `problems` | The faults, and a `questions:` or `cards:` line for a failed `card` read. |
+| `problems` | The faults, a `questions:` or `cards:` line for a failed `card` read, and a `git:` line when git fails to check a card's branch. |
 | `away_since` | The time the user went away as `away.json` saves it, such as `2026-12-14T17:51:00+00:00`, or null. |
 | `cards` | Each active and in-review card, then the first 20 todo cards, ready ones first, or every todo card with `--todo`. |
 | `todo` | `count`, `ready`, `queued`, which is 0 until a pickup queue exists, and `items`, the keys of the listed todo cards. `count` and `ready` cover every todo card, while `items` holds at most 20 keys, or every key with `--todo`. `ready` counts the cards whose `readiness` is `ready`. |

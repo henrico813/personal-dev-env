@@ -1,11 +1,13 @@
 # History: read what the user and sessions did before now
 
-The history capability reads what already happened in agent sessions:
-what the user typed, a session's
-[transcript](../reference/dictionary.md#history), each model step and
-a week's message counts. It writes no file. This page explains where
-each command reads from and where its code is. For what each command
-prints, read [hub commands](../reference/commands.md).
+The history capability reads what already happened in agent sessions
+and to cards: what the user typed, a session's
+[transcript](../reference/dictionary.md#history), each model step, a
+week's message counts and a card's
+[timeline](../reference/dictionary.md#history). It writes no file.
+This page explains where each command reads from and where its code
+is. For what each command prints, read
+[hub commands](../reference/commands.md).
 
 ## What it does
 
@@ -15,7 +17,13 @@ runs it before it lists a question as waiting, since the user may have
 answered in another hub's chat.
 
 It prints a transcript. `hub transcript` prints one session's messages
-as JSON.
+as JSON. `hub transcript --card KEY` prints one such line for each
+session the card's note lists.
+
+It prints a card's timeline. `hub timeline` prints one card's state,
+then its Log lines and the hub's events about it from the last 7 days,
+oldest first. The board's card details page shows the same Log and
+event lines, without the state line.
 
 It lists model steps. `hub usage` prints each model step of one local
 day, with its tokens, as JSON.
@@ -27,13 +35,20 @@ to the phone as a notice.
 
 ## How the parts work together
 
-None of the four commands keeps a store of its own. Each reads the
-data that an agent program, such as OpenCode or Pi, already keeps
-about its sessions. The code that knows each
+None of the five commands keeps a store of its own. The four that
+read sessions read the data that an agent program, such as OpenCode
+or Pi, already keeps about its sessions. The code that knows each
 program's data is not in this capability; it is in
-`hub/src/external/programs/`, one module per program. A history
-command asks every program `hub` reads, so its output covers a session
+`hub/src/external/programs/`, one module per program. Such a command
+asks every program `hub` reads, so its output covers a session
 whichever program ran it.
+
+`hub timeline` reads no transcript. It reads the card's note through
+`card`, and the [event log](../reference/dictionary.md#the-run-folder)
+of each run folder whose events changed in the last 7 days. It keeps
+an event that names the card or one of its sessions. One board read
+gives the state line, and that read asks Herdr and the agent programs,
+as the board does.
 
 `hub week` reads one more file, `~/.config/hub/week-baselines`. It
 holds the user's own numbers to compare each week with, and the lines
@@ -68,6 +83,7 @@ The capability folder is `hub/src/history/`.
 | `hub transcript` | `hub/src/commands/history/transcript.rs` | `history/session_messages.rs` |
 | `hub usage` | `hub/src/commands/history/usage.rs` | `history/model_steps.rs` |
 | `hub week` | `hub/src/commands/history/week.rs` | `history/week_counts.rs` |
+| `hub timeline` | `hub/src/commands/history/timeline.rs` | `history/card_history.rs` |
 
 `history/typed_text.rs` holds the check that `hub typed` and
 `hub week` share. The tests are in `hub/tests/hub/commands/history/`
@@ -75,8 +91,8 @@ and `hub/tests/hub/history/`.
 
 ## Related pages
 
-- [hub dictionary](../reference/dictionary.md#history), for transcript
-  and model step.
+- [hub dictionary](../reference/dictionary.md#history), for
+  transcript, model step and timeline.
 - [Sessions](sessions.md), whose `hub alive` reads the same program
   data to tell whether a session still works.
 - [hub commands](../reference/commands.md), for each command's output.

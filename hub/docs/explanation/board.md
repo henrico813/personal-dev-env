@@ -38,6 +38,18 @@ and the events since the last visit. The session facts come from the
 [sessions](sessions.md) capability and the wait list from
 [decisions](decisions.md).
 
+For each active or in-review card whose worker runs on this PC, the
+read also asks git how the card's branch stands against the
+repository's default branch. `read_base_check` in `board/queue.rs`
+finds the card's worktree, and `check_merge_tree` in `external/git.rs`
+compares the two from local refs, with no fetch. Page 5 shows the
+result as `behind` or `conflict (N files)` with the card's pull
+request, [card state](card-state.md) turns it into a step, and the
+[watch](watch.md) scan hands the rebase to the card's hub. In a large
+repository the check costs about 30 ms of git calls per card, and one
+`git worktree list` per repository. Its `git merge-tree` writes loose
+objects that `git gc` prunes, and changes no branch, index or file.
+
 `derive_card_state` in `board/card_state.rs` then works out each
 card's state and next step. It uses only the facts the reading already
 holds, and reads no file and no clock. `board/groups.rs` sorts the
@@ -55,6 +67,11 @@ A reading can take half a minute, since it calls Herdr, `card` and an
 agent program. So a second thread reads every 10 seconds while the
 first thread draws and takes keys. The live board saves each reading
 and draws the last saved one while its first read runs.
+
+On the live board, opening a card's details page reads that card's
+note and its [timeline](history.md) on a thread of its own, through
+`build_timeline` in `history/card_events.rs`. It reads them each time
+the page opens, and never on the 10-second read.
 
 The SINCE YOU LEFT block lists what happened since the user's last key
 or tap on the board. It does not read [presence](presence.md). Only

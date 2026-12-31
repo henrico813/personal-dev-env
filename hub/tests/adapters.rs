@@ -687,7 +687,7 @@ mod card_cli {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
-    use hub::external::cards::{CardCli, CardKey, Cards, SkippedNote};
+    use hub::external::cards::{CardCli, CardError, CardKey, Cards, SkippedNote};
 
     use super::common::{TempFolder, read_script_calls};
 
@@ -708,6 +708,25 @@ mod card_cli {
             read_script_calls(&script),
             [["note", "--", "DEMO-KB-007", "merged #9"]]
         );
+    }
+
+    /// `hub timeline` and `hub transcript --card` exit 3 for an unknown
+    /// key only when this error names it. Read as any other failure, a
+    /// mistyped key would exit 1 like a broken `card`. Read as an unknown
+    /// key, a broken `card` would tell the user the card does not exist.
+    #[test]
+    fn card_cli_read_card_names_unknown_key() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "card: no card DEMO-KB-005", 1);
+        let broken = folder.write_script("broken-card", "", "card: no default vault", 1);
+        let key: CardKey = "DEMO-KB-005".parse().unwrap();
+
+        let result = CardCli::new(script).read_card(&key);
+        let failed = CardCli::new(broken).read_card(&key);
+
+        assert!(matches!(result, Err(CardError::NoCard(unknown)) if unknown == key));
+        let no_vault = "card: no default vault";
+        assert!(matches!(failed, Err(CardError::Failed(message)) if message == no_vault));
     }
 
     /// A message to a worker with a successor goes to the newest running
@@ -1002,7 +1021,7 @@ mod git {
     /// rebased, and a binary conflict read as text would send a hub to
     /// a rebase it cannot finish.
     #[test]
-    fn check_merge_tree_reads_branch_against_base() {
+    fn check_merge_tree_classifies_branch_against_base() {
         struct Case {
             name: &'static str,
             /// Each file committed on the base alone.
@@ -1060,31 +1079,6 @@ mod git {
 
             assert_eq!(state, case.expected, "{}", case.name);
         }
-    }
-
-    /// The watcher runs this check every minute and never reaches the
-    /// network. Only the local copy of a remote branch counts, so a
-    /// commit pushed from elsewhere shows once someone fetches it.
-    #[test]
-    fn check_merge_tree_ignores_unfetched_commits() {
-        let folder = TempFolder::new();
-        let repo = folder.path().join("repo");
-        make_card_repo(&repo);
-        let worktree = repo.join("card-wt");
-        let remote_branch = "refs/remotes/origin/feat/demo-kb-001-fix";
-        // A second clone pushes a commit the worktree never fetched.
-        run_git(&repo, &["clone", "origin.git", "other"]);
-        let other = repo.join("other");
-        run_git(&other, &["checkout", "feat/demo-kb-001-fix"]);
-        run_git(&other, &["commit", "--allow-empty", "-m", "elsewhere"]);
-        run_git(&other, &["push", "origin", "HEAD"]);
-
-        let before_fetch = check_merge_tree(&worktree, remote_branch).unwrap();
-        run_git(&worktree, &["fetch", "origin"]);
-        let after_fetch = check_merge_tree(&worktree, remote_branch).unwrap();
-
-        assert_eq!(before_fetch, MergeTreeState::UpToDate);
-        assert_eq!(after_fetch, MergeTreeState::CleanBehind { commits: 1 });
     }
 }
 

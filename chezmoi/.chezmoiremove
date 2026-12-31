@@ -52,6 +52,7 @@
 .agents/skills/skill-development
 .agents/skills/skill-lessons
 .agents/skills/tech-debt
+.agents/skills/terraform-development
 .agents/skills/tool-names
 .agents/skills/typescript-development
 .config/opencode/commands/cleanup_plan.md
@@ -117,3 +118,7 @@ Projects/CLAUDE.md
 .agents/skills/plain-direct-english/reference
 # herdr-hub renamed this file to blocked.md.
 .agents/skills/herdr-hub/references/waiting-on-others.md
+# Full installs no longer run the hourly lost-work list.
+.config/systemd/user/pde-sweep.service
+.config/systemd/user/pde-sweep.timer
+.local/bin/pde-sweep

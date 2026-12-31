@@ -5,6 +5,7 @@
 mod background;
 mod faults;
 mod jobs;
+mod share;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -20,6 +21,7 @@ use hub::sessions::handing_off::run_adopt;
 use hub::shared::Tools;
 use hub::shared::run_folder::RunFolder;
 use hub::watch::jobs::JobPaths;
+use hub::watch::share::SharePaths;
 use hub::watch::wake_after_job::{WaitRequest, run_wait};
 use hub::watch::{IdleClock, PhoneBackoff, WatchOptions, check_once, restart_stopped_watch};
 use jiff::{SignedDuration, Zoned};
@@ -115,6 +117,10 @@ pub fn make_options(test_tools: &TestTools, notifier: &Path, checks: usize) -> W
         jobs: JobPaths {
             job_file: test_tools.path().join("hub-jobs.toml"),
             folder: test_tools.state_folder().join("hub/jobs"),
+        },
+        share: SharePaths {
+            share_file: test_tools.path().join("hub-share.toml"),
+            clear_log: test_tools.path().join("share-clear.log"),
         },
     }
 }
