@@ -12,7 +12,7 @@ variables {
 # A VM on a network that is not a /24 must get that network's prefix
 # length. With a wrong one, the VM cannot reach hosts in the other half
 # of its network.
-run "ipv4_address_keeps_network_prefix_length" {
+run "ipv4_address_spans_whole_network_with_prefix" {
   command = plan
 
   variables {

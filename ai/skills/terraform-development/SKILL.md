@@ -72,6 +72,12 @@ tools differ" first.
 2. List the other stacks in the repository: the folders that hold
    a `provider` or `backend` block. Compare them with yours, as
    "Share a module between stacks" says.
+   - When the task asks for a new stack like one that already runs,
+     do not write the new stack as a copy. Move the running stack's
+     resources into `modules/<name>`, add `moved` blocks to that
+     stack, and make the new stack call the same module. Your answer
+     then changes the running stack's file too, and shows the module,
+     both stacks and the `moved` blocks, each in full.
 3. Load `code-documentation` for comments, and
    `behavior-focused-testing` before you write or review a test.
 4. Make the change by the rules below.
