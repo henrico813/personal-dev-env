@@ -206,10 +206,8 @@ const SettleNotice = "one moment..."
 // How often the popup checks that the request it shows still waits.
 const requestCheckInterval = time.Second
 
-// Draws the popup and returns "yes" or "no" for a confirmed answer, "dismiss"
-// for q, "focus" for g, or "gone" once stillWaiting reports false, with an
-// approval.Answered value for a yes or no. A nil stillWaiting turns that check
-// off, and keys and taps do nothing until settle has passed.
+// Returns "yes" or "no" with its approval.Answered source, or "dismiss" (q),
+// "focus" (g) or "gone" once stillWaiting, which may be nil, reports false.
 func AskPopup(
 	in *os.File,
 	out io.Writer,

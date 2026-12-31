@@ -249,4 +249,5 @@ fn run_requests_json_gives_summary_key() {
 
     let listed: Value = serde_json::from_str(&outcome.lines[0]).unwrap();
     assert_eq!(listed["requests"][0]["summary"], "merge #20, demo/app");
+    assert!(listed["requests"][0]["answered_via"].is_null());
 }

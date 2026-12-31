@@ -56,6 +56,10 @@ func TestMoshiAnswersPendingRequest(t *testing.T) {
 			if got.State != tc.want || got.MoshiPID != 0 {
 				t.Fatalf("state %q with PID %d, want %q and no PID", got.State, got.MoshiPID, tc.want)
 			}
+			answered := tc.state == approval.StatePending && tc.want != approval.StatePending
+			if answered && got.AnsweredVia != approval.AnsweredPhone {
+				t.Errorf("answered via %q, want %q", got.AnsweredVia, approval.AnsweredPhone)
+			}
 			if kept := got.Updated.Equal(saved); kept != tc.ageKept {
 				t.Errorf("age kept = %t, want %t", kept, tc.ageKept)
 			}

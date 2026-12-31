@@ -63,13 +63,15 @@ easy. In live use, accidental taps decided two requests.
 - **Only the press of a tap counts.** A tap reaches the popup as two
   messages, press and release. If the release counted too, one tap would
   select a button and confirm it at once.
-- **Taps and Enter do nothing for a moment after each request appears.**
+- **Taps and keys do nothing for 2 s after each request appears.**
   When you answer a request, the next one in the queue is drawn at once,
   in the same place, and an impatient second tap would answer it before
   you could read it. The first popup needs the pause too: Herdr opens it
   on its own and gives it the keyboard and taps while you may be typing or
-  tapping elsewhere. The `one moment...` notice says why a fast `yes` and
-  Enter did nothing.
+  tapping elsewhere. Keys typed then are thrown away, not kept, so a "no"
+  meant for an agent cannot decline once the pause ends; a fast `yes` must
+  be typed again. The `one moment...` notice shows during the pause. Only
+  `q` and `g` work in it.
 - **The popup redraws as soon as its size changes,** so the buttons are
   drawn where taps are checked.
 
