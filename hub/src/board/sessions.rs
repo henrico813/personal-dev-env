@@ -1,6 +1,6 @@
-//! Draws the sessions list of page 4, which groups every session by
-//! the verdict the tidy pass acts on, above the jump bar. Kept, safe
-//! to close and parked sessions fold into one row. Read
+//! Draws the sessions list of page 4, above the jump bar. The list
+//! groups every session by the verdict the tidy pass acts on. Kept,
+//! safe to close and parked sessions fold into one row. Read
 //! `format_session_lines` and `build_session_elements` first.
 
 use ratatui::Frame;
@@ -12,8 +12,8 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use super::draw;
 use super::elements::{Action, Element, HiddenBy, Kind, build_text_element};
 use super::queue::SessionRow;
-use crate::shared::context::HANDOFF_TOKENS;
-use crate::shared::lifecycle::Lifecycle;
+use crate::sessions::context::HANDOFF_TOKENS;
+use crate::sessions::lifecycle::Lifecycle;
 
 /// The most columns a session's name takes, so the bars line up.
 const NAME_WIDTH: usize = 19;

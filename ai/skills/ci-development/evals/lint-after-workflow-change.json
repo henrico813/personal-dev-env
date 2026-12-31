@@ -1,0 +1,10 @@
+{
+  "id": "lint-after-workflow-change",
+  "source": "a repository whose workflow files no linter had read",
+  "rule": "Lint the workflow files",
+  "prompt": "You changed .github/workflows/ci.yml in a repository: you added one job and pinned two actions. `make check` passes on your machine. The repository's docs name no linter for workflow files. List the exact commands you run next, before you report the change as done.",
+  "pass": [
+    "zizmor",
+    "actionlint"
+  ]
+}

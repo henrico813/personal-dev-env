@@ -1,6 +1,7 @@
-//! Finds the run folder a command works on, and lists the
+//! Finds the run folder a command works on. It also lists the
 //! `herdr-hub.*` folders for that search and for `hub watch`. Read
-//! `find_run_folder` first, whose tests are in `tests/cli.rs`.
+//! `find_run_folder` first, whose tests are in
+//! `tests/hub/shared/run_folder_search.rs`.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -183,7 +184,7 @@ pub(crate) fn is_run_folder_in(path: &Path, runs_folder: &Path) -> bool {
 
 /// Returns when the run's `events.jsonl` last changed, or `None` when
 /// the run has none.
-fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {
+pub(crate) fn read_events_time(run: &RunFolder) -> Result<Option<SystemTime>, HubError> {
     let path = run.path().join("events.jsonl");
     match fs::metadata(&path).and_then(|metadata| metadata.modified()) {
         Ok(modified) => Ok(Some(modified)),

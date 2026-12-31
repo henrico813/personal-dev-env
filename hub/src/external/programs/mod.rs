@@ -1,8 +1,8 @@
-//! The program layer answers the hub's questions about agent sessions,
-//! and builds the arguments that start them, with one adapter per agent
-//! program. Commands ask `Programs` for an adapter, by program name or
-//! by the kind Herdr reports for a pane, and never read a program's own
-//! files or write its arguments.
+//! Answers the hub's questions about agent sessions. This program layer
+//! also builds the arguments that start them, with one adapter per
+//! agent program. Commands ask `Programs` for an adapter, by program
+//! name or by the kind Herdr reports for a pane, and never read a
+//! program's own files or write its arguments.
 //!
 //! Each adapter module defines its program's `PROGRAM` value, which
 //! names the program and tells its sessions apart. A new program needs
@@ -10,8 +10,10 @@
 //! its adapter in each `Programs::new` call. `Programs::new` takes one
 //! adapter per entry of `ALL`, so the compiler finds each call once
 //! `ALL` or the adapters grow, and a test fails when two programs share
-//! a name, Herdr kind or variable.
+//! a name, Herdr kind or variable. The `agy` module only builds a
+//! worker's start, as its doc says.
 
+pub mod agy;
 pub mod opencode;
 pub mod pi;
 

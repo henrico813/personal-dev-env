@@ -19,6 +19,8 @@ const checkMachinesEnv = "PDE_CHECK_MACHINES"
 // inbox sets PDE_CHECK_MACHINES, it shows where approvals wait on other
 // machines.
 func approvePopup(id string) int {
+	savePopupMarker()
+	defer approval.RemovePopup(os.Getpid())
 	if id == "" {
 		if os.Getenv(checkMachinesEnv) != "1" {
 			return 1
@@ -31,18 +33,6 @@ func approvePopup(id string) int {
 	rec, err := approval.LoadRecord(id)
 	if err != nil || rec.State != approval.StatePending || approval.Expired(rec) {
 		return 1
-	}
-	// Herdr refuses every other popup while this one is open and cannot say
-	// where it is, so save its workspace for requests that cannot open their
-	// own. Herdr gives a popup no HERDR_WORKSPACE_ID; the workspace it opened
-	// in is workspace_id in HERDR_PLUGIN_CONTEXT_JSON.
-	var context struct {
-		Workspace string `json:"workspace_id"`
-	}
-	if json.Unmarshal([]byte(os.Getenv("HERDR_PLUGIN_CONTEXT_JSON")), &context) == nil && context.Workspace != "" {
-		if approval.SavePopup(approval.Popup{PID: os.Getpid(), Workspace: context.Workspace}) == nil {
-			defer approval.RemovePopup(os.Getpid())
-		}
 	}
 	for {
 		switch choice := popupAnswer(rec, queuePosition(rec.ID), terminal.PopupSettle); choice {
@@ -66,6 +56,20 @@ func approvePopup(id string) int {
 			return 0
 		}
 		rec = next[0]
+	}
+}
+
+// Herdr refuses every other popup while this one is open and cannot say where
+// it is, so save its workspace for the inbox and new requests, which close it
+// to open their own. Herdr gives a popup no HERDR_WORKSPACE_ID; the workspace
+// it opened in is workspace_id in HERDR_PLUGIN_CONTEXT_JSON.
+func savePopupMarker() {
+	var context struct {
+		Workspace string `json:"workspace_id"`
+	}
+	hasContext := json.Unmarshal([]byte(os.Getenv("HERDR_PLUGIN_CONTEXT_JSON")), &context) == nil
+	if hasContext && context.Workspace != "" {
+		_ = approval.SavePopup(approval.Popup{PID: os.Getpid(), Workspace: context.Workspace})
 	}
 }
 
@@ -117,19 +121,18 @@ func popupAnswer(rec *approval.Record, queue string, settle time.Duration) strin
 	return choice
 }
 
-// Opens the popup on the oldest pending request, including dismissed ones.
-// With none here and a saved Herdr machine, the popup says where requests
-// wait on other machines; those are answered there.
-// When the popup does not open, stderr and a notification say why and the
-// inbox exits 1, after moving to the open popup if it saved its workspace.
+// Opens the popup where the user is, on the oldest pending request or, with
+// none here, on where requests wait on saved machines, closing an open
+// approval popup first. When another tool's popup blocks it, the inbox says
+// why, moves to that popup and exits 1.
 func openInbox() int {
 	pending := approval.Inbox()
 	var err error
 	switch {
 	case len(pending) > 0:
-		err = openApproval(pending[0].ID)
+		err = openApproval(pending[0].ID, allowEveryClose)
 	case len(savedMachines()) > 0:
-		err = openPopup("inbox", map[string]string{checkMachinesEnv: "1"})
+		err = openReplacingPopup("inbox", map[string]string{checkMachinesEnv: "1"}, allowEveryClose)
 	default:
 		// The key otherwise seems to do nothing.
 		runInboxHerdr("notification", "show", "Approval", "--body", "No approvals waiting")

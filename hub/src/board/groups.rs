@@ -1,7 +1,7 @@
-//! Sorts a `BoardReading` into the board's groups, such as one for cards
-//! needing the user's review, and writes each item's words and its
-//! details page without drawing them. Read `build_groups`,
-//! `build_queue_groups` and `describe_item` first.
+//! Sorts a `BoardReading` into the board's groups. One group holds the
+//! cards needing the user's review, for example. It also writes each
+//! item's words and its details page without drawing them. Read
+//! `build_groups`, `build_queue_groups` and `describe_item` first.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,11 +10,11 @@ use jiff::civil::Date;
 use ratatui::style::Color;
 
 use super::card_state::{CardState, Readiness};
-use super::pull_requests::{CheckResult, PullRequestLine};
+use super::pull_request_list::{CheckResult, PullRequestLine};
 use super::queue::{BoardReading, CardLine, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
-use crate::shared::hub_names;
-use crate::shared::lifecycle::Lifecycle;
+use crate::sessions::hub_names;
+use crate::sessions::lifecycle::Lifecycle;
 
 /// The board's groups. `Panel::list_groups` gives each page's groups in
 /// screen order.
@@ -812,7 +812,7 @@ fn decide_card_status(card: &CardLine, sessions: &[SessionRow]) -> Status {
 /// Returns the details page's `next:` line from the state the read
 /// worked out, such as `next: review_pr (PR #498)`, or `next: pick_up`
 /// for a step with no detail.
-fn format_next_step(state: &CardState) -> String {
+pub(super) fn format_next_step(state: &CardState) -> String {
     let word = state.next.as_word();
     match &state.next_detail {
         Some(detail) => format!("next: {word} ({detail})"),
@@ -829,7 +829,7 @@ mod tests {
     use crate::board::card_state::NextStep;
     use crate::board::queue::{SessionLine, WorkerStatus};
     use crate::board::view::tests::make_sample_reading;
-    use crate::shared::questions::OpenQuestion;
+    use crate::decisions::questions::OpenQuestion;
 
     /// A card's open questions show under its title, with their Q
     /// numbers, so the user sees what waits and how to answer it

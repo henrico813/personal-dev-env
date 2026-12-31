@@ -1,0 +1,4 @@
+{{- /* Renders empty outside full, which alone registers the terms approval adapter, so chezmoi removes the link there. */ -}}
+{{- if has "development" .pde.tiers -}}
+{{ env "PDE_REPO_ROOT" }}/ci/terms
+{{ end -}}

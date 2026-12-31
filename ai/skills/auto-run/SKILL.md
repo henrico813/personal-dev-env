@@ -211,9 +211,9 @@ word for word, then your own news:
 
     hub auto now --run "<auto run folder>"
 
-When the user answers a question on one of the run's cards, before
-or after the end brief, record it as `herdr-hub`'s Questions for the
-user says, and send the answer to the auto hub with `hub send` in
+When the user answers a question or a pick on one of the run's cards,
+before or after the end brief, record it as `herdr-hub`'s Questions for
+the user says, and send the answer to the auto hub with `hub send` in
 place of the card's worker. When a pull request that changes a skill
 merges during the run, send the auto hub its name the same way, since
 running sessions keep the old text. When the user says they go away or
@@ -369,21 +369,28 @@ hub has sent its end brief; wait for that brief, then run it again.
    the user, and each blocking question you cannot answer, goes on
    its card with `hub ask`, as `herdr-hub`'s Questions for the user
    says. Answer every other question from the user's rules;
-   when none applies, pick the simplest choice and have the worker
+   when none applies, take the simplest choice and have the worker
    record what it loses as a known limit in the plan's notes.
    - A plan that changes the front hub's `rules.md` goes on its card
-     with `hub ask` in any run, and the question names the plan's
-     path. The user reads the plan and answers through the front
-     hub; only a yes lets it build.
+     with `hub ask --wait rule` in any run, so it waits even while the
+     user is away, and the question names the plan's path. The user
+     reads the plan and answers through the front hub; only a yes
+     lets it build.
    - The worker parks the pull request of each such question: it
      stops that pull request and its children until the answer
      comes, and keeps building other stacks. When the front hub
      passes the user's answer, send it to the worker with `hub send`
      while it runs. Otherwise start a session that resumes from the
      PR folder's `status.txt` with `hub launch`, as in step 6.
-   - In a T1 run, a question that Plans that wait would stop in a T2
-     or T3 run stops nothing. The worker picks its recommendation and
-     records it, as Plans that wait says.
+   - While the user is away, most questions become picks, as
+     herdr-hub's [away.md](../herdr-hub/references/away.md) says.
+     Send the worker each pick's choice at once, from your own
+     `hub ask` or passed on by the front hub, saying it is a pick, so
+     it builds on that choice instead of waiting. Later send the
+     user's answer to it.
+   - In a T1 run, the worker asks no question that Plans that wait
+     would stop a T2 or T3 run for. It takes its recommendation and
+     records it, as Plans that wait says. That choice is not a pick.
 9. After each report, run `hub auto now --run "<run folder>"` so
    `brief-now.md` stays current. When the front hub says a skill
    changed, tell each running worker to load it again. When finding

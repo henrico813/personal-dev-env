@@ -1,6 +1,6 @@
-//! Names the board's six pages, writes their help, and draws the
-//! fault and gauge lines on top of page 4. Read `Panel` and
-//! `format_machine_lines` first.
+//! Names the board's six pages and writes their help. It also
+//! draws the fault and gauge lines on top of page 4. Read `Panel`
+//! and `format_machine_lines` first.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -133,6 +133,7 @@ impl Panel {
                 "BLOCKED: someone outside the hub has to act.",
                 "Each row starts with its status: run, you, idle or none.",
                 "Tap a group to fold it, a row to read it.",
+                "On an UP NEXT card's page, s reads the model and asks before a worker starts. Enter starts it, and any other key or a tap cancels.",
             ],
             Panel::Machine => &[
                 "SESSIONS AND MACHINE",

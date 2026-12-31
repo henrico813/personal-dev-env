@@ -1,9 +1,11 @@
-//! Prints `hub board --json`, one board read trimmed to what the Pi
-//! hub's board strip and answer screen show. Read `print_board_json`
-//! first, which reads through `read_board_reading` and takes each
-//! count from the code that draws the board's headings, so the JSON
-//! and the board never disagree. Each card's next step comes from the
-//! state the read worked out, as the card details page prints it.
+//! Prints `hub board --json` for the Pi hub. It is one board read
+//! trimmed to what the Pi hub's board strip and answer screen show.
+//! Read `print_board_json` first, which reads through
+//! `read_board_reading` and takes each count from the code that draws
+//! the board's headings, so the JSON and the board never disagree.
+//! Each card's next step comes from the state the read worked out, as
+//! the card details page prints it.
+//! `read_card_state_lines` gives one card's state to `hub timeline`.
 
 use std::cmp::Reverse;
 use std::io;
@@ -16,15 +18,17 @@ use super::card_state::{CardState, Readiness};
 use super::control::wrap_output_error;
 use super::draw::{count_active, count_failing_prs, count_in_review};
 use super::groups;
-use super::queue::{ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading};
+use super::queue::{
+    ApprovalLine, BoardReading, CardLine, Hubs, read_board_reading, read_reading_with_cards,
+};
 use super::since;
-use crate::commands::Outcome;
-use crate::external::cards::Stage;
-use crate::shared::away::{self, SavedTime};
-use crate::shared::questions::{
+use crate::decisions::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
-use crate::shared::waits::Wait;
+use crate::decisions::waits::{SessionWait, Wait};
+use crate::external::cards::{CardKey, Stage};
+use crate::presence::away_file::{self, SavedTime};
+use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
 
 /// How many events the reply holds, newest first.
@@ -45,6 +49,9 @@ struct BoardJson {
     waits: Vec<Wait>,
     /// Every waiting question, newest asked first, undated last.
     questions: Vec<QuestionJson>,
+    /// Each saved session question, oldest first, which `/q` answers
+    /// through `hub answer --wait`.
+    session_questions: Vec<SessionQuestionJson>,
     /// Each session that waits on the user in its tab, by name, as
     /// `BoardReading.waiting` holds them. The strip counts them in
     /// `waiting_count`, not on their own.
@@ -143,6 +150,20 @@ struct QuestionJson {
     asked_on: Option<Date>,
 }
 
+/// One question a session asked with `hub ask --session`, such as
+/// `sq:7` from `docs-fix`, split as a card question is.
+#[derive(Debug, Serialize)]
+struct SessionQuestionJson {
+    id: String,
+    session: String,
+    title: String,
+    text: Vec<String>,
+    choices: Vec<ChoiceLine>,
+    recommended: Option<String>,
+    recommended_why: String,
+    if_no_reply: Option<String>,
+}
+
 /// One session that waits in its tab, such as name `docs-fix` with why
 /// `blocked`.
 #[derive(Debug, Serialize)]
@@ -196,11 +217,60 @@ pub fn print_board_json(
     every_todo: bool,
 ) -> Result<Outcome, HubError> {
     let queue = read_board_reading(tools, hubs, time_zone)?;
-    let away_since = away::read_away(tools.state_folder).state.since;
+    let away_since = away_file::read_away(tools.state_folder).state.since;
     let reply = build_board_json(&queue, away_since, every_todo);
     let line =
         serde_json::to_string(&reply).map_err(|error| wrap_output_error(io::Error::from(error)))?;
     Ok(Outcome::from_line(line))
+}
+
+/// One card's state in the board's words, which `hub timeline` prints
+/// before the card's history.
+pub(crate) struct CardStateLines {
+    /// Such as `state: in_review, next: fix_ci (PR #2 fails)`.
+    pub text: String,
+    /// `{"state":CARD}`, where CARD is the object `cards` holds for a
+    /// card in `hub board --json`.
+    pub json: String,
+}
+
+/// Reads the board as `print_board_json` does, over every running
+/// hub, and returns the state of the card `key`. `None` for a card the
+/// board does not show, such as a done one.
+///
+/// # Errors
+///
+/// `HubError::Card` when `card list` fails, and otherwise as
+/// `print_board_json`.
+pub(crate) fn read_card_state_lines(
+    tools: &Tools<'_>,
+    key: &CardKey,
+    time_zone: &TimeZone,
+) -> Result<Option<CardStateLines>, HubError> {
+    let hubs = Hubs::Live(tools.runs_folder.to_owned());
+    // The board read turns a failed `card list` into a problem line and
+    // no cards, which would read as a done card, so this call lists the
+    // cards itself and fails.
+    let listed = tools
+        .cards
+        .list_cards_and_skipped()
+        .map_err(HubError::Card)?;
+    let queue = read_reading_with_cards(tools, &hubs, time_zone, Some(Ok(listed)))?;
+    let card = queue.cards.iter().find(|card| card.key == *key);
+    Ok(card.and_then(describe_card_state))
+}
+
+/// Returns the card's state as text and as JSON, or `None` for a card
+/// without one, which a fresh read never holds.
+fn describe_card_state(card: &CardLine) -> Option<CardStateLines> {
+    let state = card.state.as_ref()?;
+    let card_json = build_card(card)?;
+    let readiness = state.readiness.as_word();
+    let next_step = groups::format_next_step(state);
+    Some(CardStateLines {
+        text: format!("state: {readiness}, {next_step}"),
+        json: serde_json::json!({ "state": card_json }).to_string(),
+    })
 }
 
 /// Returns the trimmed read of `queue`.
@@ -249,6 +319,11 @@ fn build_board_json(
         questions: questions
             .into_iter()
             .map(|question| build_question(queue, question))
+            .collect(),
+        session_questions: queue
+            .session_questions
+            .iter()
+            .map(build_session_question)
             .collect(),
         waiting_sessions: queue
             .waiting
@@ -344,8 +419,8 @@ fn build_card(card: &CardLine) -> Option<CardJson> {
 }
 
 /// Returns one question with its lines split into parts and its card's
-/// title from `queue.cards`. A held pick's `Went ahead on` line goes
-/// first in `text`.
+/// title from `queue.cards`. The line `format_held_note` makes for an
+/// item with a `Held:` line goes first in `text`.
 fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson {
     let mut parts = split_question(&question.lines);
     if let Some(note) = format_held_note(&parts) {
@@ -372,5 +447,25 @@ fn build_question(queue: &BoardReading, question: &OpenQuestion) -> QuestionJson
         recommended_why,
         if_no_reply: parts.if_no_reply,
         asked_on: question.asked_on,
+    }
+}
+
+/// Returns one saved session question with its lines split into parts,
+/// as `build_question` splits a card question.
+fn build_session_question(record: &SessionWait) -> SessionQuestionJson {
+    let parts = split_question(&record.list_question_lines());
+    let (recommended, recommended_why) = match &parts.recommended_line {
+        Some(line) => find_recommended(line, &parts.choices),
+        None => (None, String::new()),
+    };
+    SessionQuestionJson {
+        id: record.id.clone(),
+        session: record.session.clone(),
+        title: record.text.clone(),
+        text: parts.text,
+        choices: parts.choices,
+        recommended,
+        recommended_why,
+        if_no_reply: parts.if_no_reply,
     }
 }

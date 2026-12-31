@@ -16,7 +16,6 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line as TextLine, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
-use super::away;
 use super::draw;
 use super::elements::{Action, Element, HiddenBy, Kind, Place, build_text_element};
 use super::groups::{Group, Item, Status, Target, pick_queue_group};
@@ -24,10 +23,11 @@ use super::panels::{Panel, WIDE_COLUMNS};
 use super::queue::{BoardReading, CardLine, NO_HUB};
 use super::sessions::fit;
 use super::since::{self, CardEvents};
+use super::since_events;
 use super::view::Line;
 use crate::external::cards::Stage;
+use crate::sessions::hub_names;
 use crate::shared::format_span;
-use crate::shared::hub_names;
 
 /// What sits between the two columns from 100 columns on.
 const GAP: &str = " │ ";
@@ -498,7 +498,7 @@ fn format_heading_line(panel: Panel, glance: &Glance<'_>, width: usize) -> TextL
                 vec![Span::styled(count.to_string(), style)]
             }
             Panel::Since => {
-                let events = away::find_events_since(&queue.events, glance.since);
+                let events = since_events::find_events_since(&queue.events, glance.since);
                 let count = since::group_events_by_card(events, &queue.card_keys).len();
                 match glance.since_time {
                     Some(time) => {
@@ -584,7 +584,7 @@ fn list_block_rows(
             (format_rows(&items, true), fold_parts, empty)
         }
         Panel::Since => {
-            let events = away::find_events_since(&queue.events, glance.since);
+            let events = since_events::find_events_since(&queue.events, glance.since);
             let cards = since::group_events_by_card(events, &queue.card_keys);
             let rows = cards
                 .iter()
@@ -638,7 +638,7 @@ fn list_detail_lines(
             .map(|item| item.detail.as_deref().map(&dim_line))
             .collect(),
         Panel::Active => {
-            let events = away::find_events_since(&queue.events, glance.since);
+            let events = since_events::find_events_since(&queue.events, glance.since);
             let cards = since::group_events_by_card(events, &queue.card_keys);
             find_items(glance.groups, list_block_groups(panel))
                 .iter()
@@ -677,7 +677,7 @@ pub(super) fn list_block_groups(panel: Panel) -> &'static [Group] {
 fn list_row_lines(panel: Panel, glance: &Glance<'_>) -> Vec<Line> {
     if panel == Panel::Since {
         let count = glance.queue.map_or(0, |queue| {
-            let events = away::find_events_since(&queue.events, glance.since);
+            let events = since_events::find_events_since(&queue.events, glance.since);
             since::group_events_by_card(events, &queue.card_keys).len()
         });
         return (0..count).map(Line::Event).collect();

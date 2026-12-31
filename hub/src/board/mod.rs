@@ -1,8 +1,8 @@
-//! Runs `hub board`, a full-screen view of the user's cards,
-//! sessions and machine gauges, sized for a phone first. It opens on a
-//! first screen of what waits on the user, what happened since the
-//! last visit, what is at work, what is in review and how many todo
-//! cards can start. Read `run_board` and `print_board` first,
+//! Does the work of `hub board`. The board is a full-screen view of the
+//! user's cards, sessions and machine gauges, sized for a phone first.
+//! It opens on a first screen of what waits on the user, what happened
+//! since the last visit, what is at work, what is in review and how
+//! many todo cards can start. Read `run_board` and `print_board` first,
 //! `control.rs` for the JSON that agents read, `board_json.rs` for the
 //! one read `--json` prints, and `listen.rs` for the socket an agent
 //! drives the live board through.
@@ -18,11 +18,10 @@
 //! when the user presses r. A read calls Herdr, `card` and OpenCode
 //! and can take half a minute, so the keys and the mouse would freeze if
 //! the drawing thread waited for it. For the same reason, a details
-//! page reads its card's note on a thread of its own. The reading
-//! thread also runs a jump to a session and the clean pass after c
-//! and y.
+//! page reads its card's note and timeline on a thread of its own.
+//! The reading thread also runs a jump to a session, the clean pass
+//! after c and y, and a todo card's start after s and Enter.
 
-mod away;
 mod board_json;
 pub(crate) mod card_state;
 mod control;
@@ -33,18 +32,19 @@ mod groups;
 mod listen;
 mod machine;
 mod panels;
-mod pull_requests;
+pub(crate) mod pull_request_list;
 pub(crate) mod queue;
 mod seen;
 mod sessions;
 mod since;
+mod since_events;
 mod snapshot;
 mod terminal;
 mod view;
 
 use std::fs;
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,21 +53,27 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossterm::event;
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
+use serde::Deserialize;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-use crate::commands::{Outcome, clean};
-use crate::external::cards::{CardCli, CardKey, CardNote, Cards};
+use crate::external::cards::{CardCli, CardKey, Cards};
+use crate::history::card_events::{TimelineEntry, build_timeline};
+use crate::sessions::{closing, starting};
+use crate::shared::Outcome;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, OwnedTools, Tools};
 use listen::StepListener;
 use queue::{BoardReading, read_board_reading};
 use seen::Visits;
 use terminal::Screen;
-use view::{Board, Step};
+use view::{Board, CardReading, Step};
+
+pub use view::StartPlan;
 
 pub use board_json::print_board_json;
+pub(crate) use board_json::read_card_state_lines;
 pub use control::{control_board, dump_board};
 pub use listen::send_step;
 pub use queue::Hubs;
@@ -103,6 +109,16 @@ enum Job {
         runs: Vec<PathBuf>,
         names: Vec<String>,
     },
+    /// Pick the one run of these that is not an auto run, and read
+    /// there the model that would start this card's worker, with a
+    /// dry run of `starting::run_start`.
+    PreviewStart { runs: Vec<PathBuf>, key: CardKey },
+    /// Start this card's worker on this model in this run.
+    StartCard {
+        run: PathBuf,
+        key: CardKey,
+        model: String,
+    },
 }
 
 /// What the reader thread sends back to the board.
@@ -114,6 +130,23 @@ enum Reply {
     JumpFailed(String),
     /// The clean pass's lines, or why it could not run.
     Cleaned(Vec<String>),
+    /// The run and model read for this card's start, or why the card
+    /// cannot start.
+    StartPreviewed(CardKey, Result<StartPlan, String>),
+    /// A start's lines, or why it failed.
+    Started(Vec<String>),
+}
+
+/// What s shows on a todo card's page when every running hub is an
+/// auto run, which the board never starts a card in.
+const ONLY_AUTO_RUNS: &str = "only auto runs running; use hub start --run DIR";
+
+/// The line a dry run of `starting::run_start` prints, such as
+/// `{"handoff":"PATH","model":"MODEL"}`. The board reads only the
+/// model.
+#[derive(Deserialize)]
+struct StartPreview {
+    model: String,
 }
 
 /// Reads `COLSxROWS`, such as `40x16`, with neither number zero.
@@ -171,7 +204,11 @@ pub fn run_board(
     let (reply_sender, replies) = mpsc::channel();
     let (jobs, job_receiver) = mpsc::channel();
     let (note_sender, notes) = mpsc::channel();
-    let cards = tools.cards.clone();
+    let card_reader = CardReader {
+        cards: tools.cards.clone(),
+        runs_folder: tools.runs_folder.clone(),
+        time_zone: time_zone.clone(),
+    };
     let mut visits = Visits::start(&tools.state_folder, Timestamp::now());
     let saved = snapshot::load_snapshot(&tools.state_folder);
     // The thread is never joined, so q quits at once even while a read
@@ -200,8 +237,8 @@ pub fn run_board(
     screen.draw(&mut board).map_err(wrap_terminal_error)?;
     'board: while !stop.load(Ordering::Relaxed) {
         let mut changed = false;
-        while let Ok((key, note)) = notes.try_recv() {
-            board.show_card_note(&key, note);
+        while let Ok((key, read)) = notes.try_recv() {
+            board.show_card_reading(&key, read);
             changed = true;
         }
         loop {
@@ -216,6 +253,14 @@ pub fn run_board(
                 }
                 Ok(Reply::Cleaned(lines)) => {
                     board.show_clean_output(lines);
+                    changed = true;
+                }
+                Ok(Reply::StartPreviewed(key, plan)) => {
+                    board.show_start_preview(&key, plan, Instant::now());
+                    changed = true;
+                }
+                Ok(Reply::Started(lines)) => {
+                    board.show_start_output(lines);
                     changed = true;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -234,7 +279,7 @@ pub fn run_board(
                 note_user_input(&mut visits, &mut board, &time_zone);
             }
             let step = board.handle_input(&input);
-            if !follow_step(step, &mut board, &jobs, &cards, &note_sender) {
+            if !follow_step(step, &mut board, &jobs, &card_reader, &note_sender) {
                 break;
             }
             changed = true;
@@ -243,7 +288,7 @@ pub fn run_board(
             for sent in steps.try_iter() {
                 let (going, reply) =
                     control::answer_sent_step(&mut board, &sent.text, |board, step| {
-                        let going = follow_step(step, board, &jobs, &cards, &note_sender);
+                        let going = follow_step(step, board, &jobs, &card_reader, &note_sender);
                         if going {
                             screen.draw(board).map_err(wrap_terminal_error)?;
                         }
@@ -328,8 +373,8 @@ fn follow_step(
     step: Step,
     board: &mut Board,
     jobs: &Sender<Job>,
-    cards: &CardCli,
-    notes: &Sender<(CardKey, Result<CardNote, String>)>,
+    card_reader: &CardReader,
+    notes: &Sender<(CardKey, Result<CardReading, String>)>,
 ) -> bool {
     match step {
         Step::Quit => return false,
@@ -344,7 +389,13 @@ fn follow_step(
         Step::Clean { runs, names } => {
             let _ = jobs.send(Job::Clean { runs, names });
         }
-        Step::ReadCard(key) => read_card_aside(cards, key, notes),
+        Step::PreviewStart { runs, key } => {
+            let _ = jobs.send(Job::PreviewStart { runs, key });
+        }
+        Step::StartCard { run, key, model } => {
+            let _ = jobs.send(Job::StartCard { run, key, model });
+        }
+        Step::ReadCard(key) => read_card_aside(card_reader, key, notes),
         Step::Stay => {}
     }
     true
@@ -404,7 +455,105 @@ fn run_job(tools: &Tools<'_>, time_zone: &TimeZone, job: Job, replies: &Sender<R
             let _ = replies.send(Reply::Cleaned(lines));
             true
         }
+        Job::PreviewStart { runs, key } => {
+            let plan = read_start_model(tools, time_zone, &runs, &key);
+            let _ = replies.send(Reply::StartPreviewed(key, plan));
+            false
+        }
+        Job::StartCard { run, key, model } => {
+            let lines = start_confirmed_card(tools, time_zone, &run, &key, model);
+            let _ = replies.send(Reply::Started(lines));
+            true
+        }
     }
+}
+
+/// Returns the run and the model a start of `key` from the board
+/// would use, or why the card cannot start. The run is the one of
+/// `runs` that is not an auto run, and the model comes from a dry run
+/// there, which moves no card and starts no worker.
+pub fn read_start_model(
+    tools: &Tools<'_>,
+    time_zone: &TimeZone,
+    runs: &[PathBuf],
+    key: &CardKey,
+) -> Result<StartPlan, String> {
+    let run = pick_start_run(runs)?;
+    let options = starting::StartOptions {
+        role: starting::Role::Impl,
+        model: None,
+        dry_run: true,
+        json: true,
+    };
+    let lines = run_card_start(tools, time_zone, &run, key, &options)?;
+    let preview = lines
+        .first()
+        .and_then(|line| serde_json::from_str::<StartPreview>(line).ok());
+    let model = preview
+        .map(|preview| preview.model)
+        .ok_or_else(|| "hub start gave no model".to_owned())?;
+    Ok(StartPlan { run, model })
+}
+
+/// Returns the one run of `runs` that is not an auto run, or the line
+/// that says why none or several are left. Unlike `hub start` without
+/// `--run`, it never picks among resting folders, so a board start
+/// cannot land in an auto run.
+fn pick_start_run(runs: &[PathBuf]) -> Result<PathBuf, String> {
+    let mut own_runs = Vec::new();
+    for run in runs {
+        let is_auto_run = RunFolder::open(run)
+            .and_then(|folder| folder.is_approved_auto_run())
+            .map_err(|error| error.to_string())?;
+        if !is_auto_run {
+            own_runs.push(run);
+        }
+    }
+    match own_runs.as_slice() {
+        [run] => Ok((*run).clone()),
+        [] => Err(ONLY_AUTO_RUNS.to_owned()),
+        several => Err(format!(
+            "{} hubs running; use hub start --run DIR",
+            several.len()
+        )),
+    }
+}
+
+/// Starts `key`'s worker on `model`, both of which the start dialog
+/// showed, in `run`, where that model was read. Returns the start's
+/// lines or why it failed.
+pub fn start_confirmed_card(
+    tools: &Tools<'_>,
+    time_zone: &TimeZone,
+    run: &Path,
+    key: &CardKey,
+    model: String,
+) -> Vec<String> {
+    let options = starting::StartOptions {
+        role: starting::Role::Impl,
+        model: Some(model),
+        dry_run: false,
+        json: false,
+    };
+    run_card_start(tools, time_zone, run, key, &options)
+        .unwrap_or_else(|reason| vec![format!("start failed: {reason}")])
+}
+
+/// Runs `starting::run_start` for `key` in `run` with `options`, and
+/// returns its lines or the error's text.
+fn run_card_start(
+    tools: &Tools<'_>,
+    time_zone: &TimeZone,
+    run: &Path,
+    key: &CardKey,
+    options: &starting::StartOptions,
+) -> Result<Vec<String>, String> {
+    let now = Timestamp::now().to_zoned(time_zone.clone());
+    let started = RunFolder::open(run)
+        .and_then(|folder| starting::run_start(tools, &folder, key, options, &now));
+    started
+        .map(|outcome| outcome.lines)
+        .map_err(|error| error.to_string())
 }
 
 /// Runs the clean pass on `names` in the first of `runs`, the runs the
@@ -420,7 +569,7 @@ fn clean_listed_sessions(
     let opened: Result<Vec<RunFolder>, HubError> =
         runs.iter().map(|run| RunFolder::open(run)).collect();
     let cleaned = opened.and_then(|opened| match opened.split_first() {
-        Some((run, other_runs)) => clean::run_clean_listed(tools, run, other_runs, names, &now),
+        Some((run, other_runs)) => closing::run_clean_listed(tools, run, other_runs, names, &now),
         None => Err(HubError::NotDone("no hub running".to_owned())),
     });
     cleaned.map_or_else(
@@ -429,20 +578,51 @@ fn clean_listed_sessions(
     )
 }
 
-/// Reads one card's note on a new thread and sends it with its key.
-/// Like the reading thread, it is never joined, so q quits at once.
+/// What reading a card for a details page needs. The reading thread
+/// owns the board's tools, so the board keeps its own copies of these.
+struct CardReader {
+    cards: CardCli,
+    /// `~/.local/state`, which holds each hub's run folder.
+    runs_folder: PathBuf,
+    time_zone: TimeZone,
+}
+
+/// Reads one card's note and timeline on a new thread and sends them
+/// with the card's key. Like the reading thread, it is never joined,
+/// so q quits at once.
 fn read_card_aside(
-    cards: &CardCli,
+    card_reader: &CardReader,
     key: CardKey,
-    notes: &Sender<(CardKey, Result<CardNote, String>)>,
+    notes: &Sender<(CardKey, Result<CardReading, String>)>,
 ) {
-    let cards = cards.clone();
+    let cards = card_reader.cards.clone();
+    let runs_folder = card_reader.runs_folder.clone();
+    let time_zone = card_reader.time_zone.clone();
     let notes = notes.clone();
     thread::spawn(move || {
-        let note = cards.read_card(&key).map_err(|error| error.to_string());
+        let now = Timestamp::now().to_zoned(time_zone);
+        let read = read_card_and_timeline(&cards, &key, &runs_folder, &now);
         // A send fails only after the board has quit.
-        let _ = notes.send((key, note));
+        let _ = notes.send((key, read));
     });
+}
+
+/// Reads a card's note and builds its timeline for a details page,
+/// once each time the page opens and never on the 10-second read. A
+/// timeline that cannot be built becomes one line that says why, so
+/// the page still shows the note.
+fn read_card_and_timeline(
+    cards: &dyn Cards,
+    key: &CardKey,
+    runs_folder: &Path,
+    now: &Zoned,
+) -> Result<CardReading, String> {
+    let note = cards.read_card(key).map_err(|error| error.to_string())?;
+    let timeline = match build_timeline(key, &note, runs_folder, now) {
+        Ok(entries) => entries.iter().map(TimelineEntry::format_line).collect(),
+        Err(error) => vec![format!("could not read the timeline: {error}")],
+    };
+    Ok(CardReading { note, timeline })
 }
 
 /// Wraps a terminal read or write failure for `main` to print.

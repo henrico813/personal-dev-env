@@ -32,6 +32,9 @@
   so delete it when its task ends, unless a later session reads it,
   as daily-shutdown reads a hub's run folder. A tool's own temp
   folder, such as pytest's `tmp_path`, may stay in `/tmp`.
+  Delete your own folder by its full path. A wildcard, such as
+  `rm -rf ~/.local/state/pde-work.*`, deletes other sessions'
+  folders, so the shell tool refuses it.
 - Print counts and the first few failures, never whole lists such as
   every worktree. Count or filter with `jq` or `awk` first, since every
   later turn re-reads what you print.
@@ -125,6 +128,15 @@
   follow the `skill-fix` skill.
 - Before naming or renaming a command, subcommand, script, program
   or package, load and follow the `tool-names` skill.
+- When locating code, tests or docs in personal-dev-env's `hub/`
+  crate, load and follow the `hub-map` skill.
+- When planning, making or reviewing a change to what existing code
+  in personal-dev-env's `hub/` crate does, load and follow the
+  `hub-change` skill.
+- When planning, making or reviewing a change that adds, moves or
+  renames a file, folder, command or capability in personal-dev-env's
+  `hub/` crate, or that fixes a `tests/layers.rs` failure there, load
+  and follow the `hub-organize` skill.
 - When delegating domain work, include an `Applicable skills:` line in the
   delegation prompt with each skill's exact name. Require the subagent to load
   available skills before working and to report required skills that are
@@ -158,6 +170,10 @@ pattern over the whole file.
   the `python-development` skill.
 - When planning changes to, changing, or reviewing JavaScript or
   TypeScript code, load and follow the `typescript-development` skill.
+- When planning changes to, changing, or reviewing a CI workflow
+  file, a composite action, a script or Makefile target that a CI
+  job runs, or a repository's required checks, load and follow the
+  `ci-development` skill.
 
 ## Source Documentation
 
@@ -223,6 +239,11 @@ pattern over the whole file.
   which sync then copies everywhere. The one exception is the
   `obsidian-daily-note` skill, which writes today's daily note with
   the `nobs` commands it names and reads each write back.
+- A script that writes a vault note writes a new file with a dot
+  name, such as `.plan.md.new`, in the note's folder, then renames it
+  over the note. Obsidian skips dot names, so it never syncs the new
+  file. Never write a note in place, as `open(path, "w")` or `>`
+  does: a stalled write on the network drive leaves the note empty.
 - Only `nobs read` accepts the full path that `nobs find` prints.
   `nobs find` and the other `nobs` commands take vault-relative paths.
 - When the user asks you to sync a note to the vault, run

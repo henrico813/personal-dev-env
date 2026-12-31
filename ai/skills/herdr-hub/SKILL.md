@@ -344,19 +344,20 @@ that report. Never ask the user to close a worker.
 
 Put each question that waits on the user on the card it blocks with
 `hub ask <key> <question file>`, which adds the file's whole question
-to the card's Open Questions with a card number and the date.
-Have each card draft, yours or another session's, reviewed as
-`card-writing` says before a question asks the user to make it. A
-regent hub starts the reviewers as regent-hub.md's Card reviewers
-says.
+to the card's Open Questions with a card number and the date. Have
+each card draft, yours or another session's, reviewed as `card-writing`
+says before a question asks the user to make it. A regent hub starts
+the reviewers as regent-hub.md's Card reviewers says.
 
-The work the question asks about never goes ahead without the user's
-answer, and no agent answers a question for the user. A question that
-blocks no card, such as a worker's session review, goes on its card
-with `hub ask`. When no card that `hub ask` accepts fits, save it
-with `hub ask --session <name> <question file>`, under the name of
-the session that asks it, so every later hub lists it, and answer
-it as session-waits.md says. That holds for a question of your
+No agent answers a question for the user. While the user is away,
+read [away.md](references/away.md) first: `hub ask` with no `--wait`
+makes a question with one recommended choice a pick. Send its worker
+that choice, marked as a pick, and record nothing in Decisions. A
+question that blocks no card, such as a worker's session review, goes
+on its card with `hub ask`. When no card that `hub ask` accepts fits,
+save it with `hub ask --session <name> <question file>`, under the
+name of the session that asks it, so every later hub lists it, and
+answer it as session-waits.md says. That holds for a question of your
 own too, such as which question a reply answers. A note on a draft
 card's work is backlog: `card add` it to the draft's Context.
 
@@ -393,8 +394,8 @@ its first line through its last, not quoted, with no text after it,
 since a question higher up the chat goes unseen. Never restate a
 card's question in your own words.
 
-The one exception is a hub whose prompt says its screen shows the
-questions. It follows "A screen that shows the questions" in
+The one exception is a hub whose prompt says its screen shows all that
+waits on the user. It follows "A screen that shows the questions" in
 [hub-brief.md](references/hub-brief.md) instead. That file also covers
 what both print, `hub typed`, the question file and what `hub ask`
 refuses.

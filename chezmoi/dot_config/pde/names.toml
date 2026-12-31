@@ -1,7 +1,7 @@
 # Naming rules for cards, plans, branches, commit titles and Herdr
 # agents. card reads these rules, and copies card_key, card_file and
 # plan_file into the Obsidian template that `card template` prints.
-# The hub, sweep, planner, msg and pde-check-branch keep their own
+# The hub, planner, msg and pde-check-branch keep their own
 # patterns, so check theirs after a change here.
 #
 # Each [rule] table has:
@@ -25,8 +25,8 @@
 version = 1
 
 # A card's key, such as PDEV-516. {code} comes from the "Project
-# code:" line in the project folder's AGENTS.md. The hub and sweep
-# read a key only when its code has exactly four characters.
+# code:" line in the project folder's AGENTS.md. The hub reads
+# a key only when its code has exactly four characters.
 [card_key]
 make = "{code}-{n|pad3}"
 parse = '^(?P<code>[A-Z][A-Z0-9]*)-(?P<n>[0-9]{3,})$'

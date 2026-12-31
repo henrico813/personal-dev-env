@@ -1,0 +1,73 @@
+# An example for the ci-development skill: a small repository. It is
+# one entry workflow plus scripts, with no other part. GitHub runs only
+# files under .github/workflows/, so this file never runs here.
+name: CI
+
+# The triggers are this workflow's parameters.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The default policy. Read-only for every job; a job that needs more
+# asks for it itself.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. A push to main
+# gets a group of its own, so each commit there has a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # Format and lint have their own job, so their result arrives first.
+  lint:
+    # Policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Env
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Work
+      - name: lint
+        run: make lint
+
+  test:
+    # Policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Env
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Work: `make check` runs the same on a PC.
+      - name: check
+        run: make check
+      # Results: a failed run keeps its logs too.
+      - name: keep the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-logs
+          path: logs/
+
+  title:
+    # Policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Env: the title is untrusted text, so it reaches the script
+      # through env.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Work
+      - name: check the title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ci/title check "$PR_TITLE"

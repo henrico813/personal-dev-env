@@ -1,7 +1,7 @@
-//! Holds one module per external system the hub calls. No other folder
-//! runs a program or opens a socket, so each system's calls and
-//! failures are in one place. The one exception is `watch`, which
-//! keeps its own calls, since no other command uses them.
+//! Holds one module per external system capabilities share. Each
+//! system's calls and failures are then in one place. A capability
+//! keeps a call that only it makes, as `watch`, `board`,
+//! `sessions/starting.rs` and `decisions/rules/change.rs` do.
 
 pub mod cards;
 pub mod git;

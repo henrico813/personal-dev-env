@@ -1,14 +1,16 @@
 /**
  * Regent, the Pi extension a hub runs in. It draws the board strip above
  * the input, `/q` and `/qq` answer the waiting questions, `/qr` and
- * `/ql` list the in-review and active cards, `/board` prints
- * all that waits on the user and every card in work, each tool call
+ * `/ql` list the in-review and active cards, `/qt` lists every todo
+ * card and starts one, `/qa` lists the pending approval requests and
+ * runs the approval command for one, `/board` prints all that waits on
+ * the user and every card in work, each tool call
  * shows as one line, `/tools` shows or hides their full output, `/usage`
  * shows plan usage, and `/help` explains each feature. It masks secrets in tool results and refuses
  * sops decrypt commands. It runs `hub next` in the background, so its news
  * line starts the hub's next turn. A footer row shows the model, when the
  * last news came and how many reports wait unread. It repairs the session files after
- * a full disk cuts a write short. It draws Pi's `/tree` screen over the
+ * a failed write, such as on a full disk. It draws Pi's `/tree` screen over the
  * whole terminal, so the selected row stays in view on a phone. Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */
@@ -23,6 +25,8 @@ import { registerCutOffRepair } from "./cut-off-repair.ts";
 import { isHelpRequest, registerHelp, showHelp } from "./help.ts";
 import { HUB_NEWS_TYPE, registerHubNext } from "./hub-next.ts";
 import { setHubCommandTimeout } from "./hub-timeout.ts";
+import { registerProcessTitle } from "./process-title.ts";
+import { registerScratchDeleteRefusal } from "./scratch-delete.ts";
 import { registerSecretMasking } from "./secret-masking.ts";
 import { registerStatusLine, STATUS_HELP } from "./status-line.ts";
 import { registerColorTheme } from "./theme.ts";
@@ -33,8 +37,10 @@ import { registerUsage, USAGE_HELP } from "./usage.ts";
 
 /** Registers every part of the extension. Pi calls it once at load. */
 export default function hubView(pi: ExtensionAPI): void {
+  registerProcessTitle(pi);
   // The launcher loads regent before the Claude bridge, so masking and refusal run before the bridge sees a call or result.
   registerSecretMasking(pi);
+  registerScratchDeleteRefusal(pi);
   // Runs before the Claude bridge's handler, which gives a call with no timeout 120 seconds.
   pi.on("tool_call", (event) => {
     if (isToolCallEventType("bash", event)) setHubCommandTimeout(event.input);

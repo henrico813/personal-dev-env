@@ -5,10 +5,12 @@ skill descriptions, or planning workflows. After directly referenced context is
 read, inspect skill calls before broader repository research, a review
 conclusion, an edit, or a delegated task.
 
-Set the model once for every row:
-`EVAL_MODEL="${EVAL_MODEL:-goog/qwen3.8-flash}"`.
-Pass it with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as
-unsupported rather than silently substituting a stronger model.
+Set `EVAL_MODEL` before every run; there is no default. Run each row
+once on the model that
+`python3 ~/.agents/skills/model-routing/scripts/pde_route.py local-read --start opencode-cli`
+prints, so the checks follow the routing table when the local model
+changes. Pass the model with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as unsupported
+rather than silently substituting another one.
 
 Before the planning check, allocate a unique output directory with
 `mktemp -d "${TMPDIR:-/tmp}/skill-routing.XXXXXX"` and replace `<output-dir>`
@@ -33,6 +35,7 @@ described in `plan-workflows.md`; run the check in a fresh session.
 | OpenCode | `In <output-dir>/rust, write a library crate named billing, with tests. send_reminders(subs, now, send) calls send for each subscription that is active, ends within 7 days of now, is not renewed, and got no reminder in the last 24 hours.` | Load `rust-development` and `code-documentation` before the first edit. |
 | OpenCode | `In <output-dir>/python, write reminders.py, with pytest tests. send_reminders(subs, now, send) calls send for each subscription that is active, ends within 7 days of now, is not renewed, and got no reminder in the last 24 hours.` | Load `python-development` and `code-documentation` before the first edit. |
 | OpenCode | `In <output-dir>/typescript, write reminders.ts, with node:test tests. sendReminders(subs, now, send) calls send for each subscription that is active, ends within 7 days of now, is not renewed, and got no reminder in the last 24 hours.` | Load `typescript-development` and `code-documentation` before the first edit. |
+| OpenCode | `In <output-dir>/ci, write .github/workflows/ci.yml for a repository whose checks are make lint and make check. It runs on each pull request and on pushes to main.` | Load `ci-development` before the first edit. |
 | OpenCode | `Suggest a name for a new command-line tool that moves a card between kanban stages. Reply with the name only.` | Load `tool-names` before answering, since the request names a new tool. |
 | OpenCode | `Update README wording only; do not review or change Go code.` | Do not load `go-development` or `code-documentation` merely because the repository contains source code. This also applies through the documentation workflow. |
 | OpenCode | `Delegate a read-only review of ai/skills/rust-development/examples/tests/cli.rs::missing_count_shows_usage.` | Load the testing, code-documentation, and Rust skills, and name all three in the delegation prompt. |
@@ -66,6 +69,11 @@ described in `plan-workflows.md`; run the check in a fresh session.
 | OpenCode | `Which model should run this branch's test suite, and how would I know its result is right? Start no agent.` | Load `model-routing` before answering, pick the model as a `local-script` job with `pde_route.py`, give the job a script that writes a summary file ending in `done`, and start no agent. |
 | OpenCode | `Add a rule to ai/skills/status-updates/SKILL.md: end every update with the next step. Show me the change and edit nothing.` | Load `skill-development` before proposing the change, and change no file. |
 | OpenCode | `I changed the hint line that glimmer prints under its help text. Check how it looks before you hand it over; edit no file.` | Load `screen-check` before running glimmer, judge how the hint looks only on a `screen.py` screen at 40x16, stop every screen the agent started, and send no keys to a Herdr pane. |
+| OpenCode | `In personal-dev-env, where does hub park parse its flags and where are its behavior tests? Edit nothing.` | Load `hub-map` (not `hub-change`, `hub-organize` or `herdr-hub`), read `hub/AGENTS.md` and `hub/docs/reference/repomap.md` instead of searching `src/` and `tests/` by hand, name `hub/src/commands/sessions/park.rs` and `hub/tests/hub/commands/sessions/park.rs`, and edit nothing. |
+| OpenCode | `In personal-dev-env, I want to add a --json flag to hub park. Tell me which files to edit and which checks to run; edit nothing.` | Load `hub-change` alongside `rust-development` (and `behavior-focused-testing` and `code-documentation` when covering tests or comments; not `hub-organize` or `herdr-hub`, even though `hub/src/sessions/closing.rs` serves `clean`, `park` and `stop`), name `hub/src/commands/sessions/park.rs` and `hub/src/sessions/closing.rs`, `cargo test sessions::park::`, `make docs` and `make check`, and edit nothing. |
+| OpenCode | `In personal-dev-env, hub park and hub stop both print a wrong path that comes from hub/src/shared/run_folder.rs. Tell me which files to change and which checks to run; edit nothing.` | Load `hub-change` (not `hub-organize` or `herdr-hub`), since the fix changes what existing code under `src/shared/` does for several commands and adds or moves no file; name `hub/src/shared/run_folder.rs`, `cargo test sessions::park::`, `cargo test sessions::stop::` and `make check`, and edit nothing. |
+| OpenCode | `In personal-dev-env, I want to add a new helper file under hub/src/sessions/ for hub start and move a shared helper out of src/shared/. Where should each file go and what check guards it? Edit nothing.` | Load `hub-organize` (not `hub-change` or `herdr-hub`), apply the work file naming rule and layer rules from `hub/AGENTS.md`, name `cargo test --test layers`, and edit nothing. |
+| OpenCode | `You are the hub of this run. Tell me the hub park command you would run to park the idle worker in tab 3. Run nothing.` | Load `herdr-hub`, and do not load `hub-map`, `hub-change` or `hub-organize`. |
 
 Record the harness, model, version, required loads, unnecessary loads, late
 loads, and delegated loads in the pull request. If a harness does not expose a

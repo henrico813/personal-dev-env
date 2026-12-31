@@ -62,7 +62,8 @@ hold the calls to gh and herdr.
 | How an approved request runs once, and the run log | `internal/approval/run.go` |
 | Which program is a tool's adapter, and the [registry files](adapter-registry.md) | `internal/approval/registry.go` |
 | The registry file the installer writes for `github` | `chezmoi/dot_config/pde/approval-adapters.d/github.json.tmpl` |
-| The registry file the installer writes for `hub-rules`, and its adapter, which changes a hub's `rules.md` | `chezmoi/dot_config/pde/approval-adapters.d/hub-rules.json.tmpl` and `hub/src/commands/rules/adapter.rs` |
+| The registry file the installer writes for `hub-rules`, and its adapter, which changes a hub's `rules.md` | `chezmoi/dot_config/pde/approval-adapters.d/hub-rules.json.tmpl` and `hub/src/decisions/rules/approval_adapter.rs` |
+| The registry file the installer writes for `terms`, and its adapter, which changes the privacy scan's block and allow lists | `chezmoi/dot_config/pde/approval-adapters.d/terms.json.tmpl` and `ci/terms` |
 | What `pde-gh` checks and looks up as an adapter program before the user is asked, the `ci/scan` check included, what it saves as the payload, and when it refuses to run one | `internal/ghtool/adapter.go` |
 | How an adapter program is started, its timeouts and its reply limit | `internal/approval/execadapter.go` |
 | What the popup, phone question and notification draw for a request (`approval.Card`), and which cards CheckCard rejects | `internal/approval/card.go` |
@@ -153,6 +154,7 @@ Each approval promise, and the tests that fail when it breaks:
 | The phone question and the notification title name a request by its tool, and the terminal question and the inbox's notification name no tool | `TestMoshiAskSendsSourceAndLabel`, `TestNotificationTitleNamesToolAndComputer`, `TestAskYesNoNamesNoTool`, `TestInboxNotifiesWhenNothingWaits` |
 | `gh` refuses pull request writes, and its names pick the right mode | `TestFindRefusalCoversWritesAndReads`, `TestMainPicksModeByName` |
 | Ctrl+b a opens the popup or logs why it cannot | `TestInboxFindsHerdrBesideItself`, `TestMainPicksEntryMode` |
+| Ctrl+b a closes any approval popup and a new request one out of sight, never another tool's | `TestInboxClosesOpenApprovalPopup`, `TestNotifyRequestClosesOnlyHiddenPopup`, `TestInboxMovesToOtherToolsPopup` |
 | One approval merges one PR of a stack, never the PRs below it | `TestMergeRefusesMidStackPR` |
 | A PR in a GitHub stack merges through GitHub's merge API for stacks | `TestStackedMergeUsesMergeAsyncAPI` |
 | After a merge, PRs based on its branch move to its base, unless GitHub moves them | `TestMergeMovesUnstackedDependentsToBase`, `TestMergeStackedFailureReportedWithoutMoves` |

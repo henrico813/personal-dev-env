@@ -1,0 +1,16 @@
+# An example for the ci-development skill: a composite action. It
+# holds the setup steps that three jobs repeat, and no logic. In a
+# repository this file is .github/actions/setup/action.yml.
+name: Set up Node
+description: Install Node and the packages from the lockfile.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        cache: npm
+    - name: install the packages
+      shell: bash
+      run: npm ci

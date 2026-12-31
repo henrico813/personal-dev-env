@@ -1,12 +1,13 @@
-//! Runs `hub board --dump` and `hub board --control`, which show the
-//! board to an agent as JSON. `--control` reads one step per line, such
-//! as `tap card:DEMO-KB-007` or `press esc`, and prints the screen after
-//! each, so an agent can tap what the user taps without a phone. Tests
-//! use it, and an agent drives the board the user watches through
-//! `answer_sent_step`. Read `control_board` first.
+//! Shows the board to an agent as JSON. It does the work of
+//! `hub board --dump` and `hub board --control`. `--control` reads one
+//! step per line, such as `tap card:DEMO-KB-007` or `press esc`, and
+//! prints the screen after each, so an agent can tap what the user taps
+//! without a phone. Tests use it, and an agent drives the board the
+//! user watches through `answer_sent_step`. Read `control_board` first.
 
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -14,16 +15,19 @@ use crossterm::event::{
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use super::ScreenSize;
 use super::elements::ScreenDump;
 use super::queue::{Hubs, read_board_reading};
 use super::seen::Visits;
 use super::view::{Board, Step};
-use crate::commands::Outcome;
+use super::{ScreenSize, read_card_and_timeline};
+use crate::shared::Outcome;
 use crate::shared::{HubError, Tools};
 
 /// What the clean output page shows under `--control`.
 const CONTROL_CLEAN: &str = "the clean pass runs only on the live board";
+
+/// What a todo card's page shows after s under `--control`.
+const CONTROL_START: &str = "a start runs only on the live board";
 
 /// Reads the hubs' state once and returns the board's first screen,
 /// `size` large, as one JSON line.
@@ -92,11 +96,9 @@ pub fn control_board(
                 board.dump(size.columns, size.rows, Some(step.to_owned()))
             }
             Step::ReadCard(key) => {
-                let note = tools
-                    .cards
-                    .read_card(&key)
-                    .map_err(|error| error.to_string());
-                board.show_card_note(&key, note);
+                let now = Timestamp::now().to_zoned(time_zone.clone());
+                let read = read_card_and_timeline(tools.cards, &key, tools.runs_folder, &now);
+                board.show_card_reading(&key, read);
                 board.dump(size.columns, size.rows, Some(step.to_owned()))
             }
             // `--control` never moves the user's screen, so a jump only
@@ -107,6 +109,12 @@ pub fn control_board(
             // Nor does it close sessions, so y shows why nothing closed.
             Step::Clean { .. } => {
                 board.show_clean_output(vec![CONTROL_CLEAN.to_owned()]);
+                board.dump(size.columns, size.rows, Some(step.to_owned()))
+            }
+            // Nor does it read a model or start a card, so s shows why
+            // on the card's page.
+            Step::PreviewStart { key, .. } | Step::StartCard { key, .. } => {
+                board.show_start_preview(&key, Err(CONTROL_START.to_owned()), Instant::now());
                 board.dump(size.columns, size.rows, Some(step.to_owned()))
             }
         };

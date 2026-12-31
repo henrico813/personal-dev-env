@@ -41,10 +41,11 @@ func runCheck(e *env, out io.Writer, asJSON bool) error {
 	if err != nil {
 		return err
 	}
-	cards, err := card.LoadAll(projects)
+	notes, err := card.LoadNotes(projects)
 	if err != nil {
 		return err
 	}
+	cards := notes.Cards
 	problems := []string{}
 	seen := map[string]string{}
 	for _, c := range cards {
@@ -56,11 +57,7 @@ func runCheck(e *env, out io.Writer, asJSON bool) error {
 		}
 		seen[c.CardKey] = filepath.Base(c.Path)
 	}
-	untyped, err := card.ListUntypedCardNotes(projects, cards)
-	if err != nil {
-		return err
-	}
-	for _, name := range untyped {
+	for _, name := range notes.Untyped {
 		problems = append(problems, name+" has a card name but no type: card")
 	}
 	// The hub maps a session to one card, so a session on two cards shows

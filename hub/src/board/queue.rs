@@ -1,5 +1,6 @@
-//! Reads what the board shows, through the same steps as `run_status`,
-//! into plain values the screen draws. Read `read_board_reading` first.
+//! Reads what the board shows into plain values. It goes through the
+//! same steps as `run_status`, and the screen draws the values. Read
+//! `read_board_reading` first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,26 +12,30 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
-use super::away::{self, AwayEvent};
 use super::card_state::{CardFacts, CardState, PullRequestFact, WorkerFact, derive_card_state};
 use super::machine::{self, Gauges};
-use super::pull_requests::{CheckResult, PullRequestLine, read_pull_requests};
+use super::pull_request_list::{CheckResult, PullRequestLine, read_pull_requests};
 use super::seen;
-use crate::commands::auto;
-use crate::external::cards::{CardBoardCounts, CardError, CardKey, CardNote, ListedCard, Stage};
+use super::since_events::{self, AwayEvent};
+use crate::auto;
+use crate::auto::stall;
+use crate::decisions::question_numbers::{NumberFile, read_batch};
+use crate::decisions::questions::{OpenQuestion, split_open_items};
+use crate::decisions::request_match::is_request_from;
+use crate::decisions::waits::{
+    Fault, SessionWait, SessionWaitKind, Wait, WaitFacts, list_wait_numbers, list_waits,
+    read_pane_lines, read_session_waits, set_gone_sessions,
+};
+use crate::external::cards::{
+    CardBoardCounts, CardError, CardKey, CardList, CardNote, ListedCard, Stage,
+};
 use crate::external::herdr::Agent;
 use crate::external::requests::SavedRequest;
-use crate::shared::lifecycle::{self, Lifecycle, describe_why};
-use crate::shared::question_numbers::{NumberFile, read_batch};
-use crate::shared::questions::{OpenQuestion, split_open_items};
-use crate::shared::request_match::is_request_from;
+use crate::sessions::facts;
+use crate::sessions::lifecycle::{self, Lifecycle, describe_why};
 use crate::shared::run_folder::RunFolder;
-use crate::shared::waits::{
-    Fault, Wait, WaitFacts, list_wait_numbers, list_waits, read_pane_lines, read_session_waits,
-    set_gone_sessions,
-};
-use crate::shared::{HubError, Tools, events, facts, format_span};
-use crate::watch::{self, stall};
+use crate::shared::{HubError, Tools, events, format_span};
+use crate::watch;
 
 /// How long a worker counts as working after its status file last
 /// changed, even while Herdr shows it idle.
@@ -110,6 +115,10 @@ pub(crate) struct BoardReading {
     /// `list_waits` gives it. A read saved before this field holds none.
     #[serde(default)]
     pub waits: Vec<Wait>,
+    /// The saved session questions the wait list was read from, oldest
+    /// first, so the board reply can give their choices.
+    #[serde(default)]
+    pub session_questions: Vec<SessionWait>,
 }
 
 /// One card and the sessions that work on it.
@@ -233,7 +242,7 @@ pub(crate) fn read_reading_with_cards(
     tools: &Tools<'_>,
     hubs: &Hubs,
     time_zone: &TimeZone,
-    listed: Option<Result<Vec<ListedCard>, CardError>>,
+    listed: Option<Result<CardList, CardError>>,
 ) -> Result<BoardReading, HubError> {
     let started = Instant::now();
     let now = Timestamp::now().to_zoned(time_zone.clone());
@@ -277,22 +286,28 @@ pub(crate) fn read_reading_with_cards(
         away_runs.extend(&gone);
     }
     let away_feed = machine::read_feed(&away_runs, time_zone);
-    let away_events = away::read_events(&away_runs, &away_feed, time_zone)?;
+    let away_events = since_events::read_events(&away_runs, &away_feed, time_zone)?;
     // One `card list` call serves the questions and the cards, since
     // it is the slowest part of a read on a large board.
-    let listed = listed.unwrap_or_else(|| tools.cards.list_cards());
+    let listed = listed.unwrap_or_else(|| tools.cards.list_cards_and_skipped());
     let questions = match &listed {
-        Ok(cards) => split_open_items(cards).questions,
+        Ok(list) => split_open_items(&list.cards).questions,
         Err(error) => {
             problems.push(format!("questions: {error}"));
             Vec::new()
         }
     };
     let Some(first_run) = runs.first() else {
-        let cards = listed.unwrap_or_else(|error| {
-            problems.push(format!("cards: {error}"));
-            Vec::new()
-        });
+        let cards = match listed {
+            Ok(list) => {
+                problems.extend(list.describe_skipped());
+                list.cards
+            }
+            Err(error) => {
+                problems.push(format!("cards: {error}"));
+                Vec::new()
+            }
+        };
         let run_stalls =
             add_run_stall_faults(&all_runs, &agents, &cards, &questions, &now, &mut faults);
         let pending = read_pending_requests(tools, now.timestamp(), &mut problems);
@@ -326,6 +341,7 @@ pub(crate) fn read_reading_with_cards(
             board,
             approvals: list_approvals(&pending, &agents, now.timestamp()),
             waits: Vec::new(),
+            session_questions: Vec::new(),
         };
         return Ok(add_wait_list(tools, reading, &agents, now.timestamp()));
     };
@@ -453,40 +469,45 @@ pub(crate) fn read_reading_with_cards(
         board,
         approvals: list_approvals(&pending, &agents, now.timestamp()),
         waits: Vec::new(),
+        session_questions: Vec::new(),
     };
     Ok(add_wait_list(tools, reading, &agents, now.timestamp()))
 }
 
-/// Returns `reading` with its wait list filled. When a file the list
-/// needs cannot be read, the list stays empty and a problem line says
-/// why, since a list that left waits out would give a wrong count.
+/// Returns `reading` with its wait list and session questions filled.
+/// When a file the list needs cannot be read, both stay empty and a
+/// problem line says why, since a list that left waits out would give
+/// a wrong count.
 fn add_wait_list(
     tools: &Tools<'_>,
     mut reading: BoardReading,
     agents: &[Agent],
     now: Timestamp,
 ) -> BoardReading {
-    match list_board_waits(tools, &reading, agents, now) {
-        Ok(waits) => reading.waits = waits,
+    match list_board_waits_and_questions(tools, &reading, agents, now) {
+        Ok((waits, session_questions)) => {
+            reading.waits = waits;
+            reading.session_questions = session_questions;
+        }
         Err(error) => reading.problems.push(format!("waits: {error}")),
     }
     reading
 }
 
-/// Returns the wait list of `reading`, with the saved session waits
-/// and each blocked pane's newest line, which it reads here. It reads
-/// the Q numbers `hub waiting` saved and gives no new one.
+/// Returns the wait list of `reading` and the saved session questions.
+/// It reads the saved session waits and each blocked pane's newest line
+/// here, and the Q numbers `hub waiting` saved, giving no new one.
 ///
 /// # Errors
 ///
 /// `HubError::File` when the session waits or the Q numbers cannot be
 /// read.
-fn list_board_waits(
+fn list_board_waits_and_questions(
     tools: &Tools<'_>,
     reading: &BoardReading,
     agents: &[Agent],
     now: Timestamp,
-) -> Result<Vec<Wait>, HubError> {
+) -> Result<(Vec<Wait>, Vec<SessionWait>), HubError> {
     let mut session_waits = read_session_waits(tools.state_folder)?.waits;
     set_gone_sessions(tools, &mut session_waits, Some(agents));
     let batch = read_batch(tools.state_folder, NumberFile::Questions)?;
@@ -505,7 +526,7 @@ fn list_board_waits(
         })
         .into_iter()
         .collect();
-    Ok(list_waits(&WaitFacts {
+    let waits = list_waits(&WaitFacts {
         cards: &reading.cards,
         questions: &reading.questions,
         approvals: &reading.approvals,
@@ -515,7 +536,9 @@ fn list_board_waits(
         pane_lines: &pane_lines,
         numbers: &numbers,
         now,
-    }))
+    });
+    session_waits.retain(|wait| wait.kind == SessionWaitKind::Question);
+    Ok((waits, session_waits))
 }
 
 /// What the board read gathered about the cards' sessions, pull

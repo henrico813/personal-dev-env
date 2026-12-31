@@ -1,14 +1,15 @@
-//! Derives one card's state from facts the board read already holds.
-//! Read `derive_card_state` first. It reads no file and no clock.
+//! Derives one card's state from the board read's facts. The board
+//! read already holds every fact it uses. Read `derive_card_state`
+//! first. It reads no file and no clock.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::pull_requests::CheckResult;
+use super::pull_request_list::CheckResult;
+use crate::decisions::questions::{LISTED_STAGES, read_item_state};
 use crate::external::cards::{CardKey, CardNote, ListedCard, Stage};
 use crate::external::requests::SavedRequest;
-use crate::shared::questions::{LISTED_STAGES, read_item_state};
 
 /// Whether a card can start, or where its work stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
