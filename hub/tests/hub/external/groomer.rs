@@ -69,17 +69,17 @@ fn open_code_groomer_passes_bundle_and_message() {
     );
 }
 
-/// The session's folder holds the user's goals and drafts as
-/// `bundle.md`. A session that fails must not leave them on disk.
+/// A routed model that the user's OpenCode lacks ends the session
+/// with `model not found` as its last error line. Without that line the
+/// user sees only an exit status and cannot tell what to fix.
 #[test]
-fn open_code_groomer_removes_folder_after_failure() {
+fn open_code_groomer_reports_last_error_line() {
     let folder = TempFolder::new();
-    let program = write_program(&folder, "echo 'model not found' >&2\nexit 1");
-    let work_root = folder.path().join("hub");
-    let groomer = OpenCodeGroomer::new(program, work_root.clone());
+    let body = "echo 'loading config' >&2\necho 'model not found' >&2\nexit 1";
+    let program = write_program(&folder, body);
+    let groomer = OpenCodeGroomer::new(program, folder.path().join("hub"));
 
-    groomer.suggest(&make_request()).unwrap_err();
+    let failure = groomer.suggest(&make_request()).unwrap_err();
 
-    let left_behind: Vec<_> = fs::read_dir(&work_root).unwrap().collect();
-    assert!(left_behind.is_empty(), "{left_behind:?}");
+    assert!(failure.0.ends_with(": model not found"), "{}", failure.0);
 }

@@ -22,10 +22,13 @@
 //! the run's log, `wake_after_job` keeps workers' waits,
 //! `handoff_asks` asks for handoffs, `news` finds what `hub next`
 //! prints, `update` reads the update's result, `notices` tells the
-//! phone of new waits while the user is away, `jobs` runs the job
-//! file's jobs, `share` clears a hung share, and `background`, `process` and `phone` start the
-//! watch, check a PID and alert the phone. `auto::stall` finds a
-//! stalled auto run for the watch and for `hub auto now`.
+//! phone of new waits while the user is away, `wakeups` hands each
+//! run its failed checks, finished requests and freed slots in a
+//! scan the watch starts each minute, `jobs` runs the job file's
+//! jobs, `share` clears a hung share, and `background`, `process`
+//! and `phone` start the watch, check a PID and alert the phone.
+//! `auto::stall` finds a stalled auto run for the watch and for
+//! `hub auto now`.
 
 pub mod background;
 mod events;
@@ -38,6 +41,7 @@ mod process;
 pub mod share;
 mod update;
 pub mod wake_after_job;
+pub mod wakeups;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -56,6 +60,7 @@ use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::Program;
 use crate::layout::sidebar;
 use crate::messages::queue::{self, Delivery, MessageCounts, Target};
+use crate::presence::away_file;
 use crate::sessions::{facts, hub_names};
 use crate::shared::Outcome;
 use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
@@ -63,7 +68,7 @@ use crate::shared::run_folder::{self, APPROVED_FILE, RecordedHub, ReportedNames,
 use crate::shared::run_folder_search::{RUN_PREFIX, is_run_folder_in, list_run_folders};
 use crate::shared::{HubError, Tools};
 use events::{IDLE_PROD_WHY, WatchEvent, WatchMemory, append_watch_event, load_watch_memory};
-use jobs::{JobPaths, JobsMemory};
+use jobs::{JobFacts, JobPaths, JobsMemory};
 use share::SharePaths;
 use wake_after_job::WaitFile;
 
@@ -109,6 +114,8 @@ pub(crate) const STALL_ALERT_MAX_AGE: SignedDuration = SignedDuration::from_hour
 const WATCH_FOLDER: &str = "hub";
 const LOCK_FILE: &str = "watch.lock";
 const LOG_FILE: &str = "watch.log";
+/// Gets the output of each `hub watch wake` the watch starts.
+const WAKE_LOG_FILE: &str = "wake.log";
 
 /// Starts each prod, so a worker tells it from a person's message.
 pub(crate) const PROD_PREFIX: &str = "hub watch: ";
@@ -156,9 +163,18 @@ pub struct WatchStart {
 pub struct IdleClock {
     since: BTreeMap<String, (u64, Timestamp)>,
     context: BTreeMap<String, (u64, Option<u64>)>,
+    /// Since when no worker has worked, or `None` while one works or
+    /// before the first check. A job's `idle_for` counts from it.
+    no_work_since: Option<Timestamp>,
 }
 
 impl IdleClock {
+    /// Returns how long no worker has worked at `now`, or `None` while
+    /// one works or before the first check.
+    pub fn count_time_without_work(&self, now: Timestamp) -> Option<SignedDuration> {
+        self.no_work_since.map(|since| now.duration_since(since))
+    }
+
     /// Starts the clock of each agent that became idle or done, and
     /// forgets each agent that works, is blocked or is gone.
     fn update(&mut self, agents: &[Agent], now: Timestamp) {
@@ -194,6 +210,17 @@ impl IdleClock {
         self.context
             .insert(agent.name.clone(), (agent.state_seq, tokens));
         Ok(tokens)
+    }
+
+    /// Starts the count of time without work when no worker works, and
+    /// ends it when one does. The caller leaves hubs out, since a hub
+    /// that waits in `hub next` shows as working.
+    fn record_worker_activity(&mut self, is_any_working: bool, now: Timestamp) {
+        self.no_work_since = if is_any_working {
+            None
+        } else {
+            self.no_work_since.or(Some(now))
+        };
     }
 
     /// Tells whether the agent has sat in its present idle state for
@@ -247,10 +274,12 @@ struct RunWorkers {
 /// clears the "needs you" marks from the wait list in the first check
 /// and every `MARKS_EVERY` after. It removes old job runs once at
 /// start, and starts the due jobs in the first check and every
-/// `JOBS_EVERY` after. It starts the share check on a thread of its own
-/// and logs its lines. A second watch, such as one systemd started
-/// while `restart_stopped_watch` started another, waits here and takes
-/// over if the first ends. Each failure goes to `log` once while it
+/// `JOBS_EVERY` after, each only while its guards hold. It starts
+/// the share check on a thread of its own and logs its lines. It
+/// starts `hub watch wake` as a child each minute, once the last one
+/// ended. A second watch, such as one systemd started while
+/// `restart_stopped_watch` started another, waits here and takes over
+/// if the first ends. Each failure goes to `log` once while it
 /// lasts, and the next check runs, so a Herdr or file failure never
 /// ends the watch.
 ///
@@ -288,12 +317,18 @@ pub fn run_watch(
     let mut jobs_memory = JobsMemory::default();
     let share_lines =
         share::watch_share_in_background(options.share.clone(), options.notifier.clone());
+    let mut wake_scan = None;
     let mut checks = 0;
     while options.checks.is_none_or(|limit| checks < limit) {
         let now = Zoned::now();
         let mut failures = match check_once(tools, options, &mut clock, &mut backoff, &now) {
             Ok(failures) => failures,
-            Err(error) => vec![error.to_string()],
+            Err(error) => {
+                // A check that failed read no worker, so it cannot say
+                // that none works.
+                clock.no_work_since = None;
+                vec![error.to_string()]
+            }
         };
         if let Err(error) = sidebar::sync_go_to_list(tools) {
             failures.push(format!("could not restore the sidebar: {error}"));
@@ -313,17 +348,35 @@ pub fn run_watch(
         if last_jobs_check.is_none_or(|checked| checked.elapsed() >= JOBS_EVERY) {
             // Read the time again, since the check and the sidebar
             // restore may have taken seconds since `now`.
+            let jobs_now = Zoned::now();
+            let no_work_for = clock.count_time_without_work(jobs_now.timestamp());
+            let away = away_file::read_away(tools.state_folder).state;
+            let facts = JobFacts {
+                local_time: jobs_now.time(),
+                no_work_for,
+                user_away: away.since.is_some(),
+            };
             job_failures = jobs::start_due_jobs(
                 &options.jobs,
                 &options.program,
                 &options.notifier,
-                Timestamp::now(),
+                jobs_now.timestamp(),
+                &facts,
                 &mut jobs_memory,
             );
             last_jobs_check = Some(Instant::now());
         }
         failures.extend(job_failures.iter().cloned());
         failures.extend(share::take_share_lines(&share_lines));
+        // The scan reads the whole board, which can take over a
+        // minute, so it runs as a child and no check waits for it.
+        let wake_log = folder.join(WAKE_LOG_FILE);
+        failures.extend(wakeups::start_scan_when_idle(
+            &options.program,
+            &wake_log,
+            &mut wake_scan,
+            Instant::now(),
+        ));
         // The update's notice needs no Herdr, so it goes out while Herdr
         // is down too.
         if let Err(error) = update::pass_on_update_result(
@@ -440,6 +493,13 @@ pub fn check_once(
         .iter()
         .filter_map(|watched| watched.watch.hub.as_deref())
         .collect();
+    let is_any_worker_working = agents.iter().any(|agent| {
+        let has_hub_name = hub_names::is_hub_name(&agent.name);
+        let is_named_hub = hubs.contains(agent.name.as_str());
+        let is_working = agent.status == AgentStatus::Working;
+        !has_hub_name && !is_named_hub && is_working
+    });
+    clock.record_worker_activity(is_any_worker_working, now.timestamp());
     for agent in agents
         .iter()
         .filter(|agent| !hub_names::is_hub_name(&agent.name) && !hubs.contains(agent.name.as_str()))

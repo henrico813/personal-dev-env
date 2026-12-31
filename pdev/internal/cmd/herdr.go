@@ -54,7 +54,7 @@ func notifyRequest(rec *approval.Record) {
 		return
 	}
 	body := "Approval is waiting"
-	if err := openApproval(rec.ID); err != nil {
+	if err := openApproval(rec.ID, isOutOfSight); err != nil {
 		// Only the inbox moves to the open popup; a new request must not move
 		// the screen while the user types elsewhere.
 		body, _ = popupFailure(err)
@@ -112,8 +112,7 @@ func notificationTitle(c approval.Card) string {
 
 // Turns a popup that did not open into a notification body.
 func popupFailure(err error) (body, workspace string) {
-	var refused *herdrError
-	if !errors.As(err, &refused) || refused.Code != "ui_busy" {
+	if !isUIBusy(err) {
 		return "Cannot open the approval popup: " + err.Error(), ""
 	}
 	// A PID of 0 or less would make ProcessAlive signal a process group.
@@ -127,8 +126,56 @@ func popupFailure(err error) (body, workspace string) {
 	return "Close the open Herdr popup or menu, then press Ctrl+b a", ""
 }
 
-func openApproval(id string) error {
-	return openPopup(id, map[string]string{"PDE_REQUEST_ID": id})
+func openApproval(id string, mayClose func(approval.Popup) bool) error {
+	return openReplacingPopup(id, map[string]string{"PDE_REQUEST_ID": id}, mayClose)
+}
+
+// A new request may close only an approval popup the user cannot see, one
+// drawn in a workspace other than the focused one. A popup in sight reaches
+// the new request on its own, and closing it could take a key the user meant
+// for it.
+func isOutOfSight(popup approval.Popup) bool {
+	focused := findFocusedWorkspace().ID
+	return focused != "" && popup.Workspace != focused
+}
+
+// The inbox key always replaces an approval popup, so it opens where the user is.
+func allowEveryClose(approval.Popup) bool { return true }
+
+// How long a closed approval popup gets to exit, and Herdr to drop its pane.
+const (
+	popupCloseWait = 2 * time.Second
+	popupRetries   = 10
+	popupRetryWait = 200 * time.Millisecond
+)
+
+// Opens the approval popup in the focused workspace, first closing an open
+// approval popup when mayClose allows it, but never another tool's popup.
+func openReplacingPopup(id string, env map[string]string, mayClose func(approval.Popup) bool) error {
+	err := openPopup(id, env)
+	if !isUIBusy(err) {
+		return err
+	}
+	popup, loadErr := approval.LoadPopup()
+	if loadErr != nil || !mayClose(popup) || !approval.ClosePopup(popup, popupCloseWait) {
+		return err
+	}
+	// Herdr can still hold the closed popup's pane for a moment.
+	for attempt := 0; attempt < popupRetries; attempt++ {
+		if attempt > 0 {
+			time.Sleep(popupRetryWait)
+		}
+		if err = openPopup(id, env); !isUIBusy(err) {
+			return err
+		}
+	}
+	return err
+}
+
+// Reports whether Herdr refused a popup because another one is open.
+func isUIBusy(err error) bool {
+	var refused *herdrError
+	return errors.As(err, &refused) && refused.Code == "ui_busy"
 }
 
 // openPopup opens the approval popup with env set for its program; id only
@@ -295,19 +342,24 @@ func workspaceLabel(id string) string {
 	return id
 }
 
-// The label of the workspace Herdr has focused, where it opens a popup;
-// empty when Herdr cannot say.
-func focusedWorkspace() string {
+// The workspace Herdr has focused, where it opens a popup; empty when Herdr
+// cannot say.
+func findFocusedWorkspace() herdrWorkspace {
 	for _, item := range listWorkspaces() {
-		if !item.Focused {
-			continue
+		if item.Focused {
+			return item
 		}
-		if item.Label != "" {
-			return item.Label
-		}
-		return item.ID
 	}
-	return ""
+	return herdrWorkspace{}
+}
+
+// The label of the focused workspace, or its ID when it has none.
+func focusedWorkspace() string {
+	focused := findFocusedWorkspace()
+	if focused.Label != "" {
+		return focused.Label
+	}
+	return focused.ID
 }
 
 // The writer holds the request lock during lookups, so a stuck Herdr server

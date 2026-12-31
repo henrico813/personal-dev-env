@@ -784,7 +784,7 @@ impl Cards for InMemoryCards {
             .filter(|_| has_written)
             .or_else(|| self.card_notes.get(key.as_str()))
             .cloned()
-            .ok_or_else(|| CardError::Failed(format!("card: no card {}", key.as_str())))
+            .ok_or_else(|| CardError::NoCard(key.clone()))
     }
 
     fn read_board(&self) -> Result<CardBoard, CardError> {

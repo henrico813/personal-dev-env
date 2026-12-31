@@ -167,8 +167,9 @@ impl ProposalStore {
     ///
     /// # Errors
     ///
-    /// `HubError::File` for a file not named for the `id` it holds,
-    /// since `remove` deletes by ID and would delete another file.
+    /// `HubError::File` for a file it cannot read or parse, and for one
+    /// not named for the `id` it holds, since `remove` deletes by ID and
+    /// would delete another file.
     pub fn list(&self) -> Result<Vec<Proposal>, HubError> {
         let folder = self.folder.join("proposals");
         let entries = match fs::read_dir(&folder) {

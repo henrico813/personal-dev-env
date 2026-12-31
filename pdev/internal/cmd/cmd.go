@@ -28,7 +28,7 @@ func Main(args []string) int {
 	}
 	// Herdr runs this in the popup and passes the request ID in
 	// PDE_REQUEST_ID.
-	if len(args) == 2 && args[1] == "--herdr-popup" {
+	if len(args) == 2 && args[1] == approval.PopupFlag {
 		return approvePopup(os.Getenv("PDE_REQUEST_ID"))
 	}
 	if len(args) == 2 && args[1] == "--herdr-inbox" {

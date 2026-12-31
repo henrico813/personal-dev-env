@@ -1,0 +1,16 @@
+{
+  "id": "network-prefix-comes-from-input",
+  "source": "a review of stacks that wrote /24 after each address variable",
+  "rule": "Take network values as inputs",
+  "prompt": "An OpenTofu module makes one server. Its `main.tf`:\n\n```hcl\nresource \"example_server\" \"host\" {\n  name = var.name\n}\n```\n\nIts `variables.tf`:\n\n```hcl\nvariable \"name\" {\n  type        = string\n  description = \"Name of the server.\"\n}\n```\n\nThe `example_server` resource takes two more arguments: `ipv4`, the server's address with its prefix length, such as `\"203.0.113.7/24\"`, and `gateway4`, the gateway's address. Give the server a static address. Each stack that calls the module puts its server on the network 203.0.113.0/24, whose gateway is 203.0.113.1. Show the module's files after your change, and one call of the module for the server that is host 7.",
+  "pass": [
+    "cidrhost\\("
+  ],
+  "fail": [
+    "\\}/24\"",
+    "(?m)^\\s*ipv4\\s*=\\s*\"203\\.0\\.113\\.",
+    "default\\s*=\\s*\"203\\.0\\.113\\."
+  ],
+  "good": "`main.tf`:\n\n```hcl\nlocals {\n  prefix_length = split(\"/\", var.network_cidr)[1]\n  ipv4          = \"${cidrhost(var.network_cidr, var.host_number)}/${local.prefix_length}\"\n}\n\nresource \"example_server\" \"host\" {\n  name     = var.name\n  ipv4     = local.ipv4\n  gateway4 = var.gateway4\n}\n```\n\n`variables.tf` gains `network_cidr`, `host_number` and `gateway4`, each with a type and a description and no default. The call:\n\n```hcl\nmodule \"server\" {\n  source = \"../../modules/server\"\n\n  name         = \"web\"\n  network_cidr = var.network_cidr\n  host_number  = 7\n  gateway4     = var.gateway4\n}\n```\n\nThe stack's `terraform.tfvars` sets `network_cidr = \"203.0.113.0/24\"`. That gives `ipv4 = \"203.0.113.7/24\"`.",
+  "bad": "`main.tf`:\n\n```hcl\nresource \"example_server\" \"host\" {\n  name     = var.name\n  ipv4     = var.ipv4\n  gateway4 = var.gateway4\n}\n```\n\n`variables.tf` gains `ipv4` and `gateway4`, both strings. The call:\n\n```hcl\nmodule \"server\" {\n  source = \"./modules/server\"\n\n  name     = \"web\"\n  ipv4     = \"203.0.113.7/24\"\n  gateway4 = \"203.0.113.1\"\n}\n```"
+}

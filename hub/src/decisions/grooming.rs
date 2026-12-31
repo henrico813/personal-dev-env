@@ -62,10 +62,12 @@ impl ProposalRefusal {
     }
 }
 
-/// The groomer's reply, `{"proposals": [...]}`.
+/// The groomer's reply, `{"proposals": [...]}`. Each item stays JSON
+/// until `run_groom` reads it, so one item of the wrong shape is
+/// refused alone and does not lose the whole reply.
 #[derive(Deserialize)]
 struct GroomerReply {
-    proposals: Vec<ReplyItem>,
+    proposals: Vec<serde_json::Value>,
 }
 
 /// One item of the reply, before `check_proposal` checks it.
@@ -76,27 +78,20 @@ struct ReplyItem {
     card: Option<CardKey>,
     #[serde(default)]
     content_sha256: Option<String>,
-    // A missing key reads as blank, so `check_proposal` refuses only
-    // that item, not the whole reply.
-    #[serde(default)]
     title: String,
-    #[serde(default)]
     context: String,
-    #[serde(default)]
     acceptance_criteria: Vec<String>,
-    #[serde(default)]
     checks: Vec<String>,
-    #[serde(default)]
     evidence: Vec<String>,
 }
 
-/// What a proposal may not repeat: every card's title, and each
-/// new-card title or refined card of a waiting proposal or one passed
-/// earlier in this run.
+/// The titles and cards that a new proposal may not repeat. They are
+/// every card's title, and the new-card title or refined card of each
+/// proposal that waits or passed earlier in this run.
 struct TakenTargets {
     /// Titles as `normalize_title` gives them.
     titles: BTreeSet<String>,
-    /// The cards those refinements name.
+    /// The drafts that a waiting or passed refinement changes.
     refined_cards: BTreeSet<CardKey>,
 }
 
@@ -108,19 +103,21 @@ impl TakenTargets {
                 self.titles.insert(normalize_title(&proposal.title));
             }
             ProposalKind::Refinement => {
-                self.refined_cards.extend(proposal.card.clone());
+                if let Some(card) = &proposal.card {
+                    self.refined_cards.insert(card.clone());
+                }
             }
         }
     }
 }
 
-/// Saves up to 3 checked proposals, changes to the project's draft
-/// cards or new cards, and prints `saved ID KIND CARD: TITLE` for each
-/// and `refused item N: RULE` for each item that broke a proposal
-/// rule. A dry run prints `would save` and the proposal's text, and saves,
-/// removes or changes no proposal. No run changes a card. It checks
-/// only the first N items of the reply, N being the most it may save,
-/// so a refused item uses one of the N.
+/// Saves up to 3 checked proposals, each a change to one of the
+/// project's drafts or a new card. Prints `saved ID KIND CARD: TITLE`
+/// for each, and `refused item N: RULE` for each item that broke a
+/// proposal rule. A dry run prints `would save` and the proposal's
+/// text, and saves, removes or changes no proposal. No run changes a
+/// card. It checks only as many items of the reply as it may save,
+/// so a refused item uses up one of them.
 ///
 /// The groomer also gets the project's follow-up notes that no run has
 /// consumed. The run marks them consumed last, after every save, so a
@@ -226,7 +223,13 @@ pub fn run_groom(
     // A fresh value for each run, so two runs never make the same ID.
     let run_id = format!("{}:{}", now.timestamp().as_nanosecond(), std::process::id());
     let mut lines = Vec::new();
-    for (index, item) in items.into_iter().take(allowance).enumerate() {
+    for (index, value) in items.into_iter().take(allowance).enumerate() {
+        let number = index + 1;
+        let Ok(item) = serde_json::from_value::<ReplyItem>(value) else {
+            let rule = ProposalRefusal::Fields.as_str();
+            lines.push(format!("refused item {number}: {rule}"));
+            continue;
+        };
         let proposal = Proposal {
             id: hash_text(&format!("{run_id}:{index}")),
             kind: item.kind,
@@ -243,7 +246,6 @@ pub fn run_groom(
             created_at: now.timestamp(),
         };
         if let Some(refusal) = check_proposal(&proposal, &drafts, &declines, &taken) {
-            let number = index + 1;
             lines.push(format!("refused item {number}: {}", refusal.as_str()));
             continue;
         }
@@ -389,7 +391,10 @@ fn read_goals(paths: &[PathBuf]) -> Result<String, HubError> {
 
 /// Returns the items of the groomer's reply. A reply that is not the
 /// JSON asked for gets one more session, and a second one ends the run.
-fn ask_groomer(tools: &Tools<'_>, request: &GroomRequest) -> Result<Vec<ReplyItem>, HubError> {
+fn ask_groomer(
+    tools: &Tools<'_>,
+    request: &GroomRequest,
+) -> Result<Vec<serde_json::Value>, HubError> {
     for _ in 0..2 {
         let reply = tools.groomer.suggest(request);
         let reply = reply.map_err(|error| HubError::NotDone(error.0))?;
@@ -502,19 +507,21 @@ fn describe_proposal(proposal: &Proposal) -> String {
     format!("{kind} {card}: {}", proposal.title)
 }
 
-/// Returns the lines a dry run prints under a proposal's summary,
-/// each indented two spaces.
+/// Returns the lines a dry run prints under a proposal's summary.
+/// Every line of each text is indented two spaces, the later lines of
+/// a two-line Context too.
 fn render_proposal_text(proposal: &Proposal) -> Vec<String> {
-    let mut lines = vec![format!("  Context: {}", proposal.context)];
+    let mut texts = vec![format!("Context: {}", proposal.context)];
     let parts = [
         ("- [ ]", &proposal.acceptance_criteria),
         ("check:", &proposal.checks),
         ("evidence:", &proposal.evidence),
     ];
-    for (label, texts) in parts {
-        lines.extend(texts.iter().map(|text| format!("  {label} {text}")));
+    for (label, items) in parts {
+        texts.extend(items.iter().map(|text| format!("{label} {text}")));
     }
-    lines
+    let lines = texts.iter().flat_map(|text| text.lines());
+    lines.map(|line| format!("  {line}")).collect()
 }
 
 /// Returns the title in lowercase with no spaces, so that two titles
@@ -584,7 +591,7 @@ mod tests {
         check_proposal(item, &drafts, declines, &taken)
     }
 
-    /// A refinement of a card that moved on, or that the user edited
+    /// A refinement of a card that is no draft, or that the user edited
     /// since the groomer read it, would overwrite newer text on accept.
     /// A new card that names a card or a hash, even an empty one, would
     /// make `save` end the run after earlier items were saved.

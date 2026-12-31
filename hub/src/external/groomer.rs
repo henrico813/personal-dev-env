@@ -1,7 +1,8 @@
 //! Starts the groomer, a model given only tools that read. It
 //! suggests new cards and changes to draft cards. `Groomer::suggest`
 //! is its one call. `OpenCodeGroomer` runs a real session, and tests
-//! use a double.
+//! use a double. It sits here and not in `decisions/`, since `Tools`
+//! holds it and `shared/` names no capability.
 
 use std::fs::{self, File};
 use std::io;
@@ -130,9 +131,9 @@ fn run_session(
     fs::read_to_string(&reply_file).map(Ok)
 }
 
-/// Builds `PROGRAM run` for one session in `folder`, with the
-/// permission rules in force whatever `OPENCODE_*` variables the hub
-/// inherited.
+/// Builds `PROGRAM run` for one session in `folder`. An inherited
+/// `OPENCODE_CONFIG_CONTENT`, or a variable that skips the folder's
+/// config file, cannot replace the permission rules.
 fn build_session_command(program: &Path, folder: &Path, request: &GroomRequest) -> Command {
     let mut command = Command::new(program);
     command
@@ -144,8 +145,8 @@ fn build_session_command(program: &Path, folder: &Path, request: &GroomRequest) 
         // Either variable makes OpenCode skip the folder's config file.
         .env_remove("OPENCODE_DISABLE_PROJECT_CONFIG")
         .env_remove("OPENCODE_CONFIG_PROJECT_DISABLE")
-        // OpenCode reads this text last, so an inherited value would
-        // override the folder's rules.
+        // OpenCode reads this text after the folder's config file, so an
+        // inherited value would override the folder's rules.
         .env("OPENCODE_CONFIG_CONTENT", READ_ONLY_CONFIG);
     command
 }

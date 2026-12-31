@@ -63,9 +63,9 @@ const statusReply = `{"data": {"repository": {"pullRequests": {"nodes": [
 ]}}}}`
 
 // Answers as gh does when GitHub works, lists nothing, refuses with its
-// reason, fails, or is slow, as GH_ANSWER says. It logs each call as list,
-// status or fetch to GH_LOG when that is set, and gives example/repo as the
-// current folder's repository.
+// reason, fails, fails once, or is slow, as GH_ANSWER says. It logs each
+// call as list, status or fetch to GH_LOG when that is set, and gives
+// example/repo as the current folder's repository.
 const fakeGH = `#!/bin/sh
 case "$*" in
 *"search("*) call=list ;;
@@ -87,6 +87,13 @@ refuse)
 fail)
   echo 'HTTP 502: Bad Gateway' >&2
   exit 1 ;;
+fail-once)
+  # Only the first call fails, and it leaves the file GH_FAILED names.
+  if [ ! -e "$GH_FAILED" ]; then
+    : > "$GH_FAILED"
+    echo 'HTTP 502: Bad Gateway' >&2
+    exit 1
+  fi ;;
 slow)
   # Each API call hangs and ignores the signals that stop prs, so prs's own
   # cleanup has to end it. The trap comes first, so no signal ends it early.
@@ -161,7 +168,7 @@ func writeScripts(
 }
 
 // Puts the fake gh first on PATH for the rest of the test, giving the
-// answer named works, empty, refuse, fail, slow or slow-fetch.
+// answer named works, empty, refuse, fail, fail-once, slow or slow-fetch.
 func useGH(
 	t *testing.T,
 	answer string,
