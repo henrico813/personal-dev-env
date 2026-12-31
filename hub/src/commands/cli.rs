@@ -295,9 +295,9 @@ a merge, a done card, or never
     /// request, so no person or agent types this command. With
     /// prepare, it checks the request, which arrives as JSON on
     /// standard input, and builds the card the user reads. With run,
-    /// it writes the change after the user's yes. The registry files
-    /// hub-rules.json and hub-auto-run.json in
-    /// ~/.config/pde/approval-adapters.d/ name hub as the adapter.
+    /// it writes the change after the user's yes. The registry file
+    /// hub-rules.json in ~/.config/pde/approval-adapters.d/ names hub
+    /// as the adapter of both.
     #[command(after_help = "Example: hub approval prepare \\\n  < call.json")]
     Approval(decisions::approval::ApprovalArgs),
     /// Put a question on a card

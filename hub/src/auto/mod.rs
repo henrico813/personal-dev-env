@@ -35,9 +35,10 @@ use std::sync::LazyLock;
 use jiff::Zoned;
 use regex::Regex;
 
-use self::approval_adapter::{AUTO_RUN_TOOL, RunRequest, START_ACTION};
+use self::approval_adapter::{RunRequest, START_ACTION};
 use crate::decisions::adapters::{describe_wait, join_program_lines, run_request_program};
 use crate::decisions::questions::read_open_questions;
+use crate::decisions::rules::RULES_TOOL;
 use crate::external::cards::{CardKey, CardNote, KEY_PATTERN, ListedCard, Stage};
 use crate::layout::sidebar;
 use crate::shared::Outcome;
@@ -238,7 +239,7 @@ pub fn run_auto_approve(
     };
     // `hub approval` accepts only a `herdr-hub.*` run folder whose `run.md`
     // holds the request's text.
-    let args = [AUTO_RUN_TOOL, START_ACTION];
+    let args = [RULES_TOOL, START_ACTION];
     let result = run_request_program(program, &args, auto_run.path(), &request_text)?;
     let exit = RequestExit::from_code(result.code);
     // Only `hub approval run` writes `approved.md`, so the file is the yes.

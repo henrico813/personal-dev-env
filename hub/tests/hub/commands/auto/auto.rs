@@ -252,7 +252,7 @@ fn run_auto_approve_reuses_request_until_answered() {
     );
     assert_eq!(read_request_file(&test_tools), Some(first_filed));
     for call in read_script_calls(&request) {
-        assert_eq!(call[..2], ["hub-auto-run", "start-auto-run"]);
+        assert_eq!(call[..2], ["hub-rules", "start-auto-run"]);
     }
 }
 
@@ -896,7 +896,6 @@ fn make_auto_run_folder(runs_folder: &Path, name: &str, run_md: &str) -> PathBuf
 fn call_auto_adapter(folder: &Path, step: AdapterStep, body: Value) -> Value {
     let mut call = json!({
         "protocol": 1,
-        "tool": "hub-auto-run",
         "action": "start-auto-run",
         "directory": folder,
         "request_id": "demo-request",

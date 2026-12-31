@@ -449,14 +449,14 @@ of either is damaged, and with `--retry`.
 | Exit | Line | When |
 | --- | --- | --- |
 | 0 | One JSON reply on standard output | Either step read its call. `pdev/docs/reference/request-command.md` lists the fields of each call and reply. |
-| 2 | No reply | The call on standard input is not the JSON pdev sends, its `protocol` is not 1, or it names a tool other than these two. |
+| 2 | No reply | The call on standard input is not the JSON pdev sends, or its `protocol` is not 1. |
 
-`hub approval prepare|run` is the approval adapter of two tools,
-`hub-rules` and `hub-auto-run`. A registry file names each, as
-`pdev/docs/reference/adapter-registry.md` says. pdev names the tool
-in each call, and hub picks the adapter by it. No person and no
-agent types it. The tables above describe `hub-rules`, and the auto
-run adapter follows at the end of this section.
+`hub approval prepare|run` is the approval adapter of the tool
+`hub-rules`, which a registry file names, as
+`pdev/docs/reference/adapter-registry.md` says. No person and no
+agent types it. Hub picks the adapter by the call's action. The
+tables above describe the rules actions, and the action
+`start-auto-run` follows at the end of this section.
 
 `hub rules add`, `change`, `end` and `import` file their change under
 `hub-rules` with `request`, the program of pdev, the approval gate.
@@ -508,13 +508,13 @@ any character, such as a character outside ASCII.
 `rules.md.lock` or at the temporary file it writes `rules.md` through.
 A link put at the first two after the checks stops the run.
 
-`hub auto approve` files an auto run under the tool `hub-auto-run`,
-with the action `start-auto-run`. Its request file is one JSON object
+`hub auto approve` files an auto run under the tool `hub-rules`, with
+the action `start-auto-run`. Its request file is one JSON object
 with `run_md`, the whole text of `run.md`, and `asked`, the time of
 the ask. `request` answers the same bytes with a saved result for 4
 hours, so the time makes each new ask a new request.
 
-For that tool, `prepare` refuses:
+For that action, `prepare` refuses:
 
 - A folder that is no `herdr-hub.*` folder right in `~/.local/state`.
 - A run folder that holds `approved.md`.

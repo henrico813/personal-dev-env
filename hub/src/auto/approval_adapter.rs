@@ -1,5 +1,5 @@
-//! Holds the adapter of the tool `hub-auto-run`. `hub approval` runs it
-//! when `hub auto approve` asks the user to start an auto run. Read
+//! Holds the adapter of the action `start-auto-run`. `hub approval`
+//! runs it when `hub auto approve` asks the user to start an auto run. Read
 //! `prepare_run_request` first, which builds the card the user reads from
 //! `run.md`, then `write_approved_run`, which writes `approved.md` after
 //! the user's yes. Each refusal is a `String`, the text that `request`
@@ -21,9 +21,8 @@ use crate::decisions::adapters::{AdapterCall, CARD_WIDTH, RunFailure, cut_previe
 use crate::shared::run_folder::{APPROVED_FILE, RunFolder, write_file_whole};
 use crate::shared::run_folder_search::{RUN_PREFIX, resolve_run_folder_in};
 
-/// The tool name pdev finds this adapter by, which a registry file names.
-pub(crate) const AUTO_RUN_TOOL: &str = "hub-auto-run";
-/// The tool's one action, which `hub auto approve` files a run under.
+/// The action of the tool `hub-rules` that `hub auto approve` files a run
+/// under. `hub approval` runs this adapter for it.
 pub(crate) const START_ACTION: &str = "start-auto-run";
 
 /// The rows Herdr's popup has left for the preview under the subject. The
@@ -108,11 +107,6 @@ fn check_run_request(
     body: &Value,
     runs_folder: &Path,
 ) -> Result<CheckedRun, String> {
-    if call.action != START_ACTION {
-        return Err(format!(
-            "the action is not {START_ACTION}. Run hub auto approve, which files the request."
-        ));
-    }
     let request: RunRequest = serde_json::from_value(body.clone()).map_err(|_| {
         "the request is not one JSON object with the text run_md. Run hub auto approve, \
          which writes the request."

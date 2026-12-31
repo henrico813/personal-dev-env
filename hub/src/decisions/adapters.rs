@@ -1,10 +1,11 @@
-//! Runs `hub approval` for each of hub's two approval tools.
+//! Runs `hub approval`, the adapter of the tool `hub-rules`.
 //!
-//! pdev's `request` starts it as the adapter of `hub-rules` and of
-//! `hub-auto-run`. Read `run_approval_adapter` first. It reads one call,
-//! picks the tool's adapter and wraps what the adapter returns as the
-//! reply. `rules::approval_adapter` holds the adapter of `hub-rules`, and
-//! `auto::approval_adapter` the adapter of `hub-auto-run`. The commands
+//! pdev's `request` starts it for a change to `rules.md` and for the start
+//! of an auto run. Read `run_approval_adapter` first. It reads one call,
+//! picks the adapter by the call's action and wraps what the adapter
+//! returns as the reply. `auto::approval_adapter` holds the adapter of the
+//! action `start-auto-run`, and `rules::approval_adapter` the adapter of
+//! every other action. The commands
 //! that file a request start `request` with `run_request_program`, and
 //! share the words they print about its answer.
 
@@ -18,8 +19,8 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::rules::{self, RULES_TOOL};
-use crate::auto::approval_adapter::{self as auto_adapter, AUTO_RUN_TOOL};
+use super::rules;
+use crate::auto::approval_adapter::{self as auto_adapter, START_ACTION};
 use crate::shared::HubError;
 use crate::shared::Outcome;
 use AdapterStep::{Prepare, Run};
@@ -49,8 +50,7 @@ pub enum AdapterStep {
 #[derive(Deserialize)]
 pub(crate) struct AdapterCall {
     protocol: u32,
-    /// Picks the adapter. pdev sends the name it found this program by.
-    tool: String,
+    /// Picks the adapter, such as `add-rules` or `start-auto-run`.
     pub(crate) action: String,
     /// The folder `request` ran in, which must be a hub's run folder.
     pub(crate) directory: PathBuf,
@@ -92,7 +92,7 @@ pub(crate) struct ProgramResult {
 ///
 /// # Errors
 /// Returns an error only when the call does not parse, its protocol is not
-/// `PROTOCOL` or it names a tool with no adapter here. After such an error
+/// `PROTOCOL`. After such an error
 /// `request` cannot tell whether the run step wrote.
 pub fn run_approval_adapter(
     step: AdapterStep,
@@ -108,24 +108,16 @@ pub fn run_approval_adapter(
             call.protocol
         )));
     }
-    let mut reply = match (call.tool.as_str(), step) {
-        (AUTO_RUN_TOOL, Prepare) => {
+    // The rules adapter refuses an action it does not know.
+    let mut reply = match (call.action.as_str(), step) {
+        (START_ACTION, Prepare) => {
             reply_to_prepare(auto_adapter::prepare_run_request(&call, runs_folder))
         }
-        (AUTO_RUN_TOOL, Run) => {
+        (START_ACTION, Run) => {
             reply_to_run(auto_adapter::write_approved_run(&call, runs_folder, now))
         }
-        (RULES_TOOL, Prepare) => {
-            reply_to_prepare(rules::prepare_rule_change(&call, call_text, runs_folder))
-        }
-        (RULES_TOOL, Run) => {
-            reply_to_run(rules::write_approved_change(&call, call_text, runs_folder))
-        }
-        (other, _) => {
-            return Err(HubError::Usage(format!(
-                "hub approval has no adapter for the tool {other}"
-            )));
-        }
+        (_, Prepare) => reply_to_prepare(rules::prepare_rule_change(&call, call_text, runs_folder)),
+        (_, Run) => reply_to_run(rules::write_approved_change(&call, call_text, runs_folder)),
     };
     reply["protocol"] = Value::from(PROTOCOL);
     Ok(Outcome::from_line(reply.to_string()))

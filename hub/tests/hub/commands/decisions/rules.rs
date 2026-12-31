@@ -415,11 +415,11 @@ fn write_fake_request(test_tools: &TestTools) -> PathBuf {
     let text = "#!/bin/sh\n\
          here=$(dirname \"$0\")\n\
          args=\n\
-         while [ $# -gt 1 ]; do args=\"$args $1\"; tool=$action; action=$1; shift; done\n\
+         while [ $# -gt 1 ]; do args=\"$args $1\"; action=$1; shift; done\n\
          echo \"${args# }\" > args.txt\n\
          cat \"$1\" > request.json\n\
-         printf '{\"protocol\":1,\"tool\":\"%s\",\"action\":\"%s\",\"directory\":\"%s\",\"input\":%s}' \
-         \"$tool\" \"$action\" \"$PWD\" \"$(cat request.json)\" | \"HUB\" approval prepare > prepared.json\n\
+         printf '{\"protocol\":1,\"action\":\"%s\",\"directory\":\"%s\",\"input\":%s}' \
+         \"$action\" \"$PWD\" \"$(cat request.json)\" | \"HUB\" approval prepare > prepared.json\n\
          if [ -f \"$here/request-complaint\" ]; then cat \"$here/request-complaint\" >&2;\n\
          else echo 'request: waiting' >&2; fi\n\
          if [ -f \"$here/request-output\" ]; then cat \"$here/request-output\"; fi\n\
