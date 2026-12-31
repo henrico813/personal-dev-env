@@ -116,6 +116,7 @@ src/
 │   │   ├── answers.rs           Turns Herdr's JSON answers into the hub's types.
 │   │   └── mod.rs               Calls Herdr through the `herdr` command and its socket.
 │   ├── programs/
+│   │   ├── agy.rs               Builds the start of an Antigravity (`agy`) worker.
 │   │   ├── mod.rs               Answers the hub's questions about agent sessions.
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.

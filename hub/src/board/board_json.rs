@@ -251,7 +251,10 @@ pub(crate) fn read_card_state_lines(
     // The board read turns a failed `card list` into a problem line and
     // no cards, which would read as a done card, so this call lists the
     // cards itself and fails.
-    let listed = tools.cards.list_cards().map_err(HubError::Card)?;
+    let listed = tools
+        .cards
+        .list_cards_and_skipped()
+        .map_err(HubError::Card)?;
     let queue = read_reading_with_cards(tools, &hubs, time_zone, Some(Ok(listed)))?;
     let card = queue.cards.iter().find(|card| card.key == *key);
     Ok(card.and_then(describe_card_state))

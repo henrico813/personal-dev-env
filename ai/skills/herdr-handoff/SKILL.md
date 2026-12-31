@@ -294,8 +294,29 @@ say.
    does not, tell the user the session will stop at permission
    prompts. `--auto` still obeys rules that deny a command, and a
    pull request write still waits for the user through
-   `pde-gh-write`. Give other kinds no approval flag unless the user
-   names one.
+   `pde-gh-write`.
+
+   For Antigravity, Google's coding agent, whose kind is `agy`, end the
+   command with these flags. Replace `<folder>` with what `realpath`
+   prints for the `--cwd` folder of step 3, since Antigravity matches
+   trusted folders by their real path:
+
+       -- --dangerously-skip-permissions \
+         --settings '{"trustedWorkspaces":["<folder>"]}'
+
+   `--dangerously-skip-permissions` skips every tool permission prompt,
+   file deletes included, so the session does not stall waiting for the
+   user. The user chose this for every agy session an agent starts,
+   since agy otherwise stops at each command. A pull request write still
+   waits for the user through `pde-gh-write`. Antigravity asks whether
+   to trust each folder it has not opened, such as a new worktree.
+   `--settings` trusts `<folder>` for this session only, and leaves
+   Antigravity's saved settings unchanged. Check that `.result.argv` in
+   the reply holds both flags. If one is missing, tell the user the
+   session will stop at a prompt.
+
+   For every other kind, give no approval flag unless the user names
+   one.
 
    To choose a model, pass the agent's own model flag after `--`.
    For OpenCode, put `--model <provider>/<model>` first, as in
@@ -305,6 +326,9 @@ say.
    the launcher prints close names and exits, so the start fails. Read
    those names with `herdr pane read <pane>`. Without `--model`,
    OpenCode uses the `model` set in `~/.config/opencode/opencode.json`.
+   `model-routing` has no pick for `agy`, so leave out its `--model`,
+   and Antigravity runs its default model. When the user names a
+   model, put `--model <name>` after `--`; `agy models` lists names.
 
    Give the session a title, so the user finds it by typing the
    agent's name into the program's session search. Without one, the
@@ -378,7 +402,9 @@ show, run `card --help` or `card <command> --help` for its arguments
 or flags. Do not guess; a wrong flag fails or writes the wrong card.
 
 - When a new session takes the work, once it works, add a Log note
-  with the handoff file's path, then link the new session:
+  with the handoff file's path, then link the new session. Skip
+  `card link` for `agy`. It reads the session's ID from Herdr, and
+  `herdr agent get` reports none for `agy`, so the link would fail.
 
       card note <KEY> "Handoff <handoff path>"
       card link <KEY> --session <name>
@@ -423,7 +449,7 @@ or revising this skill.
   starts.
 - A local job passed `model-routing`'s check, or you reported it as
   that skill says. Of the checks below, only the first two, and
-  the `--auto` and title checks, apply to it.
+  the `--auto`, `agy` flag and title checks, apply to it.
 - The handoff file is outside the repository, any pull request and
   the vault.
 - It holds no secret.
@@ -431,6 +457,8 @@ or revising this skill.
 - It names which session owns each file, branch and worktree.
 - It lists the exact files the new session may read and may edit.
 - An OpenCode session started with `--auto` in `.result.argv`.
+- An `agy` session started with `--dangerously-skip-permissions` and
+  `--settings` holding its folder's real path in `.result.argv`.
 - A session you started with `herdr agent start` has a title that
   begins with its agent name. Its title flag is in `.result.argv`,
   or for `agy` you sent `/rename`. A kind with no way to take a
@@ -451,6 +479,7 @@ or revising this skill.
   user asked to merge it, as `ai/AGENTS.md` says.
 - When the work has a card, the card has the handoff's Log note and
   the new session, or is back in todo with a note naming the handoff.
+  For an `agy` session, the card has the Log note and no link.
 - When `hub watch` asked, you passed `--run` to `hub launch` and,
   when a hub runs, reported the new name.
 
