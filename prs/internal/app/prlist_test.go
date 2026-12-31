@@ -226,7 +226,8 @@ func TestRefreshSavesListWithoutScreen(t *testing.T) {
 
 // A failed fetch must not save an empty list with a new time, or a hub
 // would take every failing check as fixed and report it again later.
-func TestRefreshKeepsListWhenFetchFails(t *testing.T) {
+// It must exit 1 with the reason, since the exit code raises the job's alert.
+func TestRefreshFailsKeepingOldList(t *testing.T) {
 	fetchedAt := time.Date(
 		2026,
 		10,
