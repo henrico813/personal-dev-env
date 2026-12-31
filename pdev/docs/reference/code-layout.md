@@ -129,6 +129,7 @@ Each approval promise, and the tests that fail when it breaks:
 | A popup moves on once its request is answered elsewhere or expires, and saves nothing | `TestPopupMovesOnKeepingNextKey`, `TestPopupClosesUnsavedWhenRequestExpires` |
 | A request answered in the popup within 30 seconds never reaches the phone | `TestPhoneWaitsForPopupInHerdr` |
 | A declined or interrupted request never runs gh | `TestDecidedRequestsNeverRunGH` |
+| A comment typed after a popup decline reaches the agent's rerun | `TestPopupDeclineSavesTypedComment`, `TestDeclinedRerunPrintsUserComment` |
 | An adapter program starts from the registry with an argument list, and a run that times out or replies badly is never saved as ran | `TestExecAdapterStartsProgramWithoutShell`, `TestExecAdapterRejectsBadReplies`, `TestRunApprovedInterruptsUntrustedRuns` |
 | A payload changed after approval, an adapter the registry does not name, or a runner of another tool, never runs | `TestRunApprovedChecksRecordBeforeRun` |
 | A GitHub request never runs with an action other than its gh subcommand, and a run without gh is saved as a failure that changed nothing | `TestRunRefusesPayloadItCannotTrust`, `TestRunWithoutGHSavesUnchangedFailure` |
