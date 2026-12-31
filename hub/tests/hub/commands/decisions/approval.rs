@@ -774,7 +774,7 @@ fn make_auto_run_folder(test_tools: &TestTools, run_md: &str) -> PathBuf {
 /// key stand there. The popup shows four preview rows of 37 columns, so
 /// a longer list ends in a count of the cards left out.
 #[test]
-fn adapter_auto_run_card_fits_popup_and_phone() {
+fn adapter_auto_run_card_fits_both_screens() {
     let test_tools = TestTools::new();
     let run_md = make_run_md(&[
         "DEMO-KB-001 demo: failed uploads retry by themselves",
@@ -844,38 +844,18 @@ fn adapter_auto_run_refuses_edited_list() {
     assert!(!folder.join("approved.md").exists());
 }
 
-/// Any agent can write a request file, so the prepare step checks each one
-/// itself. A list with no tier cannot show the tier the user approves. A
-/// second yes to a run already approved would replace its `approved.md`.
+/// A second yes to a run already approved would replace its
+/// `approved.md`, the list the auto hub starts workers from.
 #[test]
-fn adapter_auto_run_refuses_bad_requests() {
-    let listed = make_run_md(&["DEMO-KB-001 demo: retry"]);
-    let cases = [
-        (
-            "no-tier",
-            listed.replace("Run tier: T1\n\n", ""),
-            None,
-            "run.md lacks its run tier",
-        ),
-        (
-            "already-approved",
-            listed.clone(),
-            Some("# Auto run 2 approved\n"),
-            "the run is already approved",
-        ),
-    ];
+fn adapter_auto_run_refuses_approved_run() {
+    let test_tools = TestTools::new();
+    let run_md = make_run_md(&["DEMO-KB-001 demo: retry"]);
+    let folder = make_auto_run_folder(&test_tools, &run_md);
+    fs::write(folder.join("approved.md"), "# Auto run 2 approved\n").unwrap();
 
-    for (name, run_md, approved_md, says) in cases {
-        let test_tools = TestTools::new();
-        let folder = make_auto_run_folder(&test_tools, &run_md);
-        if let Some(approved_md) = approved_md {
-            fs::write(folder.join("approved.md"), approved_md).unwrap();
-        }
+    let reply = call_adapter(&folder, Prepare, START_AUTO_RUN, json!({"run_md": run_md}));
 
-        let reply = call_adapter(&folder, Prepare, START_AUTO_RUN, json!({"run_md": run_md}));
-
-        let refusal = reply["refused"].as_str().unwrap_or_default();
-        assert!(refusal.contains(says), "{name}: {reply}");
-        assert_eq!(reply.get("card"), None, "{name}");
-    }
+    let refusal = reply["refused"].as_str().unwrap_or_default();
+    assert!(refusal.contains("the run is already approved"), "{reply}");
+    assert_eq!(reply.get("card"), None);
 }

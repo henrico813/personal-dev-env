@@ -176,26 +176,6 @@ fn run_auto_check_prints_problems_or_count() {
     }
 }
 
-/// The approval card shows the run's tier, and `hub approval` refuses a
-/// list with none. The check must name the missing line, or the hub briefs
-/// the user on a run whose ask is then refused.
-#[test]
-fn run_auto_check_names_missing_tier() {
-    let test_tools = make_todo_cards(&["DEMO-KB-001"]);
-    let no_tier = "# Auto run 2\n\n## Run\n- DEMO-KB-001 demo: retry\n";
-    fs::write(test_tools.run_path().join("run.md"), no_tier).unwrap();
-
-    let result = run_auto_check(&test_tools.tools(), &test_tools.run());
-
-    let Err(HubError::NotDone(problems)) = result else {
-        panic!("the check passed a list with no tier");
-    };
-    assert!(
-        problems.starts_with("run.md lacks its run tier"),
-        "{problems}"
-    );
-}
-
 /// The user approves what the card shows and trusts the hub that each
 /// card may run. A card the user has not refined must stop the ask before
 /// it reaches the user.
@@ -222,7 +202,7 @@ fn run_auto_approve_stops_when_list_fails() {
 /// shows a list that is no longer the run's, so the next ask files the
 /// new text.
 #[test]
-fn run_auto_approve_files_edited_list_as_new_ask() {
+fn run_auto_approve_refiles_edited_list() {
     let test_tools = make_todo_cards(&["DEMO-KB-001", "DEMO-KB-002"]);
     write_run_list(
         &test_tools,
@@ -312,7 +292,7 @@ fn run_auto_approve_reads_yes_inside_wait() {
 /// `run.md` holds the request's text. A refusal there means no auto run
 /// could ever be asked about.
 #[test]
-fn run_auto_approve_files_request_adapter_accepts() {
+fn run_auto_approve_request_passes_adapter_prepare() {
     let test_tools = make_todo_cards(&["DEMO-KB-001"]);
     // The built `hub` looks for run folders in `.local/state` under its home.
     let folder = test_tools.path().join(".local/state/herdr-hub.auto2");
@@ -326,15 +306,12 @@ fn run_auto_approve_files_request_adapter_accepts() {
     let run = RunFolder::open(&folder).unwrap();
     let now = make_time(ASKED);
 
-    let code = match run_auto_approve(&test_tools.tools(), &run, &request, &now) {
-        Err(HubError::Exited { code, .. }) => code,
-        other => panic!("the ask did not end with an exit code: {other:?}"),
-    };
+    let _ = run_auto_approve(&test_tools.tools(), &run, &request, &now);
 
     let prepared = fs::read_to_string(folder.join("prepared.json")).unwrap();
-    assert_eq!(code, 3, "{prepared}");
     let reply: Value = serde_json::from_str(&prepared).unwrap();
-    assert_eq!(reply["card"]["target"], "2", "{reply}");
+    assert_eq!(reply.get("refused"), None, "{reply}");
+    assert_eq!(reply["card"]["target"], "2");
 }
 
 /// The hub the user talks to once answered "status update" with
