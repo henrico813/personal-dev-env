@@ -9,7 +9,7 @@ description: Guides planning, making and reviewing changes to what
   Do not use it to add, move or rename a file, folder, command or
   capability, or to fix a tests/layers.rs failure; hub-organize owns
   those. Do not use it to run hub commands in a session; herdr-hub
-  owns that.
+  owns that. Load rust-development before it, since hub/ is Rust.
 metadata:
   scope: personal
 ---
@@ -37,8 +37,10 @@ nothing, since `make docs` rewrites tracked pages.
 
 1. Read `hub/AGENTS.md` for layout and check rules. Load the `hub-map`
    skill if you have not located the files yet. Load
-   `rust-development`, `behavior-focused-testing` and
-   `code-documentation` before editing Rust code, tests or comments.
+   `rust-development` before you plan, edit or review any change to
+   `hub/` code, since all of it is Rust. Load
+   `behavior-focused-testing` and `code-documentation` too when the
+   change covers tests or comments.
 2. Open the command file (`hub/src/commands/<capability>/<command>.rs`)
    for clap flags and flag help, `hub/src/commands/cli.rs` when
    changing command help text or the `hub --help` list, the matching
