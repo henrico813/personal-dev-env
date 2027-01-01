@@ -167,7 +167,7 @@ export interface BoardState {
   hidden: Map<QuestionId, number>;
   /** Waits answered or ended here since the last read started, by wait ID such as `sq:7`, with the hide time in ms. */
   hiddenWaits: Map<string, number>;
-  /** The open `/q` screen or `/qq` list, which redraws from each new read, or null. */
+  /** The open `/q` list, which redraws from each new read, or null. */
   screen: { refresh(): void } | null;
   /** Called after each good or failed read. */
   onRead: (state: BoardState) => void;
@@ -319,17 +319,6 @@ export function isWaitHidden(state: BoardState, wait: Wait): boolean {
 export function listVisibleQuestions(state: BoardState): Question[] {
   const questions = state.last?.questions ?? [];
   return questions.filter((question) => !state.hidden.has(formatQuestionId(question)));
-}
-
-/**
- * Returns what to tell a user who opens an answer screen with nothing
- * to show, or null when a question waits.
- */
-export function describeNoQuestions(state: BoardState): string | null {
-  if (state.last === null) return "board not read yet; try again soon";
-  if (listVisibleQuestions(state).length > 0) return null;
-  const failure = findQuestionsFailure(state.last);
-  return failure === null ? "No questions wait" : `questions not read: ${failure}`;
 }
 
 /**

@@ -185,8 +185,8 @@ questions.
 
 A hub can run in a program that shows the waiting questions itself.
 A hub in Pi (an agent program) with its regent extension does: regent
-draws a strip of the board above the chat, its `/q` screen steps
-through every wait, and its `/qq` list answers a question. Its system
+draws a strip of the board above the chat, and its `/q` list shows
+every wait and answers a question. Its system
 prompt then says its screen shows all that waits on the user. Pasting
 `hub waiting` output there repeats the screen, so:
 
@@ -201,12 +201,12 @@ prompt then says its screen shows all that waits on the user. Pasting
   DEMO-77". Never use a `Q` number, the card's own or the one
   `hub waiting` gave: the answer screens show neither, and only
   `/board` shows the second.
-- `/q` shows each wait that `hub waiting` lists, one per screen. A
+- `/q` lists each wait that `hub waiting` lists, one per row. A
   card or session question shows with its choices, and a flag wait
   with its saved text. The `apv`, `card`, `rev`, `tab` and fault
-  lines each get a screen too. Leave all of them out of your text.
-- On a flag wait, the user can press `x` in `/q`. The screen then
-  ends the wait with `hub unflag`, with the reason
+  lines each get a row too. Leave all of them out of your text.
+- On a flag wait, the user can press `x` in `/q`. After a confirm,
+  the list ends the wait with `hub unflag`, with the reason
   `ended by the user`, and sends your chat no message. Do not run
   `hub unflag` for it, and relay nothing.
 - When the user answers a session question in your chat, record it

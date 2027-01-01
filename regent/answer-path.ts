@@ -1,9 +1,9 @@
 /**
  * Wires the answer path into Pi. A timer reads the board, the strip, an
- * open `/q` or `/qq` screen and the hub's sidebar count follow, the
- * user picks an answer in `/q` or `/qq`, `saveAnswer` or
- * `saveSessionAnswer` saves it, `sendAnswerMessage` tells the hub
- * agent, and a new read follows. `/q` also runs `hub go` and
+ * open `/q` list and the hub's sidebar count follow, the user picks an
+ * answer in `/q`, `saveAnswer` or `saveSessionAnswer` saves it,
+ * `sendAnswerMessage` tells the hub agent, and a new read follows.
+ * `/q` also runs `hub go` and
  * `hub unflag` through `actOnWait`. `/qr` and `/ql` list the in-review
  * and active cards. `/qt` lists every todo card and starts one. `/qa`
  * lists the pending approval requests and runs the approval command
@@ -12,8 +12,8 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { openAnswerList } from "./answer-list.ts";
-import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
+import { openAnswerList, registerAnswerLine } from "./answer-list.ts";
+import type { AnswerActions } from "./answer-list-view.ts";
 import { openApprovalList } from "./approval-screen.ts";
 import { actOnWait, type PickedAnswer, PROMPT_LINE, saveAnswer, type SaveOutcome } from "./answers.ts";
 import { saveSessionAnswer, sendAnswerMessage } from "./answers.ts";
@@ -45,7 +45,7 @@ const BOARD_ENTRY = "regent-queue";
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`,
+ * Registers the board strip, `/q`, `/qr`, `/ql`, `/qt`, `/qa`,
  * `/board`, the answer line and the prompt line. Their help is
  * `ANSWER_HELP` in answer-help.ts.
  */
@@ -127,19 +127,11 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("q", {
-    description: "Go through all that waits on you, one per screen",
+    description: "List all that waits on you and act on one",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "q");
-      await openAnswerScreen(ctx, state, actions);
-      // Pi leaves the screen blank after a full-height screen closes, until the next redraw.
-      redrawStrip(true);
-    },
-  });
-  pi.registerCommand("qq", {
-    description: "Answer a waiting question from a list",
-    handler: async (args, ctx) => {
-      if (isHelpRequest(args)) return showHelp(pi, "qq");
       await openAnswerList(ctx, state, actions);
+      // Pi leaves the screen blank after a full-height screen closes, until the next redraw.
       redrawStrip(true);
     },
   });

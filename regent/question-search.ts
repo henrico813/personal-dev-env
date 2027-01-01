@@ -1,5 +1,5 @@
 /**
- * The search of the /q and /qq screens. It imports nothing from Pi, so
+ * The search of the /q list. It imports nothing from Pi, so
  * `node --test` runs its tests.
  */
 

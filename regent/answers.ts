@@ -22,7 +22,7 @@ export const ANSWER_MESSAGE_TYPE = "hub-answer";
  * `before_agent_start` for the turn that message starts.
  */
 export const PROMPT_LINE =
-  "This hub's screen shows all that waits on the user: a board strip and the /q and /qq screens. " +
+  "This hub's screen shows all that waits on the user: a board strip and the /q list. " +
   "Do not paste hub waiting output; name a question by its title and its card key or session.";
 
 /** `hub answer` reads and writes the card twice through `card`. */

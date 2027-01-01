@@ -1,45 +1,27 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board`
+ * The help sections for `/q`, `/qr`, `/ql`, `/qt`, `/qa`, `/board`
  * and the board strip's legend. Kept apart from `answer-path.ts`, which
  * needs Pi, so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qr`, `/ql`, `/qt`, `/qa`, `/board` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
-    usage: "go through all that waits, one a screen",
-    title: "/q: all that waits on you, one a screen",
+    usage: "list all that waits on you, act on one",
+    title: "/q: list all that waits on you, act on one",
     rows: [
-      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval, which /qa runs in this pane." },
-      { term: "a b c", text: "pick that choice" },
-      { term: "1 2 3", text: "pick by place, so 2 picks b" },
-      { term: "Enter", text: "pick the (rec) choice, or save a pick" },
-      { term: "t", text: "type an answer" },
-      { term: "g", text: "go to the session's tab, with hub go" },
-      { term: "x", text: "end a flag wait; Enter runs hub unflag, Esc keeps it" },
-      { term: "h l", text: "previous or next wait; Left and Right do too" },
-      { term: "j k", text: "scroll the question; Up and Down do too" },
-      { term: "/", text: "search the waits by card, title or text; Enter keeps the search, Esc clears it" },
-      { term: "r", text: "read the board again" },
+      { term: "", text: "Each wait of hub waiting gets a row: card and session questions, approvals, tabs, cards and pull requests to review, and hub faults. The picked wait's text shows under the list. On a question, Enter asks for a choice or Type an answer, then Yes saves it. On a tab, Enter goes to it with hub go. An approval shows its pde-pr-approve command, which /qa runs in this pane. The list then shows again with what still waits. A line that starts not saved: says why an answer was kept. The list follows the board while it is open. With nothing waiting it says so and stays open." },
+      { term: "j k", text: "pick a wait" },
+      { term: "Up Down", text: "pick a wait" },
+      { term: "Enter", text: "answer a question, or go to a tab" },
+      { term: "x", text: "end a flag wait; Yes runs hub unflag, No keeps it" },
+      { term: "/", text: "search by card, session, title or text; Enter keeps the search, Esc clears it" },
+      { term: "r", text: "read the board again now" },
       { term: "?", text: "close, and print this help" },
-      { term: "Esc", text: "go back, or close" },
-    ],
-  },
-  {
-    command: "qq",
-    usage: "pick a question from a list, then answer it",
-    title: "/qq: pick a question from a list, then answer it",
-    rows: [
-      { term: "", text: "After the question, pick a choice or Type an answer, then Yes saves it. The list then shows again with the questions that still wait. Esc or No on a question goes back to the list too. A line that starts not saved: says why an answer was kept. The list follows the board while it is open. With no question it says so and stays open. /q shows the other waits." },
-      { term: "j k", text: "pick a question" },
-      { term: "Up Down", text: "pick a question" },
-      { term: "Enter", text: "answer it" },
-      { term: "/", text: "search by card, title or text; Enter keeps the search, Esc clears it" },
-      { term: "?", text: "close, and print this help" },
-      { term: "Esc", text: "go back to the list, or close" },
+      { term: "Esc", text: "clear a kept search, or close" },
     ],
   },
   {

@@ -1,51 +1,63 @@
 /**
- * The /qq answer list. The user picks a waiting question from a list of
- * card keys and titles, which `/` searches, picks a choice or types an answer, and confirms
- * before it saves. The list then shows again, until Esc closes it, and
- * follows each board read while it is open. With no question it says so
- * and stays open. Its state and the steps of one answer are in
- * answer-list-view.ts, where tests reach them. Start with
+ * The /q wait list. The user picks a wait from a list of card keys,
+ * sessions and kinds, which `/` searches. On a question they pick a
+ * choice or type an answer, and confirm before it saves. Enter on a tab
+ * goes to it, and `x` ends a flag wait. The list then shows again, until
+ * Esc closes it, and follows each board read while it is open. With no
+ * wait it says so and stays open. Its state and the steps of one pick
+ * are in answer-list-view.ts, where tests reach them. Start with
  * `openAnswerList`.
  */
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { decodeKittyPrintable, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawQuestionList, moveSelection, refreshListView } from "./answer-list-view.ts";
-import type { AnswerActions } from "./answer-screen.ts";
-import type { BoardState, Question } from "./board.ts";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { decodeKittyPrintable, Key, matchesKey, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { type AnswerActions, type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawWaitList, type ListPick, moveSelection, refreshListView } from "./answer-list-view.ts";
+import { ANSWER_MESSAGE_TYPE, type AnswerDetails, findFlagSession } from "./answers.ts";
+import type { BoardState } from "./board.ts";
 import { BOTTOM_GROWING, countHalfRows } from "./answer-layout.ts";
 import { paint } from "./colors.ts";
 import { typeIntoSearch } from "./question-search.ts";
 
-/** Lists the waiting questions and saves an answer to each one picked, until the user closes the list. */
+/** Lists the waits and acts on each one picked, until the user closes the list. */
 export async function openAnswerList(
   ctx: ExtensionCommandContext,
   state: BoardState,
   actions: AnswerActions,
 ): Promise<void> {
   const screens = {
-    pickQuestion: (view: AnswerListView) => showQuestionList(ctx, state, view, actions),
+    pickWait: (view: AnswerListView) => showWaitList(ctx, state, view, actions),
     select: (title: string, options: string[]) => ctx.ui.select(title, options),
     input: (title: string, placeholder: string) => ctx.ui.input(title, placeholder),
     confirm: (title: string, message: string) => ctx.ui.confirm(title, message),
   };
-  await answerFromList(state, screens, (question, pick) => actions.saveAndTellHub(question, pick));
+  await answerFromList(state, screens, actions);
+}
+
+/** Draws the answer message in chat as one answer line. */
+export function registerAnswerLine(pi: ExtensionAPI): void {
+  pi.registerMessageRenderer<AnswerDetails>(ANSWER_MESSAGE_TYPE, (message) => {
+    const details = message.details;
+    if (details === undefined) return undefined;
+    const line = `answered '${details.title}' (${details.key}): ${details.label ?? details.text}`;
+    const note = details.note === null ? "" : `\n${paint("held", details.note)}`;
+    return new Text(line + note, 0, 0);
+  });
 }
 
 /**
- * Shows the questions as card key and title, with the picked one's full
- * text under them, in the bottom half of the pane. `/` searches the
- * list. It redraws from each board read while it is open. Enter
- * resolves with the picked question, Esc with null after it clears any
- * search, and `?` with null after it prints the help.
+ * Shows the waits by name and title, with the picked one's full text
+ * under them, in the bottom half of the pane. `/` searches the list. It
+ * redraws from each board read while it is open. Enter or `x` resolves
+ * with the pick, Esc with null after it clears any search, and `?` with
+ * null after it prints the help.
  */
-async function showQuestionList(
+async function showWaitList(
   ctx: ExtensionCommandContext,
   state: BoardState,
   view: AnswerListView,
   actions: AnswerActions,
-): Promise<Question | null> {
+): Promise<ListPick | null> {
   try {
-    return await ctx.ui.custom<Question | null>((tui, _theme, _keybindings, done) => {
+    return await ctx.ui.custom<ListPick | null>((tui, _theme, _keybindings, done) => {
       state.screen = {
         refresh(): void {
           refreshListView(view, state);
@@ -59,12 +71,12 @@ async function showQuestionList(
           // The note comes first, so a short screen cuts the keys and never the note.
           const note = drawListNote(view, width, paint);
           if (view.empty !== null) return [...note, ...drawEmptyList(view.empty, width, paint)].map(cut);
-          // Half the pane, or more when 5 questions and two rows of text need it.
+          // Half the pane, or more when 5 waits and two rows of text need it.
           const terminalRows = tui.terminal.rows;
-          // A save note takes rows of its own, so 5 questions still fit under it.
+          // A note takes rows of its own, so 5 waits still fit under it.
           const wanted = Math.max(countHalfRows(terminalRows), countNeededRows(view) + note.length);
           const rows = Math.max(1, Math.min(terminalRows, wanted) - note.length);
-          return [...note, ...drawQuestionList(view, width, rows, paint)].map(cut);
+          return [...note, ...drawWaitList(view, width, rows, paint)].map(cut);
         },
         invalidate(): void {},
         handleInput(data: string): void {
@@ -81,22 +93,26 @@ async function showQuestionList(
   }
 }
 
-/** Moves, opens, searches, shows help or closes. Esc clears a kept search before it closes. */
-function handleListKey(view: AnswerListView, state: BoardState, data: string, done: (picked: Question | null) => void, actions: AnswerActions): void {
+/** Moves, picks, searches, reads the board again, shows help or closes. Esc clears a kept search before it closes. */
+function handleListKey(view: AnswerListView, state: BoardState, data: string, done: (pick: ListPick | null) => void, actions: AnswerActions): void {
   const key = decodeKittyPrintable(data) ?? data;
+  const picked = view.waits[view.selected];
   if (key === "?") {
     // The list would hide help printed into the chat, so `?` closes it first.
     done(null);
-    actions.showHelp("qq");
+    actions.showHelp("q");
   } else if (key === "/") {
     view.search.typing = true;
+  } else if (key === "r") {
+    actions.readBoardNow();
   } else if (matchesKey(data, Key.escape) && view.search.query !== "") {
     clearListSearch(view, state);
   } else if (matchesKey(data, Key.escape)) {
     done(null);
   } else if (matchesKey(data, Key.enter)) {
-    const picked = view.questions[view.selected];
-    if (picked !== undefined) done(picked);
+    if (picked !== undefined) done({ screen: picked, action: "open" });
+  } else if (key === "x") {
+    if (picked !== undefined && findFlagSession(picked.wait) !== null) done({ screen: picked, action: "end" });
   } else if (key === "j" || matchesKey(data, Key.down)) {
     moveSelection(view, 1);
   } else if (key === "k" || matchesKey(data, Key.up)) {
@@ -117,7 +133,7 @@ function typeListSearch(view: AnswerListView, state: BoardState, data: string): 
   view.selected = 0;
 }
 
-/** Drops the search and shows every question again, still on the picked one. */
+/** Drops the search and shows every wait again, still on the picked one. */
 function clearListSearch(view: AnswerListView, state: BoardState): void {
   view.search.query = "";
   refreshListView(view, state);
