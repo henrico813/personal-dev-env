@@ -180,7 +180,7 @@ describe("drawQuestionList", () => {
     assert.ok(rows.every((row) => row.length <= 40));
   });
 
-  test("wide screen wraps picked text at 100 columns", async () => {
+  test("drawQuestionList wraps picked text at 100 columns", async () => {
     const question = { ...SAMPLE.questions[0], text: ["word ".repeat(60).trim()] };
     const view = makeListView(await makeSampleState({ questions: [question] }));
 

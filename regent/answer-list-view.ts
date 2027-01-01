@@ -117,10 +117,11 @@ export function moveSelection(view: AnswerListView, step: number): void {
 }
 
 /**
- * Draws the list on at most `rows` rows and `width` columns: a heading
- * such as `Questions 2 of 5`, the search line, a few rows of key and
- * title, a rule, the picked question's full text, and the keys. The
- * text gives up rows first when the screen is short.
+ * Draws the list on at most `rows` rows and `width` or 100 columns,
+ * whichever is less: a heading such as `Questions 2 of 5`, the search
+ * line, a few rows of key and title, a rule, the picked question's
+ * full text, and the keys. The text gives up rows first when the
+ * screen is short.
  */
 export function drawQuestionList(view: AnswerListView, width: number, rows: number, paint: Paint): string[] {
   const columns = Math.min(width, LIST_COLUMNS);
