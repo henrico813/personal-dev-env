@@ -89,9 +89,11 @@ struct RoutedModel {
 
 /// Starts the worker of a todo card from a handoff it writes, at
 /// `handoffs/YYYYMMDD-<key>-<role>.md` in the state folder, and adds
-/// the worker to the card's gate record before the launch. A dry run
-/// prints the handoff, or its path and the model with `json`, and
-/// moves no card, writes no handoff and starts no worker.
+/// the worker to the card's gate record before the launch. A failed
+/// gate-record write does not stop the start, since the worker's first
+/// `hub gate verify` adds it again. A dry run prints the handoff, or its
+/// path and the model with `json`, and moves no card, writes no handoff
+/// and starts no worker.
 ///
 /// # Errors
 ///
@@ -161,8 +163,6 @@ pub fn run_start(
 
     write_handoff(key, &handoff, &text)?;
     let wrote = format!("wrote {}", handoff.display());
-    // A failed write must not stop the start, since the worker's first
-    // `hub gate verify` adds it again.
     let gate_failure = add_worker_to_gate_record(tools, key, &name).err();
     let request = LaunchRequest {
         name,
