@@ -192,7 +192,10 @@ pub(crate) fn is_full_commit_id(id: &str) -> bool {
 /// when COMMIT is not a full ID, the worktree is gone or the
 /// repository lacks that commit. Only a full ID reaches git.
 pub(crate) fn find_commit_tree(worktree: &Path, commit: &str) -> Result<Option<String>, GitError> {
-    if !is_full_commit_id(commit) || !worktree.is_dir() {
+    if !is_full_commit_id(commit) {
+        return Ok(None);
+    }
+    if !worktree.is_dir() {
         return Ok(None);
     }
     let as_commit = format!("{commit}^{{commit}}");
