@@ -1,13 +1,16 @@
 """Pick each agent's model from its job kind, and log the pick.
 
 ``routing.json``, one folder up, maps each job kind to an effort and
-an ordered list of models per tool. A pick prints one JSON line with
-the first model the caller can use, its effort and a run ID. It adds
-one line to ``~/.local/state/pde/route.log``. ``audit`` later pairs
-that line with the subagent start that carries the run ID.
+an ordered list of models per tool. This machine's profile, a YAML
+file, may replace some of those fields, as ``apply_profile`` says. A
+pick prints one JSON line with the first model the caller can use, its
+effort and a run ID. It adds one line to
+``~/.local/state/pde/route.log``. ``audit`` later pairs that line with
+the subagent start that carries the run ID.
 
-Read ``main`` first, then ``pick_model``, ``check_machine`` and
-``audit_starts``, one per command. Their helpers follow them.
+Read ``main`` first, then ``load_routes``, then ``pick_model``,
+``check_machine`` and ``audit_starts``, one per command. Their helpers
+follow them.
 
 Examples:
     python3 pde_route.py plan-review --start opencode-subagent
@@ -19,12 +22,15 @@ Examples:
 
 Exit codes: 1 when no model is left, a ``--model`` name is not on
 this machine, ``check`` finds a kind with no model, or ``audit``
-flags a start. 2 for an unknown kind, a bad table, an unreadable
-model list, a Claude Code or Antigravity start on a kind with no
+flags a start. 2 for an unknown kind, a bad table or profile, an
+unreadable model list, a Claude Code or Antigravity start on a kind with no
 list for that tool, or an audit store that yields no start.
 
 Environment:
     PDE_ROUTE_TABLE: path of a table to read instead of routing.json.
+    PDE_ROUTE_PROFILE: path of a profile to read instead of
+        ``~/.config/pde/model-routing.yaml``. Unlike that file, it
+        must exist.
     PDE_ROUTE_TIMEOUT: seconds that replace every time limit on
         ``opencode``, ``claude`` and ``agy`` calls, such as the
         60-second probe.
@@ -55,7 +61,17 @@ STARTS = (
 )
 SUBAGENT_STARTS = ("opencode-subagent", "claude-agent")
 EFFORTS = ("none", "low", "medium", "high")
+# Only some models have xhigh or max, such as gemini-4-neon-xhigh in
+# agy, so only a name's own effort may ask for them.
+PINNED_EFFORTS = (*EFFORTS, "xhigh", "max")
 KIND_FIELDS = ("effort", "skills", "opencode", "claude", "agy")
+PROFILE_FIELDS = ("effort", "opencode", "claude", "agy")
+PROFILE_HELP = """\
+This machine's profile, ~/.config/pde/model-routing.yaml, changes the
+picks of routing.json on this machine only. Start one from
+profile.example.yaml in the model-routing skill. The skill's "Edit
+this machine's profile" section says how to change it.
+"""
 PROBE_SECONDS = 60.0
 REFRESH_SECONDS = 20.0
 REFRESH_TRIES = 15
@@ -97,16 +113,35 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if command == "check":
             parse_check_args(args[1:])
-            return check_machine(load_table(find_table_path()))
+            return check_machine(load_routes())
         if command == "audit":
             since = parse_audit_args(args[1:])
-            load_table(find_table_path())
+            load_routes()
             return audit_starts(since)
         pick_args = parse_pick_args(args)
-        return pick_model(pick_args, load_table(find_table_path()))
+        return pick_model(pick_args, load_routes())
     except RouteError as error:
         print(f"pde_route: {error}", file=sys.stderr)
         return error.code
+
+
+def load_routes() -> Table:
+    """Return the checked table with this machine's profile laid over it.
+
+    A machine with no profile at the usual path picks from the table
+    alone and needs no PyYAML.
+
+    Raises:
+        RouteError: With code 2 when the table or the profile is bad,
+            or a profile exists and PyYAML is missing.
+    """
+    table = load_table(find_table_path())
+    profile_path = find_profile_path()
+    named_by_variable = bool(os.environ.get("PDE_ROUTE_PROFILE"))
+    profile_exists = profile_path.exists()
+    if named_by_variable or profile_exists:
+        apply_profile(table, profile_path)
+    return table
 
 
 def pick_model(args: argparse.Namespace, table: Table) -> int:
@@ -152,7 +187,9 @@ def pick_model(args: argparse.Namespace, table: Table) -> int:
             groups = entry["opencode"]
         else:
             groups = [[name] for name in entry[tool_field]]
-        name, skipped = pick_table_model(groups, args, effort, models)
+        name, effort, skipped = pick_table_model(
+            groups, args, effort, models
+        )
         reason = "table"
     pick = format_pick(name, effort, args.start)
     append_log(
@@ -192,7 +229,8 @@ def check_machine(table: Table) -> int:
     for kind, entry in table.items():
         for group in entry["opencode"]:
             for name in group:
-                kinds_by_name.setdefault(name, []).append(kind)
+                base = strip_effort(name)
+                kinds_by_name.setdefault(base, []).append(kind)
     for name, kinds in kinds_by_name.items():
         if name not in listed:
             print(f"not on this machine: {name} ({', '.join(kinds)})")
@@ -200,11 +238,15 @@ def check_machine(table: Table) -> int:
         kind
         for kind, entry in table.items()
         if not any(
-            name in listed for group in entry["opencode"] for name in group
+            strip_effort(name) in listed
+            for group in entry["opencode"]
+            for name in group
         )
     ]
     for kind in empty:
         print(f"no model on this machine for kind {kind}")
+    if empty:
+        print(f"to fix, list models this machine has in {find_profile_path()}")
     return 1 if empty else 0
 
 
@@ -268,6 +310,7 @@ def parse_pick_args(args: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="pde_route.py",
         description="Pick an agent's model for a job kind.",
+        epilog=PROFILE_HELP,
     )
     parser.add_argument("kind", help="job kind from routing.json")
     parser.add_argument("--start", required=True, choices=STARTS)
@@ -329,6 +372,95 @@ def find_table_path() -> Path:
     return Path(__file__).resolve().parent.parent / "routing.json"
 
 
+def find_profile_path() -> Path:
+    """Return ``PDE_ROUTE_PROFILE``, or this machine's profile path."""
+    override = os.environ.get("PDE_ROUTE_PROFILE")
+    if override:
+        return Path(override)
+    config = find_xdg_dir("XDG_CONFIG_HOME", ".config")
+    return config / "pde" / "model-routing.yaml"
+
+
+def apply_profile(table: Table, path: Path) -> None:
+    """Replace each field the profile sets, kind by kind, in place.
+
+    A kind or field the profile leaves out keeps its table value, so a
+    kind added to routing.json later reaches every machine.
+
+    Raises:
+        RouteError: With code 2, naming the file, the kind and the
+            field, when the profile is unreadable or has a bad entry.
+    """
+    for kind, fields in read_profile(path).items():
+        problem = find_profile_problem(table, kind, fields)
+        if problem is None:
+            problem = find_entry_problem(table[kind] | fields)
+        if problem:
+            field, message = problem
+            raise RouteError(
+                2, f"bad profile {path}: kind {kind}, field {field}: {message}"
+            )
+        table[kind] = table[kind] | fields
+
+
+def read_profile(path: Path) -> dict[Any, Any]:
+    """Read the profile's YAML, where an empty file changes nothing.
+
+    Raises:
+        RouteError: With code 2 when PyYAML is missing, or the file is
+            unreadable or not a mapping.
+    """
+    try:
+        # Imported here, so a machine needs PyYAML only once it has a
+        # profile.
+        import yaml
+    except ImportError:
+        raise RouteError(
+            2,
+            f"cannot read the profile {path}: python3 has no yaml module; "
+            "install PyYAML, such as the python3-yaml package",
+        ) from None
+    try:
+        profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise RouteError(
+            2, f"cannot read the profile {path}: {error.strerror}"
+        ) from error
+    except UnicodeDecodeError as error:
+        raise RouteError(
+            2, f"bad profile {path}: it is not UTF-8 text"
+        ) from error
+    except yaml.YAMLError as error:
+        raise RouteError(2, f"bad profile {path}: {error}") from error
+    if profile is None:
+        return {}
+    if not isinstance(profile, dict):
+        raise RouteError(2, f"bad profile {path}: it must map kinds to fields")
+    return profile
+
+
+def find_profile_problem(
+    table: Table, kind: object, fields: object
+) -> tuple[str, str] | None:
+    """Return why a profile's kind cannot apply, as a field and a message.
+
+    A profile changes only kinds that routing.json has, and never their
+    skills, since skill-development's ``skill_check.py`` reads each
+    kind and its skills from routing.json.
+    """
+    if kind not in table:
+        known = ", ".join(table)
+        return "(kind)", f"is not in routing.json; known kinds: {known}"
+    is_mapping = isinstance(fields, dict)
+    if not is_mapping or not fields:
+        return "(entry)", "must map fields to values"
+    for field in fields:
+        if field not in PROFILE_FIELDS:
+            allowed = ", ".join(PROFILE_FIELDS)
+            return str(field), f"a profile sets only {allowed}"
+    return None
+
+
 def load_table(path: Path) -> Table:
     """Read the table and check each kind's fields.
 
@@ -380,7 +512,7 @@ def find_entry_problem(entry: object) -> tuple[str, str] | None:
         if not isinstance(group, list) or not group:
             return "opencode", "each group must be a non-empty list"
         for name in group:
-            if not isinstance(name, str) or not OPENCODE_NAME.fullmatch(name):
+            if not is_table_name(name, OPENCODE_NAME):
                 return "opencode", f"{name!r} is not a provider/model name"
     for field, pattern, what in (
         ("claude", CLAUDE_ALIAS, "a Claude Code alias"),
@@ -392,9 +524,18 @@ def find_entry_problem(entry: object) -> tuple[str, str] | None:
         if not isinstance(names, list) or not names:
             return field, "must be a non-empty list of names"
         for name in names:
-            if not isinstance(name, str) or not pattern.fullmatch(name):
+            if not is_table_name(name, pattern):
                 return field, f"{name!r} is not {what}"
     return None
+
+
+def is_table_name(name: object, pattern: re.Pattern[str]) -> bool:
+    """Report whether name fits pattern, with an optional ``#<effort>``."""
+    if not isinstance(name, str):
+        return False
+    base, has_pin, pinned = name.partition("#")
+    known_pin = not has_pin or pinned in PINNED_EFFORTS
+    return bool(pattern.fullmatch(base)) and known_pin
 
 
 def find_kind(table: Table, kind: str) -> dict[str, Any]:
@@ -411,14 +552,17 @@ def pick_table_model(
     args: argparse.Namespace,
     effort: str,
     models: "ModelList | AgyModelList | None",
-) -> tuple[str, list[dict[str, str]]]:
-    """Return the first usable name in the groups and each skipped one.
+) -> tuple[str, str, list[dict[str, str]]]:
+    """Return the first usable name, its effort and each skipped name.
 
     Args:
-        groups: The kind's groups for the start's tool, in order.
+        groups: The kind's groups for the start's tool, in order. A
+            name may end in ``#<effort>``, which replaces effort for
+            that name alone.
         args: The start and the ``--failed`` and ``--check-failed``
             names, each with any ``#`` suffix.
-        effort: The kind's effort, which a probe runs at.
+        effort: The kind's effort, for each name without its own
+            ``#<effort>``.
         models: The machine's OpenCode or Antigravity list, or None
             for Claude Code, whose aliases nothing lists.
 
@@ -430,36 +574,60 @@ def pick_table_model(
     check_failed = {strip_effort(name) for name in args.check_failed}
     skipped: list[dict[str, str]] = []
     for group in groups:
-        listed_names = [add_tool_effort(n, effort, args.start) for n in group]
-        group_failed = any(
-            name in check_failed for name in group + listed_names
-        )
-        for name, listed_name in zip(group, listed_names):
+        choices = [TableName(name, effort, args.start) for name in group]
+        group_failed = any(choice.is_in(check_failed) for choice in choices)
+        for choice in choices:
             if group_failed:
                 reason = "its group failed a check"
-            elif name in failed or listed_name in failed:
+            elif choice.is_in(failed):
                 reason = "failed"
-            elif models is not None and not models.contains(listed_name):
+            elif models is not None and not models.contains(choice.listed):
                 reason = "not on this machine"
             elif args.start.endswith("-cli") and not probe_model(
-                args.start,
-                choose_probe_name(name, listed_name, args.start, effort),
+                args.start, choice.choose_probe_name()
             ):
                 reason = "did not answer"
             else:
-                return name, skipped
-            skipped.append({"model": name, "reason": reason})
+                return choice.base, choice.effort, skipped
+            skipped.append({"model": choice.name, "reason": reason})
     lines = "".join(f"\n  {s['model']}: {s['reason']}" for s in skipped)
-    raise RouteError(1, f"no model left for kind {args.kind}:{lines}")
+    raise RouteError(
+        1,
+        f"no model left for kind {args.kind}:{lines}\n"
+        f"to change its models on this machine, edit {find_profile_path()}",
+    )
 
 
-def choose_probe_name(
-    name: str, listed_name: str, start: str, effort: str
-) -> str:
-    """Return the name a probe passes to ``-m`` or ``--model``."""
-    if start == "opencode-cli":
-        return add_effort(name, effort)
-    return listed_name
+class TableName:
+    """One name from a kind's list, in each spelling a pick needs.
+
+    Attributes:
+        name: The name as the table or profile writes it, such as
+            ``gemini-4-neon#xhigh``.
+        start: The tool that will start the agent.
+        base: The name without its ``#<effort>``.
+        effort: The name's own effort, else the kind's.
+        listed: The name as the start's model list spells it, such as
+            ``gemini-4-neon-xhigh`` under ``agy-cli``.
+    """
+
+    def __init__(self, name: str, kind_effort: str, start: str) -> None:
+        """Split off any ``#<effort>`` and spell the name for start."""
+        self.name = name
+        self.start = start
+        self.base, _, pinned = name.partition("#")
+        self.effort = pinned or kind_effort
+        self.listed = add_tool_effort(self.base, self.effort, start)
+
+    def is_in(self, names: set[str]) -> bool:
+        """Report whether names holds this name, with or without effort."""
+        return self.base in names or self.listed in names
+
+    def choose_probe_name(self) -> str:
+        """Return the name a probe passes to ``-m`` or ``--model``."""
+        if self.start == "opencode-cli":
+            return add_effort(self.base, self.effort)
+        return self.listed
 
 
 def pick_user_model(

@@ -21,9 +21,10 @@ It exits with 0 without an error, 1 with one, and 2 for bad arguments.";
 pub(crate) const BASE: &str = "Your task's start; defaults to the branch start";
 
 pub(crate) const CHECK_COMMENTS: &str = "\
-Checks the comments and function names in each Go, Python and Rust
-file changed since the base, and writes nothing. Without a base, it
-checks the changes since the branch split from main. result holds:
+Checks the comments, function names and long conditions in each Go,
+Python and Rust file changed since the base, and writes nothing.
+Without a base, it checks the changes since the branch split from
+main. result holds:
 
   failures     Fix each one, then run the check again.
   reported     Findings that do not fail. List each one in your
@@ -36,8 +37,8 @@ or null), the rule it breaks, a detail such as the filler phrase (or
 null), and the sentence of the code-documentation skill that the rule
 checks. A reported finding's note says why it does not fail: approved
 (the user approved this text), existing (the text or function was
-there at the base), header (a license header) or report_only (the
-rule never fails).
+there at the base), header (a license header) or report_only (this
+finding never fails).
 
 error means the check did not run, such as for a file that does not
 parse; do what its message says. next is make_feedback_request_list

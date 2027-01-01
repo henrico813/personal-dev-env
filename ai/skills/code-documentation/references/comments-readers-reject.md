@@ -15,6 +15,7 @@ Readers will also reject comments that aren't written in
 - [A sample name used as if known](#a-sample-name-used-as-if-known)
 - [Jargon where a plain word works](#jargon-where-a-plain-word-works)
 - [No reason the code exists](#no-reason-the-code-exists)
+- [A comment under a doc comment](#a-comment-under-a-doc-comment)
 
 ## A variable name used as a word
 
@@ -57,3 +58,29 @@ the reader asking why it is there.
 - Bad: "Deliver a real signal or the requested write error."
 - Better: "Fail one file save, so the test can check that every file
   goes back."
+
+## A comment under a doc comment
+
+A comment inside a function or type that adds to its doc comment
+splits one description in two, and the reader of the doc comment
+misses the half inside.
+
+Bad, since the field comment adds to the type's doc comment:
+
+```go
+// Holds what one export run writes.
+type Batch struct {
+	// The rows to write. Flush reads them, never the source table.
+	Rows []Row
+}
+```
+
+Better:
+
+```go
+// Holds the rows one export run writes, which Flush reads in place of
+// the source table.
+type Batch struct {
+	Rows []Row
+}
+```

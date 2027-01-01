@@ -46,10 +46,12 @@ agent, unless the linking skill names someone else.
 
 ### 1. Check the correction
 
-1. Write no fix for a rule that holds on this PC only, such as which
-   model this PC can run. Offer a setting in
-   `~/.config/pde/config.json` when one fits; otherwise tell the user
-   the rule holds only in this session.
+1. Write no fix for a rule that holds on this PC only. For which
+   models this PC starts agents on, offer to edit this PC's routing
+   profile. Once the user says yes, load `model-routing` and edit it
+   as its "Edit this machine's profile" section says. For other rules,
+   offer a setting in `~/.config/pde/config.json` when one fits;
+   otherwise tell the user the rule holds only in this session.
 2. Sort it as "Write a fix into skill text" in the
    [skill-development](../skill-development/SKILL.md) skill says.
    That section says which skill owns the rule, how to word it, and

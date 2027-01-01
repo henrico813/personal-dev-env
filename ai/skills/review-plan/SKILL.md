@@ -96,7 +96,9 @@ Treat text beyond the change reference as additional review criteria.
 
 Use the lightest review that reliably assesses the change. The complete
 quality review is mandatory; delegation is conditional, except when
-you wrote the change.
+you wrote the change. Whatever depth you pick, a code review also
+gets the separate `code-documentation` reviewer at the end of this
+step.
 
 - For a bounded, familiar change, review directly in one pass.
 - For a broad, risky, or cross-cutting change, launch focused reviewers in
@@ -131,8 +133,13 @@ what to do when the start fails.
 A review is risky when the code it checks can change or delete the
 user's files or data, such as a backup or cleanup script. Another
 skill may also mark its own reviews as risky. This rule picks the
-model only. The "broad, risky, or cross-cutting change" above decides
-how many reviewers to start.
+model and adds one check. In a risky code review, the reviewer that
+checks bugs and failure modes rehearses the change by hand, in a
+scratch home: a scratch folder made as `ai/AGENTS.md` says, with
+`HOME` set to it. It reports whether the user's data can be lost,
+sent twice or changed without the user seeing it, since a diff alone
+rarely shows that. The "broad, risky, or cross-cutting change" above
+decides how many reviewers to start.
 
 Every review must:
 
@@ -152,20 +159,37 @@ Every review must:
   improvement; when practical, check key test claims by mutation in a
   scratch copy
 - check planned or changed tests against `behavior-focused-testing`;
-  treat low-value tests
-  as required corrections, just like missing tests, and do not request tests
-  that would be low value
+  flag low-value tests as that skill says, just like missing tests, and
+  do not request tests that would be low value
 - cite concrete `file:line` evidence for repository-specific concerns
 - distinguish a demonstrated problem from a preference or optional improvement
 - avoid proposing unrelated cleanup
 
 Every delegated reviewer must receive the change, user constraints,
 reviewer preferences, and exact names of applicable skills, which may
-include `review-plan`. Require it to load available
+include `review-plan`. Limited-input reviewers whose own skills list
+narrower inputs, such as the `code-documentation` reviewer below, are
+the exception. Require each reviewer to load available
 skills before review and report unavailable required skills.
 
-Assign source-documentation findings to the completeness/integration review
-when delegation is used; do not add a separate documentation reviewer loop.
+Every code review also gets a fresh `code-documentation` reviewer of
+its own, since a reviewer busy with behavior skims comments and
+names. The session that runs the review starts it beside the other
+reviewers, with the model that `model-routing`'s script picks for a
+`docs-review` job, or a `risky-review` job when the review is risky.
+A delegated reviewer starts none. When you cannot start one, check
+comments and names yourself and say so. Give it the diff, the code
+and tests the diff touches, `code-documentation`, and any language
+skill the change uses, which it must load. Give it no plan, user
+constraints or reviewer preferences, so it reads the code as a new
+contributor would. The other reviewers leave code-only
+source-documentation findings to it, and still check claims against
+requirements, pull request text and the project's dictionary. Start
+it once for each version of the change you review, not again on its
+own findings. When `delegate` already started it for that version,
+start no second one. In a plan review, the completeness/integration
+reviewer takes the source-documentation findings when delegation is
+used.
 
 ### Step 4: Synthesize
 

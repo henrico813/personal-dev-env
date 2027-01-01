@@ -1,0 +1,28 @@
+# An example of one machine's model routing profile.
+#
+# Copy it to ~/.config/pde/model-routing.yaml. The blocks below are
+# commented out; write your own kinds under them. The model-routing
+# skill's "Edit this machine's profile" section says how to change a
+# kind.
+#
+# A kind's fields, each optional:
+#   effort:   none, low, medium or high, for each model of the kind.
+#   opencode: groups of provider/model names, for OpenCode starts.
+#   claude:   Claude Code aliases, such as opus, for Claude Code starts.
+#   agy:      Antigravity names without their effort, for agy starts.
+# A name may end in #<effort>, with no space before the #, to give
+# that model its own effort: none, low, medium, high, xhigh or max.
+
+# Antigravity starts plan writers on Gemini Neon at xhigh, and on Opus
+# when agy lacks Neon.
+# plan-write:
+#   agy:
+#     - gemini-4-neon#xhigh
+#     - claude-opus-5-5
+
+# OpenCode starts code reviewers on GPT-6 Sol, from OpenAI or else
+# OpenRouter, then escalates to Opus from Claude Code or else Copilot.
+# code-review:
+#   opencode:
+#     - [openai/gpt-6-sol, openrouter/openai/gpt-6-sol]
+#     - [claude-code/claude-opus-5-5, github-copilot/claude-opus-5.5]

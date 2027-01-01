@@ -217,6 +217,16 @@ describe("drawQuestionList", () => {
     assert.ok(rows.every((row) => row.length <= 40));
   });
 
+  test("drawQuestionList wraps picked text at 100 columns", async () => {
+    const question = { ...SAMPLE.questions[0], text: ["word ".repeat(60).trim()] };
+    const view = makeListView(await makeSampleState({ questions: [question] }));
+
+    const rows = drawQuestionList(view, 200, 16, paintNothing);
+
+    assert.ok(rows.some((row) => row.length > 90));
+    assert.ok(rows.every((row) => row.length <= 100));
+  });
+
   test("cuts long text, keeping the keys row", async () => {
     const view = makeListView(await makeSampleState());
 

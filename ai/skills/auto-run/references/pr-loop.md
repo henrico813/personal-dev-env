@@ -70,26 +70,28 @@ A pull request has a T3 reason when it:
 - changes one of the user's rules: a skill file, `ai/AGENTS.md`,
   `CLAUDE.md` or the front hub's `rules.md`, the user's rules file in
   the front hub's run folder, which no pull request shows
-- has code that changes or deletes the user's files or data, or
-  enforces a permission, approval or safety check
+- is risky by the rule in `review-plan`'s Step 3, such as code that
+  changes or deletes the user's files or data
+- has code that enforces a permission, approval or safety check
 
 Write each pull request's tier on the item's page and in your status
 file. Each tier gets these reviews from fresh reviewers. A fresh
-reviewer never wrote the plan or code it reviews:
+reviewer never wrote the plan or code it reviews. T2 and T3 reviews
+are risky reviews, as `review-plan`'s Step 3 lets a skill mark its
+own. Each `-review` name below is the job kind that `model-routing`'s
+script takes to pick the reviewer's model:
 
 | Tier | Plan review, before build | Code review, after build and before the request is filed |
 | --- | --- | --- |
-| T1 | One reviewer for `review-plan`, `code-documentation`, `behavior-focused-testing` and the domain skills, on the review model. | One reviewer for `review-plan` and the language skills, on the review model. |
-| T2, T3 | One reviewer per skill, every one on the strongest model: `review-plan` with the language skills, `code-documentation`, `behavior-focused-testing`, and each other domain skill the change names, such as `skill-development` for skill text. | The same reviewers, every one on the strongest model. The `review-plan` reviewer checks data safety. |
+| T1 | One reviewer for `review-plan`, `code-documentation`, `behavior-focused-testing` and the domain skills, as a `plan-review` job. | One reviewer for `review-plan` and the language skills, as a `code-review` job. |
+| T2, T3 | One reviewer per skill, each a `risky-review` job: `review-plan` with the language skills, `code-documentation`, `behavior-focused-testing`, and each other domain skill the change names, such as `skill-development` for skill text. | The same reviewers, each a `risky-review` job. |
 
-Every pull request, in any tier, gets a fresh
-`code-documentation` reviewer and a fresh `behavior-focused-testing`
-reviewer in its code review, before the user sees it. They run on
-the review model for T1, never on the cheap model, and on the
-strongest model for T2 and T3, as `model-routing` names the roles.
-Language skills
-get no reviewer of their own: you load them while you build, and the
-`review-plan` reviewer loads them.
+Every pull request, in any tier, gets a fresh `code-documentation`
+reviewer in its code review, as `review-plan` says, and a fresh
+`behavior-focused-testing` reviewer, as that skill says, before the
+user sees it. Each picks its model as its own skill says. Language
+skills get no reviewer of their own: you load them while you build,
+and the `review-plan` and `code-documentation` reviewers load them.
 
 ## The loop
 
@@ -97,8 +99,9 @@ Run every step for one pull request before its child starts
 building. Planners and reviewers run no test suites or linters, since
 a script runs them once per plan version. Before an agent reviews a
 plan version, the local model runs the suites on it once, as
-build.md's Run the suites once per plan version says. Reviewers read
-that summary and run at most the one test a finding needs. Every job
+build.md's Run the suites once per plan version says. Reviewers who
+get that summary read it and run at most the one test a finding
+needs. Every job
 a script checks goes to the local model first, as build.md's Send
 script-checked jobs to the local model says.
 
@@ -117,9 +120,8 @@ script-checked jobs to the local model says.
    it to the planner as its base.
    Run build.md's Set up a PR's folder as soon as the plan file
    exists, since the setup reads the plan's key. Until then, the
-   first planner writes its report to a folder you make with
-   `mktemp -d ~/.local/state/pde-work.XXXXXX`. Give the plan its
-   tier as Review tiers says.
+   first planner writes its report to a scratch folder you make as
+   `ai/AGENTS.md` says. Give the plan its tier as Review tiers says.
 2. **Plan review.** Fresh reviewers review the plan before build, as
    Review tiers says for its tier, with prompts.md's Fresh plan
    review. Check each required fix yourself, against the code or
@@ -148,58 +150,54 @@ script-checked jobs to the local model says.
    and start a new planner for the fixes. Run the design check on the
    revised plan, then commit its tree as one fix commit. When the
    revised plan's tier is higher, run the code review of the new tier
-   before the final pass. Delete a test only when a reviewer's
-   finding names it and names the test that still covers its
-   behavior.
+   before the final pass. Delete a test only as
+   `behavior-focused-testing` says.
 6. **Final pass.** Run the suites on the plan's last version, as
    build.md says, and the comment checker and any comparison script
    the plan names, with output to a log in the PR folder. Read only
    the summary lines. A `plant` line puts one bug back into the code
    and passes only when a test fails; common.md's Reviewers also get
-   shows its form. For each deleted test, write a `plant` line for
-   the bug it caught, run by the test the reviewer named, in a `.md`
-   file in the PR folder. Then run build.md's Put back the bugs, and
+   shows its form. For each deleted test whose finding names the
+   test that still covers it, write a `plant` line that puts back the
+   bug the deleted test caught and runs the covering test. Put it in
+   a `.md` file in the PR folder. Then
+   run build.md's Put back the bugs, and
    send each `FAIL` line to a new planner as a fix. Handle each
    `stale` line yourself, as build.md says. The local model runs
    these scripts, as build.md's Send script-checked jobs to the local
    model says.
-7. **Ship.** You or the review model write the pull request text,
-   never the cheap model. `msg lint` cannot tell whether it reads
-   well, so read it yourself and rewrite it until it says who is
-   affected and why, gives the final pass's real numbers, uses plain
-   words and follows `git-messages` item 5 on pull request text for
-   a reader who missed the work. Since ship.sh pushes, first get the
-   privacy review in pull-request Guardrail 5, with
-   `"$REMOTE/$PARENT"` as BASE and `$D/FILE` as the PR message file.
-   Then run build.md's ship
+7. **Ship.** Write the pull request text by `pull-request` and
+   `git-messages`, yourself or as a `pr-text` job from
+   `model-routing`. `msg lint` cannot tell whether it reads well, so
+   read it yourself, and check that Testing gives the final pass's
+   real numbers. Since ship.sh pushes, first get the privacy review
+   in pull-request Guardrail 5, with `"$REMOTE/$PARENT"` as BASE, the
+   commit the review scans from, and `$D/FILE` as the PR message
+   file. After the first push, BASE is
+   `"$REMOTE/$BR"`. Then run build.md's ship
    script. It stops when the branch's tree differs from the plan, the
    text is bad, a check fails, the branch is wrong, the parent moved
    or the branch is already pushed. It squashes onto the parent,
    pushes, and stops.
-   Try the pushed commit with build.md's Check a deploy, as
-   pull-request Guardrail 4 says, but never
-   install into the real home during a run: other workers install
-   too, and the last install wins. Try a skill change with
-   `vibe run --skills ai/skills`, as Guardrail 4 says, since it never
-   touches the shared install in the real home. A change to a workflow
-   skill, one marked `pde-workflow: "true"`, has no try during a run,
-   since Vibe leaves those out and only an install reaches them: write
-   its try line as `not run` with that reason, a check that cannot
-   apply, as `herdr-hub` allows. Try any other change from
-   the worktree, or in a scratch home from
-   `mktemp -d ~/.local/state/pde-work.XXXXXX`; a change that
-   adds a dependency or a build step gets the scratch home install,
-   cleanup included, since CI does not build tools the installer's
-   way. In a brief for an agent that tries it, name the folder in
-   every command, as in `git -C <worktree>`. Take `git status --short`
-   of the main checkout both before that agent starts and after it
-   ends, and move into the PR folder only the files that showed up
-   while it ran. Add the result, and where it ran, as a try line of
-   the checks list in Testing in `$D/FILE`, as `git-messages` item 5
-   says. Write the same line, starting with the
-   pushed commit's full hash, to `tested` in the PR folder. The try
-   line changed `$D/FILE`, so get a new privacy review, with
-   `"$REMOTE/$BR"` as BASE, and update its line in Testing.
+   Try the pushed commit with build.md's Check a deploy, as pull-request
+   Guardrail 4 says, but never install into the real home during a run:
+   other workers install too, and the last install wins. So a workflow
+   skill change, which only an install reaches, has no try during a run:
+   write its try line as `not run` with that reason, a check that cannot
+   apply, as `herdr-hub` allows. Try a change that is not a skill from
+   the worktree, or in a scratch home made as `ai/AGENTS.md` says. A
+   change that adds a dependency or a build step gets the scratch home
+   install, cleanup included, since CI does not build tools the
+   installer's way. In a brief for an agent that tries it, name the
+   folder in every command, as in `git -C <worktree>`. Take
+   `git status --short` of the main checkout both before that agent
+   starts and after it ends, and move into the PR folder only the files
+   that showed up while it ran. Add the result, and where it ran, as a
+   try line of the checks list in Testing in `$D/FILE`, as
+   `git-messages` item 5 says. Write the same line, starting with the
+   pushed commit's full hash, to `tested` in the PR folder. The try line
+   changed `$D/FILE`, so get a new privacy review, with `"$REMOTE/$BR"`
+   as BASE, and update its line in Testing.
    Then file the request:
    - Read whether the user is away with the command in common.md's
      The run. While it says `user away`, or prints neither state, do
@@ -244,14 +242,15 @@ script-checked jobs to the local model says.
 8. **Queue the comment review.** The comment review is the user's
    review of the pull request's new and changed code comments, one
    per screen in glimmer, before the pull request merges. For the
-   bottom pull request of a stack, follow `comment-review` in its
-   worktree now, whether or not the user is away: `check-comments`,
-   `make-feedback-request-list`, with an `--input` file of change
-   requests for approved comments to change, your Agent Suggestions,
-   and `send-agent-suggestions`. For a child, run nothing yet: put
-   its worktree and those commands on the item's page, keep its input
-   file in its PR folder, and run them after the hub says the user
-   answered the parent's comment review.
+   bottom pull request of a stack, follow `comment-review` starting
+   at `check-comments` in its worktree now, whether or not the user
+   is away; skip its fresh-reviewer pass, since Code review already
+   ran the fresh `code-documentation` reviewer and the branch is
+   pushed. For a child, run nothing yet: put its worktree on the
+   item's page, keep its `--input` file, the change requests for
+   approved comments that `comment-review` has you write, in its PR
+   folder, and follow `comment-review` from `check-comments` after
+   the hub says the user answered the parent's comment review.
 
 Right before each pull request's build script, run build.md's Move a
 PR's base. It fetches the parent branch, sets the plan's
@@ -394,15 +393,13 @@ its entries parked.
 
 ## Deciding things yourself
 
-- Decide minor things, say so in your report, and record them in the
+- Decide minor choices as `ai/AGENTS.md` says, and record them in the
   plan's notes as `orchestrator-proposed`. A failed build command, a
   failed check and a declined request are never minor.
 - When reviewers disagree, pick one, and tell the planner which and
   why.
-- Each test checks only what its name says, in the pull request that
-  owns the behavior. A miss is a required correction, as
-  `behavior-focused-testing` says. Never move a test into a child
-  pull request.
+- Keep each test in the pull request that owns its behavior, and
+  never move a test into a child pull request.
 - A question that blocks one pull request parks only that pull
   request; keep building the others. Put non-blocking questions on
   the item's page as "your call".
@@ -430,30 +427,21 @@ its entries parked.
 
 ## Never
 
-- Answer an approval request, run `pde-pr-approve` or set
-  `PDE_GH_WRITE`.
 - Send a merge or pull request edit request before common.md's
   Limits allows it.
-- Push, file an open request or send a `pr edit` before a privacy
-  review of the change and its text reports zero hits, as
-  pull-request Guardrail 5 says. Its setting may skip the review.
-  After the first push, BASE is `"$REMOTE/$BR"`.
-- Edit a comment the user approved. Ask for the change as the
-  `comment-review` skill says.
-- Amend or squash a branch that is pushed or that another branch
-  stacks on; add a commit instead. The `pull-request` skill forbids
-  it.
+- Push, file an open request or send a `pr edit` before the privacy
+  review that Ship gives.
+- Edit a comment the user approved, the comment approvals file or a
+  `.code-comments.json`, other than as `comment-review` says.
+- Amend or squash a branch that another branch stacks on, since the
+  child's branch still holds the old commits; add a commit instead.
+  `pull-request` forbids it for a pushed branch too.
 - Make a commit on a pull request's branch that you do not push, or
   try or hand the user a commit that is not pushed.
-- Delete a test without a reviewer's finding that names the test still
-  covering its behavior.
+- Delete a test other than as `behavior-focused-testing` says.
 - Let an agent review its own plan or code.
 - Hand-edit a plan's diffs or the branch's files. Every build commit
   comes from `planner export`.
-- Create, copy, edit or commit a `.code-comments.json`.
-- Make a folder in `/tmp`, or remove a fixed `/tmp` path. Every
-  agent works in its own folder from
-  `mktemp -d ~/.local/state/pde-work.XXXXXX`.
 
 ## Your last report
 

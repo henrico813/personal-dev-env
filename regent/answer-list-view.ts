@@ -12,7 +12,7 @@ import { type BoardState, describeNoQuestions, formatQuestionId, listVisibleQues
 import type { Paint, Question, SessionQuestion } from "./board.ts";
 import type { ColorKind } from "./colors.ts";
 import { wrapWords } from "./help.ts";
-import { PHONE_COLUMNS } from "./queue.ts";
+import { LIST_COLUMNS } from "./queue.ts";
 import { drawSearchLine, makeSearch, matchesSearch, type SearchState } from "./question-search.ts";
 
 /** The last option of the choice list, which opens a text box. */
@@ -155,13 +155,14 @@ export function moveSelection(view: AnswerListView, step: number): void {
 }
 
 /**
- * Draws the list on at most `rows` rows and `width` columns: a heading
- * such as `Questions 2 of 5`, the search line, a few rows of key and
- * title, a rule, the picked question's full text, and the keys. The
- * text gives up rows first when the screen is short.
+ * Draws the list on at most `rows` rows and `width` or 100 columns,
+ * whichever is less: a heading such as `Questions 2 of 5`, the search
+ * line, a few rows of key and title, a rule, the picked question's
+ * full text, and the keys. The text gives up rows first when the
+ * screen is short.
  */
 export function drawQuestionList(view: AnswerListView, width: number, rows: number, paint: Paint): string[] {
-  const columns = Math.min(width, PHONE_COLUMNS);
+  const columns = Math.min(width, LIST_COLUMNS);
   const total = view.all.length;
   const count = view.questions.length === total ? `${total}` : `${view.questions.length} of ${total}`;
   const searchLine = drawSearchLine(view.search);
@@ -226,12 +227,12 @@ function cutTo(text: string, columns: number): string {
 
 /**
  * Returns the screen that stands in for the list when no question
- * waits, wrapped at `width` or 40 columns, whichever is less. It gives
+ * waits, wrapped at `width` or 100 columns, whichever is less. It gives
  * `reason`, such as `No questions wait`, points to `/board` for the
  * other waits and ends with the keys.
  */
 export function drawEmptyList(reason: string, width: number, paint: Paint): string[] {
-  const columns = Math.min(width, PHONE_COLUMNS);
+  const columns = Math.min(width, LIST_COLUMNS);
   const keys = wrapWords(EMPTY_KEYS, columns, "").map((line) => paint("quiet", line));
   return [...wrapWords(reason, columns, ""), ...wrapWords(OTHER_WAITS, columns, ""), ...keys];
 }
@@ -243,7 +244,7 @@ export function drawEmptyList(reason: string, width: number, paint: Paint): stri
 export function drawListNote(view: AnswerListView, width: number, paint: Paint): string[] {
   const note = view.note;
   if (note === null) return [];
-  return wrapWords(note.text, Math.min(width, PHONE_COLUMNS), "").map((line) => paint(note.kind, line));
+  return wrapWords(note.text, Math.min(width, LIST_COLUMNS), "").map((line) => paint(note.kind, line));
 }
 
 /**

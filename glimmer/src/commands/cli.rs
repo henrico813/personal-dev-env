@@ -26,7 +26,7 @@ use crate::steps::make_feedback_request_list::ChangeRequest;
 #[command(name = "glimmer", about = help_text::ABOUT, after_help = help_text::GLIMMER)]
 pub enum Command {
     #[command(
-        about = "Checks the agent's comments (step 2)",
+        about = "Checks comments, names and conditions (step 2)",
         after_help = help_text::CHECK_COMMENTS
     )]
     CheckComments {

@@ -405,12 +405,12 @@ mod send_agent_suggestions {
         use_test_waiting_list();
         let repo = make_repo();
         let dir = repo.path();
-        let body = "\n\t// Holds the lock.\n\tlock()\n";
+        let body = "\n\tprepare()\n\t// Holds the lock.\n\tlock()\n";
         write_store(dir, "// Saves it.\n", body);
         commit_all(dir);
         // The user noted the function's comment and kept the comment inside it.
         let saves = request_json(1, Some("SaveAnswer"), "// Saves it.\n", 3);
-        let holds = request_json(2, None, "\t// Holds the lock.\n", 5);
+        let holds = request_json(2, None, "\t// Holds the lock.\n", 6);
         let feedback = json!({"1": {"note": "Say what it saves."}, "2": {"answer": "keep"}});
         save_review(
             dir,
