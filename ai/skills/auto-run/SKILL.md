@@ -7,9 +7,9 @@ description: Runs an auto run, in which a separate hub works a list of
   when the user asks for an auto run, asks to build several pull
   requests of an approved roadmap without reviewing each step, such as
   "build the rest of the roadmap overnight", or a handoff makes this
-  session an auto run's hub or worker. To start one session, use
-  herdr-handoff; for one task an agent does and you review, use
-  delegate.
+  session an auto run's hub or worker, or a review session. To start
+  one session, use herdr-handoff; for one task an agent does and you
+  review, use delegate.
 metadata:
   pde-workflow: "true"
   scope: personal
@@ -30,6 +30,8 @@ auto hub is a new session that starts the workers, reads their
 reports and never messages the user. Each worker builds one card's
 pull requests by [references/pr-loop.md](references/pr-loop.md). Both
 hubs follow `herdr-hub`; this skill says what differs in a run.
+Where a card's project has a gate, its worker also starts review
+sessions, which [references/gate.md](references/gate.md) defines.
 
 The user's rules for every run:
 
@@ -391,6 +393,11 @@ hub has sent its end brief; wait for that brief, then run it again.
    - In a T1 run, the worker asks no question that Plans that wait
      would stop a T2 or T3 run for. It takes its recommendation and
      records it, as Plans that wait says. That choice is not a pick.
+   - In each of these three cases, do what `herdr-hub`'s gate.md
+     says, and list each card the gate holds in the end brief:
+     - a report from a review session;
+     - a report on a gated card's promote, or on its refusal;
+     - a `blocked` report that names `correction limit reached`.
 9. After each report, run `hub auto now --run "<run folder>"` so
    `brief-now.md` stays current. When the front hub says a skill
    changed, tell each running worker to load it again. When finding
@@ -420,6 +427,9 @@ hub has sent its end brief; wait for that brief, then run it again.
     - for each held pull request, what to do after its parent
       merges, and that you start a new session for it when the front
       hub says the parent merged
+    - each card the gate holds in active, with its refusal, or with
+      what `herdr-hub`'s gate.md has you tell the user after
+      `correction limit reached`
     - the output of `hub brief --run "<run folder>"`
     - what went wrong in the run, the workers' own slips, and work
       left for later
@@ -445,6 +455,9 @@ hub has sent its end brief; wait for that brief, then run it again.
   A session that resumes a held pull request reads it first: its Your
   last report gives the steps after the parent merges, with a privacy
   review before the push and another before ship.sh.
+- [references/gate.md](references/gate.md): read as a worker before
+  a card's first code review and before the last report, and as a
+  review session, for the steps a project's gate adds.
 - [references/build.md](references/build.md): read as a worker, for
   the commands each step of the loop runs.
 - [references/prompts.md](references/prompts.md): read as a worker,

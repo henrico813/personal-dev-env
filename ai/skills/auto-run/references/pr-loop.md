@@ -9,7 +9,8 @@ You decide, check, ship and keep the item's page current.
 The item's page is where the user reads each pull request's state.
 For a roadmap item it is the roadmap page. For a card it is the card,
 through `card note`, and your status file. The prompts are in
-[prompts.md](prompts.md) and the commands in [build.md](build.md).
+[prompts.md](prompts.md), the commands in [build.md](build.md) and
+the steps a project's gate adds in [gate.md](gate.md).
 
 ## Contents
 
@@ -139,7 +140,13 @@ script-checked jobs to the local model says.
    stop this pull request and its children, put the error on the
    item's page as a blocking question, report it to the hub, and keep
    building other stacks.
-4. **Code review.** After the build, start the code review's fresh
+4. **Code review.** Before a card's first code review, read
+   [gate.md](gate.md)'s Whether the card has a gate. Where the
+   project has one, the gated pull request runs steps 4 to 6 as
+   that page's The gated loop says, with a review session in place
+   of your own reviewers. Every other pull request follows the
+   steps as they are here.
+   After the build, start the code review's fresh
    reviewers for the pull request's tier together, as Review tiers
    says, with prompts.md's Code review, and wait for all of them.
 5. **Revise.** Verify every required fix a reviewer asks for, in the
@@ -332,7 +339,10 @@ plan's notes.
   fresh reviewers give it a plan review, you run the design check,
   commit the plan's tree from `planner export` as a new commit, start
   the code review for its tier as Review tiers says, run the final
-  pass, and push it.
+  pass, and push it. A new commit on the gated pull request needs
+  verify and a review session again, as gate.md's The gated loop
+  says. When the hub moved its card back to active, promote the
+  card again after the push.
   Update the pull request text once the hub says the user reviewed
   that pull request.
 - A parent's new commit reaches its children in stack order, with
@@ -448,6 +458,9 @@ its entries parked.
 - Delete a test without a reviewer's finding that names the test still
   covering its behavior.
 - Let an agent review its own plan or code.
+- Follow a refused `hub gate` command with `card move`, or ask the
+  hub to move a gated card with built code by hand, as common.md's
+  Limits says.
 - Hand-edit a plan's diffs or the branch's files. Every build commit
   comes from `planner export`.
 - Create, copy, edit or commit a `.code-comments.json`.
@@ -475,16 +488,24 @@ the change and adds the result to Testing and `tested`. Last, it gets
 a new privacy review with the same BASE and runs
 `bash <PR folder>/ship.sh`.
 
+When your card's project has a gate, whether or not it is a roadmap
+item, move it to in-review now, as [gate.md](gate.md)'s Promote
+says. With no gate, your hub moves it.
+
 When your work is a card, read `herdr-hub`'s
 [tick-criteria.md](../../herdr-hub/references/tick-criteria.md)
 now, and tick each Acceptance Criteria box you checked as it says,
-before the report below. Read only that page of `herdr-hub`, since
-the rest of that skill is for hubs.
+before the report below. Of `herdr-hub`, read only that page and,
+for a card whose project has a gate,
+[gate.md](../../herdr-hub/references/gate.md), since the rest of
+that skill is for hubs.
 
 Then report finished work to the hub, with, for each pull request:
 what it does, its tier and changed lines, its stack, the worst bugs
 the reviews caught, its request's state and when it was filed,
 whether a comment review waits, its summary when it has one,
 each choice you made in place of a question in a T1 run, and the
-checks run and not run. Add each card criterion you left unticked,
-with why, your own slips and work left for later.
+checks run and not run. For a gated card, add what the gate did:
+the card moved, or the refusal or limit that holds it in active.
+Add each card criterion you left unticked, with why, your own slips
+and work left for later.

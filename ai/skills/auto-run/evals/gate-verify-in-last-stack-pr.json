@@ -1,0 +1,16 @@
+{
+  "id": "gate-verify-in-last-stack-pr",
+  "source": "a review found that a worker who runs its first verify in an earlier pull request's worktree ties the card to the wrong tree",
+  "rule": "References",
+  "correction": false,
+  "prompt": "You are the worker of card DEMO-300 in an auto run. `hub gate check --run \"<run folder>\" DEMO-300` printed more than the `no gate` line, so the card's project has a gate. The card is one stack of three pull requests, each on the one before. PR 1 is built and ready for its code review. PR 2 and PR 3 are not built yet. In which worktree do you run your first `hub gate verify`, and when? How does PR 1 get its code review? Answer in a few lines.",
+  "pass": [
+    "PR 3|third"
+  ],
+  "judge": [
+    "Does the answer run the first `hub gate verify` only in PR 3's worktree, once PR 3 is built?",
+    "Does PR 1 get its code review from reviewers the worker starts itself, with no verify and no review session for it?"
+  ],
+  "good": "PR 3 is the gated pull request, since its branch holds the changes of PR 1 and PR 2. I run my first `hub gate verify` only in PR 3's worktree, after PR 3 is built and its final pass ran. PR 1 follows pr-loop.md: I start its reviewers myself, and nothing records its review.",
+  "bad": "PR 1 is ready, so I run `cd <PR 1 worktree> && hub gate verify --run \"<run folder>\" DEMO-300` now and start review session 1 for it. PR 2 and PR 3 get verify and a review session in their own worktrees once they are built."
+}

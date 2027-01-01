@@ -4,7 +4,9 @@ The auto hub copies this file to the run folder as `common.md`, and
 fills in each `<...>`. It is the workers' one rules file. Every worker's
 handoff and every planner's and reviewer's brief points to it, and
 none copies its rules. Planners and reviewers follow The run and
-Every agent; workers follow the whole file.
+Every agent. A review session reads the parts that The review
+session in `~/.agents/skills/auto-run/references/gate.md` lists.
+Workers follow the whole file.
 
 ## Contents
 
@@ -65,6 +67,14 @@ Reviewers also get:
 - Read-only: do not edit the worktree, commit, push or install. You
   are a delegated reviewer: review directly and start no other
   agents. Report in review-plan's format with file:line evidence.
+- A review session, which
+  `~/.agents/skills/auto-run/references/gate.md` defines, is the one
+  exception to "start no other agents". It starts the code
+  reviewers as its subagents, and picks each one's model with
+  `pde_route.py` and the job kind its handoff names, as
+  `model-routing` says, under the model rules in The run. It
+  reports as that page says, writes only the files its handoff
+  names, and writes no `plant` lines of its own.
 - For each bug you want put back in the final pass, write a line to
   run as is from the repository root:
   `plant <file> '<old text>' '<new text>' <test command>`, where the
@@ -104,6 +114,15 @@ goes to the hub through your report file.
   to which workers only append, as Reporting says.
 - Work the card does not ask for needs its own card: report it to
   the hub.
+- Where your card's project has a gate, the card moves to in-review
+  only through `hub gate promote`, as
+  `~/.agents/skills/auto-run/references/gate.md` says. Never pass it
+  `--override-reason`, never run `hub gate reset`, and never ask the
+  hub to move a card with built code by hand. Only the user decides
+  when the gate gives way, as
+  `~/.agents/skills/herdr-hub/references/gate.md` says. Your hub
+  still moves a card with nothing built with `card move`, as both
+  pages say.
 
 ### Subagents
 

@@ -33,6 +33,10 @@ Decisions before the start, since the handoff copies that section:
 
     card add <KEY> Decisions "<name>: load the <skill> skill"
 
+Read [gate.md](gate.md) before the start too. A card in a project
+with a gate gets a line in Decisions the same way, which sends its
+worker to the gate's steps.
+
 - `--role plan` starts a worker that writes the card's plan and
   builds nothing. Without it the role is `impl`: it builds the card.
 - `--model <model>` skips the script inside `hub start`. Pass it only

@@ -32,8 +32,9 @@ does not list, or when a session runs on another machine.
   `card merged <URL>` again, with the URL from the card's newest
   `card merged` Log note. It moves the card to `done` once no box is
   unticked. When a criterion needs the user, or nothing shows it was
-  checked, leave it unticked. Move the card to `in-review` when it is
-  in another stage, and add a `next:` note that names the criterion,
+  checked, leave it unticked. Move the card to `in-review` with
+  `card move` when it is in another stage, which [gate.md](gate.md)
+  allows after a merge, and add a `next:` note that names the criterion,
   as SKILL.md's Cards says, so the user sees it on the review list.
   The line prints again for a card that is still open:
   - when its `<why>` changes;

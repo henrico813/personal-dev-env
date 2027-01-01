@@ -23,6 +23,7 @@ folder exists, so give it a file in a folder you make with
 - Write in parts
 - Next part
 - Fresh plan review
+- Review session
 - Code review
 - Revision message
 
@@ -131,6 +132,50 @@ Each other reviewer gets `review-plan` and its own skill, such as
     `plant` lines catch the bugs most likely to hurt, and write a
     line for each claim you doubt.
 
+## Review session
+
+[gate.md](gate.md) defines a review session and owns its steps. The
+worker starts one for each code review of the gated pull request,
+with this handoff. It is a handoff file for `hub launch`, not a
+subagent's brief, so it has no report file line. It names no model,
+since the session picks its reviewers' models itself:
+
+    Load `auto-run`. You are review session <n> for <PR name>, card
+    <KEY>. Follow The review session in
+    `~/.agents/skills/auto-run/references/gate.md`, and read only the
+    parts it lists. Rules file: <rules file>.
+    Applicable skills: model-routing, to pick each reviewer's model
+    in step 1, and review-plan, for the reports you merge in step 3.
+    Load each first and report any that are unavailable. You start
+    the code reviewers even though review-plan's Step 3 says a
+    delegated reviewer starts none: you are the one exception that
+    worker-limits.md's Reviewers also get names, since a review the
+    gate records must come from a session that is not the worker.
+
+    Run folder: <the run folder your `hub report` uses>.
+    Commit to review: <full hash>, at HEAD of worktree <path>, branch
+    <branch>, `git diff <parent> HEAD`. Plan: <path>.
+    Test results: <suites summary>.
+    Write only <PR folder>/code-review-<n>.md, your reviewers'
+    report files beside it, <PR folder>/gate-review-<n>.txt.part and
+    <PR folder>/gate-review-<n>.txt.
+    Known: <findings to ignore, and why>.
+
+    Reviewers: <one line per reviewer of the tier: its skills, and
+    the job kind to pass to `pde_route.py`>.
+
+Take each reviewer's job kind from pr-loop.md's Review tiers. For T1,
+give the code reviewer `code-review`, the `code-documentation`
+reviewer `docs-review` and the `behavior-focused-testing` reviewer
+`test-review`. For T2 and T3, give every reviewer `risky-review`,
+since those tiers ask for the model `pde_route.py` gives that kind.
+
+Outside an auto run there is no `common.md`. Write the handoff's
+rules file then as
+`~/.agents/skills/auto-run/references/worker-limits.md`, with the run
+folder below in place of its `<run folder>`. The session then has no
+model rules of a run, so it picks by job kind alone.
+
 ## Code review
 
 Start the code review's reviewers that pr-loop.md's Review tiers
@@ -164,6 +209,11 @@ line and give it each skill's focus:
   corrections, and so is untested behavior that is likely and costly.
   To delete a test, name it and the test that still covers its
   behavior.
+
+For a gated pull request, the review session starts these
+reviewers in your place. Each one's report file is then
+`<PR folder>/code-review-<n>-<skill>.md`, and the session's merged
+review is `<PR folder>/code-review-<n>.md`.
 
 The `code-documentation` and `behavior-focused-testing` reviewers
 count as their skills' fresh checks only if they never see the plan
