@@ -29,7 +29,7 @@ folder under `src/` and one folder under `src/commands/`.
 | sessions | Starting, launching, tracking, parking, handing off and closing agent sessions in Herdr. |
 | messages | Text between the hub and its workers: messages, held messages, reports and notes. |
 | watch | The watchers, which check jobs and events, notice what needs the hub or the user and wake them. |
-| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules and approval requests. |
+| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules, approval requests and proposals. |
 | presence | Whether the user is away or back. |
 | auto | Auto runs, which build approved cards without the user. |
 | board | The full-screen view of cards, questions, pull requests and sessions. |
@@ -113,7 +113,7 @@ folder under `src/` and one folder under `src/commands/`.
 | minute pass | The slow check in `hub next`, at most once a minute. |
 | `hub watch` | One program per machine, outside every chat. It prods idle workers, runs scheduled jobs and marks blocked sessions. |
 | job | A scheduled command in `~/.config/pde/hub-jobs.toml` that `hub watch` runs. |
-| wakeup | A change a hub hears of without asking: a pull request's checks that turned to fails, a finished approval request or a freed worker slot. Its run is handed it once, and `hub next` prints it. |
+| wakeup | A change a hub hears of without asking: a pull request's checks that turned to fails, a finished approval request, a freed worker slot or a branch that needs a rebase. Its run is handed it once, and `hub next` prints it. |
 | scan | One run of `hub watch wake`, which reads the board once and hands each running hub its new wakeups. |
 | wakeup source | One kind of wakeup a scan finds, such as failed checks. It says which reads it needs, finds its wakeups and names the runs that get each. |
 | slot | One of the places in `active` that `card board`'s active limit allows, as in a freed slot. It is not the file-watch slot that the board shows as `WATCH`. |
@@ -135,6 +135,10 @@ folder under `src/` and one folder under `src/commands/`.
 | question number | The Q1 to Q9 number `hub waiting` gives an open question, shared by every hub on the PC. |
 | asker | The session that asked a question. |
 | pick | An open question whose work goes on with its recommended choice until the user answers. `hub picks` numbers picks P1 to P9. |
+| groomer | A model session that reads one project's goals and draft cards and suggests new cards and changes to drafts. `hub groom` starts it and gives it only tools that read. |
+| proposal | One suggestion of the groomer that passed the proposal rules: a refinement, which suggests changes to a draft and keeps the user's words, or a new card. It waits in the state folder until the user decides it, and is stale once its draft changed or left the draft stage. |
+| proposal rule | One of the checks `hub groom` runs on each item of the groomer's reply, such as `proposal.target`. An item that breaks one is not saved. Write "proposal rule", never "rule". |
+| follow-up note | A note in a session's report on work outside its own card, with the file it is about. `hub report` saves it. The next `hub groom` of its project gives it to the groomer once and then marks it consumed. |
 | rule | One line of `rules.md`, a standing decision. `hub rules` changes one only after the user approves. |
 | approval request | A saved action, such as a pull request merge, that waits for the user's approval. `hub requests` lists them. |
 | brief | `hub brief`, everything that waits on the user. |
@@ -163,6 +167,9 @@ folder under `src/` and one folder under `src/commands/`.
 | group | One of the board's lists on a page, such as WAITING ON YOU. |
 | item | One line of a board group. |
 | SINCE YOU LEFT | The block of the board's first screen that lists what happened since the user's last key or tap on the board. It does not read presence. |
+| merge-tree state | How a card's branch stands against its base, read from local refs with no fetch: up to date, behind, a text conflict or a structural conflict. In code, `MergeTreeState`. |
+| text conflict | A conflict in the text of files, which a worker can settle. The hub of the card's worker gets a `rebase needed` line. |
+| structural conflict | A conflict that no rebase can settle, such as a file that is binary or deleted on one side. It wakes no hub, and the card shows in the wait list. |
 | element | One thing on a board page an agent can see and tap, with a fixed `id`. |
 | jump bar | A row on the sessions page that names the chosen session. A tap on it moves Herdr to that session. |
 

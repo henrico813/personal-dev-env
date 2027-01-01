@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::pull_request_list::CheckResult;
 use crate::decisions::questions::{LISTED_STAGES, read_item_state};
 use crate::external::cards::{CardKey, CardNote, ListedCard, Stage};
+use crate::external::git::MergeTreeState;
 use crate::external::requests::SavedRequest;
 
 /// Whether a card can start, or where its work stands.
@@ -158,6 +159,9 @@ pub(crate) struct CardFacts<'a> {
     /// The pending requests that the card's sessions filed.
     pub requests: &'a [SavedRequest],
     pub pull_request: Option<&'a PullRequestFact>,
+    /// How the card's branch stands against its base. `None` when the
+    /// board read ran no check, as for a card with no local worker.
+    pub merge_tree: Option<&'a MergeTreeState>,
     /// Why the card waits in a stalled auto run, such as `not started`.
     pub run_stall: Option<&'a str>,
     /// Every card key that exists, to tell an unknown `depends_on`
@@ -270,13 +274,29 @@ fn decide_stage_step(
     dependency: &Dependency,
 ) -> (NextStep, Option<String>) {
     let has_worker_at_work = facts.workers.iter().any(|worker| worker.working);
+    let is_worked_on = matches!(facts.listed.stage, Stage::Active | Stage::InReview);
+    let merge_words = facts.merge_tree.and_then(MergeTreeState::format_words);
+    let structural_reason = match facts.merge_tree {
+        Some(MergeTreeState::StructuralConflict { reason, .. }) if is_worked_on => Some(reason),
+        _ => None,
+    };
+    // No agent can settle a structural conflict, so the owner's step
+    // comes before every step of the stage.
+    if let Some(reason) = structural_reason {
+        let detail = merge_words.map(|words| format!("{words}, {reason}"));
+        return (NextStep::ResolveConflict, detail);
+    }
     match facts.listed.stage {
         Stage::InReview => {
             let pull_request = facts.pull_request;
             let number = pull_request.map(|pull_request| pull_request.number);
             let failing = pull_request.filter(|found| found.checks == CheckResult::Fails);
+            let has_text_conflict =
+                matches!(facts.merge_tree, Some(MergeTreeState::TextConflict { .. }));
             if let Some(PullRequestFact { number, .. }) = failing {
                 (NextStep::FixCi, Some(format!("PR #{number} fails")))
+            } else if has_text_conflict {
+                (NextStep::RebasePr, merge_words)
             } else if has_worker_at_work {
                 (NextStep::WaitWorker, None)
             } else {
@@ -284,7 +304,12 @@ fn decide_stage_step(
                 // merged, so the open one the read found comes first.
                 let found = number.map(|number| format!("PR #{number}"));
                 let written = facts.note.and_then(|note| note.next_step.clone());
-                let detail = found.or(written);
+                // Only `behind` is left here. Such a pull request can
+                // still be reviewed, so it stays the owner's.
+                let detail = match (found.or(written), merge_words) {
+                    (Some(detail), Some(words)) => Some(format!("{detail}, {words}")),
+                    (detail, words) => detail.or(words),
+                };
                 (NextStep::ReviewPr, detail)
             }
         }
@@ -341,6 +366,7 @@ mod tests {
         workers: Vec<WorkerFact>,
         requests: Vec<SavedRequest>,
         pull_request: Option<PullRequestFact>,
+        merge_tree: Option<MergeTreeState>,
         run_stall: Option<&'static str>,
     }
 
@@ -366,6 +392,7 @@ mod tests {
                 workers: Vec::new(),
                 requests: Vec::new(),
                 pull_request: None,
+                merge_tree: None,
                 run_stall: None,
             }
         }
@@ -373,6 +400,12 @@ mod tests {
         /// Adds a pull request numbered 7 whose checks gave `checks`.
         fn with_checks(mut self, checks: CheckResult) -> Sample {
             self.pull_request = Some(PullRequestFact { number: 7, checks });
+            self
+        }
+
+        /// Sets how the card's branch stands against its base.
+        fn set_merge_tree(mut self, state: MergeTreeState) -> Sample {
+            self.merge_tree = Some(state);
             self
         }
 
@@ -401,6 +434,7 @@ mod tests {
                 workers: &self.workers,
                 requests: &self.requests,
                 pull_request: self.pull_request.as_ref(),
+                merge_tree: self.merge_tree.as_ref(),
                 run_stall: self.run_stall,
                 all_keys: &all_keys,
                 done_keys: &done_keys,
@@ -422,6 +456,14 @@ mod tests {
             asked: None,
             text: "Which name?".to_owned(),
             lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+
+    /// A branch whose binary file `image.bin` conflicts with its base.
+    fn make_binary_conflict() -> MergeTreeState {
+        MergeTreeState::StructuralConflict {
+            files: vec!["image.bin".into()],
+            reason: "binary".to_owned(),
         }
     }
 
@@ -533,6 +575,30 @@ mod tests {
                 (NextStep::ReviewPr, Some("ask about the release")),
             ),
             ("no-pull-request", in_review(), (NextStep::ReviewPr, None)),
+            (
+                "behind-idle-worker",
+                in_review()
+                    .with_checks(CheckResult::Pass)
+                    .set_merge_tree(MergeTreeState::CleanBehind { commits: 3 })
+                    .with_worker(false, None),
+                (NextStep::ReviewPr, Some("PR #7, behind")),
+            ),
+            (
+                "text-conflict",
+                in_review()
+                    .set_merge_tree(MergeTreeState::TextConflict {
+                        files: vec!["one.txt".into(), "two.txt".into()],
+                    })
+                    .with_worker(true, None),
+                (NextStep::RebasePr, Some("conflict (2 files)")),
+            ),
+            (
+                "structural-before-fails",
+                in_review()
+                    .with_checks(CheckResult::Fails)
+                    .set_merge_tree(make_binary_conflict()),
+                (NextStep::ResolveConflict, Some("conflict (1 file), binary")),
+            ),
         ];
 
         for (name, sample, (next, detail)) in cases {
@@ -659,6 +725,13 @@ mod tests {
                 "active-idle-worker",
                 Sample::new(Stage::Active).with_worker(false, None),
                 (NextStep::WaitWorker, None),
+            ),
+            (
+                "active-structural",
+                Sample::new(Stage::Active)
+                    .with_worker(false, None)
+                    .set_merge_tree(make_binary_conflict()),
+                (NextStep::ResolveConflict, Some("conflict (1 file), binary")),
             ),
             (
                 "blocked",

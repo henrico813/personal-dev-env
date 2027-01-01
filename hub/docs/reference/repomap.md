@@ -45,6 +45,7 @@ src/
 │   │   ├── approval.rs          Reads the flags of `hub approval`.
 │   │   ├── ask.rs               Reads the flags of `hub ask`.
 │   │   ├── brief.rs             Reads the flags of `hub brief`.
+│   │   ├── groom.rs             Reads the flags of `hub groom`.
 │   │   ├── mod.rs               Lists the command files of the decisions capability.
 │   │   ├── picks.rs             Reads the flags of `hub picks`.
 │   │   ├── requests.rs          Reads the flags of `hub requests`.
@@ -105,6 +106,7 @@ src/
 │   ├── adapters.rs              Runs `hub approval`, the adapter of the tool `hub-rules`.
 │   ├── asking.rs                Does the work of `hub ask` and `hub answer`.
 │   ├── briefing.rs              Prints the briefing, everything that waits on the user.
+│   ├── grooming.rs              Suggests new cards and changes to a project's drafts.
 │   ├── mod.rs                   Keeps what the user decides and what waits on the user.
 │   ├── pick_list.rs             Does the work of `hub picks` and its subcommands.
 │   ├── question_numbers.rs      Keeps the question numbers and the pick numbers.
@@ -123,8 +125,9 @@ src/
 │   │   ├── opencode.rs          Reads sessions from this machine's OpenCode database.
 │   │   └── pi.rs                Pi's adapter.
 │   ├── cards.rs                 Calls the `card` command and reads what it prints.
-│   ├── git.rs                   Finds a card's linked worktrees and their unsaved work.
+│   ├── git.rs                   Finds a card's worktrees, unsaved work and merge state.
 │   ├── github.rs                Calls `gh` to learn whether a pull request merged.
+│   ├── groomer.rs               Starts the groomer, a model given only tools that read.
 │   ├── mod.rs                   Holds one module per external system capabilities share.
 │   ├── processes.rs             Reads `/proc` to tell whether a shell runs a job.
 │   └── requests.rs              Reads the approval request files, read-only.
@@ -151,7 +154,7 @@ src/
 │   ├── away_file.rs             Keeps whether the user is away in `away.json`.
 │   └── mod.rs                   Saves whether the user is away.
 ├── reference/
-│   ├── flags.rs                 Builds flags.md from clap's command tree.
+│   ├── help.rs                  Builds the short and full help pages.
 │   ├── mod.rs                   Builds the generated pages from the code.
 │   └── repo_map.rs              Builds repomap.md from each file's one-line summary.
 ├── sessions/
@@ -177,12 +180,14 @@ src/
 │   ├── events.rs                Keeps the hub's memory as one append-only log.
 │   ├── mod.rs                   Holds what every capability uses.
 │   ├── parked_records.rs        Keeps the parked records.
+│   ├── proposals.rs             Keeps each groomer proposal until the user decides it.
 │   ├── run_folder.rs            Names the files in the hub's run folder.
 │   ├── run_folder_search.rs     Finds the run folder a command works on.
 │   └── wakeups.rs               Names the changes a scan tells a hub session of.
 ├── watch/
 │   ├── background.rs            Starts a program that outlives the command that started it.
 │   ├── events.rs                Keeps what the watch did in the run's `events.jsonl`.
+│   ├── faults.rs                Finds the hub's own faults and keeps them in `faults.json`.
 │   ├── handoff_asks.rs          Asks each idle session past the handoff point to hand off.
 │   ├── jobs.rs                  Runs the jobs of the job file on their schedules.
 │   ├── mod.rs                   Does the work of `hub watch`.

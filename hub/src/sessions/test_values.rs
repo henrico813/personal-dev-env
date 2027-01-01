@@ -64,6 +64,7 @@ pub(crate) fn make_facts(name: &str) -> SessionFacts {
         request_needs_newer_hub: false,
         filed_request_recently: false,
         wait_open: false,
+        has_saved_wait: false,
         handed_off: false,
         in_desk: false,
         finished_ago: Some(SignedDuration::from_hours(1)),

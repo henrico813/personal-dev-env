@@ -7,9 +7,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+use hub::external::cards::{CardNote, Stage};
 use hub::external::herdr::{Agent, AgentStatus};
 use hub::messages::reports::{ReportRequest, run_report};
 use hub::shared::HubError;
+use hub::shared::proposals::{FollowUp, ProposalStore};
 use serde_json::json;
 
 use crate::commands::{make_invocation, name_watched_hub, run_hub, wait_for_script_calls};
@@ -210,13 +212,48 @@ fn make_report_request(text: &str, folder: &Path) -> ReportRequest {
 
 /// Test tools whose own pane holds the worker `docs-fix`.
 fn make_worker_tools() -> TestTools {
+    make_tools_for_session("docs-fix")
+}
+
+/// Test tools whose own pane holds the session `name`.
+fn make_tools_for_session(name: &str) -> TestTools {
     let mut test_tools = TestTools::new();
     test_tools
         .herdr
         .agents
-        .push(make_agent("docs-fix", AgentStatus::Working));
-    test_tools.own_pane = Some("w1:docs-fix".to_owned());
+        .push(make_agent(name, AgentStatus::Working));
+    test_tools.own_pane = Some(format!("w1:{name}"));
     test_tools
+}
+
+/// A checkpoint report of 7 lines whose header holds two follow-up
+/// notes.
+const REPORT_WITH_TWO_NOTES: &str = "---
+status: checkpoint
+follow_up_notes:
+  - { note: \"The old flag is unused\", file: src/cli.rs }
+  - { note: \"Uploads have no retry\", file: src/upload.rs }
+---
+Half done.
+";
+
+/// Puts the card `key` of the project `project` on the board.
+fn add_card(test_tools: &mut TestTools, key: &str, project: &str) {
+    let note = CardNote {
+        project: project.to_owned(),
+        ..CardNote::default()
+    };
+    test_tools
+        .cards
+        .stages
+        .insert(key.to_owned(), Stage::Active);
+    test_tools.cards.card_notes.insert(key.to_owned(), note);
+}
+
+/// The follow-up notes of `project` that no groom run has consumed.
+fn list_unconsumed_notes(test_tools: &TestTools, project: &str) -> Vec<FollowUp> {
+    let store = ProposalStore::new(test_tools.state_folder());
+    store.list_unconsumed_follow_ups(project).unwrap()
 }
 
 /// Returns the one line git prints for `args` in `folder`.
@@ -355,8 +392,8 @@ fn run_report_records_header_fields() {
 
 /// A sample report file the user can open must produce exactly the
 /// event its sample file holds, so a header field lost on the way
-/// fails here. The sample keeps `follow_up_notes` out of the event,
-/// since they are checked and not recorded.
+/// fails here. The sample's `follow_up_notes` stay out of the event,
+/// since `hub report` saves them for `hub groom`.
 #[test]
 fn run_report_matches_sample_event() {
     let test_tools = make_worker_tools();
@@ -629,7 +666,7 @@ fn run_report_saves_report_without_header() {
     assert!(events[0].get("status").is_none(), "{}", events[0]);
 }
 
-/// A fourth follow-up note is refused, not cut, so the worker picks
+/// A fourth follow-up note is refused, not cut, so the session picks
 /// which three matter.
 #[test]
 fn run_report_refuses_fourth_follow_up_note() {
@@ -654,4 +691,120 @@ fn run_report_refuses_fourth_follow_up_note() {
     let report = fs::read_to_string(run_path.join("report-docs-fix.md")).unwrap();
     assert_eq!(report, make_text(3));
     assert_eq!(read_events(&run_path).len(), 1);
+}
+
+/// A worker's notes must reach the groom run of its card's project,
+/// with the card they came from. The output names the project, since
+/// the worker sees it nowhere else.
+#[test]
+fn run_report_saves_notes_under_card_project() {
+    let mut test_tools = make_tools_for_session("demo-7-impl");
+    add_card(&mut test_tools, "DEMO-7", "Demo");
+    let request = make_report_request(REPORT_WITH_TWO_NOTES, &test_tools.run_path());
+    let now = make_time_1830();
+
+    let outcome = run_report(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap();
+
+    assert_eq!(outcome.lines[1], "follow-up notes saved for Demo: 2");
+    let make_note = |file: &str, note: &str| {
+        let card = "DEMO-7".parse().unwrap();
+        FollowUp::new("Demo", Some(card), file, note, now.timestamp())
+    };
+    let expected = [
+        make_note("src/cli.rs", "The old flag is unused"),
+        make_note("src/upload.rs", "Uploads have no retry"),
+    ];
+    assert_eq!(list_unconsumed_notes(&test_tools, "Demo"), expected);
+}
+
+/// A session with no card, such as one that merges, reports from a
+/// linked worktree. A key in its name that the board does not hold
+/// gives no card. Its notes must go to the project whose row names the
+/// main checkout, or no groom run gets them.
+#[test]
+fn run_report_cardless_note_uses_repo_project() {
+    let mut test_tools = make_tools_for_session("merge-553");
+    add_card(&mut test_tools, "DEMO-7", "Other");
+    let main_checkout = make_card_repo(&test_tools.path().join("repo"));
+    let row = format!("[project.Demo]\nrepo = '{}'\n", main_checkout.display());
+    fs::write(&test_tools.projects_file, row).unwrap();
+    let worktree = test_tools.path().join("repo/card-wt");
+    let request = make_report_request(REPORT_WITH_TWO_NOTES, &worktree);
+    let now = make_time_1830();
+
+    run_report(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap();
+
+    let saved = list_unconsumed_notes(&test_tools, "Demo");
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().all(|note| note.source_card.is_none()));
+}
+
+/// A session with no card and no project still gets its report
+/// saved. It is told that its notes were not, since no groom run
+/// would get them.
+#[test]
+fn run_report_drops_notes_with_no_project() {
+    let test_tools = make_worker_tools();
+    let run_path = test_tools.run_path();
+    let request = make_report_request(REPORT_WITH_TWO_NOTES, &run_path);
+    let now = make_time_1830();
+
+    let outcome = run_report(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap();
+
+    let expected_lines = [
+        "report docs-fix written, 7 lines",
+        "follow-up notes not saved: no card and no project",
+    ];
+    assert_eq!(outcome.lines, expected_lines);
+    let notes_file = test_tools.state_folder().join("hub/follow-ups.jsonl");
+    assert!(!notes_file.exists());
+}
+
+/// A note save that fails must not lose the report, which the hub
+/// still reads. The error says the report was written and the notes
+/// were not, and to send the report again once, or the session would
+/// not know that the notes are lost. It exits 1, as every outside
+/// failure does.
+#[test]
+fn run_report_asks_resend_when_notes_fail() {
+    let mut test_tools = make_tools_for_session("demo-7-impl");
+    add_card(&mut test_tools, "DEMO-7", "Demo");
+    // A plain file stands where the store's folder goes, so no note
+    // can be saved.
+    fs::write(test_tools.state_folder().join("hub"), "").unwrap();
+    let run_path = test_tools.run_path();
+    let request = make_report_request(REPORT_WITH_TWO_NOTES, &run_path);
+    let now = make_time_1830();
+
+    let error = run_report(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap_err();
+
+    let message = error.to_string();
+    let says_report_written =
+        message.starts_with("report demo-7-impl written, 7 lines, but follow-up notes not saved: ");
+    let says_send_again = message.ends_with("; send the report again once to save them");
+    assert!(says_report_written && says_send_again, "{message}");
+    assert_eq!(error.exit_code(), 1);
+    let report = fs::read_to_string(run_path.join("report-demo-7-impl.md")).unwrap();
+    assert_eq!(report, REPORT_WITH_TWO_NOTES);
+    assert_eq!(read_events(&run_path).len(), 1);
+}
+
+/// A board that cannot be read must fail the note save, not count as
+/// no card. Else a session outside a repository loses its notes with
+/// exit 0, and the session never sends the report again.
+#[test]
+fn run_report_asks_resend_when_cards_fail() {
+    let mut test_tools = make_tools_for_session("demo-7-impl");
+    test_tools.cards.read_error = Some("vault down".to_owned());
+    let request = make_report_request(REPORT_WITH_TWO_NOTES, &test_tools.run_path());
+    let now = make_time_1830();
+
+    let error = run_report(&test_tools.tools(), &test_tools.run(), &request, &now).unwrap_err();
+
+    let message = error.to_string();
+    let says_send_again = message.ends_with("; send the report again once to save them");
+    assert!(says_send_again, "{message}");
+    assert_eq!(error.exit_code(), 1);
+    let notes_file = test_tools.state_folder().join("hub/follow-ups.jsonl");
+    assert!(!notes_file.exists());
 }

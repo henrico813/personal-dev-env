@@ -11,6 +11,7 @@ use super::hub_line::format_unnamed_pane_warning;
 use super::lifecycle::{CardFacts, ReportFacts, SessionFacts};
 use crate::decisions::questions::{LISTED_STAGES, read_item_state};
 use crate::decisions::request_match::match_open_request;
+use crate::decisions::waits::read_session_waits;
 use crate::external::cards::{CardError, CardKey, CardList, CardNote, ListedCard, Stage};
 use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
@@ -126,7 +127,9 @@ pub(crate) fn is_missing_session(error: &HubError) -> bool {
 /// of every parked session that is not running again. A card,
 /// database, report or request file failure becomes a problem line,
 /// not an error. A request file that does not parse also keeps every
-/// running session. Finish times count back from `now`.
+/// running session, and so does a waits file that cannot be read,
+/// since it may hold a wait of any session. Finish times count back
+/// from `now`.
 pub(crate) fn collect_session_facts(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -233,6 +236,17 @@ pub(crate) fn collect_session_facts_with_cards(
             open_requests.bad_files
         ));
     }
+    let (saved_waits, has_bad_waits) = match read_session_waits(tools.state_folder) {
+        Ok(file) => (file.waits, false),
+        Err(error) => {
+            problems.push(format!("waits: {error}"));
+            (Vec::new(), true)
+        }
+    };
+    let waiting_names: BTreeSet<&str> = saved_waits
+        .iter()
+        .map(|wait| wait.session.as_str())
+        .collect();
     let counts = queue::count_messages(run)?;
     let open_waits: BTreeSet<String> = wake_after_job::list_waits(run)?
         .into_iter()
@@ -310,6 +324,7 @@ pub(crate) fn collect_session_facts_with_cards(
             request_needs_newer_hub: match_open_request(&agent, &open_requests.newer),
             filed_request_recently: match_open_request(&agent, &open_requests.recent),
             wait_open: open_waits.contains(&agent.name),
+            has_saved_wait: has_bad_waits || waiting_names.contains(agent.name.as_str()),
             handed_off: agent
                 .session_id
                 .as_deref()
@@ -347,6 +362,7 @@ pub(crate) fn collect_session_facts_with_cards(
             request_needs_newer_hub: false,
             filed_request_recently: false,
             wait_open: false,
+            has_saved_wait: false,
             handed_off: false,
             in_desk: false,
             finished_ago: None,

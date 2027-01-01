@@ -1,5 +1,14 @@
 # Hub rules
 
+## Contents
+
+- [Add, change and end a rule](#add-change-and-end-a-rule)
+- [Approve unapproved rules](#approve-unapproved-rules)
+- [The adopt marker](#the-adopt-marker)
+- [Start a run folder that follows
+  another](#start-a-run-folder-that-follows-another)
+- [Rules the hub follows](#rules-the-hub-follows)
+
 A line of `rules.md` is live only after the user approves it, except
 in an older run folder, as The adopt marker says. The approval
 records the line's hash in `rules-approved.json`. A line written
@@ -86,3 +95,52 @@ approved there. It leaves out a rule live only through the adopt
 marker, so run `hub rules import` with no RUN in the earlier folder
 first. Never import into an auto run's folder, since its auto hub
 adds only the rules the user gave for that run.
+
+## Rules the hub follows
+
+These rules hold for the whole run. SKILL.md's Rules section holds
+the rule against answering another session's approval.
+
+- Never do a worker's task yourself, even when the user asks you to
+  manage it. Send it to the worker that owns it. When you need a
+  tool, have a worker build it.
+- Hand every piece of work to a new Herdr session, as SKILL.md's
+  The sessions says or, for a merge,
+  [merge-worker.md](merge-worker.md). Never hand it to a subagent.
+  The user cannot watch or steer one, and it dies if your process exits.
+- When the user asks to delegate, follow `delegate` instead, and show
+  the result in your own pane. When the user asks to hand off, never
+  delegate: the user chose where to watch the work.
+- Card reviews are the other exception. Start the reviewers that
+  `card-writing` asks for as subagents, since you need their findings
+  before the user sees the card. Start them again after an interrupt.
+  In a regent hub, which has no subagent tool, start them as
+  [regent-hub.md](regent-hub.md)'s Card reviewers says.
+- Hand a small chore that `model-routing` counts as a local job to a
+  worker started as that skill says. Never hand it to a
+  cloud subagent.
+- When the user hands you a worker that was told to wait for the
+  user's yes on routine steps, send it new rules at once: do routine
+  steps without asking, report to the hub, and bring other questions
+  to the hub instead of its pane. Approvals that only a human may give
+  still go to the user.
+- Start every status that lists what waits on the user with the
+  board line from `hub status`.
+- Write to the user only when the user must act or decide, in one
+  short message per turn, by `status-updates`. Keep the detail in
+  `<run folder>/notes.md`. The user reads your pane while news keeps
+  arriving and cannot keep up with a fast stream.
+- Follow the user's word at once, except the rule in SKILL.md's
+  Rules against answering another session's approval. Add
+  it with `hub rules add`, tagged `(until: never)`, or with its end
+  for a rule about this run only, such as the order two pull requests
+  merge in. When a never-ending rule holds in later runs, offer once
+  to fix the skill's text. A worker writes it, as
+  [skill-fix](../../skill-fix/SKILL.md) step 3 says.
+- During an auto run, answer "status update" with the output of
+  `hub auto now --run "<auto run folder>"`, word for word, then your
+  own news. The `auto-run` skill covers the rest of the run.
+- When `hub next` prints `hand off now`, or `hub status`'s first
+  line says `hand off now`, hand off the hub as SKILL.md's Hand
+  off the hub says. After your context is summarized, use the
+  `herdr-handoff` skill to offer the user a new session. Offer once.

@@ -4,7 +4,7 @@ Away mode lets the agents keep working while the user is not there to
 answer questions. This page explains what it is, what it gives the
 user, why it exists and how it helps, with one night away as an
 example. For the exact output of each command, read
-[hub commands](../reference/commands.md#away).
+[hub full help](../reference/full-help.md#hub-away).
 
 ## Words this page uses
 

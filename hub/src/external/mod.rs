@@ -6,6 +6,7 @@
 pub mod cards;
 pub mod git;
 pub mod github;
+pub mod groomer;
 pub mod herdr;
 pub mod processes;
 pub mod programs;

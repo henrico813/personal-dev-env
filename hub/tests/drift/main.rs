@@ -3,9 +3,8 @@
 //! `cargo test` skips them. A test here only reads; `make docs` rewrites
 //! a stale generated page.
 
-mod commands_page;
-mod flags;
 mod help_list;
+mod help_pages;
 mod repomap;
 
 use std::fs;
@@ -57,22 +56,22 @@ fn describe_difference_names_line_and_command() {
         (
             "changed-line",
             "## hub park\n- `--run <DIR>`: The run folder\n",
-            "docs/reference/flags.md differs from the code at line 2\n  page: - `--run <DIR>`: The run folder\n  code: - `--run <DIR>`: The hub's run folder\nrun: make docs",
+            "docs/reference/full-help.md differs from the code at line 2\n  page: - `--run <DIR>`: The run folder\n  code: - `--run <DIR>`: The hub's run folder\nrun: make docs",
         ),
         (
             "page-ends-early",
             "## hub park\n",
-            "docs/reference/flags.md differs from the code at line 2\n  page: (no line)\n  code: - `--run <DIR>`: The hub's run folder\nrun: make docs",
+            "docs/reference/full-help.md differs from the code at line 2\n  page: (no line)\n  code: - `--run <DIR>`: The hub's run folder\nrun: make docs",
         ),
         (
             "page-keeps-extra-line",
             "## hub park\n- `--run <DIR>`: The hub's run folder\n- `--old`: A flag the code dropped\n",
-            "docs/reference/flags.md differs from the code at line 3\n  page: - `--old`: A flag the code dropped\n  code: (no line)\nrun: make docs",
+            "docs/reference/full-help.md differs from the code at line 3\n  page: - `--old`: A flag the code dropped\n  code: (no line)\nrun: make docs",
         ),
     ];
 
     for (case_name, on_disk, expected) in cases {
-        let difference = describe_difference("docs/reference/flags.md", on_disk, built);
+        let difference = describe_difference("docs/reference/full-help.md", on_disk, built);
 
         assert_eq!(difference.as_deref(), Some(expected), "{case_name}");
     }

@@ -68,6 +68,9 @@ pub(crate) struct ProjectRow {
     #[serde(default)]
     pub extra_instructions: String,
     /// The project's design docs and roadmaps, which the handoff lists.
+    /// `hub groom` reads each one whole, refuses a project named with
+    /// `--project` that has none, and leaves it out of a run with no
+    /// project.
     #[serde(default)]
     pub goals: Vec<PathBuf>,
 }
@@ -215,6 +218,7 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
         workers: &[],
         requests: &[],
         pull_request: None,
+        merge_tree: None,
         run_stall: None,
         all_keys: &all_keys,
         done_keys: &done_keys,
@@ -237,7 +241,7 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
 /// Returns `name` as it is written in a TOML table header, such as
 /// `"Dev Env"`. A name of only ASCII letters, digits, `_` and `-` needs
 /// no quotes, and any other name pasted bare would fail the whole file.
-fn format_table_key(name: &str) -> String {
+pub(crate) fn format_table_key(name: &str) -> String {
     let is_bare_char = |letter: char| letter.is_ascii_alphanumeric() || "_-".contains(letter);
     let is_bare_key = !name.is_empty() && name.chars().all(is_bare_char);
     if is_bare_key {
@@ -247,6 +251,21 @@ fn format_table_key(name: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// Returns the names of the rows in the projects file whose `goals`
+/// lists a note, in name order. A missing file lists none.
+///
+/// # Errors
+///
+/// `HubError::File` for a file that cannot be read or does not parse.
+pub(crate) fn list_projects_with_goals(file: &Path) -> Result<Vec<String>, HubError> {
+    let Some(parsed) = read_projects_file(file)? else {
+        return Ok(Vec::new());
+    };
+    let rows = parsed.project.into_iter();
+    let with_goals = rows.filter(|(_, row)| !row.goals.is_empty());
+    Ok(with_goals.map(|(name, _)| name).collect())
+}
+
 /// Returns the row of `project` in the projects file, or `None` when
 /// the file or the row is missing.
 ///
@@ -254,18 +273,14 @@ fn format_table_key(name: &str) -> String {
 ///
 /// `HubError::File` for a file that does not parse and for a row whose
 /// `repo` is not the absolute path of a folder that exists.
-fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, HubError> {
+pub(crate) fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, HubError> {
     let make_error = |source: io::Error| HubError::File {
         path: file.to_owned(),
         source,
     };
-    let text = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(make_error(error)),
+    let Some(mut parsed) = read_projects_file(file)? else {
+        return Ok(None);
     };
-    let mut parsed: ProjectsFile = toml::from_str(&text)
-        .map_err(|error| make_error(io::Error::new(io::ErrorKind::InvalidData, error)))?;
     let Some(row) = parsed.project.remove(project) else {
         return Ok(None);
     };
@@ -283,6 +298,54 @@ fn read_project_row(file: &Path, project: &str) -> Result<Option<ProjectRow>, Hu
         return Err(make_repo_error(why));
     }
     Ok(Some(row))
+}
+
+/// Returns the name of the first row, in name order, whose `repo` is
+/// the folder `repo`, or `None` when the file or such a row is
+/// missing. It skips a row whose `repo` is relative, which
+/// `read_project_row` refuses, so that row never hides another
+/// project's row. A relative `repo` would resolve against the folder
+/// `hub` runs in.
+///
+/// # Errors
+///
+/// `HubError::File` for a file that cannot be read or does not parse.
+pub(crate) fn find_project_by_repo(file: &Path, repo: &Path) -> Result<Option<String>, HubError> {
+    let Some(parsed) = read_projects_file(file)? else {
+        return Ok(None);
+    };
+    // A row may name its folder through a symbolic link, and git
+    // prints the real path.
+    let resolve_links = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let wanted_repo = resolve_links(repo);
+    for (name, row) in parsed.project {
+        if !row.repo.is_absolute() {
+            continue;
+        }
+        let row_repo = resolve_links(&row.repo);
+        let is_same_repo = row_repo == wanted_repo;
+        if is_same_repo {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
+/// Returns every row of the projects file, or `None` when the file is
+/// missing. It checks no row's `repo`.
+fn read_projects_file(file: &Path) -> Result<Option<ProjectsFile>, HubError> {
+    let make_error = |source: io::Error| HubError::File {
+        path: file.to_owned(),
+        source,
+    };
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(make_error(error)),
+    };
+    let parsed = toml::from_str(&text)
+        .map_err(|error| make_error(io::Error::new(io::ErrorKind::InvalidData, error)))?;
+    Ok(Some(parsed))
 }
 
 /// Returns the job kind the routing script is asked for, such as

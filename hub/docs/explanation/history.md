@@ -7,7 +7,7 @@ week's message counts and a card's
 [timeline](../reference/dictionary.md#history). It writes no file.
 This page explains where each command reads from and where its code
 is. For what each command prints, read
-[hub commands](../reference/commands.md).
+[hub full help](../reference/full-help.md).
 
 ## What it does
 
@@ -95,4 +95,4 @@ and `hub/tests/hub/history/`.
   transcript, model step and timeline.
 - [Sessions](sessions.md), whose `hub alive` reads the same program
   data to tell whether a session still works.
-- [hub commands](../reference/commands.md), for each command's output.
+- [hub full help](../reference/full-help.md), for each command's output.
