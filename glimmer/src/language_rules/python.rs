@@ -482,13 +482,13 @@ fn read_condition_part<'tree>(node: Node<'tree>, source: &str) -> PartShape<'tre
                     .collect(),
             )
         }
-        "not_operator"
-            if node
-                .child_by_field_name("argument")
-                .is_some_and(is_named_part) =>
-        {
-            PartShape::Named
-        }
+        "not_operator" => match node.child_by_field_name("argument") {
+            Some(argument) if argument.kind() == "parenthesized_expression" => {
+                PartShape::Joins(list_named_children(argument))
+            }
+            Some(argument) if is_named_part(argument) => PartShape::Named,
+            _ => PartShape::Unnamed,
+        },
         _ if is_named_part(node) => PartShape::Named,
         _ => PartShape::Unnamed,
     }

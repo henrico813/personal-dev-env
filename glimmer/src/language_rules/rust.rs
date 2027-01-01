@@ -263,9 +263,17 @@ fn read_condition_part<'tree>(node: Node<'tree>, source: &str) -> PartShape<'tre
         }
         ("unary_expression", _) => {
             let mark = node.child(0).map(|mark| &source[mark.byte_range()]);
-            let negates_or_reads = matches!(mark, Some("!" | "*"));
-            let reads_name = node.named_child(0).is_some_and(is_named_part);
-            if negates_or_reads && reads_name {
+            let operand = node.named_child(0);
+            let is_negation = mark == Some("!");
+            if is_negation
+                && let Some(inner) = operand
+                && inner.kind() == "parenthesized_expression"
+            {
+                return PartShape::Joins(list_named_children(inner));
+            }
+            let is_negated_name = is_negation && operand.is_some_and(is_named_part);
+            let is_plain_deref = is_named_part(node);
+            if is_negated_name || is_plain_deref {
                 PartShape::Named
             } else {
                 PartShape::Unnamed
@@ -286,13 +294,19 @@ fn opens_with_item(body: Node) -> bool {
         .is_some_and(|child| child.kind().ends_with("_item"))
 }
 
-/// Returns the names a `let` pattern binds, leaving out the type it matches,
-/// such as `Some` in `Some(row)`.
+/// Returns the names a `let` pattern binds, leaving out matched types, paths
+/// and range bounds such as `Some` in `Some(row)` or `Status::Ready`.
 fn list_bound_names(pattern: Node, source: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut nodes = vec![pattern];
     while let Some(node) = nodes.pop() {
-        if node.kind() == "identifier" {
+        if matches!(
+            node.kind(),
+            "scoped_identifier" | "range_pattern" | "const_block"
+        ) {
+            continue;
+        }
+        if matches!(node.kind(), "identifier" | "shorthand_field_identifier") {
             names.push(source[node.byte_range()].to_owned());
         }
         let matched_type = node.child_by_field_name("type");
@@ -311,13 +325,18 @@ fn is_named_part(node: Node) -> bool {
     is_plain_name(node) || is_plain_call(node, is_plain_name)
 }
 
-/// Returns true for a name, a path such as `Self::LIMIT`, a field of one, such
-/// as `self.done`, or a reference to one, such as `&job`.
+/// Returns true for a name, a path such as `Self::LIMIT`, a field of one, a
+/// reference to one, or a `*` dereference of one, such as `*done`.
 fn is_plain_name(node: Node) -> bool {
     match node.kind() {
         "identifier" | "self" | "scoped_identifier" => true,
         "field_expression" => node.child_by_field_name("value").is_some_and(is_plain_name),
         "reference_expression" => node.child_by_field_name("value").is_some_and(is_plain_name),
+        "unary_expression" => {
+            let is_deref = node.child(0).is_some_and(|mark| mark.kind() == "*");
+            let reads_plain = node.named_child(0).is_some_and(is_plain_name);
+            is_deref && reads_plain
+        }
         _ => false,
     }
 }

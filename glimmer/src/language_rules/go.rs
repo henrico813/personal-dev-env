@@ -152,8 +152,9 @@ impl LanguageRules for GoRules {
     fn list_body_lines(&self, file: &Path, root: Node, source: &str) -> Vec<BodyLines> {
         let is_test_file = file.to_string_lossy().ends_with("_test.go");
         let mut bodies = Vec::new();
-        let mut cursor = root.walk();
-        for node in root.named_children(&mut cursor) {
+        let mut nodes = vec![root];
+        while let Some(node) = nodes.pop() {
+            nodes.extend(list_named_children(node));
             let name = match node.kind() {
                 "function_declaration" => node
                     .child_by_field_name("name")
@@ -305,9 +306,12 @@ fn read_condition_part<'tree>(node: Node<'tree>, source: &str) -> PartShape<'tre
         ("binary_expression", Some("&&" | "||")) | ("parenthesized_expression", _) => {
             PartShape::Joins(list_named_children(node))
         }
-        ("unary_expression", Some("!" | "*")) if operand.is_some_and(is_named_part) => {
-            PartShape::Named
+        ("unary_expression", Some("!"))
+            if operand.is_some_and(|inner| inner.kind() == "parenthesized_expression") =>
+        {
+            PartShape::Joins(list_named_children(operand.expect("checked above")))
         }
+        ("unary_expression", Some("!")) if operand.is_some_and(is_named_part) => PartShape::Named,
         _ if is_named_part(node) => PartShape::Named,
         _ => PartShape::Unnamed,
     }
@@ -319,13 +323,23 @@ fn is_named_part(node: Node) -> bool {
     is_plain_name(node) || is_plain_call(node, is_plain_name)
 }
 
-/// Returns true for a name or a field of one, such as `ready` or `job.done`.
+/// Returns true for a name, a field of one, or a `*` dereference of one, such
+/// as `ready`, `job.done` or `*verbose`.
 fn is_plain_name(node: Node) -> bool {
     match node.kind() {
         "identifier" => true,
         "selector_expression" => node
             .child_by_field_name("operand")
             .is_some_and(is_plain_name),
+        "unary_expression" => {
+            let is_deref = node
+                .child_by_field_name("operator")
+                .is_some_and(|operator| operator.kind() == "*");
+            let reads_plain = node
+                .child_by_field_name("operand")
+                .is_some_and(is_plain_name);
+            is_deref && reads_plain
+        }
         _ => false,
     }
 }

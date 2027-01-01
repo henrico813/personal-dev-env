@@ -342,10 +342,17 @@ impl<'a> StyleCheck<'a> {
         changed: &BTreeSet<usize>,
     ) -> Option<Finding> {
         let own_line = |comment: &&Comment| comment.style != CommentStyle::AfterCode;
+        // A Rust `//!` comment describes the module, not the item below it.
+        let is_item_doc = |comment: &&Comment| {
+            !matches!(
+                comment.style,
+                CommentStyle::AfterCode | CommentStyle::ModuleDoc
+            )
+        };
         let doc = now
             .comments
             .iter()
-            .filter(own_line)
+            .filter(is_item_doc)
             .find(|comment| comment.end_line == body.doc_end_line)?;
         let inner = now
             .comments
@@ -646,9 +653,10 @@ impl TextAtBase {
         let Some(language) = comments::find_language_name(file) else {
             return false;
         };
-        sentences
-            .iter()
-            .all(|sentence| self.sentences.contains(&(language, sentence.clone())))
+        !sentences.is_empty()
+            && sentences
+                .iter()
+                .all(|sentence| self.sentences.contains(&(language, sentence.clone())))
     }
 
     fn has_name(&self, file: &Path, name: &str) -> bool {
@@ -1223,6 +1231,16 @@ mod tests {
                     )],
                 ),
                 (
+                    "empty-docstring",
+                    "answer.py",
+                    "def save_answer():\n    \"\"\"\"\"\"\n".to_owned(),
+                    vec![(
+                        Rule::SummaryLine,
+                        Outcome::Fails,
+                        "first line is empty".to_owned(),
+                    )],
+                ),
+                (
                     "test-why",
                     "answer.py",
                     "def test_saves_answer():\n    \"\"\"Saves the answer.\"\"\"\n".to_owned(),
@@ -1717,6 +1735,14 @@ mod tests {
                     [unnamed("`len(rows) > 0`"), unnamed("`!done(rows[0])`")].concat(),
                 ),
                 (
+                    "go-negated-group-and-deref",
+                    "answer.go",
+                    go(
+                        "\tif !(err != nil && first) {\n\t}\n\tif !*done && isReady(*job) {\n\t}\n\tif !(first && ready) {\n\t}\n",
+                    ),
+                    unnamed("`err != nil`"),
+                ),
+                (
                     "python-elif-and-ternary",
                     "answer.py",
                     python(
@@ -1725,26 +1751,42 @@ mod tests {
                     [unnamed("`len(rows) > 3`"), unnamed("`rows.count(0)`")].concat(),
                 ),
                 (
+                    "python-negated-group",
+                    "answer.py",
+                    python(
+                        "    if not (ready and len(rows) > 3):\n        pass\n    if not (ready and rows):\n        pass\n",
+                    ),
+                    unnamed("`len(rows) > 3`"),
+                ),
+                (
                     "python-walrus-binding",
                     "answer.py",
-                    python("    if (row := rows.pop()) and len(row) > 3:\n        pass\n"),
-                    vec![],
+                    python(
+                        "    if (row := rows.pop()) and len(row) > 3:\n        pass\n    if len(row) > 3 and (row := rows.pop()):\n        pass\n    if (row := rows.pop()) and other.row > 3:\n        pass\n",
+                    ),
+                    [unnamed("`len(row) > 3`"), unnamed("`other.row > 3`")].concat(),
                 ),
                 (
                     "rust-let-chain",
                     "lib.rs",
                     rust(
-                        "    if let Some(row) = rows.first() && *row > 3 {}\n    if let Some(row) = rows.first() && rows.len() > 3 {}\n    if let Some(row) = rows.first() && ready == Some(3) {}\n",
+                        "    if let Some(row) = rows.first() && *row > 3 {}\n    if let Some(row) = rows.first() && rows.len() > 3 {}\n    if let Some(row) = rows.first() && ready == Some(3) {}\n    if let Row { name, .. } = item && name.len() > 3 {}\n    if let Status::Ready = status && other == Status::Ready {}\n    if row > 3 && let Some(row) = rows.first() {}\n",
                     ),
-                    [unnamed("`rows.len() > 3`"), unnamed("`ready == Some(3)`")].concat(),
+                    [
+                        unnamed("`rows.len() > 3`"),
+                        unnamed("`ready == Some(3)`"),
+                        unnamed("`other == Status::Ready`"),
+                        unnamed("`row > 3`"),
+                    ]
+                    .concat(),
                 ),
                 (
                     "rust-group-and-plain-call",
                     "lib.rs",
                     rust(
-                        "    while ready && (state.done || rows.len() > 3) {}\n    if ready && is_full(&rows) {}\n",
+                        "    while ready && (state.done || rows.len() > 3) {}\n    if ready && is_full(&rows) {}\n    if !(ready && rows.len() > 3) {}\n    if !*done && is_full(*job) {}\n    if !(ready && state.done) {}\n",
                     ),
-                    unnamed("`rows.len() > 3`"),
+                    [unnamed("`rows.len() > 3`"), unnamed("`rows.len() > 3`")].concat(),
                 ),
             ];
 
@@ -1827,9 +1869,21 @@ mod tests {
                     vec![],
                 ),
                 (
+                    "go-struct-field-in-function",
+                    "answer.go",
+                    "package review\n\nfunc SaveAnswer() {\n\t// Holds one saved row.\n\ttype savedRow struct {\n\t\t// Holds what the user wrote.\n\t\tText string\n\t}\n}\n",
+                    inner.clone(),
+                ),
+                (
                     "go-const-in-function",
                     "answer.go",
                     "package review\n\n// Saves the answer.\nfunc SaveAnswer() {\n\t// Caps the size.\n\tconst limit = 3\n}\n",
+                    vec![],
+                ),
+                (
+                    "rust-module-doc-above-function",
+                    "lib.rs",
+                    "//! Holds answers.\nfn save_answer() {\n    // Takes the lock first.\n    lock();\n}\n",
                     vec![],
                 ),
                 (

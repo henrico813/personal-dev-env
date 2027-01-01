@@ -176,16 +176,17 @@ its own, since a reviewer busy with behavior skims comments and
 names. The session that runs the review starts it beside the other
 reviewers, with the model that `model-routing`'s script picks for a
 `docs-review` job, or a `risky-review` job when the review is risky.
-A delegated reviewer starts none. Give it the diff, the code and
-tests the diff touches, and the skill name `code-documentation`,
-which it must load. Give it no plan, user constraints or reviewer
-preferences, so it reads the code as a new contributor would.
-The other reviewers leave source-documentation findings to it.
-Start it once for each version of the change you review, not again
-on its own findings. When `delegate` already started it for that
-version, start no second one. In
-a plan review, the completeness/integration reviewer takes the
-source-documentation findings when delegation is used.
+A delegated reviewer starts none. When you cannot start one, check
+comments and names yourself and say so. Give it the diff, the code
+and tests the diff touches, `code-documentation`, and any language
+skill the change uses, which it must load. Give it no plan, user
+constraints or reviewer preferences, so it reads the code as a new
+contributor would. The other reviewers leave source-documentation
+findings to it. Start it once for each version of the change you
+review, not again on its own findings. When `delegate` already
+started it for that version, start no second one. In a plan review,
+the completeness/integration reviewer takes the source-documentation
+findings when delegation is used.
 
 ### Step 4: Synthesize
 

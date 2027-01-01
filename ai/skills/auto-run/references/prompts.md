@@ -3,11 +3,13 @@
 Fill each `<...>`. Every brief names the skills the agent must load,
 and you load them too. Start every brief with "Read <rules file>
 first and follow it for the whole task. Write your full report to
-<report file>." `<rules file>` is the run's `common.md`, from step 3
-of SKILL.md's auto hub; it holds the rules every agent gets and the
-ones reviewers also get. `<design digest>` is the PR's file from
-build.md's Write a design digest; for a card with no design, give
-the card instead and leave out the Dictionary sentence.
+<report file>.", except the two limited-input code reviewers below,
+which get only the report-file line. `<rules file>` is the run's
+`common.md`, from the auto hub's rules-file step in SKILL.md; it
+holds the rules every agent gets and the ones reviewers also get.
+`<design digest>` is the PR's file from build.md's Write a design
+digest; for a card with no design, give the card instead and leave
+out the Dictionary sentence.
 `<suites summary>` is the PR's `<PR folder>/suites.txt`, from
 build.md's Run the suites once per plan version, for the plan
 version the agent reads.
@@ -172,9 +174,12 @@ line and give it each skill's focus:
 The `code-documentation` and `behavior-focused-testing` reviewers get
 only what their own skills list, since each skill gives its fresh
 reviewer the code and tests, not the plan or the run's constraints.
-Leave out of their briefs the sentence on the vault's and the
-repository's rules, `Plan: <path>` and `Known:`. Give the
-`behavior-focused-testing` reviewer the task in two sentences instead.
+Leave out of their briefs `<rules file>`, `review-plan`, the sentence
+on the vault's and the repository's rules, `Plan: <path>`, `Known:`
+and `Test results:`. Keep only the report-file line, read-only with
+no installs, and the inputs their skills name: `review-plan`'s Step 3
+for `code-documentation`, and section 5 of `behavior-focused-testing`
+for the test reviewer (with the task in two sentences).
 
 ## Revision message
 

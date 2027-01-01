@@ -69,7 +69,8 @@ pub(super) fn list_named_children(node: Node) -> Vec<Node> {
     node.named_children(&mut cursor).collect()
 }
 
-/// Returns the text of each identifier in `node` and below it.
+/// Returns the text of each identifier in `node` and below it, leaving out
+/// Python attribute names such as `row` in `other.row`.
 fn list_identifiers<'source>(node: Node, source: &'source str) -> Vec<&'source str> {
     let mut found = Vec::new();
     let mut nodes = vec![node];
@@ -77,8 +78,14 @@ fn list_identifiers<'source>(node: Node, source: &'source str) -> Vec<&'source s
         if node.kind() == "identifier" {
             found.push(&source[node.byte_range()]);
         }
+        let field_name = (node.kind() == "attribute")
+            .then(|| node.child_by_field_name("attribute"))
+            .flatten();
         let mut cursor = node.walk();
-        nodes.extend(node.named_children(&mut cursor));
+        nodes.extend(
+            node.named_children(&mut cursor)
+                .filter(|child| Some(*child) != field_name),
+        );
     }
     found
 }
@@ -91,7 +98,7 @@ fn read_long_condition<'tree>(
     read_part: fn(Node<'tree>, &str) -> PartShape<'tree>,
 ) -> Option<LongCondition> {
     let mut part_count = 0;
-    let mut unnamed = Vec::new();
+    let mut unnamed_parts = Vec::new();
     let mut bound = BTreeSet::new();
     let mut pending = vec![condition];
     while let Some(node) = pending.pop() {
@@ -107,19 +114,16 @@ fn read_long_condition<'tree>(
             }
             PartShape::Unnamed => {
                 part_count += 1;
-                unnamed.push(node);
+                // Only names bound to the left of this part are in scope here.
+                let uses_bound = list_identifiers(node, source)
+                    .iter()
+                    .any(|name| bound.contains(*name));
+                if !uses_bound {
+                    unnamed_parts.push(join_words(&source[node.byte_range()]));
+                }
             }
         }
     }
-    let unnamed_parts: Vec<String> = unnamed
-        .into_iter()
-        .filter(|part| {
-            !list_identifiers(*part, source)
-                .iter()
-                .any(|name| bound.contains(*name))
-        })
-        .map(|part| join_words(&source[part.byte_range()]))
-        .collect();
     let is_long = part_count >= 2;
     let is_all_named = unnamed_parts.is_empty();
     if !is_long || is_all_named {

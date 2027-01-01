@@ -75,9 +75,9 @@ pub trait LanguageRules {
     /// Returns each `if`, `while` and ternary condition that joins two or
     /// more parts and has a part with no name.
     fn list_long_conditions(&self, root: Node, source: &str) -> Vec<LongCondition>;
-    /// Returns the first line inside each function, method, struct and class,
-    /// leaving out tests, since the skill asks for a comment above each step
-    /// of a long test.
+    /// Returns the first line inside each function, method, struct, union and
+    /// class, leaving out tests, since the skill asks for a comment above each
+    /// step of a long test.
     fn list_body_lines(&self, file: &Path, root: Node, source: &str) -> Vec<BodyLines>;
     /// Returns true for a file with the marker its generator writes.
     fn is_generated(&self, _source: &str) -> bool {
