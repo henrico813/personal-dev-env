@@ -1,6 +1,5 @@
-//! Lists the test file of the gate commands.
+//! Lists the test file of the gate commands. Its `gate` file is named
+//! for the command, as every command's test file is.
 
-// `hub gate` has its own test file, named for it as every command's
-// test file is.
 #[expect(clippy::module_inception)]
 mod gate;

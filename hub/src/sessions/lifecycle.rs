@@ -298,7 +298,7 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
         // ends with the report that holds its review, and its worker
         // keeps the worktree too.
         (Some(card), Some(Stage::Draft | Stage::Todo | Stage::Active | Stage::InReview))
-            if card.stage != Stage::InReview || card.from_report =>
+            if is_card_work_going_on(card) =>
         {
             let is_review = is_card_review_session(&facts.name);
             if is_review && facts.reports.newest_has_review {
@@ -329,6 +329,13 @@ fn apply_lifecycle_rules(facts: &SessionFacts) -> Verdict {
         (None, _) => find_kept_reason(facts, agent, false)
             .unwrap_or_else(|| make_verdict(Lifecycle::ToClose, "report read")),
     }
+}
+
+/// Tells whether rule 7 covers the card. An in-review card counts only
+/// when the newest report names it.
+fn is_card_work_going_on(card: &CardFacts) -> bool {
+    let is_in_review = card.stage == Stage::InReview;
+    !is_in_review || card.from_report
 }
 
 /// Tells whether a session reviews its card's code, as

@@ -413,7 +413,6 @@ pub fn run_answer(
     tools
         .cards
         .add_entry(key, DECISIONS, &format_entry(&decision, None))?;
-    // Saved before the rest can fail, since the answer is on the card.
     let time_saved = gate_record::save_answer_time(tools.state_folder, key, now.timestamp());
     let make_partly_done = |error: HubError| HubError::PartlyDone {
         done: format!("added the answer to {} {DECISIONS}", key.as_str()),

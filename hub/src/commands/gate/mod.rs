@@ -1,6 +1,5 @@
-//! Lists the command files of the gate capability.
+//! Lists the command files of the gate capability. Its `gate` file is
+//! named for the command, as every command file is.
 
-// `hub gate` has its own command file, named for it as every command
-// file is.
 #[expect(clippy::module_inception)]
 pub mod gate;
