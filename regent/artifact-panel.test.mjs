@@ -64,6 +64,9 @@ function showText(panel) {
   return panel.draw(PHONE).map((line) => line.map((part) => part.text).join(""));
 }
 
+/** Terminal columns of the test's text, where each Japanese character takes two. */
+const columns = (row) => [...row].reduce((sum, char) => sum + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(char) ? 2 : 1), 0);
+
 const text = (value) => ({ name: "text", text: value });
 
 describe("ArtifactPanel", () => {
@@ -78,6 +81,24 @@ describe("ArtifactPanel", () => {
     assert.ok(rows.every((row) => [...row].length <= 40));
     assert.match(rows[0], /Artifacts/);
     assert.ok(rows.some((row) => row.includes("y approve")));
+  });
+
+  /** Vault notes hold wide text such as CJK and tabs, and long drafts; a row wider than 40 columns is cut off. */
+  test("fits wide text in reader and comment box", async () => {
+    const { deps } = makeDeps();
+    deps.load = async () => ({ ok: true, lines: ["日本語".repeat(10), "\tindented\ttabbed", "x".repeat(90)] });
+    const panel = await openPanel(deps);
+
+    await press(panel, { name: "enter" });
+    const reader = showText(panel);
+    await press(panel, text("c"), text("長い".repeat(30)));
+    const comment = showText(panel);
+
+    for (const rows of [reader, comment]) {
+      assert.equal(rows.length, 16);
+      assert.ok(rows.every((row) => columns(row) <= 40), rows.find((row) => columns(row) > 40));
+    }
+    assert.ok(reader.some((row) => row.includes("日本語")));
   });
 
   /** The user's comment must reach the worker with the line the cursor was on. */

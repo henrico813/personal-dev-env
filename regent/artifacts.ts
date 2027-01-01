@@ -269,12 +269,25 @@ export interface WrappedRow {
  */
 export function wrapSourceLines(lines: string[], width: number): WrappedRow[] {
   const room = Math.max(1, width);
-  return lines.flatMap((line, at) => wrapOneLine(line, room).map((text) => ({ text, sourceLine: at + 1 })));
+  return lines.flatMap((line, at) => wrapOneLine(line.replace(/\t/g, "    "), room).map((text) => ({ text, sourceLine: at + 1 })));
 }
 
-/** Wraps one line into rows of at most `width`. */
+/** Matches characters a terminal draws in no column, such as combining accents and zero-width joiners. */
+const ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}]/u;
+
+/** Matches characters a terminal draws two columns wide: CJK, Hangul, full-width forms and emoji. */
+const DOUBLE_WIDTH = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1F300}-\u{1F64F}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
+
+/** Counts the terminal columns `text` takes, such as 4 for `日本`. */
+export function cellWidth(text: string): number {
+  let cells = 0;
+  for (const char of text) cells += ZERO_WIDTH.test(char) ? 0 : DOUBLE_WIDTH.test(char) ? 2 : 1;
+  return cells;
+}
+
+/** Wraps one line into rows of at most `width` columns. */
 function wrapOneLine(line: string, width: number): string[] {
-  if (line.length <= width) return [line];
+  if (cellWidth(line) <= width) return [line];
   const indent = /^ */.exec(line)?.[0] ?? "";
   const words = line
     .slice(indent.length)
@@ -285,8 +298,8 @@ function wrapOneLine(line: string, width: number): string[] {
   let row = indent.length < width / 2 ? indent : "";
   for (const word of words) {
     const isRowEmpty = row.trim() === "";
-    const fitsAfterIndent = row.length + word.length <= width;
-    const fits = row.length + 1 + word.length <= width;
+    const fitsAfterIndent = cellWidth(row) + cellWidth(word) <= width;
+    const fits = cellWidth(row) + 1 + cellWidth(word) <= width;
     if (isRowEmpty) row = fitsAfterIndent ? row + word : word;
     else if (fits) row += ` ${word}`;
     else {
@@ -301,7 +314,15 @@ function wrapOneLine(line: string, width: number): string[] {
 /** Cuts a word into pieces of at most `width` characters, such as a URL wider than the screen. */
 function splitWideWord(word: string, width: number): string[] {
   const pieces: string[] = [];
-  for (let at = 0; at < word.length; at += width) pieces.push(word.slice(at, at + width));
+  let piece = "";
+  for (const char of word) {
+    if (piece !== "" && cellWidth(piece + char) > width) {
+      pieces.push(piece);
+      piece = "";
+    }
+    piece += char;
+  }
+  pieces.push(piece);
   return pieces;
 }
 

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { makeArtifactService, makeScreenDeps } from "./artifact-service.ts";
+import { makeArtifactService, makeScreenDeps, refreshReviewCount } from "./artifact-service.ts";
 import { makeProcessExec } from "./exec.ts";
 
 /** A scratch folder for every test here, removed after them. */
@@ -30,6 +30,60 @@ describe("makeScreenDeps", () => {
 
     assert.equal(result.outcome, "sent");
     assert.equal(restarted.find(path)?.decision, "approved");
+  });
+});
+
+describe("refreshReviewCount", () => {
+  /** A plan file waiting in one session, and a service whose list read gives `list()`. */
+  function serviceWithOnePlan(name, list) {
+    const path = join(ROOT, `${name}.md`);
+    writeFileSync(path, "# Plan\n");
+    const artifact = { kind: "plan", label: name, source: { kind: "file", path } };
+    const service = makeArtifactService(hubSendWorks, mkdtempSync(join(ROOT, "state-")), null);
+    const sessions = [{ name: "retry-worker", card: "DEMO-13", artifacts: [artifact] }];
+    service.reader = { readList: async () => list(sessions) };
+    return { service, artifact };
+  }
+
+  /** The footer's `N art` must fall the moment the user decides, and stay down on the next read. */
+  test("drops the count after a decision", async () => {
+    const { service, artifact } = serviceWithOnePlan("DEMO-13 Count plan", (sessions) => ({ ok: true, sessions }));
+    await refreshReviewCount(service, "/run", false);
+    const before = service.count.shown;
+    const deps = await makeScreenDeps(service, "/run");
+
+    await deps.decide({ session: "retry-worker", fileName: "DEMO-13 Count plan.md", decision: "approved" }, artifact);
+    const afterDecision = service.count.shown;
+    await refreshReviewCount(service, "/run", false);
+
+    assert.equal(before, 1);
+    assert.equal(afterDecision, null);
+    assert.equal(service.count.shown, null);
+  });
+
+  /** A count kept after the list stops reading would show work that may be gone. */
+  test("clears the count when the list read fails", async () => {
+    let ok = true;
+    const { service } = serviceWithOnePlan("DEMO-15 Count plan", (sessions) => (ok ? { ok: true, sessions } : { ok: false, message: "hub failed" }));
+    await refreshReviewCount(service, "/run", false);
+    const before = service.count.shown;
+
+    ok = false;
+    await refreshReviewCount(service, "/run", false);
+
+    assert.equal(before, 1);
+    assert.equal(service.count.shown, null);
+  });
+
+  /** A hub with no run folder has nothing waiting, so a count left over from before would mislead. */
+  test("clears the count without a run", async () => {
+    const service = makeArtifactService(hubSendWorks, mkdtempSync(join(ROOT, "state-")), null);
+    service.count.latest = [];
+    service.count.shown = 3;
+
+    await refreshReviewCount(service, null, false);
+
+    assert.equal(service.count.shown, null);
   });
 });
 

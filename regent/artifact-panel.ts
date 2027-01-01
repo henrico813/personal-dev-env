@@ -32,6 +32,7 @@ import {
   showReaderPage,
   type Viewport,
   type WrappedRow,
+  cellWidth,
   wrapSourceLines,
 } from "./artifacts.ts";
 
@@ -522,21 +523,29 @@ function paintWrapped(text: string, width: number, color: PanelColor): PanelLine
   return wrapPlain(text, width).map((line) => [{ text: line, color }]);
 }
 
-/** Counts a line's characters. Every character the screens draw takes one column. */
+/** Counts the terminal columns a line takes. */
 function measureLine(line: PanelLine): number {
-  return line.reduce((sum, part) => sum + [...part.text].length, 0);
+  return line.reduce((sum, part) => sum + cellWidth(part.text), 0);
 }
 
-/** Cuts a line to `width` characters, with `~` as the last one when it cut text. */
+/** Cuts a line to `width` columns, with `~` as the last one when it cut text. */
 function cutLine(line: PanelLine, width: number): PanelLine {
   if (measureLine(line) <= width) return line;
   const kept: PanelLine = [];
   let room = width - 1;
   for (const part of line) {
     if (room <= 0) break;
-    const chars = [...part.text];
-    kept.push({ ...part, text: chars.slice(0, room).join("") });
-    room -= Math.min(room, chars.length);
+    let text = "";
+    for (const char of part.text) {
+      const cells = cellWidth(char);
+      if (cells > room) {
+        room = 0;
+        break;
+      }
+      text += char;
+      room -= cells;
+    }
+    kept.push({ ...part, text });
   }
   const last = kept.at(-1);
   kept.push({ text: "~", color: last?.color ?? "text" });
