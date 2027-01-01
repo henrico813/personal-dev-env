@@ -1,4 +1,5 @@
-//! Suggests new cards and changes to a project's drafts. Read
+//! Suggests new cards and changes to a project's drafts. With no
+//! project named, it grooms each project that lists goals. Read
 //! `run_groom` first. It starts the groomer, a model session with only
 //! tools that read, and saves each item of the reply that
 //! `check_proposal` passes as a proposal.
@@ -13,8 +14,12 @@ use sha2::{Digest, Sha256};
 
 use crate::external::cards::{CardKey, CardNote, Stage};
 use crate::external::groomer::GroomRequest;
-use crate::sessions::starting::{ask_route_script, format_table_key, read_project_row};
-use crate::shared::proposals::{Decline, Proposal, ProposalKind, ProposalState, ProposalStore};
+use crate::sessions::starting::{
+    ProjectRow, ask_route_script, format_table_key, list_projects_with_goals, read_project_row,
+};
+use crate::shared::proposals::{
+    Decline, FollowUp, Proposal, ProposalKind, ProposalLock, ProposalState, ProposalStore,
+};
 use crate::shared::{HubError, Outcome, Tools};
 
 /// The most proposals that may wait for the user at once.
@@ -25,8 +30,9 @@ const JOB_KIND: &str = "card-groom";
 
 /// The flags of `hub groom`, as `run_groom` takes them.
 pub struct GroomOptions<'a> {
-    /// The project's name in `hub-projects.toml`, such as `Demo`.
-    pub project: &'a str,
+    /// The project's name in `hub-projects.toml`, such as `Demo`, or
+    /// `None` for each project whose row lists goals.
+    pub project: Option<&'a str>,
     /// The most proposals to save, which `MAX_PER_RUN` caps.
     pub max: usize,
     /// Prints each proposal, and saves or removes none.
@@ -61,7 +67,7 @@ impl ProposalRefusal {
 }
 
 /// The groomer's reply, `{"proposals": [...]}`. Each item stays JSON
-/// until `run_groom` reads it, so one item of the wrong shape is
+/// until `groom_project` reads it, so one item of the wrong shape is
 /// refused alone and does not lose the whole reply.
 #[derive(Deserialize)]
 struct GroomerReply {
@@ -114,7 +120,15 @@ impl TakenTargets {
 /// proposal rule. A dry run prints `would save` and the proposal's
 /// text, and saves, removes or changes no proposal. No run changes a
 /// card. It checks only as many items of the reply as it may save,
-/// so a refused item uses up one of them.
+/// so a refused item uses up one of them. With no project it grooms
+/// each project that lists goals, as `groom_every_project` says.
+///
+/// Each project's groomer also gets the project's follow-up notes that
+/// no run has consumed. They are marked consumed last, after the
+/// project's saves, so a groom that stops early leaves them for the
+/// next run. Only the notes listed before the groomer started are
+/// marked, so a note saved meanwhile waits for the next run. A dry run
+/// marks none.
 ///
 /// # Errors
 ///
@@ -122,14 +136,86 @@ impl TakenTargets {
 /// row or no `goals` and when 5 proposals wait. The same error when
 /// the groomer fails, or twice gives a reply that is not the JSON
 /// asked for. `HubError::File` when the projects file, a goal note,
-/// the routing script or the proposal store fails, and
-/// `HubError::Card` when `card` fails.
+/// the routing script, the proposal store or `follow-ups.jsonl`
+/// fails, and `HubError::Card` when `card` fails.
+/// `HubError::PartlyDone` when the proposals were saved and the
+/// notes could not be marked consumed. Its text lists the project's
+/// `saved` and `refused` lines, or says `no proposal saved`, and the
+/// next run gets the notes again. With no project, a project that
+/// fails ends the run in `HubError::PartlyDone` with the lines of the
+/// others, or in `HubError::NotDone` when none has lines.
 pub fn run_groom(
     tools: &Tools<'_>,
     options: &GroomOptions<'_>,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
-    let project = options.project;
+    let Some(project) = options.project else {
+        return groom_every_project(tools, options, now);
+    };
+    let row = read_row_with_goals(tools, project)?;
+    let mut run = GroomRun::start(tools, options, now)?;
+    let lines = run.groom_project(tools, project, &row, now)?;
+    Ok(Outcome { lines })
+}
+
+/// Grooms each project whose row lists goals, fewest waiting
+/// proposals first, and all of them share one allowance. The sort
+/// is stable, so ties keep name order. A project that fails leaves
+/// the others to go on.
+///
+/// # Errors
+///
+/// `HubError::File` when the projects file cannot be read or does not
+/// parse, and each error of `GroomRun::start`. These end the run
+/// before any model runs. When a project failed,
+/// `HubError::PartlyDone` with the other projects' lines, or
+/// `HubError::NotDone` when no project has lines, since a `PartlyDone`
+/// with no lines would print `hub: , but ...`.
+fn groom_every_project(
+    tools: &Tools<'_>,
+    options: &GroomOptions<'_>,
+    now: &Zoned,
+) -> Result<Outcome, HubError> {
+    let mut projects = list_projects_with_goals(tools.projects_file)?;
+    if projects.is_empty() {
+        let lines = vec!["no project lists goals".to_owned()];
+        return Ok(Outcome { lines });
+    }
+    let mut run = GroomRun::start(tools, options, now)?;
+    projects.sort_by_cached_key(|project| run.count_waiting(project));
+    let mut lines = Vec::new();
+    let mut failures = Vec::new();
+    for project in &projects {
+        if run.allowance == 0 {
+            lines.push(format!("skipped {project}: no proposals left this run"));
+            continue;
+        }
+        let groomed = read_row_with_goals(tools, project)
+            .and_then(|row| run.groom_project(tools, project, &row, now));
+        match groomed {
+            Ok(project_lines) => {
+                lines.push(format!("{project}:"));
+                lines.extend(project_lines.iter().map(|line| format!("  {line}")));
+            }
+            Err(error) => failures.push(format!("{project}: {error}")),
+        }
+    }
+    if failures.is_empty() {
+        return Ok(Outcome { lines });
+    }
+    let error = HubError::NotDone(failures.join("\n"));
+    if lines.is_empty() {
+        return Err(error);
+    }
+    Err(HubError::PartlyDone {
+        done: lines.join("\n"),
+        error: Box::new(error),
+    })
+}
+
+/// Returns the project's row, or `HubError::NotDone` when it has no
+/// row or lists no goals.
+fn read_row_with_goals(tools: &Tools<'_>, project: &str) -> Result<ProjectRow, HubError> {
     let Some(row) = read_project_row(tools.projects_file, project)? else {
         return Err(HubError::NotDone(format!(
             "project not mapped: add [project.{}] to {}",
@@ -140,104 +226,189 @@ pub fn run_groom(
     if row.goals.is_empty() {
         return Err(HubError::NotDone(format!("{project} lists no goals")));
     }
-    let store = ProposalStore::new(tools.state_folder);
-    // Held from the count to the last save, so two runs cannot both
-    // save up to the limit. A dry run takes none, since the lock
-    // makes the store's folder.
-    let _lock = if options.dry_run {
-        None
-    } else {
-        Some(store.lock()?)
-    };
-    let (waiting_proposals, stale_proposals) = split_stale_proposals(tools, store.list()?);
-    if !options.dry_run {
-        for proposal in &stale_proposals {
-            store.remove(&proposal.id)?;
-        }
-    }
-    let waiting = waiting_proposals.len();
-    if waiting >= MAX_WAITING {
-        return Err(HubError::NotDone(format!("{waiting} proposals wait")));
-    }
-    let allowance = options.max.min(MAX_PER_RUN).min(MAX_WAITING - waiting);
+    Ok(row)
+}
 
-    let goals = read_goals(&row.goals)?;
-    let goals_sha256 = hash_text(&goals);
-    let cards = tools.cards.list_cards()?;
-    let mut draft_keys = Vec::new();
-    let mut done_titles = Vec::new();
-    for card in cards.iter().filter(|card| card.project == project) {
-        match card.stage {
-            Stage::Draft => draft_keys.push(card.key.clone()),
-            Stage::Done => done_titles.push(card.title.as_str()),
-            _ => {}
-        }
-    }
-    let notes: Result<Vec<CardNote>, _> = tools.cards.read_cards(&draft_keys).into_iter().collect();
-    let drafts: Vec<Draft> = draft_keys
-        .into_iter()
-        .zip(notes?)
-        .map(|(key, note)| Draft { key, note })
-        .collect();
-    let mut taken = TakenTargets {
-        titles: cards
-            .iter()
-            .map(|card| normalize_title(&card.title))
-            .collect(),
-        refined_cards: BTreeSet::new(),
-    };
-    for proposal in &waiting_proposals {
-        taken.add_proposal(proposal);
-    }
-    let declines = store.read_declines()?;
-    let request = GroomRequest {
-        model: ask_route_script(tools, JOB_KIND, "opencode-cli")?,
-        message: render_message(&row.repo, allowance),
-        bundle: render_bundle(&goals, &drafts, &waiting_proposals, &declines, &done_titles),
-    };
-    let items = ask_groomer(tools, &request)?;
+/// What every project of one run shares. `start` sets it up, and each
+/// project updates `taken` and `allowance`.
+struct GroomRun {
+    store: ProposalStore,
+    /// Held from the count to the last save, so two runs cannot both
+    /// save up to the limit. A dry run takes none, since the lock
+    /// makes the store's folder.
+    _lock: Option<ProposalLock>,
+    /// The proposals that waited when the run started, with the stale
+    /// ones left out.
+    waiting: Vec<Proposal>,
+    declines: Vec<Decline>,
+    /// Starts with the waiting proposals' targets. Each project adds
+    /// every card's title and the proposals it passes, so no project
+    /// repeats a title or card that an earlier project took.
+    taken: TakenTargets,
+    /// How many more proposals the run may save. Each save, or each
+    /// `would save` in a dry run, lowers it by one.
+    allowance: usize,
+    /// A fresh value for each run, so two runs never make the same ID.
+    /// An ID also holds the project, since each project's items count
+    /// from 0.
+    run_id: String,
+    dry_run: bool,
+}
 
-    // A fresh value for each run, so two runs never make the same ID.
-    let run_id = format!("{}:{}", now.timestamp().as_nanosecond(), std::process::id());
-    let mut lines = Vec::new();
-    for (index, value) in items.into_iter().take(allowance).enumerate() {
-        let number = index + 1;
-        let Ok(item) = serde_json::from_value::<ReplyItem>(value) else {
-            let rule = ProposalRefusal::Fields.as_str();
-            lines.push(format!("refused item {number}: {rule}"));
-            continue;
-        };
-        let proposal = Proposal {
-            id: hash_text(&format!("{run_id}:{index}")),
-            kind: item.kind,
-            state: ProposalState::Waiting,
-            card: item.card,
-            content_sha256: item.content_sha256,
-            title: item.title,
-            context: item.context,
-            acceptance_criteria: item.acceptance_criteria,
-            checks: item.checks,
-            evidence: item.evidence,
-            goals_sha256: goals_sha256.clone(),
-            project: project.to_owned(),
-            created_at: now.timestamp(),
-            made_card: None,
-        };
-        if let Some(refusal) = check_proposal(&proposal, &drafts, &declines, &taken) {
-            lines.push(format!("refused item {number}: {}", refusal.as_str()));
-            continue;
-        }
-        taken.add_proposal(&proposal);
-        let summary = describe_proposal(&proposal);
-        if options.dry_run {
-            lines.push(format!("would save {summary}"));
-            lines.extend(render_proposal_text(&proposal));
+impl GroomRun {
+    /// Takes the lock, removes the stale proposals and works out the
+    /// allowance, before any model runs.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::NotDone` when 5 proposals wait, and `HubError::File`
+    /// when the proposal store's lock, list, stale removal or declines
+    /// read fails.
+    fn start(tools: &Tools<'_>, options: &GroomOptions<'_>, now: &Zoned) -> Result<Self, HubError> {
+        let store = ProposalStore::new(tools.state_folder);
+        let lock = if options.dry_run {
+            None
         } else {
-            store.save(&proposal)?;
-            lines.push(format!("saved {} {summary}", proposal.id));
+            Some(store.lock()?)
+        };
+        let (waiting_proposals, stale_proposals) = split_stale_proposals(tools, store.list()?);
+        if !options.dry_run {
+            for proposal in &stale_proposals {
+                store.remove(&proposal.id)?;
+            }
         }
+        let waiting = waiting_proposals.len();
+        if waiting >= MAX_WAITING {
+            return Err(HubError::NotDone(format!("{waiting} proposals wait")));
+        }
+        let allowance = options.max.min(MAX_PER_RUN).min(MAX_WAITING - waiting);
+        let mut taken = TakenTargets {
+            titles: BTreeSet::new(),
+            refined_cards: BTreeSet::new(),
+        };
+        for proposal in &waiting_proposals {
+            taken.add_proposal(proposal);
+        }
+        let declines = store.read_declines()?;
+        let run_id = format!("{}:{}", now.timestamp().as_nanosecond(), std::process::id());
+        Ok(GroomRun {
+            store,
+            _lock: lock,
+            waiting: waiting_proposals,
+            declines,
+            taken,
+            allowance,
+            run_id,
+            dry_run: options.dry_run,
+        })
     }
-    Ok(Outcome { lines })
+
+    /// Returns how many proposals wait for the project.
+    fn count_waiting(&self, project: &str) -> usize {
+        let is_project = |proposal: &&Proposal| proposal.project == project;
+        self.waiting.iter().filter(is_project).count()
+    }
+
+    /// Starts the groomer on the project and saves what passes, up to
+    /// the allowance, then returns the project's lines.
+    fn groom_project(
+        &mut self,
+        tools: &Tools<'_>,
+        project: &str,
+        row: &ProjectRow,
+        now: &Zoned,
+    ) -> Result<Vec<String>, HubError> {
+        let goals = read_goals(&row.goals)?;
+        let goals_sha256 = hash_text(&goals);
+        let cards = tools.cards.list_cards()?;
+        let mut draft_keys = Vec::new();
+        let mut done_titles = Vec::new();
+        for card in cards.iter().filter(|card| card.project == project) {
+            match card.stage {
+                Stage::Draft => draft_keys.push(card.key.clone()),
+                Stage::Done => done_titles.push(card.title.as_str()),
+                _ => {}
+            }
+        }
+        let notes: Result<Vec<CardNote>, _> =
+            tools.cards.read_cards(&draft_keys).into_iter().collect();
+        let drafts: Vec<Draft> = draft_keys
+            .into_iter()
+            .zip(notes?)
+            .map(|(key, note)| Draft { key, note })
+            .collect();
+        let card_titles = cards.iter().map(|card| normalize_title(&card.title));
+        self.taken.titles.extend(card_titles);
+        let follow_ups = self.store.list_unconsumed_follow_ups(project)?;
+        let request = GroomRequest {
+            model: ask_route_script(tools, JOB_KIND, "opencode-cli")?,
+            message: render_message(&row.repo, self.allowance),
+            bundle: render_bundle(
+                &goals,
+                &drafts,
+                &self.waiting,
+                &self.declines,
+                &done_titles,
+                &follow_ups,
+            ),
+        };
+        let items = ask_groomer(tools, &request)?;
+
+        let mut lines = Vec::new();
+        for (index, value) in items.into_iter().take(self.allowance).enumerate() {
+            let number = index + 1;
+            let Ok(item) = serde_json::from_value::<ReplyItem>(value) else {
+                let rule = ProposalRefusal::Fields.as_str();
+                lines.push(format!("refused item {number}: {rule}"));
+                continue;
+            };
+            let proposal = Proposal {
+                id: hash_text(&format!("{}:{project}:{index}", self.run_id)),
+                kind: item.kind,
+                state: ProposalState::Waiting,
+                card: item.card,
+                content_sha256: item.content_sha256,
+                title: item.title,
+                context: item.context,
+                acceptance_criteria: item.acceptance_criteria,
+                checks: item.checks,
+                evidence: item.evidence,
+                goals_sha256: goals_sha256.clone(),
+                project: project.to_owned(),
+                created_at: now.timestamp(),
+                made_card: None,
+            };
+            let refusal = check_proposal(&proposal, &drafts, &self.declines, &self.taken);
+            if let Some(refusal) = refusal {
+                lines.push(format!("refused item {number}: {}", refusal.as_str()));
+                continue;
+            }
+            self.taken.add_proposal(&proposal);
+            let summary = describe_proposal(&proposal);
+            if self.dry_run {
+                lines.push(format!("would save {summary}"));
+                lines.extend(render_proposal_text(&proposal));
+            } else {
+                self.store.save(&proposal)?;
+                lines.push(format!("saved {} {summary}", proposal.id));
+            }
+            self.allowance -= 1;
+        }
+        let marks_notes = !self.dry_run;
+        if marks_notes {
+            let read_ids: Vec<String> = follow_ups.into_iter().map(|note| note.id).collect();
+            let marked = self.store.mark_follow_ups_consumed(&read_ids);
+            marked.map_err(|error| HubError::PartlyDone {
+                done: if lines.is_empty() {
+                    "no proposal saved".to_owned()
+                } else {
+                    lines.join("; ")
+                },
+                error: Box::new(error),
+            })?;
+        }
+        Ok(lines)
+    }
 }
 
 /// Returns the first proposal rule the item breaks, checked in the
@@ -390,6 +561,9 @@ fn render_message(repo: &Path, allowance: usize) -> String {
          a card's title, Context and criteria.\n\
          The attached file holds the project's goals, its draft cards, the proposals \
          that wait for the user, what the user declined and the titles of done cards. \
+         Its last part holds follow-up notes, which sessions left about work outside \
+         their own cards. Each note names the card of the session that left it, or \
+         `no card` for a session with none. A note may be worth a new card. \
          The project's repository is {repo}; read it for evidence.\n\
          Suggest at most {allowance} proposals, the ones that serve the goals most. A \
          proposal is a new card, or a refinement of one draft that changes it only as \
@@ -406,14 +580,15 @@ fn render_message(repo: &Path, allowance: usize) -> String {
     )
 }
 
-/// Returns the file the groomer reads. Its Follow-up notes part says
-/// None, since nothing saves follow-up notes yet.
+/// Returns the file the groomer reads. Its last part lists the
+/// follow-up notes, each with the card it came from, or `no card`.
 fn render_bundle(
     goals: &str,
     drafts: &[Draft],
     waiting: &[Proposal],
     declines: &[Decline],
     done_titles: &[&str],
+    follow_ups: &[FollowUp],
 ) -> String {
     let mut bundle = format!("# Goals\n\n{goals}# Draft cards\n\n");
     for draft in drafts {
@@ -443,7 +618,16 @@ fn render_bundle(
     for title in done_titles {
         bundle.push_str(&format!("- {title}\n"));
     }
-    bundle.push_str("\n# Follow-up notes\n\nNone.\n");
+    bundle.push_str("\n# Follow-up notes\n\n");
+    if follow_ups.is_empty() {
+        bundle.push_str("None.\n");
+    }
+    for follow_up in follow_ups {
+        let source = &follow_up.source_card;
+        let card = source.as_ref().map_or("no card", CardKey::as_str);
+        let (file, note) = (&follow_up.file_ref, &follow_up.note);
+        bundle.push_str(&format!("- {card}, {file}: {note}\n"));
+    }
     bundle
 }
 

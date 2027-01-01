@@ -1,8 +1,11 @@
 //! Tests of the proposal store in `src/shared/proposals.rs`.
 
 use std::fs;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
-use hub::shared::proposals::{Proposal, ProposalKind, ProposalState, ProposalStore};
+use hub::shared::proposals::{FollowUp, Proposal, ProposalKind, ProposalState, ProposalStore};
 
 use crate::common::TempFolder;
 
@@ -83,4 +86,66 @@ fn proposal_store_reads_declines_file_lines() {
     assert_eq!(declines[1].card, None);
     assert_eq!(declines[1].title, "Add a dark theme");
     assert_eq!(declines[1].reason, "not now");
+}
+
+/// A note about the file `file_ref` that a session of the card
+/// `DEMO-7`, of the project `Demo`, reported at `at`.
+fn make_follow_up(file_ref: &str, at: &str) -> FollowUp {
+    FollowUp::new(
+        "Demo",
+        Some("DEMO-7".parse().unwrap()),
+        file_ref,
+        "The old flag is unused.",
+        at.parse().unwrap(),
+    )
+}
+
+/// A worker sends its report again after a failure. The same note
+/// must stay one line, and must not come back as unconsumed once a
+/// groom run consumed it, or the groomer suggests the same card twice.
+#[test]
+fn save_follow_ups_adds_each_note_once() {
+    let folder = TempFolder::new();
+    let store = ProposalStore::new(folder.path());
+    let first = make_follow_up("src/cli.rs", "2026-12-24T03:10:00Z");
+    let sent_again = make_follow_up("src/cli.rs", "2026-12-25T03:10:00Z");
+    let other = make_follow_up("src/upload.rs", "2026-12-25T03:10:00Z");
+
+    store.save_follow_ups(std::slice::from_ref(&first)).unwrap();
+    store
+        .save_follow_ups(&[sent_again.clone(), other.clone()])
+        .unwrap();
+    let unconsumed = store.list_unconsumed_follow_ups("Demo").unwrap();
+    store
+        .mark_follow_ups_consumed(std::slice::from_ref(&first.id))
+        .unwrap();
+    store.save_follow_ups(&[sent_again]).unwrap();
+    let unconsumed_after_mark = store.list_unconsumed_follow_ups("Demo").unwrap();
+
+    assert_eq!(unconsumed, [first, other.clone()]);
+    assert_eq!(unconsumed_after_mark, [other]);
+}
+
+/// A groom run holds the proposal lock for minutes, while its model
+/// works. A report that waited for that lock would hang its session,
+/// so saving a note takes only the lock of the notes file.
+#[test]
+fn save_follow_ups_ignores_the_proposal_lock() {
+    let folder = TempFolder::new();
+    let store = ProposalStore::new(folder.path());
+    let _groom_run_lock = store.lock().unwrap();
+    let state_folder = folder.path().to_owned();
+    let (sender, receiver) = mpsc::channel();
+
+    // The save runs on its own thread, so a save that waits fails
+    // this test instead of hanging the whole suite.
+    thread::spawn(move || {
+        let store = ProposalStore::new(&state_folder);
+        let note = make_follow_up("src/cli.rs", "2026-12-24T03:10:00Z");
+        let saved = store.save_follow_ups(&[note]);
+        let _ = sender.send(saved.is_ok());
+    });
+    let saved = receiver.recv_timeout(Duration::from_secs(5));
+
+    assert_eq!(saved, Ok(true));
 }

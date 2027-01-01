@@ -129,6 +129,49 @@ fn start_due_jobs_reads_shipped_job_file() {
     assert_eq!(read_started_jobs(&folder), ["clean", "prs"]);
 }
 
+/// The shipped `groom` job starts a model session, so it must wait
+/// until no session but a hub has worked for an hour, or it runs while
+/// the user works.
+#[test]
+fn start_due_jobs_holds_groom_until_idle() {
+    let folder = TempFolder::new();
+    let hub = write_runner_stand_in(&folder);
+    let notifier = folder.write_script("moshi-hook", "", "", 0);
+    let paths = JobPaths {
+        job_file: Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../chezmoi/dot_config/pde/hub-jobs.toml"),
+        folder: folder.path().join("jobs"),
+    };
+    // The other jobs ran a minute ago, so only groom is due and the
+    // cap of two starts per check cannot be what holds it back.
+    fs::create_dir_all(&paths.folder).unwrap();
+    let runs = [
+        format_run_line("prs", "2026-12-13T14:29:00Z"),
+        format_run_line("clean", "2026-12-13T14:29:00Z"),
+    ];
+    fs::write(paths.folder.join("runs.jsonl"), runs.concat()).unwrap();
+    let mut memory = JobsMemory::default();
+    let now = make_time(NOW).timestamp();
+
+    start_due_jobs(&paths, &hub, &notifier, now, &make_job_facts(), &mut memory);
+    for runner in &mut memory.runners {
+        runner.wait().unwrap();
+    }
+    let started_while_busy = read_started_jobs(&folder);
+    // The user is here, so only `idle_for` can let groom start.
+    let idle_user_here = JobFacts {
+        user_away: false,
+        ..make_idle_afternoon_facts()
+    };
+    start_due_jobs(&paths, &hub, &notifier, now, &idle_user_here, &mut memory);
+    for runner in &mut memory.runners {
+        runner.wait().unwrap();
+    }
+
+    assert!(started_while_busy.is_empty(), "{started_while_busy:?}");
+    assert_eq!(read_started_jobs(&folder), ["groom"]);
+}
+
 /// A job set to wait for an idle PC, for the end of its quiet hours or
 /// for the user to leave must not start before that, or a heavy job
 /// runs while the user works.

@@ -138,6 +138,7 @@ folder under `src/` and one folder under `src/commands/`.
 | groomer | A model session that reads one project's goals and draft cards and suggests new cards and changes to drafts. `hub groom` starts it and gives it only tools that read. |
 | proposal | One suggestion of the groomer that passed the proposal rules: a refinement, which suggests changes to a draft and keeps the user's words, or a new card. It waits in the state folder until the user decides it, and is stale once its draft changed or left the draft stage. |
 | proposal rule | One of the checks `hub groom` runs on each item of the groomer's reply, such as `proposal.target`. An item that breaks one is not saved. Write "proposal rule", never "rule". |
+| follow-up note | A note in a session's report on work outside its own card, with the file it is about. `hub report` saves it. The next `hub groom` of its project gives it to the groomer once and then marks it consumed. |
 | rule | One line of `rules.md`, a standing decision. `hub rules` changes one only after the user approves. |
 | approval request | A saved action, such as a pull request merge, that waits for the user's approval. `hub requests` lists them. |
 | brief | `hub brief`, everything that waits on the user. |
