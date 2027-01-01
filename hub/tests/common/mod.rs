@@ -962,11 +962,17 @@ pub struct FakeGroomer {
     pub replies: RefCell<Vec<Result<String, String>>>,
     /// Every request so far, so a test can count the model calls.
     pub requests: RefCell<Vec<GroomRequest>>,
+    /// Runs at the start of each `suggest` call, so a test can change
+    /// a file while the groomer works.
+    pub on_suggest: Option<Box<dyn Fn()>>,
 }
 
 impl Groomer for FakeGroomer {
     fn suggest(&self, request: &GroomRequest) -> Result<String, GroomerError> {
         self.requests.borrow_mut().push(request.clone());
+        if let Some(on_suggest) = &self.on_suggest {
+            on_suggest();
+        }
         let mut replies = self.replies.borrow_mut();
         if replies.is_empty() {
             return Err(GroomerError("the test set no reply".to_owned()));

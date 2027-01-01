@@ -1254,9 +1254,12 @@ counts from the reviewer. Each count
 defaults to 0 when left out. The counts
 are saved as given.
 
-follow_up_notes holds at most 3 notes.
-Each has a note and file. They are
-checked and are not put in the event.
+follow_up_notes holds at most 3 notes on
+work outside the card. Each has a note
+and file, such as follow_up_notes: [{
+note: "Uploads have no retry", file:
+src/upload.rs }]. They are saved for hub
+groom and are not put in the event.
 
 Other fields must use YAML the parser
 accepts. They stay in the file and are
@@ -1266,6 +1269,15 @@ Output:
 
 report NAME written, N lines means the
 report was saved.
+
+follow-up notes saved for PROJECT: N is
+added for a report with notes. N counts
+the different notes in the report, so a
+note listed twice counts once.
+
+follow-up notes not saved: no card and
+no project is added in its place for a
+session with no card and no project.
 
 worktree not recorded: REASON is added
 when git fails. The report is still
@@ -1306,11 +1318,40 @@ says anything about the worktree.
 dirty is true when uncommitted or
 untracked files exist.
 
+hub saves follow-up notes after the
+report and its event, in
+follow-ups.jsonl in
+~/.local/state/pde/hub. Each note keeps
+its project and, when there is one, its
+card. The card is the key that starts
+the session's name, when the board holds
+that card, and the project is the
+card's. With no card, the project is the
+one whose repo in
+~/.config/pde/hub-projects.toml is the
+main checkout of the command's folder.
+The same note on the same file, from the
+same card and project, is saved once, so
+a report sent again adds no line. A line
+of that file that is not JSON makes each
+later note save and hub groom run fail
+until someone fixes or removes the line.
+
 A complete report example is
 report-with-header.md in
 hub/tests/samples/. The event it makes
 is beside it, in
 report-with-header.event.json.
+
+Exit 1, "report NAME written, N lines,
+but follow-up notes not saved: REASON;
+send the report again once to save
+them": the notes cannot be saved, and
+nothing else is printed. The report and
+its event are saved. Sending the report
+again saves the notes and records the
+report a second time, as any report sent
+again does.
 
 Exit 3, "report header: FIELD: PROBLEM":
 the header fails its checks, such as an
@@ -3104,6 +3145,14 @@ most 3. A project that fails leaves the
 others to go on. The groom job of hub
 watch runs it this way.
 
+Each project's groomer also gets the
+project's follow-up notes that hub
+report saved and no run has consumed. A
+project's groom that finishes marks them
+consumed after its last save. A dry run
+marks none. A note saved while the
+groomer works waits for the next run.
+
 The groomer may use only read, glob and
 skill. It may read any file this user
 can read, except .env files, and the
@@ -3185,8 +3234,17 @@ was asked for. Nothing is saved.
 
 Exit 1 prints a hub: line with the
 reason if card, the projects file, a
-goal note, the routing script or the
-proposal folder fails.
+goal note, the routing script, the
+proposal folder or follow-ups.jsonl
+fails.
+
+Exit 1 prints LINES, but REASON if the
+proposals were saved and the notes
+cannot be marked consumed. LINES are the
+run's saved and refused lines joined by
+"; ", or no proposal saved when there
+are none. The next run gives the groomer
+the notes again.
 
 Exit 3 prints hub: DONE, but Demo:
 REASON if, with no --project, a project

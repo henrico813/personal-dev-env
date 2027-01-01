@@ -75,8 +75,9 @@ pub enum HubError {
     /// `archived report-docs-fix.2214.read`. It exits with the failed
     /// step's code.
     PartlyDone { done: String, error: Box<HubError> },
-    /// The approval program gave no written yes. hub prints `next_step`,
-    /// which says what the caller does now, and exits with `code`.
+    /// A failure whose text says what the caller does now, such as an
+    /// approval program that gave no written yes. hub prints
+    /// `next_step` and exits with `code`.
     Exited { code: u8, next_step: String },
 }
 

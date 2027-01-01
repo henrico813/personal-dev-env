@@ -1,6 +1,7 @@
 //! Moves reports and notes through the run folder. It does the
 //! work of `hub read`, `hub report` and `hub note`.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,8 +12,10 @@ use serde_json::{Map, Value};
 use crate::external::cards::CardKey;
 use crate::external::git::{self, ChangedFile, GitError};
 use crate::sessions::facts;
+use crate::sessions::starting::find_project_by_repo;
 use crate::shared::Outcome;
 use crate::shared::events::{self, CheckRun, Event, EventKind, ReportReview, ReportStatus};
+use crate::shared::proposals::{FollowUp, ProposalStore};
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{AgentName, HubError, Tools};
 
@@ -117,15 +120,16 @@ pub fn run_read(
     Ok(Outcome { lines })
 }
 
-/// Writes a worker's report whole, so the hub never reads half of it,
+/// Writes a session's report whole, so the hub never reads half of it,
 /// then records it as a `ReportRecorded` event.
 /// The report takes the agent name Herdr gives the session that runs
-/// this command, as `facts::find_own_agent` finds it, so a worker
+/// this command, as `facts::find_own_agent` finds it, so a session
 /// cannot report under a wrong name.
 ///
 /// The header is checked before anything is written. The report is
 /// written before git is read, so a git failure still saves it and
-/// adds a `worktree not recorded` line.
+/// adds a `worktree not recorded` line. Follow-up notes are saved
+/// last, after the event, so a failed save never loses the report.
 ///
 /// # Errors
 ///
@@ -134,7 +138,10 @@ pub fn run_read(
 /// `parse_header`, which also write nothing. The errors of
 /// `facts::find_own_agent`, and `HubError::NotDone` when Herdr's name
 /// is not an agent name. `HubError::PartlyDone` when the report was
-/// written and its event was not.
+/// written and its event was not, or when both were and its follow-up
+/// notes were not saved. The second exits 1 whatever the cause, since
+/// exit 3 would say nothing was written. Its text says to send the
+/// report again once, which saves the notes.
 pub fn run_report(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -159,14 +166,15 @@ pub fn run_report(
         Ok(record) => (record, None),
         Err(error) => (WorktreeRecord::default(), Some(error.to_string())),
     };
-    let (status, summary, checks, review) = match header {
+    let (status, summary, checks, review, notes) = match header {
         Some(header) => (
             Some(header.status),
             header.summary,
             header.checks,
             header.review,
+            header.follow_up_notes,
         ),
-        None => (None, None, Vec::new(), None),
+        None => (None, None, Vec::new(), None, Vec::new()),
     };
     let recorded = Event {
         at: now.timestamp(),
@@ -185,13 +193,27 @@ pub fn run_report(
         done: format!("report {} written", name.as_str()),
         error: Box::new(error),
     })?;
-    let mut lines = vec![format!(
+    let report_line = format!(
         "report {} written, {} lines",
         name.as_str(),
         text.lines().count()
-    )];
+    );
+    let mut lines = vec![report_line.clone()];
     if let Some(message) = git_failure {
         lines.push(format!("worktree not recorded: {message}"));
+    }
+    if !notes.is_empty() {
+        let saved = save_follow_up_notes(tools, &name, &request.folder, &notes, now);
+        let notes_line = saved.map_err(|error| HubError::PartlyDone {
+            done: report_line,
+            error: Box::new(HubError::Exited {
+                code: 1,
+                next_step: format!(
+                    "follow-up notes not saved: {error}; send the report again once to save them"
+                ),
+            }),
+        })?;
+        lines.push(notes_line);
     }
     Ok(Outcome { lines })
 }
@@ -210,6 +232,22 @@ struct Header {
     summary: Option<String>,
     checks: Vec<CheckRun>,
     review: Option<ReportReview>,
+    /// Notes on work outside the card. They stay out of the event and
+    /// are saved for the next groom run.
+    follow_up_notes: Vec<ReportedNote>,
+}
+
+/// One checked item of a header's `follow_up_notes`.
+struct ReportedNote {
+    note: String,
+    file: String,
+}
+
+/// The card and project a report's follow-up notes are saved under.
+struct NoteSource {
+    /// `None` when the session's name starts with no key the board holds.
+    card: Option<CardKey>,
+    project: String,
 }
 
 /// What git says about the worktree a report comes from.
@@ -226,7 +264,7 @@ const FOLLOW_UP_NOTE_LIMIT: usize = 3;
 
 /// Returns the checked header of a structured report, or `None` for a
 /// report with no header. A field it does not know is ignored once
-/// the YAML parser accepts it, so a newer worker can report to an
+/// the YAML parser accepts it, so a newer session can report to an
 /// older hub.
 ///
 /// # Errors
@@ -269,12 +307,13 @@ fn parse_header(text: &str) -> Result<Option<Header>, HubError> {
         ));
     }
     let review = read_header_field::<ReportReview>(&fields, "review")?;
-    check_follow_up_notes(&fields)?;
+    let follow_up_notes = read_follow_up_notes(&fields)?;
     Ok(Some(Header {
         status,
         summary,
         checks,
         review,
+        follow_up_notes,
     }))
 }
 
@@ -312,13 +351,13 @@ fn read_header_field<T: DeserializeOwned>(
     }
 }
 
-/// Checks `follow_up_notes`, which this command keeps out of the
-/// event. One note too many is refused, never cut, so the worker picks
-/// which notes matter.
-fn check_follow_up_notes(fields: &Map<String, Value>) -> Result<(), HubError> {
+/// Returns the checked `follow_up_notes`, or none for a header
+/// without the field. One note too many is refused, never cut, so the
+/// session picks which notes matter.
+fn read_follow_up_notes(fields: &Map<String, Value>) -> Result<Vec<ReportedNote>, HubError> {
     const FIELD: &str = "follow_up_notes";
     let notes = match fields.get(FIELD) {
-        None | Some(Value::Null) => return Ok(()),
+        None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(notes)) => notes,
         Some(_) => return Err(make_header_refusal(FIELD, "not a list")),
     };
@@ -326,18 +365,83 @@ fn check_follow_up_notes(fields: &Map<String, Value>) -> Result<(), HubError> {
         let problem = format!("{} notes, at most {FOLLOW_UP_NOTE_LIMIT}", notes.len());
         return Err(make_header_refusal(FIELD, &problem));
     }
-    let has_note_and_file = |note: &Value| {
-        ["note", "file"]
-            .iter()
-            .all(|key| note.get(key).is_some_and(Value::is_string))
+    let read_note = |given: &Value| {
+        let note = given.get("note")?.as_str()?.to_owned();
+        let file = given.get("file")?.as_str()?.to_owned();
+        Some(ReportedNote { note, file })
     };
-    if notes.iter().all(has_note_and_file) {
-        return Ok(());
-    }
-    Err(make_header_refusal(
-        FIELD,
-        "each note needs a `note` and a `file`",
+    let checked: Option<Vec<ReportedNote>> = notes.iter().map(read_note).collect();
+    checked.ok_or_else(|| make_header_refusal(FIELD, "each note needs a `note` and a `file`"))
+}
+
+/// Saves a report's follow-up notes under the session's card and
+/// project, and returns the line that says where they went. A session
+/// with no card and no project saves none, since `hub groom` reads
+/// notes by project.
+fn save_follow_up_notes(
+    tools: &Tools<'_>,
+    name: &AgentName,
+    folder: &Path,
+    notes: &[ReportedNote],
+    now: &Zoned,
+) -> Result<String, HubError> {
+    let Some(source) = find_note_source(tools, name, folder)? else {
+        return Ok("follow-up notes not saved: no card and no project".to_owned());
+    };
+    let at = now.timestamp();
+    let follow_ups: Vec<FollowUp> = notes
+        .iter()
+        .map(|reported| {
+            let card = source.card.clone();
+            FollowUp::new(&source.project, card, &reported.file, &reported.note, at)
+        })
+        .collect();
+    ProposalStore::new(tools.state_folder).save_follow_ups(&follow_ups)?;
+    // Two notes with the same text and file share one line, so count
+    // IDs, as the file holds them.
+    let distinct_ids: BTreeSet<&str> = follow_ups.iter().map(|note| note.id.as_str()).collect();
+    Ok(format!(
+        "follow-up notes saved for {}: {}",
+        source.project,
+        distinct_ids.len()
     ))
+}
+
+/// Returns the card and project of the session `name`, which reports
+/// from `folder`, or `None` when it has neither. The card is the key
+/// the name starts with, when the board holds it. The project is the
+/// card's, else the `hub-projects.toml` row whose `repo` is the main
+/// checkout of the repository that holds `folder`.
+fn find_note_source(
+    tools: &Tools<'_>,
+    name: &AgentName,
+    folder: &Path,
+) -> Result<Option<NoteSource>, HubError> {
+    // A name with no key's shape, such as `docs-fix`, costs no
+    // `card list` call.
+    let listed_card = match CardKey::find_in_name(name.as_str()) {
+        Some(key) => {
+            let cards = tools.cards.list_cards()?;
+            cards.into_iter().find(|card| card.key == key)
+        }
+        None => None,
+    };
+    if let Some(card) = listed_card {
+        return Ok(Some(NoteSource {
+            card: Some(card.key),
+            project: card.project,
+        }));
+    }
+    let main_checkout =
+        git::find_main_checkout(folder).map_err(|error| HubError::NotDone(error.to_string()))?;
+    let Some(main_checkout) = main_checkout else {
+        return Ok(None);
+    };
+    let project = find_project_by_repo(tools.projects_file, &main_checkout)?;
+    Ok(project.map(|project| NoteSource {
+        card: None,
+        project,
+    }))
 }
 
 /// Builds the one-line refusal of a bad header. It names the field, so

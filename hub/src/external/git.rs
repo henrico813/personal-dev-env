@@ -198,6 +198,22 @@ pub(crate) fn find_card_worktree(
     Ok(named_by_branch)
 }
 
+/// Returns the main checkout of the repository that holds `folder`.
+/// For a folder in a linked worktree, that is the checkout the
+/// worktree was added from.
+/// Returns `None` for a folder that is gone or in no repository.
+pub(crate) fn find_main_checkout(folder: &Path) -> Result<Option<PathBuf>, GitError> {
+    let is_folder = folder.is_dir();
+    let is_in_repo = is_in_repository(folder);
+    if !is_folder || !is_in_repo {
+        return Ok(None);
+    }
+    let listing = run_git(folder, &["worktree", "list", "--porcelain"])?;
+    // git lists the main checkout first, from any worktree.
+    let first_line = listing.lines().next().unwrap_or_default();
+    Ok(first_line.strip_prefix("worktree ").map(PathBuf::from))
+}
+
 /// Returns files, commits or clean for one worktree.
 pub fn check_unsaved(worktree: &Path) -> Result<Unsaved, GitError> {
     // A repository that sets `status.showUntrackedFiles` to `no` would
