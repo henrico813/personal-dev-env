@@ -281,6 +281,8 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
 /// Returns the first `depends_on` card of `listed` that is not done,
 /// such as `DEMO-2`, or `None`. `cards` is every card, done and dropped
 /// ones included, which tells an unfinished card from a done one.
+/// It uses the board's own rule, so the board, `hub start` and
+/// `hub queue` agree on which card waits.
 pub(crate) fn find_open_dependency(cards: &[ListedCard], listed: &ListedCard) -> Option<String> {
     let all_keys: BTreeSet<CardKey> = cards.iter().map(|card| card.key.clone()).collect();
     let list_keys_in = |stage: Stage| -> BTreeSet<CardKey> {
@@ -289,8 +291,6 @@ pub(crate) fn find_open_dependency(cards: &[ListedCard], listed: &ListedCard) ->
     };
     let done_keys = list_keys_in(Stage::Done);
     let dropped_keys = list_keys_in(Stage::Dropped);
-    // The board's own rule decides the dependency, so the board, `hub start`
-    // and `hub queue` never disagree on which card waits.
     let state = derive_card_state(&CardFacts {
         listed,
         note: None,
