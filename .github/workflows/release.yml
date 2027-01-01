@@ -119,8 +119,39 @@ jobs:
           fi
           echo "RELEASE_VERSION=$version" >>"$GITHUB_ENV"
           echo "RELEASE_TARGET=$target" >>"$GITHUB_ENV"
+      - name: pick the steps to run
+        id: steps_to_run
+        env:
+          NODE_FILE: ${{ matrix.node }}
+        run: |
+          # Each later step reads one of these names, so no condition joins
+          # several tests.
+          set_up_node=false
+          build=false
+          package=false
+          write_notes=false
+          if [ -n "$RELEASE_VERSION" ]; then
+            if [ -n "$BINARY" ]; then
+              build=true
+            fi
+            if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+              write_notes=true
+              if [ -n "$BINARY" ]; then
+                package=true
+              fi
+              if [ -n "$NODE_FILE" ]; then
+                set_up_node=true
+              fi
+            fi
+          fi
+          {
+            echo "set_up_node=$set_up_node"
+            echo "build=$build"
+            echo "package=$package"
+            echo "write_notes=$write_notes"
+          } >>"$GITHUB_OUTPUT"
       - name: set up node
-        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request' && matrix.node != ''
+        if: steps.steps_to_run.outputs.set_up_node == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ${{ matrix.node }}
@@ -128,20 +159,20 @@ jobs:
         if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request'
         run: make -C "$DIR" check
       - name: build
-        if: env.RELEASE_VERSION != '' && matrix.binary != ''
+        if: steps.steps_to_run.outputs.build == 'true'
         run: make -C "$DIR" build
       - name: check the version line
-        if: env.RELEASE_VERSION != '' && matrix.binary != ''
+        if: steps.steps_to_run.outputs.build == 'true'
         run: test "$("$DIR/$BINARY" --version)" = "$TOOL $RELEASE_VERSION"
       - name: package
-        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request' && matrix.binary != ''
+        if: steps.steps_to_run.outputs.package == 'true'
         run: |
           name="$TOOL-$RELEASE_VERSION-x86_64-linux"
           mkdir dist
           cp "$DIR/$BINARY" "dist/$name"
           (cd dist && sha256sum "$name" >"$name.sha256")
       - name: write the notes
-        if: env.RELEASE_VERSION != '' && github.event_name != 'pull_request'
+        if: steps.steps_to_run.outputs.write_notes == 'true'
         run: |
           git-cliff --config .github/cliff.toml --include-path "$DIR/**" \
             --tag-pattern "^$TOOL-v[0-9]+\.[0-9]+\.[0-9]+$" \
@@ -156,9 +187,11 @@ jobs:
           shopt -s nullglob
           files=(dist/*)
           # A tool that lists a binary never gets a release with no file.
-          if [ -n "$BINARY" ] && [ "${#files[@]}" -eq 0 ]; then
-            echo "$TOOL lists the binary $BINARY, but dist holds no file" >&2
-            exit 1
+          if [ -n "$BINARY" ]; then
+            if [ "${#files[@]}" -eq 0 ]; then
+              echo "$TOOL lists the binary $BINARY, but dist holds no file" >&2
+              exit 1
+            fi
           fi
           gh release create "$TOOL-v$RELEASE_VERSION" "${files[@]}" \
             --target "$RELEASE_TARGET" \
