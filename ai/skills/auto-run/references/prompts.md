@@ -158,8 +158,8 @@ line and give it each skill's focus:
   checks and each language skill's, with the race detector or type
   checker results in the suites summary, and `plant` lines for claims
   the plan's lines miss. T2 and T3 reviews are risky, so this
-  reviewer also does the rehearsal that `review-plan`'s Step 3 asks
-  of a risky code review.
+  reviewer also does the hand rehearsal in a scratch home that
+  `review-plan`'s Step 3 asks of a risky code review.
 - `code-documentation` with the language skills: all of
   `code-documentation`'s checks on the code and tests the change adds
   or touches, such as code shape, function names, comments and docs,
@@ -169,9 +169,11 @@ line and give it each skill's focus:
   checks on the tests the change adds or touches, and untested
   behavior that is likely and costly.
 
-Leave `Plan: <path>` out of the `code-documentation` and
-`behavior-focused-testing` reviewers' briefs, since each skill gives
-its fresh reviewer the code and tests, not the plan. Give the
+The `code-documentation` and `behavior-focused-testing` reviewers get
+only what their own skills list, since each skill gives its fresh
+reviewer the code and tests, not the plan or the run's constraints.
+Leave out of their briefs the sentence on the vault's and the
+repository's rules, `Plan: <path>` and `Known:`. Give the
 `behavior-focused-testing` reviewer the task in two sentences instead.
 
 ## Revision message

@@ -122,9 +122,10 @@ has no key. `K` holds that key, such as `abc-12`, and goes into the
 PR folder's name and `BR`, so one search for the key finds the
 branch, its worktree and the PR folder. `BR` is this PR's branch,
 named from `$K` as `ai/AGENTS.md`'s Branches and Worktrees says.
-Where that section has agents ask the user for a ticket key, report
-the question to the hub instead; `K` and the PR folder still come
-from `planner key`. `RUN` is the auto run's folder, where
+When the repository sets a branch pattern, that section has agents
+ask the user for a ticket key. Ask the hub in a report instead. `K`
+and the PR folder still come from `planner key`. `RUN` is the auto
+run's folder, where
 ship.sh logs each new request it files. `CHECK` is the plan's test and
 lint command, with any race detector or type checker the language
 skills ask for. Keep each value in single quotes, since vault paths

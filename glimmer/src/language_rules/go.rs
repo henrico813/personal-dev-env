@@ -172,7 +172,7 @@ impl LanguageRules for GoRules {
             let is_test = is_test_file && is_test_name(bare_name);
             if let Some(body) = node.child_by_field_name("body")
                 && !is_test
-                && !opens_with_type(body)
+                && !opens_with_item(body)
             {
                 bodies.extend(read_body_lines(name, node, body, source));
             }
@@ -262,9 +262,9 @@ fn read_body_lines(name: String, code: Node, body: Node, source: &str) -> Option
     })
 }
 
-/// Returns true when a function's first statement declares a type, whose own
-/// comment may sit on the line above it.
-fn opens_with_type(body: Node) -> bool {
+/// Returns true when a function's first statement declares a type or a
+/// constant, whose own comment may sit on the line above it.
+fn opens_with_item(body: Node) -> bool {
     let statements = list_named_children(body)
         .into_iter()
         .find(|child| child.kind() == "statement_list");
@@ -274,7 +274,9 @@ fn opens_with_type(body: Node) -> bool {
                 .into_iter()
                 .find(|statement| !statement.is_extra())
         })
-        .is_some_and(|statement| statement.kind() == "type_declaration")
+        .is_some_and(|statement| {
+            matches!(statement.kind(), "type_declaration" | "const_declaration")
+        })
 }
 
 /// Returns the condition of an `if`, or of a `for` that runs while one holds,

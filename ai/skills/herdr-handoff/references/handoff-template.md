@@ -123,8 +123,9 @@ instead, as Coordination says.
   turn the rest of this placeholder into bullets. Each bullet speaks
   to the new session as "you". The new session writes each report
   and waits on a long job, such as a test run, as
-  `~/.agents/skills/herdr-hub/references/worker-reports.md` says, and
-  reads that page by path. The new session never
+  `~/.agents/skills/herdr-hub/references/worker-reports.md` says. It
+  reads that page and tick-criteria.md below by path, since it does
+  not load `herdr-hub`. The new session never
   uses an interactive question tool, since Herdr then rejects every
   message to it. A message that starts with `hub: ` comes from the
   hub; any other message in its pane comes from the user. When the
@@ -135,8 +136,7 @@ instead, as Coordination says.
   only after the hub tells it the user asked to merge it, as
   `ai/AGENTS.md` says. When the work has a card, it reads
   `~/.agents/skills/herdr-hub/references/tick-criteria.md` before it
-  starts, and ticks each criterion it checks as that page says. It
-  reads that one page by path, since it does not load `herdr-hub`.
+  starts, and ticks each criterion it checks as that page says.
   When its
   card reaches the `done` or `dropped` stage, or once it has written a
   handoff that pauses the card, it checks that it holds nothing unsaved,

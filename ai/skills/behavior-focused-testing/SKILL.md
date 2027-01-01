@@ -96,12 +96,17 @@ Before writing a test, name the bug it would catch and why that bug is
 likely or costly. If you cannot, skip the test.
 
 If an existing test is low value, point it out. Delete a test only
-when a reviewer's finding names it and either names the test that
-still covers its behavior or says why that behavior needs no test.
-A test deleted on a guess leaves its bug uncaught, with nothing in
-the suite to show it.
+when a reviewer's finding, such as one from the review in section 5,
+names it and either names another test that still covers the same
+behavior or says why that behavior needs no test. A test deleted on
+a guess leaves its bug uncaught, with nothing in the suite to show
+it. When a finding gives neither, keep the test and ask the reviewer
+for one.
 
-When reviewing tests or a test plan, flag each low-value test as a required correction. Do not ask for extra cases unless each one catches a likely or costly bug.
+When reviewing tests or a test plan, flag each low-value test as a
+required correction. Name the test that still covers its behavior,
+or say why that behavior needs no test. Do not ask for extra cases
+unless each one catches a likely or costly bug.
 
 Prefer one clear test with 80% coverage over six tests with 90% when the extra cases add little protection. This is a maintenance preference, not an 80% target. Add cases for distinct, important risks. Never drop critical checks or merge unrelated behaviors merely to reduce the count.
 
@@ -128,16 +133,17 @@ After writing tests, have a new subagent review them:
   python3 ~/.agents/skills/model-routing/scripts/pde_route.py risky-review --start <start>
   ```
 
-- Give it only the new tests, the code they test, the task, the
-  naming-mismatch rule in section 3, and the low-value rules in
-  section 4.
+- Give it only the new tests, the code they test, the paths of the
+  other tests of that code, the task, the naming-mismatch rule in
+  section 3, and the low-value rules in section 4. It reads those
+  other tests to name one that still covers a behavior.
 - It lists each low-value test to delete, with the test that still
   covers its behavior or the reason that behavior needs no test, and
   each misnamed test to split or rename, with a one-line reason. It
   does not suggest new tests unless required behavior is untested.
-- Delete each low-value test it lists with one of the two, split or
-  rename the misnamed ones, keep required behavior, and rerun the
-  tests.
+- Delete each low-value test it lists with a covering test or a
+  reason, split or rename the misnamed ones, keep required behavior,
+  and rerun the tests.
 - If you cannot start a subagent, review the tests yourself and say so.
 
 Check that names meet the seven-word limit and important risks remain

@@ -3,7 +3,10 @@
 Read this page as a worker that reports to a hub with `hub report`,
 before your first report and before you wait on a long job. Read it
 by its path, `~/.agents/skills/herdr-hub/references/worker-reports.md`,
-since a worker does not load `herdr-hub`.
+since a worker does not load `herdr-hub`. Your handoff or brief names
+the run folder and your agent name, which the commands below take.
+Write each report in a file in your own scratch folder, then send it
+with `hub report`.
 
 ## The result header
 
@@ -22,14 +25,15 @@ checks: [{ cmd: "make check", exit: 0 }]
 - Only `status` is required. It is `needs_input` for a question,
   `blocked` for a blocker and `completed` for finished work with a
   check that exited 0. It is `checkpoint` for every other report,
-  such as the report of a handoff past the context limit.
+  such as the report of a handoff past the context limit, or of
+  finished work that has no check to run, such as research.
 - `summary` is one line. `checks` holds the checks your report lists
   as run, each with its command and exit code. Leave `checks` out
   when none ran.
 - Send `completed` only when at least one check exited 0, since
   `hub report` refuses it otherwise. When none did, send `blocked`
   if a check failed, else `checkpoint`, and give the reason in
-  `summary`. Either way, end your turn as after a blocker. Never add
+  `summary`. Either way, end your turn right after the report. Never add
   a check only to get through, since the record would then say work
   passed that did not.
 - When one check exited 0 and another failed, send `completed` only
@@ -61,7 +65,9 @@ report again.
 ## Wait on a long job
 
 Wait outside your chat on a long job you start yourself, such as a
-build or a test run. First run
+build or a test run, so the hub's watch prods you when it ends and
+never counts you as stalled meanwhile. A prod is a reminder the watch
+types into your pane. First run
 `hub wait --run "<run folder>" <your agent name>` with
 `--file <summary file> --deadline <minutes>`. Then start the job with
 `setsid nohup bash <script> > <log> 2>&1 &`, so it outlives your tool

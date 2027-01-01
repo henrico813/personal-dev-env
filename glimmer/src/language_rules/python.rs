@@ -210,19 +210,23 @@ impl LanguageRules for PythonRules {
         conditions::list_long_conditions(root, source, find_condition, read_condition_part)
     }
 
-    /// Returns the line after each function's and class's docstring.
+    /// Returns the line after the docstring of each function and class,
+    /// leaving out tests and enums.
     fn list_body_lines(&self, _file: &Path, root: Node, source: &str) -> Vec<BodyLines> {
         let mut bodies = Vec::new();
         let mut nodes = vec![root];
         while let Some(node) = nodes.pop() {
             nodes.extend(list_named_children(node));
             let is_function = node.kind() == "function_definition";
-            let is_class = node.kind() == "class_definition";
+            let is_class = node.kind() == "class_definition" && !is_enum_class(node, source);
+            let is_definition = is_function || is_class;
+            if !is_definition {
+                continue;
+            }
             let is_test = read_definition(node, source)
                 .and_then(|definition| definition.docstring)
                 .is_some_and(|facts| facts.is_test);
-            let is_definition = is_function || is_class;
-            if is_test || !is_definition {
+            if is_test {
                 continue;
             }
             let (Some(name), Some(docstring)) = (
@@ -437,6 +441,18 @@ fn is_followed_by_definition(docstring: Node) -> bool {
                 "function_definition" | "class_definition" | "decorated_definition"
             )
         })
+}
+
+/// Returns true when a class subclasses an enum, such as `Enum`, `IntEnum` or
+/// `enum.Flag`, since each member there is its own item with its own comment.
+fn is_enum_class(class: Node, source: &str) -> bool {
+    let Some(bases) = class.child_by_field_name("superclasses") else {
+        return false;
+    };
+    list_named_children(bases).into_iter().any(|base| {
+        let base_name = source[base.byte_range()].rsplit('.').next().unwrap_or("");
+        base_name.ends_with("Enum") || base_name.ends_with("Flag")
+    })
 }
 
 /// Returns the condition of an `if`, `elif` or `while`, or of a conditional

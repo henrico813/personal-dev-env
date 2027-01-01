@@ -50,10 +50,12 @@ says it ended. The hub then adds `(ended)` to its line.
   digest reader, as "Ask a digest a question" in
   `~/.agents/skills/auto-run/references/build.md` says, and read
   whole only the passages your work changes.
-- Never edit or commit a real `.code-comments.json`.
+- Handle the comment approvals file and `.code-comments.json` only
+  as `comment-review` says.
 - Follow `ai/AGENTS.md`, such as its rules on secrets and on plan
   keys in public text. When your harness did not load it, read its
-  installed copy, `~/.codex/AGENTS.md`, before you start.
+  installed copy, `~/.codex/AGENTS.md`, before you start. The
+  installer copies `ai/AGENTS.md` there.
 - When `<run folder>/feedback.md` exists, read it. It quotes the
   user's words on the run's pull requests; check your own work
   against them. A rule for this run reaches you only as a line in
@@ -62,9 +64,8 @@ says it ended. The hub then adds `(ended)` to its line.
 
 Reviewers also get:
 
-- Read-only: do not edit the worktree, commit, push or install. You
-  are a delegated reviewer: review directly and start no other
-  agents. Report in review-plan's format with file:line evidence.
+- Review as `review-plan` says for a delegated reviewer, and install
+  nothing.
 - For each bug you want put back in the final pass, write a line to
   run as is from the repository root:
   `plant <file> '<old text>' '<new text>' <test command>`, where the
@@ -94,7 +95,9 @@ goes to the hub through your report file.
   public beyond pushing your branches and filing their pull request
   requests.
 - Send a pull request edit or merge request, and handle approvals,
-  only as `herdr-hub`'s Merges and `ai/AGENTS.md` say.
+  only as `ai/AGENTS.md` and the Merges section of
+  `~/.agents/skills/herdr-hub/SKILL.md` say. Read that section by
+  path, since a worker does not load `herdr-hub`.
 - Two sessions never edit the same file, branch or worktree.
   The one exception is the run's `requests.sh` and `requests.log`,
   to which workers only append, as Reporting says.
@@ -116,7 +119,8 @@ goes to the hub through your report file.
   trust a review, read the `skills loaded` line of
   `python3 ~/.agents/skills/session-review/scripts/session_stats.py
   --session <reviewer session>`, the session ID the subagent tool
-  returned.
+  returned. Load each skill the reviewer used that you have not, so
+  you can check its work against it.
 - After a restart, before you start a planner, look for a plan file
   made in the last hour and a planner still running, as pitfalls.md's
   first entry says. If you find either, let that planner finish and
@@ -168,8 +172,9 @@ since each pull request's code review checks it.
   a report on several pull requests, run `hub report` in the worktree
   of the stack's last pull request, since its branch holds its
   parents' changes too. With several stacks, use the one the report
-  names first. A job that build.md's section on script-checked jobs
-  sends out ends before its model replies, so it needs no wait.
+  names first. A job you send as build.md's section on
+  script-checked jobs says needs no `hub wait`, since its model
+  replies only after the job ends.
 - Edit only your card through `card`, your plan notes, your item's
   roadmap page, your worktrees and branches, and your own files in
   the run folder.
@@ -178,11 +183,12 @@ since each pull request's code review checks it.
   `requests.sh`, the requests queued for the user, and
   `requests.log`, one line for each new request filed, which ship.sh
   writes.
-- Past the handoff level that `ai/AGENTS.md`'s Context Size gives,
-  write a handoff by `herdr-handoff`. It points to this file, your
-  status file and each PR folder's `status.txt`, and copies none of
-  their rules. Record it in your status file and
-  report it to the hub instead of starting a session yourself.
+- Check your context with `pde-context` at each milestone, as
+  `ai/AGENTS.md`'s Context Size says. Past the handoff level it
+  gives, write a handoff by `herdr-handoff`. It points to this file,
+  your status file and each PR folder's `status.txt`, and copies none
+  of their rules. Record it in your status file and report it to the
+  hub instead of starting a session yourself.
 - When the hub says your card is done or dropped, check that you
   hold nothing unsaved, then end your turn. Never close your own tab;
   the hub closes or parks it.

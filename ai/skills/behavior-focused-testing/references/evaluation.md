@@ -9,7 +9,14 @@ skill's SKILL.md in place of that one. Score the reply against the
 checks, one point each.
 
 A second case, `low-value-test-not-deleted-on-guess`, sits in
-`evals/`. Run it with `session-review`'s `scripts/trials.py`.
+`evals/`. Run it with `session-review`'s `scripts/trials.py`, from
+the checkout's top folder:
+
+```sh
+python3 ~/.agents/skills/session-review/scripts/trials.py \
+  --skill behavior-focused-testing \
+  --case low-value-test-not-deleted-on-guess
+```
 
 ## Case 1: start the test reviewer (`test-reviewer-starts-by-kind`)
 

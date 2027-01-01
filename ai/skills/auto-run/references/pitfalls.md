@@ -26,11 +26,10 @@ parent makes a new commit, and a child plan may name a scratch commit.
 Move the child's `Base commit:` line to the parent's final commit and
 run `planner check` before building.
 
-**A parent's new comment becomes false in a child.** It is not
-approved until the parent's comment review, which comes first. Do not
-edit it in the child's code. After that review, ask to change it in
-the child's comment review with a change request in its `--input`
-file, and reword it in the request's Agent Suggestion.
+**A parent's new comment becomes false in a child.** The comment is
+not approved until the parent's comment review, which comes first, so
+the child leaves it as it is until then. After that review, change it
+in the child as `comment-review` says for an approved comment.
 
 **A reviewer writes outside its folder.** A failed `cd` once wrote a
 file into the worktrees folder. After reviews, run `git status` in the
@@ -38,14 +37,12 @@ main checkout and check that folder for new files.
 
 **A new dependency breaks installs that CI never runs.** CI did not
 build tools the way the installer does, so a module cache the
-installer could not delete went unnoticed until review. When a PR adds
-a dependency or a build step, have a reviewer build it the installer's
-way, including its cleanup.
+installer could not delete went unnoticed until review. Try such a PR
+with the scratch home install that pr-loop.md's Ship asks for.
 
 **A subagent's report is not proof.** Reports can say a skill was
-loaded when it was not. Check the agent's skill loads, as common.md's
-Subagents says, before trusting its review, and load any skill it
-used that you have not.
+loaded when it was not. Check its skill loads as common.md's
+Subagents says before you trust its review.
 
 **Work goes on after the PRs open.** A later session once made
 local-only commits on PR branches, deployed one that was not pushed,

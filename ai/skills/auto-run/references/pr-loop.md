@@ -78,7 +78,8 @@ Write each pull request's tier on the item's page and in your status
 file. Each tier gets these reviews from fresh reviewers. A fresh
 reviewer never wrote the plan or code it reviews. T2 and T3 reviews
 are risky reviews, as `review-plan`'s Step 3 lets a skill mark its
-own:
+own. Each `-review` name below is the job kind that `model-routing`'s
+script takes to pick the reviewer's model:
 
 | Tier | Plan review, before build | Code review, after build and before the request is filed |
 | --- | --- | --- |
@@ -156,8 +157,9 @@ script-checked jobs to the local model says.
    the summary lines. A `plant` line puts one bug back into the code
    and passes only when a test fails; common.md's Reviewers also get
    shows its form. For each deleted test whose finding names the
-   test that still covers it, write a `plant` line for the bug it
-   caught, run by that test, in a `.md` file in the PR folder. Then
+   test that still covers it, write a `plant` line that puts back the
+   bug the deleted test caught and runs the covering test. Put it in
+   a `.md` file in the PR folder. Then
    run build.md's Put back the bugs, and
    send each `FAIL` line to a new planner as a fix. Handle each
    `stale` line yourself, as build.md says. The local model runs
@@ -168,8 +170,9 @@ script-checked jobs to the local model says.
    `model-routing`. `msg lint` cannot tell whether it reads well, so
    read it yourself, and check that Testing gives the final pass's
    real numbers. Since ship.sh pushes, first get the privacy review
-   in pull-request Guardrail 5, with `"$REMOTE/$PARENT"` as BASE and
-   `$D/FILE` as the PR message file. After the first push, BASE is
+   in pull-request Guardrail 5, with `"$REMOTE/$PARENT"` as BASE, the
+   commit the review scans from, and `$D/FILE` as the PR message
+   file. After the first push, BASE is
    `"$REMOTE/$BR"`. Then run build.md's ship
    script. It stops when the branch's tree differs from the plan, the
    text is bad, a check fails, the branch is wrong, the parent moved
@@ -241,7 +244,9 @@ script-checked jobs to the local model says.
    bottom pull request of a stack, follow `comment-review` in its
    worktree now, whether or not the user is away. For a child, run
    nothing yet: put its worktree on the item's page, keep its
-   `--input` file in its PR folder, and follow `comment-review` after
+   `--input` file, the change requests for approved comments that
+   `comment-review` has you write, in its PR folder, and follow
+   `comment-review` after
    the hub says the user answered the parent's comment review.
 
 Right before each pull request's build script, run build.md's Move a
@@ -423,17 +428,17 @@ its entries parked.
   Limits allows it.
 - Push, file an open request or send a `pr edit` before the privacy
   review that Ship gives.
-- Edit a comment the user approved, other than as `comment-review`
-  says.
-- Amend or squash a branch that another branch stacks on; add a
-  commit instead. `pull-request` forbids it for a pushed branch too.
+- Edit a comment the user approved, the comment approvals file or a
+  `.code-comments.json`, other than as `comment-review` says.
+- Amend or squash a branch that another branch stacks on, since the
+  child's branch still holds the old commits; add a commit instead.
+  `pull-request` forbids it for a pushed branch too.
 - Make a commit on a pull request's branch that you do not push, or
   try or hand the user a commit that is not pushed.
 - Delete a test other than as `behavior-focused-testing` says.
 - Let an agent review its own plan or code.
 - Hand-edit a plan's diffs or the branch's files. Every build commit
   comes from `planner export`.
-- Create, copy, edit or commit a `.code-comments.json`.
 
 ## Your last report
 

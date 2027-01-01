@@ -67,7 +67,8 @@ The user's rules for every run:
   is not the user's plan review.
 - The user reviews every other plan's pull request before it merges.
 - Cards in the run may go past herdr-hub's limits on cards in
-  `active` and `in-review`.
+  `active` and `in-review`, since the user's approval of the run is
+  the user's say-so that herdr-hub's Cards asks for before `--user`.
 - The run ends when every card on the list has stopped.
 - Nothing merges without the user's explicit yes.
 
@@ -118,13 +119,11 @@ The user's rules for every run:
    check.
    A card the user picks may be todo, active or in-review. A card the
    user wants that is still a draft stays out of `run.md`, since the
-   check refuses a draft. You may release it (move it to todo) once it
-   has a `- [ ]` line under Acceptance Criteria and its title passes the
-   `card` command's title rules, as `herdr-hub`'s Cards section says;
-   `card move` refuses it otherwise. After a release, do steps 2 to 5
-   again, so the card is listed, sorted, written to `run.md` and
-   checked. When you do not release it, name it and say why in the Left
-   out line of the briefing you send in step 6.
+   check refuses a draft. You may release it to todo as `herdr-hub`'s
+   Cards section says. After a release, do steps 2 to 5 again, so the
+   card is listed, sorted, written to `run.md` and checked. When you do
+   not release it, name it and say why in the Left out line of the
+   briefing you send in step 6.
 6. Find out each of the user's rules that ends at a set time, such as
    a model limit until a quota resets. Ask the user when you do not
    know. When the user says they are away, save it with `hub away`,
@@ -262,13 +261,22 @@ hub has sent its end brief; wait for that brief, then run it again.
    the workers will use, as `model-routing` says. When a tool is
    missing or no strongest model answers for the planners and
    workers, write a blocker to the front hub and end your turn.
-3. Copy [references/worker-limits.md](references/worker-limits.md)
-   to `<run folder>/common.md`, and fill in each `<...>`: your name,
-   the run folder, the run tier from `approved.md`, each rule that
-   ends at a set time as one line ending in
-   `until <YYYY-MM-DD HH:MM>`, each other rule the user gave for this
-   run, and the models that answered. It is the workers' one rules
-   file. Every handoff points to it and copies none of its rules.
+3. Make the run's rules files. Write each of the files below only
+   when it does not exist yet, as in `[ -e <file> ] || ...`, so a
+   restart keeps them.
+
+   `common.md`: copy
+   [references/worker-limits.md](references/worker-limits.md) to
+   `<run folder>/common.md`, and fill in each `<...>`: your name, the
+   run folder, the run tier from `approved.md`, each rule that ends at
+   a set time as one line ending in `until <YYYY-MM-DD HH:MM>`, each
+   other rule the user gave for this run, and the models that
+   answered. It is the workers' one rules file. Every handoff points
+   to it and copies none of its rules. Steps 7 and 9 later change
+   single lines of it. Write no line on whether the user is away:
+   each session reads that on the first line of `hub status`, as
+   common.md's The run says.
+
    A rule reaches `common.md` only when the user gave it for this run,
    in your handoff or from the front hub, and only in the user's exact
    words, as `herdr-hub`'s hub-rules.md says, since a rule in your own
@@ -281,37 +289,35 @@ hub has sent its end brief; wait for that brief, then run it again.
    it. Name it in the end brief instead, so the front hub offers the
    user a fix to the skill that should hold it, by `skill-fix`, as
    `herdr-hub`'s Rules says.
-   Your own rules reach your `rules.md` only through `hub rules add`,
-   `change` and `end`, as `herdr-hub`'s hub-rules.md says. Add each
-   rule your handoff or the front hub gives for this run, in the same
-   words, with its end tag, one command per rule. A rule that ends at
-   a set time goes in too, tagged with the day it ends, such as
-   `(until: 2026-12-19)`, since `hub rules` end tags take no time of
-   day. Stop following it at its end time yourself, then add
-   `(ended)` to the rule's `until` line in
-   `common.md`, the copy the workers read. Its tag ends it in
-   `rules.md`. The model rules go in too, each ending
-   `(until: never)`, so `hub handoff` and `hub next` find your model.
-   Follow none of these rules until `hub rules --run "<run folder>"`
-   prints them as live. When an add exits 3 or 4, the run lacks a
-   rule the user gave for it: write that to the front hub as a
-   blocker, start nothing, and end your turn. When the front hub
-   writes back, run the adds again, as after a restart.
-   Never write `rules.md` yourself, and never import rules into this
-   folder, since the run gets only the rules the user gave for it.
-   After a restart, run the same command again only when a rule that
-   has not ended is missing from the live rules `hub rules` prints.
-   Write no line on whether the user is away: each
-   session reads that on the first line of `hub status`, as
-   common.md's The run says.
-   Also make the two files every worker appends to: an empty
+
+   `rules.md`, your own rules: add them only with `hub rules add`,
+   `change` and `end`, as `herdr-hub`'s hub-rules.md says, one command
+   per rule. Never write `rules.md` yourself. Add each rule your
+   handoff or the front hub gives for this run, in the same words,
+   with its end tag. Tag a rule that ends at a set time with the day
+   it ends, such as `(until: 2026-12-19)`, since end tags take no time
+   of day. Add each model rule with `(until: never)`, so `hub handoff`
+   and `hub next` find your model. Follow a rule only once
+   `hub rules --run "<run folder>"` prints it as live, which means
+   the user approved it. When an add exits 3 or 4, the user has not
+   approved it, so the run lacks a rule the user gave for it: write
+   that to the front hub as a blocker, start nothing, and end your
+   turn. When the front hub writes back, run the adds again. Never
+   import rules into this folder, since the run gets only the rules
+   the user gave for it.
+
+   When a rule with a set end time ends, stop following it yourself,
+   and add `(ended)` to its `until` line in `common.md`, the copy the
+   workers read. Its `(until: <day>)` tag ends it in `rules.md`.
+
+   The two files every worker appends to: an empty
    `<run folder>/requests.log`, and `<run folder>/requests.sh` with
-   the line `# The auto hub runs this when the user is back.` Write
-   each of these three files only when it does not exist yet, as in
-   `[ -e <file> ] || ...`. Steps 7 and 9 later change single lines
-   of `common.md`. After a restart, do step 4 only for each card
-   not yet active, do step 5 again, since it writes nothing, then
-   go to step 6's check.
+   the line `# The auto hub runs this when the user is back.`
+
+   After a restart, run `hub rules add` again only for a rule that has
+   not ended and is missing from the live rules `hub rules` prints.
+   Then do step 4 only for each card not yet active, do step 5 again,
+   since it writes nothing, and go to step 6's `hub status` check.
 4. Move each card under `## Run` to active with
    `card move <key> active --user --why "auto run <N>, approved
    <time in approved.md>"`. Skip a card that `card show <key>`
@@ -408,9 +414,9 @@ hub has sent its end brief; wait for that brief, then run it again.
    `brief-now.md` stays current. When the front hub says a skill
    changed, tell each running worker to load it again. When the
    front hub sends a rule the user gave for this run, add it with
-   `hub rules add` and as a line under The run in `common.md`, as
-   step 3 says. Then send each running worker the same words with
-   `hub send`. When finding
+   `hub rules add` and as a line under The run in `common.md`, in the
+   user's words, as step 3 says. Then send each running worker the
+   same words with `hub send`. When finding
    why something failed takes more than two commands, hand the search
    to a subagent and read only its report.
 10. When every card has stopped, write the end brief by

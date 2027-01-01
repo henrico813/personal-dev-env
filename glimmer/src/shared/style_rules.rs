@@ -1753,7 +1753,7 @@ mod tests {
             }
         }
 
-        /// `find_file_style_issues` must fail a comment on the first line inside a function, method, struct or class that has a doc comment or docstring, but not a nested item's or an enum variant's own doc, a note a tool reads, a test's step or a later comment.
+        /// `find_file_style_issues` must fail a comment on the first line inside a function, method, struct or class that has a doc comment or docstring, but not a nested item's, an enum member's or an interface method's own doc, a note a tool reads, a test's step or a later comment.
         /// Otherwise an agent could split what a reader needs between two comments, or be told to move a note Clippy reads.
         #[test]
         fn fails_comment_opening_documented_body() {
@@ -1765,6 +1765,12 @@ mod tests {
                     "answer.go",
                     "package review\n\n// Holds one answer.\ntype Answer struct {\n\t// Holds what the user wrote.\n\tText string\n}\n",
                     inner.clone(),
+                ),
+                (
+                    "go-interface-method",
+                    "answer.go",
+                    "package review\n\n// Saves answers.\ntype Store interface {\n\t// Saves one answer.\n\tSave()\n}\n",
+                    vec![],
                 ),
                 (
                     "go-no-doc-comment",
@@ -1779,6 +1785,18 @@ mod tests {
                     inner.clone(),
                 ),
                 (
+                    "python-class",
+                    "answer.py",
+                    "class Answer:\n    \"\"\"Holds one answer.\"\"\"\n    # Holds what the user wrote.\n    text = \"\"\n",
+                    inner.clone(),
+                ),
+                (
+                    "python-enum-member",
+                    "answer.py",
+                    "class Color(Enum):\n    \"\"\"Names a color.\"\"\"\n    # The red one.\n    RED = 1\n",
+                    vec![],
+                ),
+                (
                     "python-later-comment",
                     "answer.py",
                     "def save_answer():\n    \"\"\"Saves it.\"\"\"\n    lock()\n    # Writes once the lock is held.\n    write()\n",
@@ -1791,9 +1809,27 @@ mod tests {
                     inner.clone(),
                 ),
                 (
+                    "rust-struct-field",
+                    "lib.rs",
+                    "/// Holds one answer.\nstruct Answer {\n    /// Holds what the user wrote.\n    text: String,\n}\n",
+                    inner.clone(),
+                ),
+                (
+                    "rust-union-field",
+                    "lib.rs",
+                    "/// Stores an answer as bits.\nunion Bits {\n    /// Reads the answer as an integer.\n    number: u32,\n}\n",
+                    inner.clone(),
+                ),
+                (
                     "go-type-in-function",
                     "answer.go",
                     "package review\n\n// Saves the answer.\nfunc SaveAnswer() {\n\t// Holds one saved row.\n\ttype savedRow struct{}\n}\n",
+                    vec![],
+                ),
+                (
+                    "go-const-in-function",
+                    "answer.go",
+                    "package review\n\n// Saves the answer.\nfunc SaveAnswer() {\n\t// Caps the size.\n\tconst limit = 3\n}\n",
                     vec![],
                 ),
                 (

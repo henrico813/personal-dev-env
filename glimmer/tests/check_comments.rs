@@ -460,7 +460,8 @@ fn passes_with_only_reported_findings() {
 fn passes_old_or_moved_comments_names_conditions() {
     let old_comment = "// This facilitates saving.\n";
     let long_name = "package review\n\n// This facilitates saving.\nfunc SaveTheAnswerToTheStoreRightNow() {}\n";
-    let old_condition = "package review\n\n// Saves the answer.\nfunc SaveAnswer(err error, first bool) {\n\t// Takes the lock first.\n\tif err != nil && first {\n\t\treturn\n\t}\n}\n";
+    let old_condition = "package review\n\n// Saves the answer.\nfunc SaveAnswer(err error, first bool) {\n\tif err != nil && first {\n\t\treturn\n\t}\n}\n";
+    let old_inner_comment = "package review\n\n// Saves the answer.\nfunc SaveAnswer() {\n\t// Takes the lock first.\n\tlock()\n}\n";
     let cases = [
         (
             "old-comment-body-changed",
@@ -496,6 +497,13 @@ fn passes_old_or_moved_comments_names_conditions() {
             old_condition.to_owned(),
             "answer.go",
             old_condition.to_owned(),
+        ),
+        (
+            "inner-comment-moved-to-another-file",
+            "old_answer.go",
+            old_inner_comment.to_owned(),
+            "answer.go",
+            old_inner_comment.to_owned(),
         ),
     ];
 

@@ -283,7 +283,8 @@ package, module or receiver in front, such as `store.Load(id)`. This
 holds for private names too, since a maintainer reads their calls the
 same way. When that call does not say what it returns or does, rename
 it, such as `store.LoadInvoice(id)`. A verb alone, such as `Process`,
-`Handle` or `Run`, is as vague as a bare noun. When you review a
+`Handle` or `Run`, is as vague as a bare noun. A receiver and argument
+can say the rest, as in `hours.covers(time)`. When you review a
 change, report each function and method name that fails this test.
 
 Avoid function names that differ by one letter, like `check_comment`
@@ -438,8 +439,8 @@ In Go and Python, these rules apply on top of the ones above:
 In Go, a `Deprecated:` or `BUG(who):` note may keep its colon and
 length. `check-comments` checks these rules in Go and Python files.
 In Go, Python and Rust files it checks verbs first, one-word names,
-the seven-word limit, doc comments that start with their name, a
-comment right after a doc comment, and long conditions. It checks
+the seven-word limit, doc comments that start with their name, an
+inner comment right after a doc comment, and long conditions. It checks
 only the names, comments and conditions your task added or changed.
 
 ## Python rules
