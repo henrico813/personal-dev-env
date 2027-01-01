@@ -3,8 +3,10 @@
 //! proposals.
 
 pub mod adapters;
+pub(crate) mod approval_asks;
 pub mod asking;
 pub mod briefing;
+pub mod goals;
 pub mod grooming;
 pub mod pick_list;
 pub(crate) mod question_numbers;

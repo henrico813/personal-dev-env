@@ -152,6 +152,7 @@ one used last.
   answer   Save the user's answer
   picks    List, add and change picks
   groom    Suggest cards and changes
+  goals    List or change project goals
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -2312,23 +2313,24 @@ Check or write an approval
 
 The adapter that request, pdev's
 approval program, starts for a change to
-rules.md or the start of an auto run.
-hub rules add, change, end and import,
-and hub auto approve, file such a
-request, so no person or agent types
-this command. With prepare, it checks
-the request, which arrives as JSON on
-standard input, and builds the card the
-user reads. With run, it writes the
-change after the user's yes. The
+rules.md, the start of an auto run or a
+change to a project's goals. hub rules
+add, change, end and import, hub auto
+approve, and hub goals add and remove,
+file such a request, so no person or
+agent types this command. With prepare,
+it checks the request, which arrives as
+JSON on standard input, and builds the
+card the user reads. With run, it writes
+the change after the user's yes. The
 registry file hub-rules.json in
 ~/.config/pde/approval-adapters.d/ names
-hub as the adapter of both, as
+hub as the adapter of each, as
 pdev/docs/reference/adapter-registry.md
 says. Hub picks the adapter by the
 call's action. The rules actions come
-first, and the action start-auto-run
-follows at the end.
+first, then the action start-auto-run,
+then add-goal and remove-goal.
 
 The rules commands send the change on
 standard input, so no request file stays
@@ -2519,6 +2521,38 @@ run.md. It replies approved run N: K
 cards. When a check fails, it writes
 nothing and replies with a nonzero exit
 and unchanged.
+
+hub goals add and remove file a goal
+change under the tool hub-rules, with
+the action add-goal or remove-goal, from
+~/.local/state/pde. The request file is
+one JSON object with project, goal, the
+note's whole path, and ask, a token for
+each new question.
+
+For those actions, prepare refuses a
+project that hub-projects.toml lacks, an
+add-goal whose goal is no whole path to
+a file or is listed already, and a
+remove-goal whose goal the project does
+not list. The card has the label Hub,
+the action add goal or remove goal, the
+project as its target and
+hub-projects.toml as its place. Its
+subject is the note name, which the
+phone asks about. The preview shows the
+path in rows of 37 characters, at most 4
+rows.
+
+run repeats every check of prepare, then
+changes only that row's goals list and
+keeps the comments and layout outside
+it. A row left with no goal loses its
+goals line. It replies goals of Demo:
+added DESIGN-Demo, or removed. When a
+check fails, it writes nothing and
+replies with a nonzero exit and
+unchanged.
 
 Usage: hub approval <STEP>
 
@@ -3293,6 +3327,163 @@ Example: hub groom --project Demo \
   --dry-run
 ```
 
+## hub goals
+
+```text
+List or change project goals
+
+A goal is a design doc or roadmap in the
+goals list of a project's row in
+~/.config/pde/hub-projects.toml. hub
+groom judges the project's draft cards
+against its goals, and hub start lists
+them in each handoff. Every project
+should list goals, so hub goals names
+each project with none.
+
+hub goals prints each project in name
+order, as Demo: 2 goals, then one line
+per goal, its number and note name, such
+as 1 DESIGN-Demo. A project with none
+prints as Demo: no goals.
+
+hub goals add and remove ask the user in
+the Herdr popup or on the phone, as hub
+rules add does, and change
+hub-projects.toml only after a yes. The
+write keeps the comments and layout
+outside the goals list. A comment inside
+a list written over several lines may
+move. Exit 0 prints goals of Demo: added
+DESIGN-Demo.
+
+Before the answer, add prints asking the
+user to add NAME to the goals of Demo,
+and remove prints goal N of Demo is:
+NAME. A rerun prints this is the answer
+to your earlier question about the goal
+NAME instead.
+
+Exit 2 means nothing was asked, such as
+for a project the file lacks, a goal
+that is no whole path to a file, a goal
+the project lists already, or an N with
+no goal.
+
+Exit 3 means no answer yet. Run the same
+command again later; it reads the same
+question's answer. Exit 4 means the user
+said no.
+
+Exit 5 means the user said yes but the
+write failed and changed nothing. Run
+the command again with --retry to ask
+again.
+
+Exit 6 means the write was cut off. Ask
+the user to check the goals in
+hub-projects.toml by hand.
+
+Exit 1 means the approval program is
+missing, was stopped, or failed, or
+ended with no written line. The line
+says what to do.
+
+A rerun is the same command, with the
+same words, from the same agent, before
+it reads the answer. It asks nothing new
+and reads the first answer, even when N
+now names another goal. After exit 0, 2,
+4 or 6, or four hours after the
+question, the same command asks a new
+question. Unread questions stay in
+goals-waiting.json in
+~/.local/state/pde.
+
+Usage: hub goals [COMMAND]
+
+Commands:
+  add     Ask the user to add a goal
+  remove  Ask the user to remove goal N
+  help    Print this message or the help
+          of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub goals remove Demo 2
+```
+
+## hub goals add
+
+```text
+Ask the user to add a goal
+
+Asks the user in the Herdr popup or on
+the phone, and adds GOAL to the goals of
+PROJECT after a yes. Exit 3 means no
+answer yet; run the same command again
+later. Any other exit above 0 prints
+what to do.
+
+Usage: hub goals add [OPTIONS] <PROJECT> <GOAL>
+
+Arguments:
+  <PROJECT>
+          The project, as hub goals
+          names it
+
+  <GOAL>
+          The goal note's whole path
+
+Options:
+      --retry
+          Ask again after exit 5
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub goals add Demo \
+  ~/notes/DESIGN-Demo.md
+```
+
+## hub goals remove
+
+```text
+Ask the user to remove goal N
+
+N is the goal's number under PROJECT in
+hub goals. Prints the goal it names,
+asks the user, and takes it out after a
+yes. Exit 3 means no answer yet; run the
+same command again later. Any other exit
+above 0 prints what to do.
+
+Usage: hub goals remove [OPTIONS] <PROJECT> <N>
+
+Arguments:
+  <PROJECT>
+          The project, as hub goals
+          names it
+
+  <N>
+          The goal's number under
+          PROJECT in hub goals
+
+Options:
+      --retry
+          Ask again after exit 5
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub goals remove Demo 2
+```
+
 ## hub away
 
 ```text
@@ -4019,8 +4210,10 @@ letters, digits, underscore or hyphen go
 in double quotes, such as [project."Dev
 Env"]. The project not mapped message
 prints the name that way. The user
-writes this file; no command changes it.
-A missing file maps no project.
+writes this file. Only hub goals add and
+remove change it, and only after the
+user's yes. A missing file maps no
+project.
 
 Each table may have these fields:
 
@@ -4044,7 +4237,8 @@ and roadmaps in the handoff. hub groom
 reads each one whole. When --project
 names a project with no goals, it
 refuses that project. A run with no
---project leaves such a project out.
+--project leaves such a project out. hub
+goals lists each project's goals.
 
 An unknown field makes the whole file
 fail, for every project.

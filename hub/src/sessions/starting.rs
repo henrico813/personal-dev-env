@@ -53,12 +53,12 @@ pub struct StartOptions {
 }
 
 /// One project's row of `hub-projects.toml`, such as `[project.Demo]`.
-/// The user writes the file, and no command changes it.
+/// The user writes the file. Only `hub goals add` and `remove` change
+/// it, and only a row's `goals`. Its `repo` is the folder the worker
+/// opens in, as the absolute path of a folder that exists.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectRow {
-    /// The folder the worker opens in, as the absolute path of a
-    /// folder that exists.
     pub repo: PathBuf,
     /// The branch a pull request targets, or empty when the row names
     /// none.
@@ -251,6 +251,30 @@ pub(crate) fn format_table_key(name: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// One row's name and its `goals`, as `list_project_goals` returns them.
+pub(crate) struct ProjectGoals {
+    pub name: String,
+    pub goals: Vec<PathBuf>,
+}
+
+/// Returns each row's name and `goals`, in name order, or `None` when
+/// the file is missing.
+///
+/// # Errors
+///
+/// `HubError::File` for a file that cannot be read or does not parse.
+pub(crate) fn list_project_goals(file: &Path) -> Result<Option<Vec<ProjectGoals>>, HubError> {
+    let Some(parsed) = read_projects_file(file)? else {
+        return Ok(None);
+    };
+    let rows = parsed.project.into_iter();
+    let listed = rows.map(|(name, row)| ProjectGoals {
+        name,
+        goals: row.goals,
+    });
+    Ok(Some(listed.collect()))
+}
+
 /// Returns the names of the rows in the projects file whose `goals`
 /// lists a note, in name order. A missing file lists none.
 ///
@@ -258,12 +282,9 @@ pub(crate) fn format_table_key(name: &str) -> String {
 ///
 /// `HubError::File` for a file that cannot be read or does not parse.
 pub(crate) fn list_projects_with_goals(file: &Path) -> Result<Vec<String>, HubError> {
-    let Some(parsed) = read_projects_file(file)? else {
-        return Ok(Vec::new());
-    };
-    let rows = parsed.project.into_iter();
-    let with_goals = rows.filter(|(_, row)| !row.goals.is_empty());
-    Ok(with_goals.map(|(name, _)| name).collect())
+    let rows = list_project_goals(file)?.unwrap_or_default();
+    let with_goals = rows.into_iter().filter(|row| !row.goals.is_empty());
+    Ok(with_goals.map(|row| row.name).collect())
 }
 
 /// Returns the row of `project` in the projects file, or `None` when

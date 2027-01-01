@@ -33,6 +33,7 @@ one used last.
   answer   Save the user's answer
   picks    List, add and change picks
   groom    Suggest cards and changes
+  goals    List or change project goals
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -736,6 +737,68 @@ Options:
 
 Example: hub groom --project Demo \
   --dry-run
+```
+
+## hub goals
+
+```text
+List or change project goals
+
+Usage: hub goals [COMMAND]
+
+Commands:
+  add     Ask the user to add a goal
+  remove  Ask the user to remove goal N
+  help    Print this message or the help
+          of the given subcommand(s)
+
+Options:
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub goals remove Demo 2
+```
+
+## hub goals add
+
+```text
+Ask the user to add a goal
+
+Usage: hub goals add [OPTIONS] <PROJECT> <GOAL>
+
+Arguments:
+  <PROJECT>  The project, as hub goals
+             names it
+  <GOAL>     The goal note's whole path
+
+Options:
+      --retry  Ask again after exit 5
+  -h, --help   Print help (see more with
+               '--help')
+
+Example: hub goals add Demo \
+  ~/notes/DESIGN-Demo.md
+```
+
+## hub goals remove
+
+```text
+Ask the user to remove goal N
+
+Usage: hub goals remove [OPTIONS] <PROJECT> <N>
+
+Arguments:
+  <PROJECT>  The project, as hub goals
+             names it
+  <N>        The goal's number under
+             PROJECT in hub goals
+
+Options:
+      --retry  Ask again after exit 5
+  -h, --help   Print help (see more with
+               '--help')
+
+Example: hub goals remove Demo 2
 ```
 
 ## hub away

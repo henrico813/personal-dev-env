@@ -226,8 +226,8 @@ pub struct Tools<'a> {
     /// The `prs` tool's list of open pull requests,
     /// `~/.cache/prs/list.json`.
     pub pr_list: &'a Path,
-    /// The user's file of project rows, `~/.config/pde/hub-projects.toml`,
-    /// which `run_start` only reads.
+    /// The user's file of project rows, `~/.config/pde/hub-projects.toml`.
+    /// Only the goals adapter writes it, after the user's yes.
     pub projects_file: &'a Path,
     /// The routing script that `run_start` asks for a worker's model.
     pub route_script: &'a RouteScript,

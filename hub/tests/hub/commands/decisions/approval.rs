@@ -859,3 +859,38 @@ fn adapter_auto_run_refuses_approved_run() {
     assert!(refusal.contains("the run is already approved"), "{reply}");
     assert_eq!(reply.get("card"), None);
 }
+
+/// The user edits `hub-projects.toml` by hand too, so an approved goal
+/// change must keep its comments and layout. A row left with no goal
+/// loses its `goals` line, which brings the file back as it was. The run
+/// step's `goals of` line is what `hub goals` reads as a written change.
+#[test]
+fn goal_change_keeps_layout_and_reports_change() {
+    let test_tools = TestTools::new();
+    let folder = make_folder(&test_tools, "notes");
+    let note = folder.join("DESIGN-Demo.md");
+    fs::write(&note, "# Demo\n").unwrap();
+    let projects_file = test_tools.path().join("hub-projects.toml");
+    let original =
+        "# Rows for hub start.\n\n[project.Demo]\nrepo = \"/srv/demo\" # main checkout\n";
+    fs::write(&projects_file, original).unwrap();
+    let request = json!({"project": "Demo", "goal": note, "ask": "0123456789abcdef"});
+    let run_both_steps = |action: &str| {
+        let prepared =
+            call_adapter_in(test_tools.path(), &folder, Prepare, action, request.clone());
+        let payload = prepared["payload"].clone();
+        call_adapter_in(test_tools.path(), &folder, Run, action, payload)
+    };
+
+    let added = run_both_steps("add-goal");
+    let text_with_goal = fs::read_to_string(&projects_file).unwrap();
+    let removed = run_both_steps("remove-goal");
+
+    assert_eq!(added["output"], "goals of Demo: added DESIGN-Demo");
+    assert_eq!(
+        text_with_goal,
+        format!("{original}goals = [\"{}\"]\n", note.display())
+    );
+    assert_eq!(removed["output"], "goals of Demo: removed DESIGN-Demo");
+    assert_eq!(fs::read_to_string(&projects_file).unwrap(), original);
+}

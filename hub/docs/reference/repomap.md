@@ -45,6 +45,7 @@ src/
 │   │   ├── approval.rs          Reads the flags of `hub approval`.
 │   │   ├── ask.rs               Reads the flags of `hub ask`.
 │   │   ├── brief.rs             Reads the flags of `hub brief`.
+│   │   ├── goals.rs             Reads the flags of `hub goals`.
 │   │   ├── groom.rs             Reads the flags of `hub groom`.
 │   │   ├── mod.rs               Lists the command files of the decisions capability.
 │   │   ├── picks.rs             Reads the flags of `hub picks`.
@@ -98,12 +99,16 @@ src/
 │   ├── invocation.rs            Holds what one command gets from outside the program.
 │   └── mod.rs                   Holds one folder per capability.
 ├── decisions/
+│   ├── goals/
+│   │   ├── approval_adapter.rs  Holds the adapter of `add-goal` and `remove-goal`.
+│   │   └── mod.rs               Does the work of `hub goals`, `hub goals add` and `remove`.
 │   ├── rules/
 │   │   ├── approval_adapter.rs  Holds the adapter of the tool `hub-rules`.
 │   │   ├── change.rs            Asks the user before a rule changes.
 │   │   ├── import.rs            Does the work of `hub rules import`.
 │   │   └── mod.rs               Does the work of `hub rules` and `hub rules prune`.
 │   ├── adapters.rs              Runs `hub approval`, the adapter of the tool `hub-rules`.
+│   ├── approval_asks.rs         Keeps each approval ask until hub reads its last answer.
 │   ├── asking.rs                Does the work of `hub ask` and `hub answer`.
 │   ├── briefing.rs              Prints the briefing, everything that waits on the user.
 │   ├── grooming.rs              Suggests new cards and changes to a project's drafts.
