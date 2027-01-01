@@ -14,10 +14,14 @@ use std::sync::LazyLock;
 use regex::Regex;
 use tree_sitter::{Language, Node};
 
+use super::conditions::{self, PartShape, is_plain_call, list_named_children};
 use super::{
-    LanguageRules, docstrings, is_inside, line_comments, nodes_starting_at, run_with_input,
+    LanguageRules, docstrings, find_first_filled_line, is_inside, line_comments, nodes_starting_at,
+    run_with_input,
 };
-use crate::shared::comments::{CommentStyle, Definition, DocstringFacts, NameCheck};
+use crate::shared::comments::{
+    BodyLines, CommentStyle, Definition, DocstringFacts, LongCondition, NameCheck,
+};
 use crate::shared::style_rules::Rule;
 use crate::shared::{Error, ErrorCode};
 
@@ -202,6 +206,51 @@ impl LanguageRules for PythonRules {
         definitions
     }
 
+    fn list_long_conditions(&self, root: Node, source: &str) -> Vec<LongCondition> {
+        conditions::list_long_conditions(root, source, find_condition, read_condition_part)
+    }
+
+    /// Returns the line after the docstring of each function and class,
+    /// leaving out tests and enums.
+    fn list_body_lines(&self, _file: &Path, root: Node, source: &str) -> Vec<BodyLines> {
+        let mut bodies = Vec::new();
+        let mut nodes = vec![root];
+        while let Some(node) = nodes.pop() {
+            nodes.extend(list_named_children(node));
+            let is_function = node.kind() == "function_definition";
+            let is_class = node.kind() == "class_definition" && !is_enum_class(node, source);
+            let is_definition = is_function || is_class;
+            if !is_definition {
+                continue;
+            }
+            let is_test = read_definition(node, source)
+                .and_then(|definition| definition.docstring)
+                .is_some_and(|facts| facts.is_test);
+            if is_test {
+                continue;
+            }
+            let (Some(name), Some(docstring)) = (
+                find_dotted_name(node, source),
+                find_docstring_statement(node, source),
+            ) else {
+                continue;
+            };
+            if is_followed_by_definition(docstring) {
+                continue;
+            }
+            let doc_end = docstring.end_position().row;
+            let last = node.end_position().row;
+            if let Some(first_inner_line) = find_first_filled_line(source, doc_end, last + 1) {
+                bodies.push(BodyLines {
+                    name,
+                    doc_end_line: doc_end + 1,
+                    first_inner_line,
+                });
+            }
+        }
+        bodies
+    }
+
     fn is_generated(&self, source: &str) -> bool {
         GENERATED_MARKER.is_match(source)
     }
@@ -216,6 +265,9 @@ impl LanguageRules for PythonRules {
             Rule::CommentColon,
             Rule::SevenWords,
             Rule::VerbFirst,
+            Rule::OneWordName,
+            Rule::LongCondition,
+            Rule::InnerComment,
             Rule::Docstring,
             Rule::SummaryLine,
             Rule::TestWhy,
@@ -316,6 +368,11 @@ fn read_definition(node: Node, source: &str) -> Option<Definition> {
             NameCheck::WordCountAndVerb
         };
     let is_dunder = bare_name.starts_with("__") && bare_name.ends_with("__");
+    let is_in_class = decorated
+        .unwrap_or(node)
+        .parent()
+        .and_then(|block| block.parent())
+        .is_some_and(|outer| outer.kind() == "class_definition");
     Some(Definition {
         line: node.start_position().row + 1,
         name_check,
@@ -326,6 +383,7 @@ fn read_definition(node: Node, source: &str) -> Option<Definition> {
             is_test,
         }),
         name,
+        is_method: is_function && is_in_class,
     })
 }
 
@@ -354,19 +412,104 @@ fn list_decorator_names<'source>(decorated: Node, source: &'source str) -> Vec<&
 /// Returns the text between a definition's docstring quotes, or `None` when
 /// it has no docstring.
 fn read_docstring_text(definition: Node, source: &str) -> Option<String> {
+    let mut expression = find_docstring_statement(definition, source)?.named_child(0)?;
+    while expression.kind() == "parenthesized_expression" {
+        expression = expression.named_child(0)?;
+    }
+    docstrings::read_string_body(&source[expression.byte_range()]).map(str::to_owned)
+}
+
+/// Returns the statement that holds a definition's docstring, or `None` when
+/// it has no docstring.
+fn find_docstring_statement<'tree>(definition: Node<'tree>, source: &str) -> Option<Node<'tree>> {
     let body = definition.child_by_field_name("body")?;
     let mut cursor = body.walk();
     let first = body
         .named_children(&mut cursor)
         .find(|child| child.kind() != "comment")?;
-    let mut expression = first.named_child(0)?;
-    if !is_docstring(expression, source) {
-        return None;
+    is_docstring(first.named_child(0)?, source).then_some(first)
+}
+
+/// Returns true when the statement after `docstring` defines a function or
+/// class, whose own comment may sit on the line above it.
+fn is_followed_by_definition(docstring: Node) -> bool {
+    successors(docstring.next_named_sibling(), Node::next_named_sibling)
+        .find(|statement| !statement.is_extra())
+        .is_some_and(|statement| {
+            matches!(
+                statement.kind(),
+                "function_definition" | "class_definition" | "decorated_definition"
+            )
+        })
+}
+
+/// Returns true when a class subclasses an enum, such as `Enum`, `IntEnum` or
+/// `enum.Flag`, since each member there is its own item with its own comment.
+fn is_enum_class(class: Node, source: &str) -> bool {
+    let Some(bases) = class.child_by_field_name("superclasses") else {
+        return false;
+    };
+    list_named_children(bases).into_iter().any(|base| {
+        let base_name = source[base.byte_range()].rsplit('.').next().unwrap_or("");
+        base_name.ends_with("Enum") || base_name.ends_with("Flag")
+    })
+}
+
+/// Returns the condition of an `if`, `elif` or `while`, or of a conditional
+/// expression such as `a if ready else b`.
+fn find_condition(node: Node) -> Option<Node> {
+    match node.kind() {
+        "if_statement" | "elif_clause" | "while_statement" => node.child_by_field_name("condition"),
+        "conditional_expression" => list_named_children(node)
+            .into_iter()
+            .filter(|child| !child.is_extra())
+            .nth(1),
+        _ => None,
     }
-    while expression.kind() == "parenthesized_expression" {
-        expression = expression.named_child(0)?;
+}
+
+/// Says what one node of a Python condition is.
+fn read_condition_part<'tree>(node: Node<'tree>, source: &str) -> PartShape<'tree> {
+    match node.kind() {
+        "boolean_operator" | "parenthesized_expression" => {
+            PartShape::Joins(list_named_children(node))
+        }
+        "named_expression" => {
+            let name = node.child_by_field_name("name");
+            PartShape::Binds(
+                name.map(|name| source[name.byte_range()].to_owned())
+                    .into_iter()
+                    .collect(),
+            )
+        }
+        "not_operator" => match node.child_by_field_name("argument") {
+            Some(argument) if argument.kind() == "parenthesized_expression" => {
+                PartShape::Joins(list_named_children(argument))
+            }
+            Some(argument) if is_named_part(argument) => PartShape::Named,
+            _ => PartShape::Unnamed,
+        },
+        _ if is_named_part(node) => PartShape::Named,
+        _ => PartShape::Unnamed,
     }
-    docstrings::read_string_body(&source[expression.byte_range()]).map(str::to_owned)
+}
+
+/// Returns true for a plain name, an attribute, or a call to one with plain
+/// arguments.
+fn is_named_part(node: Node) -> bool {
+    is_plain_name(node) || is_plain_call(node, is_plain_name)
+}
+
+/// Returns true for a name or an attribute of one, such as `ready` or
+/// `self.done`.
+fn is_plain_name(node: Node) -> bool {
+    match node.kind() {
+        "identifier" => true,
+        "attribute" => node
+            .child_by_field_name("object")
+            .is_some_and(is_plain_name),
+        _ => false,
+    }
 }
 
 /// Returns the lines from a definition's first decorator to its end, leaving

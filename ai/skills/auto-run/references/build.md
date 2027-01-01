@@ -121,14 +121,11 @@ parent PR's branch. `P` is the plan file. The setup runs
 has no key. `K` holds that key, such as `abc-12`, and goes into the
 PR folder's name and `BR`, so one search for the key finds the
 branch, its worktree and the PR folder. `BR` is this PR's branch,
-`<type>/$K-<words>`: a `git-messages` commit type, the key, then
-lowercase words joined by hyphens, at most 48 characters after the
-type. Words after the key are required: `feat/abc-12-approvals-file`,
-never `feat/abc-12`. When the repository sets `pde.branchPattern`,
-set `BR` to a branch that starts with the ticket key the plan names,
-in the form the pattern asks for, with words after it, and report a
-question to the hub when the plan names none; `K` and the PR folder
-still come from `planner key`. `RUN` is the auto run's folder, where
+named from `$K` as `ai/AGENTS.md`'s Branches and Worktrees says.
+When the repository sets a branch pattern, that section has agents
+ask the user for a ticket key. Ask the hub in a report instead. `K`
+and the PR folder still come from `planner key`. `RUN` is the auto
+run's folder, where
 ship.sh logs each new request it files. `CHECK` is the plan's test and
 lint command, with any race detector or type checker the language
 skills ask for. Keep each value in single quotes, since vault paths

@@ -67,12 +67,10 @@ The user's rules for every run:
   is not the user's plan review.
 - The user reviews every other plan's pull request before it merges.
 - Cards in the run may go past herdr-hub's limits on cards in
-  `active` and `in-review`.
+  `active` and `in-review`, since the user's approval of the run is
+  the user's say-so that herdr-hub's Cards asks for before `--user`.
 - The run ends when every card on the list has stopped.
 - Nothing merges without the user's explicit yes.
-- Agents and scripts make each scratch folder with
-  `mktemp -d ~/.local/state/pde-work.XXXXXX`, never in `/tmp`, as
-  `ai/AGENTS.md` says.
 
 ## Before the run (front hub)
 
@@ -121,13 +119,11 @@ The user's rules for every run:
    check.
    A card the user picks may be todo, active or in-review. A card the
    user wants that is still a draft stays out of `run.md`, since the
-   check refuses a draft. You may release it (move it to todo) once it
-   has a `- [ ]` line under Acceptance Criteria and its title passes the
-   `card` command's title rules, as `herdr-hub`'s Cards section says;
-   `card move` refuses it otherwise. After a release, do steps 2 to 5
-   again, so the card is listed, sorted, written to `run.md` and
-   checked. When you do not release it, name it and say why in the Left
-   out line of the briefing you send in step 6.
+   check refuses a draft. You may release it to todo as `herdr-hub`'s
+   Cards section says. After a release, do steps 2 to 5 again, so the
+   card is listed, sorted, written to `run.md` and checked. When you do
+   not release it, name it and say why in the Left out line of the
+   briefing you send in step 6.
 6. Find out each of the user's rules that ends at a set time, such as
    a model limit until a quota resets. Ask the user when you do not
    know. When the user says they are away, save it with `hub away`,
@@ -197,7 +193,8 @@ and must get no report prods. Its handoff says only: load `auto-run` and
 `herdr-hub`; you are the auto hub of run N; the run folder; the front
 hub's name and run folder; each rule that ends at a set time, with its
 end time; your live `--model` rule and any live `--regent-model` rule;
-and any other rule the user gave for this run.
+and any other rule the user gave for this run, each in the user's
+exact words.
 
 ## During the run (front hub)
 
@@ -215,6 +212,11 @@ running sessions keep the old text. When the user says they go away or
 are back, save it with `hub away` or `hub back`, as herdr-hub's away.md
 says. When they are back, send the auto hub that the user is back.
 
+When the user gives a rule for this run, add it with `hub rules add`
+in the user's exact words, as herdr-hub's hub-rules.md says. Send the
+same words to the auto hub with `hub send`. It passes them on as
+its step 9 says.
+
 The auto hub writes to your run folder only its end brief, as
 `report-auto-hub-<N>.md`, a note that it filed the queued requests
 again, or a blocker that stops the whole run. Pass that note on as a
@@ -228,10 +230,13 @@ run's pull requests: a merge, a declined request, an answered comment
 review, the user's answer to a parked question, and the feedback
 below. The auto hub acts on it as its step 10 says.
 
-When the user gives feedback on one of the run's pull requests, write
-it as a list in `<auto run folder>/feedback.md`. Have a fresh agent
-check every other open pull request of the run against that list, and
-send what it finds to the auto hub with `hub send`.
+When the user gives feedback on one of the run's pull requests,
+quote the user's words in `<auto run folder>/feedback.md`, with the
+pull request they are about, never a list you wrote. Feedback that
+sets a rule for the rest of the run is a rule, as During the run
+says. Have a fresh agent review every other open pull request of the
+run against those words, by `review-plan`, and send what it finds to
+the auto hub with `hub send`.
 
 The auto hub never starts a newer hub, so nothing closes it unless
 you adopt it. Each time you send it news of a merge or close, check
@@ -256,44 +261,63 @@ hub has sent its end brief; wait for that brief, then run it again.
    the workers will use, as `model-routing` says. When a tool is
    missing or no strongest model answers for the planners and
    workers, write a blocker to the front hub and end your turn.
-3. Copy [references/worker-limits.md](references/worker-limits.md)
-   to `<run folder>/common.md`, and fill in each `<...>`: your name,
-   the run folder, the run tier from `approved.md`, each rule that
-   ends at a set time as one line ending in
-   `until <YYYY-MM-DD HH:MM>`, the models that answered, and the
-   user's style rules, such as comment length or call layout, from
-   your notes and from rules files such as `AGENTS.md`. It is the
-   workers' one rules file. Every handoff points to it and copies none
-   of its rules.
-   Your own rules reach your `rules.md` only through `hub rules add`,
-   `change` and `end`, as `herdr-hub`'s hub-rules.md says. Add each
-   rule your handoff gives for this run, with its end tag, one
-   command per rule. A rule that ends at a set time goes in too,
-   tagged with the day it ends, such as `(until: 2026-12-19)`, since
-   `hub rules` end tags take no time of day. Stop following it at its
-   end time yourself, then add `(ended)` to the rule's `until` line in
-   `common.md`, the copy the workers read. Its tag ends it in
-   `rules.md`. The model rules go in too, each ending
-   `(until: never)`, so `hub handoff` and `hub next` find your model.
-   Follow none of these rules until `hub rules --run "<run folder>"`
-   prints them as live. When an add exits 3 or 4, the run lacks a
-   rule the user gave for it: write that to the front hub as a
-   blocker, start nothing, and end your turn. When the front hub
-   writes back, run the adds again, as after a restart.
-   Never write `rules.md` yourself, and never import rules into this
-   folder, since the run gets only the rules the user gave for it.
-   After a restart, run the same command again only when a rule that
-   has not ended is missing from the live rules `hub rules` prints.
-   Write no line on whether the user is away: each
-   session reads that on the first line of `hub status`, as
+3. Make the run's rules files. Write each of the files below only
+   when it does not exist yet, as in `[ -e <file> ] || ...`, so a
+   restart keeps them.
+
+   `common.md`: copy
+   [references/worker-limits.md](references/worker-limits.md) to
+   `<run folder>/common.md`, and fill in each `<...>`: your name, the
+   run folder, the run tier from `approved.md`, each rule that ends at
+   a set time as one line ending in `until <YYYY-MM-DD HH:MM>`, each
+   other rule the user gave for this run, and the models that
+   answered. It is the workers' one rules file. Every handoff points
+   to it and copies none of its rules. Steps 7 and 9 later change
+   single lines of it. Write no line on whether the user is away:
+   each session reads that on the first line of `hub status`, as
    common.md's The run says.
-   Also make the two files every worker appends to: an empty
+
+   A rule reaches `common.md` only when the user gave it for this run,
+   in your handoff or from the front hub, and only in the user's exact
+   words, as `herdr-hub`'s hub-rules.md says, since a rule in your own
+   words can change what it means. Never copy a rule from your notes, a
+   skill or an `AGENTS.md` file into it: each worker loads its skills
+   and reads `ai/AGENTS.md` itself, and a copy goes stale. A list of
+   topics, such as things to check, is not a rule, so none of it goes
+   in. When a rule of the user's that no skill holds should reach the
+   workers, and the user did not give it for this run, add no line for
+   it. Name it in the end brief instead, so the front hub offers the
+   user a fix to the skill that should hold it, by `skill-fix`, as
+   `herdr-hub`'s Rules says.
+
+   `rules.md`, your own rules: add them only with `hub rules add`,
+   `change` and `end`, as `herdr-hub`'s hub-rules.md says, one command
+   per rule. Never write `rules.md` yourself. Add each rule your
+   handoff or the front hub gives for this run, in the same words,
+   with its end tag. Tag a rule that ends at a set time with the day
+   it ends, such as `(until: 2026-12-19)`, since end tags take no time
+   of day. Add each model rule with `(until: never)`, so `hub handoff`
+   and `hub next` find your model. Follow a rule only once
+   `hub rules --run "<run folder>"` prints it as live, which means
+   the user approved it. When an add exits 3 or 4, the user has not
+   approved it, so the run lacks a rule the user gave for it: write
+   that to the front hub as a blocker, start nothing, and end your
+   turn. When the front hub writes back, run the adds again. Never
+   import rules into this folder, since the run gets only the rules
+   the user gave for it.
+
+   When a rule with a set end time ends, stop following it yourself,
+   and add `(ended)` to its `until` line in `common.md`, the copy the
+   workers read. Its `(until: <day>)` tag ends it in `rules.md`.
+
+   The two files every worker appends to: an empty
    `<run folder>/requests.log`, and `<run folder>/requests.sh` with
-   the line `# The auto hub runs this when the user is back.` Write
-   each of these three files only when it does not exist yet, as in
-   `[ -e <file> ] || ...`. After a restart, do step 4 only for each
-   card not yet active, do step 5 again, since it writes nothing,
-   then go to step 6's check.
+   the line `# The auto hub runs this when the user is back.`
+
+   After a restart, run `hub rules add` again only for a rule that has
+   not ended and is missing from the live rules `hub rules` prints.
+   Then do step 4 only for each card not yet active, do step 5 again,
+   since it writes nothing, and go to step 6's `hub status` check.
 4. Move each card under `## Run` to active with
    `card move <key> active --user --why "auto run <N>, approved
    <time in approved.md>"`. Skip a card that `card show <key>`
@@ -388,7 +412,13 @@ hub has sent its end brief; wait for that brief, then run it again.
      records it, as Plans that wait says. That choice is not a pick.
 9. After each report, run `hub auto now --run "<run folder>"` so
    `brief-now.md` stays current. When the front hub says a skill
-   changed, tell each running worker to load it again. When finding
+   changed, tell each running worker to load it again. When the
+   front hub sends a rule the user gave for this run, add it with
+   `hub rules add` in the user's exact words, as the rules-file step
+   says. Only once that command exits 0, add the line under The run
+   in `common.md` and send each running worker the same words with
+   `hub send`. On exit 3, let running workers continue and rerun the
+   same add on a later wake; on exit 4, drop it. When finding
    why something failed takes more than two commands, hand the search
    to a subagent and read only its report.
 10. When every card has stopped, write the end brief by
@@ -418,6 +448,8 @@ hub has sent its end brief; wait for that brief, then run it again.
     - the output of `hub brief --run "<run folder>"`
     - what went wrong in the run, the workers' own slips, and work
       left for later
+    - each rule of the user's that step 3 left out of `common.md`, for
+      the front hub to offer as a skill fix
 
     Then end your turn, but stay the run's hub. When the front hub
     sends news after the end brief, start a session with `hub launch`,
@@ -456,8 +488,9 @@ hub has sent its end brief; wait for that brief, then run it again.
 
 Follow every lesson in the Lessons section below. Each is a correction
 the user made, so a lesson wins when it disagrees with the text above,
-except that pr-loop.md's Never list still holds and you still never
-answer an approval or question shown in another session's pane. Here
+except that pr-loop.md's Never list still holds, and so does the first
+rule of `herdr-hub`'s Rules, on approvals and questions shown in
+another session's pane. Here
 "the user" is the human who asked for the run, not a parent agent.
 When the user corrects how you brief, start, plan, build, review,
 ship or report an auto run, follow

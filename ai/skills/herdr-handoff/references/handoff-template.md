@@ -121,14 +121,11 @@ instead, as Coordination says.
   name>". Put the hub's run folder in place of <run folder>. Then add
   the bullet "You report only to the hub." to the handoff. Below it,
   turn the rest of this placeholder into bullets. Each bullet speaks
-  to the new session as "you". To wait on a long job, such as a test
-  run, the new session first runs `hub wait` with
-  `--run "<run folder>"`, its agent name, `--file <summary file>` and
-  `--deadline <minutes>`. Then it starts the job with
-  `setsid nohup bash <script> > <log> 2>&1 &`, so the job outlives
-  the tool call, and ends its turn. The script writes the summary
-  file in one step at its end. The hub's watch prods the new session
-  when that file changes or the deadline passes. The new session never
+  to the new session as "you". The new session writes each report
+  and waits on a long job, such as a test run, as
+  `~/.agents/skills/herdr-hub/references/worker-reports.md` says. It
+  reads that page and tick-criteria.md below by path, since it does
+  not load `herdr-hub`. The new session never
   uses an interactive question tool, since Herdr then rejects every
   message to it. A message that starts with `hub: ` comes from the
   hub; any other message in its pane comes from the user. When the
@@ -139,8 +136,7 @@ instead, as Coordination says.
   only after the hub tells it the user asked to merge it, as
   `ai/AGENTS.md` says. When the work has a card, it reads
   `~/.agents/skills/herdr-hub/references/tick-criteria.md` before it
-  starts, and ticks each criterion it checks as that page says. It
-  reads that one page by path, since it does not load `herdr-hub`.
+  starts, and ticks each criterion it checks as that page says.
   When its
   card reaches the `done` or `dropped` stage, or once it has written a
   handoff that pauses the card, it checks that it holds nothing unsaved,
@@ -151,8 +147,12 @@ instead, as Coordination says.
 
 ## Rules for the files you edit
 
-<Rules the new session cannot guess, such as a note format, a tool to
-use or avoid, or a line width.>
+<For each rule the new session cannot guess, such as a note format,
+a tool to use or avoid, or a line width, name the skill or
+`AGENTS.md` file that owns it, and the section to read. Copy no rule
+from its owner, since a copy goes stale when the owner changes. A
+rule the user gave for this work that no owner holds goes here in the
+user's exact words.>
 
 ## Appendix: <results that live only in this conversation>
 

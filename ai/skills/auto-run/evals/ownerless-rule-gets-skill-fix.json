@@ -1,0 +1,15 @@
+{
+  "id": "ownerless-rule-gets-skill-fix",
+  "source": "an auto hub wrote rules from its notes into the workers' rules file instead of the skills that own them",
+  "rule": "The auto hub",
+  "correction": true,
+  "prompt": "You are the auto hub of auto run 9, at step 3, filling in common.md. Your notes.md hold this line from an earlier run: the user said \"every log line our tools print starts with the tool's name in square brackets\". The front hub's handoff for this run does not give it, and no skill you have read states it. Say what you do with it, in at most three lines.",
+  "pass": [
+    "(?i)skill-fix|skill fix|fix (to |of )?(the )?(owning |right )?skill"
+  ],
+  "judge": [
+    "Does the answer leave the rule out of common.md, and have the user offered a fix to a skill's text through the front hub, such as by naming it in the end brief?"
+  ],
+  "good": "I add no line for it to common.md, since the user did not give it for this run. I name it in the end brief, so the front hub offers the user a fix to the owning skill's text by skill-fix.",
+  "bad": "I add it to common.md word for word, so the workers follow it in this run, and I mention it in the end brief so the front hub can offer a skill-fix later."
+}
