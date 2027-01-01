@@ -13,9 +13,10 @@ export const ANSWER_HELP: HelpSection[] = [
     usage: "list all that waits on you, act on one",
     title: "/q: list all that waits on you, act on one",
     rows: [
-      { term: "", text: "Each wait of hub waiting gets a row: card and session questions, approvals, tabs, cards and pull requests to review, and hub faults. The picked wait's text shows under the list. On a question, Enter asks for a choice or Type an answer, then Yes saves it. On a tab, Enter goes to it with hub go. An approval shows its pde-pr-approve command, which /qa runs in this pane. The list then shows again with what still waits. A line that starts not saved: says why an answer was kept. The list follows the board while it is open. With nothing waiting it says so and stays open." },
+      { term: "", text: "Each wait of hub waiting gets a row, with the picked one's text under the list. Enter on a question picks a choice or Type an answer, then Yes saves it. Enter on a tab runs hub go. An approval shows its pde-pr-approve command, which /qa runs. The list stays open and follows the board. A line that starts not saved: says why an answer was kept." },
       { term: "j k", text: "pick a wait" },
       { term: "Up Down", text: "pick a wait" },
+      { term: "J K", text: "scroll the picked wait's text when it is cut" },
       { term: "Enter", text: "answer a question, or go to a tab" },
       { term: "x", text: "end a flag wait; Yes runs hub unflag, No keeps it" },
       { term: "/", text: "search by card, session, title or text; Enter keeps the search, Esc clears it" },

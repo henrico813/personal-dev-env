@@ -10,7 +10,7 @@
  */
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { decodeKittyPrintable, Key, matchesKey, Text, truncateToWidth } from "@earendil-works/pi-tui";
-import { type AnswerActions, type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawWaitList, type ListPick, moveSelection, refreshListView } from "./answer-list-view.ts";
+import { type AnswerActions, type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawWaitList, type ListPick, moveSelection, refreshListView, scrollText } from "./answer-list-view.ts";
 import { ANSWER_MESSAGE_TYPE, type AnswerDetails, findFlagSession } from "./answers.ts";
 import type { BoardState } from "./board.ts";
 import { BOTTOM_GROWING, countHalfRows } from "./answer-layout.ts";
@@ -105,6 +105,10 @@ function handleListKey(view: AnswerListView, state: BoardState, data: string, do
     view.search.typing = true;
   } else if (key === "r") {
     actions.readBoardNow();
+  } else if (key === "J") {
+    scrollText(view, 1);
+  } else if (key === "K") {
+    scrollText(view, -1);
   } else if (matchesKey(data, Key.escape) && view.search.query !== "") {
     clearListSearch(view, state);
   } else if (matchesKey(data, Key.escape)) {

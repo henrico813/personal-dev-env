@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { actOnWait, drawWait, findChoiceByKey, formatAnswerMessage, listWaitScreens, PROMPT_LINE, saveAnswer, saveSessionAnswer } from "./answers.ts";
+import { actOnWait, formatAnswerMessage, listWaitScreens, PROMPT_LINE, saveAnswer, saveSessionAnswer } from "./answers.ts";
 
 /** The sample's question, DEMO-102 Q1, with choices A and B. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
@@ -16,9 +16,6 @@ const findWait = (id) => BOARD.waits.find((wait) => wait.id === id);
 /** A flag wait whose session is gone, as the hub lists it. */
 const GONE_FLAG = { ...findWait("flag:docs-fix"), answer_with: "hub unflag docs-fix --why" };
 
-/** Noon on 2026-12-14 in the PC's zone, the day the sample's waits were asked. */
-const NOON = new Date(2026, 11, 14, 12, 0);
-
 /** The answer message's details for choice B of the sample question. */
 const DETAILS = {
   key: "DEMO-102",
@@ -30,24 +27,6 @@ const DETAILS = {
 
 /** A finished `hub answer` run with the given output. */
 const makeAnswerRun = (fields) => ({ stdout: "", stderr: "", code: 0, killed: false, ...fields });
-
-describe("findChoiceByKey", () => {
-  /** A phone user presses a letter or a digit; a wrong match saves the wrong choice. */
-  test("findChoiceByKey picks pressed choice", () => {
-    const numbered = { ...QUESTION, choices: [{ label: "1", text: "one" }, { label: "2", text: "two" }] };
-    const cases = [
-      { id: "lower-case letter", question: QUESTION, key: "b", label: "B" },
-      { id: "digit picks by place", question: QUESTION, key: "2", label: "B" },
-      { id: "digit label", question: numbered, key: "2", label: "2" },
-      { id: "no such letter", question: QUESTION, key: "c", label: null },
-      { id: "digit past the last choice", question: QUESTION, key: "3", label: null },
-    ];
-
-    for (const { id, question, key, label } of cases) {
-      assert.equal(findChoiceByKey(question, key)?.label ?? null, label, id);
-    }
-  });
-});
 
 describe("saveAnswer", () => {
   /**
@@ -178,76 +157,6 @@ describe("listWaitScreens", () => {
       ["review:DEMO-15", "other"],
     ]);
     assert.equal(withoutRows.find((screen) => screen.wait.id === "DEMO-102:1")?.kind, "other");
-  });
-});
-
-describe("drawWait", () => {
-  /** Returns the `/q` screen of `wait` alone, as `listWaitScreens` makes it from the sample. */
-  const makeScreen = (wait) => listWaitScreens({ ...BOARD, waits: [wait] }, () => false)[0];
-
-  /** A session wait had no screen with its text before; this is a flag wait's screen at 40 columns. */
-  test("drawWait shows session wait and keys", () => {
-    const wait = { ...findWait("flag:docs-fix"), asked_at: new Date(2026, 11, 14, 10, 2).toISOString() };
-
-    const rows = drawWait(makeScreen(wait), { index: 4, total: 9 }, 40, NOON);
-
-    assert.deepEqual(rows, ["5 of 9 · tab · asked 10:02", "docs-fix", "needs the API key", "", "g go to tab   x end wait   h l"]);
-  });
-
-  /** A time alone would read as today, so a wait asked on an earlier day must show its date. */
-  test("drawWait shows date of earlier day", () => {
-    const wait = { ...findWait("flag:docs-fix"), asked_at: new Date(2026, 11, 13, 10, 2).toISOString() };
-
-    const rows = drawWait(makeScreen(wait), { index: 0, total: 1 }, 40, NOON);
-
-    assert.equal(rows[0], "1 of 1 · tab · asked 2026-12-13");
-  });
-
-  /** `pde-pr-approve` takes the approval's ID, such as `0d4c1c57b6`, not the short ref the wait ID carries. */
-  test("drawWait names approval by its ID", () => {
-    const rows = drawWait(makeScreen(findWait("apv:A1c57b6")), { index: 0, total: 1 }, 40, NOON);
-
-    assert.ok(rows.includes("pde-pr-approve 0d4c1c57b6"), rows.join("\n"));
-  });
-
-  /**
-   * `x` on a blocked pane would end nothing, and `g` on a gone session
-   * has no tab to show, so the keys row offers only what the wait allows
-   * and a gone session says so.
-   */
-  test("drawWait shows keys and gone session", () => {
-    const cases = [
-      { id: "flag wait", wait: findWait("flag:docs-fix"), keys: "g go to tab   x end wait   h l" },
-      { id: "blocked pane", wait: findWait("blocked:p3:12"), keys: "g go to tab   h l" },
-      { id: "gone session", wait: GONE_FLAG, keys: "x end wait   h l", gone: true },
-      { id: "review", wait: findWait("review:DEMO-14"), keys: "h l" },
-    ];
-
-    for (const { id, wait, keys, gone = false } of cases) {
-      const rows = drawWait(makeScreen(wait), { index: 0, total: 1 }, 40, NOON);
-
-      assert.equal(rows.at(-1), keys, id);
-      assert.equal(rows.includes("session gone"), gone, id);
-    }
-  });
-
-  /** Pi stops on a row wider than the screen, and the phone has 40 columns. */
-  test("drawWait rows fit 40 columns", () => {
-    const longName = "a-session-name-longer-than-the-phone-screen";
-    const long = {
-      ...findWait("flag:docs-fix"),
-      id: `flag:${longName}`,
-      session: longName,
-      text: "see https://example.com/a/very/long/path/that/never/breaks/at/a/space",
-      answer_with: `go ${longName}`,
-    };
-    const screens = [...listWaitScreens(BOARD, () => false), makeScreen(long)];
-
-    for (const screen of screens.filter((each) => each.kind === "other")) {
-      for (const row of drawWait(screen, { index: 9, total: 10 }, 40, NOON)) {
-        assert.ok(row.length <= 40, `wider than 40 in ${screen.wait.id}: ${row}`);
-      }
-    }
   });
 });
 

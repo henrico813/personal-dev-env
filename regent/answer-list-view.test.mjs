@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { answerFromList, drawEmptyList, drawListNote, countNeededRows, drawWaitList, makeListView, refreshListView } from "./answer-list-view.ts";
+import { answerFromList, drawEmptyList, drawListNote, countNeededRows, drawWaitList, makeListView, refreshListView, scrollText } from "./answer-list-view.ts";
 import { hideSaved, makeBoardState, readBoard } from "./board.ts";
 
 /** The sample reply of `hub board --json`, whose nine waits start with an approval, then DEMO-102 Q1 and DEMO-31 Q3. */
@@ -201,6 +201,24 @@ describe("answerFromList", () => {
 
     assert.deepEqual(runs, [["flag:docs-fix", "x"]]);
   });
+
+  /** A session question saved as a card question would reach no one, so it must go through the session save with its wait ID. */
+  test("answerFromList saves a session question by its ID", async () => {
+    const state = await makeSampleState();
+    const { screens } = makeScriptedScreens([{ pick: { id: "sq:7", action: "open" }, select: "A. keep it", confirm: true }]);
+    const saved = [];
+    const actions = {
+      saveAndTellHub: async (question) => saved.push(["card", question.key]),
+      saveSessionAndTellHub: async (question, pick) => {
+        saved.push(["session", question.id, pick.choice?.label]);
+        return { kind: "saved" };
+      },
+    };
+
+    await answerFromList(state, screens, actions);
+
+    assert.deepEqual(saved, [["session", "sq:7", "A"]]);
+  });
 });
 
 describe("drawWaitList", () => {
@@ -244,7 +262,7 @@ describe("drawWaitList", () => {
     assert.ok(rows.every((row) => row.length <= 40));
   });
 
-  test("drawQuestionList wraps picked text at 100 columns", async () => {
+  test("drawWaitList wraps picked text at 100 columns", async () => {
     const question = { ...SAMPLE.questions[0], text: ["word ".repeat(60).trim()] };
     const view = makeListView(await makeSampleState({ questions: [question] }));
     view.selected = FIRST_QUESTION;
@@ -262,7 +280,7 @@ describe("drawWaitList", () => {
     const rows = drawWaitList(view, 40, 7, paintNothing);
 
     assert.equal(rows.length, 7);
-    assert.match(rows.at(-2), /^↓ \d+ more$/);
+    assert.match(rows.at(-2), /^↓ \d+ more  J K$/);
     assert.match(rows.at(-1), /Enter answer/);
   });
 
@@ -273,6 +291,47 @@ describe("drawWaitList", () => {
     const heights = view.waits.map((_screen, place) => drawWaitList({ ...view, selected: place }, 40, 12, paintNothing).length);
 
     assert.deepEqual(new Set(heights), new Set([12]));
+  });
+
+  /** The user answers from this text alone, so the recommendation and what happens with no reply must show. */
+  test("shows recommendation and if no reply", async () => {
+    const view = makeListView(await makeSampleState());
+    view.selected = FIRST_QUESTION;
+
+    const text = drawWaitList(view, 100, 30, paintNothing).join(" ");
+
+    assert.match(text, /Recommended: B, since nobody reads logs that old\./);
+    assert.match(text, /If no reply: keep them\./);
+  });
+
+  /** A question cut at the screen's end would be answered half read, so J must bring its last rows into view. */
+  test("J scrolls cut text to its end", async () => {
+    const view = makeListView(await makeSampleState());
+    view.selected = FIRST_QUESTION;
+    const lastTextRow = "If no reply: keep them.";
+
+    for (let press = 0; press < 20; press += 1) scrollText(view, 1);
+    const rows = drawWaitList(view, 40, 10, paintNothing);
+
+    assert.equal(rows.length, 10);
+    assert.ok(rows.includes(lastTextRow), rows.join("\n"));
+    assert.match(rows.at(-2), /^↑ \d+ above  J K$/);
+    assert.ok(rows.includes("-".repeat(40)), "the rule under the list stays");
+  });
+
+  /** `pde-pr-approve` takes the approval's ID, such as `0d4c1c57b6`, not the short ref the wait ID carries. */
+  test("names an approval by its ID", async () => {
+    const view = makeListView(await makeSampleState());
+
+    assert.ok(drawWaitList(view, 40, 16, paintNothing).includes("pde-pr-approve 0d4c1c57b6"));
+  });
+
+  /** Enter does nothing on a gone session's wait, so the text must say the session is gone. */
+  test("says when a flag wait's session is gone", async () => {
+    const gone = { ...findWait("flag:docs-fix"), answer_with: "hub unflag docs-fix --why" };
+    const view = makeListView(await makeSampleState({ waits: [gone] }));
+
+    assert.ok(drawWaitList(view, 40, 16, paintNothing).includes("session gone"));
   });
 
   test("needed rows show five of seven questions", async () => {

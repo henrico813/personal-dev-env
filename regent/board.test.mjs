@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { describeStripRow, describeWait, drawStrip, hideSaved, hideWait, listVisibleQuestions, makeBoardState, makeVisibleBoard, readBoard, showWaitingCount } from "./board.ts";
+import { describeStripRow, describeWait, drawStrip, hideSaved, hideWait, makeBoardState, makeVisibleBoard, readBoard, showWaitingCount } from "./board.ts";
 
 /** The sample `hub board --json` reply, with every kind of wait but a fault. */
 const SAMPLE = readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8");
@@ -370,9 +370,12 @@ describe("readBoard", () => {
   });
 });
 
-describe("listVisibleQuestions", () => {
+describe("hideSaved", () => {
+  /** Returns the IDs of the question waits the list shows. */
+  const listQuestionWaits = (state) => makeVisibleBoard(state).waits.filter((wait) => wait.kind === "question").map((wait) => wait.id);
+
   /** An answered question must not come back from a read that began before the save. */
-  test("listVisibleQuestions hides saves until reread", async () => {
+  test("hideSaved hides the question until reread", async () => {
     const clock = { now: 1000 };
     const state = makeBoardState(() => {}, () => clock.now);
     const [question, other] = JSON.parse(SAMPLE).questions;
@@ -387,11 +390,11 @@ describe("listVisibleQuestions", () => {
     hideSaved(state, question);
     finishSlowRead(makeExitZeroRun(SAMPLE));
     await first;
-    assert.deepEqual(listVisibleQuestions(state), [other]);
+    assert.deepEqual(listQuestionWaits(state), [`${other.key}:${other.card_number}`]);
 
     clock.now = 3000;
     await readBoard(exec, state);
-    assert.deepEqual(listVisibleQuestions(state), [question, other]);
+    assert.deepEqual(listQuestionWaits(state), [`${question.key}:${question.card_number}`, `${other.key}:${other.card_number}`]);
   });
 });
 

@@ -1,10 +1,10 @@
 /**
- * Turns a key press into a choice and saves the answer, with
+ * Saves a picked answer, with
  * `hub answer -- KEY Qn ANSWER` for a card question or
  * `hub answer --wait ID -- ANSWER` for a session question. For a card
  * question it works out from the echo or stderr what reached the card.
  * It tells the hub agent with a `hub-answer` message, turns the wait
- * list into one `/q` screen per wait, and runs the hub command a key
+ * list into one `/q` row per wait, and runs the hub command a key
  * stands for. Nothing is imported from Pi at run time, so `node --test`
  * runs its tests. Start with `listWaitScreens`, then `saveAnswer`, which
  * never runs `hub answer` twice for one pick.
@@ -57,8 +57,8 @@ export interface AnswerDetails {
 }
 
 /**
- * One `/q` screen, which holds a card question, a session question, or
- * any other wait with the line that says what acts on it, such as
+ * One `/q` row and the text under it, which holds a card question, a
+ * session question, or any other wait with the line that says what acts on it, such as
  * `pde-pr-approve 0d4c1c57b6` for an approval.
  */
 export type WaitScreen =
@@ -68,21 +68,6 @@ export type WaitScreen =
 
 /** What a key did, with the line to show and whether the board must be read again. */
 export interface ActResult { ok: boolean; line: string; reread: boolean }
-
-/**
- * Returns the choice `key` picks. A letter matches a label in any case.
- * A digit matches a digit label, or picks by place when the labels are
- * letters, so `2` picks choice B. Any other key gives null.
- */
-export function findChoiceByKey(question: { choices: Choice[] }, key: string): Choice | null {
-  const byLabel = question.choices.find(
-    (choice) => choice.label.toLowerCase() === key.toLowerCase(),
-  );
-  if (byLabel !== undefined) return byLabel;
-  const labelsAreLetters = question.choices.every((choice) => /^[A-Za-z]/.test(choice.label));
-  if (labelsAreLetters && /^[1-9]$/.test(key)) return question.choices[Number(key) - 1] ?? null;
-  return null;
-}
 
 /**
  * Runs `hub answer` once and says what reached the card. Only a run
@@ -198,8 +183,8 @@ export function listWaitScreens(board: Board, isHidden: (wait: Wait) => boolean)
 }
 
 /**
- * Returns the session `g` goes to, from the hub's `answer_with` such as
- * `go docs-fix`, or null when the wait offers no `g`.
+ * Returns the session that Enter, sent as key `g`, goes to, from the
+ * hub's `answer_with` such as `go docs-fix`, or null when it has none.
  */
 export function findGoTarget(wait: Wait): string | null {
   return /^go (\S+)$/.exec(wait.answer_with)?.[1] ?? null;
@@ -214,39 +199,8 @@ export function findFlagSession(wait: Wait): string | null {
 }
 
 /**
- * Returns the rows of a wait that is not a question, none wider than
- * `width`. A flag wait at 40 columns draws as
- *
- *     5 of 9 · tab · asked 10:02
- *     pr-160-review
- *     approve the proposed PR text for
- *     #160 in its pane
- *
- *     g go to tab   x end wait   h l
- */
-export function drawWait(screen: WaitScreen, place: { index: number; total: number }, width: number, now: Date): string[] {
-  const { wait } = screen;
-  const asked = wait.asked_at === null ? [] : [`asked ${describeAskedAt(wait.asked_at, now)}`];
-  const heading = [`${place.index + 1} of ${place.total}`, wait.kind, ...asked].join(" · ");
-  const owner = wait.session ?? wait.card;
-  const ownerRows = owner === null ? [] : [cutRow(owner, width)];
-  // A gone session's flag wait has `hub unflag` in place of `go <name>`.
-  const gone = wait.answer_with.startsWith("hub unflag") ? ["session gone"] : [];
-  const detail = screen.kind === "other" && screen.detail !== null ? wrapWords(screen.detail, width) : [];
-  return [
-    cutRow(heading, width),
-    ...ownerRows,
-    ...wrapWords(wait.text, width),
-    ...gone,
-    ...detail,
-    "",
-    cutRow(describeWaitKeys(wait), width),
-  ];
-}
-
-/**
  * Runs the hub command a key stands for on `wait`. `g` runs
- * `hub go <name>`, and `x`, after the screen's confirm line, runs
+ * `hub go <name>`, and `x`, after the list's Yes/No confirm, runs
  * `hub unflag <name> --why END_REASON`. A key the wait does not offer
  * runs nothing.
  */
@@ -289,7 +243,7 @@ function makeWaitScreen(board: Board, wait: Wait): WaitScreen {
 
 /**
  * Returns the line that says what acts on a wait with no key of its
- * own, or null when `g` or `x` acts on it. An approval names the
+ * own, or null when Enter or `x` acts on it. An approval names the
  * approval command; a card or review wait adds its card's next step.
  */
 function findWaitDetail(board: Board, wait: Wait): string | null {
@@ -303,51 +257,6 @@ function findWaitDetail(board: Board, wait: Wait): string | null {
   const nextStep = board.cards.find((card) => card.key === wait.card)?.next_detail ?? null;
   const isNewDetail = nextStep !== null && nextStep !== wait.answer_with;
   return isNewDetail ? `${wait.answer_with}; ${nextStep}` : wait.answer_with;
-}
-
-/** Returns the keys row, such as `g go to tab   x end wait   h l`. */
-function describeWaitKeys(wait: Wait): string {
-  const go = findGoTarget(wait) === null ? [] : ["g go to tab"];
-  const end = findFlagSession(wait) === null ? [] : ["x end wait"];
-  return [...go, ...end, "h l"].join("   ");
-}
-
-/**
- * Returns when a wait was asked, `10:02` for today in the PC's zone,
- * or the day, such as `2026-12-14`, for an earlier one.
- */
-function describeAskedAt(askedAt: string, now: Date): string {
-  const at = new Date(askedAt);
-  if (Number.isNaN(at.getTime())) return askedAt;
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  const day = (time: Date): string => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
-  return day(at) === day(now) ? `${pad(at.getHours())}:${pad(at.getMinutes())}` : day(at);
-}
-
-/** Wraps `text` at spaces into rows of at most `width` columns, and splits a longer word. */
-function wrapWords(text: string, width: number): string[] {
-  const rows: string[] = [];
-  let row = "";
-  for (const word of text.split(/\s+/).filter((part) => part !== "")) {
-    const joined = row === "" ? word : `${row} ${word}`;
-    if (joined.length <= width) {
-      row = joined;
-      continue;
-    }
-    if (row !== "") rows.push(row);
-    row = word;
-    while (row.length > width) {
-      rows.push(row.slice(0, width));
-      row = row.slice(width);
-    }
-  }
-  if (row !== "") rows.push(row);
-  return rows;
-}
-
-/** Cuts `row` to `width` columns, with `~` in the last one when it was longer. */
-function cutRow(row: string, width: number): string {
-  return row.length > width ? `${row.slice(0, Math.max(0, width - 1))}~` : row;
 }
 
 /**

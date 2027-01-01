@@ -134,9 +134,6 @@ export interface Board {
   cards: CardRow[];
 }
 
-/** Names one question across reads by its card key and card number. */
-export type QuestionId = `${string} Q${number}`;
-
 /** What one `pi.exec` run gives. */
 export interface ExecResult { stdout: string; stderr: string; code: number; killed: boolean }
 
@@ -163,8 +160,6 @@ export interface BoardState {
   again: boolean;
   /** True after the session ends, so no read starts or redraws. */
   stopped: boolean;
-  /** Questions saved in this session, with the save time in ms. */
-  hidden: Map<QuestionId, number>;
   /** Waits answered or ended here since the last read started, by wait ID such as `sq:7`, with the hide time in ms. */
   hiddenWaits: Map<string, number>;
   /** The open `/q` list, which redraws from each new read, or null. */
@@ -243,7 +238,7 @@ const ROW_CHECKS: Record<string, (value: unknown) => boolean> = {
 /** Makes an empty state. */
 export function makeBoardState(onRead: (state: BoardState) => void, now = Date.now): BoardState {
   const flags = { running: false, again: false, stopped: false };
-  return { last: null, error: null, ...flags, hidden: new Map(), hiddenWaits: new Map(), screen: null, onRead, now };
+  return { last: null, error: null, ...flags, hiddenWaits: new Map(), screen: null, onRead, now };
 }
 
 /**
@@ -301,7 +296,6 @@ export async function showWaitingCount(exec: Exec, state: BoardState): Promise<v
 
 /** Hides `question` from every read that started before now. */
 export function hideSaved(state: BoardState, question: Question): void {
-  state.hidden.set(formatQuestionId(question), state.now());
   hideWait(state, `${question.key}:${question.card_number}`);
 }
 
@@ -313,12 +307,6 @@ export function hideWait(state: BoardState, waitId: string): void {
 /** Returns true when `wait` was answered or ended since the last read started. */
 export function isWaitHidden(state: BoardState, wait: Wait): boolean {
   return state.hiddenWaits.has(wait.id);
-}
-
-/** Returns the last read's questions minus those hidden since a save. */
-export function listVisibleQuestions(state: BoardState): Question[] {
-  const questions = state.last?.questions ?? [];
-  return questions.filter((question) => !state.hidden.has(formatQuestionId(question)));
 }
 
 /**
@@ -412,11 +400,6 @@ export function readErrorLine(stderr: string): string | null {
   return line === "" ? null : line;
 }
 
-/** Returns the id of `question`, such as `DEMO-102 Q1`. */
-export function formatQuestionId(question: Question): QuestionId {
-  return `${question.key} Q${question.card_number}`;
-}
-
 /** Records the outcome of one run in `state` and returns it. */
 function takeReply(state: BoardState, run: ExecResult, startedAt: number): ReadResult {
   // A killed run can still report code 0, so `killed` comes first.
@@ -427,9 +410,6 @@ function takeReply(state: BoardState, run: ExecResult, startedAt: number): ReadR
   state.last = board;
   state.error = null;
   // This read started after those saves, so its list shows the truth.
-  for (const [id, savedAt] of state.hidden) {
-    if (savedAt < startedAt) state.hidden.delete(id);
-  }
   for (const [id, hiddenAt] of state.hiddenWaits) {
     if (hiddenAt < startedAt) state.hiddenWaits.delete(id);
   }

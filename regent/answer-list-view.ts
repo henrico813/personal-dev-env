@@ -55,6 +55,8 @@ export interface AnswerListView {
   search: SearchState;
   /** The place of the picked row in `waits`. */
   selected: number;
+  /** The first row of the picked wait's text that shows, which J and K move. */
+  textTop: number;
   /** What the screen says in place of the rows, such as `Nothing waits on you`, or null when a wait is listed. */
   empty: string | null;
   /** Shown above the list until the next key, or null. */
@@ -103,7 +105,7 @@ export async function answerFromList(state: BoardState, screens: AnswerListScree
  * questions or the waits went unread, its note says why.
  */
 export function makeListView(state: BoardState): AnswerListView {
-  const view: AnswerListView = { waits: [], all: [], search: makeSearch(), selected: 0, empty: null, note: null };
+  const view: AnswerListView = { waits: [], all: [], search: makeSearch(), selected: 0, textTop: 0, empty: null, note: null };
   refreshListView(view, state);
   const unread = state.last === null ? null : findUnreadReason(state.last);
   if (unread !== null && view.empty === null) view.note = { text: unread, kind: "problem" };
@@ -124,6 +126,7 @@ export function refreshListView(view: AnswerListView, state: BoardState): void {
   const place = view.waits.findIndex((screen) => screen.wait.id === pickedId);
   const lastPlace = Math.max(view.waits.length - 1, 0);
   view.selected = place >= 0 ? place : Math.min(view.selected, lastPlace);
+  if (place < 0) view.textTop = 0;
 }
 
 /** Returns why the list has no row, or null when a wait is listed. */
@@ -147,6 +150,12 @@ export function searchFields(screen: WaitScreen): string[] {
 export function moveSelection(view: AnswerListView, step: number): void {
   const count = view.waits.length;
   if (count > 0) view.selected = (view.selected + step + count) % count;
+  view.textTop = 0;
+}
+
+/** Scrolls the picked wait's text by `step` rows; drawing stops it at the ends. */
+export function scrollText(view: AnswerListView, step: number): void {
+  view.textTop = Math.max(0, view.textTop + step);
 }
 
 /**
@@ -163,14 +172,15 @@ export function drawWaitList(view: AnswerListView, width: number, rows: number, 
   const top = [paint("works", `Waits ${count}`), ...(searchLine === null ? [] : [paint("works", searchLine)])];
   const picked = view.waits[view.selected];
   const keys = paint("quiet", view.search.typing ? SEARCH_KEYS : describeListKeys(picked));
-  const body = picked === undefined ? [] : [paint("quiet", "-".repeat(columns)), ...drawWaitText(picked, columns)];
-  const listRoom = Math.max(1, Math.min(LIST_ROWS, rows - top.length - 1 - Math.min(body.length, 2)));
+  const rule = picked === undefined ? [] : [paint("quiet", "-".repeat(columns))];
+  const body = picked === undefined ? [] : drawWaitText(picked, columns);
+  const listRoom = Math.max(1, Math.min(LIST_ROWS, rows - top.length - 1 - rule.length - Math.min(body.length, 1)));
   const list = view.waits.length === 0 ? ["No wait matches"] : drawRows(view, listRoom, columns, paint);
-  const textRoom = Math.max(0, rows - top.length - list.length - 1);
-  const text = cutText(body, textRoom);
+  const textRoom = Math.max(0, rows - top.length - list.length - rule.length - 1);
+  const text = cutText(body, textRoom, view);
   // Blank rows keep the height fixed; Pi leaves a stale row above a list that shrinks.
   const pad = Array.from({ length: Math.max(0, textRoom - text.length) }, () => "");
-  return [...top, ...list, ...text, ...pad, keys];
+  return [...top, ...list, ...rule, ...text, ...pad, keys];
 }
 
 /**
@@ -190,11 +200,19 @@ function describeEnter(screen: WaitScreen): string | null {
   return findGoTarget(screen.wait) === null ? null : "Enter tab";
 }
 
-/** Keeps `room` rows of `body`; when it cuts, the last row says how many rows it cut. */
-function cutText(body: string[], room: number): string[] {
+/**
+ * Keeps `room` rows of `body` from `view.textTop`, which it stops at the
+ * last page. When it cuts, the last row says how many rows are below,
+ * or above on the last page, such as `↓ 4 more  J K`.
+ */
+function cutText(body: string[], room: number, view: AnswerListView): string[] {
   if (body.length <= room) return body;
-  const kept = body.slice(0, Math.max(0, room - 1));
-  return [...kept, `↓ ${body.length - kept.length} more`];
+  if (room < 1) return [];
+  const shown = room - 1;
+  view.textTop = Math.min(view.textTop, body.length - shown);
+  const below = body.length - view.textTop - shown;
+  const marker = below > 0 ? `↓ ${below} more  J K` : `↑ ${view.textTop} above  J K`;
+  return [...body.slice(view.textTop, view.textTop + shown), marker];
 }
 
 /** Rows of the wait list that show at once. */
@@ -256,7 +274,10 @@ function drawWaitText(screen: WaitScreen, columns: number): string[] {
     const rec = choice.label === question.recommended ? " (Recommended)" : "";
     return `${choice.label} ${choice.text}${rec}`;
   });
-  return [question.title, ...question.text, ...choices].flatMap(wrap);
+  const why = [question.recommended, question.recommended_why].filter(Boolean).join(", ");
+  const recommended = why === "" ? [] : [`Recommended: ${why}`];
+  const ifNoReply = question.if_no_reply === null ? [] : [`If no reply: ${question.if_no_reply}`];
+  return [question.title, ...question.text, ...recommended, ...choices, ...ifNoReply].flatMap(wrap);
 }
 
 /** Cuts `text` to `columns` characters, ending with `~` when cut. */
