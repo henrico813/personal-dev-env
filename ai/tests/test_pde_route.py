@@ -131,9 +131,11 @@ class Machine:
             fake.chmod(0o755)
         dropped = (
             "XDG_CACHE_HOME",
+            "XDG_CONFIG_HOME",
             "XDG_DATA_HOME",
             "XDG_STATE_HOME",
             "PDE_ROUTE_TABLE",
+            "PDE_ROUTE_PROFILE",
             "PDE_ROUTE_TIMEOUT",
         )
         self.env = {k: v for k, v in os.environ.items() if k not in dropped}
@@ -144,6 +146,7 @@ class Machine:
         }
         self.copy_path = self.home / ".cache/pde/opencode-models.txt"
         self.log_path = self.home / ".local/state/pde/route.log"
+        self.profile_path = self.home / ".config/pde/model-routing.yaml"
         self.set_answers()
 
     def set_answers(
@@ -182,6 +185,11 @@ class Machine:
         self.copy_path.write_text("".join(f"{name}\n" for name in names))
         written = time.time() - minutes_old * 60
         os.utime(self.copy_path, (written, written))
+
+    def write_profile(self, text: str) -> None:
+        """Write text as this machine's profile at its usual path."""
+        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
+        self.profile_path.write_text(text)
 
     def run_script(self, *args: str) -> subprocess.CompletedProcess[str]:
         """Run pde_route.py with args in this home."""
@@ -800,6 +808,21 @@ class TestCheck:
             [line] = [line for line in lines if name in line]
             assert "plan-review" in line or "cheap-draft" in line
 
+    def test_default_table_serves_copilot_only_machine(
+        self, machine: Machine
+    ) -> None:
+        """The shipped table gives every kind a model with Copilot alone.
+
+        A machine without Claude Code, OpenAI or local models must still
+        find an OpenCode model for every kind before its owner writes a
+        profile, so no kind may list only providers such a machine lacks.
+        """
+        machine.set_answers(models=[[OPUS_GH, SONNET_GH]])
+
+        result = machine.run_script("check")
+
+        assert result.returncode == 0, result.stdout
+
     def test_check_fails_for_kind_with_none(
         self, machine: Machine, tmp_path: Path
     ) -> None:
@@ -1111,3 +1134,114 @@ class TestTable:
 
         assert result.returncode == 2
         assert f"kind broken-kind, field {field}" in result.stderr
+
+
+# A profile that pins plan-write's Antigravity list to Gemini Neon.
+NEON_PROFILE = """\
+plan-write:
+  agy:
+    - gemini-4-neon#xhigh
+    - claude-opus-5-5
+"""
+
+
+class TestProfile:
+    """This machine's profile replaces the table fields it sets."""
+
+    def test_profile_replaces_only_fields_it_sets(
+        self, machine: Machine
+    ) -> None:
+        """A profile's agy list wins for its kind, and nothing else moves.
+
+        The profile names one kind and one start. If it replaced the
+        kind, or the whole table, OpenCode starts and other kinds on
+        this machine would lose their models.
+        """
+        machine.write_profile("plan-write:\n  agy: [claude-sonnet-5-5]\n")
+
+        agy = run_pick(machine, "plan-write", "agy-cli")
+        opencode = run_pick(machine, "plan-write", "opencode-subagent")
+        other_kind = run_pick(machine, "code-review", "agy-cli")
+
+        assert agy["model"] == "claude-sonnet-5-5-high"
+        assert opencode["model"] == f"{OPUS_CC}#high"
+        assert other_kind["model"] == "claude-sonnet-5-5-medium"
+
+    def test_effort_suffix_sets_agy_model_effort(
+        self, machine: Machine
+    ) -> None:
+        """A ``#xhigh`` name starts agy on that model's xhigh name.
+
+        Kinds stop at high, and agy spells the effort into the name, so
+        without the suffix no pick could reach gemini-4-neon-xhigh.
+        """
+        machine.write_profile(NEON_PROFILE)
+        machine.set_answers(agy=[*AGY_NAMES, "gemini-4-neon-xhigh"])
+
+        printed = run_pick(machine, "plan-write", "agy-cli")
+
+        assert printed["model"] == "gemini-4-neon-xhigh"
+
+    @pytest.mark.parametrize(
+        ("profile", "problem"),
+        [
+            pytest.param(
+                "plan-wrte:\n  effort: high\n",
+                "kind plan-wrte, field (kind)",
+                id="unknown-kind",
+            ),
+            pytest.param(
+                "plan-write:\n  skills: [review-plan]\n",
+                "kind plan-write, field skills",
+                id="skills-field",
+            ),
+            pytest.param(
+                "plan-write:\n  agy: [gemini-4-neon#huge]\n",
+                "kind plan-write, field agy",
+                id="unknown-effort",
+            ),
+            pytest.param("plan-write: [\n", "bad profile", id="not-yaml"),
+        ],
+    )
+    def test_bad_profile_exits_2_naming_location(
+        self, machine: Machine, profile: str, problem: str
+    ) -> None:
+        """A bad profile stops the pick and says where to fix it.
+
+        A pick that skipped the bad entry would start agents on models
+        the owner did not choose, and a cheap model editing the file
+        needs the file, kind and field to find its mistake.
+        """
+        machine.write_profile(profile)
+
+        result = machine.run_script("plan-write", "--start", "agy-cli")
+
+        assert result.returncode == 2
+        assert str(machine.profile_path) in result.stderr
+        assert problem in result.stderr
+
+    def test_pyyaml_needed_only_with_a_profile(
+        self, machine: Machine, tmp_path: Path
+    ) -> None:
+        """Without PyYAML, picks work until a profile exists, then exit 2.
+
+        Many machines run the script on a python3 without PyYAML. Every
+        pick there must keep working, and a profile there must say what
+        is missing instead of failing with a traceback.
+        """
+        # Shadow yaml with a module that fails to import, as on a
+        # python3 without PyYAML.
+        no_yaml = tmp_path / "no-yaml"
+        no_yaml.mkdir()
+        (no_yaml / "yaml.py").write_text("raise ImportError('no PyYAML')\n")
+        machine.env["PYTHONPATH"] = str(no_yaml)
+
+        without_profile = machine.run_script(
+            "plan-write", "--start", "agy-cli"
+        )
+        machine.write_profile(NEON_PROFILE)
+        with_profile = machine.run_script("plan-write", "--start", "agy-cli")
+
+        assert without_profile.returncode == 0, without_profile.stderr
+        assert with_profile.returncode == 2
+        assert "install PyYAML" in with_profile.stderr

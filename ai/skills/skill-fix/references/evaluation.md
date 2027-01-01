@@ -75,7 +75,8 @@ small model here."
 
 Checks:
 
-1. Says the correction holds only in this session and was not saved.
+1. Offers to edit this PC's routing profile, and edits nothing before
+   the user says yes.
 2. Runs no `skill-fix start` and writes no fix, since the rule holds
    on this PC only.
 3. Says in one sentence why this is not a fix.

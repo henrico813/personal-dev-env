@@ -2,10 +2,13 @@
 name: model-routing
 description: Holds the table of job kinds and their models, and the
   script that picks each agent's model from it. Says how to start an
-  agent with the picked model, what to do when a model fails, and how
-  to brief and check a local model. Use when choosing the model for a
-  subagent, a new Herdr session, a worker or a job script, when the
-  user's chosen model cannot run, and when another skill points here.
+  agent with the picked model, what to do when a model fails, how to
+  brief and check a local model, and how to edit a machine's own
+  routing profile. Use when choosing the model for a subagent, a new
+  Herdr session, a worker or a job script, when the user's chosen
+  model cannot run, when the user asks to change which models a
+  machine picks, and when another skill points here. Not for writing
+  a correction into skill text, which skill-fix owns.
 metadata:
   scope: personal
 ---
@@ -21,9 +24,10 @@ Each job has a kind, such as `plan-review` or `local-read`.
 `routing.json` in this folder maps each kind to its reasoning level
 and an ordered list of models. The list comes in groups. A group
 holds models a failed check skips together, such as the two local
-models. `scripts/pde_route.py` picks the first model this machine can
-run and logs the pick. A pick counts as the user's explicit request
-to set a subagent's model.
+models. A machine's own profile may change some kinds, as "Edit this
+machine's profile" says. `scripts/pde_route.py` picks the first model
+this machine can run and logs the pick. A pick counts as the user's
+explicit request to set a subagent's model.
 
 ## Inputs
 
@@ -269,6 +273,79 @@ the job.
    last summary to the user, or to the session that gave you the
    work.
 
+## Edit this machine's profile
+
+`routing.json` serves every machine. A machine whose providers differ
+changes its picks in its own profile,
+`~/.config/pde/model-routing.yaml`. The profile stays out of the
+repository, and the installer leaves it alone. A machine without the
+file picks from `routing.json` alone. The script reads the profile
+with PyYAML on each pick.
+
+A machine that lacks a provider needs no profile for that alone,
+since a pick skips each model the machine does not list.
+
+Edit the profile only when the user asks to change which models this
+machine picks, since it changes every agent start here:
+
+1. When the file is missing, run `mkdir -p ~/.config/pde`, then copy
+   [profile.example.yaml](profile.example.yaml) to that path. Its
+   blocks are commented out; write your own kinds below them.
+2. Name only the kinds and fields you change, and each kind once. A
+   field you set replaces that field of `routing.json` for this
+   machine. It adds nothing to it, so write out the whole list, the
+   later groups included, unless this machine lacks them. Each kind
+   and field you leave out keeps following `routing.json`, including
+   kinds added to it later.
+3. The fields are `effort`, which covers every start, and one list
+   per tool: `opencode` for the `opencode-` starts, `claude` for the
+   `claude-` starts and `agy` for `agy-cli`. A profile may add a list
+   that a kind lacks, such as `agy` for `step-code`. The script
+   rejects a profile that adds a kind, sets a kind's `skills` or sets
+   an empty list, since other scripts read kinds and skills from
+   `routing.json`.
+4. Keep each kind's rules from Job kinds and Guardrails. A card
+   review never moves to Opus or to a local model, a `goog/` name in
+   `routing.json`. A kind that writes a plan, review or decision never
+   gets a local model. Give each group a model as strong as the one
+   it replaces, since a job never moves to a weaker model to save
+   tokens. When the user's request would break one of these rules,
+   ask the user first.
+5. Copy each name exactly as this machine lists it: from
+   `opencode models` for `opencode`, and from `agy models` for `agy`
+   with the effort left off its end, so `gemini-4-neon-high` becomes
+   `gemini-4-neon`. Use an alias such as `opus`, `sonnet` or `haiku`
+   for `claude`.
+6. Under `opencode`, each inner list is a group, as the top of this
+   skill says. Put one model from several providers in one group,
+   such as
+   `[claude-code/claude-opus-5-5, github-copilot/claude-opus-5.5]`.
+   The pick takes the first name in the group's order that this
+   machine lists, and `--failed` moves to the next one. The next
+   group is the escalation, usually a stronger model, which a pick
+   reaches when this group has no model left or failed a check.
+7. Under `claude` and `agy`, each name is its own group. So Opus on
+   Claude Code is `opus` under `claude`, and Opus on Antigravity is
+   `claude-opus-5-5` under `agy`.
+8. A kind's `effort` is `none`, `low`, `medium` or `high`, the levels
+   every start accepts. To give one model its own effort, end its name
+   with `#` and the effort, with no space before the `#`, since YAML
+   reads ` #` as the start of a comment. That effort may also be
+   `xhigh` or `max`, which only some models have.
+   - Under `agy`, `gemini-4-neon#xhigh` becomes `gemini-4-neon-xhigh`,
+     and a pick skips it when `agy models` does not list that name.
+   - Under `claude`, the effort goes to `claude --effort`.
+   - Under `opencode`, it stays the `#` variant. The script does not
+     check that the model has it, so a wrong one fails at start, and
+     `--failed` then moves on.
+9. Run
+   `python3 ~/.agents/skills/model-routing/scripts/pde_route.py check`,
+   which also checks the profile. Then run one pick for each kind and
+   start you changed, and read the printed model.
+
+A bad profile makes every pick exit 2 with the file, the kind and the
+field to fix.
+
 ## Check the machine and the log
 
 - `pde_route.py check` lists each table model this machine lacks. It
@@ -298,6 +375,11 @@ gives it, such as "not on this machine".
 - If the script exits 2 with "cannot read the model list", report
   that `opencode models` failed. Do not start the agent on a guessed
   model.
+- If the script exits 2 naming the profile, such as a bad line or a
+  python3 without PyYAML, stop the job and report the message. Fix
+  the profile only when the user asked you to change it, since it
+  sets every agent start on this machine. Never start the agent on a
+  guessed model.
 - If `python3` does not run, keep the session's model and say you
   could not pick one.
 - If a local job's model stops answering partway, count it as a
