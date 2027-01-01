@@ -4,6 +4,7 @@
  * save decisions the same way. Start with `makeArtifactService`, then
  * `makeScreenDeps` for each opened screen.
  */
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type DecisionStore, findDecisionFile, openDecisionStore } from "./artifact-decisions.ts";
 import { sendComment, sendDecision } from "./artifact-send.ts";
@@ -130,12 +131,30 @@ export async function readWaitingList(
   show: (progress: ListProgress) => void,
   fresh: boolean,
 ): Promise<ArtifactList> {
+  // Another hub may have decided since, as a hub beside an auto run's hub does.
+  await store.reload();
   const findSaved = (path: string): SavedDecision | undefined => store.find(path);
   const hideDecided = (list: ArtifactList): ArtifactList => (list.ok ? { ...list, sessions: keepWaitingArtifacts(list.sessions, findSaved, cutoff) } : list);
   const list = await service.reader.readList(run, (progress) => show({ ...progress, list: hideDecided(progress.list) }), fresh);
   service.count.latest = list.ok ? list.sessions : null;
   showReviewCount(service.count, store);
   return hideDecided(list);
+}
+
+/**
+ * Returns the run folder when this pane is its hub, or null. Workers get
+ * `HUB_RUN` too, so the pane must match the one `.recorded-hub.json`
+ * names, which `hub next` writes, such as `{"pane_id": "w1:p2"}`.
+ */
+export async function findHubRun(run: string | undefined, pane: string | undefined): Promise<string | null> {
+  if (!run || !pane) return null;
+  try {
+    const recorded: unknown = JSON.parse(await readFile(join(run, ".recorded-hub.json"), "utf8"));
+    const isHub = typeof recorded === "object" && recorded !== null && (recorded as Record<string, unknown>)["pane_id"] === pane;
+    return isHub ? run : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 /**
  * Keeps the user's approvals and rejections of artifact files in a JSON
- * file, so a decided file stays out of `/artifacts` after Pi reloads. A
+ * file, so a decided file stays out of `/artifacts` after the host restarts. A
  * decision belongs to the file, not to the session whose row the user
  * picked, so it hides every row of that file. Start with
  * `openDecisionStore`.
@@ -9,19 +9,22 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Decision, SavedDecision } from "./artifacts.ts";
 
-/** Counts writes in this process, so two stores, as before and after a Pi reload, never share a temporary file. */
+/** Counts writes in this process, so two stores, as before and after a reload, never share a temporary file. */
 let writeCount = 0;
 
 /** The saved decisions, and the one way to add one. */
 export interface DecisionStore {
   /** Returns the saved decision on a file's path, or undefined. */
   find(path: string): SavedDecision | undefined;
+  /** Reads the file again, so decisions another hub saved since show here too. */
+  reload(): Promise<void>;
   /**
    * Keeps a decision with the time now and `modified`, the row's newest
    * change as `findNewestChange` reads it, or null when none could be
-   * read. Then it writes every decision to the file. Returns why the
-   * write failed, or null. A failed write still keeps the decision until
-   * Pi reloads.
+   * read. Then it reads the file again, so another hub's decisions are
+   * kept, and writes every decision to it. Returns why the write failed,
+   * or null. A failed write still keeps the decision until the host
+   * restarts.
    */
   record(path: string, decision: Decision, modified: number | null): Promise<string | null>;
 }
@@ -35,20 +38,37 @@ export function findDecisionFile(stateHome: string): string {
  * Reads the decisions file into a store. A missing or broken file gives
  * an empty store, and the next decision writes a new file over it. A
  * file that exists but cannot be read is never written over, so its
- * decisions are not lost. Each new decision then lasts only until Pi
- * reloads, and `record` returns why.
+ * decisions are not lost. Each new decision then lasts only until the
+ * host restarts, and `record` returns why.
  */
 export async function openDecisionStore(file: string, now: () => number = Date.now): Promise<DecisionStore> {
-  const read = await readDecisionText(file);
+  let read = await readDecisionText(file);
   const saved = parseDecisions(read.text);
+  // Reads the file and keeps the newer decision on each path, so a decision another hub saved is not lost.
+  const mergeFile = async (): Promise<void> => {
+    read = await readDecisionText(file);
+    for (const [path, entry] of parseDecisions(read.text)) {
+      const mine = saved.get(path);
+      if (mine === undefined || entry.at > mine.at) saved.set(path, entry);
+    }
+  };
   // Each write waits for the one before it, so an older map never lands last.
   let writing: Promise<string | null> = Promise.resolve(null);
   return {
     find: (path) => saved.get(path),
+    reload: () => {
+      writing = writing.then(async () => {
+        await mergeFile();
+        return null;
+      });
+      return writing.then(() => {});
+    },
     async record(path, decision, modified) {
       saved.set(path, { decision, at: now(), modified });
-      if (read.failure !== null) return read.failure;
-      writing = writing.then(() => writeDecisions(file, saved));
+      writing = writing.then(async () => {
+        await mergeFile();
+        return read.failure ?? (await writeDecisions(file, saved));
+      });
       return writing;
     },
   };

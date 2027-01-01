@@ -1,6 +1,6 @@
-// Draws regent's /artifacts screen on an OpenCode route and its count in the
-// footer. The screen's state and rows come from regent's artifact-panel.ts;
-// this file only paints the rows and passes keys. OpenCode compiles this JSX
+// Adds the /artifacts route and command to OpenCode, and the review count
+// above a session's prompt and in the home footer. The screen's state and
+// rows come from regent's artifact-panel.ts. OpenCode compiles this JSX
 // itself, and tui.js calls addArtifactScreen once at startup.
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { createSignal, For, onCleanup, Show } from "solid-js";
@@ -37,9 +37,9 @@ export function addArtifactScreen(api, { regent, service, findRun }) {
         palette: true,
         slash: { name: "artifacts" },
         run: async () => {
-          const run = findRun();
+          const run = await findRun();
           if (run === null) {
-            api.ui.toast.show({ message: "no hub run folder: set HUB_RUN", variant: "info" });
+            api.ui.toast.show({ message: "not a hub: run hub next here first", variant: "info" });
             return;
           }
           const current = api.ui.router.current();
@@ -63,11 +63,11 @@ export function addArtifactScreen(api, { regent, service, findRun }) {
     render: () => (count() === null ? null : <box paddingLeft={2}>{countText()}</box>),
   });
 
-  // A throw ends this loop instead of reaching OpenCode.
+  // A throw is dropped, so it never reaches OpenCode, and the next read still runs.
   let reads = 0;
   const refresh = async () => {
     reads += 1;
-    await regent.refreshReviewCount(service, findRun(), reads % FRESH_READ_EVERY === 0);
+    await regent.refreshReviewCount(service, await findRun(), reads % FRESH_READ_EVERY === 0);
   };
   const loop = () =>
     void refresh()
@@ -85,7 +85,7 @@ function HomeCount(props) {
   return <Show when={size().width >= HOME_FOOTER_COLUMNS}>{props.show()}</Show>;
 }
 
-/** The full-screen route. It owns every key while it shows, and Escape on the list goes back. */
+/** The full-screen route. It takes every key but ctrl and meta chords, and Escape on the list goes back. */
 function ArtifactRoute(props) {
   const size = useTerminalDimensions();
   // Bumped on each change, so the rows below draw again.

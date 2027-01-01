@@ -1,5 +1,5 @@
-// Adds /artifacts to OpenCode. It lists the plans, design docs and research notes that
-// wait on the user's review, as regent's /artifacts lists them. The user reads
+// Adds /artifacts to an OpenCode hub. It lists the plans, design docs and
+// research notes that wait on the user's review. The user reads
 // one, comments on a line or the whole file, and approves or rejects it, and
 // the hub delivers each to the worker with `hub send`. The screen's logic is
 // regent's own, loaded from the copy pde-installer keeps in
@@ -27,8 +27,8 @@ export default {
     }
     const stateHome = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
     const service = regent.makeArtifactService(regent.makeProcessExec(), stateHome, process.env.HERDR_PANE_ID || null);
-    // OpenCode runs no `hub next` of its own, so only the pane's HUB_RUN names the run.
-    const findRun = () => process.env.HUB_RUN || null;
+    // Workers get HUB_RUN too, so only the pane the run records as its hub lists artifacts.
+    const findRun = () => regent.findHubRun(process.env.HUB_RUN, process.env.HERDR_PANE_ID);
     addArtifactScreen(api, { regent, service, findRun });
   },
 };

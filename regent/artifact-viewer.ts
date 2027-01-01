@@ -1,9 +1,7 @@
 /**
  * Registers `/artifacts` and its yellow count, such as `· 3 art`, at the
- * end of the footer's status row, and connects the screens to the hub. It finds
- * the run folder, lists the artifacts that wait on the user's review,
- * sends a comment, an approval or a rejection to the session whose row
- * the user picked, and saves each sent decision. Start with
+ * end of the footer's status row. It finds the run folder, and
+ * artifact-service.ts lists, sends and saves decisions. Start with
  * `registerArtifactViewer`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";

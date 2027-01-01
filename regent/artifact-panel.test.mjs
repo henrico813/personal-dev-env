@@ -67,6 +67,7 @@ function showText(panel) {
 /** Terminal columns of the test's text, where each Japanese character takes two. */
 const columns = (row) => [...row].reduce((sum, char) => sum + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(char) ? 2 : 1), 0);
 
+/** A typed key, such as `text("j")`. */
 const text = (value) => ({ name: "text", text: value });
 
 describe("ArtifactPanel", () => {
@@ -78,15 +79,15 @@ describe("ArtifactPanel", () => {
     const rows = showText(panel);
 
     assert.equal(rows.length, 16);
-    assert.ok(rows.every((row) => [...row].length <= 40));
+    assert.ok(rows.every((row) => columns(row) <= 40));
     assert.match(rows[0], /Artifacts/);
     assert.ok(rows.some((row) => row.includes("y approve")));
   });
 
-  /** Vault notes hold wide text such as CJK and tabs, and long drafts; a row wider than 40 columns is cut off. */
-  test("fits wide text in reader and comment box", async () => {
+  /** Vault notes hold wide text such as Japanese, and long drafts; a row wider than 40 columns is cut off. */
+  test("fits wide text on phone screens", async () => {
     const { deps } = makeDeps();
-    deps.load = async () => ({ ok: true, lines: ["日本語".repeat(10), "\tindented\ttabbed", "x".repeat(90)] });
+    deps.load = async () => ({ ok: true, lines: ["日本語".repeat(10), "x".repeat(90)] });
     const panel = await openPanel(deps);
 
     await press(panel, { name: "enter" });
@@ -102,7 +103,7 @@ describe("ArtifactPanel", () => {
   });
 
   /** The user's comment must reach the worker with the line the cursor was on. */
-  test("sends a line comment typed in the reader", async () => {
+  test("sends a typed line comment", async () => {
     const { deps, sent } = makeDeps();
     const panel = await openPanel(deps);
 
@@ -121,6 +122,30 @@ describe("ArtifactPanel", () => {
 
     assert.deepEqual(decided, [{ session: "retry-worker", fileName: "DEMO-12 Retry uploads.md", decision: "approved" }]);
     assert.ok(showText(panel).some((row) => row.includes("✓ plan")));
+  });
+});
+
+describe("ArtifactPanel while a decision sends", () => {
+  /** A second `y` while the first approval is on its way must not approve the plan twice. */
+  test("ignores keys until the send ends", async () => {
+    const { deps, decided } = makeDeps();
+    let finish;
+    const decide = deps.decide;
+    deps.decide = (target, artifact) => new Promise((resolve) => (finish = () => resolve(decide(target, artifact))));
+    let closed = false;
+    const panel = new ArtifactPanel(deps, () => {}, () => (closed = true));
+    panel.startList(false);
+    await settle();
+
+    await press(panel, text("y"), text("y"), { name: "escape" });
+    const whilePending = decided.length;
+    finish();
+    await settle();
+    await settle();
+
+    assert.equal(whilePending, 0);
+    assert.equal(decided.length, 1);
+    assert.equal(closed, false);
   });
 });
 

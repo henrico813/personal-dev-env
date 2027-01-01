@@ -59,4 +59,30 @@ describe("openDecisionStore", () => {
     assert.match(failure, /^cannot read the saved decisions/);
     assert.equal(statSync(file).isDirectory(), true);
   });
+
+  /** Two hubs share one file; a write from one must not drop the other's decision. */
+  test("keeps another store's decision on write", async () => {
+    const file = findDecisionFile(mkdtempSync(join(ROOT, "two-")));
+    const first = await openDecisionStore(file, () => 1_000);
+    const second = await openDecisionStore(file, () => 2_000);
+
+    await first.record("/vault/DEMO-13.md", "approved", null);
+    await second.record("/vault/DEMO-12.md", "rejected", null);
+    const restarted = await openDecisionStore(file);
+
+    assert.equal(restarted.find("/vault/DEMO-13.md")?.decision, "approved");
+    assert.equal(restarted.find("/vault/DEMO-12.md")?.decision, "rejected");
+  });
+
+  /** A hub must hide a file another hub approved, or the user may approve it twice. */
+  test("reload shows another store's decision", async () => {
+    const file = findDecisionFile(mkdtempSync(join(ROOT, "two-")));
+    const first = await openDecisionStore(file);
+    const second = await openDecisionStore(file);
+
+    await first.record("/vault/DEMO-13.md", "approved", null);
+    await second.reload();
+
+    assert.equal(second.find("/vault/DEMO-13.md")?.decision, "approved");
+  });
 });

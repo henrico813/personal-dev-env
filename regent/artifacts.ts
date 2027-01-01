@@ -247,8 +247,8 @@ export type DocKey =
 
 /**
  * The reader's body height in rows, and how it lays out an artifact's
- * lines at the current width. The screen renders markdown as Pi shows
- * agent output; a test may pass `wrapSourceLines`.
+ * lines at the current width. The Pi screen renders markdown as Pi shows
+ * agent output. The OpenCode panel and tests pass `wrapSourceLines`.
  */
 export interface Viewport {
   rows: number;
@@ -269,14 +269,14 @@ export interface WrappedRow {
  */
 export function wrapSourceLines(lines: string[], width: number): WrappedRow[] {
   const room = Math.max(1, width);
-  return lines.flatMap((line, at) => wrapOneLine(line.replace(/\t/g, "    "), room).map((text) => ({ text, sourceLine: at + 1 })));
+  return lines.flatMap((line, at) => wrapOneLine(line, room).map((text) => ({ text, sourceLine: at + 1 })));
 }
 
 /** Matches characters a terminal draws in no column, such as combining accents and zero-width joiners. */
 const ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}]/u;
 
-/** Matches characters a terminal draws two columns wide: CJK, Hangul, full-width forms and emoji. */
-const DOUBLE_WIDTH = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1F300}-\u{1F64F}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
+/** Matches characters a terminal draws two columns wide: CJK, Hangul, full-width forms and the common emoji blocks. */
+const DOUBLE_WIDTH = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1F300}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
 
 /** Counts the terminal columns `text` takes, such as 4 for `日本`. */
 export function cellWidth(text: string): number {
@@ -311,7 +311,7 @@ function wrapOneLine(line: string, width: number): string[] {
   return rows;
 }
 
-/** Cuts a word into pieces of at most `width` characters, such as a URL wider than the screen. */
+/** Cuts a word into pieces of at most `width` columns, such as a URL wider than the screen. */
 function splitWideWord(word: string, width: number): string[] {
   const pieces: string[] = [];
   let piece = "";

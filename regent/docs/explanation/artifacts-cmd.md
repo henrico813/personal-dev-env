@@ -254,7 +254,8 @@ A hub that runs in OpenCode gets the same `/artifacts` from the
 `pde-artifacts` plugin in `~/.config/opencode/`. It loads regent's
 files from the copy in `~/.local/share/pde/regent`, so it lists the
 same rows, sends the same messages, and saves decisions in the same
-file as the Pi screen. A decision made in one shows in the other.
+file as the Pi screen. A decision made in one shows in the other at
+its next list read.
 
 It differs from the Pi screen in these ways:
 
@@ -266,9 +267,11 @@ It differs from the Pi screen in these ways:
   cursor is on.
 - It has no ctrl+g, no swipe and no `--help`. The other keys are the
   same.
-- OpenCode runs no `hub next` of its own, so only the pane's `HUB_RUN`
-  names the run folder.
-- The count, such as `3 art`, shows in OpenCode's footer.
+- It works only in the hub's own pane: the one `HUB_RUN` names, and
+  the pane that the run's `.recorded-hub.json` names, which `hub next`
+  writes. Workers also get `HUB_RUN`, and get no count.
+- The count, such as `3 art`, shows above a session's prompt, and in
+  the home screen's footer on a screen at least 60 columns wide.
 
 An install with no regent copy, such as a client laptop, has no
 `/artifacts` in OpenCode.
