@@ -305,7 +305,7 @@ fn make_approval_wait(approval: &ApprovalLine) -> Wait {
         card: None,
         session: approval.session.clone(),
         asked_at: None,
-        answer_with: "/q".to_owned(), // Regent has no /qa screen yet, so this points to /q.
+        answer_with: "/qa".to_owned(),
     }
 }
 

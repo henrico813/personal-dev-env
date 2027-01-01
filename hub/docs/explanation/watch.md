@@ -179,7 +179,7 @@ that started it. The tests are in `hub/tests/hub/commands/watch/` and
 - [hub dictionary](../reference/dictionary.md#watch), for watcher,
   news, minute pass, prod, idle, handoff ask, stall, wakeup, scan and
   wakeup source.
-- [Every wait in the question screen](question-screen.md), for the
+- [The question list and wait notices](question-screen.md), for the
   notices the phone gets.
 - [What changed from the Python hub](python-hub.md#hub-next), in its
   section on `hub next`.

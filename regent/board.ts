@@ -165,9 +165,9 @@ export interface BoardState {
   stopped: boolean;
   /** Questions saved in this session, with the save time in ms. */
   hidden: Map<QuestionId, number>;
-  /** Waits answered or ended here since the last read started, by wait ID such as `sq:7`, with the hide time in ms. */
+  /** Waits answered here since the last read started, by wait ID such as `sq:7`, with the hide time in ms. */
   hiddenWaits: Map<string, number>;
-  /** The open `/q` screen or `/qq` list, which redraws from each new read, or null. */
+  /** The open `/q` list, which redraws from each new read, or null. */
   screen: { refresh(): void } | null;
   /** Called after each good or failed read. */
   onRead: (state: BoardState) => void;
@@ -305,13 +305,13 @@ export function hideSaved(state: BoardState, question: Question): void {
   hideWait(state, `${question.key}:${question.card_number}`);
 }
 
-/** Hides the wait with ID `waitId`, such as `flag:docs-fix`, from every read that started before now. */
+/** Hides the wait with ID `waitId`, such as `sq:7`, from every read that started before now. */
 export function hideWait(state: BoardState, waitId: string): void {
   state.hiddenWaits.set(waitId, state.now());
 }
 
-/** Returns true when `wait` was answered or ended since the last read started. */
-export function isWaitHidden(state: BoardState, wait: Wait): boolean {
+/** Returns true when `wait` was answered since the last read started. */
+function isWaitHidden(state: BoardState, wait: Wait): boolean {
   return state.hiddenWaits.has(wait.id);
 }
 
@@ -321,13 +321,20 @@ export function listVisibleQuestions(state: BoardState): Question[] {
   return questions.filter((question) => !state.hidden.has(formatQuestionId(question)));
 }
 
+/** Returns the last read's session questions minus those answered since a save. */
+export function listVisibleSessionQuestions(state: BoardState): SessionQuestion[] {
+  const questions = state.last?.session_questions ?? [];
+  return questions.filter((question) => !state.hiddenWaits.has(question.id));
+}
+
 /**
  * Returns what to tell a user who opens an answer screen with nothing
  * to show, or null when a question waits.
  */
 export function describeNoQuestions(state: BoardState): string | null {
   if (state.last === null) return "board not read yet; try again soon";
-  if (listVisibleQuestions(state).length > 0) return null;
+  const waitingCount = listVisibleQuestions(state).length + listVisibleSessionQuestions(state).length;
+  if (waitingCount > 0) return null;
   const failure = findQuestionsFailure(state.last);
   return failure === null ? "No questions wait" : `questions not read: ${failure}`;
 }

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
-import { answerFromList, drawEmptyList, drawListNote, countNeededRows, drawQuestionList, makeListView, refreshListView } from "./answer-list-view.ts";
-import { hideSaved, makeBoardState, readBoard } from "./board.ts";
+import { answerFromList, describeAsker, drawEmptyList, drawListNote, countNeededRows, drawQuestionList, makeListView, refreshListView, saveByKind } from "./answer-list-view.ts";
+import { hideSaved, hideWait, makeBoardState, readBoard } from "./board.ts";
 
-/** The sample reply of `hub board --json`, whose questions are DEMO-102 Q1 and DEMO-31 Q3. */
+/** The sample reply of `hub board --json`, whose questions are DEMO-102 Q1, DEMO-31 Q3 and session pr-143-review's `sq:7`. */
 const SAMPLE = JSON.parse(readFileSync(new URL("./testdata/board-sample.json", import.meta.url), "utf8"));
 
 /** A third question, which a later read brings. */
@@ -31,7 +31,7 @@ const paintNothing = (_kind, text) => text;
 /**
  * Screens whose user picks the first listed question once for each of
  * `rounds`, gives that round's dialog replies, and then closes the list.
- * `lists` holds the card keys and `notes` the note lines of each list
+ * `lists` holds the card keys or session names and `notes` the note lines of each list
  * shown.
  */
 function makeScriptedScreens(rounds) {
@@ -40,7 +40,7 @@ function makeScriptedScreens(rounds) {
   let round = -1;
   const screens = {
     async pickQuestion(view) {
-      lists.push(view.questions.map((question) => question.key));
+      lists.push(view.questions.map(describeAsker));
       notes.push(drawListNote(view, 40, paintNothing));
       round += 1;
       return round < rounds.length ? view.questions[0] : null;
@@ -67,7 +67,7 @@ describe("refreshListView", () => {
 
   /** The list stays open after its last question is answered, so it must then say that none waits, or the user faces a heading with no row and no way to tell why. */
   test("refreshListView says when none waits", async () => {
-    const state = await makeSampleState({ questions: [SAMPLE.questions[0]] });
+    const state = await makeSampleState({ questions: [SAMPLE.questions[0]], session_questions: [] });
     const view = makeListView(state);
 
     hideSaved(state, SAMPLE.questions[0]);
@@ -75,32 +75,53 @@ describe("refreshListView", () => {
 
     assert.equal(view.empty, "No questions wait");
   });
+
+  /** A session question has no other screen in regent, so a list without it, or one that shows the empty screen when only session questions wait, leaves the user no way to answer it. */
+  test("refreshListView puts session questions last", async () => {
+    const withCards = makeListView(await makeSampleState());
+    const sessionOnly = makeListView(await makeSampleState({ questions: [] }));
+
+    assert.deepEqual(withCards.questions.map(describeAsker), ["DEMO-102", "DEMO-31", "pr-143-review"]);
+    assert.deepEqual(sessionOnly.questions.map(describeAsker), ["pr-143-review"]);
+    assert.equal(sessionOnly.empty, null);
+  });
+
+  /** A session question stays listed after its save until the next read, and a second `hub answer --wait` on it fails, so a saved one must leave the list at once. */
+  test("refreshListView drops a hidden session question", async () => {
+    const state = await makeSampleState();
+    const view = makeListView(state);
+
+    hideWait(state, "sq:7");
+    refreshListView(view, state);
+
+    assert.deepEqual(view.questions.map(describeAsker), ["DEMO-102", "DEMO-31"]);
+  });
 });
 
 describe("drawEmptyList", () => {
   const cases = [
-    { id: "no-question", state: () => makeSampleState({ questions: [] }), reason: ["No questions wait"] },
+    { id: "no-question", state: () => makeSampleState({ questions: [], session_questions: [] }), reason: ["No questions wait"] },
     { id: "no-read-yet", state: async () => makeBoardState(() => {}), reason: ["board not read yet; try again soon"] },
     {
       id: "questions-unread",
-      state: () => makeSampleState({ questions: [], problems: ["questions: card: no default vault is set"] }),
+      state: () => makeSampleState({ questions: [], session_questions: [], problems: ["questions: card: no default vault is set"] }),
       reason: ["questions not read: card: no default", "vault is set"],
     },
   ];
   for (const { id, state, reason } of cases) {
     /** With no question the screen stays open, so it must say why, where the other waits are and how to close it. Pi stops on a line wider than the screen, and the phone's screen has 40 columns. */
-    test(`drawEmptyList gives reason, /q, keys (${id})`, async () => {
+    test(`drawEmptyList gives reason, /board, keys (${id})`, async () => {
       const view = makeListView(await state());
 
       const lines = drawEmptyList(view.empty, 40, paintNothing);
 
-      assert.deepEqual(lines, [...reason, "/q shows the other waits", "? help  Esc close"]);
+      assert.deepEqual(lines, [...reason, "/board lists the other waits", "? help  Esc close"]);
     });
   }
 });
 
 describe("answerFromList", () => {
-  /** Esc in the choice list and No at the confirm must show the list again and save nothing, or the user types /qq again for each question, or an answer they turned down reaches the card. */
+  /** Esc in the choice list and No at the confirm must show the list again and save nothing, or the user types /q again for each question, or an answer they turned down reaches the card. */
   test("answerFromList lists again after cancel", async () => {
     const state = await makeSampleState();
     const { lists, screens } = makeScriptedScreens([{ select: undefined }, { select: CHOICE_A, confirm: false }]);
@@ -108,8 +129,8 @@ describe("answerFromList", () => {
 
     await answerFromList(state, screens, async (question) => saved.push(question.key));
 
-    const bothQuestions = ["DEMO-102", "DEMO-31"];
-    assert.deepEqual(lists, [bothQuestions, bothQuestions, bothQuestions]);
+    const allQuestions = ["DEMO-102", "DEMO-31", "pr-143-review"];
+    assert.deepEqual(lists, [allQuestions, allQuestions, allQuestions]);
     assert.deepEqual(saved, []);
   });
 
@@ -125,7 +146,7 @@ describe("answerFromList", () => {
 
     await answerFromList(state, screens, save);
 
-    assert.deepEqual(lists, [["DEMO-102", "DEMO-31"], ["DEMO-31"]]);
+    assert.deepEqual(lists, [["DEMO-102", "DEMO-31", "pr-143-review"], ["DEMO-31", "pr-143-review"]]);
   });
 
   /** After a failed save the list shows again with the question still in it, so without the whole reason on screen the user takes the answer for saved. */
@@ -151,6 +172,22 @@ describe("answerFromList", () => {
   });
 });
 
+describe("saveByKind", () => {
+  /** A card question saved with `hub answer --wait`, or a session question with `hub answer KEY Qn`, fails and saves nothing. */
+  test("saveByKind routes each question kind", async () => {
+    const view = makeListView(await makeSampleState());
+    const calls = [];
+    const save = saveByKind({
+      card: async (question) => (calls.push(["card", question.key]), { kind: "saved" }),
+      session: async (question) => (calls.push(["session", question.id]), { kind: "saved" }),
+    });
+
+    for (const question of view.questions) await save(question, { kind: "typed", text: "yes" });
+
+    assert.deepEqual(calls, [["card", "DEMO-102"], ["card", "DEMO-31"], ["session", "sq:7"]]);
+  });
+});
+
 describe("drawQuestionList", () => {
   test("refreshListView keeps only matching questions", async () => {
     const state = await makeSampleState();
@@ -168,7 +205,7 @@ describe("drawQuestionList", () => {
     view.search.query = "log folder";
     refreshListView(view, state);
 
-    assert.equal(drawQuestionList(view, 40, 8, paintNothing)[0], "Questions 1 of 2");
+    assert.equal(drawQuestionList(view, 40, 8, paintNothing)[0], "Questions 1 of 3");
   });
 
   test("shows picked text within 40 columns", async () => {
