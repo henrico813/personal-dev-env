@@ -15,6 +15,7 @@ import { ANSWER_MESSAGE_TYPE, type ActResult, type AnswerDetails, drawWait, END_
 import { listWaitScreens, type PickedAnswer, type SaveOutcome, type WaitScreen } from "./answers.ts";
 import { type BoardState, describeNoBoard, findUnreadReason, isWaitHidden, type Question } from "./board.ts";
 import type { SessionQuestion, Wait } from "./board.ts";
+import { LIST_COLUMNS } from "./queue.ts";
 import { BOTTOM_HALF, countHalfRows, layOutAnswer } from "./answer-layout.ts";
 import { type ColorKind, paint } from "./colors.ts";
 import { searchFields } from "./answer-list-view.ts";
@@ -145,8 +146,9 @@ class AnswerScreen implements Component, Focusable {
     this.setStatus(text, "problem");
   }
 
-  /** Returns the screen's rows, each no wider than `width`. */
-  render(width: number): string[] {
+  /** Returns the screen's rows, each no wider than `width` or 100 columns, whichever is less. */
+  render(screenWidth: number): string[] {
+    const width = Math.min(screenWidth, LIST_COLUMNS);
     const screen = this.screens[this.index];
     const searchLine = drawSearchLine(this.search);
     const searchRows = searchLine === null ? [] : [paint("works", truncateToWidth(searchLine, width))];
