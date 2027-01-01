@@ -128,10 +128,24 @@ impl FollowUp {
     }
 }
 
-/// Held while one run counts and saves proposals, so two runs cannot
-/// both save up to the limit.
+/// Held while a groom run saves one project's proposals or removes
+/// stale ones, and never while its groomer works.
 pub struct ProposalLock {
     _lock: FileLock,
+}
+
+/// Held for a whole `hub groom` run. Only groom runs add proposals, so
+/// with one run at a time the waiting count a run starts with never
+/// grows under it.
+pub struct GroomRunLock {
+    _lock: FileLock,
+}
+
+/// One line of `follow-ups.jsonl`. A line that does not parse is kept
+/// as its text, so a rewrite leaves it for a person to fix.
+enum FollowUpLine {
+    Note(FollowUp),
+    Unreadable(String),
 }
 
 /// The proposal files, the declines file and the follow-up notes
@@ -276,8 +290,7 @@ impl ProposalStore {
     /// Adds each note whose `id` no line of `follow-ups.jsonl` holds,
     /// consumed or not. So a report sent twice adds no line, and never
     /// brings back a note a groom run already consumed. It waits only
-    /// for that file's own lock, never for `lock`, which a groom run
-    /// holds for minutes.
+    /// for that file's own lock, never for `lock`.
     pub fn save_follow_ups(&self, notes: &[FollowUp]) -> Result<(), HubError> {
         if notes.is_empty() {
             return Ok(());
@@ -285,22 +298,25 @@ impl ProposalStore {
         let _lock = self.lock_follow_ups()?;
         let mut lines = self.read_follow_ups()?;
         for note in notes {
-            let is_new = lines.iter().all(|line| line.id != note.id);
+            let is_new = lines.iter().all(|line| match line {
+                FollowUpLine::Note(saved) => saved.id != note.id,
+                FollowUpLine::Unreadable(_) => true,
+            });
             if is_new {
-                lines.push(note.clone());
+                lines.push(FollowUpLine::Note(note.clone()));
             }
         }
         self.write_follow_ups(&lines)
     }
 
     /// Returns the project's notes that no groom run has consumed, oldest
-    /// first. A missing file reads as no notes. It takes no lock and
-    /// writes no file.
+    /// first. A missing file reads as no notes, and a line that is not a
+    /// note is skipped. It takes no lock and writes no file.
     pub fn list_unconsumed_follow_ups(&self, project: &str) -> Result<Vec<FollowUp>, HubError> {
         let lines = self.read_follow_ups()?;
-        let unconsumed = lines.into_iter().filter(|note| {
-            let is_of_project = note.project == project;
-            is_of_project && !note.consumed
+        let unconsumed = lines.into_iter().filter_map(|line| match line {
+            FollowUpLine::Note(note) if note.project == project && !note.consumed => Some(note),
+            _ => None,
         });
         Ok(unconsumed.collect())
     }
@@ -314,11 +330,27 @@ impl ProposalStore {
         let _lock = self.lock_follow_ups()?;
         let mut lines = self.read_follow_ups()?;
         for line in &mut lines {
-            if ids.contains(&line.id) {
-                line.consumed = true;
+            if let FollowUpLine::Note(note) = line
+                && ids.contains(&note.id)
+            {
+                note.consumed = true;
             }
         }
         self.write_follow_ups(&lines)
+    }
+
+    /// Takes the lock that keeps two `hub groom` runs apart, and holds
+    /// it until the result is dropped. When another run holds it, it
+    /// calls `on_wait`, then waits for that run to end. It makes the
+    /// store's folder when that is missing.
+    pub fn lock_groom_runs(&self, on_wait: impl FnOnce()) -> Result<GroomRunLock, HubError> {
+        fs::create_dir_all(&self.folder).map_err(|source| HubError::File {
+            path: self.folder.clone(),
+            source,
+        })?;
+        let path = self.folder.join("groom.lock");
+        let lock = super::run_folder::take_file_lock_or_announce_wait(&path, on_wait)?;
+        Ok(GroomRunLock { _lock: lock })
     }
 
     /// Waits for the lock of `follow-ups.jsonl`, and makes the store's
@@ -333,27 +365,37 @@ impl ProposalStore {
     }
 
     /// Returns every line of `follow-ups.jsonl`, oldest first. A
-    /// missing file reads as no lines.
-    fn read_follow_ups(&self) -> Result<Vec<FollowUp>, HubError> {
+    /// missing file reads as no lines. One bad line, such as a write a
+    /// crash cut short, must not stop every report and groom run.
+    fn read_follow_ups(&self) -> Result<Vec<FollowUpLine>, HubError> {
         let path = self.folder.join("follow-ups.jsonl");
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(source) => return Err(HubError::File { path, source }),
         };
-        text.lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| serde_json::from_str(line).map_err(|error| make_data_error(&path, &error)))
-            .collect()
+        let lines = text.lines().filter(|line| !line.trim().is_empty());
+        let parse_line = |line: &str| match serde_json::from_str(line) {
+            Ok(note) => FollowUpLine::Note(note),
+            Err(_) => FollowUpLine::Unreadable(line.to_owned()),
+        };
+        Ok(lines.map(parse_line).collect())
     }
 
     /// Replaces `follow-ups.jsonl` with these lines, one JSON object
-    /// each. A reader sees the old file or the new one, never half.
-    fn write_follow_ups(&self, lines: &[FollowUp]) -> Result<(), HubError> {
+    /// each, and each unreadable line as it was. A reader sees the old
+    /// file or the new one, never half.
+    fn write_follow_ups(&self, lines: &[FollowUpLine]) -> Result<(), HubError> {
         let mut text = String::new();
         for line in lines {
-            let json = serde_json::to_string(line).expect("a follow-up note always serializes");
-            text.push_str(&json);
+            match line {
+                FollowUpLine::Note(note) => {
+                    let json =
+                        serde_json::to_string(note).expect("a follow-up note always serializes");
+                    text.push_str(&json);
+                }
+                FollowUpLine::Unreadable(raw) => text.push_str(raw),
+            }
             text.push('\n');
         }
         write_file_whole(&self.folder.join("follow-ups.jsonl"), &text)

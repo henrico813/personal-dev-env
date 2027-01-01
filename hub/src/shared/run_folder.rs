@@ -453,6 +453,20 @@ pub(crate) fn take_file_lock(path: &Path) -> Result<FileLock, HubError> {
     }
 }
 
+/// Takes the lock as `take_file_lock` does. When another process holds
+/// it, it calls `on_wait` before it waits, so the caller can say why
+/// nothing happens.
+pub(crate) fn take_file_lock_or_announce_wait(
+    path: &Path,
+    on_wait: impl FnOnce(),
+) -> Result<FileLock, HubError> {
+    if let Some(lock) = try_take_file_lock(path)? {
+        return Ok(lock);
+    }
+    on_wait();
+    take_file_lock(path)
+}
+
 /// Takes the lock on the file at `path` when no process holds it,
 /// making the file when it is missing. Returns `None` when another
 /// process holds it, without waiting.

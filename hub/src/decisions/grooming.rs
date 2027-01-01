@@ -18,7 +18,7 @@ use crate::sessions::starting::{
     ProjectRow, ask_route_script, format_table_key, list_projects_with_goals, read_project_row,
 };
 use crate::shared::proposals::{
-    Decline, FollowUp, Proposal, ProposalKind, ProposalLock, ProposalState, ProposalStore,
+    Decline, FollowUp, GroomRunLock, Proposal, ProposalKind, ProposalState, ProposalStore,
 };
 use crate::shared::{HubError, Outcome, Tools};
 
@@ -27,6 +27,13 @@ const MAX_WAITING: usize = 5;
 /// The most proposals one run saves.
 const MAX_PER_RUN: usize = 3;
 const JOB_KIND: &str = "card-groom";
+/// The most follow-up notes one bundle holds, oldest first. The rest
+/// wait for a later run, so a project left long without a run cannot
+/// send the groomer a huge file.
+const MAX_NOTES_PER_BUNDLE: usize = 20;
+/// The most characters of one note's line in the bundle. A longer
+/// line is cut and ends in `...`.
+const MAX_NOTE_LINE_CHARS: usize = 1000;
 
 /// The flags of `hub groom`, as `run_groom` takes them.
 pub struct GroomOptions<'a> {
@@ -123,12 +130,19 @@ impl TakenTargets {
 /// so a refused item uses up one of them. With no project it grooms
 /// each project that lists goals, as `groom_every_project` says.
 ///
-/// Each project's groomer also gets the project's follow-up notes that
-/// no run has consumed. They are marked consumed last, after the
-/// project's saves, so a groom that stops early leaves them for the
-/// next run. Only the notes listed before the groomer started are
-/// marked, so a note saved meanwhile waits for the next run. A dry run
-/// marks none.
+/// Each project's groomer also gets the oldest 20 of the project's
+/// follow-up notes that no run has consumed. They are marked consumed
+/// last, after the project's saves, so a groom that stops early leaves
+/// them for the next run. Only the notes the groomer got are marked,
+/// so a note saved meanwhile, or past the 20, waits for the next run.
+/// A dry run marks none.
+///
+/// Only one run that saves goes on at a time, and a run that waits
+/// for another says so on standard error. A dry run never waits. The
+/// proposal lock is held only while the run lists proposals, removes
+/// stale ones and saves one project's proposals, never while the
+/// groomer works, so another command that takes it waits for one save
+/// at most.
 ///
 /// # Errors
 ///
@@ -234,11 +248,13 @@ fn read_row_with_goals(tools: &Tools<'_>, project: &str) -> Result<ProjectRow, H
 struct GroomRun {
     store: ProposalStore,
     /// Held from the count to the last save, so two runs cannot both
-    /// save up to the limit. A dry run takes none, since the lock
-    /// makes the store's folder.
-    _lock: Option<ProposalLock>,
+    /// save up to the limit. The proposal lock is taken only for short
+    /// reads and saves, never while the groomer works. A dry run takes
+    /// neither, since a lock makes the store's folder.
+    _run_lock: Option<GroomRunLock>,
     /// The proposals that waited when the run started, with the stale
-    /// ones left out.
+    /// ones left out. `refresh_after_groomer` drops each one that is
+    /// gone and reads the rest again.
     waiting: Vec<Proposal>,
     declines: Vec<Decline>,
     /// Starts with the waiting proposals' targets. Each project adds
@@ -256,23 +272,35 @@ struct GroomRun {
 }
 
 impl GroomRun {
-    /// Takes the lock, removes the stale proposals and works out the
-    /// allowance, before any model runs.
+    /// Takes the run lock, removes the stale proposals and works out
+    /// the allowance, before any model runs. A run that waits for
+    /// another run's lock first says so on standard error.
     ///
     /// # Errors
     ///
     /// `HubError::NotDone` when 5 proposals wait, and `HubError::File`
-    /// when the proposal store's lock, list, stale removal or declines
+    /// when the proposal store's locks, list, stale removal or declines
     /// read fails.
     fn start(tools: &Tools<'_>, options: &GroomOptions<'_>, now: &Zoned) -> Result<Self, HubError> {
         let store = ProposalStore::new(tools.state_folder);
-        let lock = if options.dry_run {
+        let run_lock = if options.dry_run {
             None
         } else {
-            Some(store.lock()?)
+            let say_wait = || eprintln!("hub: another hub groom run is going; waiting for it");
+            Some(store.lock_groom_runs(say_wait)?)
         };
-        let (waiting_proposals, stale_proposals) = split_stale_proposals(tools, store.list()?);
-        if !options.dry_run {
+        // A file removed between listing the folder and reading it would
+        // fail the list, so a run that saves lists under the lock.
+        let listed = if options.dry_run {
+            store.list()?
+        } else {
+            let _lock = store.lock()?;
+            store.list()?
+        };
+        let (waiting_proposals, stale_proposals) = split_stale_proposals(tools, listed);
+        let removes_stale = !options.dry_run && !stale_proposals.is_empty();
+        if removes_stale {
+            let _lock = store.lock()?;
             for proposal in &stale_proposals {
                 store.remove(&proposal.id)?;
             }
@@ -293,7 +321,7 @@ impl GroomRun {
         let run_id = format!("{}:{}", now.timestamp().as_nanosecond(), std::process::id());
         Ok(GroomRun {
             store,
-            _lock: lock,
+            _run_lock: run_lock,
             waiting: waiting_proposals,
             declines,
             taken,
@@ -339,7 +367,8 @@ impl GroomRun {
             .collect();
         let card_titles = cards.iter().map(|card| normalize_title(&card.title));
         self.taken.titles.extend(card_titles);
-        let follow_ups = self.store.list_unconsumed_follow_ups(project)?;
+        let mut follow_ups = self.store.list_unconsumed_follow_ups(project)?;
+        follow_ups.truncate(MAX_NOTES_PER_BUNDLE);
         let request = GroomRequest {
             model: ask_route_script(tools, JOB_KIND, "opencode-cli")?,
             message: render_message(&row.repo, self.allowance),
@@ -354,6 +383,12 @@ impl GroomRun {
         };
         let items = ask_groomer(tools, &request)?;
 
+        let save_lock = if self.dry_run {
+            None
+        } else {
+            Some(self.store.lock()?)
+        };
+        self.refresh_after_groomer()?;
         let mut lines = Vec::new();
         for (index, value) in items.into_iter().take(self.allowance).enumerate() {
             let number = index + 1;
@@ -393,6 +428,7 @@ impl GroomRun {
             }
             self.allowance -= 1;
         }
+        drop(save_lock);
         let marks_notes = !self.dry_run;
         if marks_notes {
             let read_ids: Vec<String> = follow_ups.into_iter().map(|note| note.id).collect();
@@ -407,6 +443,28 @@ impl GroomRun {
             })?;
         }
         Ok(lines)
+    }
+
+    /// Reads the declines and the proposals that waited at the start
+    /// again, since a proposal's file may have changed while the
+    /// groomer worked, such as its title. The targets of those still
+    /// there are added to `taken`, and no target is removed. The store
+    /// also holds this run's own saves, and in a dry run the stale
+    /// proposals, so only proposals that waited at the start are kept.
+    fn refresh_after_groomer(&mut self) -> Result<(), HubError> {
+        self.declines = self.store.read_declines()?;
+        let waited_at_start: BTreeSet<String> = self
+            .waiting
+            .iter()
+            .map(|proposal| proposal.id.clone())
+            .collect();
+        let still_waiting = self.store.list()?.into_iter();
+        let still_waiting = still_waiting.filter(|proposal| waited_at_start.contains(&proposal.id));
+        self.waiting = still_waiting.collect();
+        for proposal in &self.waiting {
+            self.taken.add_proposal(proposal);
+        }
+        Ok(())
     }
 }
 
@@ -625,9 +683,22 @@ fn render_bundle(
         let source = &follow_up.source_card;
         let card = source.as_ref().map_or("no card", CardKey::as_str);
         let (file, note) = (&follow_up.file_ref, &follow_up.note);
-        bundle.push_str(&format!("- {card}, {file}: {note}\n"));
+        let line = format!("- {card}, {file}: {note}");
+        bundle.push_str(&cut_note_line(&line));
+        bundle.push('\n');
     }
     bundle
+}
+
+/// Returns the line whole when it fits in `MAX_NOTE_LINE_CHARS`
+/// characters, else cut to that length with `...` in place of the cut
+/// end.
+fn cut_note_line(line: &str) -> String {
+    if line.chars().count() <= MAX_NOTE_LINE_CHARS {
+        return line.to_owned();
+    }
+    let kept: String = line.chars().take(MAX_NOTE_LINE_CHARS - 3).collect();
+    format!("{kept}...")
 }
 
 /// Returns the proposal as `KIND CARD: TITLE`, with `new` for a new
