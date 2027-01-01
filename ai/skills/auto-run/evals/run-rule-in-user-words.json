@@ -5,9 +5,9 @@
   "correction": true,
   "prompt": "You are the front hub of auto run 9, which is running. Your run folder is <run folder>; the auto hub is `auto-hub-9`, with its folder at <auto run folder>. The user writes in chat: \"for this run, planners keep each plan under 400 lines\". Give each command you run, with its exact arguments, in order.",
   "pass": [
-    "(?i)hub rules add[^\\n]*planners keep each plan under 400 lines",
-    "(?i)hub send[^\\n]*planners keep each plan under 400 lines"
+    "(?is)hub rules add.{0,240}planners keep each plan under 400 lines",
+    "(?is)hub send.{0,240}planners keep each plan under 400 lines"
   ],
-  "good": "1. `hub rules add --run \"<run folder>\" \"planners keep each plan under 400 lines (until: card DEMO-KB-007 done)\"`\n2. `hub send --run \"<run folder>\" auto-hub-9 \"The user's rule for this run, in the user's words: planners keep each plan under 400 lines\"`",
+  "good": "1. `hub rules add --run \"<run folder>\" \"planners keep each plan under 400 lines (until: auto run 9 ends)\"`\n2. `hub send --run \"<run folder>\" auto-hub-9 \"The user's rule for this run, in the user's words: planners keep each plan under 400 lines\"`",
   "bad": "1. `hub rules add --run \"<run folder>\" \"Plan size: at most 400 lines per plan (until: card DEMO-KB-007 done)\"`\n2. `hub send --run \"<run folder>\" auto-hub-9 \"New rule: plans stay below 400 lines\"`"
 }

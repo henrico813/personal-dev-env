@@ -167,8 +167,9 @@ Every review must:
 
 Every delegated reviewer must receive the change, user constraints,
 reviewer preferences, and exact names of applicable skills, which may
-include `review-plan`. The `code-documentation` reviewer below is the
-one exception. Require each reviewer to load available
+include `review-plan`. Limited-input reviewers whose own skills list
+narrower inputs, such as the `code-documentation` reviewer below, are
+the exception. Require each reviewer to load available
 skills before review and report unavailable required skills.
 
 Every code review also gets a fresh `code-documentation` reviewer of
@@ -181,12 +182,14 @@ comments and names yourself and say so. Give it the diff, the code
 and tests the diff touches, `code-documentation`, and any language
 skill the change uses, which it must load. Give it no plan, user
 constraints or reviewer preferences, so it reads the code as a new
-contributor would. The other reviewers leave source-documentation
-findings to it. Start it once for each version of the change you
-review, not again on its own findings. When `delegate` already
-started it for that version, start no second one. In a plan review,
-the completeness/integration reviewer takes the source-documentation
-findings when delegation is used.
+contributor would. The other reviewers leave code-only
+source-documentation findings to it, and still check claims against
+requirements, pull request text and the project's dictionary. Start
+it once for each version of the change you review, not again on its
+own findings. When `delegate` already started it for that version,
+start no second one. In a plan review, the completeness/integration
+reviewer takes the source-documentation findings when delegation is
+used.
 
 ### Step 4: Synthesize
 

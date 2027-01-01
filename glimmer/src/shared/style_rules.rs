@@ -256,12 +256,7 @@ impl<'a> StyleCheck<'a> {
             let decision = comment.map(|comment| self.approvals.compare(comment));
             let outcome = match (comment, &decision) {
                 (_, Some(DecisionMatch::Approved)) => Outcome::Reported(ReportNote::Approved),
-                (Some(comment), _)
-                    if self.at_base.has_sentences(
-                        &now.file,
-                        &split_sentences(&comments::list_paragraphs(comment).join(" ")),
-                    ) =>
-                {
+                (Some(comment), _) if self.at_base.has_comment(comment) => {
                     Outcome::Reported(ReportNote::Existing)
                 }
                 _ => Outcome::Fails,
@@ -342,13 +337,9 @@ impl<'a> StyleCheck<'a> {
         changed: &BTreeSet<usize>,
     ) -> Option<Finding> {
         let own_line = |comment: &&Comment| comment.style != CommentStyle::AfterCode;
-        // A Rust `//!` comment describes the module, not the item below it.
-        let is_item_doc = |comment: &&Comment| {
-            !matches!(
-                comment.style,
-                CommentStyle::AfterCode | CommentStyle::ModuleDoc
-            )
-        };
+        // A Rust module doc (`//!`, `/*!`, `#![doc]`) describes the module, not the item below it.
+        let is_item_doc =
+            |comment: &&Comment| own_line(comment) && !comments::is_module_doc(comment);
         let doc = now
             .comments
             .iter()
@@ -369,10 +360,7 @@ impl<'a> StyleCheck<'a> {
         if !is_changed || is_rejected_elsewhere || !inner.can_cut {
             return None;
         }
-        let is_old = [doc, inner].into_iter().all(|comment| {
-            let sentences = split_sentences(&comments::list_paragraphs(comment).join(" "));
-            self.at_base.has_sentences(&now.file, &sentences)
-        });
+        let is_old = self.at_base.has_comment(doc) && self.at_base.has_comment(inner);
         let outcome = if decision == DecisionMatch::Approved {
             Outcome::Reported(ReportNote::Approved)
         } else if is_old {
@@ -511,7 +499,7 @@ pub enum ReportNote {
     Existing,
     /// Marks a license header above a file's first code.
     Header,
-    /// Marks a rule that never fails.
+    /// Marks a finding that never fails.
     ReportOnly,
 }
 
@@ -614,6 +602,9 @@ pub(crate) struct TextAtBase {
     /// Holds each sentence with its file's language, since a rule's reach
     /// depends on the language.
     sentences: BTreeSet<(&'static str, String)>,
+    /// Holds trimmed comment texts for comments with no prose sentences, such
+    /// as `#[doc = "..."]` or parenthesized Python docstrings.
+    comment_texts: BTreeSet<(&'static str, String)>,
     names: BTreeSet<(&'static str, String)>,
     /// Lists the changed files that were there at `base`.
     files: BTreeSet<PathBuf>,
@@ -633,6 +624,8 @@ impl TextAtBase {
             self.files.insert(before.file.clone());
         }
         for comment in &before.comments {
+            self.comment_texts
+                .insert((language, comment.text.trim().to_owned()));
             for sentence in split_sentences(&comments::list_paragraphs(comment).join(" ")) {
                 self.sentences.insert((language, sentence));
             }
@@ -647,6 +640,18 @@ impl TextAtBase {
         for condition in before.list_long_conditions() {
             self.conditions.insert((language, condition.text));
         }
+    }
+
+    fn has_comment(&self, comment: &Comment) -> bool {
+        let sentences = split_sentences(&comments::list_paragraphs(comment).join(" "));
+        if !sentences.is_empty() {
+            return self.has_sentences(&comment.file, &sentences);
+        }
+        let Some(language) = comments::find_language_name(&comment.file) else {
+            return false;
+        };
+        self.comment_texts
+            .contains(&(language, comment.text.trim().to_owned()))
     }
 
     fn has_sentences(&self, file: &Path, sentences: &[String]) -> bool {
@@ -1738,7 +1743,7 @@ mod tests {
                     "go-negated-group-and-deref",
                     "answer.go",
                     go(
-                        "\tif !(err != nil && first) {\n\t}\n\tif !*done && isReady(*job) {\n\t}\n\tif !(first && ready) {\n\t}\n",
+                        "\tif !(err != nil && first) {\n\t}\n\tif !*done && isReady(*job) && isReady(&job) && (*p).done {\n\t}\n\tif !(first && ready) {\n\t}\n",
                     ),
                     unnamed("`err != nil`"),
                 ),
@@ -1762,20 +1767,27 @@ mod tests {
                     "python-walrus-binding",
                     "answer.py",
                     python(
-                        "    if (row := rows.pop()) and len(row) > 3:\n        pass\n    if len(row) > 3 and (row := rows.pop()):\n        pass\n    if (row := rows.pop()) and other.row > 3:\n        pass\n",
+                        "    if (row := rows.pop()) and len(row) > 3:\n        pass\n    if len(row) > 3 and (row := rows.pop()):\n        pass\n    if (row := rows.pop()) and other.row > 3:\n        pass\n    if (row := rows.pop()) and check(row=other) > 3:\n        pass\n",
                     ),
-                    [unnamed("`len(row) > 3`"), unnamed("`other.row > 3`")].concat(),
+                    [
+                        unnamed("`len(row) > 3`"),
+                        unnamed("`other.row > 3`"),
+                        unnamed("`check(row=other) > 3`"),
+                    ]
+                    .concat(),
                 ),
                 (
                     "rust-let-chain",
                     "lib.rs",
                     rust(
-                        "    if let Some(row) = rows.first() && *row > 3 {}\n    if let Some(row) = rows.first() && rows.len() > 3 {}\n    if let Some(row) = rows.first() && ready == Some(3) {}\n    if let Row { name, .. } = item && name.len() > 3 {}\n    if let Status::Ready = status && other == Status::Ready {}\n    if row > 3 && let Some(row) = rows.first() {}\n",
+                        "    if let Some(row) = rows.first() && *row > 3 {}\n    if let Some(row) = rows.first() && rows.len() > 3 {}\n    if let Some(row) = rows.first() && ready == Some(3) {}\n    if let Row { name, .. } = item && name.len() > 3 {}\n    if let Status::Ready = status && other == Status::Ready {}\n    if let (Some(row), None) = pair && other == None {}\n    if let Some(new) = find_new() && Store::new() == other {}\n    if row > 3 && let Some(row) = rows.first() {}\n",
                     ),
                     [
                         unnamed("`rows.len() > 3`"),
                         unnamed("`ready == Some(3)`"),
                         unnamed("`other == Status::Ready`"),
+                        unnamed("`other == None`"),
+                        unnamed("`Store::new() == other`"),
                         unnamed("`row > 3`"),
                     ]
                     .concat(),
@@ -1784,9 +1796,14 @@ mod tests {
                     "rust-group-and-plain-call",
                     "lib.rs",
                     rust(
-                        "    while ready && (state.done || rows.len() > 3) {}\n    if ready && is_full(&rows) {}\n    if !(ready && rows.len() > 3) {}\n    if !*done && is_full(*job) {}\n    if !(ready && state.done) {}\n",
+                        "    while ready && (state.done || rows.len() > 3) {}\n    if ready && is_full(&rows) {}\n    if !(ready && rows.len() > 3) {}\n    if !/* note */ (ready && rows.len() > 3) {}\n    if !*done && is_full(*job) && (*p).done {}\n    if !(ready && state.done) {}\n",
                     ),
-                    [unnamed("`rows.len() > 3`"), unnamed("`rows.len() > 3`")].concat(),
+                    [
+                        unnamed("`rows.len() > 3`"),
+                        unnamed("`rows.len() > 3`"),
+                        unnamed("`rows.len() > 3`"),
+                    ]
+                    .concat(),
                 ),
             ];
 
@@ -1802,6 +1819,12 @@ mod tests {
             let detail = "fold it into the doc comment or docstring above, or cut it".to_owned();
             let inner = vec![(Rule::InnerComment, Outcome::Fails, detail)];
             let cases = [
+                (
+                    "go-method",
+                    "answer.go",
+                    "package review\n\ntype Store struct{}\n\n// Saves one answer.\nfunc (s Store) SaveAnswer() {\n\t// Takes the lock first.\n\tlock()\n}\n",
+                    inner.clone(),
+                ),
                 (
                     "go-struct-field",
                     "answer.go",
@@ -1884,6 +1907,18 @@ mod tests {
                     "rust-module-doc-above-function",
                     "lib.rs",
                     "//! Holds answers.\nfn save_answer() {\n    // Takes the lock first.\n    lock();\n}\n",
+                    vec![],
+                ),
+                (
+                    "rust-inner-doc-attr-above-function",
+                    "lib.rs",
+                    "#![doc = \"Holds answers.\"]\nfn save_answer() {\n    // Takes the lock first.\n    lock();\n}\n",
+                    vec![],
+                ),
+                (
+                    "rust-inner-block-doc-above-function",
+                    "lib.rs",
+                    "/*! Holds answers. */\nfn save_answer() {\n    // Takes the lock first.\n    lock();\n}\n",
                     vec![],
                 ),
                 (

@@ -167,19 +167,22 @@ line and give it each skill's focus:
   or touches, such as code shape, function names, comments and docs,
   and each language skill's docstring rules. Give the exact text for
   each change you ask for.
-- `behavior-focused-testing`: all of `behavior-focused-testing`'s
-  checks on the tests the change adds or touches, and untested
-  behavior that is likely and costly.
+- `behavior-focused-testing`: the naming-mismatch and low-value
+  checks in section 5 of `behavior-focused-testing`, and untested
+  required behavior.
 
 The `code-documentation` and `behavior-focused-testing` reviewers get
 only what their own skills list, since each skill gives its fresh
 reviewer the code and tests, not the plan or the run's constraints.
 Leave out of their briefs `<rules file>`, `review-plan`, the sentence
 on the vault's and the repository's rules, `Plan: <path>`, `Known:`
-and `Test results:`. Keep only the report-file line, read-only with
-no installs, and the inputs their skills name: `review-plan`'s Step 3
-for `code-documentation`, and section 5 of `behavior-focused-testing`
-for the test reviewer (with the task in two sentences).
+and `Test results:`. Keep only the report-file line, the run's safety
+limits (read-only, install nothing, start no other agents, never ask
+the user, run no whole test suite or linter, and reply in at most 20
+lines starting with the report path), and the inputs their skills
+name: `review-plan`'s Step 3 for `code-documentation`, and section 5
+of `behavior-focused-testing` for the test reviewer (with the task in
+two sentences).
 
 ## Revision message
 

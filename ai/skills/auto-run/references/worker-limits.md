@@ -1,10 +1,12 @@
 # Rules for an auto run
 
 The auto hub copies this file to the run folder as `common.md`, and
-fills in each `<...>`. It is the workers' one rules file. Every worker's
-handoff and every planner's and reviewer's brief points to it, and
-none copies its rules. Planners and reviewers follow The run and
-Every agent; workers follow the whole file.
+fills in each `<...>`. It is the workers' one rules file. Every
+worker's handoff and every planner's and reviewer's brief points to
+it, and none copies its rules, except the two limited-input code
+reviewers in prompts.md, which get only what their own skills list.
+Planners and the other reviewers follow The run and Every agent;
+workers follow the whole file.
 
 ## Contents
 
@@ -21,8 +23,8 @@ Every agent; workers follow the whole file.
 - Whether the user is away: run
   `hub status --run "<run folder>" | head -n 1`. Its line holds
   `user here` or `user away`, the one state `hub` saves for every
-  run, as herdr-hub's away.md says. Never write that state in this
-  file.
+  run, as `~/.agents/skills/herdr-hub/references/away.md` says.
+  Never write that state in this file.
 - `<rule>` until `<YYYY-MM-DD HH:MM>`, one line for each of the
   user's rules that ends at a set time.
 - `<rule>`, one line for each other rule the user gave for this run,
@@ -160,7 +162,8 @@ since each pull request's code review checks it.
   and the checks not run. Progress-only news, such as a passed
   rehearsal, goes only in your status file.
 - While the user is away, your question can become a pick, as
-  herdr-hub's [away.md](../../herdr-hub/references/away.md) says. The
+  `~/.agents/skills/herdr-hub/references/away.md` says (read it by
+  path, since a worker does not load `herdr-hub`). The
   hub sends you its recommended choice, marked as a pick the user can
   change later. Unpark that pull request, build on the choice,
   and mark it `orchestrator-proposed` in the plan's decisions, since the

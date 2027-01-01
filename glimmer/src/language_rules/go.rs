@@ -323,22 +323,26 @@ fn is_named_part(node: Node) -> bool {
     is_plain_name(node) || is_plain_call(node, is_plain_name)
 }
 
-/// Returns true for a name, a field of one, or a `*` dereference of one, such
-/// as `ready`, `job.done` or `*verbose`.
+/// Returns true for a name, a field of one, or a `*` or `&` of one, such as
+/// `ready`, `job.done`, `*verbose` or `&job`.
 fn is_plain_name(node: Node) -> bool {
     match node.kind() {
         "identifier" => true,
+        "parenthesized_expression" => list_named_children(node)
+            .into_iter()
+            .find(|child| !child.is_extra())
+            .is_some_and(is_plain_name),
         "selector_expression" => node
             .child_by_field_name("operand")
             .is_some_and(is_plain_name),
         "unary_expression" => {
-            let is_deref = node
+            let is_pointer_op = node
                 .child_by_field_name("operator")
-                .is_some_and(|operator| operator.kind() == "*");
+                .is_some_and(|operator| matches!(operator.kind(), "*" | "&"));
             let reads_plain = node
                 .child_by_field_name("operand")
                 .is_some_and(is_plain_name);
-            is_deref && reads_plain
+            is_pointer_op && reads_plain
         }
         _ => false,
     }

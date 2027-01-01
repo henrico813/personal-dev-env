@@ -70,21 +70,27 @@ pub(super) fn list_named_children(node: Node) -> Vec<Node> {
 }
 
 /// Returns the text of each identifier in `node` and below it, leaving out
-/// Python attribute names such as `row` in `other.row`.
+/// Python attribute and keyword-argument names and Rust scoped paths.
 fn list_identifiers<'source>(node: Node, source: &'source str) -> Vec<&'source str> {
     let mut found = Vec::new();
     let mut nodes = vec![node];
     while let Some(node) = nodes.pop() {
+        // A Rust scoped path such as `Store::new` never refers to a local binding.
+        if node.kind() == "scoped_identifier" {
+            continue;
+        }
         if node.kind() == "identifier" {
             found.push(&source[node.byte_range()]);
         }
-        let field_name = (node.kind() == "attribute")
-            .then(|| node.child_by_field_name("attribute"))
-            .flatten();
+        let non_variable = match node.kind() {
+            "attribute" => node.child_by_field_name("attribute"),
+            "keyword_argument" => node.child_by_field_name("name"),
+            _ => None,
+        };
         let mut cursor = node.walk();
         nodes.extend(
             node.named_children(&mut cursor)
-                .filter(|child| Some(*child) != field_name),
+                .filter(|child| Some(*child) != non_variable),
         );
     }
     found

@@ -292,6 +292,12 @@ pub(crate) fn list_paragraphs(comment: &Comment) -> Vec<String> {
     }
 }
 
+/// Returns true when the comment describes the whole module rather than the
+/// item below it, such as Rust's `//!`, `/*!` or `#![doc = ...]`.
+pub(crate) fn is_module_doc(comment: &Comment) -> bool {
+    find_rules_for(&comment.file).is_some_and(|rules| rules.is_module_doc(&comment.text))
+}
+
 /// One comment, where it is in its file, and the code it describes.
 /// Lines count from 1.
 #[derive(Debug, Clone)]

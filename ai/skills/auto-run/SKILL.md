@@ -414,9 +414,11 @@ hub has sent its end brief; wait for that brief, then run it again.
    `brief-now.md` stays current. When the front hub says a skill
    changed, tell each running worker to load it again. When the
    front hub sends a rule the user gave for this run, add it with
-   `hub rules add` and as a line under The run in `common.md`, in the
-   user's words, as step 3 says. Then send each running worker the
-   same words with `hub send`. When finding
+   `hub rules add` in the user's exact words, as the rules-file step
+   says. Only once that command exits 0, add the line under The run
+   in `common.md` and send each running worker the same words with
+   `hub send`. On exit 3, let running workers continue and rerun the
+   same add on a later wake; on exit 4, drop it. When finding
    why something failed takes more than two commands, hand the search
    to a subagent and read only its report.
 10. When every card has stopped, write the end brief by

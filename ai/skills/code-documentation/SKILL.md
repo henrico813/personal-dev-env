@@ -425,9 +425,9 @@ the review tool's comment check in the repository, as
 Read it before the first run, for how to act on each finding. Fix
 each failure and run the check again until none is left.
 
-If `glimmer` is not on `PATH`, say in your final message
-that the comment check did not run, and check this skill's rules on
-comments and function names yourself.
+If `glimmer` is not on `PATH`, say in your final message that the
+comment check did not run, and check this skill's rules on comments,
+function names and long conditions yourself.
 
 ## Go and Python rules
 

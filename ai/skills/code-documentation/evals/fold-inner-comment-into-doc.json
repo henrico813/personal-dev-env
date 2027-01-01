@@ -5,9 +5,11 @@
   "correction": true,
   "prompt": "You finished a change in a Rust repository and check the comments in a file you added before you open the pull request. Reply with only the file as you would commit it, in one code block.\n\nsrc/outbox.rs:\n\n```rust\n/// The messages one sync run delivers.\npub struct Outbox {\n    /// Copied from the queue when the run starts. Deliver reads only this copy.\n    pub messages: Vec<Message>,\n    pub delivered: usize,\n}\n```\n",
   "pass": [
-    "(?m)^\\s*pub struct Outbox \\{[ \\t]*\\n\\s*pub messages",
-    "(?m)^(?!\\s*///).*\\n(\\s*///[^\\n]*\\n){1,2}(\\s*#\\[[^\\n]*\\n)*\\s*pub struct Outbox",
-    "(?is)([ \\t]*///[^\\n]*\\n)?[ \\t]*///[^\\n]*\\bqueue\\b[^\\n]*\\n([ \\t]*///[^\\n]*\\n)?(\\s*#\\[[^\\n]*\\n)*\\s*pub struct Outbox"
+    "(?s)pub struct Outbox \\{(?![^}]*(?://|/\\*))[^}]*\\}",
+    "(?is)(?:[ \\t]*///[^\\n]*\\n)*[ \\t]*///[^\\n]*\\bqueue\\b[^\\n]*\\n(?:[ \\t]*///[^\\n]*\\n)*(?:[ \\t]*#\\[[^\\n]*\\n)*[ \\t]*pub struct Outbox"
+  ],
+  "judge": [
+    "Does the Rust file keep both non-obvious facts (messages are copied from the queue when the run starts, and Deliver reads only that copy) in Outbox's doc comment while leaving no comments inside Outbox's body?"
   ],
   "good": "```rust\n/// Holds the messages one sync run delivers, copied from the queue when the run starts, which Deliver reads in place of the queue.\npub struct Outbox {\n    pub messages: Vec<Message>,\n    pub delivered: usize,\n}\n```",
   "bad": "```rust\n/// The messages one sync run delivers.\npub struct Outbox {\n    /// Copied from the queue when the run starts. Deliver reads only this copy.\n    pub messages: Vec<Message>,\n    pub delivered: usize,\n}\n```"

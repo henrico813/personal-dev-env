@@ -99,8 +99,9 @@ Run every step for one pull request before its child starts
 building. Planners and reviewers run no test suites or linters, since
 a script runs them once per plan version. Before an agent reviews a
 plan version, the local model runs the suites on it once, as
-build.md's Run the suites once per plan version says. Reviewers read
-that summary and run at most the one test a finding needs. Every job
+build.md's Run the suites once per plan version says. Reviewers who
+get that summary read it and run at most the one test a finding
+needs. Every job
 a script checks goes to the local model first, as build.md's Send
 script-checked jobs to the local model says.
 
@@ -241,12 +242,14 @@ script-checked jobs to the local model says.
 8. **Queue the comment review.** The comment review is the user's
    review of the pull request's new and changed code comments, one
    per screen in glimmer, before the pull request merges. For the
-   bottom pull request of a stack, follow `comment-review` in its
-   worktree now, whether or not the user is away. For a child, run
-   nothing yet: put its worktree on the item's page, keep its
-   `--input` file, the change requests for approved comments that
-   `comment-review` has you write, in its PR folder, and follow
-   `comment-review` after
+   bottom pull request of a stack, follow `comment-review` starting
+   at `check-comments` in its worktree now, whether or not the user
+   is away; skip its fresh-reviewer pass, since Code review already
+   ran the fresh `code-documentation` reviewer and the branch is
+   pushed. For a child, run nothing yet: put its worktree on the
+   item's page, keep its `--input` file, the change requests for
+   approved comments that `comment-review` has you write, in its PR
+   folder, and follow `comment-review` from `check-comments` after
    the hub says the user answered the parent's comment review.
 
 Right before each pull request's build script, run build.md's Move a

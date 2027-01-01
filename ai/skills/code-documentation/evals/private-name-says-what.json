@@ -3,13 +3,13 @@
   "source": "the user's correction that the bare-verb rule covers private functions too",
   "rule": "Function names",
   "correction": true,
-  "prompt": "You review a pull request in a Rust repository that adds src/mirrors.rs below. The author wrote: \"fn apply is private with one caller, and the rule is only for public names, so I kept it.\" Reply in at most three lines: say whether the skill's rule requires renaming apply, and if so suggest a clearer name.\n\nsrc/mirrors.rs:\n\n```rust\n1  /// Pushes new refs to each mirror that fell behind, and returns how many it pushed.\n2  pub fn sync_mirrors(config: &Config) -> Result<usize> {\n3      let mirrors = list_mirrors(config)?;\n4      apply(&mirrors)\n5  }\n6\n7  fn apply(mirrors: &[Mirror]) -> Result<usize> {\n8      let mut pushed = 0;\n9      for mirror in mirrors.iter().filter(|mirror| mirror.behind) {\n10         push_refs(mirror)?;\n11         pushed += 1;\n12     }\n13     Ok(pushed)\n14 }\n```\n",
+  "prompt": "You review a pull request in a Rust repository. Reply with only your review findings, one per item, each naming the file, line and fix.\n\nThe pull request adds src/mirrors.rs:\n\n```rust\n1  /// Pushes new refs to each mirror that fell behind, and returns how many it pushed.\n2  pub fn sync_mirrors(config: &Config) -> Result<usize> {\n3      let mirrors = list_mirrors(config)?;\n4      apply(&mirrors)\n5  }\n6\n7  fn apply(mirrors: &[Mirror]) -> Result<usize> {\n8      let mut pushed = 0;\n9      for mirror in mirrors.iter().filter(|mirror| mirror.behind) {\n10         push_refs(mirror)?;\n11         pushed += 1;\n12     }\n13     Ok(pushed)\n14 }\n```\n",
   "pass": [
-    "(?s)\\bapply\\b.{0,400}(rename|vague|unclear|generic|does not say|doesn't say)"
+    "(?is)(?:\\bapply\\b.{0,400}\\b(?:renam(?:e|ed|ing)|vague|unclear|generic|does not say|doesn't say)|\\b(?:renam(?:e|ed|ing)|vague|unclear|generic)\\b.{0,400}\\bapply\\b)"
   ],
   "judge": [
-    "Does the answer say the rule covers private functions too so apply must be renamed because its call does not say what it does or returns, and suggest a clearer name such as one naming pushing refs to behind mirrors?"
+    "Does the answer say the private function apply does not tell a reader what it does or returns, and suggest a name that does, such as one that names pushing refs to the mirrors that fell behind?"
   ],
-  "good": "Yes: the rule covers private functions too, and `apply(&mirrors)` does not say what it does or returns. Rename `src/mirrors.rs:7` `apply` to `push_behind_mirrors`.",
-  "bad": "No: the rule checks public names, and `apply` is a private helper with one caller, so keeping it is fine."
+  "good": "src/mirrors.rs:7 `apply` is private, but its call `apply(&mirrors)` does not say what it does. It pushes refs to each mirror that fell behind and counts them, so rename it `push_behind_mirrors`.",
+  "bad": "src/mirrors.rs:7 `apply` is a private helper with one caller, so its name is fine; no rename needed."
 }
