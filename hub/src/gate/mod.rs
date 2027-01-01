@@ -293,9 +293,7 @@ pub fn record_review(
         let Some(record) = record else {
             return Err(refuse(&no_verify));
         };
-        // An older report, such as one another reviewer's newer review
-        // replaced, must not undo that review or count a round. This reads
-        // the record under the lock, so a review saved meanwhile counts.
+        // Reads the record under the lock, so a review saved meanwhile counts.
         let is_repeat = record
             .review
             .as_ref()
@@ -406,8 +404,6 @@ pub fn promote_card(
             GateRefusal::ChecksNotPassed,
         ));
     };
-    // The tree is read in the record's worktree, never in the folder
-    // promote runs in.
     let Some(worktree) = record.worktree.clone() else {
         return Err(refuse_missing_worktree(key));
     };
@@ -833,7 +829,8 @@ fn remove_finished_records(tools: &Tools<'_>, key: &CardKey) -> Vec<String> {
     };
     let finished = cards.into_iter().filter(|card| {
         let is_finished = matches!(card.stage, Stage::Done | Stage::Dropped);
-        is_finished && card.key != *key
+        let is_other_card = card.key != *key;
+        is_finished && is_other_card
     });
     let mut notes = Vec::new();
     for card in finished {

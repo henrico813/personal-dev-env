@@ -130,7 +130,8 @@ pub fn run_read(
 /// adds a `worktree not recorded` line. A report with no review block
 /// from a session whose name starts with a card key adds the session to
 /// the card's gate record, when the card has one. A card review session
-/// is never added, so its review is not refused as a worker's.
+/// is never added, even after a question with no review block, so its
+/// review is not refused as a worker's.
 ///
 /// # Errors
 ///
@@ -200,14 +201,15 @@ pub fn run_report(
     if let Some(message) = git_failure {
         lines.push(format!("worktree not recorded: {message}"));
     }
-    // A reviewer must stay out of the workers or the gate would refuse
-    // its review, also after it sent a question with no review block.
-    if let Some(key) = CardKey::find_in_name(name.as_str())
+    let card_key = CardKey::find_in_name(name.as_str());
+    if let Some(key) = card_key
         && is_worker_report
-        && let Err(error) = add_reporter_to_gate_record(tools, &key, &name)
     {
-        let line = format!("{} worker not added to gate record: {error}", key.as_str());
-        lines.push(line);
+        let added = add_reporter_to_gate_record(tools, &key, &name);
+        if let Err(error) = added {
+            let line = format!("{} worker not added to gate record: {error}", key.as_str());
+            lines.push(line);
+        }
     }
     Ok(Outcome { lines })
 }
@@ -224,10 +226,11 @@ fn add_reporter_to_gate_record(
     }
     gate_record::update_gate_record(tools.state_folder, key, |record| {
         let worker = name.as_str().to_owned();
-        if let Some(record) = record
-            && !record.workers.contains(&worker)
-        {
-            record.workers.push(worker);
+        if let Some(record) = record {
+            let has_worker = record.workers.contains(&worker);
+            if !has_worker {
+                record.workers.push(worker);
+            }
         }
         Ok(())
     })
