@@ -5,6 +5,7 @@
 //! and `run_with_input(command, folder, input)` functions to understand the
 //! module.
 
+mod conditions;
 mod docstrings;
 mod go;
 mod line_comments;
@@ -22,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use tree_sitter::{Language, Node};
 
-use crate::shared::comments::{CommentStyle, Definition};
+use crate::shared::comments::{BodyLines, CommentStyle, Definition, LongCondition};
 use crate::shared::style_rules::Rule;
 use crate::shared::{Error, ErrorCode};
 
@@ -71,6 +72,13 @@ pub trait LanguageRules {
     fn list_definitions(&self, _file: &Path, _root: Node, _source: &str) -> Vec<Definition> {
         Vec::new()
     }
+    /// Returns each `if`, `while` and ternary condition that joins two or
+    /// more parts and has a part with no name.
+    fn list_long_conditions(&self, root: Node, source: &str) -> Vec<LongCondition>;
+    /// Returns the first line inside each function, method, struct, union and
+    /// class, leaving out tests, since the skill asks for a comment above each
+    /// step of a long test.
+    fn list_body_lines(&self, file: &Path, root: Node, source: &str) -> Vec<BodyLines>;
     /// Returns true for a file with the marker its generator writes.
     fn is_generated(&self, _source: &str) -> bool {
         false
@@ -94,6 +102,11 @@ pub trait LanguageRules {
     /// Returns true for a comment node that a cut could turn into different
     /// code, such as one inside a macro call.
     fn is_keep_only(&self, comment: Node, source: &str) -> bool;
+    /// Returns true when the comment describes the whole module rather than
+    /// the item below it, such as Rust's `//!`, `/*!` or `#![doc = ...]`.
+    fn is_module_doc(&self, _text: &str) -> bool {
+        false
+    }
     /// Returns each code example in a comment that the language's doc tool
     /// reads as code, in order, or none in a language without them.
     fn list_doc_tests(&self, _text: &str) -> Vec<String> {
@@ -141,6 +154,18 @@ fn run_with_input(command: &[&str], folder: &Path, input: &str) -> Result<String
 
 fn is_inside(node: Node, kinds: &[&str]) -> bool {
     successors(node.parent(), Node::parent).any(|outer| kinds.contains(&outer.kind()))
+}
+
+/// Returns the first line, counting from 1, that holds more than spaces after
+/// row `after` and before row `before`, or `None` when there is none.
+fn find_first_filled_line(source: &str, after: usize, before: usize) -> Option<usize> {
+    source
+        .lines()
+        .enumerate()
+        .take(before)
+        .skip(after + 1)
+        .find(|(_, line)| !line.trim().is_empty())
+        .map(|(row, _)| row + 1)
 }
 
 /// Returns `node` and each parent that starts where it does, innermost

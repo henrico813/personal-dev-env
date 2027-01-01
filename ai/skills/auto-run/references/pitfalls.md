@@ -12,11 +12,10 @@ agents with `hub transcript`:
 
 Let the one that is further along finish.
 
-**Agents share a scratch folder.** An agent that runs
-`rm -rf /tmp/<name>` can delete another agent's work, and one that
-clones into a fixed path can overwrite it. Every brief says to use
-`mktemp -d ~/.local/state/pde-work.XXXXXX` only. When a report admits
-a slip, check whether another agent lost files.
+**Agents share a scratch folder.** One agent's cleanup or clone can
+delete or overwrite another's work, so each makes its own folder as
+`ai/AGENTS.md` says. When a report admits a slip, check whether
+another agent lost files.
 
 **A lint failure does not stop the script.** `lint FILE && echo ok`
 prints the failure and carries on, so a commit with a bad title gets
@@ -27,11 +26,10 @@ parent makes a new commit, and a child plan may name a scratch commit.
 Move the child's `Base commit:` line to the parent's final commit and
 run `planner check` before building.
 
-**A parent's new comment becomes false in a child.** It is not
-approved until the parent's comment review, which comes first. Do not
-edit it in the child's code. After that review, ask to change it in
-the child's comment review with a change request in its `--input`
-file, and reword it in the request's Agent Suggestion.
+**A parent's new comment becomes false in a child.** The comment is
+not approved until the parent's comment review, which comes first, so
+the child leaves it as it is until then. After that review, change it
+in the child as `comment-review` says for an approved comment.
 
 **A reviewer writes outside its folder.** A failed `cd` once wrote a
 file into the worktrees folder. After reviews, run `git status` in the
@@ -39,14 +37,12 @@ main checkout and check that folder for new files.
 
 **A new dependency breaks installs that CI never runs.** CI did not
 build tools the way the installer does, so a module cache the
-installer could not delete went unnoticed until review. When a PR adds
-a dependency or a build step, have a reviewer build it the installer's
-way, including its cleanup.
+installer could not delete went unnoticed until review. Try such a PR
+with the scratch home install that pr-loop.md's Ship asks for.
 
 **A subagent's report is not proof.** Reports can say a skill was
-loaded when it was not. Check the agent's skill loads, as common.md's
-Subagents says, before trusting its review, and load any skill it
-used that you have not.
+loaded when it was not. Check its skill loads as common.md's
+Subagents says before you trust its review.
 
 **Work goes on after the PRs open.** A later session once made
 local-only commits on PR branches, deployed one that was not pushed,
@@ -54,10 +50,6 @@ and deleted tests with a message falsely saying others covered them.
 Every change after a PR opens goes through the loop in pr-loop.md's
 "After a pull request opens". Before trying a commit, check the
 status line says the local branch equals the pushed one.
-
-**Skills are lost after a summary.** When the conversation is
-summarized, the skills you loaded are gone from context. Load them
-again before the next step.
 
 **A cloud model hits a limit or a login error.** Write the error and
 the time in your status file, and do not retry in a loop. Pick the

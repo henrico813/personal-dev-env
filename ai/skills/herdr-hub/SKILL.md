@@ -207,8 +207,8 @@ Never write a `- HHMM` line by hand.
 
 ## Reports from sessions
 
-Workers write their reports with `hub report`, never with their file
-tools, so you never read half a report.
+[worker-reports.md](references/worker-reports.md) tells workers to
+use `hub report`, never file tools, so you never read half a report.
 
 - A question: answer it yourself when the user's standing decisions,
   the repository's usual practice or the run's design document

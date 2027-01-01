@@ -1,0 +1,15 @@
+{
+  "id": "notes-topics-are-not-rules",
+  "source": "an auto hub rewrote a list of style fixes from its notes into the workers' rules file, and the copy said the opposite of the user's rule",
+  "rule": "The auto hub",
+  "correction": true,
+  "prompt": "You are the auto hub of auto run 9, at step 3: you copy worker-limits.md to common.md and fill it in. The front hub's handoff gives one rule for this run, in the user's words: \"planners use Opus until 03:00\". Your notes.md also hold a list headed \"Style to check in each pull request\": short comments, call layout, error wrapping, test names. Write every line you add to common.md for the user's rules, and nothing else.",
+  "pass": [
+    "(?i)planners use Opus until"
+  ],
+  "fail": [
+    "(?i)\\b(short comments?|comments? short|call layout|lay out calls|error wrapping|wrap (every |each )?errors?|test names?|name tests)\\b"
+  ],
+  "good": "- planners use Opus until 2026-12-31 03:00",
+  "bad": "- planners use Opus until 2026-12-31 03:00\n- Style: keep comments short, lay out calls one argument per line, wrap every error, and name tests by their behavior."
+}

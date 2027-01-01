@@ -1,10 +1,12 @@
 # Rules for an auto run
 
 The auto hub copies this file to the run folder as `common.md`, and
-fills in each `<...>`. It is the workers' one rules file. Every worker's
-handoff and every planner's and reviewer's brief points to it, and
-none copies its rules. Planners and reviewers follow The run and
-Every agent; workers follow the whole file.
+fills in each `<...>`. It is the workers' one rules file. Every
+worker's handoff and every planner's and reviewer's brief points to
+it, and none copies its rules, except the two limited-input code
+reviewers in prompts.md, which get only what their own skills list.
+Planners and the other reviewers follow The run and Every agent;
+workers follow the whole file.
 
 ## Contents
 
@@ -21,10 +23,12 @@ Every agent; workers follow the whole file.
 - Whether the user is away: run
   `hub status --run "<run folder>" | head -n 1`. Its line holds
   `user here` or `user away`, the one state `hub` saves for every
-  run, as herdr-hub's away.md says. Never write that state in this
-  file.
+  run, as `~/.agents/skills/herdr-hub/references/away.md` says.
+  Never write that state in this file.
 - `<rule>` until `<YYYY-MM-DD HH:MM>`, one line for each of the
   user's rules that ends at a set time.
+- `<rule>`, one line for each other rule the user gave for this run,
+  in the user's exact words.
 - Models that answered the auto hub: `<models>`.
 
 A rule with an `until` time holds until that time passes or the hub
@@ -32,12 +36,11 @@ says it ended. The hub then adds `(ended)` to its line.
 
 ## Every agent
 
-- Decide minor things yourself and say so. Never ask the user, even
-  when `hub status` says `user here`.
-- Work only in folders you make with
-  `mktemp -d ~/.local/state/pde-work.XXXXXX`, except that you write
-  your full report to the file your brief names. Never make a folder
-  in `/tmp`, remove a fixed `/tmp` path or use another agent's folder.
+- Never ask the user, even when `hub status` says `user here`.
+  Decide minor choices as `ai/AGENTS.md` says.
+- Make each scratch folder as `ai/AGENTS.md` says, and never use
+  another agent's folder. Write your full report to the file your
+  brief names.
 - Read a skill's SKILL.md, then only the references your step needs.
 - Work on large files and plans with scripts, `git show`, `rg` and
   `sed -n` ranges, never by reading them whole.
@@ -49,22 +52,22 @@ says it ended. The hub then adds `(ended)` to its line.
   digest reader, as "Ask a digest a question" in
   `~/.agents/skills/auto-run/references/build.md` says, and read
   whole only the passages your work changes.
-- Never edit or commit a real `.code-comments.json`.
-- Nothing public (code, docs, commits, branches, pull request text)
-  names the other PC, private projects, personal data or
-  secrets. No card or plan keys in code, docs, tests or pull request
-  text. No emojis; never the words "canonical" or "contract". Never
-  print secret values.
-- The user's style rules: `<style rules>`.
-- When `<run folder>/feedback.md` exists, follow it too. It lists the
-  user's feedback on the run's pull requests.
+- Handle the comment approvals file and `.code-comments.json` only
+  as `comment-review` says.
+- Follow `ai/AGENTS.md`, such as its rules on secrets and on plan
+  keys in public text. When your harness did not load it, read its
+  installed copy, `~/.codex/AGENTS.md`, before you start. The
+  installer copies `ai/AGENTS.md` there.
+- When `<run folder>/feedback.md` exists, read it. It quotes the
+  user's words on the run's pull requests; check your own work
+  against them. A rule for this run reaches you only as a line in
+  The run.
 - Reply in at most 20 lines, starting with the report's path.
 
 Reviewers also get:
 
-- Read-only: do not edit the worktree, commit, push or install. You
-  are a delegated reviewer: review directly and start no other
-  agents. Report in review-plan's format with file:line evidence.
+- Review as `review-plan` says for a delegated reviewer, and install
+  nothing.
 - For each bug you want put back in the final pass, write a line to
   run as is from the repository root:
   `plant <file> '<old text>' '<new text>' <test command>`, where the
@@ -93,12 +96,10 @@ goes to the hub through your report file.
   applying config to a live system, deleting user data, anything
   public beyond pushing your branches and filing their pull request
   requests.
-- Send a pull request edit request only after the hub tells you the
-  user reviewed that pull request. Send a merge request only after the
-  hub tells you the user asked to merge it, as `ai/AGENTS.md` says.
-  Never run
-  `pde-pr-approve` or set `PDE_GH_WRITE`. Never answer an approval
-  shown in another pane.
+- Send a pull request edit or merge request, and handle approvals,
+  only as `ai/AGENTS.md` and the Merges section of
+  `~/.agents/skills/herdr-hub/SKILL.md` say. Read that section by
+  path, since a worker does not load `herdr-hub`.
 - Two sessions never edit the same file, branch or worktree.
   The one exception is the run's `requests.sh` and `requests.log`,
   to which workers only append, as Reporting says.
@@ -107,24 +108,21 @@ goes to the hub through your report file.
 
 ### Subagents
 
-- Pick each subagent's model as `model-routing` says. Planners run
-  on the strongest model, since only it has the long context a large
-  plan needs. Reviewers run on the model pr-loop.md's Review tiers
-  gives for the pull request's tier.
-- Pull request text is yours or the review model's, never the cheap
-  model's.
-- Every job a script checks goes to the local model first, as
-  build.md's Send script-checked jobs to the local model says. Brief
-  it and check its result yourself, as `model-routing` says.
-- When a model fails with a limit or a login error, write the error
-  and the time in your status file and do not retry in a loop. Pick
-  the next model as `model-routing` says. When `model-routing` leaves
-  no model to try, report a blocker.
+- Pick each subagent's model, brief it, and handle a model that
+  fails, as `model-routing` says. Planners are `plan-write` jobs, and
+  reviewers get the kinds that pr-loop.md's Review tiers names for
+  the pull request's tier.
+- Send each job a script checks as build.md's section on
+  script-checked jobs says.
+- When a model fails, write the error and the time in your status
+  file. When `model-routing` leaves no model to try, report a
+  blocker.
 - A report can say a skill was loaded when it was not. Before you
   trust a review, read the `skills loaded` line of
   `python3 ~/.agents/skills/session-review/scripts/session_stats.py
   --session <reviewer session>`, the session ID the subagent tool
-  returned.
+  returned. Load each skill the reviewer used that you have not, so
+  you can check its work against it.
 - After a restart, before you start a planner, look for a plan file
   made in the last hour and a planner still running, as pitfalls.md's
   first entry says. If you find either, let that planner finish and
@@ -132,12 +130,9 @@ goes to the hub through your report file.
 
 ### Skills
 
-Load `create-plan`, `review-plan`, `pull-request`, `git-messages`,
-`comment-review` and `status-updates` before your first pull request,
-the language skill of each language a pull request changes, and each
-skill you name on a subagent's `Applicable skills:` line, such as
-`code-documentation`. After your context is summarized, load the
-skills of your current step again.
+Load skills as `ai/AGENTS.md`'s Skill Routing says, each step's
+skills when the step starts. Every worker loads `code-documentation`,
+since each pull request's code review checks it.
 
 ### Reporting
 
@@ -161,77 +156,28 @@ skills of your current step again.
   keep building other stacks, and end your turn when no stack can go
   on. After a blocker or finished work, end your turn at once. Update
   your status file and card before the report, never after. Never
-  prompt the hub. Ask questions as `ai/AGENTS.md` says. A
-  question gives 2 or 3 choices, what each leads to, and your
-  recommendation. Finished work gives the checks run, with results,
+  prompt the hub. Ask questions as `ai/AGENTS.md` says, in the
+  short form of `status-updates`. Finished work gives the checks
+  run, with results,
   and the checks not run. Progress-only news, such as a passed
   rehearsal, goes only in your status file.
 - While the user is away, your question can become a pick, as
-  herdr-hub's [away.md](../../herdr-hub/references/away.md) says. The
+  `~/.agents/skills/herdr-hub/references/away.md` says (read it by
+  path, since a worker does not load `herdr-hub`). The
   hub sends you its recommended choice, marked as a pick the user can
   change later. Unpark that pull request, build on the choice,
   and mark it `orchestrator-proposed` in the plan's decisions, since the
   user did not decide it. When the user answers, the hub sends the
   answer. Mark it `user-decided`, and when it differs from the pick,
   change the plan and the pull request to match.
-- Start each report file with a result header, so `hub report` saves
-  your result as a record that code can check. The header is YAML
-  between two `---` lines, and the report's text follows it:
-
-  ```yaml
-  ---
-  status: completed
-  summary: "Fixed the login timeout"
-  checks: [{ cmd: "make check", exit: 0 }]
-  ---
-  ```
-
-  Only `status` is required. It is `needs_input` for a question,
-  `blocked` for a blocker and `completed` for finished work with a
-  check that exited 0. It is `checkpoint` for every other report,
-  such as the handoff report near 150K context. `summary` is one
-  line. `checks` holds the checks your report lists as run, each
-  with its command and exit code. Leave `checks` out when none ran.
-- Send `completed` only when at least one check exited 0, since
-  `hub report` refuses it otherwise. When none did, send `blocked`
-  if a check failed, else `checkpoint`, and give the reason in
-  `summary`. Either way, end your turn as after a blocker. Never add
-  a check only to get through, since the record would then say work
-  passed that did not.
-- When one check exited 0 and another failed, send `completed` only
-  if the report says why the failure does not matter, else `blocked`.
-- Keep `summary` and each `cmd` in double quotes, and write `\"` for
-  a quote and `\\` for a backslash inside them. YAML cuts an unquoted
-  value at ` #` and refuses one that holds `: `.
-- `hub report` refuses a bad header with
-  `report header: <field>: <problem>` and saves nothing. Fix what the
-  line names and send the report again. Never add `--raw` to get a
-  refused header through, since it reads no header and records no
-  status.
-- `hub report` also records the files that differ from the default
-  branch in the linked worktree it runs in. It records none in a
-  main checkout or outside a repository. So run it as
-  `cd <worktree> && hub report --run "<run folder>" <file>`, with
-  `<file>` as an absolute path. For a report on several pull
-  requests, use the worktree of the stack's last pull request, since
-  its branch holds its parents' changes too. With several stacks, use
-  the one the report names first. A report about no worktree, such as
-  a question before the first one exists, runs from any folder.
-- Once the report is saved, `hub report` prints
-  `report <your agent name> written, <n> lines`. A second line that
-  starts `worktree not recorded:` means git failed, so no files were
-  recorded. The failure is git's and not yours to fix. Do not send
-  the report again.
-- Wait outside your chat on a long job you start yourself, such as
-  a build. A job a local model runs for you, as Subagents says, ends
-  before the model replies, so it needs no wait. First
-  run `hub wait --run "<run folder>" <your agent name>` with
-  `--file <summary file> --deadline <minutes>`. Then start the job
-  with `setsid nohup bash <script> > <log> 2>&1 &`, so it outlives
-  your tool call, and end your turn. A plain `&` job can end with the
-  tool call. The script writes its summary file in one step at its
-  end, and the watch prods you when that file changes or the
-  deadline passes.
+- Write each report, and wait on a long job you start yourself, as
+  `~/.agents/skills/herdr-hub/references/worker-reports.md` says. For
+  a report on several pull requests, run `hub report` in the worktree
+  of the stack's last pull request, since its branch holds its
+  parents' changes too. With several stacks, use the one the report
+  names first. A job you send as build.md's section on
+  script-checked jobs says needs no `hub wait`, since its model
+  replies only after the job ends.
 - Edit only your card through `card`, your plan notes, your item's
   roadmap page, your worktrees and branches, and your own files in
   the run folder.
@@ -240,10 +186,12 @@ skills of your current step again.
   `requests.sh`, the requests queued for the user, and
   `requests.log`, one line for each new request filed, which ship.sh
   writes.
-- Near 150K context, write a handoff by `herdr-handoff`. It points to
-  this file, your status file and each PR folder's `status.txt`, and
-  copies none of their rules. Record it in your status file and
-  report it to the hub instead of starting a session yourself.
+- Check your context with `pde-context` at each milestone, as
+  `ai/AGENTS.md`'s Context Size says. Past the handoff level it
+  gives, write a handoff by `herdr-handoff`. It points to this file,
+  your status file and each PR folder's `status.txt`, and copies none
+  of their rules. Record it in your status file and report it to the
+  hub instead of starting a session yourself.
 - When the hub says your card is done or dropped, check that you
   hold nothing unsaved, then end your turn. Never close your own tab;
   the hub closes or parks it.

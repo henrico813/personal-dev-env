@@ -3,19 +3,21 @@
 Fill each `<...>`. Every brief names the skills the agent must load,
 and you load them too. Start every brief with "Read <rules file>
 first and follow it for the whole task. Write your full report to
-<report file>." `<rules file>` is the run's `common.md`, from step 3
-of SKILL.md's auto hub; it holds the rules every agent gets and the
-ones reviewers also get. `<design digest>` is the PR's file from
-build.md's Write a design digest; for a card with no design, give
-the card instead and leave out the Dictionary sentence.
+<report file>.", except the two limited-input code reviewers below,
+which get only the report-file line. `<rules file>` is the run's
+`common.md`, from the auto hub's rules-file step in SKILL.md; it
+holds the rules every agent gets and the ones reviewers also get.
+`<design digest>` is the PR's file from build.md's Write a design
+digest; for a card with no design, give the card instead and leave
+out the Dictionary sentence.
 `<suites summary>` is the PR's `<PR folder>/suites.txt`, from
 build.md's Run the suites once per plan version, for the plan
 version the agent reads.
 `<Write in parts>` is the block in Write in parts below.
 `<report file>` stands for a new file in the PR folder, such as
 `<PR folder>/plan-review-1.md`. The first planner starts before that
-folder exists, so give it a file in a folder you make with
-`mktemp -d ~/.local/state/pde-work.XXXXXX`.
+folder exists, so give it a file in a scratch folder you make as
+`ai/AGENTS.md` says.
 
 ## Contents
 
@@ -32,8 +34,9 @@ folder exists, so give it a file in a folder you make with
     Applicable skills: create-plan, <domain skills>,
     code-documentation, behavior-focused-testing. Load each first and
     report any that are unavailable. Follow create-plan's "When you
-    are a delegated agent" section. Read `Projects/AGENTS.md` in the
-    vault before writing there.
+    are a delegated agent" section. Read the vault's rules as
+    `ai/AGENTS.md`'s Planning Docs says, and the repository's own
+    `AGENTS.md`.
 
     Base: <branch> at <full commit>; for a child of an unbuilt
     parent, the commit of the parent's planned tree. Read: <roadmap
@@ -93,8 +96,9 @@ this. Repeat until a report has no `Left:` line.
     Applicable skills: create-plan, <domain skills>,
     code-documentation, behavior-focused-testing. Load each first and
     report any that are unavailable. Follow create-plan's "When you
-    are a delegated agent" section. Read `Projects/AGENTS.md` in the
-    vault before writing there.
+    are a delegated agent" section. Read the vault's rules as
+    `ai/AGENTS.md`'s Planning Docs says, and the repository's own
+    `AGENTS.md`.
 
     The planner before you stopped at its context limit. What is
     left: <the Left: list>. Read <roadmap page or card> and <parent
@@ -120,7 +124,9 @@ Each other reviewer gets `review-plan` and its own skill, such as
 
     Review an implementation plan as a fresh reviewer.
     Applicable skills: review-plan, <domain skills>,
-    code-documentation, behavior-focused-testing.
+    code-documentation, behavior-focused-testing. Read the vault's
+    rules as `ai/AGENTS.md`'s Planning Docs says, and the
+    repository's own `AGENTS.md`.
 
     Plan: <path> (base on its `Base commit:` line).
     Design: <design digest>. Test results: <suites summary>.
@@ -140,7 +146,9 @@ reviewer covers several skills, name each on its Applicable skills
 line and give it each skill's focus:
 
     Review a code change before its pull request opens.
-    Applicable skills: review-plan, <this skill>.
+    Applicable skills: review-plan, <this skill>. Read the vault's
+    rules as `ai/AGENTS.md`'s Planning Docs says, and the
+    repository's own `AGENTS.md`.
 
     Change: branch <branch>, worktree <path>, `git diff <parent>
     HEAD`. Plan: <path>. Known: <findings to ignore, and why>.
@@ -148,27 +156,33 @@ line and give it each skill's focus:
 
     Focus: <see below>.
 
-- `review-plan` with the language skills: idiom, names, error
-  handling, package boundaries, the race detector or type checker
-  results in the suites summary, and `plant` lines for claims the
-  plan's lines miss. For T2 and T3, also data safety: rehearse the
-  change by hand with a scratch home and state folder. Can the
-  user's data be lost, sent twice, or changed unseen?
-- `code-documentation`: every comment and doc line added or touched,
-  as keep, shorten (with the exact text) or cut, with a reason. Text
-  in touched code that became false, and approved text that needs a
-  reword. Never ask to cut a Python docstring's Google-style `Args:`,
-  `Returns:` or `Raises:` sections.
-- `behavior-focused-testing`: for each test, the bug it catches and
-  whether that bug is likely or costly. Low-value tests are required
-  corrections, and so is untested behavior that is likely and costly.
-  To delete a test, name it and the test that still covers its
-  behavior.
+- `review-plan` with the language skills: all of `review-plan`'s
+  checks and each language skill's, with the race detector or type
+  checker results in the suites summary, and `plant` lines for claims
+  the plan's lines miss. T2 and T3 reviews are risky, so this
+  reviewer also does the hand rehearsal in a scratch home that
+  `review-plan`'s Step 3 asks of a risky code review.
+- `code-documentation` with the language skills: all of
+  `code-documentation`'s checks on the code and tests the change adds
+  or touches, such as code shape, function names, comments and docs,
+  and each language skill's docstring rules. Give the exact text for
+  each change you ask for.
+- `behavior-focused-testing`: the naming-mismatch and low-value
+  checks in section 5 of `behavior-focused-testing`, and untested
+  required behavior.
 
-The `code-documentation` and `behavior-focused-testing` reviewers
-count as their skills' fresh checks only if they never see the plan
-or the design. Leave `Plan: <path>` out of their briefs. Give the
-`behavior-focused-testing` reviewer the task in two sentences instead.
+The `code-documentation` and `behavior-focused-testing` reviewers get
+only what their own skills list, since each skill gives its fresh
+reviewer the code and tests, not the plan or the run's constraints.
+Leave out of their briefs `<rules file>`, `review-plan`, the sentence
+on the vault's and the repository's rules, `Plan: <path>`, `Known:`
+and `Test results:`. Keep only the report-file line, the run's safety
+limits (read-only, install nothing, start no other agents, never ask
+the user, run no whole test suite or linter, and reply in at most 20
+lines starting with the report path), and the inputs their skills
+name: `review-plan`'s Step 3 for `code-documentation`, and section 5
+of `behavior-focused-testing` for the test reviewer (with the task in
+two sentences).
 
 ## Revision message
 
@@ -180,8 +194,9 @@ out the part in brackets.
     Applicable skills: create-plan, <domain skills>,
     code-documentation, behavior-focused-testing. Load each first and
     report any that are unavailable. Follow create-plan's "When you
-    are a delegated agent" section. Read `Projects/AGENTS.md` in the
-    vault before writing there.
+    are a delegated agent" section. Read the vault's rules as
+    `ai/AGENTS.md`'s Planning Docs says, and the repository's own
+    `AGENTS.md`.
 
     [<Plan> is built: branch <branch>, HEAD <commit>. Do not touch
     the worktree.] Revise the plan only, and apply only the items

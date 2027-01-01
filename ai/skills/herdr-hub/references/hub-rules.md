@@ -27,6 +27,11 @@ Add a rule with the text, no leading `- `, and a tag from
 
     hub rules add --run "<run folder>" "keep app logs for a day (until: never)"
 
+Write the rule in the user's exact words, and add only its tag,
+since a rule in your own words can change what it means. A list of
+topics, such as things to check, is not a rule, so add no rule from
+one.
+
 Change live rule N, or end it:
 
     hub rules change --run "<run folder>" N "new text (until: never)"
