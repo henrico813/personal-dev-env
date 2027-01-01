@@ -3,7 +3,7 @@
 //! An ask is one question to the user about one change, which pdev's
 //! `request` puts to the user. `hub rules` and `hub goals` ask this way.
 //! Read `find_or_store_ask` first, then `send_ask_to_program` and
-//! `forget_waiting_ask`. Until its last answer is read, a rerun of the same
+//! `forget_ask_after_last_answer`. Until its last answer is read, a rerun of the same
 //! command by the same agent hands the same bytes to `request` again, which
 //! finds the saved request by them and reads its answer.
 
@@ -18,14 +18,13 @@ use super::adapters::{ProgramResult, run_request_program};
 use crate::external::requests::REQUEST_EXPIRY;
 use crate::sessions::facts;
 use crate::shared::run_folder::{take_file_lock, write_file_whole};
-use crate::shared::{HubError, Tools};
+use crate::shared::{HubError, Outcome, Tools};
 
-/// Goes before the tool's name, and asks again after a run that failed and
-/// changed nothing.
+/// Asks again after a run that failed and changed nothing.
 const RETRY_OPTION: &str = "--retry";
 
-/// Where one command keeps its waiting asks, such as `rules-waiting.json`
-/// in a hub's run folder.
+/// Where the commands of one tool, such as `hub rules`, keep their
+/// waiting asks.
 pub(crate) struct AskFiles<'a> {
     pub(crate) folder: &'a Path,
     /// The file that holds the waiting asks, which only hub writes.
@@ -52,12 +51,10 @@ struct WaitingFile {
 }
 
 /// One ask whose last answer has not been read. A rerun of the same
-/// `command_words`, such as `end 2`, by the same `asker` hands
-/// `filed_text` over again, so it reads the answer of this ask and looks
-/// nothing up again. `asker` is the agent name Herdr gives the session
-/// that asked, or `None` when hub could not find it. `filed_text` holds
-/// the change and the token of the ask, and the approval program finds
-/// the request again by its bytes.
+/// `command_words`, such as `remove Demo 2`, by the same `asker` hands
+/// `filed_text` over again and reads this ask's answer. `asker` is the
+/// agent name Herdr gives the session that asked, or `None` when hub
+/// could not find it.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct WaitingAsk {
     asker: Option<String>,
@@ -85,18 +82,16 @@ impl<T> StoredAsk<T> {
 /// Returns the waiting ask of the same command words and agent, or stores
 /// a new one that `make_new` builds and checks. `make_new` returns the text
 /// to file and any value the caller keeps. The new ask is stored before the
-/// user is asked, so a rerun finds it even after this run is killed. The
-/// lock is held throughout, so two runs never store one ask twice. Herdr
-/// is asked for the agent's name before the lock is taken, since it can
-/// be slow.
+/// user is asked, so a rerun finds it even after this run is killed.
 ///
 /// # Errors
 /// Returns what `make_new` returns, and `HubError::Usage` for a waiting file
-/// that is not what hub writes there.
+/// that is not what hub writes there, or for `retry` with no waiting ask.
 pub(crate) fn find_or_store_ask<T>(
     tools: &Tools<'_>,
     files: &AskFiles<'_>,
     command_words: String,
+    retry: bool,
     now: &Zoned,
     make_new: impl FnOnce() -> Result<(String, T), HubError>,
 ) -> Result<StoredAsk<T>, HubError> {
@@ -112,6 +107,14 @@ pub(crate) fn find_or_store_ask<T>(
         .cloned();
     let stored = match earlier {
         Some(entry) => StoredAsk::Earlier(entry),
+        None if retry => {
+            return Err(HubError::Usage(format!(
+                "--retry found no earlier question of this command to ask again; it works \
+                 only after exit 5. Run {} to read the numbers, then run the command \
+                 without --retry.",
+                files.list_command
+            )));
+        }
         None => {
             let (filed_text, kept) = make_new()?;
             let entry = WaitingAsk {
@@ -156,10 +159,28 @@ pub(crate) fn send_ask_to_program(
     run_request_program(program, &args, folder, filed)
 }
 
+/// Returns `answer`, and first forgets the ask when `is_last_answer`, so
+/// the same words then make a new ask. A failed write of the waiting file
+/// only makes a rerun read the same answer again, so `answer` wins over it.
+pub(crate) fn forget_ask_after_last_answer(
+    files: &AskFiles<'_>,
+    entry: &WaitingAsk,
+    answer: Result<Outcome, HubError>,
+    is_last_answer: bool,
+) -> Result<Outcome, HubError> {
+    let forgotten = if is_last_answer {
+        forget_waiting_ask(files, entry)
+    } else {
+        Ok(())
+    };
+    let outcome = answer?;
+    forgotten.map(|()| outcome)
+}
+
 /// Forgets an ask whose last answer was read, found by its filed text,
 /// which the token makes its own. It works under the lock, so two
 /// commands never drop each other's ask.
-pub(crate) fn forget_waiting_ask(files: &AskFiles<'_>, entry: &WaitingAsk) -> Result<(), HubError> {
+fn forget_waiting_ask(files: &AskFiles<'_>, entry: &WaitingAsk) -> Result<(), HubError> {
     let _lock = take_file_lock(&files.folder.join(files.lock))?;
     let mut asks = read_waiting_asks(files)?;
     asks.retain(|ask| ask.filed_text != entry.filed_text);

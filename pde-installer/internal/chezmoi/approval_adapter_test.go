@@ -54,6 +54,12 @@ var adapterFiles = []struct {
 		args:    []any{"approval-adapter"},
 	},
 	{
+		file:    "hub-goals.json.tmpl",
+		tool:    "hub-goals",
+		program: "hub",
+		args:    []any{"approval"},
+	},
+	{
 		file:    "hub-rules.json.tmpl",
 		tool:    "hub-rules",
 		program: "hub",

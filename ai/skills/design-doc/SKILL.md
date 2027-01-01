@@ -33,10 +33,10 @@ doc's index, to the path you were given. Write each part, one of the
 doc's other pages, beside it. Step 4 says which pages to write. Do
 not start reviewers. Whoever gave you the task starts the fresh
 review that follows Step 5. Report only the open questions that pass
-the test in Step 2, each with its example and your recommendation. Skip
-Step 6, and give the doc's `project` and the whole paths of its main
-page and Building It and Tickets page in your report. Whoever
-delegated to you runs Step 6 once the user says the doc is done.
+the test in Step 2, each with its example and your recommendation.
+Skip Step 6, since the agent that talks to the user runs it. Report
+the doc's `project` and the paths of the main page and the Building It
+and Tickets page.
 
 Write the doc in parts, one part per writer. After each section you
 finish, run `pde-context --context`. It prints your context, such as
@@ -324,43 +324,25 @@ skill. Fix each item in its Required Corrections list. Then present
 the final version to the user. Flag any unresolved tensions, and any
 open questions that pass the test in Step 2.
 
-### Step 6: Offer the doc as a project goal
+### Step 6: Add the doc as a project goal
 
-Do this step once the user says the final version from Step 5 is
-done, or asks for no more changes, so the user never approves a
-draft as a goal. A project's goal notes are the design docs and
-roadmaps listed in its row of `~/.config/pde/hub-projects.toml`. The
-`hub groom` command reads each one whole to suggest new kanban cards
-and changes to the project's draft cards. It follows no link, so
-offer both the main page, which says what the design is, and the
-Building It and Tickets page, which holds the tickets.
+A goal is a page that `hub groom` reads whole when it suggests card
+changes for a project, so the project's cards follow the design. It
+follows no link, so add both the main page and the Building It and
+Tickets page. Once the user says the final version is done, run this
+for each page, with the doc's `project` and the page's whole path:
 
-`hub goals add` is the offer. It asks for the user's approval itself,
-in the Herdr popup or as a question on the phone, and adds the goal
-only after a yes. So do not ask in chat first, since the user would
-then answer twice.
+```bash
+hub goals add "<project>" "<page path>"
+```
 
-1. Run `hub goals`. It prints one `Name: N goals` line per project,
-   then one numbered line per goal note. Skip the rest of this step
-   for both pages, and tell the user why in one line, when `hub goals`
-   fails, such as when the shell says `hub` is not found, or when no
-   printed name is the `project` of the doc's frontmatter.
-2. Run the command below for the main page, then for the Building It
-   and Tickets page, whatever the first run's exit. Use the printed
-   name and the page's whole path, quoted:
-
-   ```bash
-   hub goals add "<Project>" "<page path>"
-   ```
-
-3. Tell the user each page's result in one line. Exit 0 prints the goal
-   it added. Exit 2 with "already lists" means the goal is there; go on.
-   Exit 3 means no answer yet: say the question waits in the popup, keep
-   it in each later update as `status-updates` says, and run the same
-   command again when the user's next message comes. It then reads that
-   same answer and asks nothing new. Exit 4 means the user said no, so
-   leave it. Any other exit prints what went wrong and what to do: pass
-   that line on to the user and follow it.
+The command asks the user in the Herdr popup or on the phone, so do
+not ask in chat first. Tell the user each result in one line, such as
+added, declined or already a goal. Exit 3 means no answer yet: list
+the question in each update, as `status-updates` says, and after the
+user's next reply run the same command again, which reads the same
+answer and asks nothing new. On any other failure, pass on the line
+it prints and go on.
 
 ## Common Mistakes
 

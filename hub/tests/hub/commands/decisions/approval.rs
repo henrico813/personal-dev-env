@@ -894,3 +894,50 @@ fn goal_change_keeps_layout_and_reports_change() {
     assert_eq!(removed["output"], "goals of Demo: removed DESIGN-Demo");
     assert_eq!(fs::read_to_string(&projects_file).unwrap(), original);
 }
+
+/// In a goals list written one goal per line, each comment must stay on
+/// its own goal's line after an add or a remove, since the user reads
+/// the comment as a note on that goal.
+#[test]
+fn goal_change_keeps_comments_on_their_goals() {
+    let test_tools = TestTools::new();
+    let folder = make_folder(&test_tools, "notes");
+    let [first, second, added] = ["A", "B", "C"].map(|name| {
+        let note = folder.join(format!("DESIGN-{name}.md"));
+        fs::write(&note, "# Note\n").unwrap();
+        note.display().to_string()
+    });
+    let projects_file = test_tools.path().join("hub-projects.toml");
+    let listed = format!(
+        "[project.Demo]\nrepo = \"/srv/demo\"\ngoals = [\n  \"{first}\", # main design\n  \"{second}\", # roadmap\n]\n"
+    );
+    fs::write(&projects_file, &listed).unwrap();
+    let run_both_steps = |action: &str, goal: &str| {
+        let request = json!({"project": "Demo", "goal": goal, "ask": "0123456789abcdef"});
+        let prepared = call_adapter_in(test_tools.path(), &folder, Prepare, action, request);
+        let payload = prepared["payload"].clone();
+        call_adapter_in(test_tools.path(), &folder, Run, action, payload);
+        fs::read_to_string(&projects_file).unwrap()
+    };
+
+    let after_add = run_both_steps("add-goal", &added);
+    let after_removing_first = run_both_steps("remove-goal", &first);
+    let after_removing_last = run_both_steps("remove-goal", &added);
+
+    assert_eq!(
+        after_add,
+        format!(
+            "[project.Demo]\nrepo = \"/srv/demo\"\ngoals = [\n  \"{first}\", # main design\n  \"{second}\", # roadmap\n  \"{added}\",\n]\n"
+        )
+    );
+    assert_eq!(
+        after_removing_first,
+        format!(
+            "[project.Demo]\nrepo = \"/srv/demo\"\ngoals = [\n  \"{second}\", # roadmap\n  \"{added}\",\n]\n"
+        )
+    );
+    assert_eq!(
+        after_removing_last,
+        format!("[project.Demo]\nrepo = \"/srv/demo\"\ngoals = [\n  \"{second}\", # roadmap\n]\n")
+    );
+}

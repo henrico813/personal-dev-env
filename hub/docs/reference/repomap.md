@@ -107,7 +107,7 @@ src/
 │   │   ├── change.rs            Asks the user before a rule changes.
 │   │   ├── import.rs            Does the work of `hub rules import`.
 │   │   └── mod.rs               Does the work of `hub rules` and `hub rules prune`.
-│   ├── adapters.rs              Runs `hub approval`, the adapter of the tool `hub-rules`.
+│   ├── adapters.rs              Runs `hub approval`, the adapter of hub's approval tools.
 │   ├── approval_asks.rs         Keeps each approval ask until hub reads its last answer.
 │   ├── asking.rs                Does the work of `hub ask` and `hub answer`.
 │   ├── briefing.rs              Prints the briefing, everything that waits on the user.

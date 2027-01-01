@@ -1,9 +1,9 @@
 //! Asks the user before a rule changes. It does the work of
 //! `hub rules add`, `change` and `end`. An ask is one question to the
 //! user about one change. Read `run_rule_change` first, then
-//! `find_or_store_rule_ask`. The `approval_asks` module keeps each ask until its
-//! last answer is read. `hub rules import` with no run folder asks the
-//! same way, once, about every rule that has no approval.
+//! `find_or_store_rule_ask`. The `approval_asks` module keeps each ask
+//! until its last answer is read. `hub rules import` with no run folder
+//! asks the same way, once, about every rule that has no approval.
 //!
 //! pdev's `request` program puts the question to the user. It starts
 //! `hub approval prepare` to check a change and build its card, and
@@ -25,7 +25,7 @@ use super::import::find_unapproved_rules;
 use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, read_sorted_rules};
 use crate::decisions::adapters::{describe_wait, join_program_lines};
 use crate::decisions::approval_asks::{
-    self, AskFiles, StoredAsk, WaitingAsk, forget_waiting_ask, make_ask_token,
+    self, AskFiles, StoredAsk, WaitingAsk, forget_ask_after_last_answer, make_ask_token,
     make_damaged_file_error, send_ask_to_program,
 };
 use crate::shared::Outcome;
@@ -230,15 +230,7 @@ pub fn run_rule_change(
             false,
         ),
     };
-    let forgotten = if is_last_answer {
-        forget_waiting_ask(&files, &ask.entry)
-    } else {
-        Ok(())
-    };
-    // The answer matters more than a failed write of the waiting file, which
-    // only makes a rerun read the same answer again.
-    let outcome = answer?;
-    forgotten.map(|()| outcome)
+    forget_ask_after_last_answer(&files, &ask.entry, answer, is_last_answer)
 }
 
 /// Returns where the rules commands of `run` keep their waiting asks. The
@@ -265,9 +257,10 @@ fn find_or_store_rule_ask(
     retry: bool,
     now: &Zoned,
 ) -> Result<Ask, HubError> {
-    let make_new = || make_new_ask(tools, run, change, retry, now);
+    let make_new = || make_new_ask(tools, run, change, now);
+    let command_words = change.to_command_words();
     let stored =
-        approval_asks::find_or_store_ask(tools, files, change.to_command_words(), now, make_new)?;
+        approval_asks::find_or_store_ask(tools, files, command_words, retry, now, make_new)?;
     match stored {
         // Nothing is checked again here. After a yes the lines no longer
         // fit `rules.md`, and the approval program checks them itself
@@ -291,22 +284,13 @@ fn find_or_store_rule_ask(
 
 /// Builds and checks a new ask for the rule the command names today, with a
 /// new token. Returns the text to file, with its lines and what to print
-/// before the answer. `--retry` makes no new ask, since it only asks again.
+/// before the answer.
 fn make_new_ask(
     tools: &Tools<'_>,
     run: &RunFolder,
     change: &RuleChange,
-    retry: bool,
     now: &Zoned,
 ) -> Result<(String, (RuleLines, Vec<String>)), HubError> {
-    if retry {
-        return Err(HubError::Usage(
-            "--retry found no earlier question of this command to ask again; it works \
-             only after exit 5. Run hub rules to read the numbers, then run the command \
-             without --retry."
-                .to_owned(),
-        ));
-    }
     let mut lines = build_ask_lines(tools, run, change, now.date())?;
     lines.ask = Some(make_ask_token());
     let action = change.to_approval_action();

@@ -104,7 +104,7 @@ fn goal_add_asks_user_before_changing_file() {
     assert_eq!(after, before);
     assert_eq!(
         read_request_file(&test_tools, "args.txt"),
-        "hub-rules add-goal\n"
+        "hub-goals add-goal\n"
     );
     let prepared: Value =
         serde_json::from_str(&read_request_file(&test_tools, "prepared.json")).unwrap();
@@ -113,9 +113,9 @@ fn goal_add_asks_user_before_changing_file() {
     assert_eq!(prepared["payload"]["goal"], note.to_str().unwrap());
 }
 
-/// A remove must ask about the goal its number names, since the user
-/// tends to approve the card. After a yes, the command prints what
-/// `hub approval run` wrote, so the agent can tell the user.
+/// A remove must ask about the goal its number names, or the user
+/// approves removing a goal they did not mean. After a yes, the command
+/// prints what `hub approval run` wrote, so the agent can tell the user.
 #[test]
 fn goal_remove_asks_numbered_goal_prints_result() {
     let (test_tools, note) = make_goals_tools();
@@ -136,7 +136,7 @@ fn goal_remove_asks_numbered_goal_prints_result() {
     assert_eq!(lines, [written]);
     assert_eq!(
         read_request_file(&test_tools, "args.txt"),
-        "hub-rules remove-goal\n"
+        "hub-goals remove-goal\n"
     );
     let prepared: Value =
         serde_json::from_str(&read_request_file(&test_tools, "prepared.json")).unwrap();

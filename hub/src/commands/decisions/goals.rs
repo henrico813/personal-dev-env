@@ -17,9 +17,7 @@ pub enum GoalsCommand {
     /// Ask the user to add a goal
     ///
     /// Asks the user in the Herdr popup or on the phone, and adds GOAL
-    /// to the goals of PROJECT after a yes. Exit 3 means no answer yet;
-    /// run the same command again later. Any other exit above 0 prints
-    /// what to do.
+    /// to the goals of PROJECT after a yes.
     #[command(after_help = "Example: hub goals add Demo \\\n  ~/notes/DESIGN-Demo.md")]
     Add {
         /// Ask again after exit 5
@@ -30,14 +28,12 @@ pub enum GoalsCommand {
         project: String,
         /// The goal note's whole path
         #[arg(value_name = "GOAL")]
-        goal: PathBuf,
+        goal: String,
     },
     /// Ask the user to remove goal N
     ///
     /// N is the goal's number under PROJECT in hub goals. Prints the
     /// goal it names, asks the user, and takes it out after a yes.
-    /// Exit 3 means no answer yet; run the same command again later.
-    /// Any other exit above 0 prints what to do.
     #[command(after_help = "Example: hub goals remove Demo 2")]
     Remove {
         /// Ask again after exit 5
@@ -63,7 +59,7 @@ pub fn run(args: &GoalsArgs, invocation: &Invocation<'_>) -> Result<Outcome, Hub
         }) => {
             let change = GoalChange::Add {
                 project: project.clone(),
-                goal: goal.clone(),
+                goal: PathBuf::from(goal),
             };
             (change, *retry)
         }

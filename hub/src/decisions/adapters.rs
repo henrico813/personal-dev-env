@@ -1,4 +1,4 @@
-//! Runs `hub approval`, the adapter of the tool `hub-rules`.
+//! Runs `hub approval`, the adapter of hub's approval tools.
 //!
 //! pdev's `request` starts it for a change to `rules.md`, the start of an
 //! auto run and a change to a project's goals. Read `run_approval_adapter`
@@ -54,7 +54,8 @@ pub(crate) struct AdapterCall {
     protocol: u32,
     /// Picks the adapter, such as `add-rules` or `start-auto-run`.
     pub(crate) action: String,
-    /// The folder `request` ran in, which must be a hub's run folder.
+    /// The folder `request` ran in. A rules change must run in a hub's run
+    /// folder.
     pub(crate) directory: PathBuf,
     /// The ID pdev saved the request under.
     #[serde(default)]

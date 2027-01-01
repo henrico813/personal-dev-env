@@ -16,14 +16,14 @@ use std::path::{Path, PathBuf};
 use jiff::Zoned;
 
 use self::approval_adapter::{
-    GoalAction, GoalRequest, WRITTEN_START, check_goal_request, find_project_goals, name_goal,
+    GOALS_TOOL, GoalAction, GoalRequest, WRITTEN_START, check_goal_in_file, find_project_goals,
+    name_goal,
 };
 use crate::decisions::adapters::{describe_wait, join_program_lines};
 use crate::decisions::approval_asks::{
-    AskFiles, StoredAsk, find_or_store_ask, forget_waiting_ask, make_ask_token,
+    AskFiles, StoredAsk, find_or_store_ask, forget_ask_after_last_answer, make_ask_token,
     make_damaged_file_error, send_ask_to_program,
 };
-use crate::decisions::rules::RULES_TOOL;
 use crate::sessions::starting::list_project_goals;
 use crate::shared::{HubError, Outcome, Tools};
 pub(crate) use approval_adapter::{
@@ -33,7 +33,6 @@ pub(crate) use approval_adapter::{
 /// Holds each `add` and `remove` ask whose last answer has not been read,
 /// in the state folder.
 const WAITING_FILE: &str = "goals-waiting.json";
-/// Guards `WAITING_FILE`.
 const WAITING_LOCK: &str = "goals-waiting.json.lock";
 
 /// One command that asks the user to change a project's goals.
@@ -88,26 +87,22 @@ pub fn run_goals(tools: &Tools<'_>) -> Result<Outcome, HubError> {
     }
     let mut lines = Vec::new();
     for row in rows {
-        let (project, goals) = (row.name, row.goals);
-        let count = match goals.len() {
+        let count = match row.goals.len() {
             0 => "no goals".to_owned(),
             1 => "1 goal".to_owned(),
             count => format!("{count} goals"),
         };
-        lines.push(format!("{project}: {count}"));
-        let numbered = goals.iter().zip(1..);
+        lines.push(format!("{}: {count}", row.name));
+        let numbered = row.goals.iter().zip(1..);
         lines.extend(numbered.map(|(goal, number)| format!("  {number} {}", name_goal(goal))));
     }
     Ok(Outcome { lines })
 }
 
-/// Asks the user to add or remove a goal, and prints the answer. The goal
-/// changes only when the user says yes, and `hub approval` writes it.
-/// `program` is pdev's `request`, which runs in the state folder, made
-/// here when missing. Prints which goal it asks about before the answer,
-/// which may take 90 seconds.
+/// Asks the user through `program`, pdev's `request`, to add or remove a
+/// goal, and prints the answer. After a yes, `hub approval` writes it.
 ///
-/// Keeps each ask in `goals-waiting.json` in the state folder until its
+/// Each ask waits in `goals-waiting.json` in the state folder until its
 /// last answer is read. Until then, the same command from the same agent
 /// reads that answer, and `remove` does not look N up again.
 ///
@@ -135,139 +130,91 @@ pub fn run_goal_change(
         folder_name: "~/.local/state/pde",
         list_command: "hub goals",
     };
-    let make_new = || make_new_ask(tools.projects_file, change, retry);
-    let stored = find_or_store_ask(tools, &files, change.to_command_words(), now, make_new)?;
+    let make_new = || make_new_ask(tools.projects_file, change);
+    let command_words = change.to_command_words();
+    let stored = find_or_store_ask(tools, &files, command_words, retry, now, make_new)?;
+    let is_earlier = matches!(stored, StoredAsk::Earlier(_));
     let entry = stored.as_waiting_ask();
     let request: GoalRequest =
         serde_json::from_str(&entry.filed_text).map_err(|_| make_damaged_file_error(&files))?;
-    // This line comes before the answer, which may take 90 seconds.
-    let asked_about = describe_asked_goal(change, &stored, &request);
+    let asked_about = describe_asked_goal(change, is_earlier, &request);
     let mut stdout = io::stdout();
     let _ = writeln!(stdout, "{asked_about}");
     let _ = stdout.flush();
-    let tool_and_action = [RULES_TOOL, change.to_action().as_str()];
+    let tool_and_action = [GOALS_TOOL, change.to_action().as_str()];
     let result = send_ask_to_program(program, retry, folder, tool_and_action, &entry.filed_text)?;
     let exit_with = |code, next_step: String| Err(HubError::Exited { code, next_step });
-    // An ask is forgotten once its last answer is read. After that, the same
-    // words are a new ask.
-    let (answer, is_last_answer) = match result.code {
-        Some(0) if result.stdout.starts_with(WRITTEN_START) => {
+    let written = result.code == Some(0) && result.stdout.starts_with(WRITTEN_START);
+    let is_last_answer = written || matches!(result.code, Some(2 | 4 | 6));
+    let answer = match result.code {
+        Some(0) if written => {
             let lines = result.stdout.lines().map(str::to_owned).collect();
-            (Ok(Outcome { lines }), true)
+            Ok(Outcome { lines })
         }
-        Some(0) => (
-            exit_with(
-                1,
-                "the approval program ended without the result of the change, so nothing \
-                 says that a goal changed. Run hub goals to read the goals as they are now, \
-                 and ask the user to run pde-installer install."
-                    .to_owned(),
-            ),
-            false,
+        Some(0) => exit_with(
+            1,
+            "the approval program ended without the result of the change, so nothing \
+             says that a goal changed. Run hub goals to read the goals as they are now, \
+             and ask the user to run pde-installer install."
+                .to_owned(),
         ),
         Some(2) => {
             let said = join_program_lines(&result.stderr);
             let reason = said
                 .rsplit_once("refused: ")
                 .map_or(said.as_str(), |(_, r)| r);
-            (
-                exit_with(2, format!("the user was not asked, since {reason}")),
-                true,
-            )
+            exit_with(2, format!("the user was not asked, since {reason}"))
         }
-        Some(3) => {
-            let next_step = describe_wait(&result.stderr, "a change to the project's goals");
-            (exit_with(3, next_step), false)
-        }
-        Some(4) => (
-            exit_with(
-                4,
-                "the user said no, so no goal changed. Run the command again only when \
-                 the user asks for the change."
-                    .to_owned(),
-            ),
-            true,
+        Some(3) => exit_with(
+            3,
+            describe_wait(&result.stderr, "a change to the project's goals"),
         ),
-        // The ask stays, so `--retry` finds it.
-        Some(5) => (
-            exit_with(
-                5,
-                format!(
-                    "the user said yes, but the write failed and changed no file. Run hub \
-                     goals to read the goals as they are now. To ask again, run this \
-                     command with --retry.{}",
-                    quote_reason(&result.stdout)
-                ),
-            ),
-            false,
+        Some(4) => exit_with(
+            4,
+            "the user said no, so no goal changed. Run the command again only when \
+             the user asks for the change."
+                .to_owned(),
         ),
-        Some(6) => (
-            exit_with(
-                6,
-                "the write was cut off, so hub-projects.toml may have changed. Ask the \
-                 user to check its goals by hand, then run hub goals."
-                    .to_owned(),
+        Some(5) => exit_with(
+            5,
+            format!(
+                "the user said yes, but the write failed and changed no file. Run hub \
+                 goals to read the goals as they are now. To ask again, run this \
+                 command with --retry.{}",
+                quote_reason(&result.stdout)
             ),
-            true,
         ),
-        // Any other code names no answer, so it comes out as a failed program.
-        Some(code) => (
-            exit_with(
-                1,
-                format!(
-                    "the approval program failed with exit {code}, and no goal changed. Ask \
-                     the user to run pde-installer install. Then run this same command \
-                     again.{}",
-                    quote_reason(&result.stderr)
-                ),
-            ),
-            false,
+        Some(6) => exit_with(
+            6,
+            "the write was cut off, so hub-projects.toml may have changed. Ask the \
+             user to check its goals by hand, then run hub goals."
+                .to_owned(),
         ),
-        None => (
-            exit_with(
-                1,
-                "the approval program was stopped before it answered, so hub cannot tell \
-                 whether the user was asked. Run this same command again to read the \
-                 answer."
-                    .to_owned(),
+        Some(code) => exit_with(
+            1,
+            format!(
+                "the approval program failed with exit {code}, and no goal changed. Ask \
+                 the user to run pde-installer install. Then run this same command \
+                 again.{}",
+                quote_reason(&result.stderr)
             ),
-            false,
+        ),
+        None => exit_with(
+            1,
+            "the approval program was stopped before it answered, so hub cannot tell \
+             whether the user was asked. Run this same command again to read the \
+             answer."
+                .to_owned(),
         ),
     };
-    let forgotten = if is_last_answer {
-        forget_waiting_ask(&files, entry)
-    } else {
-        Ok(())
-    };
-    // The answer matters more than a failed write of the waiting file, which
-    // only makes a rerun read the same answer again.
-    let outcome = answer?;
-    forgotten.map(|()| outcome)
+    forget_ask_after_last_answer(&files, entry, answer, is_last_answer)
 }
 
 /// Builds and checks a new ask, with a new token, and returns the text to
 /// file. A number is looked up in the goals as `hub goals` numbers them
-/// now. `--retry` makes no new ask, since it only asks again.
-fn make_new_ask(
-    projects_file: &Path,
-    change: &GoalChange,
-    retry: bool,
-) -> Result<(String, ()), HubError> {
-    if retry {
-        return Err(HubError::Usage(
-            "--retry found no earlier question of this command to ask again; it works \
-             only after exit 5. Run the command without --retry."
-                .to_owned(),
-        ));
-    }
+/// now.
+fn make_new_ask(projects_file: &Path, change: &GoalChange) -> Result<(String, ()), HubError> {
     let (project, goal) = match change {
-        GoalChange::Add { goal, .. } if goal.to_str().is_none() => {
-            return Err(HubError::Usage(format!(
-                "{} is not UTF-8 text. Rename the note so its path is UTF-8, then run \
-                 this command again.",
-                goal.display()
-            )));
-        }
         GoalChange::Add { project, goal } => (project, goal.clone()),
         GoalChange::Remove { project, number } => (
             project,
@@ -279,9 +226,9 @@ fn make_new_ask(
         goal,
         ask: make_ask_token(),
     };
-    // The check above makes the goal UTF-8, so the request serializes.
-    let body = serde_json::to_value(&request).expect("UTF-8 text always serializes");
-    check_goal_request(change.to_action(), &body, projects_file).map_err(HubError::Usage)?;
+    check_goal_in_file(change.to_action(), &request, projects_file).map_err(HubError::Usage)?;
+    // clap reads `add`'s goal as UTF-8 text, and `remove` reads its goal
+    // from the TOML file, so the path serializes.
     let filed_text = serde_json::to_string(&request).expect("UTF-8 text always serializes");
     Ok((filed_text, ()))
 }
@@ -304,23 +251,18 @@ fn find_goal_by_number(
     })
 }
 
-/// Says which goal the ask is about, before its answer is read. An earlier
+/// Says which goal the ask is about, before its answer is read, which may
+/// take 90 seconds. An earlier
 /// ask names its goal by the note, since the number may name another goal
 /// by now.
-fn describe_asked_goal<T>(
-    change: &GoalChange,
-    stored: &StoredAsk<T>,
-    request: &GoalRequest,
-) -> String {
+fn describe_asked_goal(change: &GoalChange, is_earlier: bool, request: &GoalRequest) -> String {
     let name = name_goal(&request.goal);
-    match (change, stored) {
-        (_, StoredAsk::Earlier(_)) => {
-            format!("this is the answer to your earlier question about the goal {name}")
-        }
-        (GoalChange::Remove { project, number }, StoredAsk::New(..)) => {
-            format!("goal {number} of {project} is: {name}")
-        }
-        (GoalChange::Add { project, .. }, StoredAsk::New(..)) => {
+    if is_earlier {
+        return format!("this is the answer to your earlier question about the goal {name}");
+    }
+    match change {
+        GoalChange::Remove { project, number } => format!("goal {number} of {project} is: {name}"),
+        GoalChange::Add { project, .. } => {
             format!("asking the user to add {name} to the goals of {project}")
         }
     }

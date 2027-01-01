@@ -4,9 +4,8 @@
 //! Read `prepare_goal_change` first, which checks the change and builds
 //! the card the user reads, then `write_approved_goal_change`, which
 //! changes the row's `goals` in `hub-projects.toml` after the user's yes.
-//! The write keeps the user's comments and layout outside that list,
-//! since the user edits that file too. toml_edit may move a comment inside
-//! a list written over several lines. Each refusal is a `String`, the text that `request`
+//! The user edits that file too, so the write keeps the layout and the
+//! comments on other goals and outside the list. Each refusal is a `String`, the text that `request`
 //! prints.
 
 use std::fs;
@@ -20,6 +19,9 @@ use crate::decisions::adapters::{AdapterCall, CARD_WIDTH, RunFailure, cut_previe
 use crate::sessions::starting::{format_table_key, list_project_goals};
 use crate::shared::run_folder::{take_file_lock, write_file_whole};
 
+/// The tool `hub goals add` and `remove` file their requests under. Its
+/// registry file names `hub approval` as the adapter.
+pub(crate) const GOALS_TOOL: &str = "hub-goals";
 /// The action `hub goals add` files its request under.
 pub(crate) const ADD_GOAL_ACTION: &str = "add-goal";
 /// The action `hub goals remove` files its request under.
@@ -57,12 +59,10 @@ impl GoalAction {
     }
 }
 
-/// The request file that `hub goals add` and `remove` hand to `request`.
-/// The prepare step saves it again as the payload. `project` is the
-/// project's name in `hub-projects.toml`, and `goal` the note's whole
-/// path. `ask` is a new token for each ask. `request` finds a saved
-/// request by the file's bytes, so the token keeps a new ask from reading
-/// the answer of an older ask about the same goal.
+/// The request file that `hub goals add` and `remove` hand to
+/// `request`, and the payload of the approval call. `project` is the
+/// row's name in `hub-projects.toml`, `goal` the note's whole path, and
+/// `ask` the token `make_ask_token` makes.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct GoalRequest {
@@ -78,7 +78,8 @@ pub(crate) fn prepare_goal_change(
     projects_file: &Path,
 ) -> Result<Value, String> {
     let action = read_action(call)?;
-    let request = check_goal_request(action, &call.input, projects_file)?;
+    let request = read_goal_request(&call.input)?;
+    check_goal_in_file(action, &request, projects_file)?;
     let card = build_approval_card(action, &request, projects_file);
     Ok(json!({"payload": request, "card": card}))
 }
@@ -99,8 +100,8 @@ pub(crate) fn write_approved_goal_change(
     let action = read_action(call).map_err(fail_unchanged)?;
     let lock_path = projects_file.with_file_name(".hub-projects.toml.lock");
     let _lock = take_file_lock(&lock_path).map_err(|error| fail_unchanged(error.to_string()))?;
-    let request =
-        check_goal_request(action, &call.payload, projects_file).map_err(fail_unchanged)?;
+    let request = read_goal_request(&call.payload).map_err(fail_unchanged)?;
+    check_goal_in_file(action, &request, projects_file).map_err(fail_unchanged)?;
     let text = fs::read_to_string(projects_file).map_err(|error| {
         fail_unchanged(format!("cannot read {}: {error}", projects_file.display()))
     })?;
@@ -117,21 +118,25 @@ pub(crate) fn write_approved_goal_change(
     ))
 }
 
-/// Checks a request body against the projects file as it is now. Each
-/// `Err` says what is wrong and what to do next.
-pub(super) fn check_goal_request(
-    action: GoalAction,
-    body: &Value,
-    projects_file: &Path,
-) -> Result<GoalRequest, String> {
-    let request: GoalRequest = serde_json::from_value(body.clone()).map_err(|_| {
+/// Reads a request body, or returns the refusal for one that is not a
+/// goals request.
+fn read_goal_request(body: &Value) -> Result<GoalRequest, String> {
+    serde_json::from_value(body.clone()).map_err(|_| {
         "the request is not one JSON object with project, goal and ask. Run hub goals \
          add or remove, which writes the request."
             .to_owned()
-    })?;
+    })
+}
+
+/// Checks a request against the projects file as it is now. Each `Err`
+/// says what is wrong and what to do next.
+pub(super) fn check_goal_in_file(
+    action: GoalAction,
+    request: &GoalRequest,
+    projects_file: &Path,
+) -> Result<(), String> {
     let goals = find_project_goals(projects_file, &request.project)?;
-    check_goal_fits(action, &request.project, &request.goal, &goals)?;
-    Ok(request)
+    check_goal_fits(action, &request.project, &request.goal, &goals)
 }
 
 /// Returns the goals of `project` in the projects file.
@@ -194,9 +199,7 @@ fn read_action(call: &AdapterCall) -> Result<GoalAction, String> {
 }
 
 /// Returns `text` with the goal added to or taken out of the row's
-/// `goals`. Only that list changes, so comments and layout outside it
-/// stay. A row
-/// left with no goal loses its `goals` line.
+/// `goals`. A row left with no goal loses its `goals` line.
 fn change_goal_in_text(
     text: &str,
     action: GoalAction,
@@ -221,6 +224,7 @@ fn change_goal_in_text(
 }
 
 /// Appends `goal` to the row's `goals`, making the list when it is missing.
+/// In a list written one goal per line, the new goal gets its own line.
 fn add_goal_to_row(row: &mut dyn TableLike, goal: &str) -> Result<(), String> {
     let Some(item) = row.get_mut("goals") else {
         row.insert("goals", toml_edit::value(Array::from_iter([goal])));
@@ -229,22 +233,104 @@ fn add_goal_to_row(row: &mut dyn TableLike, goal: &str) -> Result<(), String> {
     let goals = item
         .as_array_mut()
         .ok_or_else(|| "the row's goals is not a list".to_owned())?;
-    goals.push(goal);
+    move_last_comment_to_trailing(goals);
+    let Some((last_line_end, after)) = split_first_line(&read_raw_text(goals.trailing())) else {
+        goals.push(goal);
+        return Ok(());
+    };
+    let last_prefix = goals.iter().last().map_or(String::new(), read_prefix_text);
+    let indent = last_prefix.rsplit('\n').next().unwrap_or_default();
+    let mut value = toml_edit::Value::from(goal);
+    value
+        .decor_mut()
+        .set_prefix(format!("{last_line_end}\n{indent}"));
+    goals.push_formatted(value);
+    goals.set_trailing(format!("\n{after}"));
     Ok(())
 }
 
 /// Takes `goal` out of the row's `goals`, and drops the line when the list
-/// is left empty.
+/// is left empty. In a list written one goal per line, the comment at the
+/// end of the goal's line goes with it, and every other comment stays on
+/// its own goal.
 fn remove_goal_from_row(row: &mut dyn TableLike, goal: &str) -> Result<(), String> {
     let goals = row
         .get_mut("goals")
         .and_then(Item::as_array_mut)
         .ok_or_else(|| "the row's goals is not a list".to_owned())?;
-    goals.retain(|listed| listed.as_str() != Some(goal));
+    move_last_comment_to_trailing(goals);
+    let found = goals
+        .iter()
+        .position(|listed| listed.as_str() == Some(goal));
+    let Some(index) = found else {
+        return Ok(());
+    };
+    let removed = goals.remove(index);
+    // The removed goal's prefix ends the line of the goal before it, and
+    // the start of the next prefix, or of `trailing`, ends the removed
+    // goal's own line.
+    let removed_prefix = read_prefix_text(&removed);
+    let line_before = removed_prefix
+        .rsplit_once('\n')
+        .map(|(start, _)| format!("{start}\n"));
+    let next_text = match goals.get(index) {
+        Some(next) => read_prefix_text(next),
+        None => read_raw_text(goals.trailing()),
+    };
+    let joined = match (line_before, split_first_line(&next_text)) {
+        (Some(line_before), Some((_, after))) => format!("{line_before}{after}"),
+        // On one line, the first goal left takes the removed goal's space.
+        _ if index == 0 => removed_prefix,
+        _ => next_text,
+    };
+    match goals.get_mut(index) {
+        Some(next) => next.decor_mut().set_prefix(joined),
+        None => goals.set_trailing(joined),
+    }
     if goals.is_empty() {
         row.remove("goals");
     }
     Ok(())
+}
+
+/// Puts a comma after the last goal of a list written over several lines
+/// with no trailing comma, and moves the text after that goal into the
+/// list's `trailing`. Then the end of the last goal's line is always at
+/// the start of `trailing`.
+fn move_last_comment_to_trailing(goals: &mut Array) {
+    if goals.trailing_comma() {
+        return;
+    }
+    let Some(last) = goals.iter_mut().last() else {
+        return;
+    };
+    let suffix = last.decor().suffix().map_or(String::new(), read_raw_text);
+    if !suffix.contains('\n') {
+        return;
+    }
+    last.decor_mut().set_suffix("");
+    let trailing = read_raw_text(goals.trailing());
+    goals.set_trailing(format!("{suffix}{trailing}"));
+    goals.set_trailing_comma(true);
+}
+
+/// Splits `text` at its first newline, or returns `None` for text with
+/// none, as in a list written on one line.
+fn split_first_line(text: &str) -> Option<(String, String)> {
+    let (line_end, after) = text.split_once('\n')?;
+    Some((line_end.to_owned(), after.to_owned()))
+}
+
+/// Returns the text before a goal in its list, such as a newline, the
+/// indent and any comment that ends the line before.
+fn read_prefix_text(value: &toml_edit::Value) -> String {
+    value.decor().prefix().map_or(String::new(), read_raw_text)
+}
+
+/// Returns the text of whitespace and comments that toml_edit kept from
+/// the file.
+fn read_raw_text(raw: &toml_edit::RawString) -> String {
+    raw.as_str().unwrap_or_default().to_owned()
 }
 
 /// Builds the approval card. The phone question shows the subject, so it
