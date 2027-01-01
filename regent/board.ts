@@ -89,11 +89,11 @@ export interface PendingApproval {
   time_left: string | null;
 }
 
-/** Counts over every todo card, and the keys of the ones `cards` lists. */
+/** Counts over every todo card, and the keys of the ones `cards` lists. The first `queued` keys are the pickup queue, in queue order. */
 export interface TodoCounts {
   count: number;
   ready: number;
-  /** How many cards the pickup queue holds. They are the first `queued` keys of `items`, in queue order. */
+  /** How many cards the pickup queue holds. */
   queued: number;
   /** `active` while queued cards may start, else `paused`. A `hub` older than the field leaves it out. */
   queue_state?: string;

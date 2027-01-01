@@ -207,7 +207,9 @@ export function makeTodoScreen(cards: CardRow[], run: string | null, queue: Todo
  * that `readClock` says has shown for `CONFIRM_WAIT_MS` starts a card,
  * and it starts the card and model that line shows. `q` adds the
  * selected card to the pickup queue, or takes a queued card off, and
- * `K` and `J`, shift-k and shift-j, move a queued card up or down.
+ * `K` and `J`, shift-k and shift-j, move a queued card up or down. No
+ * key acts while `hub start` or `hub queue` runs, so a second Enter
+ * cannot start a card twice.
  */
 export async function pressTodoKey(
   screen: TodoScreen,
@@ -217,8 +219,6 @@ export async function pressTodoKey(
   readClock: () => number = Date.now,
 ): Promise<TodoOutcome> {
   const view = screen.view;
-  // A start or a queue change is running, so no key acts. A second Enter cannot start the card again,
-  // and a key cannot act on a row the coming read moves.
   const isRunning = view.kind === "starting" || view.kind === "queueing";
   if (isRunning) return "stay";
   screen.note = null;

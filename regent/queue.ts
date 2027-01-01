@@ -143,12 +143,12 @@ function describeCardStep(card: CardRow): string {
  * queue order, such as `q1  DEMO-22 Share a search`, then the ready
  * cards not queued, such as `rdy DEMO-20 Export to CSV`. A last line
  * counts the cards not listed, such as `... (+2 queued, +7 ready, /qt)`.
+ * The reply holds only the first 20 todo cards, so a ready queued card
+ * past them counts in both `+N queued` and `+N ready`.
  */
 function listQueueRows(board: Board): string[] {
   const todo = board.cards.filter((card) => card.stage === "todo");
   const queuedKeys = listQueuedKeys(board.todo);
-  // The reply lists only the first 20 todo cards, so queued keys past them are missing here.
-  // A ready one of those then counts in `+N ready` too.
   const queuedCards = queuedKeys.flatMap((key) => todo.filter((card) => card.key === key));
   const readyCards = todo.filter((card) => card.readiness === "ready").filter((card) => !queuedKeys.includes(card.key));
   const queuedRows = queuedCards.map((card) => {
