@@ -5,7 +5,7 @@
  * needs Pi, so plain `node --test` can load it.
  */
 import { buildCommentMessage, buildDecisionMessage, type CommentTarget, type DecisionTarget, readSendResult, type SendResult } from "./artifacts.ts";
-import type { Exec } from "./board.ts";
+import type { Exec } from "./exec.ts";
 
 /** A held message may first reopen a parked session in a new tab, which takes a while. */
 const SEND_TIMEOUT_MS = 60_000;

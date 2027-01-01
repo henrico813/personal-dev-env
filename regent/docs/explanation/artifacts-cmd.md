@@ -248,15 +248,44 @@ Down and Up do what `j` and `k` do, and Page Down and Page Up do what
 space and `b` do. In the comment box, every printable key types, and
 Esc drops the draft.
 
+## In OpenCode
+
+A hub that runs in OpenCode gets the same `/artifacts` from the
+`pde-artifacts` plugin in `~/.config/opencode/`. It loads regent's
+files from the copy in `~/.local/share/pde/regent`, so it lists the
+same rows, sends the same messages, and saves decisions in the same
+file as the Pi screen. A decision made in one shows in the other.
+
+It differs from the Pi screen in these ways:
+
+- It fills the whole terminal, as a screen of its own, and opens from
+  OpenCode's home screen as well as from a session. Esc on the list
+  goes back to where `/artifacts` was typed.
+- It shows each artifact's markdown source, wrapped at spaces, instead
+  of rendered markdown. A line comment names the source line the
+  cursor is on.
+- It has no ctrl+g, no swipe and no `--help`. The other keys are the
+  same.
+- OpenCode runs no `hub next` of its own, so only the pane's `HUB_RUN`
+  names the run folder.
+- The count, such as `3 art`, shows in OpenCode's footer.
+
+An install with no regent copy, such as a client laptop, has no
+`/artifacts` in OpenCode.
+
 ## Where the Code Is
 
 The files are in `regent/`. Only the first two import Pi, so
-`node --test` loads the rest.
+`node --test` loads the rest, and the OpenCode plugin loads the
+files it needs.
 
 | File | Holds |
 | --- | --- |
-| `artifact-viewer.ts` | The command, the yellow count, and the glue between the screen, the reads, the sends and the saved decisions |
+| `artifact-viewer.ts` | The Pi command and the yellow count |
 | `artifact-screen.ts` | The half-screen overlay, the markdown reader, the wheel and ctrl+g |
+| `artifact-service.ts` | The glue between a screen, the reads, the sends and the saved decisions, for both hosts |
+| `artifact-panel.ts` | The screen for a host without Pi, drawn as colored parts, and its key mapping |
+| `exec.ts` | The `Exec` type and a child process version of it |
 | `artifacts.ts` | The list rows, every key rule (start at `pressScreenKey`), the messages and the `hub send` results |
 | `artifact-sessions.ts` | The sessions, their cards and which cards list, from Herdr, the parked records, the board snapshot and the reports |
 | `artifact-source.ts` | The card and note reads, the part pages, one row per file, and the file read behind the reader |

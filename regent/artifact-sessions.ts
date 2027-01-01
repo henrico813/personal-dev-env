@@ -9,7 +9,7 @@
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { Exec } from "./board.ts";
+import type { Exec } from "./exec.ts";
 import { type Failure, parseReportNoteNames } from "./artifacts.ts";
 
 const HERDR_TIMEOUT_MS = 5_000;

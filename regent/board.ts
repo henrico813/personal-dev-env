@@ -5,6 +5,7 @@
  * runs its tests. Start with `readBoard` and `drawStrip`.
  */
 import type { ColorKind } from "./colors.ts";
+import type { Exec, ExecResult } from "./exec.ts";
 
 /** One choice of a waiting question, from a line such as `- A: keep them`. */
 export interface Choice { label: string; text: string }
@@ -137,16 +138,7 @@ export interface Board {
 /** Names one question across reads by its card key and card number. */
 export type QuestionId = `${string} Q${number}`;
 
-/** What one `pi.exec` run gives. */
-export interface ExecResult { stdout: string; stderr: string; code: number; killed: boolean }
-
-/**
- * `pi.exec`, passed in so tests can fake it. A program that cannot start
- * gives code 1, and a run killed at its timeout gives `killed` true.
- * `pi.exec` throws once Pi has torn the extension down, so answer-path.ts
- * turns a throw into code 1 too.
- */
-export type Exec = (command: string, args: string[], options?: { timeout?: number }) => Promise<ExecResult>;
+export type { Exec, ExecResult } from "./exec.ts";
 
 /** What a hub call did, as the line to show, whether it worked, and whether the board must be read again. */
 export interface ActResult { ok: boolean; line: string; reread: boolean }

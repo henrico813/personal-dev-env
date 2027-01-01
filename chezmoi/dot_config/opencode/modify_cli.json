@@ -38,10 +38,10 @@ turns off plugins listed before it, so both go at the end. */ -}}
 {{- $config = set $config "plugins" $plugins -}}
 {{- end -}}
 {{- /* ./pde-usage shows subagent tokens, prices and context above the prompt
-and in the sidebar. Moving it to the end, before opencode-vim, keeps one entry
-on every install. */ -}}
+and in the sidebar, and ./pde-artifacts adds /artifacts for a hub. Moving them
+to the end, before opencode-vim, keeps one entry of each on every install. */ -}}
 {{- $plugins := get $config "plugins" | default (list) -}}
-{{- $plugins = append (without $plugins "./pde-usage") "./pde-usage" -}}
+{{- $plugins = concat (without $plugins "./pde-usage" "./pde-artifacts") (list "./pde-usage" "./pde-artifacts") -}}
 {{- /* opencode-vim adds vim keys to the prompt and replies. It is pinned, so an
 update cannot change keys before someone tries it. "passthrough" turns off its
 ctrl+/ side-terminal key and its alt+h and alt+l pane keys. Any other

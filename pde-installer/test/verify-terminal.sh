@@ -97,19 +97,19 @@ fi
 grep -Fxq '{"keybinds":[]}' "$cli_home/.config/opencode/cli.json"
 rm "$cli_home/.config/opencode/cli.json"
 rendered="$(render_opencode_cli everforest-dark)"
-jq -e --argjson vim "$vim_plugin" '. == {"theme":{"name":"everforest"},"tabs":{"mode":"off"},"keybinds":{"agent.cycle":"tab","agent.cycle.reverse":"shift+tab","app.exit":"ctrl+c,<leader>q"},"plugins":["./pde-usage",$vim]}' <<<"$rendered" >/dev/null
+jq -e --argjson vim "$vim_plugin" '. == {"theme":{"name":"everforest"},"tabs":{"mode":"off"},"keybinds":{"agent.cycle":"tab","agent.cycle.reverse":"shift+tab","app.exit":"ctrl+c,<leader>q"},"plugins":["./pde-usage","./pde-artifacts",$vim]}' <<<"$rendered" >/dev/null
 # Any other opencode-vim entry, pinned or not, gives way to the pin, but
 # opencode-vim-extra, a plugin with a similar name, stays and a null entry
 # must not fail the render. The user's app.exit is replaced, other keybinds
 # stay, and a second render changes nothing.
 printf '{"keybinds":{"app.exit":"ctrl+d","x.y":"z"},"plugins":["x",null,{"package":"opencode-vim-extra","options":{"a":1}},{"package":"opencode-vim@0.0.29"},"opencode-vim","./herdr-opencode"]}\n' >"$cli_home/.config/opencode/cli.json"
 rendered="$(render_opencode_cli everforest-dark)"
-jq -e --argjson vim "$vim_plugin" '.plugins == ["x",null,{"package":"opencode-vim-extra","options":{"a":1}},"./herdr-opencode","-herdr.opencode.session-selection","./pde-herdr-opencode","./pde-usage",$vim] and .keybinds["app.exit"] == "ctrl+c,<leader>q" and .keybinds["x.y"] == "z"' <<<"$rendered" >/dev/null
+jq -e --argjson vim "$vim_plugin" '.plugins == ["x",null,{"package":"opencode-vim-extra","options":{"a":1}},"./herdr-opencode","-herdr.opencode.session-selection","./pde-herdr-opencode","./pde-usage","./pde-artifacts",$vim] and .keybinds["app.exit"] == "ctrl+c,<leader>q" and .keybinds["x.y"] == "z"' <<<"$rendered" >/dev/null
 printf '%s\n' "$rendered" >"$cli_home/.config/opencode/cli.json"
 [[ "$(render_opencode_cli everforest-dark)" == "$rendered" ]]
 printf '{"plugins":["./pde-usage","x","-herdr.opencode.session-selection","./pde-herdr-opencode"]}\n' >"$cli_home/.config/opencode/cli.json"
 rendered="$(render_opencode_cli everforest-dark)"
-jq -e --argjson vim "$vim_plugin" '.plugins == ["x","./pde-usage",$vim]' <<<"$rendered" >/dev/null
+jq -e --argjson vim "$vim_plugin" '.plugins == ["x","./pde-usage","./pde-artifacts",$vim]' <<<"$rendered" >/dev/null
 rm -rf "$cli_home" "$git_stub"
 
 before_rollback="$(sha256sum "$HOME/.config/pde/config.json" "$HOME/.zshrc" "$HOME/.tmux.conf" "$HOME/.p10k.zsh")"

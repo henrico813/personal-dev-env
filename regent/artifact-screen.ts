@@ -22,7 +22,8 @@ import {
 } from "@earendil-works/pi-tui";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
-import type { ArtifactRead, ListProgress } from "./artifact-source.ts";
+import type { ScreenDeps } from "./artifact-service.ts";
+import type { ListProgress } from "./artifact-source.ts";
 import {
   type Artifact,
   applySendResult,
@@ -53,18 +54,6 @@ import {
   type WrappedRow,
   wrapSourceLines,
 } from "./artifacts.ts";
-
-/** What the screen calls to list, load and send. Each gives the result the screen shows. */
-export interface ScreenDeps {
-  /** Lists the artifacts, calling `show` as rows arrive. `fresh` reads every card again. */
-  readList(show: (progress: ListProgress) => void, fresh: boolean): Promise<unknown>;
-  load(artifact: Artifact): Promise<ArtifactRead>;
-  send(target: CommentTarget): Promise<SendResult>;
-  /** Sends a decision on `artifact`, and saves it after a `sent` result. */
-  decide(target: DecisionTarget, artifact: Artifact): Promise<SendResult>;
-  /** Returns the decision the user made on an artifact since the list was read, which its row marks, or undefined. */
-  findMark(artifact: Artifact): Decision | undefined;
-}
 
 /** Columns before an artifact's label in the list, as in `> ✓ research `. */
 const LABEL_COLUMN = 13;

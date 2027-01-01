@@ -11,7 +11,7 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { type HubPlaces, readRunSessions, type SessionCard } from "./artifact-sessions.ts";
-import type { Exec, ExecResult } from "./board.ts";
+import type { Exec, ExecResult } from "./exec.ts";
 import {
   type Artifact,
   type ArtifactKind,

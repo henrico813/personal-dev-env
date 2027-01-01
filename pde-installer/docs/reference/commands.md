@@ -75,8 +75,11 @@ or installing Herdr after PDE, lists Herdr's entry after the PDE entries, so
 both would report, and an uninstall leaves the wrapper without Herdr's plugin to
 load.
 
-The modifier also lists `./pde-usage` once, just before opencode-vim at the end
-of `plugins`. In an OpenCode session, that plugin adds a short line above a
+The modifier also lists `./pde-usage` and `./pde-artifacts` once each, just
+before opencode-vim at the end of `plugins`. `./pde-artifacts` adds regent's
+`/artifacts` screen to an OpenCode hub, as
+[How /artifacts works](../../../regent/docs/explanation/artifacts-cmd.md#in-opencode)
+explains. In an OpenCode session, `./pde-usage` adds a short line above a
 parent session's prompt with the number of subagents and their API price, such
 as `3 agents · $1.94 cost`.
 Setting `PDE_USAGE_LINE=left`, or the plugin option `line: "left"`, shows the
