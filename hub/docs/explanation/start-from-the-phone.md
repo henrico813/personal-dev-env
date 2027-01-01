@@ -23,10 +23,10 @@ A card that cannot start shows the reason `hub start` gives instead.
 
 `/qt` also fills the pickup queue, the todo cards `hub` starts in
 order as worker slots open. `q` runs `hub queue add` on a card, or
-`hub queue remove` on a queued one, and `K` and `J` (shift-k and
-shift-j) run `hub queue move` with `--up` or `--down`. A queued card
-shows its place, such as `q1`, in place of its readiness, and the
-queued cards come first. The heading says `queue on` or `queue off`.
+`hub queue remove` on a queued one, and `u` and `d` run
+`hub queue move` with `--up` or `--down`. A queued card shows its
+place, such as `q1`, in place of its readiness, and the queued cards
+come first. The heading says `queue on` or `queue off`.
 The queue starts nothing until `hub queue start`, and while it is on,
 `q` asks `Queue DEMO-12? Enter / Esc` before it adds a card. Each key
 shows the line `hub queue` prints, a refusal included.

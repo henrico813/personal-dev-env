@@ -80,7 +80,7 @@ export const ANSWER_HELP: HelpSection[] = [
       { term: "Enter", text: "show a card's project and first criterion; on a confirm line, start or queue the card" },
       { term: "s", text: "read the model and ask to start the card" },
       { term: "q", text: "add the card to the pickup queue, or take it off" },
-      { term: "K J", text: "move a queued card up or down" },
+      { term: "u d", text: "move a queued card up or down" },
       { term: "?", text: "close, and print this help" },
       { term: "Esc", text: "cancel, go back, or close" },
     ],

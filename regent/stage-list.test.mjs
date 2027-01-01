@@ -521,18 +521,18 @@ describe("pressTodoKey", () => {
     const screen = { ...(await openQueueScreen(board)), selected: 1 };
 
     const first = pressTodoKey(screen, "q", exec, () => {}, readLateClock);
-    const others = ["q", "K", "J"].map((key) => pressTodoKey(screen, key, exec, () => {}, readLateClock));
+    const others = ["q", "u", "d"].map((key) => pressTodoKey(screen, key, exec, () => {}, readLateClock));
     finishQueue();
     await Promise.all([first, ...others]);
 
     assert.deepEqual(calls, ["hub queue remove DEMO-11", "hub board --json --todo"]);
   });
 
-  /** `K` must move the card up and `J` down, and the selection must follow the moved card, or a second `K` moves another card. */
+  /** `u` must move the card up and `d` down, and the selection must follow the moved card, or a second `u` moves another card. */
   test("pressTodoKey moves card, keeps selection", async () => {
     const cases = [
-      { id: "up", key: "K", call: "hub queue move DEMO-11 --up", after: ["DEMO-11", "DEMO-12", "DEMO-13"] },
-      { id: "down", key: "J", call: "hub queue move DEMO-11 --down", after: ["DEMO-12", "DEMO-13", "DEMO-11"] },
+      { id: "up", key: "u", call: "hub queue move DEMO-11 --up", after: ["DEMO-11", "DEMO-12", "DEMO-13"] },
+      { id: "down", key: "d", call: "hub queue move DEMO-11 --down", after: ["DEMO-12", "DEMO-13", "DEMO-11"] },
     ];
 
     for (const { id, key, call, after } of cases) {

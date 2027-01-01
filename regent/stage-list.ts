@@ -43,11 +43,11 @@ const READINESS_LABELS = new Map([
 
 /** The `hub queue move` flag of each move key. */
 const QUEUE_MOVE_FLAGS = new Map([
-  ["K", "--up"],
-  ["J", "--down"],
+  ["u", "--up"],
+  ["d", "--down"],
 ]);
 
-const LIST_HINT = "j/k Enter s start q queue K/J ? Esc";
+const LIST_HINT = "j/k Enter s start q queue u/d ? Esc";
 const DETAIL_HINT = "s start  Esc back";
 const CONFIRM_KEYS = "Enter / Esc";
 const NO_RUN = "no run folder; set HUB_RUN or run hub next --run DIR";
@@ -207,7 +207,7 @@ export function makeTodoScreen(cards: CardRow[], run: string | null, queue: Todo
  * that `readClock` says has shown for `CONFIRM_WAIT_MS` starts a card,
  * and it starts the card and model that line shows. `q` adds the
  * selected card to the pickup queue, or takes a queued card off, and
- * `K` and `J`, shift-k and shift-j, move a queued card up or down. No
+ * `u` and `d` move a queued card up or down. No
  * key acts while `hub start` or `hub queue` runs, so a second Enter
  * cannot start a card twice.
  */
@@ -330,7 +330,7 @@ async function pressQueueKey(screen: TodoScreen, exec: Exec, redraw: () => void,
   }
 }
 
-/** Moves the selected card one place with `K` or `J` when it is queued. Hub keeps a card at either end where it is. */
+/** Moves the selected card one place with `u` or `d` when it is queued. Hub keeps a card at either end where it is. */
 async function moveQueuedCard(screen: TodoScreen, key: string, exec: Exec, redraw: () => void): Promise<void> {
   const flag = QUEUE_MOVE_FLAGS.get(key);
   if (flag === undefined) return;
