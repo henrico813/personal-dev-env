@@ -670,6 +670,9 @@ pub struct InMemoryCards {
     /// Why a merge left a card open, by card key, as
     /// `Cards::list_cards` gives it.
     pub merge_waits: BTreeMap<String, String>,
+    /// Each card's `criteria_sha256`, as `Cards::list_cards` gives it.
+    /// A card not here gives an empty hash.
+    pub criteria_hashes: BTreeMap<String, String>,
     /// `None` answers as `CardCli` does without a vault.
     pub board: Option<CardBoardCounts>,
     /// The cards waiting on people outside the team that `read_board`
@@ -762,6 +765,7 @@ impl Cards for InMemoryCards {
                     first_criterion: facts.first_criterion,
                     depends_on: facts.depends_on,
                     merge_wait: self.merge_waits.get(key).cloned(),
+                    criteria_sha256: self.criteria_hashes.get(key).cloned().unwrap_or_default(),
                 }
             })
             .collect())

@@ -18,7 +18,7 @@ use serde_json::json;
 use crate::external::cards::{CardBoardCounts, ListedCard};
 use crate::external::herdr::{Agent, AgentStatus};
 use crate::external::programs::SessionRef;
-use crate::messages::queue::{self, SendOutcome};
+use crate::messages::outbox::{self, SendOutcome};
 use crate::messages::timed;
 use crate::sessions::context::{HANDOFF_TOKENS, format_tokens};
 use crate::sessions::facts::{self, CollectedFacts};
@@ -227,7 +227,7 @@ fn check_for_news(
     } else {
         None
     };
-    let outcome = queue::deliver_held_messages(tools, run, &agents, now)?;
+    let outcome = outbox::deliver_held_messages(tools, run, &agents, now)?;
     Ok(choose_news(&NewsFacts {
         outcome: outcome.as_ref(),
         review: review.as_ref(),

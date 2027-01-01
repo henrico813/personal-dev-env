@@ -529,6 +529,9 @@ pub struct ListedCard {
     /// such as `3 unticked in Acceptance Criteria`. `None` for a card
     /// no merge left open.
     pub merge_wait: Option<String>,
+    /// The hash `card` takes of Context and Acceptance Criteria, so a
+    /// changed card shows with no `card show`. Empty from an older `card`.
+    pub criteria_sha256: String,
 }
 
 /// A note `card` left out because its read gave no answer, as on a
@@ -743,6 +746,7 @@ struct CardJson {
     depends_on: Vec<String>,
     /// Empty for a card no merge left open.
     merge_wait: String,
+    criteria_sha256: String,
     sections: BTreeMap<String, String>,
     /// The path of a note `card` could not read, or empty.
     skipped: String,
@@ -766,6 +770,7 @@ fn parse_card_list(text: &str) -> Result<Vec<ListedCard>, CardError> {
                 first_criterion: card.first_criterion,
                 depends_on: card.depends_on,
                 merge_wait: Some(card.merge_wait).filter(|why| !why.is_empty()),
+                criteria_sha256: card.criteria_sha256,
             })
         })
         .collect())
@@ -1357,6 +1362,7 @@ mod tests {
                 "has_criteria": true,
                 "first_criterion": "The docs build",
                 "depends_on": ["DEMO-KB-002"],
+                "criteria_sha256": "5e1f",
                 "sessions": ["opencode ses_1"],
                 "open_questions": [
                     {"number": 3, "asked": "2026-11-25", "text": "Deploy tonight?", "lines": ["- A. Yes"]},
@@ -1394,6 +1400,7 @@ mod tests {
                 first_criterion: "The docs build".to_owned(),
                 depends_on: vec!["DEMO-KB-002".to_owned()],
                 merge_wait: None,
+                criteria_sha256: "5e1f".to_owned(),
             }]
         );
     }

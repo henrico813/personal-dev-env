@@ -114,32 +114,10 @@ pub fn run_start(
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
     let cards = tools.cards.list_cards()?;
-    let Some(listed) = cards.iter().find(|card| card.key == *key) else {
-        return Err(HubError::NotDone(format!("no card {}", key.as_str())));
-    };
-    if let Some(refusal) = find_broken_rule(&cards, listed) {
-        return Err(HubError::NotDone(refusal));
-    }
-    let note = tools.cards.read_card(key)?;
-    // A new handoff would drop what the paused session left.
-    if let Some(handoff) = &note.paused_handoff {
-        return Err(HubError::NotDone(format!(
-            "{} paused; handoff {handoff}: start it from that handoff with hub launch",
-            key.as_str()
-        )));
-    }
-    let Some(row) = read_project_row(tools.projects_file, &listed.project)? else {
-        return Err(HubError::NotDone(format!(
-            "{} project not mapped: add [project.{}] to {}",
-            key.as_str(),
-            format_table_key(&listed.project),
-            tools.projects_file.display()
-        )));
-    };
+    let StartableCard {
+        note, row, name, ..
+    } = read_startable_card(tools, &cards, key, options.role)?;
     let role = options.role.as_str();
-    let name: AgentName = format!("{}-{role}", key.to_lowercase())
-        .parse()
-        .map_err(HubError::NotDone)?;
     let text = render_handoff(key, &note, &row, options.role);
     let date = now.strftime("%Y%m%d");
     let file_name = format!("{date}-{}-{role}.md", key.to_lowercase());
@@ -193,6 +171,75 @@ pub fn run_start(
     Ok(outcome)
 }
 
+/// A todo card that `hub start` may start, with the note and project
+/// row it read on the way, and its worker's name.
+pub(crate) struct StartableCard<'a> {
+    pub listed: &'a ListedCard,
+    pub note: CardNote,
+    pub row: ProjectRow,
+    pub name: AgentName,
+}
+
+/// Returns KEY's card when it breaks no start rule, with its worker's
+/// name in ROLE. `hub start` and `hub queue add` both call it, so they
+/// refuse the same cards with the same line.
+///
+/// # Errors
+///
+/// `HubError::NotDone` for a card `cards` lacks and for the first rule
+/// the card breaks, in the order todo, criteria, `depends_on`, paused,
+/// project row, worker name. `HubError::Card` when its note cannot be
+/// read, and `HubError::File` for a projects file that fails.
+pub(crate) fn read_startable_card<'a>(
+    tools: &Tools<'_>,
+    cards: &'a [ListedCard],
+    key: &CardKey,
+    role: Role,
+) -> Result<StartableCard<'a>, HubError> {
+    let Some(listed) = cards.iter().find(|card| card.key == *key) else {
+        return Err(HubError::NotDone(format!("no card {}", key.as_str())));
+    };
+    if let Some(refusal) = find_broken_rule(cards, listed) {
+        return Err(HubError::NotDone(refusal));
+    }
+    let note = tools.cards.read_card(key)?;
+    // A new handoff would drop what the paused session left.
+    if let Some(handoff) = &note.paused_handoff {
+        return Err(HubError::NotDone(format!(
+            "{} paused; handoff {handoff}: start it from that handoff with hub launch",
+            key.as_str()
+        )));
+    }
+    let Some(row) = read_project_row(tools.projects_file, &listed.project)? else {
+        return Err(HubError::NotDone(format!(
+            "{} project not mapped: add [project.{}] to {}",
+            key.as_str(),
+            format_table_key(&listed.project),
+            tools.projects_file.display()
+        )));
+    };
+    let name = name_worker(key, role)?;
+    Ok(StartableCard {
+        listed,
+        note,
+        row,
+        name,
+    })
+}
+
+/// Returns the worker name of KEY's card in ROLE, such as
+/// `demo-kb-007-impl`.
+///
+/// # Errors
+///
+/// `HubError::NotDone` with `NAME is not an agent name` when the name
+/// passes the 32 characters Herdr allows.
+fn name_worker(key: &CardKey, role: Role) -> Result<AgentName, HubError> {
+    format!("{}-{}", key.to_lowercase(), role.as_str())
+        .parse()
+        .map_err(HubError::NotDone)
+}
+
 /// Adds NAME to the workers of KEY's gate record, and makes the record
 /// when the card has none, so the gate never takes this worker's review.
 fn add_worker_to_gate_record(
@@ -212,9 +259,8 @@ fn add_worker_to_gate_record(
 
 /// Returns the refusal line for the first rule the card breaks, in
 /// the order todo, criteria, `depends_on`, or `None` when it breaks
-/// none. `run_start` checks paused and the project row after it.
-/// `cards` is every card, done and dropped ones included, which
-/// tells an unfinished `depends_on` card from a done one.
+/// none. `read_startable_card` checks paused and the project row after
+/// it.
 fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String> {
     let key = listed.key.as_str();
     if listed.stage != Stage::Todo {
@@ -226,6 +272,18 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
             "{key} no criteria: add a checkbox under Acceptance Criteria"
         ));
     }
+    let dependency = find_open_dependency(cards, listed)?;
+    Some(format!(
+        "{key} waits on {dependency}: finish {dependency} or take it out of depends_on"
+    ))
+}
+
+/// Returns the first `depends_on` card of `listed` that is not done,
+/// such as `DEMO-2`, or `None`. `cards` is every card, done and dropped
+/// ones included, which tells an unfinished card from a done one.
+/// It uses the board's own rule, so the board, `hub start` and
+/// `hub queue` agree on which card waits.
+pub(crate) fn find_open_dependency(cards: &[ListedCard], listed: &ListedCard) -> Option<String> {
     let all_keys: BTreeSet<CardKey> = cards.iter().map(|card| card.key.clone()).collect();
     let list_keys_in = |stage: Stage| -> BTreeSet<CardKey> {
         let in_stage = cards.iter().filter(|card| card.stage == stage);
@@ -233,8 +291,6 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
     };
     let done_keys = list_keys_in(Stage::Done);
     let dropped_keys = list_keys_in(Stage::Dropped);
-    // The board's own rule decides the dependency, so the board and
-    // this command never disagree on which card waits.
     let state = derive_card_state(&CardFacts {
         listed,
         note: None,
@@ -247,11 +303,11 @@ fn find_broken_rule(cards: &[ListedCard], listed: &ListedCard) -> Option<String>
         all_keys: &all_keys,
         done_keys: &done_keys,
         dropped_keys: &dropped_keys,
+        // Readiness never reads the queue item.
+        queued: None,
     });
     match state.readiness {
-        Readiness::WaitingOn(dependency) => Some(format!(
-            "{key} waits on {dependency}: finish {dependency} or take it out of depends_on"
-        )),
+        Readiness::WaitingOn(dependency) => Some(dependency),
         // This match has no catch-all arm, so a new value fails the build
         // until an arm here says whether it refuses the start.
         Readiness::Ready

@@ -55,7 +55,7 @@ use crate::decisions::waits::sync_marks_now;
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::Program;
 use crate::layout::sidebar;
-use crate::messages::queue::{self, Delivery, MessageCounts, Target};
+use crate::messages::outbox::{self, Delivery, MessageCounts, Target};
 use crate::sessions::{facts, hub_names};
 use crate::shared::Outcome;
 use crate::shared::events::{self as hub_events, Event, EventKind, Memory};
@@ -510,7 +510,7 @@ fn prod_waits_and_read_run(
     now: &Zoned,
     failures: &mut Vec<String>,
 ) -> Result<RunWorkers, HubError> {
-    let held = queue::count_messages(&watched.run)?;
+    let held = outbox::count_messages(&watched.run)?;
     let open_waits = prod_ended_waits(tools, &watched.run, agents, &held, prodded, now, failures)?;
     let reported = watched.run.list_reported_names()?;
     Ok(RunWorkers {
@@ -529,7 +529,7 @@ fn read_run_claims(watched: &WatchedRun) -> Result<RunWorkers, HubError> {
         .collect();
     Ok(RunWorkers {
         reported: watched.run.list_reported_names()?,
-        held: queue::count_messages(&watched.run)?,
+        held: outbox::count_messages(&watched.run)?,
         open_waits,
     })
 }
@@ -702,7 +702,7 @@ fn find_owed_since(
 /// not while the user is in the worker's pane, or while the hub holds
 /// a message for it.
 fn can_prod_now(agent: &Agent, held_count: usize) -> bool {
-    queue::choose_delivery(&Target::Live(agent.clone()), held_count) == Delivery::Now
+    outbox::choose_delivery(&Target::Live(agent.clone()), held_count) == Delivery::Now
 }
 
 /// Has Herdr type the prod into the worker's pane, only when a held
@@ -731,7 +731,7 @@ fn prod_worker(
                 ..
             } = error
             {
-                queue::submit_pasted_text(tools.herdr, &agent.name);
+                outbox::submit_pasted_text(tools.herdr, &agent.name);
             }
             Ok(true)
         }

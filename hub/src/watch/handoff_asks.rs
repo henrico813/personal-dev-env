@@ -12,7 +12,7 @@ use super::{IdleClock, WATCH_FOLDER, count_held, is_idle, prod_worker};
 use crate::external::herdr::Agent;
 use crate::external::programs::Role;
 use crate::layout::sidebar;
-use crate::messages::queue::MessageCounts;
+use crate::messages::outbox::MessageCounts;
 use crate::sessions::context::{HANDOFF_TOKENS, format_tokens};
 use crate::sessions::hub_names;
 use crate::shared::run_folder;

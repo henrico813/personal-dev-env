@@ -14,7 +14,7 @@ use crate::decisions::request_match::match_open_request;
 use crate::external::cards::CardKey;
 use crate::external::herdr::{Agent, AgentStart, NewPlace, Pane, Workspace};
 use crate::external::programs::opencode;
-use crate::messages::queue;
+use crate::messages::outbox;
 use crate::shared::events::{self, Event, EventKind};
 use crate::shared::parked_records::{ParkedRecord, TidyLock};
 use crate::shared::run_folder::RunFolder;
@@ -220,7 +220,7 @@ pub(crate) fn decide_fresh_lifecycle(
     facts: &SessionFacts,
 ) -> Result<(Agent, Verdict), HubError> {
     let agent = tools.herdr.get_agent(&facts.name)?;
-    let counts = queue::count_messages(run)?;
+    let counts = outbox::count_messages(run)?;
     let open = tools
         .requests
         .list_open_requests()

@@ -15,12 +15,12 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::board::card_state::NextStep;
-use crate::board::queue::{ApprovalLine, CardLine};
+use crate::board::reading::{ApprovalLine, CardLine};
 use crate::decisions::question_numbers::Batch;
 use crate::decisions::questions::{OpenQuestion, split_open_items};
 use crate::external::cards::CardKey;
 use crate::external::herdr::{Agent, AgentStatus, Herdr};
-use crate::sessions::hub_names;
+use crate::sessions::{facts, hub_names};
 use crate::shared::run_folder::{take_file_lock, write_file_whole};
 use crate::shared::{HubError, Tools};
 use crate::watch::list_run_hubs;
@@ -976,6 +976,38 @@ fn asks_same_question(saved: &SessionWait, wait: &SessionWait) -> bool {
     let has_same_session = saved.session == wait.session;
     let has_same_title = saved.text == wait.text;
     is_question && has_same_session && has_same_title
+}
+
+/// Adds a `user_command` line to the wait log for a command only the
+/// user may run, such as `hub queue add DEMO-12`, with the caller's
+/// session and name. `id` is a card key, or `queue`. A review reads
+/// these lines to find a use the user did not make.
+///
+/// # Errors
+///
+/// `HubError::File` when the lock or the write fails.
+pub(crate) fn log_user_command(
+    tools: &Tools<'_>,
+    id: &str,
+    command: &str,
+    now: Timestamp,
+) -> Result<(), HubError> {
+    let folder = make_waits_folder(tools.state_folder)?;
+    let _lock = take_file_lock(&folder.join(LOCK_NAME))?;
+    let session = tools.own_session.map_or("", |own| own.id.as_str());
+    let by = facts::find_own_name(tools);
+    let line = LogLine {
+        time: now,
+        event: "user_command",
+        id,
+        session,
+        text: command,
+        by: &by,
+        reason: None,
+        answer: None,
+        old_text: None,
+    };
+    append_log_line(&folder, &line)
 }
 
 /// Makes the folder that holds the file, its lock and its log, and

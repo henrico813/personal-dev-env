@@ -40,6 +40,7 @@ named in `hub-projects.toml`.
 ## Why `hub` needs it
 
 A factory that picks up work by itself needs one start that costs no hub
-tokens and needs no hub session. A later pickup queue, the phone's start key and `/qt` can call this
-same command. Everything that
-starts a card then follows the same checks.
+tokens and needs no hub session. `hub queue add` refuses the cards
+`hub start` refuses, and the phone's start key and `/qt` can call this
+same command. Everything that starts a card then follows the same
+checks.

@@ -11,7 +11,7 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
 use super::draw;
 use super::elements::{Action, Element, HiddenBy, Kind, build_text_element};
-use super::queue::SessionRow;
+use super::reading::SessionRow;
 use crate::sessions::context::HANDOFF_TOKENS;
 use crate::sessions::lifecycle::Lifecycle;
 

@@ -5,9 +5,9 @@
 //! approval, and write the run's status brief. An auto run works a
 //! list of cards the user approved, without the user, until each card
 //! stops at a pull request or a question. That list, `run.md`, names
-//! every card ready to start once, and may name cards in progress or
-//! needing the user's review that the user picked. Only the cards
-//! under `## Run` are worked.
+//! every card ready to start once, or some of them with `--subset`,
+//! and may name cards in progress or needing the user's review that
+//! the user picked. Only the cards under `## Run` are worked.
 //!
 //! ```text
 //! # Auto run 2
@@ -49,6 +49,18 @@ pub struct AutoApproval {
     /// The reply is the user's own words, which must name exactly the
     /// run's cards, rather than `approve run N`.
     pub given: bool,
+    /// The todo cards `run.md` has to name, `Subset` with `--subset`.
+    pub scope: ListScope,
+}
+
+/// Which todo cards `run.md` has to name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListScope {
+    /// Every todo card, so the briefing accounts for each one.
+    EveryTodo,
+    /// Only some, as `--subset` on `hub auto check` and
+    /// `hub auto approve` allows.
+    Subset,
 }
 
 /// `run.md` read into its number and the keys under each heading.
@@ -96,12 +108,16 @@ pub fn run_auto_todo(tools: &Tools<'_>, run: &RunFolder) -> Result<Outcome, HubE
 /// # Errors
 ///
 /// `HubError::NotDone` with one line per problem.
-pub fn run_auto_check(tools: &Tools<'_>, run: &RunFolder) -> Result<Outcome, HubError> {
+pub fn run_auto_check(
+    tools: &Tools<'_>,
+    run: &RunFolder,
+    scope: ListScope,
+) -> Result<Outcome, HubError> {
     let Some(text) = run.read_file_if_exists("run.md")? else {
         return Err(HubError::NotDone("run.md does not exist".to_owned()));
     };
     let list = read_run_list(&text);
-    let number = check_run_list(&tools.cards.list_cards()?, &list)
+    let number = check_run_list(&tools.cards.list_cards()?, &list, scope)
         .map_err(|problems| HubError::NotDone(problems.join("\n")))?;
     Ok(Outcome::from_line(format!(
         "run {number}: {} cards to run",
@@ -113,11 +129,14 @@ pub fn run_auto_check(tools: &Tools<'_>, run: &RunFolder) -> Result<Outcome, Hub
 /// than `approve run N` starts nothing, since run 1 started on a "go"
 /// meant for another question. With `--given`, the reply passes only
 /// when it names by key every card under `## Run` and no other card.
+/// It checks `run.md` again with `approval.scope`, so only `--subset`
+/// lets the list leave todo cards out.
 ///
 /// # Errors
 ///
 /// `HubError::NotDone` when the run is already approved, the reply
-/// approves nothing, or `run.md` fails its check or has another number.
+/// approves nothing, or `run.md` fails the check of `approval.scope` or
+/// has another number.
 pub fn run_auto_approve(
     tools: &Tools<'_>,
     run: &RunFolder,
@@ -143,7 +162,7 @@ pub fn run_auto_approve(
         .ok_or_else(failed_check)?;
     let list = read_run_list(&text);
     let listed = tools.cards.list_cards()?;
-    let number = check_run_list(&listed, &list).map_err(|_| failed_check())?;
+    let number = check_run_list(&listed, &list, approval.scope).map_err(|_| failed_check())?;
     if number != approval.number {
         return Err(HubError::NotDone(format!(
             "run.md is run {number}, not run {}",
@@ -252,12 +271,15 @@ pub fn run_auto_now(tools: &Tools<'_>, run: &RunFolder, now: &Zoned) -> Result<O
 
 /// Returns the run's number when `run.md` can go to the user, else
 /// every problem. A listed card must be ready to start, in progress
-/// or needing the user's review, and listed only once. Every card
-/// ready to start must be listed, so the briefing accounts for each
-/// one.
+/// or needing the user's review, and listed only once. With
+/// `ListScope::EveryTodo`, every card ready to start must be listed.
 /// The user's `approve run N`, not the stage, is what lets the run
 /// work a card.
-fn check_run_list(cards: &[ListedCard], list: &RunList) -> Result<u32, Vec<String>> {
+fn check_run_list(
+    cards: &[ListedCard],
+    list: &RunList,
+    scope: ListScope,
+) -> Result<u32, Vec<String>> {
     let listed: Vec<&CardKey> = list.sections.values().flatten().collect();
     let mut problems = Vec::new();
     if list.number.is_none() {
@@ -283,17 +305,19 @@ fn check_run_list(cards: &[ListedCard], list: &RunList) -> Result<u32, Vec<Strin
             )),
         }
     }
-    for key in cards
-        .iter()
-        .filter(|card| card.stage == Stage::Todo)
-        .map(|card| &card.key)
-    {
-        if !listed.contains(&key) {
-            problems.push(format!(
-                "{} card {} is missing from run.md",
-                Stage::Todo.as_str(),
-                key.as_str()
-            ));
+    if scope == ListScope::EveryTodo {
+        for key in cards
+            .iter()
+            .filter(|card| card.stage == Stage::Todo)
+            .map(|card| &card.key)
+        {
+            if !listed.contains(&key) {
+                problems.push(format!(
+                    "{} card {} is missing from run.md",
+                    Stage::Todo.as_str(),
+                    key.as_str()
+                ));
+            }
         }
     }
     match list.number {
@@ -459,6 +483,7 @@ mod tests {
             first_criterion: String::new(),
             depends_on: Vec::new(),
             merge_wait: None,
+            criteria_sha256: String::new(),
         })
         .collect();
 
@@ -467,7 +492,7 @@ mod tests {
                 .expected
                 .map_err(|problems| problems.iter().map(|problem| problem.to_string()).collect());
             assert_eq!(
-                check_run_list(&cards, &read_run_list(case.run_md)),
+                check_run_list(&cards, &read_run_list(case.run_md), ListScope::EveryTodo),
                 expected,
                 "{}",
                 case.name

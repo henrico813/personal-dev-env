@@ -33,7 +33,7 @@ mod listen;
 mod machine;
 mod panels;
 mod pull_request_list;
-pub(crate) mod queue;
+pub(crate) mod reading;
 mod seen;
 mod sessions;
 mod since;
@@ -64,7 +64,7 @@ use crate::shared::Outcome;
 use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, OwnedTools, Tools};
 use listen::StepListener;
-use queue::{BoardReading, read_board_reading};
+use reading::{BoardReading, read_board_reading};
 use seen::Visits;
 use terminal::Screen;
 use view::{Board, Step};
@@ -74,7 +74,7 @@ pub use view::StartPlan;
 pub use board_json::print_board_json;
 pub use control::{control_board, dump_board};
 pub use listen::send_step;
-pub use queue::Hubs;
+pub use reading::Hubs;
 
 /// How long the board waits for input before it checks for a stop
 /// signal or a new read again.

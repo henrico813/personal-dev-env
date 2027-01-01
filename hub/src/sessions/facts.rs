@@ -16,7 +16,7 @@ use crate::external::git::{self, Unsaved};
 use crate::external::herdr::{Agent, AgentStatus, HerdrCode, HerdrError};
 use crate::external::programs::{ProgramError, ProgramName, SessionRef};
 use crate::layout::sidebar;
-use crate::messages::queue;
+use crate::messages::outbox;
 use crate::shared::events::Memory;
 use crate::shared::parked_records::ParkedRecord;
 use crate::shared::run_folder::{ReportedNames, RunFolder};
@@ -233,7 +233,7 @@ pub(crate) fn collect_session_facts_with_cards(
             open_requests.bad_files
         ));
     }
-    let counts = queue::count_messages(run)?;
+    let counts = outbox::count_messages(run)?;
     let open_waits: BTreeSet<String> = wake_after_job::list_waits(run)?
         .into_iter()
         .map(|wait| wait.name)

@@ -7,7 +7,7 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use crate::external::cards::{CardBoard, CardKey, Stage};
-use crate::messages::queue::MessageCounts;
+use crate::messages::outbox::MessageCounts;
 use crate::presence::away_file::{self, TimeForm, format_away_time};
 use crate::sessions::context::{HANDOFF_TOKENS, format_tokens};
 use crate::sessions::facts;

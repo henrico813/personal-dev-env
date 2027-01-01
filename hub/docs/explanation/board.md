@@ -31,7 +31,7 @@ board the user watches.
 
 Follow one board reading. `commands/board/board.rs` reads the flags
 and calls `run_board` in `board/mod.rs`, or the function for the mode
-the flags ask for. `read_board_reading` in `board/queue.rs` gathers
+the flags ask for. `read_board_reading` in `board/reading.rs` gathers
 the reading through the same steps as `hub status`: the cards, the
 sessions with their lifecycle states, the pull requests, the wait list
 and the events since the last visit. The session facts come from the

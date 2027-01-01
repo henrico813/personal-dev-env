@@ -10,6 +10,7 @@ use super::pull_request_list::CheckResult;
 use crate::decisions::questions::{LISTED_STAGES, read_item_state};
 use crate::external::cards::{CardKey, CardNote, ListedCard, Stage};
 use crate::external::requests::SavedRequest;
+use crate::sessions::pickup::QueueItem;
 
 /// Whether a card can start, or where its work stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +169,9 @@ pub(crate) struct CardFacts<'a> {
     pub all_keys: &'a BTreeSet<CardKey>,
     pub done_keys: &'a BTreeSet<CardKey>,
     pub dropped_keys: &'a BTreeSet<CardKey>,
+    /// The card's item in the pickup queue, or `None` when it is not
+    /// queued.
+    pub queued: Option<&'a QueueItem>,
 }
 
 /// Returns the card's state from the first rule that matches. A
@@ -277,6 +281,11 @@ fn decide_stage_step(
     dependency: &Dependency,
 ) -> (NextStep, Option<String>) {
     let has_worker_at_work = facts.workers.iter().any(|worker| worker.working);
+    // A queued card waits for the user once its criteria change after
+    // `hub queue add`.
+    let criteria_changed_since_queued = facts
+        .queued
+        .is_some_and(|item| item.criteria_sha256 != facts.listed.criteria_sha256);
     match facts.listed.stage {
         Stage::InReview => {
             let pull_request = facts.pull_request;
@@ -297,6 +306,10 @@ fn decide_stage_step(
         }
         Stage::Active if facts.workers.is_empty() => (NextStep::StartWorker, None),
         Stage::Active => (NextStep::WaitWorker, None),
+        Stage::Todo if criteria_changed_since_queued => (
+            NextStep::ReapproveCard,
+            Some("criteria changed since queued".to_owned()),
+        ),
         Stage::Todo => match (dependency, readiness) {
             (Dependency::Unknown(text), _) => (
                 NextStep::CheckStalled,
@@ -335,6 +348,8 @@ fn find_work_summary(facts: &CardFacts<'_>) -> Option<String> {
 mod tests {
     use super::*;
 
+    use jiff::Timestamp;
+
     use crate::external::cards::OpenItem;
     use crate::external::requests::RequestSource;
 
@@ -350,6 +365,7 @@ mod tests {
         pull_request: Option<PullRequestFact>,
         run_stall: Option<&'static str>,
         at_correction_limit: bool,
+        queued: Option<QueueItem>,
     }
 
     impl Sample {
@@ -368,6 +384,7 @@ mod tests {
                     first_criterion: "The list shows ready cards".to_owned(),
                     depends_on: Vec::new(),
                     merge_wait: None,
+                    criteria_sha256: String::new(),
                 },
                 note: None,
                 note_read_failed: false,
@@ -376,6 +393,7 @@ mod tests {
                 pull_request: None,
                 run_stall: None,
                 at_correction_limit: false,
+                queued: None,
             }
         }
 
@@ -415,6 +433,7 @@ mod tests {
                 all_keys: &all_keys,
                 done_keys: &done_keys,
                 dropped_keys: &dropped_keys,
+                queued: self.queued.as_ref(),
             })
         }
 
@@ -625,6 +644,55 @@ mod tests {
                 state.needs_owner,
             );
             let expected = (readiness, next, detail.map(str::to_owned), needs_owner);
+            assert_eq!(found, expected, "{name}");
+        }
+    }
+
+    /// The queue starts only the criteria the user approved, so a queued
+    /// card whose criteria changed since `hub queue add` must wait for
+    /// the user. Its readiness stays `ready`, since only the user's
+    /// answer is missing.
+    #[test]
+    fn derive_card_state_reapproves_changed_queued_card() {
+        let queued_as_h1 = |listed_hash: &str| {
+            let mut sample = Sample::new(Stage::Todo);
+            sample.listed.has_criteria = true;
+            sample.listed.criteria_sha256 = listed_hash.to_owned();
+            sample.queued = Some(QueueItem {
+                key: sample.listed.key.clone(),
+                criteria_sha256: "h1".to_owned(),
+                approved_at: Timestamp::UNIX_EPOCH,
+            });
+            sample
+        };
+        let cases = [
+            (
+                "same-criteria",
+                queued_as_h1("h1"),
+                (NextStep::PickUp, None, false),
+            ),
+            (
+                "criteria-changed",
+                queued_as_h1("h2"),
+                (
+                    NextStep::ReapproveCard,
+                    Some("criteria changed since queued"),
+                    true,
+                ),
+            ),
+        ];
+
+        for (name, sample, (next, detail, needs_owner)) in cases {
+            let state = sample.derive();
+
+            let found = (
+                state.readiness,
+                state.next,
+                state.next_detail,
+                state.needs_owner,
+            );
+            let detail = detail.map(str::to_owned);
+            let expected = (Readiness::Ready, next, detail, needs_owner);
             assert_eq!(found, expected, "{name}");
         }
     }

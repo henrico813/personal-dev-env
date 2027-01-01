@@ -1459,11 +1459,108 @@ fn board_json_counts_todo_blocked_draft_cards() {
     assert_eq!(
         counts,
         json!({
-            "todo": {"count": 2, "ready": 1, "queued": 0, "items": ["DEMO-KB-003", "DEMO-KB-004"]},
+            "todo": {
+                "count": 2,
+                "ready": 1,
+                "queued": 0,
+                "queue_state": "paused",
+                "items": ["DEMO-KB-003", "DEMO-KB-004"],
+            },
             "blocked_count": 1,
             "draft_count": 2,
         })
     );
+}
+
+/// Writes an active pickup queue of KEYS, in that order, each queued
+/// with the criteria hash `h1`.
+fn write_active_queue(test_tools: &TestTools, keys: &[&str]) {
+    let items: Vec<Value> = keys
+        .iter()
+        .map(|key| json!({"key": key, "criteria_sha256": "h1", "approved_at": "2026-11-11T21:00:00Z"}))
+        .collect();
+    let queue = json!({
+        "state": "active",
+        "items": items,
+        "launches": [],
+        "starts_today": 0,
+        "day": null,
+    });
+    let hub_folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&hub_folder).unwrap();
+    fs::write(hub_folder.join("pickup-queue.json"), queue.to_string()).unwrap();
+}
+
+/// The phone's queue view reads the first `queued` keys of
+/// `todo.items` as q1, q2, and `queue_state` as whether they may
+/// start. So the queued cards must come first in the user's order,
+/// even before a ready card that is not queued.
+#[test]
+fn board_json_sends_queue_order_and_state() {
+    let mut test_tools = make_tools_with_sample_board();
+    test_tools
+        .cards
+        .stages
+        .insert("DEMO-KB-009".to_owned(), Stage::Todo);
+    let ready = ListedFacts {
+        first_criterion: "The list shows ready cards".to_owned(),
+        depends_on: Vec::new(),
+    };
+    let listed_facts = &mut test_tools.cards.listed_facts;
+    listed_facts.insert("DEMO-KB-009".to_owned(), ready);
+    for key in ["DEMO-KB-003", "DEMO-KB-004"] {
+        let hashes = &mut test_tools.cards.criteria_hashes;
+        hashes.insert(key.to_owned(), "h1".to_owned());
+    }
+    write_active_queue(&test_tools, &["DEMO-KB-004", "DEMO-KB-003"]);
+
+    let reply = print_json(&test_tools);
+
+    let todo = &reply["todo"];
+    assert_eq!(todo["queued"], 2);
+    assert_eq!(todo["queue_state"], "active");
+    let in_queue_order = json!(["DEMO-KB-004", "DEMO-KB-003", "DEMO-KB-009"]);
+    assert_eq!(todo["items"], in_queue_order);
+}
+
+/// The queue starts only the criteria the user approved. If the board
+/// lost the queue item, a card whose criteria changed after
+/// `hub queue add` would read as ready and the user would never be
+/// asked to approve the new text.
+#[test]
+fn board_json_marks_changed_queued_card_reapprove() {
+    let mut test_tools = make_tools_with_sample_board();
+    let hashes = &mut test_tools.cards.criteria_hashes;
+    hashes.insert("DEMO-KB-003".to_owned(), "h2".to_owned());
+    write_active_queue(&test_tools, &["DEMO-KB-003"]);
+
+    let reply = print_json(&test_tools);
+
+    let cards = reply["cards"].as_array().unwrap();
+    let card = cards.iter().find(|card| card["key"] == "DEMO-KB-003");
+    let card = card.unwrap();
+    assert_eq!(
+        json!([card["next"], card["next_detail"]]),
+        json!(["reapprove_card", "criteria changed since queued"])
+    );
+}
+
+/// A broken queue file must not hide the board. The reply must still
+/// come, with a `queue:` problem line that says why no card is queued.
+#[test]
+fn board_json_reports_broken_queue_file() {
+    let test_tools = make_tools_with_sample_board();
+    let hub_folder = test_tools.state_folder().join("hub");
+    fs::create_dir_all(&hub_folder).unwrap();
+    fs::write(hub_folder.join("pickup-queue.json"), "{\"state\": ").unwrap();
+
+    let reply = print_json(&test_tools);
+
+    let problems = reply["problems"].as_array().unwrap();
+    let is_queue_line = |line: &&Value| line.as_str().unwrap().starts_with("queue: ");
+    assert_eq!(problems.iter().filter(is_queue_line).count(), 1);
+    assert_eq!(reply["todo"]["queued"], 0);
+    assert_eq!(reply["todo"]["queue_state"], "paused");
 }
 
 /// The phone lists each request that waits for the user's yes, with

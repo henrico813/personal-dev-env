@@ -24,7 +24,7 @@ src/
 │   ├── mod.rs                   Does the work of `hub board`.
 │   ├── panels.rs                Names the board's six pages and writes their help.
 │   ├── pull_request_list.rs     Reads the open pull requests from the `prs` tool's cache.
-│   ├── queue.rs                 Reads what the board shows into plain values.
+│   ├── reading.rs               Reads what the board shows into plain values.
 │   ├── seen.rs                  Keeps the time of the user's latest key or tap on the board.
 │   ├── sessions.rs              Draws the sessions list of page 4, above the jump bar.
 │   ├── since.rs                 Groups the events since the user's last visit by card.
@@ -87,6 +87,7 @@ src/
 │   │   ├── launch.rs            Reads the flags of `hub launch`.
 │   │   ├── mod.rs               Lists the command files of the sessions capability.
 │   │   ├── park.rs              Reads the flags of `hub park`.
+│   │   ├── queue.rs             Reads the flags of `hub queue`.
 │   │   ├── start.rs             Reads the flags of `hub start`.
 │   │   ├── status.rs            Reads the flags of `hub status`.
 │   │   └── stop.rs              Reads the flags of `hub stop`.
@@ -148,7 +149,7 @@ src/
 ├── messages/
 │   ├── delivery.rs              Does the work of `hub send` and `hub inbox`.
 │   ├── mod.rs                   Sends text to sessions and reads what they report.
-│   ├── queue.rs                 Holds, delivers and moves messages to sessions.
+│   ├── outbox.rs                Holds, delivers and moves messages to sessions.
 │   ├── reports.rs               Moves reports and notes through the run folder.
 │   └── timed.rs                 Does the work of `hub at`.
 ├── presence/
@@ -170,6 +171,7 @@ src/
 │   ├── liveness.rs              Does the work of `hub alive`.
 │   ├── mod.rs                   Starts, tracks, parks and closes agent sessions.
 │   ├── parking.rs               Parks and reopens sessions.
+│   ├── pickup.rs                Keeps the user's ordered queue of todo cards to start.
 │   ├── session_review.rs        Writes the handoff for an old hub's session review.
 │   ├── starting.rs              Starts a todo card's worker with no handoff written by hand.
 │   ├── starting_values.rs       Starts a session in a new Herdr tab or workspace.

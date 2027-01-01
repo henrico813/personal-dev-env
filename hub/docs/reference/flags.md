@@ -430,6 +430,57 @@ Close one tab, keep its ID
 - `<NAME>`: The session's agent name
 - `--run <DIR>`: The hub's run folder
 
+## hub queue
+
+Todo cards to start in order
+
+`hub queue <COMMAND>`
+
+## hub queue add
+
+Queue a todo card to start when a slot opens
+
+`hub queue add <KEY>`
+
+- `<KEY>`: The todo card's key, such as DEMO-KB-007
+
+## hub queue remove
+
+Take a card off the pickup queue
+
+`hub queue remove <KEY>`
+
+- `<KEY>`: The queued card's key
+
+## hub queue list
+
+Print the pickup queue
+
+`hub queue list`
+
+## hub queue move
+
+Change a queued card's place
+
+`hub queue move <--up|--down|--to <N>> <KEY>`
+
+- `<KEY>`: The queued card's key
+- `--up`: Move the card one place up
+- `--down`: Move the card one place down
+- `--to <N>`: Move the card to place N, where 1 is first
+
+## hub queue start
+
+Turn the pickup queue on
+
+`hub queue start`
+
+## hub queue pause
+
+Turn the pickup queue off
+
+`hub queue pause`
+
 ## hub stop
 
 Close one worker's tab now
@@ -461,6 +512,7 @@ Compare run.md against the todo cards
 `hub auto check [OPTIONS]`
 
 - `--run <DIR>`: The auto run's folder
+- `--subset`: run.md names only some of the todo cards
 
 ## hub auto approve
 
@@ -471,6 +523,7 @@ Save run.md with the user's reply
 - `<NUMBER>`: The run's number
 - `<REPLY>`: The user's reply, word for word
 - `--run <DIR>`: The auto run's folder
+- `--subset`: run.md names only some of the todo cards
 - `--given`: The reply is the user's own words naming exactly the run's cards, not `approve run N`
 
 ## hub auto now

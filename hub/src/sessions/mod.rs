@@ -1,4 +1,5 @@
 //! Starts, tracks, parks and closes agent sessions.
+//! The pickup queue keeps the todo cards the user wants started.
 
 pub mod closing;
 pub(crate) mod context;
@@ -10,6 +11,7 @@ pub mod launching;
 pub(crate) mod lifecycle;
 pub mod liveness;
 pub(crate) mod parking;
+pub mod pickup;
 pub(crate) mod session_review;
 pub mod starting;
 pub(crate) mod starting_values;

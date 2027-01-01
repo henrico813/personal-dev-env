@@ -11,7 +11,7 @@ use ratatui::style::Color;
 
 use super::card_state::{CardState, Readiness};
 use super::pull_request_list::{CheckResult, PullRequestLine};
-use super::queue::{BoardReading, CardLine, SessionRow};
+use super::reading::{BoardReading, CardLine, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
 use crate::sessions::hub_names;
 use crate::sessions::lifecycle::Lifecycle;
@@ -31,6 +31,8 @@ pub(super) enum Group {
     /// Open pull requests no IN REVIEW item shows.
     OtherPrs,
     Blocked,
+    /// Todo cards in the pickup queue, in its order.
+    AutoQueue,
     /// Todo cards that can start now.
     Ready,
     /// Todo cards that a card in `depends_on` holds back.
@@ -69,6 +71,7 @@ impl Group {
             Group::InReview => "IN REVIEW",
             Group::OtherPrs => "OTHER PULL REQUESTS",
             Group::Blocked => "BLOCKED",
+            Group::AutoQueue => "AUTO QUEUE",
             Group::Ready => "READY",
             Group::WaitingOnDep => "WAITING ON DEP",
             Group::Draft => "DRAFT",
@@ -86,6 +89,7 @@ impl Group {
             Group::InReview => "in-review",
             Group::OtherPrs => "other-prs",
             Group::Blocked => "blocked",
+            Group::AutoQueue => "auto-queue",
             Group::Ready => "ready",
             Group::WaitingOnDep => "waiting-on-dep",
             Group::Draft => "draft",
@@ -102,9 +106,12 @@ impl Group {
             Group::Working => Color::Cyan,
             Group::InReview => Color::Green,
             Group::NoWorker | Group::Blocked => Color::Yellow,
-            Group::Idle | Group::OtherPrs | Group::Ready | Group::WaitingOnDep | Group::Draft => {
-                Color::Reset
-            }
+            Group::Idle
+            | Group::OtherPrs
+            | Group::AutoQueue
+            | Group::Ready
+            | Group::WaitingOnDep
+            | Group::Draft => Color::Reset,
         }
     }
 }
@@ -286,16 +293,50 @@ impl FilterAndSort {
     }
 }
 
-/// Returns page 6's groups, READY, WAITING ON DEP and DRAFT, with only
-/// the cards of `shown.project`, in `shown.sort` order.
+/// Returns page 6's groups, AUTO QUEUE, READY, WAITING ON DEP and
+/// DRAFT, with only the cards of `shown.project`. AUTO QUEUE shows only
+/// when it holds a card, and its cards list under no other group.
 pub(super) fn build_queue_groups(
     queue: &BoardReading,
     shown: &FilterAndSort,
 ) -> Vec<(Group, Vec<Item>)> {
-    [Group::Ready, Group::WaitingOnDep, Group::Draft]
-        .into_iter()
-        .map(|group| (group, list_queue_items(queue, shown, group)))
-        .collect()
+    let mut groups = Vec::new();
+    let queued = list_auto_queue_items(queue, shown);
+    if !queued.is_empty() {
+        groups.push((Group::AutoQueue, queued));
+    }
+    groups.extend(
+        [Group::Ready, Group::WaitingOnDep, Group::Draft]
+            .into_iter()
+            .map(|group| (group, list_queue_items(queue, shown, group))),
+    );
+    groups
+}
+
+/// Returns AUTO QUEUE's items in the pickup queue's order, each text
+/// starting with the card's place, such as `q1 DEMO-KB-020 Sort ready
+/// cards`. The place counts cards the project filter hides, as `hub
+/// queue move --to N` does, and `o` does not reorder them. A queued
+/// card that `card list` leaves out is not counted, so the places after
+/// it are one lower than `hub queue list` prints.
+fn list_auto_queue_items(queue: &BoardReading, shown: &FilterAndSort) -> Vec<Item> {
+    let mut items = Vec::new();
+    for (place, key) in (1..).zip(&queue.queue_order) {
+        let Some(index) = queue.cards.iter().position(|card| card.key == *key) else {
+            continue;
+        };
+        let card = &queue.cards[index];
+        let project = shown.project.as_ref();
+        if project.is_some_and(|project| card.project != *project) {
+            continue;
+        }
+        let item = build_queue_item(index, card, &queue.sessions);
+        items.push(Item {
+            text: format!("q{place} {}", item.text),
+            ..item
+        });
+    }
+    items
 }
 
 /// Returns the queue group a card lists under, or `None` for a card
@@ -313,12 +354,13 @@ pub(super) fn pick_queue_group(card: &CardLine) -> Option<Group> {
 
 /// Returns `group`'s items, with DRAFT's todo cards before its draft
 /// cards. Under `Sort::NeedsYouFirst` the cards that wait on the user
-/// come first.
+/// come first. A queued card lists under AUTO QUEUE instead.
 fn list_queue_items(queue: &BoardReading, shown: &FilterAndSort, group: Group) -> Vec<Item> {
     let mut cards: Vec<(usize, &CardLine)> = queue
         .cards
         .iter()
         .enumerate()
+        .filter(|(_, card)| !queue.queue_order.contains(&card.key))
         .filter(|(_, card)| pick_queue_group(card) == Some(group))
         .filter(|(_, card)| {
             let project = shown.project.as_ref();
@@ -827,7 +869,7 @@ mod tests {
     use jiff::civil::date;
 
     use crate::board::card_state::NextStep;
-    use crate::board::queue::{SessionLine, WorkerStatus};
+    use crate::board::reading::{SessionLine, WorkerStatus};
     use crate::board::view::tests::make_sample_reading;
     use crate::decisions::questions::OpenQuestion;
 

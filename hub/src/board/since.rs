@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::queue::CardLine;
+use super::reading::CardLine;
 use super::since_events::{self, AwayEvent};
 use crate::external::cards::CardKey;
 use crate::sessions::hub_names;
