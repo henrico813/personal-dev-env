@@ -96,11 +96,18 @@ Before writing a test, name the bug it would catch and why that bug is
 likely or costly. If you cannot, skip the test.
 
 If an existing test is low value, point it out. Delete a test only
-when a reviewer's finding, such as one from the review in section 5,
-names it and either names another test that still covers the same
-behavior or says why that behavior needs no test. A test deleted on
-a guess leaves its bug uncaught, with nothing in the suite to show
-it. When a finding gives neither, keep the test and ask the reviewer
+when either:
+
+- a reviewer's finding, such as one from the review in section 5,
+  names the test and either names another test that still covers the
+  same behavior or says why that behavior needs no test
+- you checked the other tests yourself and name the test that still
+  covers the same behavior
+
+A test deleted on a guess leaves its bug uncaught, with nothing in
+the suite to show it. When a reviewer's finding gives neither a
+covering test nor a reason, keep the test until you check the
+coverage yourself and name the covering test, or ask the reviewer
 for one.
 
 When reviewing tests or a test plan, flag each low-value test as a
