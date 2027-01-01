@@ -1,22 +1,22 @@
 /**
- * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board`
- * and the board strip's legend. Kept apart from `answer-path.ts`, which
- * needs Pi, so plain `node --test` can load them.
+ * The help sections for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/qg`,
+ * `/board` and the board strip's legend. Kept apart from
+ * `answer-path.ts`, which needs Pi, so plain `node --test` can load them.
  */
 import { paint } from "./colors.ts";
 import type { HelpSection } from "./help.ts";
 
-/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/board` and the strip, in the words their screens show. */
+/** Help for `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`, `/qg`, `/board` and the strip, in the words their screens show. */
 export const ANSWER_HELP: HelpSection[] = [
   {
     command: "q",
     usage: "go through all that waits, one a screen",
     title: "/q: all that waits on you, one a screen",
     rows: [
-      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval, which /qa runs in this pane." },
+      { term: "", text: "Each wait of hub waiting gets a screen. On a card or session question, pick a choice, then press Enter to save it. Saving... shows while it saves, and not saved: says why an answer was kept. Any other wait shows its text and the key or command that acts on it, such as pde-pr-approve for an approval, which /qa runs in this pane. Enter on a proposal opens it in /qg." },
       { term: "a b c", text: "pick that choice" },
       { term: "1 2 3", text: "pick by place, so 2 picks b" },
-      { term: "Enter", text: "pick the (rec) choice, or save a pick" },
+      { term: "Enter", text: "pick the (rec) choice, or save a pick; on a proposal, open /qg" },
       { term: "t", text: "type an answer" },
       { term: "g", text: "go to the session's tab, with hub go" },
       { term: "x", text: "end a flag wait; Enter runs hub unflag, Esc keeps it" },
@@ -99,12 +99,29 @@ export const ANSWER_HELP: HelpSection[] = [
     ],
   },
   {
+    command: "qg",
+    usage: "accept, edit or decline suggested cards",
+    title: "/qg: suggested cards and rewrites, one a screen",
+    rows: [
+      { term: "", text: "Each proposal hub groom saved gets a screen: the card, or [NEW CARD] for a suggested new card, its title, then the suggested Context, the evidence, the criteria and the checks. A decision runs after Enter on its confirm line, or at once on y or n after accepting a rewrite. Accept writes only the Context and criteria, so a rewrite of a card keeps its title; rename the card with card set. Accept refuses when the card changed since the proposal, and the proposal then leaves the list." },
+      { term: "a", text: "accept; a rewrite then asks Move KEY to todo? y/n, where y moves the card to todo, n keeps the draft and Esc goes back. A new card stays a draft" },
+      { term: "e", text: "edit the text in $VISUAL or $EDITOR, then save it with hub proposal edit" },
+      { term: "x", text: "decline; type the reason, then Enter" },
+      { term: "d", text: "show the card's present draft, or the proposal again" },
+      { term: "n p", text: "next or previous proposal; h l, Left and Right do too" },
+      { term: "j k", text: "scroll the text; Up and Down do too" },
+      { term: "r", text: "read the proposals again" },
+      { term: "?", text: "close, and print this help" },
+      { term: "Esc", text: "go back, or close" },
+    ],
+  },
+  {
     command: "board",
     usage: "show all that waits and every card in work",
     title: "/board: all that waits, every card in work",
     rows: [
-      { term: "", text: "Prints four blocks from the last board read at once, with no command run. NEEDS YOU lists what waits on you, with reviews as one row, ACTIVE and IN REVIEW each card with its next step, and QUEUE the first ready cards. Each line is cut at 40 columns. /qt, which the last QUEUE row names, lists every todo card. A ref row that counts proposals, with /qg to open them, comes later." },
-      { term: "", text: "A NEEDS YOU row starts with ! for a fault, apv for an approval, Q3 for question 3, tab for a session that waits in its tab, card for a card whose step is yours or rev for reviews. The words below start a card's row." },
+      { term: "", text: "Prints four blocks from the last board read at once, with no command run. NEEDS YOU lists what waits on you, with reviews as one row, ACTIVE and IN REVIEW each card with its next step, and QUEUE the first ready cards. Each line is cut at 40 columns. /qt, which the last QUEUE row names, lists every todo card. A ref row counts the proposals, which /qg opens." },
+      { term: "", text: "A NEEDS YOU row starts with ! for a fault, apv for an approval, Q3 for question 3, tab for a session that waits in its tab, card for a card whose step is yours, rev for reviews or ref for proposals. The words below start a card's row." },
       { term: "wkr", text: "a worker holds the card" },
       { term: "none", text: "no worker holds it; start one" },
       { term: "!", text: "on a card, its pull request fails a check" },

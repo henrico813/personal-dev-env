@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::civil::Date;
 use ratatui::style::Color;
 
-use super::card_state::{CardState, Readiness};
+use super::card_state::{CardState, NextStep, Readiness};
 use super::pull_request_list::{CheckResult, PullRequestLine};
 use super::queue::{BoardReading, CardLine, SessionRow};
 use crate::external::cards::{CardKey, CardNote, OpenItem, Stage};
@@ -35,6 +35,8 @@ pub(super) enum Group {
     Ready,
     /// Todo cards that a card in `depends_on` holds back.
     WaitingOnDep,
+    /// Draft cards with a proposal that waits for the user.
+    Refinements,
     /// Cards in the draft stage, and todo cards with no criteria or no
     /// state.
     Draft,
@@ -71,6 +73,7 @@ impl Group {
             Group::Blocked => "BLOCKED",
             Group::Ready => "READY",
             Group::WaitingOnDep => "WAITING ON DEP",
+            Group::Refinements => "REFINEMENTS",
             Group::Draft => "DRAFT",
         }
     }
@@ -88,6 +91,7 @@ impl Group {
             Group::Blocked => "blocked",
             Group::Ready => "ready",
             Group::WaitingOnDep => "waiting-on-dep",
+            Group::Refinements => "refinements",
             Group::Draft => "draft",
         }
     }
@@ -102,9 +106,12 @@ impl Group {
             Group::Working => Color::Cyan,
             Group::InReview => Color::Green,
             Group::NoWorker | Group::Blocked => Color::Yellow,
-            Group::Idle | Group::OtherPrs | Group::Ready | Group::WaitingOnDep | Group::Draft => {
-                Color::Reset
-            }
+            Group::Idle
+            | Group::OtherPrs
+            | Group::Ready
+            | Group::WaitingOnDep
+            | Group::Refinements
+            | Group::Draft => Color::Reset,
         }
     }
 }
@@ -286,26 +293,39 @@ impl FilterAndSort {
     }
 }
 
-/// Returns page 6's groups, READY, WAITING ON DEP and DRAFT, with only
-/// the cards of `shown.project`, in `shown.sort` order.
+/// Returns page 6's groups, READY, WAITING ON DEP, REFINEMENTS and
+/// DRAFT, with only the cards of `shown.project`, in `shown.sort`
+/// order. REFINEMENTS shows only when it holds a card, as BLOCKED does
+/// on page 3.
 pub(super) fn build_queue_groups(
     queue: &BoardReading,
     shown: &FilterAndSort,
 ) -> Vec<(Group, Vec<Item>)> {
-    [Group::Ready, Group::WaitingOnDep, Group::Draft]
+    let groups = [
+        Group::Ready,
+        Group::WaitingOnDep,
+        Group::Refinements,
+        Group::Draft,
+    ];
+    groups
         .into_iter()
         .map(|group| (group, list_queue_items(queue, shown, group)))
+        .filter(|(group, items)| *group != Group::Refinements || !items.is_empty())
         .collect()
 }
 
 /// Returns the queue group a card lists under, or `None` for a card
 /// that is neither todo nor draft. A todo card with no criteria, or
-/// with no state in a read an older hub saved, lists under DRAFT.
+/// with no state in a read an older hub saved, lists under DRAFT. A
+/// draft with a waiting proposal lists under REFINEMENTS.
 pub(super) fn pick_queue_group(card: &CardLine) -> Option<Group> {
     let readiness = card.state.as_ref().map(|state| &state.readiness);
+    let next = card.state.as_ref().map(|state| state.next);
+    let has_proposal_step = next == Some(NextStep::ReviewRefinement);
     match (card.stage, readiness) {
         (Stage::Todo, Some(Readiness::Ready)) => Some(Group::Ready),
         (Stage::Todo, Some(Readiness::WaitingOn(_))) => Some(Group::WaitingOnDep),
+        (Stage::Draft, _) if has_proposal_step => Some(Group::Refinements),
         (Stage::Todo | Stage::Draft, _) => Some(Group::Draft),
         _ => None,
     }
@@ -843,7 +863,6 @@ mod tests {
 
     use jiff::civil::date;
 
-    use crate::board::card_state::NextStep;
     use crate::board::queue::{BaseCheck, SessionLine, WorkerStatus};
     use crate::board::view::tests::make_sample_reading;
     use crate::decisions::questions::OpenQuestion;

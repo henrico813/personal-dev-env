@@ -691,9 +691,24 @@ pub struct InMemoryCards {
     pub read_error: Option<String>,
     /// The key of each `move_to_active` call.
     pub moves: RefCell<Vec<String>>,
-    /// When set, `move_to_active` fails with this message and records
-    /// nothing, as `CardCli` does past the work limit.
+    /// When set, `move_to_active` and `move_to_todo` fail with this
+    /// message and record nothing, as `CardCli` does for a refused move.
     pub move_error: Option<String>,
+    /// The project and the file's text of each `create_draft_card` call.
+    /// The text is read during the call, since the hub removes the file.
+    pub created_cards: RefCell<Vec<(String, String)>>,
+    /// The key `create_draft_card` returns, or `DEMO-900` when unset.
+    pub new_card_key: Option<String>,
+    /// The card key and the file's text of each
+    /// `replace_context_and_criteria` call.
+    pub replaced_sections: RefCell<Vec<(String, String)>>,
+    /// When set, `create_draft_card` and
+    /// `replace_context_and_criteria` fail with this message and record
+    /// nothing, as `CardCli` does when `card` refuses the text or the
+    /// vault cannot be written.
+    pub write_error: Option<String>,
+    /// The key of each `move_to_todo` call.
+    pub todo_moves: RefCell<Vec<String>>,
     /// Each entry write, in call order, such as
     /// `add DEMO-KB-007 Open Questions: TEXT`, `remove DEMO-KB-007 Q2`
     /// or `edit DEMO-KB-007 Q3: TITLE\n  Pick: A`.
@@ -826,6 +841,37 @@ impl Cards for InMemoryCards {
             return Err(CardError::Failed(message.clone()));
         }
         self.moves.borrow_mut().push(key.as_str().to_owned());
+        Ok(())
+    }
+
+    fn create_draft_card(&self, project: &str, file: &Path) -> Result<CardKey, CardError> {
+        if let Some(message) = &self.write_error {
+            return Err(CardError::Failed(message.clone()));
+        }
+        let text = fs::read_to_string(file).expect("the hub writes the card file first");
+        self.created_cards
+            .borrow_mut()
+            .push((project.to_owned(), text));
+        let key = self.new_card_key.as_deref().unwrap_or("DEMO-900");
+        Ok(key.parse().expect("the test names a card key"))
+    }
+
+    fn replace_context_and_criteria(&self, key: &CardKey, file: &Path) -> Result<(), CardError> {
+        if let Some(message) = &self.write_error {
+            return Err(CardError::Failed(message.clone()));
+        }
+        let text = fs::read_to_string(file).expect("the hub writes the card file first");
+        self.replaced_sections
+            .borrow_mut()
+            .push((key.as_str().to_owned(), text));
+        Ok(())
+    }
+
+    fn move_to_todo(&self, key: &CardKey) -> Result<(), CardError> {
+        if let Some(message) = &self.move_error {
+            return Err(CardError::Failed(message.clone()));
+        }
+        self.todo_moves.borrow_mut().push(key.as_str().to_owned());
         Ok(())
     }
 

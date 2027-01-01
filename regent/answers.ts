@@ -214,6 +214,14 @@ export function findFlagSession(wait: Wait): string | null {
 }
 
 /**
+ * Returns the proposal that Enter opens in /qg, `0a1b` for the wait
+ * `proposal:0a1b`, or null for any other wait.
+ */
+export function findProposalToOpen(wait: Wait): string | null {
+  return /^proposal:(\S+)$/.exec(wait.id)?.[1] ?? null;
+}
+
+/**
  * Returns the rows of a wait that is not a question, none wider than
  * `width`. A flag wait at 40 columns draws as
  *
@@ -293,8 +301,10 @@ function makeWaitScreen(board: Board, wait: Wait): WaitScreen {
  * approval command; a card or review wait adds its card's next step.
  */
 function findWaitDetail(board: Board, wait: Wait): string | null {
-  const hasKey = findGoTarget(wait) !== null || findFlagSession(wait) !== null;
-  if (hasKey) return null;
+  const hasGo = findGoTarget(wait) !== null;
+  const hasEnd = findFlagSession(wait) !== null;
+  const opensProposal = findProposalToOpen(wait) !== null;
+  if (hasGo || hasEnd || opensProposal) return null;
   if (wait.kind === "approval") {
     const ref = wait.id.replace(/^apv:/, "");
     const approval = board.pending_approvals.find((row) => row.ref === ref);
@@ -309,7 +319,8 @@ function findWaitDetail(board: Board, wait: Wait): string | null {
 function describeWaitKeys(wait: Wait): string {
   const go = findGoTarget(wait) === null ? [] : ["g go to tab"];
   const end = findFlagSession(wait) === null ? [] : ["x end wait"];
-  return [...go, ...end, "h l"].join("   ");
+  const open = findProposalToOpen(wait) === null ? [] : ["Enter opens /qg"];
+  return [...go, ...end, ...open, "h l"].join("   ");
 }
 
 /**

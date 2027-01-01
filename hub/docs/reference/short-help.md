@@ -33,6 +33,7 @@ one used last.
   answer   Save the user's answer
   picks    List, add and change picks
   groom    Suggest cards and changes
+  proposal Read or decide a proposal
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -736,6 +737,112 @@ Options:
 
 Example: hub groom --project Demo \
   --dry-run
+```
+
+## hub proposal
+
+```text
+Read or decide a proposal
+
+Usage: hub proposal <COMMAND>
+
+Commands:
+  list     Print the waiting proposals
+  accept   Write a proposal to its card
+  edit     Replace a proposal's text
+           from a file
+  decline  Drop a proposal and keep the
+           reason
+  help     Print this message or the
+           help of the given
+           subcommand(s)
+
+Options:
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub proposal list
+```
+
+## hub proposal list
+
+```text
+Print the waiting proposals
+
+Usage: hub proposal list [OPTIONS]
+
+Options:
+      --json  Print the list as JSON
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub proposal list
+```
+
+## hub proposal accept
+
+```text
+Write a proposal to its card
+
+Usage: hub proposal accept [OPTIONS] <ID>
+
+Arguments:
+  <ID>  The proposal's ID, as hub
+        proposal list prints it
+
+Options:
+      --to-todo
+          Move the rewritten card to
+          todo
+  -h, --help
+          Print help (see more with
+          '--help')
+
+Example: hub proposal accept 0a1b \
+  --to-todo
+```
+
+## hub proposal edit
+
+```text
+Replace a proposal's text from a file
+
+Usage: hub proposal edit <ID> <FILE>
+
+Arguments:
+  <ID>    The proposal's ID, as hub
+          proposal list prints it
+  <FILE>  The edited card text
+
+Options:
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub proposal edit 0a1b \
+  rewrite.md
+```
+
+## hub proposal decline
+
+```text
+Drop a proposal and keep the reason
+
+Usage: hub proposal decline --reason <TEXT> <ID>
+
+Arguments:
+  <ID>  The proposal's ID, as hub
+        proposal list prints it
+
+Options:
+      --reason <TEXT>
+          Why the proposal is declined,
+          in one line
+  -h, --help
+          Print help (see more with
+          '--help')
+
+Example: hub proposal decline 0a1b \
+  --reason "too broad"
 ```
 
 ## hub away

@@ -7,6 +7,7 @@ mod ask;
 mod brief;
 mod groom;
 mod picks;
+mod proposal;
 mod requests;
 mod rules;
 mod waiting;

@@ -51,6 +51,7 @@ named vault. The shape of the key and the file name comes from the
 | `card set KEY title VALUE` | Changes the title heading and renames the file. Refuses a title that breaks a [title rule](#title-rules). |
 | `card set KEY kind VALUE` | Changes the kind. |
 | `card set KEY --depends-on KEYS` | Replaces `depends_on` with KEYS, the cards KEY waits for. KEYS is a list of card keys split by commas or spaces, such as `DEMO-1,DEMO-2`. `card set` writes each key in upper case and keeps a repeated key once. An empty KEYS removes the field. `card set` does not look the keys up; `card check` reports a key that names no card and a card that depends on itself. |
+| `card set KEY --from FILE` | Replaces the card's Context and Acceptance Criteria with FILE's, in one write, and adds one Log line. FILE has the layout `card new --from` reads and must hold both sections. The title, the kind and every other section but Log stay as they were. |
 | `card link KEY PLAN` | Adds `[[PLAN]]` to `plans`. |
 | `card link KEY URL` | Adds a pull request URL to `prs`. |
 | `card link KEY --session [AGENT]` | Adds a Herdr agent's session to `sessions` and logs it. Without AGENT, it uses the agent in the current pane. Refuses a session already on another card, unless this card holds it too. A session that serves a second card, such as a merge worker's, logs its work there with `card note KEY2 TEXT` instead. |

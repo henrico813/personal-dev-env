@@ -7,10 +7,15 @@
  * `hub unflag` through `actOnWait`. `/qr` and `/ql` list the in-review
  * and active cards. `/qt` lists every todo card and starts one. `/qa`
  * lists the pending approval requests and runs the approval command
- * for one. `/board` prints all that waits on the user and every open
- * card. Start with `registerAnswerPath`.
+ * for one. `/qg` shows each waiting proposal and runs the user's
+ * accept, edit or decline, and `/q` opens it on a proposal wait.
+ * `/board` prints all that waits on the user and every open card.
+ * Start with `registerAnswerPath`.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
+import { homedir } from "node:os";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openAnswerList } from "./answer-list.ts";
 import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
@@ -31,6 +36,8 @@ import {
 } from "./board.ts";
 import { paint } from "./colors.ts";
 import { isHelpRequest, showHelp } from "./help.ts";
+import { openProposalScreen, type ProposalActions, type ProposalStart } from "./proposal-screen.ts";
+import { decideProposal, type Editor, makeEditFolder, pickEditor, runEditor, writeEditCopy } from "./proposals.ts";
 import { cutBoardEntry, drawBoardEntry } from "./queue.ts";
 import { openStageList, openTodoList } from "./stage-screen.ts";
 
@@ -46,7 +53,7 @@ const READ_GAP_MS = 10_000;
 
 /**
  * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`,
- * `/board`, the answer line and the prompt line. Their help is
+ * `/qg`, `/board`, the answer line and the prompt line. Their help is
  * `ANSWER_HELP` in answer-help.ts.
  */
 export function registerAnswerPath(pi: ExtensionAPI): void {
@@ -104,6 +111,11 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     readBoardNow: () => void readBoard(exec, state),
     showHelp: (command) => showHelp(pi, command),
   };
+  const proposalActions: ProposalActions = {
+    exec,
+    readBoardNow: actions.readBoardNow,
+    showHelp: actions.showHelp,
+  };
 
   // Each session start bumps `session`, so an older loop stops.
   let session = 0;
@@ -130,7 +142,8 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
     description: "Go through all that waits on you, one per screen",
     handler: async (args, ctx) => {
       if (isHelpRequest(args)) return showHelp(pi, "q");
-      await openAnswerScreen(ctx, state, actions);
+      const proposal = await openAnswerScreen(ctx, state, actions);
+      if (proposal !== null) await reviewProposals(ctx, proposalActions, proposal);
       // Pi leaves the screen blank after a full-height screen closes, until the next redraw.
       redrawStrip(true);
     },
@@ -176,6 +189,14 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       redrawStrip(true);
     },
   });
+  pi.registerCommand("qg", {
+    description: "Accept, edit or decline suggested cards and rewrites",
+    handler: async (args, ctx) => {
+      if (isHelpRequest(args)) return showHelp(pi, "qg");
+      await reviewProposals(ctx, proposalActions, null);
+      redrawStrip(true);
+    },
+  });
   pi.registerEntryRenderer<{ lines: string[] }>(BOARD_ENTRY, (entry) => ({
     render: (width: number) => cutBoardEntry(entry.data?.lines ?? [], width, (text, columns) => truncateToWidth(text, columns, "~")),
     invalidate(): void {},
@@ -189,6 +210,59 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
   });
   registerAnswerLine(pi);
   pi.on("before_agent_start", (event) => ({ systemPrompt: `${event.systemPrompt}\n\n${PROMPT_LINE}` }));
+}
+
+/**
+ * Opens /qg on the proposal with ID `first`, or on the first proposal
+ * when `first` is null, until the user closes it. After `e` it hands the
+ * terminal to the editor on an edit copy, saves the copy with `hub
+ * proposal edit`, and opens /qg again on that proposal with the result
+ * on its last row. A refused edit keeps its copy, so `e` opens the
+ * user's own text again. The folder of edit copies is removed when /qg
+ * closes.
+ */
+async function reviewProposals(ctx: ExtensionCommandContext, actions: ProposalActions, first: string | null): Promise<void> {
+  let start: ProposalStart = { id: first, last: null };
+  let folder: string | null = null;
+  try {
+    for (;;) {
+      const closing = await openProposalScreen(ctx, actions, start);
+      if (closing.kind === "closed") return;
+      const { proposal } = closing;
+      folder ??= makeEditFolder(homedir());
+      const file = writeEditCopy(folder, proposal);
+      const editorLine = await editInTerminal(ctx, pickEditor(process.env), file);
+      const last = editorLine === null ? await decideProposal(proposal, { kind: "edit", file }, actions.exec) : { ok: false, line: editorLine, reread: false };
+      if (last.ok) rmSync(file, { force: true });
+      start = { id: proposal.id, last };
+    }
+  } finally {
+    if (folder !== null) rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs `editor` on `file` on Pi's terminal, and returns the line to
+ * show after it, or null when the editor exited 0. The run sits in a new
+ * screen's factory, as in Pi's interactive-shell example, and never in a
+ * key handler, since `tui.stop` ends the input reader that calls the
+ * handler. Pi drops the empty screen it returns at once, since `done`
+ * already ran.
+ */
+function editInTerminal(ctx: ExtensionCommandContext, editor: Editor, file: string): Promise<string | null> {
+  return ctx.ui.custom<string | null>((tui, _theme, _keybindings, done) => {
+    const line = runEditor({
+      stop: () => tui.stop(),
+      start: () => {
+        tui.start();
+        tui.requestRender(true);
+      },
+      write: (text) => process.stdout.write(text),
+      spawn: spawnSync,
+    }, editor, file);
+    done(line);
+    return { render: () => [], invalidate: () => {} };
+  });
 }
 
 /**

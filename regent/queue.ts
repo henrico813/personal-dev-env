@@ -14,8 +14,7 @@ const STEP_MARKS = new Map([["wait_worker", "wkr"], ["start_worker", "none"], ["
 
 /**
  * The wait kinds NEEDS YOU folds into one row each, with the row for a
- * count, such as `rev 2 to review (below)`. The hub sends no `proposal`
- * wait yet.
+ * count, such as `rev 2 to review (below)` or `ref 2 proposals (/qg)`.
  */
 const FOLDED_KINDS = new Map<string, (count: number) => string>([
   ["review", (count) => `rev ${count} to review (below)`],

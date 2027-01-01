@@ -3392,6 +3392,71 @@ class TestSet:
         assert result.stdout == f"{KEY} kind research\n"
         assert "\nkind: research\n" in path.read_text()
 
+    def test_set_from_replaces_context_and_criteria(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        tmp_path: Path,
+    ) -> None:
+        """card set --from swaps only the Context and the criteria.
+
+        An accepted rewrite lands on a card the user wrote. A replace
+        that touched the title, another section or the frontmatter
+        would lose the user's own words.
+        """
+        path = write_card(projects, KEY, "draft", criteria="- [ ] Old one.")
+        old_context = "## Context\n---\n\n- Old context line.\n"
+        path.write_text(
+            path.read_text().replace("## Context\n---\n", old_context),
+        )
+        before = path.read_text()
+        card_file = tmp_path / "rewrite.md"
+        card_file.write_text(CARD_FILE)
+
+        result = run_card("set", KEY, "--from", str(card_file))
+
+        expected = before.replace(
+            "- Old context line.\n",
+            "- Uploads fail on a slow link.\n",
+        )
+        expected = expected.replace(
+            "- [ ] Old one.",
+            "- [ ] A failed upload retries.",
+        )
+        expected = expected.replace(
+            "- 2026-11-01 draft: by user\n",
+            "- 2026-11-01 draft: by user\n"
+            f"- {TODAY} note (card set): Context and Acceptance Criteria"
+            " replaced from a file\n",
+        )
+        assert result.returncode == 0
+        assert path.read_text() == expected
+        assert "Old context line" not in path.read_text()
+
+    def test_set_from_refuses_file_without_criteria(
+        self,
+        projects: Path,
+        run_card: RunCard,
+        tmp_path: Path,
+    ) -> None:
+        """card set --from changes nothing when the file has no criteria.
+
+        A card with no criteria cannot leave draft, so a rewrite that
+        emptied them would undo the user's work on the card.
+        """
+        path = write_card(projects, KEY, "draft", criteria="- [ ] Old one.")
+        before = path.read_text()
+        card_file = tmp_path / "rewrite.md"
+        card_file.write_text(CARD_FILE.split("## acceptance criteria")[0])
+
+        result = run_card("set", KEY, "--from", str(card_file))
+
+        assert result.returncode != 0
+        assert "needs a Context and an Acceptance Criteria section" in (
+            result.stderr
+        )
+        assert path.read_text() == before
+
 
 class TestDependsOn:
     """A card names the cards that must finish first, in depends_on."""

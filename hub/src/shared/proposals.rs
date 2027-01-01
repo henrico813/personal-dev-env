@@ -7,7 +7,7 @@
 //! session's report left, and marks the ones a groom run consumed.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::HubError;
-use super::run_folder::{FileLock, take_file_lock, write_file_whole};
+use super::run_folder::{FileLock, take_file_lock, try_take_file_lock, write_file_whole};
 use crate::external::cards::CardKey;
 
 /// Whether a proposal changes a draft card or suggests a new card.
@@ -60,10 +60,15 @@ pub struct Proposal {
     pub goals_sha256: String,
     pub project: String,
     pub created_at: Timestamp,
+    /// The card an accept made for a new card. It is saved before the
+    /// file is removed, so once it is saved a second accept makes no
+    /// second card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_card: Option<CardKey>,
 }
 
 /// One line of `declines.jsonl`, a proposal the user turned down.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decline {
     /// `None` for a declined new card, which is matched by its title.
     #[serde(default)]
@@ -161,6 +166,19 @@ impl ProposalStore {
         Ok(ProposalLock { _lock: lock })
     }
 
+    /// Takes the store's lock as `lock` does, but returns `None` at once
+    /// when another process holds it, as `hub groom` does through its
+    /// model call.
+    pub fn try_lock(&self) -> Result<Option<ProposalLock>, HubError> {
+        let proposals = self.folder.join("proposals");
+        fs::create_dir_all(&proposals).map_err(|source| HubError::File {
+            path: proposals,
+            source,
+        })?;
+        let lock = try_take_file_lock(&self.folder.join("proposals.lock"))?;
+        Ok(lock.map(|lock| ProposalLock { _lock: lock }))
+    }
+
     /// Returns every proposal, waiting and stale, in ID order. A store
     /// with no folder yet holds none.
     ///
@@ -198,22 +216,33 @@ impl ProposalStore {
                 path: path.clone(),
                 source,
             })?;
-            let proposal: Proposal =
-                serde_json::from_str(&text).map_err(|error| make_data_error(&path, &error))?;
-            let is_named_for_id = path
-                .file_stem()
-                .is_some_and(|stem| stem == proposal.id.as_str());
-            if !is_named_for_id {
-                let reason = format!("the file holds the id {}", proposal.id);
-                return Err(HubError::File {
-                    path,
-                    source: io::Error::new(io::ErrorKind::InvalidData, reason),
-                });
-            }
-            proposals.push(proposal);
+            proposals.push(parse_proposal_file(&path, &text)?);
         }
         proposals.sort_by(|left, right| left.id.cmp(&right.id));
         Ok(proposals)
+    }
+
+    /// Returns the proposal with this ID, or `None` when no file has
+    /// it. An ID that is not lowercase hex names no file, so an ID
+    /// such as `../x` reads nothing outside the store.
+    ///
+    /// # Errors
+    ///
+    /// `HubError::File` for a file that holds another `id`, as `list`
+    /// refuses it.
+    pub fn find(&self, id: &str) -> Result<Option<Proposal>, HubError> {
+        let is_hex = |letter: char| matches!(letter, '0'..='9' | 'a'..='f');
+        let is_store_id = !id.is_empty() && id.chars().all(is_hex);
+        if !is_store_id {
+            return Ok(None);
+        }
+        let path = self.folder.join("proposals").join(format!("{id}.json"));
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(HubError::File { path, source }),
+        };
+        parse_proposal_file(&path, &text).map(Some)
     }
 
     /// Writes `proposals/<id>.json` whole, replacing a file of the
@@ -256,6 +285,35 @@ impl ProposalStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(source) => Err(HubError::File { path, source }),
         }
+    }
+
+    /// Adds one line to `declines.jsonl`, with the time of the
+    /// decline as `at`.
+    pub fn append_decline(&self, decline: &Decline, at: Timestamp) -> Result<(), HubError> {
+        #[derive(Serialize)]
+        struct DeclineLine<'a> {
+            #[serde(flatten)]
+            decline: &'a Decline,
+            at: Timestamp,
+        }
+        fs::create_dir_all(&self.folder).map_err(|source| HubError::File {
+            path: self.folder.clone(),
+            source,
+        })?;
+        let path = self.folder.join("declines.jsonl");
+        let mut line = serde_json::to_string(&DeclineLine { decline, at })
+            .expect("a decline always serializes");
+        line.push('\n');
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|source| HubError::File {
+                path: path.clone(),
+                source,
+            })?;
+        file.write_all(line.as_bytes())
+            .map_err(|source| HubError::File { path, source })
     }
 
     /// Returns the lines of `declines.jsonl`, oldest first. A missing
@@ -358,6 +416,201 @@ impl ProposalStore {
         }
         write_file_whole(&self.folder.join("follow-ups.jsonl"), &text)
     }
+}
+
+/// The parts of a proposal that a person edits as card text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardText {
+    pub title: String,
+    pub context: String,
+    pub acceptance_criteria: Vec<String>,
+    pub checks: Vec<String>,
+}
+
+/// The Appendix heading of a proposal's checks. `card new --from`
+/// accepts it as an Agent Notes part.
+const CHECKS_HEADING: &str = "### Agent Notes on Acceptance Criteria";
+
+/// The sections of card text an edit keeps, in lower case.
+const KEPT_SECTIONS: [&str; 3] = ["context", "acceptance criteria", "appendix"];
+
+/// Returns the proposal as card text, in the layout `card new --from`
+/// and `card set --from` read. The evidence is left out, since it
+/// is no part of a card.
+///
+/// ```text
+/// ---
+/// title: Retry failed uploads
+/// ---
+///
+/// ## Context
+///
+/// - Uploads fail on a slow link.
+///
+/// ## Acceptance Criteria
+///
+/// - [ ] A failed upload retries.
+///
+/// ## Appendix
+///
+/// ### Agent Notes on Acceptance Criteria
+///
+/// - `cargo test upload`
+/// ```
+pub fn format_card_text(proposal: &Proposal) -> String {
+    let criteria: Vec<String> = proposal
+        .acceptance_criteria
+        .iter()
+        .map(|criterion| format!("- [ ] {criterion}\n"))
+        .collect();
+    let mut text = format!(
+        "---\ntitle: {}\n---\n\n## Context\n\n{}\n\n## Acceptance Criteria\n\n{}",
+        proposal.title,
+        proposal.context.trim(),
+        criteria.concat()
+    );
+    if proposal.checks.is_empty() {
+        return text;
+    }
+    let checks: Vec<String> = proposal
+        .checks
+        .iter()
+        .map(|check| format!("- `{check}`\n"))
+        .collect();
+    text.push_str("\n## Appendix\n\n");
+    text.push_str(CHECKS_HEADING);
+    text.push_str("\n\n");
+    text.push_str(&checks.concat());
+    text
+}
+
+/// Reads card text, as `format_card_text` writes it, back into the
+/// parts an edit may change. A `- [x]` or `- [X]` criterion comes back
+/// as an item with no tick.
+///
+/// # Errors
+///
+/// `HubError::NotDone` for text with no title, no Context or no
+/// criterion, so a saved proposal can always be written to a card. Also
+/// for text hub would drop, such as a line above `## Context` other than
+/// the title and the `---` lines, a `## Notes` section or a line under
+/// an Appendix part other than the checks, so an edit loses no words.
+pub fn parse_card_text(text: &str) -> Result<CardText, HubError> {
+    let mut title = String::new();
+    let mut section = String::new();
+    let mut is_in_checks_part = false;
+    let mut context = Vec::new();
+    let mut acceptance_criteria = Vec::new();
+    let mut checks = Vec::new();
+    for line in text.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            section = heading.trim().to_ascii_lowercase();
+            let is_kept_section = KEPT_SECTIONS.contains(&section.as_str());
+            if !is_kept_section {
+                return Err(refuse_dropped_line(line));
+            }
+            continue;
+        }
+        let is_kept = match section.as_str() {
+            "" => {
+                if let Some(value) = line.strip_prefix("title:") {
+                    value.trim().clone_into(&mut title);
+                }
+                let is_title = line.starts_with("title:");
+                let is_fence_or_blank = matches!(line.trim(), "" | "---");
+                is_title || is_fence_or_blank
+            }
+            "context" => {
+                context.push(line);
+                true
+            }
+            "acceptance criteria" => add_item_line(&mut acceptance_criteria, line),
+            _ => add_check_line(&mut checks, &mut is_in_checks_part, line),
+        };
+        if !is_kept {
+            return Err(refuse_dropped_line(line));
+        }
+    }
+    let context = context.join("\n").trim().to_owned();
+    let has_no_title = title.is_empty();
+    let has_no_context = context.is_empty();
+    let has_no_criteria = acceptance_criteria.is_empty();
+    if has_no_title || has_no_context || has_no_criteria {
+        return Err(HubError::NotDone(
+            "the file needs a title, a Context and Acceptance Criteria".to_owned(),
+        ));
+    }
+    let checks = checks
+        .iter()
+        .map(|check| check.trim_matches('`').to_owned())
+        .collect();
+    Ok(CardText {
+        title,
+        context,
+        acceptance_criteria,
+        checks,
+    })
+}
+
+/// Adds a `- ` line as a new item, and any other line with text to
+/// the item before it, so an item of several lines stays whole. Returns
+/// false for a line with text before the first item, which has no item
+/// to join.
+fn add_item_line(items: &mut Vec<String>, line: &str) -> bool {
+    let bullet = ["- [ ] ", "- [x] ", "- [X] ", "- "]
+        .iter()
+        .find_map(|prefix| line.strip_prefix(prefix));
+    if let Some(item) = bullet {
+        items.push(item.trim().to_owned());
+        return true;
+    }
+    let is_blank = line.trim().is_empty();
+    let Some(last) = items.last_mut() else {
+        return is_blank;
+    };
+    if !is_blank {
+        last.push('\n');
+        last.push_str(line.trim_end());
+    }
+    true
+}
+
+/// Adds an Appendix line to the checks when it is under the checks
+/// part. Returns false for a line hub would drop, such as the heading
+/// of another part or a line under it.
+fn add_check_line(checks: &mut Vec<String>, is_in_checks_part: &mut bool, line: &str) -> bool {
+    if line.starts_with("### ") {
+        *is_in_checks_part = line.trim().eq_ignore_ascii_case(CHECKS_HEADING);
+        return *is_in_checks_part;
+    }
+    if *is_in_checks_part {
+        return add_item_line(checks, line);
+    }
+    line.trim().is_empty()
+}
+
+/// The refusal of an edit whose file holds `line`, which hub cannot
+/// keep in a proposal.
+fn refuse_dropped_line(line: &str) -> HubError {
+    HubError::NotDone(format!("hub would drop this line of the file: {line}"))
+}
+
+/// Reads the proposal in a store file, refusing a file not named for
+/// the `id` it holds, since `remove` and `save` find a file by its ID.
+fn parse_proposal_file(path: &Path, text: &str) -> Result<Proposal, HubError> {
+    let proposal: Proposal =
+        serde_json::from_str(text).map_err(|error| make_data_error(path, &error))?;
+    let is_named_for_id = path
+        .file_stem()
+        .is_some_and(|stem| stem == proposal.id.as_str());
+    if !is_named_for_id {
+        let reason = format!("the file holds the id {}", proposal.id);
+        return Err(HubError::File {
+            path: path.to_owned(),
+            source: io::Error::new(io::ErrorKind::InvalidData, reason),
+        });
+    }
+    Ok(proposal)
 }
 
 /// Returns the error for a store file whose JSON the hub cannot read.

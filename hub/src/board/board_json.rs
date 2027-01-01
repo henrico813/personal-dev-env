@@ -25,7 +25,7 @@ use super::since;
 use crate::decisions::questions::{
     ChoiceLine, OpenQuestion, find_recommended, format_held_note, split_question,
 };
-use crate::decisions::waits::{SessionWait, Wait};
+use crate::decisions::waits::{SessionWait, Wait, WaitKind};
 use crate::external::cards::{CardKey, Stage};
 use crate::presence::away_file::{self, SavedTime};
 use crate::shared::Outcome;
@@ -72,6 +72,8 @@ struct BoardJson {
     todo: TodoJson,
     blocked_count: usize,
     draft_count: usize,
+    /// The number of `proposal` waits in `waits`.
+    proposals_count: usize,
     /// Each active and in-review card, then the todo cards that
     /// `todo.items` names, in that order.
     cards: Vec<CardJson>,
@@ -316,6 +318,10 @@ fn build_board_json(
             .filter(|card| card.stage == stage)
             .count()
     };
+    let proposal_waits = queue
+        .waits
+        .iter()
+        .filter(|wait| wait.kind == WaitKind::Proposal);
     BoardJson {
         read_at: queue.read_at.clone(),
         waiting_count: queue.waits.len(),
@@ -354,6 +360,7 @@ fn build_board_json(
         todo,
         blocked_count: count_stage(Stage::Blocked),
         draft_count: count_stage(Stage::Draft),
+        proposals_count: proposal_waits.count(),
         cards: in_work
             .chain(todo_cards)
             .filter_map(|card| build_card(queue, card))

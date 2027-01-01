@@ -109,7 +109,12 @@ impl Panel {
             Panel::Waiting => &[Group::NeedsYou],
             Panel::Active => &[Group::Working, Group::NoWorker, Group::Idle, Group::Blocked],
             Panel::Review => &[Group::InReview, Group::OtherPrs],
-            Panel::Queue => &[Group::Ready, Group::WaitingOnDep, Group::Draft],
+            Panel::Queue => &[
+                Group::Ready,
+                Group::WaitingOnDep,
+                Group::Refinements,
+                Group::Draft,
+            ],
             Panel::Since | Panel::Machine => &[],
         }
     }
@@ -155,6 +160,7 @@ impl Panel {
             Panel::Queue => &[
                 "QUEUE",
                 "READY: todo cards that can start now. WAITING ON DEP: todo cards held back by a card in depends_on, named on the line below. DRAFT: ideas, and todo cards with no criteria.",
+                "REFINEMENTS: draft cards with a proposal, a suggested rewrite, to review in /qg. It shows only when there is one.",
                 "f shows one project at a time, then all again. The top line names it, such as [DevEnv].",
                 "o switches between in-progress first, the order card list gives, and needs-you first, which puts the cards that wait on you on top of each group.",
                 "A row that starts with you waits on you. Open it to read its next step.",

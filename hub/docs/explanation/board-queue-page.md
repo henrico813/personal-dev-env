@@ -7,13 +7,20 @@ ids, read [hub full help](../reference/full-help.md).
 
 ## What it is
 
-Page 6, QUEUE, lists the todo and draft cards in three groups:
+Page 6, QUEUE, lists the todo and draft cards in four groups:
 
 - READY: todo cards that can start.
 - WAITING ON DEP: todo cards held back by a card in `depends_on`, each
   with the key it waits on.
-- DRAFT: todo cards with no acceptance criteria, then the draft cards.
-  This group starts folded.
+- REFINEMENTS: draft cards with a waiting proposal, a rewrite that
+  `hub groom` suggested. Each row starts with `you`, since only the
+  user decides a proposal, in `/qg`. The group shows only while it
+  holds a card.
+- DRAFT: todo cards with no acceptance criteria, then the other draft
+  cards. This group starts folded.
+
+A suggested new card has no card yet, so it is on no page. It waits
+in `hub waiting` and `/qg`.
 
 A row starts with `you` when the card's next step is the user's. Two
 keys change the view. `f` shows one project at a time. `o` switches the

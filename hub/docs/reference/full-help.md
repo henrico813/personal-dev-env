@@ -152,6 +152,7 @@ one used last.
   answer   Save the user's answer
   picks    List, add and change picks
   groom    Suggest cards and changes
+  proposal Read or decide a proposal
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -1732,6 +1733,13 @@ whose next step belongs to the user,
 such as a stalled card. A review line
 looks like rev DEMO-12 review PR #498.
 
+ref 3 proposals /qg is every waiting
+proposal, a rewrite or new card that hub
+groom suggested, as one row at the first
+proposal's place. A proposal keeps no
+time, so it shows no age and is never
+among the waits older than a day.
+
 Past Q9, Held: N questions, shown once
 Q1 to Q9 are answered. counts the
 remaining questions. Held session
@@ -1790,24 +1798,24 @@ With --json, the same list is one JSON
 line, {"waiting_count":N,"waits":[...]}.
 waiting_count is the list's length, and
 waits holds the fields that hub board
---json gives each wait. It still gives
-question numbers and sets the sidebar
-count.
+--json gives each wait. Each proposal is
+its own wait there, with the ID
+proposal:ID. It still gives question
+numbers and sets the sidebar count.
 
 With --set-count N, it prints nothing or
 one Sidebar count not set: line. It
 reads no card and gives no question
 numbers.
 
-Waits come after the first line in this
-order: faults, approvals, then waits
-older than a day, oldest first.
-Remaining waits follow by kind:
-questions, tabs, cards, then reviews.
-Each kind is oldest first. Question
-numbers and Reply like cover questions
-only. The sidebar count covers every
-wait.
+After the first line come faults, then
+approvals, then waits older than a day,
+oldest first. Remaining waits follow by
+kind, as questions, tabs, proposals,
+cards, then reviews. Each kind is oldest
+first. Question numbers and Reply like
+cover questions only. The sidebar count
+covers every wait.
 
 The front hub's sidebar row says hub
 busy, N for you or hub free, N for you,
@@ -3135,7 +3143,8 @@ runs. Before it counts them, it removes
 each stale proposal, one whose draft
 changed or left the draft stage. Run it
 with --dry-run to see what it would
-save.
+save. hub proposal lists the proposals
+and runs the user's decision on each.
 
 With no --project, it grooms the project
 with the fewest waiting proposals first,
@@ -3160,9 +3169,7 @@ model's provider gets what it reads. An
 inherited OPENCODE_CONFIG_CONTENT cannot
 replace these rules, but an allow rule
 in OpenCode's system config, or on an
-agent, still wins. No command accepts or
-declines a proposal yet. Read its file,
-and delete the file to drop it.
+agent, still wins.
 
 Each saved proposal prints saved ID KIND
 CARD: TITLE, such as saved 3f9a...
@@ -3291,6 +3298,297 @@ Options:
 
 Example: hub groom --project Demo \
   --dry-run
+```
+
+## hub proposal
+
+```text
+Read or decide a proposal
+
+A proposal is a rewrite of a draft card,
+or a new card, that hub groom saved for
+the user to decide. list prints the
+waiting ones. accept writes one to its
+card, edit replaces its text from a file
+and decline drops it with a reason. Only
+the user accepts, in /qg or by typing
+the command, since an accept writes a
+card's criteria.
+
+hub proposal list starts each waiting
+proposal's block with a line such as
+0a1b DEMO-12 Retry failed uploads, which
+gives the proposal's ID, the card key
+and the title. A new card has [NEW CARD]
+in place of the key. The card text
+follows. It has a front matter line with
+the title, the Context section, the
+Acceptance Criteria section with one
+checkbox line per criterion, and the
+checks under the Appendix section. With
+no waiting proposal, it prints no
+waiting proposals.
+
+With --json, list prints the list that
+/qg reads as JSON. Each entry has the
+proposal's fields, text, the card text
+above, and draft, the card's present
+Context and criteria, or null for a new
+card or a card hub cannot read.
+
+accept ID prints DEMO-12 rewritten and
+kept as a draft when it replaced the
+draft's Context and Acceptance Criteria
+with the proposal's in one card set
+--from write and removed the proposal.
+It writes only those two sections, so
+the card keeps its title, and the
+proposal's checks and evidence are not
+written. With --to-todo it then moves
+the card to todo and prints DEMO-12
+rewritten and moved to todo.
+
+accept of a suggested new card makes it
+as a draft with card new --by hub and
+prints DEMO-13 made as a draft. When an
+earlier accept made the card but did not
+remove the proposal, such as after a
+crash, it runs no card new and prints
+DEMO-13 was already made; proposal
+removed.
+
+edit ID FILE prints proposal ID edited
+when it replaced the proposal's title,
+Context, criteria and checks with
+FILE's, written in the layout of the
+card text. The evidence stays. A rewrite
+of a card keeps the card's title, so
+rename the card with card set KEY title.
+
+decline ID --reason "TEXT" prints
+proposal ID declined when it removed the
+proposal and saved the reason, so hub
+groom does not suggest it again under
+the same goals. It changes no card.
+
+For accept, exit 3 says card changed
+since the proposal if the card was
+edited since the proposal was made, or
+is no longer a draft. The proposal is
+then marked stale and no card is
+written. A decline still takes a stale
+proposal and saves its reason. An edit
+saves its text, but the proposal stays
+stale, hidden from the list, and accept
+still refuses it.
+
+For accept --to-todo on a new card, exit
+3 says a new card stays a draft; accept
+it without --to-todo. Nothing is
+written.
+
+For accept, exit 3 says proposal ID
+names no card if a suggested rewrite
+holds no card key. Nothing is written.
+
+Exit 3 says no proposal ID if no
+proposal has that ID.
+
+For accept, edit and decline, exit 3
+says hub groom is saving proposals; try
+again while hub groom runs. Nothing is
+changed, so run it again.
+
+For edit, exit 3 says the file needs a
+title, a Context and Acceptance Criteria
+if FILE lacks one of them. The proposal
+stays as it was.
+
+For edit, exit 3 says hub would drop
+this line of the file: LINE if FILE has
+a line above the Context heading other
+than the title line and the --- lines, a
+section other than Context, Acceptance
+Criteria and Appendix, text before the
+first item of a list, or an Appendix
+part other than Agent Notes on
+Acceptance Criteria. The proposal stays
+as it was.
+
+For edit, exit 3 says a rewrite keeps
+the card's title; use card set KEY title
+if FILE gives a rewrite of a card a new
+title. The proposal stays as it was.
+
+For decline, exit 2 says decline needs a
+reason, as --reason "..." if the reason
+is empty.
+
+For accept --to-todo, exit 1 says hub:
+DEMO-12 rewritten and kept as a draft,
+but REASON if the move to todo failed
+after the write.
+
+Exit 1 prints a hub: line with the
+reason if card, FILE or the proposal
+folder fails. An exit 1 can also come
+after the card was rewritten, such as
+when the log line cannot be written. The
+proposal then still waits. The next
+accept refuses it as changed and marks
+it stale, and the next hub groom removes
+it.
+
+Each accept, edit and decline, and each
+accept refused as stale, adds a line
+with the session that ran it to
+session-waits-log.jsonl in
+~/.local/state/pde/hub/. An accept from
+/qg is logged under the hub session's
+name, since /qg runs in that session's
+pane.
+
+Usage: hub proposal <COMMAND>
+
+Commands:
+  list     Print the waiting proposals
+  accept   Write a proposal to its card
+  edit     Replace a proposal's text
+           from a file
+  decline  Drop a proposal and keep the
+           reason
+  help     Print this message or the
+           help of the given
+           subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub proposal list
+```
+
+## hub proposal list
+
+```text
+Print the waiting proposals
+
+Prints each waiting proposal's ID, its
+card key or [NEW CARD], its title and
+its text. With --json it prints the list
+that /qg reads, each entry with the card
+as it is now.
+
+Usage: hub proposal list [OPTIONS]
+
+Options:
+      --json
+          Print the list as JSON
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub proposal list
+```
+
+## hub proposal accept
+
+```text
+Write a proposal to its card
+
+Only the user runs this, in /qg or by
+typing it. Replaces the draft's Context
+and Acceptance Criteria with the
+proposal's, or makes the suggested new
+card as a draft. Exit 3 with "card
+changed since the proposal" means the
+card was edited or left draft after the
+proposal was made; no card is written
+then.
+
+Usage: hub proposal accept [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          The proposal's ID, as hub
+          proposal list prints it
+
+Options:
+      --to-todo
+          Move the rewritten card to
+          todo
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub proposal accept 0a1b \
+  --to-todo
+```
+
+## hub proposal edit
+
+```text
+Replace a proposal's text from a file
+
+FILE holds the card text that hub
+proposal list prints below the
+proposal's ID line, with the user's
+changes. Exit 3 leaves the proposal as
+it was. It means FILE has no title,
+Context or criterion, holds a line hub
+would drop or gives a rewrite a new
+title, no proposal has the ID, or hub
+groom is saving proposals.
+
+Usage: hub proposal edit <ID> <FILE>
+
+Arguments:
+  <ID>
+          The proposal's ID, as hub
+          proposal list prints it
+
+  <FILE>
+          The edited card text
+
+Options:
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub proposal edit 0a1b \
+  rewrite.md
+```
+
+## hub proposal decline
+
+```text
+Drop a proposal and keep the reason
+
+Saves the reason, so hub groom does not
+suggest the same proposal again, and
+removes the proposal. No card changes.
+
+Usage: hub proposal decline --reason <TEXT> <ID>
+
+Arguments:
+  <ID>
+          The proposal's ID, as hub
+          proposal list prints it
+
+Options:
+      --reason <TEXT>
+          Why the proposal is declined,
+          in one line
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub proposal decline 0a1b \
+  --reason "too broad"
 ```
 
 ## hub away
@@ -5764,14 +6062,17 @@ such line, and its pull request appears
 under OTHER PULL REQUESTS.
 
 Page 6 has todo and draft cards in
-READY, WAITING ON DEP and DRAFT groups.
-READY has todo cards that can start.
-WAITING ON DEP has todo cards held back
-by a depends_on card, with a line naming
-the card they wait on. DRAFT has todo
-cards without acceptance criteria, then
-draft cards, and starts folded. A row
-starts with you when its card's next
+READY, WAITING ON DEP, REFINEMENTS and
+DRAFT groups. READY has todo cards that
+can start. WAITING ON DEP has todo cards
+held back by a depends_on card, with a
+line naming the card they wait on.
+REFINEMENTS has draft cards with a
+waiting proposal, to review in /qg, and
+shows only while it holds one. DRAFT has
+todo cards without acceptance criteria,
+then draft cards, and starts folded. A
+row starts with you when its card's next
 step belongs to the user. The top line
 names the filter and sort. Long project
 names are cut with ~. Cards without a
@@ -5998,6 +6299,9 @@ blocked_count and draft_count count
 blocked and draft cards, which cards
 does not list.
 
+proposals_count is the number of
+proposal waits in waits.
+
 pending_approvals lists each pending
 request with ref, id, summary, session
 and time_left.
@@ -6032,8 +6336,10 @@ review_refinement, review_pr, fix_ci,
 rebase_pr, wait_worker, start_worker,
 pick_up, wait_card, add_criteria or
 wait_external. No read gives
-reapprove_card or review_refinement yet.
-Readers show unknown words as text.
+reapprove_card yet. A draft with a
+waiting proposal gets review_refinement,
+with the detail review in /qg. Readers
+show unknown words as text.
 
 next_detail describes the step, such as
 PR #336 fails, PR #336, behind, waits on
@@ -6094,10 +6400,11 @@ uses machine.
 
 help is on the bottom line.
 
-group:ready, group:waiting-on-dep and
-group:draft are page 6 headings.
-more:ready, more:waiting-on-dep and
-more:draft are its + N more rows.
+group:ready, group:waiting-on-dep,
+group:refinements and group:draft are
+page 6 headings. more:ready,
+more:waiting-on-dep, more:refinements
+and more:draft are its + N more rows.
 
 card:KEY is a page 6 card row, such as
 card:DEMO-KB-007.

@@ -130,6 +130,8 @@ export interface Board {
   todo: TodoCounts;
   blocked_count: number;
   draft_count: number;
+  /** How many proposals wait. A `hub` older than the field leaves it out. */
+  proposals_count?: number;
   /** Each active and in-review card, then the todo cards `todo.items` names. */
   cards: CardRow[];
 }
@@ -212,7 +214,6 @@ const NARROW_FORMS: NarrowForm[] = [
 
 /**
  * The first word of a wait's row, for each kind that has a short word.
- * The hub sends no `proposal` wait yet, so no row starts with `ref`.
  */
 const KIND_WORDS = new Map([
   ["fault", "!"], ["approval", "apv"], ["tab", "tab"], ["card", "card"], ["review", "rev"], ["proposal", "ref"],

@@ -83,6 +83,23 @@ func AddToSection(text, section, line string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// Replaces the text under a section's heading with body, and first makes
+// the section, in Sections order, when the card lacks it. Every line
+// outside the section stays as it was.
+func ReplaceSection(text, section, body string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	if _, ok := findHeading(lines, section); !ok {
+		lines = insertSection(lines, section)
+	}
+	start, stop, _ := findSection(lines, section)
+	replacement := append([]string{""}, strings.Split(strings.Trim(body, "\n"), "\n")...)
+	if stop < len(lines) {
+		replacement = append(replacement, "")
+	}
+	lines = slices.Replace(lines, start, stop, replacement...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
 // Renders one field as YAML lines, with each list item in JSON quotes.
 func renderField(name string, value FieldValue) []string {
 	if !value.IsList {

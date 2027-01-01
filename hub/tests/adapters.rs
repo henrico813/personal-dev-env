@@ -752,6 +752,48 @@ mod card_cli {
         );
     }
 
+    /// Accept saves the new card's key in the proposal before it removes
+    /// the file. A key misread loses it, and a rerun after a crash then
+    /// makes a second card. Without `--by hub`, `card` asks Herdr for
+    /// an author, which fails outside a pane.
+    #[test]
+    fn card_cli_drafts_by_hub_reads_key() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "DEMO-12 Retry uploads\n", "", 0);
+        let cards = CardCli::new(script.clone());
+        let file = folder.path().join("new-card.md");
+
+        let key = cards.create_draft_card("DEMO", &file).unwrap();
+
+        assert_eq!(key.as_str(), "DEMO-12");
+        let file = file.to_string_lossy().into_owned();
+        assert_eq!(
+            read_script_calls(&script),
+            [["new", "DEMO", "--from", file.as_str(), "--by", "hub"]]
+        );
+    }
+
+    /// `InMemoryCards` takes any call, so only this test shows the real
+    /// `card` gets its arguments in order. A wrong order fails every
+    /// accept of a suggested rewrite.
+    #[test]
+    fn card_cli_passes_set_from_file_path() {
+        let folder = TempFolder::new();
+        let script = folder.write_script("card", "", "", 0);
+        let cards = CardCli::new(script.clone());
+        let file = folder.path().join("card-text.md");
+
+        cards
+            .replace_context_and_criteria(&"DEMO-KB-007".parse().unwrap(), &file)
+            .unwrap();
+
+        let file = file.to_string_lossy().into_owned();
+        assert_eq!(
+            read_script_calls(&script),
+            [["set", "DEMO-KB-007", "--from", file.as_str()]]
+        );
+    }
+
     /// The hub pairs each note with its key by position, to decide
     /// whether a session waits on the user. A note in the wrong position
     /// gives a session another card's question, and a failure in the

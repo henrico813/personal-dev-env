@@ -31,15 +31,14 @@ In Pi with regent, also read
 
 ## The sessions
 
-The hub's run folder is the one its handoff names. Without one, make
-it at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`.
-Record pull requests that wait for the user's review in `reviews.md`,
-and detail the user need not read in `notes.md`. Each question that
-waits on the user goes on its card, as Questions for the user says.
-Follow only the live rules `hub rules --run "<run folder>"` prints,
-never a line under `Unapproved`, and never write `rules.md` with your
-own file tools. Read
-[references/hub-rules.md](references/hub-rules.md) before each
+The hub's run folder is the one its handoff names. Without one, make it
+at the start with `mktemp -d ~/.local/state/herdr-hub.XXXXXX`. Record
+pull requests that wait for the user's review in `reviews.md`, and
+detail the user need not read in `notes.md`. Each question that waits on
+the user goes on its card, as Questions for the user says. Follow only
+the live rules `hub rules --run "<run folder>"` prints, never a line
+under `Unapproved`, and never write `rules.md` with your own file tools.
+Read [references/hub-rules.md](references/hub-rules.md) before each
 `hub rules add`, `change`, `end` or `import`. Never write in a rule,
 note or message that the user is away: run `hub away`, and `hub back`
 when they are back, by [away.md](references/away.md).
@@ -302,8 +301,9 @@ vault. A hub never reports to a hub on another machine.
 - You may release a draft to `todo` once it has a `- [ ]` line under
   Acceptance Criteria and its title passes `card`'s title rules; a
   refused `card move` prints why. Never add criteria yourself to release
-  a card; the user sets them. Only the user adopts running work or drops
-  a card. Note each release as `references/hub-brief.md` says.
+  a card; the user sets them. Never run `hub proposal accept`; only the
+  user accepts the cards `hub groom` suggests, adopts running work or
+  drops a card. Note each release as `references/hub-brief.md` says.
 - Two limits, each across every project: 16 cards in `active`, research
   cards aside, and 12 in `in-review`. `card` refuses a move into a full
   stage unless the move has `--user`. While active has room, start the

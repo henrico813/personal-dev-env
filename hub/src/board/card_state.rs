@@ -164,6 +164,8 @@ pub(crate) struct CardFacts<'a> {
     pub merge_tree: Option<&'a MergeTreeState>,
     /// Why the card waits in a stalled auto run, such as `not started`.
     pub run_stall: Option<&'a str>,
+    /// True when a proposal for the card waits for the user.
+    pub has_proposal: bool,
     /// Every card key that exists, to tell an unknown `depends_on`
     /// entry from an open one.
     pub all_keys: &'a BTreeSet<CardKey>,
@@ -331,6 +333,9 @@ fn decide_stage_step(
             (Dependency::Clear, Readiness::Ready) => (NextStep::PickUp, None),
             (Dependency::Clear, _) => (NextStep::AddCriteria, None),
         },
+        Stage::Draft if facts.has_proposal => {
+            (NextStep::ReviewRefinement, Some("review in /qg".to_owned()))
+        }
         Stage::Draft => (NextStep::AddCriteria, None),
         Stage::Blocked | Stage::Done | Stage::Dropped => (NextStep::WaitExternal, None),
     }
@@ -368,6 +373,7 @@ mod tests {
         pull_request: Option<PullRequestFact>,
         merge_tree: Option<MergeTreeState>,
         run_stall: Option<&'static str>,
+        has_proposal: bool,
     }
 
     impl Sample {
@@ -394,6 +400,7 @@ mod tests {
                 pull_request: None,
                 merge_tree: None,
                 run_stall: None,
+                has_proposal: false,
             }
         }
 
@@ -436,6 +443,7 @@ mod tests {
                 pull_request: self.pull_request.as_ref(),
                 merge_tree: self.merge_tree.as_ref(),
                 run_stall: self.run_stall,
+                has_proposal: self.has_proposal,
                 all_keys: &all_keys,
                 done_keys: &done_keys,
                 dropped_keys: &dropped_keys,
@@ -715,6 +723,8 @@ mod tests {
     /// does not exist, or start one for a card that has one.
     #[test]
     fn derive_card_state_gives_each_stage_step() {
+        let mut draft_with_proposal = Sample::new(Stage::Draft);
+        draft_with_proposal.has_proposal = true;
         let cases = [
             (
                 "active-no-worker",
@@ -742,6 +752,11 @@ mod tests {
                 "draft",
                 Sample::new(Stage::Draft),
                 (NextStep::AddCriteria, None),
+            ),
+            (
+                "draft-proposal",
+                draft_with_proposal,
+                (NextStep::ReviewRefinement, Some("review in /qg")),
             ),
         ];
 
