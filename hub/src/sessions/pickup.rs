@@ -280,7 +280,8 @@ pub fn run_queue_move(
 /// Prints the queue's state and today's starts, then one line per
 /// item, such as `q1 DEMO-12 ready`, then one line per launch, such as
 /// `DEMO-7 pending demo-7-impl 12m`. Items that left todo are not shown,
-/// and a card that `card list` leaves out shows as `not listed`.
+/// and a card that `card list` leaves out shows as `not listed` and
+/// keeps its place.
 ///
 /// # Errors
 ///
@@ -303,7 +304,6 @@ pub fn run_queue_list(tools: &Tools<'_>, now: &Zoned) -> Result<Outcome, HubErro
     for (place, item) in queue.items.iter().enumerate() {
         let listed = cards.iter().find(|card| card.key == item.key);
         let word = match listed {
-            // A short or stale `card list` left the card out, so it keeps its place.
             None => "not listed".to_owned(),
             Some(listed) if listed.criteria_sha256 != item.criteria_sha256 => {
                 "reapprove".to_owned()
