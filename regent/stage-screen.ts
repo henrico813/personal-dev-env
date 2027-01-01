@@ -115,7 +115,7 @@ export async function openStageList(
 export async function openTodoList(ctx: ExtensionCommandContext, exec: Exec, actions: StageActions): Promise<void> {
   // A board read can take a minute, so say that it runs.
   ctx.ui.notify("reading the todo cards...", "info");
-  const { cards, error } = await readTodoCards(exec);
+  const { cards, queue, error } = await readTodoCards(exec);
   if (error !== null) {
     ctx.ui.notify(`cards not read: ${error}`, "info");
     return;
@@ -126,7 +126,7 @@ export async function openTodoList(ctx: ExtensionCommandContext, exec: Exec, act
   }
   // Starts go to the run folder the status line shows, since hub's own search can pick an auto run.
   const run = findRunFolder(findHubNextKeep().command, process.env.HUB_RUN);
-  const screen = makeTodoScreen(cards, run);
+  const screen = makeTodoScreen(cards, run, queue);
   await ctx.ui.custom<void>((tui, theme, _keybindings, done) => ({
     render: (width: number): string[] => {
       const cut = (text: string, columns: number) => truncateToWidth(text, columns, "~");

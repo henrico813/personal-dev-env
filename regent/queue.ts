@@ -4,7 +4,7 @@
  * imports nothing from Pi at run time, so `node --test` runs its
  * tests. Start with `drawBoardEntry`.
  */
-import { type Board, type BoardState, type CardRow, type Cut, type StageCount, type TodoCounts, type Wait, describeNoBoard, describeWait, findUnreadReason, makeVisibleBoard } from "./board.ts";
+import { type Board, type BoardState, type CardRow, type Cut, type StageCount, type TodoCounts, type Wait, describeNoBoard, describeWait, findUnreadReason, listQueuedKeys, makeVisibleBoard } from "./board.ts";
 
 /** A phone's width, the widest line `/board` and a card's details draw. */
 export const PHONE_COLUMNS = 40;
@@ -139,17 +139,37 @@ function describeCardStep(card: CardRow): string {
 }
 
 /**
- * Returns the QUEUE rows, the ready cards as `rdy`, at most five, such
- * as `rdy DEMO-20 Export to CSV`. A last line counts the ready cards
- * not listed, such as `... (+7 ready, /qt)`.
+ * Returns the QUEUE rows, at most five. The queued cards come first in
+ * queue order, such as `q1  DEMO-22 Share a search`, then the ready
+ * cards not queued, such as `rdy DEMO-20 Export to CSV`. A last line
+ * counts the cards not listed, such as `... (+2 queued, +7 ready, /qt)`.
+ * The reply holds only the first 20 todo cards, so a ready queued card
+ * past them counts in both `+N queued` and `+N ready`.
  */
 function listQueueRows(board: Board): string[] {
   const todo = board.cards.filter((card) => card.stage === "todo");
-  const ready = todo.filter((card) => card.readiness === "ready");
-  const readyRows = ready.map((card) => `rdy ${card.key} ${card.title}`).slice(0, QUEUE_ROWS);
-  const unlisted = board.todo.ready - readyRows.length;
-  const rest = unlisted > 0 ? [`... (+${unlisted} ready, /qt)`] : [];
-  return [...readyRows, ...rest];
+  const queuedKeys = listQueuedKeys(board.todo);
+  const queuedCards = queuedKeys.flatMap((key) => todo.filter((card) => card.key === key));
+  const readyCards = todo.filter((card) => card.readiness === "ready").filter((card) => !queuedKeys.includes(card.key));
+  const queuedRows = queuedCards.map((card) => {
+    const mark = `q${queuedKeys.indexOf(card.key) + 1}`;
+    return `${mark.padEnd(MARK_COLUMNS)} ${card.key} ${card.title}`;
+  });
+  const readyRows = readyCards.map((card) => `rdy ${card.key} ${card.title}`);
+  const rows = [...queuedRows, ...readyRows].slice(0, QUEUE_ROWS);
+  const listedQueued = Math.min(queuedRows.length, rows.length);
+  // Hub counts a queued card that is ready in `ready` too, so it is taken out of the ready count.
+  const queuedReady = queuedCards.filter((card) => card.readiness === "ready").length;
+  const unlistedReady = board.todo.ready - queuedReady - (rows.length - listedQueued);
+  return [...rows, ...drawUnlistedCount(board.todo.queued - listedQueued, unlistedReady)];
+}
+
+/** Returns the line that counts the QUEUE cards not listed, such as `... (+2 queued, +7 ready, /qt)`, or none when every card shows. */
+function drawUnlistedCount(queued: number, ready: number): string[] {
+  const queuedCount = queued > 0 ? [`+${queued} queued`] : [];
+  const readyCount = ready > 0 ? [`+${ready} ready`] : [];
+  const counts = [...queuedCount, ...readyCount];
+  return counts.length === 0 ? [] : [`... (${counts.join(", ")}, /qt)`];
 }
 
 /** Returns `5/16`, or `5` when the limit is unknown. */

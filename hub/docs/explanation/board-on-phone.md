@@ -8,7 +8,9 @@ JSON, read [hub commands](../reference/commands.md#board).
 ## What it is
 
 `/board` prints four blocks from the board reply regent already holds:
-NEEDS YOU, ACTIVE, IN REVIEW and the first ready cards of QUEUE. The
+NEEDS YOU, ACTIVE, IN REVIEW and QUEUE. QUEUE lists the queued cards
+first, as `q1`, `q2` in queue order, then the first ready cards. A
+last line counts any cards it leaves out. The
 strip above the input shows a count of ready cards. Its second row shows the newest
 wait's text, unless a failed read or a problem line takes that row.
 
