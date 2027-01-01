@@ -9,6 +9,9 @@ import { type Board, type BoardState, type CardRow, type Cut, type StageCount, t
 /** A phone's width, the widest line `/board` and a card's details draw. */
 export const PHONE_COLUMNS = 40;
 
+/** The widest line `/q` and `/qq` draw, so a wide screen does not stretch a row past easy reading. */
+export const LIST_COLUMNS = 100;
+
 /** The first word of a card's row, for each next step that has a short word. */
 const STEP_MARKS = new Map([["wait_worker", "wkr"], ["start_worker", "none"], ["fix_ci", "!"], ["review_pr", "ok"]]);
 
