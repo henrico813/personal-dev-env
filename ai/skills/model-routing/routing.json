@@ -247,7 +247,8 @@
       ["goog/muse-glimmer-1.5"],
       ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"]
     ],
-    "claude": ["sonnet"]
+    "claude": ["sonnet"],
+    "agy": ["gemini-4-neon#high", "claude-sonnet-5-5"]
   },
   "eval-scorer": {
     "effort": "medium",

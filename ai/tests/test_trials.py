@@ -50,6 +50,61 @@ for line in json.loads(os.environ["FAKE_LINES"]):
     print(line)
 print(json.dumps({{"type": "text", "part": {{"type": "text", "text": text}}}}))
 """
+# Stands in for ``agy -p``. It logs each call's flags, some variables, its
+# stdin, home and working folder, then fails or prints agy's JSON reply.
+FAKE_AGY = f"""#!{sys.executable}
+import json, os, pathlib, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("1.0.0-fake")
+    sys.exit()
+log = pathlib.Path(os.environ["FAKE_AGY_LOG"])
+calls = log.read_text().splitlines() if log.exists() else []
+home = os.environ["HOME"]
+seen = []
+links = {{}}
+for folder, dirs, files in os.walk(home):
+    for name in dirs + files:
+        path = os.path.join(folder, name)
+        seen.append(os.path.relpath(path, home))
+        if os.path.islink(path):
+            links[seen[-1]] = os.readlink(path)
+names = [
+    "HOME",
+    "PWD",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "ANTIGRAVITY_LS_ADDRESS",
+    "AGY_ACCOUNT",
+    "GEMINI_API_KEY",
+]
+call = {{
+    "argv": sys.argv[1:],
+    "env": {{name: os.environ.get(name) for name in names}},
+    "cwd": os.getcwd(),
+    "stdin": sys.stdin.read(),
+    "home": sorted(seen),
+    "links": links,
+    "work": os.listdir("."),
+}}
+log.write_text("\\n".join(calls + [json.dumps(call)]))
+time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+code = int(os.environ.get("FAKE_EXIT", "0"))
+if code:
+    print("Error: quota used up", file=sys.stderr)
+    sys.exit(code)
+raw = os.environ.get("FAKE_AGY_RAW")
+if raw:
+    print(raw)
+    sys.exit()
+answers = json.loads(os.environ["FAKE_ANSWERS"])
+reply = {{
+    "status": os.environ.get("FAKE_AGY_STATUS") or "SUCCESS",
+    "response": answers[len(calls) % len(answers)],
+}}
+print(json.dumps(reply))
+"""
 
 
 def make_trials(home: Path, **fields: object) -> Path:
@@ -137,22 +192,28 @@ def run_trials(
     fail_model: str = "",
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the script with a fake ``opencode`` first on PATH.
+    """Run the script with a fake ``opencode`` and ``agy`` first on PATH.
 
     The script gets ``OPENCODE_CONFIG`` and ``OPENCODE_CONFIG_DIR`` set,
     and ``OPENCODE_CONFIG_PROJECT_DISABLE`` set to "0", as a user's shell
-    may set them, so tests see whether it passes them on.
+    may set them, so tests see whether it passes them on. It also gets
+    XDG folders, agy session variables, ``GEMINI_API_KEY`` and text on
+    stdin for the same reason. HOME is ``home / "user"``, a made-up user
+    home.
 
     Args:
         home: Folder from ``make_trials``.
         args: Options for the script after ``--trials``.
-        answers: The fake model's answers, used in turn.
-        sleep: Seconds the fake waits before it answers.
-        exit_code: The fake's exit code, with an error line, when not 0.
-        lines: Raw output lines the fake prints before each answer.
+        answers: The fake models' answers, which both fakes use in turn.
+        sleep: Seconds either fake waits before it answers.
+        exit_code: Either fake's exit code, with an error line, when not 0.
+        lines: Raw output lines the fake opencode prints before each answer.
         cwd: Folder to run in, such as a checkout for ``--skill``.
-        fail_model: A model whose calls exit 3, such as the scorer's.
-        env: Variables to add, such as ``EVAL_MODEL``. The caller's own
+        fail_model: A model whose fake opencode calls exit 3, such as the
+            scorer's.
+        env: Variables to add, such as ``EVAL_MODEL``, or
+            ``FAKE_AGY_STATUS`` and ``FAKE_AGY_RAW``, which set the fake
+            agy's status or replace its whole reply. The caller's own
             ``EVAL_MODEL`` and ``PDE_ROUTE_TABLE`` are left out, and an
             empty routing profile replaces this machine's own.
 
@@ -164,6 +225,11 @@ def run_trials(
     fake = bin / "opencode"
     fake.write_text(FAKE_OPENCODE)
     fake.chmod(0o755)
+    agy = bin / "agy"
+    agy.write_text(FAKE_AGY)
+    agy.chmod(0o755)
+    user = home / "user"
+    user.mkdir(exist_ok=True)
     profile = home / "model-routing.yaml"
     profile.write_text("")
     inherited = {
@@ -173,7 +239,9 @@ def run_trials(
     }
     full_env = inherited | {
         "PATH": f"{bin}{os.pathsep}{os.environ['PATH']}",
+        "HOME": str(user),
         "FAKE_LOG": str(home / "calls.jsonl"),
+        "FAKE_AGY_LOG": str(home / "agy-calls.jsonl"),
         "FAKE_ANSWERS": json.dumps(answers),
         "FAKE_SLEEP": str(sleep),
         "FAKE_EXIT": str(exit_code),
@@ -182,11 +250,19 @@ def run_trials(
         "OPENCODE_CONFIG": str(home / "stray.json"),
         "OPENCODE_CONFIG_DIR": str(home / "stray"),
         "OPENCODE_CONFIG_PROJECT_DISABLE": "0",
+        "XDG_CONFIG_HOME": str(user / ".config"),
+        "XDG_DATA_HOME": str(user / ".local/share"),
+        "XDG_STATE_HOME": str(user / ".local/state"),
+        "XDG_CACHE_HOME": str(user / ".cache"),
+        "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:1",
+        "AGY_ACCOUNT": "user@example.com",
+        "GEMINI_API_KEY": "stray-key",
         "PDE_ROUTE_PROFILE": str(profile),
     } | (env or {})
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--trials", str(home / "trials"), *args],
         env=full_env,
+        input="caller stdin\n",
         capture_output=True,
         text=True,
         cwd=cwd,
@@ -196,6 +272,16 @@ def run_trials(
 def read_calls(home: Path) -> list[dict]:
     """The fake's log of each ``opencode run`` call, oldest first."""
     log = home / "calls.jsonl"
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def read_agy_calls(home: Path) -> list[dict]:
+    """The fake agy's log of each call, oldest first.
+
+    Args:
+        home: Folder from ``make_trials`` that ``run_trials`` ran in.
+    """
+    log = home / "agy-calls.jsonl"
     return [json.loads(line) for line in log.read_text().splitlines()]
 
 
@@ -316,6 +402,61 @@ class TestGrading:
         results = read_results(trials)
         assert [r["passed"] for r in results] == [True, True]
         assert Path(results[0]["answer"]).read_text() == "I recheck first."
+
+    def test_agy_result_records_harness_and_version(
+        self, tmp_path: Path
+    ) -> None:
+        """Record the harness, its version and no OpenCode version on agy runs.
+
+        Pass rates are compared across harnesses and versions, so a
+        line that named the wrong harness or version would send the
+        reader to the wrong cause of a drop.
+        """
+        trials = make_trials(tmp_path)
+
+        run_trials(
+            tmp_path, "-n", "1", "--harness", "agy", "--model", "test-model"
+        )
+
+        [result] = read_results(trials)
+        assert result["harness"] == "agy"
+        assert result["harness_version"] == "1.0.0-fake"
+        assert result["opencode"] is None
+        assert result["model"] == "test-model"
+
+    def test_agy_json_response_is_graded_answer(self, tmp_path: Path) -> None:
+        """Grade the response in agy's JSON reply and save it as the answer.
+
+        Every agy run would fail on an empty answer if the reply's
+        response did not reach the grader, and the saved answer is what a
+        reviewer reads to see why a run passed or failed.
+        """
+        trials = make_trials(tmp_path)
+
+        run_trials(
+            tmp_path, "-n", "1", "--harness", "agy", "--model", "test-model"
+        )
+
+        [result] = read_results(trials)
+        assert result["passed"] is True
+        assert Path(result["answer"]).read_text() == "I recheck first."
+
+    def test_agy_timeout_fails_run_with_reason(self, tmp_path: Path) -> None:
+        """Fail an agy run that outlasts ``--timeout``, with why.
+
+        A stuck agy call would stall the whole review, so the limit must
+        reach the kill of the agy process, not only agy's own
+        ``--print-timeout``.
+        """
+        trials = make_trials(tmp_path)
+        flags = ("-n", "1", "--timeout", "1")
+        flags += ("--harness", "agy", "--model", "test-model")
+
+        run_trials(tmp_path, *flags, sleep=30)
+
+        [result] = read_results(trials)
+        assert result["reasons"] == ["agy timed out after 1 s"]
+        assert result["seconds"] < 10
 
 
 class TestRules:
@@ -520,6 +661,71 @@ class TestModelChoice:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout.endswith(" cases ok\n")
+
+    @pytest.mark.parametrize(
+        ("flags", "env", "message"),
+        [
+            pytest.param(
+                ("--variant", "high"),
+                {},
+                "--variant is not used with --harness agy",
+                id="variant",
+            ),
+            pytest.param(
+                ("--model", "google/gemini"),
+                {},
+                "without a provider/ prefix",
+                id="provider-prefix",
+            ),
+            pytest.param(
+                (),
+                {"EVAL_MODEL": "google/gemini"},
+                "without a provider/ prefix",
+                id="eval-model-prefix",
+            ),
+        ],
+    )
+    def test_agy_rejects_variant_and_provider_prefix(
+        self,
+        tmp_path: Path,
+        flags: tuple[str, ...],
+        env: dict,
+        message: str,
+    ) -> None:
+        """Stop before any run on an effort flag or an OpenCode model name.
+
+        agy takes the effort inside the model name and has no provider
+        prefix, so either input, from ``--model`` or ``EVAL_MODEL``, would
+        run a model no one chose or fail every run.
+        """
+        make_trials(tmp_path)
+
+        result = run_trials(
+            tmp_path, "-n", "1", "--harness", "agy", *flags, env=env
+        )
+
+        assert result.returncode == 2
+        assert message in result.stderr
+        assert not (tmp_path / "agy-calls.jsonl").exists()
+
+    def test_agy_reads_eval_model_default(self, tmp_path: Path) -> None:
+        """Take the agy default from the eval-model kind's Antigravity list.
+
+        The default model lives only in the routing table, so a change
+        there must reach agy runs, with the pinned effort in the name.
+        """
+        make_trials(tmp_path)
+        table = self.write_table(tmp_path)
+        kinds = json.loads(table.read_text())
+        kinds["eval-model"]["agy"] = ["table-gemini#high"]
+        table.write_text(json.dumps(kinds))
+        env = {"PDE_ROUTE_TABLE": str(table)}
+
+        result = run_trials(tmp_path, "-n", "1", "--harness", "agy", env=env)
+
+        assert result.returncode == 0, result.stderr
+        [call] = read_agy_calls(tmp_path)
+        assert call["argv"][:2] == ["--model", "table-gemini-high"]
 
 
 class TestScorer:
@@ -749,6 +955,108 @@ class TestTools:
             }
         ] * 2
         assert "You have no tools." in calls[0]["argv"][-1]
+
+    def test_agy_runs_with_tools_denied(self, tmp_path: Path) -> None:
+        """Run agy with every tool class denied and the working folder only.
+
+        A trial prompt describes real hub actions, and agy's tools run
+        with the user's access, so a tool left allowed would let a model
+        act out the prompt. The prompt must also tell the model it has no
+        tools, or it often answers with a pretend tool call.
+        """
+        make_trials(tmp_path)
+
+        run_trials(
+            tmp_path, "-n", "1", "--harness", "agy", "--model", "test-model"
+        )
+
+        [call] = read_agy_calls(tmp_path)
+        argv = call["argv"]
+        settings = argv[argv.index("--settings") + 1]
+        assert json.loads(settings) == {
+            "allowNonWorkspaceAccess": False,
+            "permissions": {
+                "deny": [
+                    "read_file(*)",
+                    "write_file(*)",
+                    "command(*)",
+                    "unsandboxed(*)",
+                    "read_url(*)",
+                    "execute_url(*)",
+                    "download_url(*)",
+                    "mcp(*)",
+                ]
+            },
+        }
+        flags = {"--disable-slash-commands", "--no-server", "--sandbox"}
+        assert flags <= set(argv)
+        assert argv[-2] == "-p"
+        assert "You have no tools." in argv[-1]
+
+    def test_agy_home_links_only_login_files(self, tmp_path: Path) -> None:
+        """Give agy a HOME that links only the user's login files that exist.
+
+        A no-skill run must see no skill, so agy must not read the user's
+        skills, rules files, settings or agy history. A link to a login
+        file the user lacks would let agy create it in the user's folder.
+        """
+        make_trials(tmp_path)
+        user = tmp_path / "user"
+        login = [
+            ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+            ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
+        ]
+        private = [
+            ".agents/skills/garden/SKILL.md",
+            ".gemini/config/rules.md",
+            ".gemini/antigravity-cli/settings.json",
+            ".gemini/antigravity-cli/history.jsonl",
+        ]
+        for name in login + private:
+            (user / name).parent.mkdir(parents=True, exist_ok=True)
+            (user / name).write_text("{}\n")
+
+        run_trials(
+            tmp_path, "-n", "1", "--harness", "agy", "--model", "test-model"
+        )
+
+        [call] = read_agy_calls(tmp_path)
+        assert call["home"] == [".gemini", ".gemini/antigravity-cli", *login]
+        assert call["links"] == {name: str(user / name) for name in login}
+        assert call["work"] == []
+
+    def test_agy_ignores_caller_env_and_stdin(
+        self, tmp_path: Path
+    ) -> None:
+        """Point agy's XDG folders and PWD at the trial; drop agy's variables.
+
+        The caller's XDG folders, PWD, agy session variables or API key
+        could lead agy to the user's files, the caller's checkout or
+        another account. An inherited stdin could hang agy or reach its
+        prompt.
+        """
+        make_trials(tmp_path)
+
+        run_trials(
+            tmp_path, "-n", "1", "--harness", "agy", "--model", "test-model"
+        )
+
+        [call] = read_agy_calls(tmp_path)
+        env = call["env"]
+        home = env["HOME"]
+        pwd = env.pop("PWD")
+        assert os.path.realpath(pwd) == call["cwd"]
+        assert env == {
+            "HOME": home,
+            "XDG_CONFIG_HOME": f"{home}/.config",
+            "XDG_DATA_HOME": f"{home}/.local/share",
+            "XDG_STATE_HOME": f"{home}/.local/state",
+            "XDG_CACHE_HOME": f"{home}/.cache",
+            "ANTIGRAVITY_LS_ADDRESS": None,
+            "AGY_ACCOUNT": None,
+            "GEMINI_API_KEY": None,
+        }
+        assert call["stdin"] == ""
 
 
 class TestSkillCases:
@@ -1039,7 +1347,7 @@ class TestSkillCases:
         rules = new_runs[-1]["rules_hash"]
         today = datetime.date.today().isoformat()
         assert result.stdout.splitlines() == [
-            f"garden {today} test/model 2/2 rules {rules}"
+            f"garden opencode {today} test/model 2/2 rules {rules}"
         ]
 
     def test_cut_short_log_line_is_skipped(self, tmp_path: Path) -> None:
@@ -1083,6 +1391,143 @@ class TestSkillCases:
         runs = [json.loads(line) for line in lines[2:]]
         assert json.loads(lines[0]) == old_line
         assert [run["case"] for run in runs] == ["water-time"] * 2
+
+    @pytest.mark.parametrize(
+        ("env", "reason"),
+        [
+            pytest.param(
+                {"FAKE_AGY_STATUS": "ERROR"},
+                "agy status ERROR",
+                id="error-status",
+            ),
+            pytest.param(
+                {"FAKE_AGY_RAW": "not json"},
+                "agy printed no JSON",
+                id="invalid-json",
+            ),
+        ],
+    )
+    def test_agy_failure_records_reason_skips_reuse(
+        self, tmp_path: Path, env: dict, reason: str
+    ) -> None:
+        """Record why an agy call failed and never reuse its run.
+
+        A failed call holds no answer, so reusing it would report the
+        case as failing with no skill on every later comparison.
+        """
+        repo = make_skill_checkout(tmp_path)
+        flags = ("-n", "1", "--skill", "garden", "--without")
+        flags += ("--harness", "agy", "--model", "test-model")
+        run_trials(tmp_path, *flags, cwd=repo, env=env)
+
+        again = run_trials(tmp_path, *flags, cwd=repo)
+
+        results = read_results(tmp_path / "trials")
+        assert results[1]["reasons"] == [reason]
+        skill_texts = [r["skill_text"] for r in results]
+        assert skill_texts == ["new", "none", "new", "none"]
+        assert "saved" not in again.stdout.splitlines()[0]
+
+    def test_agy_reuses_saved_none_runs(
+        self, tmp_path: Path
+    ) -> None:
+        """Reuse a saved no-skill agy run for the same case and model.
+
+        Each agy call spends quota, and a no-skill run depends only on
+        its inputs, so a bug that stopped agy reuse would pay for the
+        same evidence on every ``--without`` run.
+        """
+        repo = make_skill_checkout(tmp_path)
+        flags = ("-n", "1", "--skill", "garden", "--without")
+        flags += ("--harness", "agy", "--model", "test-model")
+        run_trials(tmp_path, *flags, cwd=repo)
+
+        again = run_trials(tmp_path, *flags, cwd=repo)
+
+        assert "none 0/1 saved" in again.stdout
+
+    def test_saved_runs_isolate_different_harnesses(
+        self, tmp_path: Path
+    ) -> None:
+        """Reuse no-skill runs only from the same harness.
+
+        Each harness wraps the prompt in its own way, so a run from one
+        is no evidence for the other.
+        """
+        repo = make_skill_checkout(tmp_path)
+        options = ("-n", "1", "--skill", "garden", "--without")
+        options += ("--model", "test-model")
+        run_trials(tmp_path, *options, "--harness", "opencode", cwd=repo)
+
+        again = run_trials(tmp_path, *options, "--harness", "agy", cwd=repo)
+
+        assert again.returncode == 0, again.stderr
+        assert "saved" not in again.stdout.splitlines()[0]
+
+    def test_legacy_saved_runs_default_to_opencode(
+        self, tmp_path: Path
+    ) -> None:
+        """Treat saved lines with no harness as OpenCode runs.
+
+        Every line written before ``--harness`` ran on OpenCode, so
+        missing the field must not throw away those saved runs or split
+        a skill's ``--last-validated`` line in two.
+        """
+        repo = make_skill_checkout(tmp_path)
+        options = ("-n", "1", "--skill", "garden", "--without")
+        run_trials(tmp_path, *options, cwd=repo)
+        trials = tmp_path / "trials"
+        legacy = []
+        for run in read_results(trials):
+            del run["harness"], run["harness_version"]
+            legacy.append(json.dumps(run) + "\n")
+        (trials / "results.jsonl").write_text("".join(legacy))
+
+        again = run_trials(tmp_path, *options, cwd=repo)
+        last = run_trials(tmp_path, "--last-validated")
+
+        assert "none 0/1 saved" in again.stdout
+        lines = last.stdout.splitlines()
+        assert len(lines) == 1, last.stderr
+        assert lines[0].startswith("garden opencode ")
+
+    def test_last_validated_reports_each_harness(
+        self, tmp_path: Path
+    ) -> None:
+        """Print one last-call line per skill and harness.
+
+        A skill can pass on one harness and fail on the other, so one
+        line per skill would hide whichever call ran first.
+        """
+        repo = make_skill_checkout(tmp_path)
+        options = ("-n", "1", "--skill", "garden")
+        run_trials(
+            tmp_path,
+            *options,
+            "--model",
+            "test/model",
+            answers=("I water at dawn.",),
+            cwd=repo,
+        )
+        run_trials(
+            tmp_path,
+            *options,
+            "--harness",
+            "agy",
+            "--model",
+            "test-model",
+            answers=("noon",),
+            cwd=repo,
+        )
+
+        result = run_trials(tmp_path, "--last-validated")
+
+        rules = read_results(tmp_path / "trials")[-1]["rules_hash"]
+        today = datetime.date.today().isoformat()
+        assert result.stdout.splitlines() == [
+            f"garden agy {today} test-model 0/1 rules {rules}",
+            f"garden opencode {today} test/model 1/1 rules {rules}",
+        ]
 
 
 class TestGate:

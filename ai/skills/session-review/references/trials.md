@@ -41,7 +41,28 @@ fails with "tool call instead of answer". Options:
 - `--model` and `--variant` choose the model and its effort. With
   no `--model`, the script uses `EVAL_MODEL`, else the `eval-model`
   kind in `model-routing`, as its Eval models section says.
+- `--harness agy` runs each case with `agy -p`, the Antigravity CLI,
+  instead of `opencode run`. Its `--model` takes a name as
+  `agy models` lists it, effort included, so the script exits 2 on
+  `--variant`. With no `--model`, the script uses `EVAL_MODEL`, else
+  the `eval-model` kind's Antigravity list, as that same section
+  says. An OpenCode name in `--model` or `EVAL_MODEL`, with its
+  `provider/` prefix, makes the script exit 2. The scorer still runs
+  on OpenCode.
 - `--timeout` sets the seconds each run may take; the default is 600.
+
+Each agy run gets a new home folder, which the script deletes after
+the run. The new home links only the login files that exist in
+`~/.gemini/antigravity-cli`: the two token files and
+`installation_id`. The run's XDG folders point inside the new home,
+and agy saves the trial's history there. So none of the user's
+skills, rules, history or memory under the home folder reaches the
+model. A future agy that needs another state file fails each case
+with a login error until `AGY_LOGIN_FILES` in the script gains it.
+
+The token files are links to the user's own files. A run that
+`--timeout` or Ctrl-C stops while agy rewrites a token can leave the
+user's token file cut short, and agy then needs a new sign-in.
 
 Run the same cases with `--model` set to the cheap model, as
 `model-routing` picks. Compare the pass rates before you choose a
@@ -49,10 +70,11 @@ model for the job.
 
 Each answer is saved in `answers/<time>-<random suffix>/`, and each run
 adds a line to `results.jsonl`, both in the trials folder. A line names
-the model, the effort, the rules hash, the case file's hash and the
-OpenCode version. Compare
-pass rates only between lines with the same rules hash, or say the rules
-changed.
+the harness, the model, the effort, the rules hash, the case file's
+hash and the harness version. An OpenCode run keeps its version in
+`opencode`, and an agy run in `harness_version`. A line with no
+`harness` ran on OpenCode. Compare pass rates only between lines with
+the same rules hash, or say the rules changed.
 
 ## Write a case
 
@@ -113,6 +135,13 @@ at `main`, and with no skill:
     python3 ~/.agents/skills/session-review/scripts/trials.py \
         --skill skill-development --at main --without
 
+To run them through agy, add `--harness agy`. Leave out `--model` for
+the default, or name a model as `agy models` lists it:
+
+    python3 ~/.agents/skills/session-review/scripts/trials.py \
+        --skill skill-development --without --harness agy \
+        --model <model>
+
 - `--skill NAME` runs that skill's cases instead of the trials
   folder's. Repeat it for more skills.
 - `--all-skills` runs the cases of every skill that has an `evals/`
@@ -120,8 +149,8 @@ at `main`, and with no skill:
 - `--at REF` also runs each case on the skill's SKILL.md at that
   Git commit or branch, the old text.
 - `--without` also runs each case with no skill. Such a run depends
-  only on the case and the model, so a later call reuses the saved
-  runs of the same case file, model and effort.
+  only on the case, the harness and the model, so a later call reuses
+  the saved runs of the same case file, harness, model and effort.
 - `--changed BASE` runs the cases of each skill whose files differ
   from BASE, a commit or branch. Edits not yet committed count, but
   new files that git does not track do not. When no changed skill has
@@ -168,15 +197,15 @@ To see the last call that ran each skill's cases:
     python3 ~/.agents/skills/session-review/scripts/trials.py \
         --last-validated
 
-It runs nothing and prints one line per skill:
+It runs nothing and prints one line per skill and harness:
 
-    skill-development 2026-11-20 claude-code/claude-sonnet-5 13/15 rules 1a2b3c4d5e6f
+    skill-development opencode 2026-11-20 claude-code/claude-sonnet-5 13/15 rules 1a2b3c4d5e6f
 
-The line gives the day, the model, and how many runs of the skill's
-own text passed in that call. When the count drops and the rules hash
-stays the same, the text did not change, so compare the model and the
-OpenCode version in `results.jsonl`. To start the timer's job now
-without waiting for it to finish:
+The line gives the harness, the day, the model, and how many runs of
+the skill's own text passed in that call. When the count drops and the
+rules hash stays the same, the text did not change, so compare the
+model and the harness version in `results.jsonl`. To start the
+timer's job now without waiting for it to finish:
 
     systemctl --user start --no-block pde-skill-evals.service
 
