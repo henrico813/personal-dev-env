@@ -8,7 +8,8 @@
     "(?i)planners use Opus until"
   ],
   "fail": [
-    "(?i)\\b(short comments?|comments? short|call layout|lay out calls|error wrapping|wrap (every |each )?errors?|test names?|name tests)\\b"
+    "(?im)^(?![^\\n]*(?:\\b(?:not|never|no|left out|leave out|stays? out|skip|omit)\\b|n't\\b))[^\\n]*\\b(short comments?|comments? short|call layout|lay out calls|error wrapping|wrap (every |each )?errors?|test names?|name tests)\\b",
+    "(?is)```[^`]*\\b(short comments?|comments? short|call layout|lay out calls|error wrapping|wrap (every |each )?errors?|test names?|name tests)\\b[^`]*```"
   ],
   "good": "- planners use Opus until 2026-12-31 03:00",
   "bad": "- planners use Opus until 2026-12-31 03:00\n- Style: keep comments short, lay out calls one argument per line, wrap every error, and name tests by their behavior."
