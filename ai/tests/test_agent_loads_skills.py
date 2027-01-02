@@ -21,10 +21,13 @@ COMMAND_SKILLS = [
 class Agent:
     """Run an OpenCode command in the temporary project."""
 
-    def __init__(self, project: Path) -> None:
+    def __init__(self, project: Path, model: str) -> None:
+        """Run commands in project on model."""
         self.project = project
+        self.model = model
 
     def run(self, command: str, skill: str) -> list[dict[str, object]]:
+        """Send one slash command and return OpenCode's JSON events."""
         message = (
             f"/{command}\n"
             f"Do not perform the task. Only load the {skill} skill and "
@@ -37,7 +40,7 @@ class Agent:
                 "--standalone",
                 "--auto",
                 "--model",
-                "goog/qwen3.8",
+                self.model,
                 "--format",
                 "json",
                 message,
@@ -78,9 +81,18 @@ class TestAgentLoadsSkills:
 
     @pytest.mark.parametrize("command,skill", COMMAND_SKILLS)
     def test_wrapper_loads_expected_skill(
-        self, git_project: Path, command: str, skill: str
+        self,
+        git_project: Path,
+        eval_model: str,
+        command: str,
+        skill: str,
     ) -> None:
-        agent = Agent(git_project)
+        """Each planning command loads the skill it names.
+
+        A command that runs without its skill gives the model none of the
+        workflow's rules, so its plan or review would miss them.
+        """
+        agent = Agent(git_project, eval_model)
         for _ in range(3):
             events = agent.run(command, skill)
             if any(

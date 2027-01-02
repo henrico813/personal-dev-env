@@ -56,7 +56,7 @@ STEP_POINTER = re.compile(
 ROUTING_TABLE = "model-routing/routing.json"
 INSTALLED_TABLE = INSTALLED_SKILLS / ROUTING_TABLE
 ROUTE_CALL = re.compile(r"pde_route\.py\s+([^\s`]+)")
-ROUTE_COMMANDS = ("check", "audit")
+ROUTE_COMMANDS = ("check", "audit", "default")
 ROLE_PHRASE = re.compile(
     r"\b(local|cheap|review|strongest) (model|role)s?\b", re.IGNORECASE
 )
@@ -151,7 +151,7 @@ def check_skills(skills_dir: Path, base: str | None) -> list[Problem]:
        repository is an error.
     8. A ``pde_route.py <kind>`` call whose kind is not in the routing
        table is an error. Placeholders such as ``<kind>``, flags and
-       the ``check`` and ``audit`` commands are skipped.
+       the ``check``, ``audit`` and ``default`` commands are skipped.
     9. A skill that a kind's ``skills`` list names but whose files
        hold no call for that kind is an error, and so is a call from
        a skill the list leaves out.

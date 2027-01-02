@@ -8,8 +8,14 @@ someone runs them.
 
 ## Run each case twice
 
-Set the model once: `EVAL_MODEL="${EVAL_MODEL:-goog/qwen3.8}"`. Run
-every case once with the skill installed and once without it, the
+Set the model once, from the `eval-model` kind in `model-routing`
+when you name none:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
+Run every case once with the skill installed and once without it, the
 no-skill baseline, in a fresh session each time. Record the harness,
 exact model and version, whether the skill loaded, the references read,
 the result, and how it differs from the baseline. Record an unavailable

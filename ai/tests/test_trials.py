@@ -132,6 +132,7 @@ def run_trials(
     lines: tuple[str, ...] = (),
     cwd: Path | None = None,
     fail_model: str = "",
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the script with a fake ``opencode`` first on PATH.
 
@@ -148,6 +149,9 @@ def run_trials(
         lines: Raw output lines the fake prints before each answer.
         cwd: Folder to run in, such as a checkout for ``--skill``.
         fail_model: A model whose calls exit 3, such as the scorer's.
+        env: Variables to add, such as ``EVAL_MODEL``. The caller's own
+            ``EVAL_MODEL`` and ``PDE_ROUTE_TABLE`` are left out, and an
+            empty routing profile replaces this machine's own.
 
     Returns:
         The finished process with captured output.
@@ -157,7 +161,14 @@ def run_trials(
     fake = bin / "opencode"
     fake.write_text(FAKE_OPENCODE)
     fake.chmod(0o755)
-    env = os.environ | {
+    profile = home / "model-routing.yaml"
+    profile.write_text("")
+    inherited = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("EVAL_MODEL", "PDE_ROUTE_TABLE")
+    }
+    full_env = inherited | {
         "PATH": f"{bin}{os.pathsep}{os.environ['PATH']}",
         "FAKE_LOG": str(home / "calls.jsonl"),
         "FAKE_ANSWERS": json.dumps(answers),
@@ -168,10 +179,11 @@ def run_trials(
         "OPENCODE_CONFIG": str(home / "stray.json"),
         "OPENCODE_CONFIG_DIR": str(home / "stray"),
         "OPENCODE_CONFIG_PROJECT_DISABLE": "0",
-    }
+        "PDE_ROUTE_PROFILE": str(profile),
+    } | (env or {})
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--trials", str(home / "trials"), *args],
-        env=env,
+        env=full_env,
         capture_output=True,
         text=True,
         cwd=cwd,
@@ -408,6 +420,86 @@ class TestRules:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout.endswith(" cases ok\n")
+
+
+class TestModelChoice:
+    """Where the model and the scorer come from when no flag names them."""
+
+    def write_table(self, home: Path) -> Path:
+        """Write a routing table whose eval kinds name test models."""
+        table = home / "routing.json"
+        kinds = {
+            kind: {"effort": "none", "skills": [], "opencode": [[name]]}
+            for kind, name in (
+                ("eval-model", "table/model"),
+                ("eval-scorer", "table/scorer"),
+            )
+        }
+        table.write_text(json.dumps(kinds))
+        return table
+
+    @pytest.mark.parametrize(
+        ("args", "eval_model", "expected"),
+        [
+            pytest.param(
+                ("--model", "flag/model"),
+                "env/model",
+                "flag/model",
+                id="flag-wins",
+            ),
+            pytest.param((), "env/model", "env/model", id="eval-model-env"),
+            pytest.param((), None, "table/model", id="routing-table"),
+        ],
+    )
+    def test_model_from_flag_env_then_table(
+        self,
+        tmp_path: Path,
+        args: tuple[str, ...],
+        eval_model: str | None,
+        expected: str,
+    ) -> None:
+        """Run on ``--model``, else ``EVAL_MODEL``, else the table's default.
+
+        Eval models change often, so the default lives only in the
+        routing table. A model the person names must win, or a run
+        meant for another model reports results for the default.
+        """
+        make_trials(tmp_path)
+        env = {"PDE_ROUTE_TABLE": str(self.write_table(tmp_path))}
+        if eval_model:
+            env["EVAL_MODEL"] = eval_model
+
+        result = run_trials(tmp_path, "-n", "1", *args, env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert read_calls(tmp_path)[0]["argv"][3] == expected
+        assert result.stdout.splitlines()[-1].startswith(
+            f"total 1/1 on {expected},"
+        )
+
+    def test_scorer_defaults_to_table_scorer(self, tmp_path: Path) -> None:
+        """Score with the table's eval-scorer when no ``--scorer`` is given.
+
+        A copy of the scorer's name in the script would go stale when
+        model-routing changes it.
+        """
+        make_trials(
+            tmp_path,
+            judge=["Does it recheck?"],
+            good="I recheck first.",
+            bad="I list it.",
+        )
+        env = {"PDE_ROUTE_TABLE": str(self.write_table(tmp_path))}
+
+        run_trials(
+            tmp_path,
+            "-n",
+            "1",
+            answers=("I recheck first.", "1: yes"),
+            env=env,
+        )
+
+        assert read_calls(tmp_path)[1]["argv"][3] == "table/scorer"
 
 
 class TestScorer:

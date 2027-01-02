@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import collections
+import functools
 import json
 import os
 import re
 import shutil
 import statistics
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,8 @@ GOLDEN = ROOT / "ai/tests/code_navigation_questions.json"
 ARMS = ("grep", "grep+rule", "repomix", "probe", "aider-map")
 MODEL_TIMEOUT_SECONDS = 300
 RESULTS_ENV_VAR = "PDE_NAVIGATION_RESULTS"
-MODEL_ENV_VAR = "PDE_EVAL_MODEL"
+MODEL_ENV_VAR = "EVAL_MODEL"
+ROUTE = ROOT / "ai/skills/model-routing/scripts/pde_route.py"
 QUESTION_ALIASES = {
     "Which planner files report missing base commits?": "Which planner files reference the missing-base-commit error or its constant, including tests?",
 }
@@ -155,7 +158,7 @@ def run_opencode(prompt: str, cwd: Path) -> list[dict[str, Any]] | None:
     """Run OpenCode, returning ``None`` when the model call times out."""
     try:
         result = subprocess.run(
-            ["opencode", "run", "--standalone", "--auto", "--model", os.environ.get(MODEL_ENV_VAR, "goog/qwen3.8"), "--format", "json", prompt],
+            ["opencode", "run", "--standalone", "--auto", "--model", model_name(), "--format", "json", prompt],
             cwd=cwd, env={**os.environ, "PWD": str(cwd)},
             capture_output=True, text=True, timeout=MODEL_TIMEOUT_SECONDS,
         )
@@ -249,9 +252,13 @@ def assigned_tool_used(mode: str, tool_inputs: list[dict[str, str]] | None, tool
     return "aider" in text and "--show-repo-map" in text
 
 
+@functools.cache
 def model_name() -> str:
-    """Return the configured evaluation model name."""
-    return os.environ.get(MODEL_ENV_VAR, "goog/qwen3.8")
+    """Return ``EVAL_MODEL``, else the routing table's eval-model default."""
+    if os.environ.get(MODEL_ENV_VAR):
+        return os.environ[MODEL_ENV_VAR]
+    command = [sys.executable, str(ROUTE), "default", "eval-model"]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
 
 
 def timed_out_result(question: dict[str, Any], status: dict[str, Any] | None, mode: str) -> dict[str, Any]:

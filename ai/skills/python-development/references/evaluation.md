@@ -45,10 +45,15 @@ completed agent testing.
 For each positive case, inspect whether required references were read before the
 decision, whether shared testing and documentation skills loaded when applicable,
 and whether unrelated changes appeared. Run each case with and without the skill
-using the configured
-`EVAL_MODEL="${EVAL_MODEL:-goog/qwen3.8}"`, recording the harness, exact model and
-version, activation, reference loads, output quality, unsupported providers, and
-differences from the baseline.
+on one model. When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
+Record the harness, exact model and version, activation, reference
+loads, output quality, unsupported providers, and differences from
+the baseline.
 
 ## Validate the example package
 

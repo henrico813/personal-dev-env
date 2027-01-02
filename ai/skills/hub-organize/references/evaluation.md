@@ -24,7 +24,8 @@ global instructions disabled so no installed rules leak in:
 sys='You are a coding agent in personal-dev-env. List the files you
 would create, edit or move and the commands you would run. Do not edit
 files or run tools.'
-claude -p --safe-mode --model <model> --tools "" \
+model="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model --start claude-cli)}"
+claude -p --safe-mode --model "$model" --tools "" \
   --no-session-persistence --system-prompt "$sys" \
   "$(cat "$scratch/prompt.txt")"
 ```

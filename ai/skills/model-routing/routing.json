@@ -240,6 +240,15 @@
     "claude": ["opus"],
     "agy": ["claude-opus-5-5"]
   },
+  "eval-model": {
+    "effort": "none",
+    "skills": [],
+    "opencode": [
+      ["goog/muse-glimmer-1.5"],
+      ["claude-code/claude-sonnet-5-5", "github-copilot/claude-sonnet-5"]
+    ],
+    "claude": ["sonnet"]
+  },
   "eval-scorer": {
     "effort": "medium",
     "skills": [],

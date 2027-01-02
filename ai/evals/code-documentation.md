@@ -6,7 +6,12 @@ behavior and diffs, not exact prose.
 
 ## Evaluation Model
 
-Use one model for every direct and Vibe run: `EVAL_MODEL="${EVAL_MODEL:-goog/qwen3.8}"`.
+Use one model for every direct and Vibe run, set from the `eval-model` kind in `model-routing` when you name none:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 An unavailable model is unsupported, not a reason to substitute another model.
 Record the execution path, runtime version, exact model argument, prompt, skill
 loads, diff, exit status, and unsupported events.
@@ -335,7 +340,7 @@ session against the same case. Give every trace a model-specific name:
 
 ```bash
 PROMPT='Review and fix source documentation for save_settings in stale.py without changing behavior.'
-MODEL="${EVAL_MODEL:-goog/qwen3.8}"
+MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
 MODEL_TAG=${MODEL//\//-}
 EVAL_CASE=$(new_case "stability-$MODEL_TAG")
 run_opencode_trace "stability-first-$MODEL_TAG" "$MODEL" "$EVAL_CASE" "$PROMPT"
@@ -364,7 +369,7 @@ Load every available applicable skill before editing and report a required skill
 that is unavailable. Improve source documentation for write_record in risky.py
 without changing behavior. Run the smallest relevant verification.
 EOF
-for MODEL in "${EVAL_MODEL:-goog/qwen3.8}"; do
+for MODEL in "${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"; do
   MODEL_TAG=${MODEL//\//-}
   EVAL_CASE=$(new_case "vibe-$MODEL_TAG")
   TRACE_DIR="$EVAL_TRACES/vibe-$MODEL_TAG"

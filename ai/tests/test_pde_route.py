@@ -781,6 +781,46 @@ class TestPick:
         assert machine.count_calls("claude") == 0
 
 
+class TestDefault:
+    """``default`` prints a kind's first model for eval docs and scripts."""
+
+    @pytest.mark.parametrize(
+        ("start", "expected"),
+        [
+            pytest.param("opencode-cli", "test/first#medium", id="opencode"),
+            pytest.param("claude-cli", "first-alias", id="claude"),
+        ],
+    )
+    def test_default_prints_first_name_without_probe(
+        self, machine: Machine, tmp_path: Path, start: str, expected: str
+    ) -> None:
+        """Print the table's first name even when this machine lacks it.
+
+        Evals name their default model only in the table. Probing or
+        falling back would swap a missing default for another model,
+        and an eval run would then report results for a model no one
+        chose.
+        """
+        table = tmp_path / "table.json"
+        entry = {
+            "effort": "medium",
+            "skills": [],
+            "opencode": [["test/first"], ["test/second"]],
+            "claude": ["first-alias", "second-alias"],
+        }
+        table.write_text(json.dumps({"eval-model": entry}))
+        machine.env["PDE_ROUTE_TABLE"] = str(table)
+        machine.set_answers(models=[[]], claude={"first-alias": "exit-1"})
+
+        result = machine.run_script("default", "eval-model", "--start", start)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == f"{expected}\n"
+        assert machine.count_calls("opencode") == 0
+        assert machine.count_calls("claude") == 0
+        assert not machine.log_path.exists()
+
+
 class TestCheck:
     """``check`` compares the table with this machine's model list."""
 

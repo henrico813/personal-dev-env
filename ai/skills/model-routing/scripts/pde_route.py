@@ -6,25 +6,30 @@ file, may replace some of those fields, as ``apply_profile`` says. A
 pick prints one JSON line with the first model the caller can use, its
 effort and a run ID. It adds one line to
 ``~/.local/state/pde/route.log``. ``audit`` later pairs that line with
-the subagent start that carries the run ID.
+the subagent start that carries the run ID. ``default`` prints a
+kind's first model as plain text, with no probe and no log, so an eval
+doc or script can read its default model.
 
 Read ``main`` first, then ``load_routes``, then ``pick_model``,
-``check_machine`` and ``audit_starts``, one per command. Their helpers
-follow them.
+``print_default``, ``check_machine`` and ``audit_starts``, one per
+command. Their helpers follow them.
 
 Examples:
     python3 pde_route.py plan-review --start opencode-subagent
     python3 pde_route.py local-read --start opencode-cli \\
         --check-failed goog/muse-glimmer-1.5
     python3 pde_route.py orchestrator --start agy-cli
+    python3 pde_route.py default eval-model
+    python3 pde_route.py default eval-model --start claude-cli
     python3 pde_route.py check
     python3 pde_route.py audit --since 1d
 
 Exit codes: 1 when no model is left, a ``--model`` name is not on
 this machine, ``check`` finds a kind with no model, or ``audit``
 flags a start. 2 for an unknown kind, a bad table or profile, an
-unreadable model list, a Claude Code or Antigravity start on a kind with no
-list for that tool, or an audit store that yields no start.
+unreadable model list, a Claude Code or Antigravity start or default
+on a kind with no list for that tool, or an audit store that yields no
+start.
 
 Environment:
     PDE_ROUTE_TABLE: path of a table to read instead of routing.json.
@@ -105,8 +110,9 @@ class RouteError(Exception):
 def main(argv: list[str] | None = None) -> int:
     """Run the command that argv names and return its exit code.
 
-    The first word picks the command. ``check`` and ``audit`` are
-    commands, and any other word is a job kind to pick for.
+    The first word picks the command. ``check``, ``audit`` and
+    ``default`` are commands, and any other word is a job kind to
+    pick for.
     """
     args = sys.argv[1:] if argv is None else argv
     command = args[0] if args else ""
@@ -118,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
             since = parse_audit_args(args[1:])
             load_routes()
             return audit_starts(since)
+        if command == "default":
+            default_args = parse_default_args(args[1:])
+            return print_default(default_args, load_routes())
         pick_args = parse_pick_args(args)
         return pick_model(pick_args, load_routes())
     except RouteError as error:
@@ -165,14 +174,7 @@ def pick_model(args: argparse.Namespace, table: Table) -> int:
     effort = entry["effort"]
     on_opencode = args.start.startswith("opencode-")
     on_agy = args.start == "agy-cli"
-    tool_field = "agy" if on_agy else "claude"
-    if not on_opencode and tool_field not in entry:
-        tool = "Antigravity" if on_agy else "Claude Code"
-        raise RouteError(
-            2,
-            f"kind {args.kind} has no {tool} list; "
-            "start it with opencode-cli",
-        )
+    groups = find_groups(entry, args.kind, args.start)
     models: ModelList | AgyModelList | None = None
     if on_opencode:
         models = ModelList(force_refresh=bool(args.failed))
@@ -183,10 +185,6 @@ def pick_model(args: argparse.Namespace, table: Table) -> int:
         name, effort = pick_user_model(args.model, effort, models)
         reason = "user"
     else:
-        if on_opencode:
-            groups = entry["opencode"]
-        else:
-            groups = [[name] for name in entry[tool_field]]
         name, effort, skipped = pick_table_model(
             groups, args, effort, models
         )
@@ -205,6 +203,28 @@ def pick_model(args: argparse.Namespace, table: Table) -> int:
         }
     )
     print(json.dumps(pick))
+    return 0
+
+
+def print_default(args: argparse.Namespace, table: Table) -> int:
+    """Print the first model of the kind's list for the start.
+
+    It probes nothing and logs nothing, so it gives the table's name,
+    or the machine profile's, such as ``goog/muse-glimmer-1.5`` for
+    ``eval-model``. A missing model then fails where it runs, rather
+    than being swapped for the next one.
+
+    Raises:
+        RouteError: With code 2 when the kind, or its list for the
+            start's tool, is missing.
+    """
+    entry = find_kind(table, args.kind)
+    first = find_groups(entry, args.kind, args.start)[0][0]
+    choice = TableName(first, entry["effort"], args.start)
+    if args.start.startswith("opencode-"):
+        print(add_effort(choice.base, choice.effort))
+    else:
+        print(choice.listed)
     return 0
 
 
@@ -327,6 +347,17 @@ def parse_pick_args(args: list[str]) -> argparse.Namespace:
         default=[],
         help="a model whose result failed its check; skips its group",
     )
+    return parser.parse_args(args)
+
+
+def parse_default_args(args: list[str]) -> argparse.Namespace:
+    """Read ``default``'s kind and start, exiting 2 on a usage error."""
+    parser = argparse.ArgumentParser(
+        prog="pde_route.py default",
+        description="Print a kind's first model, with no probe or log.",
+    )
+    parser.add_argument("kind", help="job kind from routing.json")
+    parser.add_argument("--start", default="opencode-cli", choices=STARTS)
     return parser.parse_args(args)
 
 
@@ -545,6 +576,29 @@ def find_kind(table: Table, kind: str) -> dict[str, Any]:
             2, f"unknown kind {kind}; known kinds: {', '.join(table)}"
         )
     return table[kind]
+
+
+def find_groups(
+    entry: dict[str, Any], kind: str, start: str
+) -> list[list[str]]:
+    """Return the kind's model groups for the start's tool.
+
+    Claude Code and Antigravity lists are flat, so each name becomes
+    its own group.
+
+    Raises:
+        RouteError: With code 2 when the kind has no list for a Claude
+            Code or Antigravity start.
+    """
+    if start.startswith("opencode-"):
+        return entry["opencode"]
+    tool_field = "agy" if start == "agy-cli" else "claude"
+    if tool_field not in entry:
+        tool = "Antigravity" if tool_field == "agy" else "Claude Code"
+        raise RouteError(
+            2, f"kind {kind} has no {tool} list; start it with opencode-cli"
+        )
+    return [[name] for name in entry[tool_field]]
 
 
 def pick_table_model(

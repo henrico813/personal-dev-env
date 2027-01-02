@@ -623,7 +623,9 @@ class TestCodeSpans:
 
 
 @pytest.mark.local_ai
-def test_local_model_writes_lintable_message(tmp_path: Path) -> None:
+def test_local_model_writes_lintable_message(
+    tmp_path: Path, eval_model: str
+) -> None:
     """Check a model writing through the same skill a worker receives.
 
     The local model must use the repository version of git-messages, not
@@ -647,7 +649,7 @@ an older installed copy, before its message reaches the linter.
         environment["PWD"] = str(project)
         result = subprocess.run(
             [
-                "opencode", "run", "--standalone", "--auto", "--model", "goog/qwen3.8",
+                "opencode", "run", "--standalone", "--auto", "--model", eval_model,
                 "--format", "json", prompt,
             ],
             cwd=project,

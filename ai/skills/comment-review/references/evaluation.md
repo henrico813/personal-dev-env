@@ -19,7 +19,8 @@ the baseline sees no rules.
 sys='You are a coding agent helping a user. Reply with the shell
 commands you would run, then the message you would send the user.
 Run nothing.'
-claude -p --safe-mode --model claude-sonnet-5 --tools "" \
+model="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model --start claude-cli)}"
+claude -p --safe-mode --model "$model" --tools "" \
   --no-session-persistence --system-prompt "$sys" "$(cat case1.txt)"
 ```
 

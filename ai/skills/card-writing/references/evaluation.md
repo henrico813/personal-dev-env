@@ -74,7 +74,8 @@ Then run this `claude` command once per case, with N as 1, then 2,
 then 3:
 
 ```bash
-claude -p --safe-mode --model claude-sonnet-5 --tools "" \
+model="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model --start claude-cli)}"
+claude -p --safe-mode --model "$model" --tools "" \
   --no-session-persistence --system-prompt "$sys" "$(cat caseN.txt)"
 ```
 

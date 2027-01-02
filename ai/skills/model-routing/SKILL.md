@@ -157,12 +157,53 @@ Each line says which jobs a kind covers. The table gives the models.
 - `orchestrator`: a worker session that directs other agents. It is
   not a hub.
 - `hub`: a Herdr session that other sessions report to.
+- `eval-model`: the model that answers eval cases and skill trials,
+  as Eval models says.
 - `eval-scorer`: the scorer of the skill trials.
 
 A session the user started, such as an auto run's front hub, keeps
 the model and level the user started it on. A successor that
 `hub launch --successor` starts keeps its caller's model and level,
 since it goes on with the same job.
+
+## Eval models
+
+The `eval-model` kind sets the default model that answers eval
+cases. Those are the cases in `ai/evals/`, in each skill's
+`references/evaluation.md`, the skill trials that `session-review`'s
+`trials.py` runs, and tests that start a model, such as
+`ai/tests/test_code_navigation.py`.
+
+Eval docs and scripts read the default with the `default` command.
+It prints the first name of the kind's OpenCode list, or of its
+Claude Code list with `--start claude-cli`. Unlike a pick, it sends
+the model no test job and writes no log line:
+
+```sh
+python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model
+```
+
+A doc that runs `claude -p` adds `--start claude-cli`. `trials.py`
+reads its scorer from the `eval-scorer` kind with `default` too, at
+that kind's effort.
+
+- To change the default eval model, change the first name in the
+  kind's list. No eval doc or script names a model of its own. The
+  later Sonnet group only gives a pick a model on a machine with
+  Copilot alone; `default` never prints it.
+- To run one eval on another model, set `EVAL_MODEL`, or pass
+  `--model` to `trials.py`. `--model` wins over `EVAL_MODEL`, which
+  wins over the table.
+- A `claude -p` doc takes a Claude Code alias in `EVAL_MODEL`, such
+  as `sonnet`, and an OpenCode doc takes an OpenCode name, such as
+  the one `default` prints. `claude -p` runs only Claude models, so
+  its default is the first name of the kind's `claude` list, and a
+  change of the OpenCode default leaves it as it is.
+- Keep the kind's effort at `none`, so `default` prints a bare name
+  and `trials.py --variant` can add an effort to it.
+- Never pass an eval model to `--failed`. A substitute model would
+  report results for a model no one chose, so record a model that
+  cannot run as unsupported in the eval's results instead.
 
 ## When a model fails to start
 

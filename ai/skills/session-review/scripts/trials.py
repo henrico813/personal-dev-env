@@ -20,6 +20,11 @@ reports each skill's last call from the saved results.
 ``--check-scorer`` runs only the scorer, on each judged case's good
 and bad answers. Read ``main`` first.
 
+The model is ``--model``, else ``EVAL_MODEL``, else the
+``eval-model`` kind in model-routing's ``routing.json``. The scorer
+is ``--scorer``, else the ``eval-scorer`` kind. ``pde_route.py
+default`` reads each kind, so no model name lives here.
+
 Example:
     python3 ~/.agents/skills/session-review/scripts/trials.py -n 5
     python3 trials.py --case stale-approval --variant high
@@ -27,7 +32,7 @@ Example:
     python3 trials.py --all-skills --without
     python3 trials.py --changed origin/main --gate
     python3 trials.py --all-skills --check-cases
-    python3 trials.py --all-skills --check-scorer --scorer goog/qwen3.8
+    python3 trials.py --all-skills --check-scorer --scorer <model>
     python3 trials.py --last-validated
 """
 
@@ -50,8 +55,9 @@ TRIALS = Path.home() / ".local/state/pde/session-reviews/trials"
 # A skill case needs "rule" instead, the SKILL.md heading it tests.
 REQUIRED = {"id", "source", "prompt"}
 OPTIONAL = {"pass", "fail", "judge", "correction", "good", "bad"}
-# Keep the first Review model in model-routing's Models list, at medium.
-SCORER = "claude-code/claude-sonnet-5-5#medium"
+# The sibling model-routing skill, in the checkout or in ~/.agents/skills.
+SKILLS = Path(__file__).resolve().parents[2]
+ROUTE = SKILLS / "model-routing/scripts/pde_route.py"
 # The scorer gets no rules, skill text or model name, so it can judge
 # only what the answer says.
 SCORER_NOTE = (
@@ -166,7 +172,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--case", action="append", default=[], help="case ID, repeatable"
     )
     parser.add_argument("-n", type=int, default=3, help="runs per case")
-    parser.add_argument("--model", default="goog/qwen3.8")
+    parser.add_argument(
+        "--model",
+        help="model that runs each case; default EVAL_MODEL, else the"
+        " eval-model kind",
+    )
     parser.add_argument("--variant", help="reasoning effort, such as high")
     parser.add_argument(
         "--timeout", type=int, default=600, help="seconds per run"
@@ -207,7 +217,6 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--scorer",
-        default=SCORER,
         help="model that answers each case's judge questions",
     )
     parser.add_argument(
@@ -225,6 +234,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         parser.error("--at needs --skill, --all-skills or --changed")
     if args.skill and args.all_skills:
         parser.error("--skill and --all-skills cannot be used together")
+    try:
+        args.model = (
+            args.model
+            or os.environ.get("EVAL_MODEL")
+            or read_default_model("eval-model")
+        )
+        args.scorer = args.scorer or read_default_model("eval-scorer")
+    except subprocess.CalledProcessError as error:
+        parser.error(f"cannot read the default model: {error.stderr.strip()}")
     return args
 
 
@@ -828,6 +846,22 @@ def grade(case: dict, answer: str) -> list[str]:
         if re.search(pattern, answer, re.I)
     ]
     return missed + matched
+
+
+def read_default_model(kind: str) -> str:
+    """Return the kind's first model from the routing table.
+
+    Raises:
+        subprocess.CalledProcessError: When pde_route.py exits nonzero,
+            such as for an unknown kind.
+    """
+    result = subprocess.run(
+        [sys.executable, str(ROUTE), "default", kind],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
 
 
 if __name__ == "__main__":

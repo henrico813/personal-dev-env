@@ -888,6 +888,9 @@ class TestRouteChecks:
             pytest.param("pde_route.py <kind>", id="placeholder-kind"),
             pytest.param("pde_route.py check", id="check-command"),
             pytest.param("pde_route.py audit --since 1d", id="audit-command"),
+            pytest.param(
+                "pde_route.py default eval-model", id="default-command"
+            ),
         ],
     )
     def test_kind_check_skips_placeholders_and_commands(
@@ -896,8 +899,8 @@ class TestRouteChecks:
         """A placeholder kind or a command is not read as a kind.
 
         model-routing's own examples write ``<kind>`` and run the
-        ``check`` and ``audit`` commands. Reading those as kinds would
-        fail CI on every pull request.
+        ``check``, ``audit`` and ``default`` commands. Reading those as
+        kinds would fail CI on every pull request.
         """
         replace_text(route_repo / GARDEN, "```text\n", f"```text\n{call}\n")
 
