@@ -22,6 +22,8 @@ commit_parsers = [
 protect_breaking_commits = true
 
 [bump]
-# Below 1.0 a feature and a breaking change both bump the minor number.
+# A feature bumps the minor number. A breaking change bumps the major
+# number, even below 1.0, so a tool at 0.x goes to 1.0.0 on its first
+# breaking change.
 features_always_bump_minor = true
-breaking_always_bump_major = false
+breaking_always_bump_major = true

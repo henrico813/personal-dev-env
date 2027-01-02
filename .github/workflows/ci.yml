@@ -344,10 +344,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.16.0
-      # Node 24 fails when given the folder alone, so pass the files.
+          node-version-file: regent/.node-version
       - name: test
-        run: node --test '*.test.mjs'
+        run: make check
 
   # The one check that branch protection has to name. A job left out of
   # `needs` does not block a merge, so add each new job to the list.
