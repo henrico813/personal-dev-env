@@ -314,8 +314,8 @@ A day review message:
 
         nvim <YYYYMMDD>.md
 
-Put the day review file in `/artifacts` as `status-updates` says;
-outside a Pi/regent session, also print the "Full table, in two
+Follow `status-updates` to add the day review file to `/artifacts`;
+when not in a Pi/regent session, also print the "Full table, in two
 commands" block above.
 
 A session review message:
