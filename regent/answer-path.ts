@@ -1,10 +1,9 @@
 /**
- * Wires the answer path into Pi. A timer reads the board, the strip, an
- * open `/q` or `/qq` screen and the hub's sidebar count follow, the
- * user picks an answer in `/q` or `/qq`, `saveAnswer` or
- * `saveSessionAnswer` saves it, `sendAnswerMessage` tells the hub
- * agent, and a new read follows. `/q` also runs `hub go` and
- * `hub unflag` through `actOnWait`. `/qr` and `/ql` list the in-review
+ * Wires the answer path into Pi. A timer reads the board. The strip, an
+ * open `/q` list and the hub's sidebar count follow each read. The user
+ * picks an answer in `/q`, and `saveAnswer` or `saveSessionAnswer` saves
+ * it. `sendAnswerMessage` tells the hub agent, and a new read follows.
+ * `/qr` and `/ql` list the in-review
  * and active cards. `/qt` lists every todo card and starts one. `/qa`
  * lists the pending approval requests and runs the approval command
  * for one. `/board` prints all that waits on the user and every open
@@ -12,10 +11,9 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { openAnswerList } from "./answer-list.ts";
-import { type AnswerActions, openAnswerScreen, registerAnswerLine } from "./answer-screen.ts";
-import { openApprovalList } from "./approval-screen.ts";
-import { actOnWait, type PickedAnswer, PROMPT_LINE, saveAnswer, type SaveOutcome } from "./answers.ts";
+import { type AnswerActions, openAnswerList, registerAnswerLine } from "./answer-list.ts";
+import { type ApprovalActions, openApprovalList } from "./approval-screen.ts";
+import { type PickedAnswer, PROMPT_LINE, saveAnswer, type SaveOutcome } from "./answers.ts";
 import { saveSessionAnswer, sendAnswerMessage } from "./answers.ts";
 import {
   type BoardState,
@@ -45,7 +43,7 @@ const BOARD_ENTRY = "regent-queue";
 const READ_GAP_MS = 10_000;
 
 /**
- * Registers the board strip, `/q`, `/qq`, `/qr`, `/ql`, `/qt`, `/qa`,
+ * Registers the board strip, `/q`, `/qr`, `/ql`, `/qt`, `/qa`,
  * `/board`, the answer line and the prompt line. Their help is
  * `ANSWER_HELP` in answer-help.ts.
  */
@@ -76,7 +74,7 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       return { kind: "saved-with-note", note: note === null ? `saved, but ${unsent}` : `${note}; ${unsent}` };
     }
   };
-  const actions: AnswerActions = {
+  const actions: AnswerActions & ApprovalActions = {
     async saveAndTellHub(question, pick) {
       let outcome = await saveAnswer(exec, question, pick);
       if (outcome.kind !== "kept") {
@@ -94,12 +92,6 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
       }
       void readBoard(exec, state);
       return outcome;
-    },
-    async runWaitKey(wait, key) {
-      const result = await actOnWait(wait, key, exec);
-      if (result.ok && result.reread) hideWait(state, wait.id);
-      if (result.reread) void readBoard(exec, state);
-      return result;
     },
     readBoardNow: () => void readBoard(exec, state),
     showHelp: (command) => showHelp(pi, command),
@@ -127,19 +119,11 @@ export function registerAnswerPath(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("q", {
-    description: "Go through all that waits on you, one per screen",
-    handler: async (args, ctx) => {
-      if (isHelpRequest(args)) return showHelp(pi, "q");
-      await openAnswerScreen(ctx, state, actions);
-      // Pi leaves the screen blank after a full-height screen closes, until the next redraw.
-      redrawStrip(true);
-    },
-  });
-  pi.registerCommand("qq", {
     description: "Answer a waiting question from a list",
     handler: async (args, ctx) => {
-      if (isHelpRequest(args)) return showHelp(pi, "qq");
+      if (isHelpRequest(args)) return showHelp(pi, "q");
       await openAnswerList(ctx, state, actions);
+      // Pi leaves the screen blank after a full-height screen closes, until the next redraw.
       redrawStrip(true);
     },
   });

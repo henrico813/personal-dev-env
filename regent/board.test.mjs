@@ -396,7 +396,7 @@ describe("listVisibleQuestions", () => {
 });
 
 describe("hideWait", () => {
-  /** A wait ended in `/q` must leave the strip's count at once, and come back only if a later read still lists it. */
+  /** A wait hidden after a save must leave the strip's count at once, and come back only if a later read still lists it. */
   test("hideWait hides a wait until next read", async () => {
     const clock = { now: 1000 };
     const state = makeBoardState(() => {}, () => clock.now);

@@ -2832,9 +2832,6 @@ a merge, a done card, or never
     /// first. A hub is an agent whose name ends in -hub-N. In Herdr,
     /// the prefix key then shift+h runs `hub go`.
     ///
-    /// With a name, hub go does what the g key does in regent's /q
-    /// list.
-    ///
     /// Output:
     ///
     /// showing NAME means the next hub in the sidebar is shown, or

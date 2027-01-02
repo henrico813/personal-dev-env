@@ -48,8 +48,8 @@ fn run_go_shows_hub_after_focused_one() {
     }
 }
 
-/// `g` on a wait in `/q` runs `hub go <name>` to reach the session
-/// that waits. Showing the next hub instead leaves the user on the
+/// A tab wait tells the user to run `go <name>`, and `hub go <name>`
+/// must show that session's tab. Showing the next hub instead leaves the user on the
 /// wrong tab.
 #[test]
 fn run_go_shows_named_session_tab() {
