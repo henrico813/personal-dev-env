@@ -19,7 +19,7 @@ use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
 use crate::board::snapshot;
-use crate::external::cards::CardKey;
+use crate::external::cards::{CardKey, Cards, Stage};
 use crate::sessions::{facts, hub_names};
 use crate::shared::run_folder::{FileLock, take_file_lock, write_file_whole};
 use crate::shared::{HubError, Outcome, Tools, format_columns};
@@ -240,10 +240,10 @@ pub fn run_list_artifacts(
 /// # Errors
 ///
 /// `HubError::Usage` when stdin lacks `--title`, or when `--title` or
-/// `--kind` is invalid. `HubError::NotDone` when a file is missing, is
-/// not a regular file, is empty, exceeds `MAX_ARTIFACT_BYTES` or is not
-/// valid UTF-8 text without NUL bytes. `HubError::File` on store I/O or
-/// parse errors.
+/// `--kind` is invalid. `HubError::NotDone` when `--card` is done or
+/// dropped, or when a file is missing, is not a regular file, is empty,
+/// exceeds `MAX_ARTIFACT_BYTES` or is not valid UTF-8 text without NUL
+/// bytes. `HubError::File` on store I/O or parse errors.
 pub fn run_add_artifact(
     tools: &Tools<'_>,
     request: &AddArtifactRequest,
@@ -261,8 +261,12 @@ pub fn run_add_artifact(
         .ok()
         .map(|agent| agent.name);
     let snapshot = load_snapshot_cards(tools.state_folder);
+    if let Some(card) = request.card.as_ref() {
+        check_card_is_open(tools.cards, snapshot.as_ref(), card)?;
+    }
     let context = AddContext {
         state_folder: tools.state_folder,
+        cards: tools.cards,
         explicit_title,
         explicit_kind,
         explicit_card: request.card.as_ref(),
@@ -352,6 +356,7 @@ pub fn run_remove_artifact(tools: &Tools<'_>, id: &str) -> Result<Outcome, HubEr
 /// Shared inputs resolved before adding a file or stdin artifact.
 struct AddContext<'a> {
     state_folder: &'a Path,
+    cards: &'a dyn Cards,
     explicit_title: Option<String>,
     explicit_kind: Option<String>,
     explicit_card: Option<&'a CardKey>,
@@ -375,6 +380,7 @@ fn add_file_artifact(path: &Path, context: AddContext<'_>) -> Result<Outcome, Hu
         context.explicit_card,
         context.session.as_deref(),
         &title,
+        context.cards,
         context.snapshot,
     );
     let _lock = lock_store(context.state_folder)?;
@@ -387,19 +393,13 @@ fn add_file_artifact(path: &Path, context: AddContext<'_>) -> Result<Outcome, Hu
         is_file_backed && same_path
     });
     if let Some(entry) = existing {
-        if let Some(given_title) = context.explicit_title {
+        if let Some(given_title) = context.explicit_title.clone() {
             entry.title = given_title;
         }
-        if let Some(given_kind) = context.explicit_kind {
+        if let Some(given_kind) = context.explicit_kind.clone() {
             entry.kind = given_kind;
         }
-        apply_updated_metadata(
-            entry,
-            context.explicit_card,
-            inferred_card,
-            context.session,
-            context.at,
-        );
+        apply_updated_metadata(entry, &context, inferred_card);
         let line = format!("updated {}: {}", entry.id, entry.title);
         save_store(&store_path, &store)?;
         return Ok(Outcome::from_line(line));
@@ -424,7 +424,7 @@ fn add_file_artifact(path: &Path, context: AddContext<'_>) -> Result<Outcome, Hu
 
 /// Adds or updates a stdin-backed artifact and writes its body file.
 fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, HubError> {
-    let Some(title) = context.explicit_title else {
+    let Some(title) = context.explicit_title.clone() else {
         return Err(HubError::Usage(
             "pass --title when reading artifact text from standard input".to_owned(),
         ));
@@ -438,6 +438,7 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
         context.explicit_card,
         context.session.as_deref(),
         &title,
+        context.cards,
         context.snapshot,
     );
     let _lock = lock_store(context.state_folder)?;
@@ -455,7 +456,7 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
         entry.stored && same_session && same_title
     });
     if let Some(entry) = existing {
-        if let Some(given_kind) = context.explicit_kind {
+        if let Some(given_kind) = context.explicit_kind.clone() {
             entry.kind = given_kind;
         }
         let body_path = build_body_path(&bodies_folder, &entry.id, &entry.kind);
@@ -464,13 +465,7 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
             remove_stored_body(context.state_folder, &entry.path);
             entry.path = body_path;
         }
-        apply_updated_metadata(
-            entry,
-            context.explicit_card,
-            inferred_card,
-            context.session,
-            context.at,
-        );
+        apply_updated_metadata(entry, &context, inferred_card);
         let line = format!("updated {}: {}", entry.id, entry.title);
         save_store(&store_path, &store)?;
         return Ok(Outcome::from_line(line));
@@ -496,22 +491,28 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
 }
 
 /// Applies card, session, timestamp and waiting reset on an upsert.
+/// Clears a stored card that is now done or dropped when re-added
+/// without `--card` so the updated artifact stays visible.
 fn apply_updated_metadata(
     entry: &mut StoredArtifact,
-    explicit_card: Option<&CardKey>,
+    context: &AddContext<'_>,
     inferred_card: Option<CardKey>,
-    session: Option<String>,
-    at: Timestamp,
 ) {
-    if let Some(card) = explicit_card {
+    if let Some(card) = context.explicit_card {
         entry.card = Some(card.clone());
-    } else if entry.card.is_none() {
-        entry.card = inferred_card;
+    } else {
+        let has_closed_card = entry.card.as_ref().is_some_and(|card| {
+            find_closed_card_stage(context.cards, context.snapshot, card).is_some()
+        });
+        let needs_card_update = entry.card.is_none() || has_closed_card;
+        if needs_card_update {
+            entry.card = inferred_card;
+        }
     }
-    if session.is_some() {
-        entry.session = session;
+    if context.session.is_some() {
+        entry.session = context.session.clone();
     }
-    entry.updated_at = at;
+    entry.updated_at = context.at;
     entry.decision = None;
 }
 
@@ -716,26 +717,73 @@ fn pick_body_extension(kind: &str) -> &'static str {
     }
 }
 
-/// Resolves a card key from `--card`, the caller's session name, or a
-/// title key verified against `board-snapshot.json` so prose such as
-/// `UTF-8 notes` is never mistaken for a card key.
+/// Refuses an explicit `--card` that is already `done` or `dropped`,
+/// since `hub artifacts` and `/artifacts` would hide the item at once.
+fn check_card_is_open(
+    cards: &dyn Cards,
+    snapshot: Option<&SnapshotCards>,
+    card: &CardKey,
+) -> Result<(), HubError> {
+    if let Some(stage) = find_closed_card_stage(cards, snapshot, card) {
+        return Err(HubError::NotDone(format!(
+            "card {} is {stage}, so /artifacts would hide it; drop --card to add it without a card",
+            card.as_str()
+        )));
+    }
+    Ok(())
+}
+
+/// Returns `"done"` or `"dropped"` when `cards` reports a closed stage,
+/// or `"done or dropped"` when `cards` could not read it and
+/// `board-snapshot.json` marks it finished.
+fn find_closed_card_stage(
+    cards: &dyn Cards,
+    snapshot: Option<&SnapshotCards>,
+    card: &CardKey,
+) -> Option<&'static str> {
+    if let Ok(note) = cards.read_card(card) {
+        match note.stage {
+            Some(Stage::Done) => return Some(Stage::Done.as_str()),
+            Some(Stage::Dropped) => return Some(Stage::Dropped.as_str()),
+            Some(_) => return None,
+            None => {}
+        }
+    }
+    if snapshot.is_some_and(|board| board.is_card_finished(card)) {
+        return Some("done or dropped");
+    }
+    None
+}
+
+/// Resolves an open card key from `--card`, the caller's session name,
+/// or a title key verified against `board-snapshot.json`. Done or
+/// dropped cards are never inferred so dropping `--card` adds a visible
+/// artifact.
 fn infer_card_key(
     explicit: Option<&CardKey>,
     session: Option<&str>,
     title: &str,
+    cards: &dyn Cards,
     snapshot: Option<&SnapshotCards>,
 ) -> Option<CardKey> {
     if let Some(card) = explicit {
         return Some(card.clone());
     }
-    let from_session = session
-        .and_then(CardKey::find_in_name)
-        .filter(|key| snapshot.is_none_or(|board| board.all_keys.contains(key)));
+    let from_session = session.and_then(CardKey::find_in_name).filter(|key| {
+        let is_open_or_unchecked = snapshot.is_none_or(|board| board.open_keys.contains(key));
+        let not_closed = find_closed_card_stage(cards, snapshot, key).is_none();
+        is_open_or_unchecked && not_closed
+    });
     if from_session.is_some() {
         return from_session;
     }
-    snapshot
-        .and_then(|board| CardKey::find_in_name(title).filter(|key| board.all_keys.contains(key)))
+    snapshot.and_then(|board| {
+        CardKey::find_in_name(title).filter(|key| {
+            let is_open = board.open_keys.contains(key);
+            let not_closed = find_closed_card_stage(cards, Some(board), key).is_none();
+            is_open && not_closed
+        })
+    })
 }
 
 /// Reads known and open card keys from `board-snapshot.json` via

@@ -11,6 +11,7 @@ use hub::decisions::reading_list::{
     AddArtifactRequest, ArtifactDecisionKind, ArtifactSource, MAX_ARTIFACT_BYTES, run_add_artifact,
     run_decide_artifact, run_list_artifacts, run_remove_artifact, run_show_artifact,
 };
+use hub::external::cards::{CardNote, Stage};
 use hub::external::herdr::AgentStatus;
 use hub::shared::HubError;
 use serde_json::{Value, json};
@@ -397,19 +398,25 @@ fn run_decide_artifact_serializes_concurrent_writers() {
     assert!(waiting_json["artifacts"].as_array().unwrap().is_empty());
 }
 
-/// Artifacts tied to a done card must leave the waiting list so
-/// finished work never piles up in the waiting count regent shows.
+/// Artifacts tied to a card that moves to done must leave the waiting
+/// list so finished work never piles up in the waiting count regent
+/// shows.
 #[test]
 fn run_list_artifacts_hides_done_card_items() {
     let test_tools = make_tools_as_agent("kanban-hub-9");
     let now = make_time(TEST_NOW);
-    write_board_snapshot(&test_tools, &["DEMO-12", "DEMO-99"], &["DEMO-12"]);
+    write_board_snapshot(
+        &test_tools,
+        &["DEMO-12", "DEMO-99"],
+        &["DEMO-12", "DEMO-99"],
+    );
     let open_plan = write_sample_file(&test_tools, "DEMO-12 Plan.md", "# Open\n");
     let done_plan = write_sample_file(&test_tools, "DEMO-99 Plan.md", "# Done\n");
 
     for file in [open_plan, done_plan] {
         run_add_artifact(&test_tools.tools(), &make_file_request(file, None), &now).unwrap();
     }
+    write_board_snapshot(&test_tools, &["DEMO-12", "DEMO-99"], &["DEMO-12"]);
     let waiting = list_artifacts_json(&test_tools, false);
     let titles: Vec<&str> = waiting
         .iter()
@@ -417,6 +424,86 @@ fn run_list_artifacts_hides_done_card_items() {
         .collect();
 
     assert_eq!(titles, ["DEMO-12 Plan"]);
+}
+
+/// Passing `--card` for a done or dropped card must fail naming the
+/// stage instead of saving an item `/artifacts` hides at once, and
+/// dropping `--card` must then add the file visibly with no card.
+#[test]
+fn run_add_artifact_refuses_closed_card() {
+    let mut test_tools = make_tools_as_agent("kanban-hub-9");
+    let now = make_time(TEST_NOW);
+    test_tools.cards.card_notes.insert(
+        "DEMO-99".to_owned(),
+        CardNote {
+            stage: Some(Stage::Done),
+            ..CardNote::default()
+        },
+    );
+    test_tools.cards.card_notes.insert(
+        "DEMO-98".to_owned(),
+        CardNote {
+            stage: Some(Stage::Dropped),
+            ..CardNote::default()
+        },
+    );
+    write_board_snapshot(
+        &test_tools,
+        &["DEMO-12", "DEMO-97", "DEMO-98", "DEMO-99"],
+        &["DEMO-12"],
+    );
+    let note = write_sample_file(&test_tools, "DEMO-99 Notes.md", "# Notes\n");
+
+    // Check explicit --card refusals for done, dropped and snapshot-only closed cards.
+    for (key, expected_stage) in [
+        ("DEMO-99", "done"),
+        ("DEMO-98", "dropped"),
+        ("DEMO-97", "done or dropped"),
+    ] {
+        let request = AddArtifactRequest {
+            source: ArtifactSource::File(note.clone()),
+            title: None,
+            kind: None,
+            card: Some(key.parse().unwrap()),
+        };
+        let error = run_add_artifact(&test_tools.tools(), &request, &now).unwrap_err();
+        let message = error.to_string();
+        assert!(matches!(error, HubError::NotDone(_)), "{error:?}");
+        assert!(message.contains(key), "{message}");
+        assert!(message.contains(expected_stage), "{message}");
+        assert!(message.contains("drop --card"), "{message}");
+    }
+    assert!(list_artifacts_json(&test_tools, true).is_empty());
+
+    // Dropping --card must not re-infer DEMO-99 from the file name, so it waits visibly.
+    run_add_artifact(&test_tools.tools(), &make_file_request(note, None), &now).unwrap();
+    let waiting = list_artifacts_json(&test_tools, false);
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0]["card"].is_null());
+}
+
+/// Re-adding a file without `--card` after its old card closed must
+/// clear the closed card so the updated artifact becomes visible again.
+#[test]
+fn run_add_artifact_reopens_after_card_closes() {
+    let test_tools = make_tools_as_agent("kanban-hub-9");
+    let now = make_time(TEST_NOW);
+    write_board_snapshot(&test_tools, &["DEMO-99"], &["DEMO-99"]);
+    let plan = write_sample_file(&test_tools, "DEMO-99 Plan.md", "# Plan\n");
+
+    run_add_artifact(
+        &test_tools.tools(),
+        &make_file_request(plan.clone(), None),
+        &now,
+    )
+    .unwrap();
+    write_board_snapshot(&test_tools, &["DEMO-99"], &[]);
+    assert!(list_artifacts_json(&test_tools, false).is_empty());
+
+    run_add_artifact(&test_tools.tools(), &make_file_request(plan, None), &now).unwrap();
+    let waiting = list_artifacts_json(&test_tools, false);
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0]["card"].is_null());
 }
 
 /// Prose titles like `UTF-8 notes` must not pick up a bogus card key

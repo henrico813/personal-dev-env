@@ -3449,8 +3449,8 @@ Exit 0 means the command finished. Exit
 1 means the store file could not be read
 or written. Exit 2 means invalid flags,
 title or kind. Exit 3 means missing file
-or ID, binary or empty text, or input
-over 2 MB.
+or ID, a done or dropped card, binary or
+empty text, or input over 2 MB.
 
 Usage: hub artifacts [OPTIONS] [COMMAND]
 

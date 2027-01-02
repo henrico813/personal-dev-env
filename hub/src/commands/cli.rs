@@ -1887,8 +1887,8 @@ a merge, a done card, or never
     ///
     /// Exit 0 means the command finished. Exit 1 means the store file
     /// could not be read or written. Exit 2 means invalid flags, title
-    /// or kind. Exit 3 means missing file or ID, binary or empty text,
-    /// or input over 2 MB.
+    /// or kind. Exit 3 means missing file or ID, a done or dropped card,
+    /// binary or empty text, or input over 2 MB.
     #[command(after_help = "Example: hub artifacts add plan.md")]
     Artifacts(decisions::artifacts::ArtifactsArgs),
     /// Save that the user is away
