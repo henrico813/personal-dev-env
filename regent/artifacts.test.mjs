@@ -324,6 +324,32 @@ describe("refreshListState", () => {
       assert.equal(next.rows[next.selected].artifact.id, id);
     });
   }
+
+  /**
+   * Keeping a decided row at the top of the list must not pull an
+   * unmoved selection onto it when a refresh arrives; selection must
+   * land on the first waiting artifact.
+   */
+  test("skips decided row before a move", () => {
+    const decided = makeArtifact({
+      id: "a1",
+      label: "DEMO-12 Retry plan",
+      waiting: false,
+      decision: { decision: "approved", at: 200, modified: 200 },
+      source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 200 },
+    });
+    const waiting = makeArtifact({
+      id: "a2",
+      label: "Auth diff",
+      source: { kind: "file", path: "/notes/a2.diff", stored: true, modified: 100 },
+    });
+    const sessions = [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [decided, waiting] }];
+    const list = { ...makeListState(sessions), moved: false };
+
+    const next = refreshListState(list, sessions);
+
+    assert.equal(next.rows[next.selected].artifact.id, "a2");
+  });
 });
 
 describe("pressScreenKey", () => {
@@ -558,13 +584,29 @@ describe("applyDecisionResult", () => {
     test(`lists, notices and refreshes after ${decision}`, () => {
       const reader = openSampleReader();
 
-      const next = applyDecisionResult(reader, { ok: true, decision, title });
+      const next = applyDecisionResult(reader, { ok: true, artifactId: "a1", decision, title });
 
       assert.equal(next.screen.kind, "list");
       assert.deepEqual(next.screen.list.notice, { text: notice, tone: "done" });
       assert.equal(next.refresh, true);
     });
   }
+
+  /**
+   * Keeping decided rows in place must not trap the cursor on the item
+   * just approved or rejected; selection must move straight to a waiting
+   * row when the decision succeeds.
+   */
+  test("selects waiting row after decision", () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 200 } });
+    const second = makeArtifact({ id: "a2", label: "Auth diff", source: { kind: "file", path: "/notes/a2.diff", stored: true, modified: 100 } });
+    const list = { ...makeListState([{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first, second] }]), moved: true };
+    const reader = openReader(list, "retry-plan", "retry-plan", "worker", first, "/notes/a1.md", ["# Plan"]);
+
+    const next = applyDecisionResult(reader, { ok: true, artifactId: "a1", decision: "approved", title: "DEMO-12 Retry plan" });
+
+    assert.equal(next.screen.list.rows[next.screen.list.selected].artifact.id, "a2");
+  });
 
   /**
    * When sending or saving fails, staying in the reader with the error
@@ -615,18 +657,18 @@ describe("createArtifactSession", () => {
 
     const outcome = await session.decide(makeDecisionTarget(first, "approved"), first);
 
-    assert.deepEqual(outcome, { ok: true, decision: "approved", title: "DEMO-12 Retry plan" });
+    assert.deepEqual(outcome, { ok: true, artifactId: "a1", decision: "approved", title: "DEMO-12 Retry plan" });
     assert.deepEqual(savedCalls, [{ artifactId: "a1", saved: { decision: "approved", at: 200, modified: 100 } }]);
   });
 
   /**
    * `hub artifacts --json` hides decided items right after save, so a
    * post-decision refresh must keep items decided during this open
-   * marked on the list while pulling in newly added items.
+   * marked in their previous place while pulling in newly added items.
    */
-  test("keeps marked decided rows after refresh", async () => {
-    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 100 } });
-    const second = makeArtifact({ id: "a2", label: "Auth diff", source: { kind: "file", path: "/notes/a2.diff", stored: true, modified: 200 } });
+  test("keeps decided row marked in place", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 200 } });
+    const second = makeArtifact({ id: "a2", label: "Auth diff", source: { kind: "file", path: "/notes/a2.diff", stored: true, modified: 100 } });
     const added = makeArtifact({ id: "a3", label: "New card", source: { kind: "file", path: "/notes/a3.md", stored: false, modified: 300 } });
     const reads = [
       [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first, second] }],
@@ -636,7 +678,7 @@ describe("createArtifactSession", () => {
     const session = createArtifactSession({
       readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: reads.shift() ?? [] }),
       sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
-      saveDecision: async () => ({ modified: 100, failure: null }),
+      saveDecision: async () => ({ modified: 200, failure: null }),
       onSaved: () => {},
       now: () => clock,
     });
@@ -649,9 +691,65 @@ describe("createArtifactSession", () => {
 
     assert.equal(refreshed.ok, true);
     const ids = refreshed.sessions.flatMap((group) => group.artifacts.map((item) => item.id));
-    assert.deepEqual(ids, ["a3", "a2", "a1"]);
+    assert.deepEqual(ids, ["a3", "a1", "a2"]);
     assert.equal(refreshed.sessions[0].card, "DEMO-12");
     assert.equal(session.findMark(first), "approved");
+  });
+
+  /**
+   * A list read that started before a decision can still return that
+   * item as waiting; resolving it late must not drop the newer kept
+   * decision or its mark from later refreshes.
+   */
+  test("keeps decision across older pending read", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 200 } });
+    const second = makeArtifact({ id: "a2", label: "Auth diff", source: { kind: "file", path: "/notes/a2.diff", stored: true, modified: 100 } });
+    let resolveStaleRead;
+    let readCall = 0;
+    let clock = 100;
+    const session = createArtifactSession({
+      readWaiting: () => {
+        readCall += 1;
+        if (readCall === 1) {
+          return Promise.resolve({
+            ok: true,
+            ownSession: "kanban-hub-1",
+            sessions: [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first, second] }],
+          });
+        }
+        if (readCall === 2) {
+          return new Promise((resolve) => {
+            resolveStaleRead = resolve;
+          });
+        }
+        return Promise.resolve({ ok: true, ownSession: "kanban-hub-1", sessions: [] });
+      },
+      sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
+      saveDecision: async () => ({ modified: 100, failure: null }),
+      onSaved: () => {},
+      now: () => clock,
+    });
+
+    await session.readList("open");
+    clock = 150;
+    await session.decide(makeDecisionTarget(first, "approved"), first);
+    clock = 160;
+    const staleRefresh = session.readList("refresh");
+    clock = 200;
+    await session.decide(makeDecisionTarget(second, "approved"), second);
+    resolveStaleRead({
+      ok: true,
+      ownSession: "kanban-hub-1",
+      sessions: [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [second] }],
+    });
+    await staleRefresh;
+    clock = 220;
+    const latest = await session.readList("refresh");
+
+    assert.equal(latest.ok, true);
+    const ids = latest.sessions.flatMap((group) => group.artifacts.map((item) => item.id));
+    assert.deepEqual(ids, ["a1", "a2"]);
+    assert.equal(session.findMark(second), "approved");
   });
 
   /**
@@ -693,12 +791,18 @@ describe("createArtifactSession", () => {
 
   /**
    * If a rejected artifact changes on disk and returns as waiting during
-   * a refresh, the fresh waiting row must replace the kept decided copy
-   * instead of showing a duplicate or stale cross.
+   * a refresh, `hub artifacts --json` still sends the earlier rejection;
+   * the fresh waiting row must replace the kept copy and show no cross.
    */
   test("replaces kept row and mark on return", async () => {
     const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", waiting: true });
-    const updated = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", waiting: true, source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 400 } });
+    const updated = makeArtifact({
+      id: "a1",
+      label: "DEMO-12 Retry plan",
+      waiting: true,
+      decision: { decision: "rejected", at: 200, modified: 100 },
+      source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 400 },
+    });
     const reads = [
       [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first] }],
       [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [updated] }],
@@ -715,6 +819,7 @@ describe("createArtifactSession", () => {
     await session.readList("open");
     clock = 200;
     await session.decide(makeDecisionTarget(first, "rejected"), first);
+    clock = 300;
     const refreshed = await session.readList("refresh");
 
     assert.equal(refreshed.ok, true);

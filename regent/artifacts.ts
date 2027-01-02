@@ -206,10 +206,19 @@ export interface ListState {
   notice: Notice | null;
 }
 
-/** Makes the list state with the first artifact selected. */
+/** Reports whether a list row is an artifact still waiting on review. */
+function isWaitingRow(row: ListRow): boolean {
+  const isArtifact = row.kind === "artifact";
+  return isArtifact && row.artifact.waiting;
+}
+
+/** Makes the list state with the first waiting artifact selected, or the first artifact when none waits. */
 export function makeListState(sessions: SessionArtifacts[]): ListState {
   const rows = flattenSessions(sessions);
-  return { rows, selected: rows.findIndex((row) => row.kind === "artifact"), moved: false, readError: null, notice: null };
+  const firstWaiting = rows.findIndex(isWaitingRow);
+  const firstArtifact = rows.findIndex((row) => row.kind === "artifact");
+  const selected = firstWaiting !== -1 ? firstWaiting : firstArtifact;
+  return { rows, selected, moved: false, readError: null, notice: null };
 }
 
 /**
@@ -437,7 +446,7 @@ export function buildHubDecisionMessage(target: DecisionTarget, goneSession?: st
 }
 
 /** Returns the notice the screen shows for a send, the hub's line in green after `sent` and red otherwise. */
-export function makeSendNotice(result: SendResult): Notice {
+function makeSendNotice(result: SendResult): Notice {
   return { text: result.line, tone: result.outcome === "sent" ? "done" : "problem" };
 }
 
@@ -782,17 +791,17 @@ export type ListReadMode = "open" | "refresh" | "reload";
 
 /** Whether a `y` or `n` decision both sent and saved, or failed during send or save. */
 export type DecisionOutcome =
-  | { ok: true; decision: Decision; title: string }
+  | { ok: true; artifactId: string; decision: Decision; title: string }
   | { ok: false; line: string };
 
 /** The next screen after a `y` or `n` decision finishes, and whether the list refreshes at once. */
-export interface DecisionTransition {
+interface DecisionTransition {
   screen: Screen;
   refresh: boolean;
 }
 
 /** One artifact decided while `/artifacts` stays open, kept visible with its mark until close or `r`. */
-export interface KeptDecision {
+interface KeptDecision {
   name: string;
   session: string | null;
   owner: ArtifactOwner;
@@ -801,7 +810,7 @@ export interface KeptDecision {
 }
 
 /** Dependencies injected into `createArtifactSession` for list reads, delivery and persistence. */
-export interface ArtifactSessionDeps {
+interface ArtifactSessionDeps {
   readWaiting(): Promise<ArtifactList>;
   sendDecision(target: DecisionTarget): Promise<SendResult>;
   saveDecision(artifact: Artifact, decision: Decision): Promise<{ modified: number | null; failure: string | null }>;
@@ -810,47 +819,126 @@ export interface ArtifactSessionDeps {
 }
 
 /** Per-open `/artifacts` state that keeps decided rows visible across post-decision refreshes. */
-export interface ArtifactSession {
+interface ArtifactSession {
   readList(mode: ListReadMode): Promise<ArtifactList>;
   decide(target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome>;
   findMark(artifact: Artifact): Decision | undefined;
 }
 
+/** Builds the grouping key matching `groupArtifactsBySession` in `artifact-source.ts`. */
+function buildSessionKey(group: { owner: ArtifactOwner; session: string | null; card: string | null }): string {
+  return `${group.owner}\0${group.session ?? ""}\0${group.card ?? ""}`;
+}
+
+/** Returns an artifact's file change time for ordering, or -1 when missing. */
+function readModifiedAt(artifact: Artifact): number {
+  return artifact.source.kind === "file" ? (artifact.source.modified ?? -1) : -1;
+}
+
+/**
+ * Inserts `item` into `items` at the place `itemKey` held in `previousOrder`,
+ * anchored before the first surviving follower or after the last surviving
+ * predecessor. Falls back to `findFallbackIndex` when no neighbor survived.
+ */
+function insertByPreviousOrder<T>(
+  items: T[],
+  item: T,
+  itemKey: string,
+  previousOrder: readonly string[],
+  readKey: (value: T) => string,
+  findFallbackIndex?: () => number,
+): void {
+  const prevAt = previousOrder.indexOf(itemKey);
+  if (prevAt !== -1) {
+    for (let at = prevAt + 1; at < previousOrder.length; at += 1) {
+      const found = items.findIndex((existing) => readKey(existing) === previousOrder[at]);
+      if (found !== -1) {
+        items.splice(found, 0, item);
+        return;
+      }
+    }
+    for (let at = prevAt - 1; at >= 0; at -= 1) {
+      const found = items.findIndex((existing) => readKey(existing) === previousOrder[at]);
+      if (found !== -1) {
+        items.splice(found + 1, 0, item);
+        return;
+      }
+    }
+  }
+  const fallback = findFallbackIndex === undefined ? items.length : findFallbackIndex();
+  items.splice(fallback, 0, item);
+}
+
+/** Returns the session and artifact index `artifactId` held in `sessions`, or high sentinels when absent. */
+function findPreviousPosition(
+  sessions: readonly SessionArtifacts[],
+  artifactId: string,
+): { sessionAt: number; artifactAt: number } {
+  for (const [sessionAt, session] of sessions.entries()) {
+    const artifactAt = session.artifacts.findIndex((artifact) => artifact.id === artifactId);
+    if (artifactAt !== -1) return { sessionAt, artifactAt };
+  }
+  return { sessionAt: Number.POSITIVE_INFINITY, artifactAt: Number.POSITIVE_INFINITY };
+}
+
 /**
  * Merges artifacts decided since `cutoff` back into a refreshed waiting
- * list so decided rows stay visible with their mark until `/artifacts`
- * closes or reloads. A fresh waiting row in `sessions` replaces any
- * kept row with the same ID.
+ * list at the place each row held in `previousSessions`, so decided rows
+ * stay visible without jumping to the bottom. A decision recorded at or
+ * after `startedAt` replaces any stale waiting copy from an older read.
  */
-export function mergeKeptDecisions(
+function mergeKeptDecisions(
   sessions: readonly SessionArtifacts[],
   kept: readonly KeptDecision[],
   cutoff: number,
+  startedAt: number,
+  previousSessions: readonly SessionArtifacts[],
 ): SessionArtifacts[] {
-  const freshIds = new Set(sessions.flatMap((session) => session.artifacts.map((artifact) => artifact.id)));
-  const merged: SessionArtifacts[] = sessions.map((session) => ({ ...session, artifacts: [...session.artifacts] }));
+  const newerKept = new Map<string, Artifact>();
   for (const entry of kept) {
     const saved = entry.artifact.decision;
     if (saved === null) continue;
+    const isAfterCutoff = saved.at >= cutoff;
+    const isNewerThanRead = saved.at >= startedAt;
+    if (isAfterCutoff && isNewerThanRead) newerKept.set(entry.artifact.id, entry.artifact);
+  }
+  const merged: SessionArtifacts[] = sessions.map((session) => ({
+    ...session,
+    artifacts: session.artifacts.map((artifact) => newerKept.get(artifact.id) ?? artifact),
+  }));
+  const presentIds = new Set(merged.flatMap((session) => session.artifacts.map((artifact) => artifact.id)));
+  const orderedKept = [...kept].sort((a, b) => {
+    const posA = findPreviousPosition(previousSessions, a.artifact.id);
+    const posB = findPreviousPosition(previousSessions, b.artifact.id);
+    return posA.sessionAt !== posB.sessionAt ? posA.sessionAt - posB.sessionAt : posA.artifactAt - posB.artifactAt;
+  });
+  const prevSessionKeys = previousSessions.map(buildSessionKey);
+  for (const entry of orderedKept) {
+    const saved = entry.artifact.decision;
+    if (saved === null) continue;
     const isBeforeCutoff = saved.at < cutoff;
-    const alreadyWaiting = freshIds.has(entry.artifact.id);
-    if (isBeforeCutoff || alreadyWaiting) continue;
-    const match = merged.find((session) => {
-      const sameOwner = session.owner === entry.owner;
-      const sameSession = session.session === entry.session;
-      const sameCard = session.card === entry.card;
-      return sameOwner && sameSession && sameCard;
-    });
+    const alreadyPresent = presentIds.has(entry.artifact.id);
+    if (isBeforeCutoff || alreadyPresent) continue;
+    const entryKey = buildSessionKey(entry);
+    const match = merged.find((session) => buildSessionKey(session) === entryKey);
+    const prevGroup = previousSessions.find((session) => buildSessionKey(session) === entryKey);
     if (match !== undefined) {
-      match.artifacts.push(entry.artifact);
+      const prevIds = prevGroup === undefined ? [] : prevGroup.artifacts.map((artifact) => artifact.id);
+      const findByModified = (): number => {
+        const entryTime = readModifiedAt(entry.artifact);
+        const olderAt = match.artifacts.findIndex((existing) => readModifiedAt(existing) < entryTime);
+        return olderAt === -1 ? match.artifacts.length : olderAt;
+      };
+      insertByPreviousOrder(match.artifacts, entry.artifact, entry.artifact.id, prevIds, (item) => item.id, findByModified);
     } else {
-      merged.push({
+      const group: SessionArtifacts = {
         name: entry.name,
         session: entry.session,
         owner: entry.owner,
         card: entry.card,
         artifacts: [entry.artifact],
-      });
+      };
+      insertByPreviousOrder(merged, group, entryKey, prevSessionKeys, buildSessionKey);
     }
   }
   return merged;
@@ -873,29 +961,38 @@ function findSessionMeta(
 /**
  * Tracks one open `/artifacts` overlay so post-decision refreshes keep
  * the open-time cutoff and keep decided rows marked with check or cross
- * until `/artifacts` closes or a manual `r` reload resets the cutoff.
+ * in place until `/artifacts` closes or a manual `r` reload resets the
+ * cutoff.
  */
 export function createArtifactSession(deps: ArtifactSessionDeps): ArtifactSession {
   const clock = deps.now ?? Date.now;
   let cutoff = clock();
+  let readSeq = 0;
   let lastSessions: SessionArtifacts[] = [];
   const kept = new Map<string, KeptDecision>();
   return {
     readList: async (mode: ListReadMode): Promise<ArtifactList> => {
+      readSeq += 1;
+      const seq = readSeq;
+      const startedAt = clock();
       if (mode === "reload") {
-        cutoff = clock();
+        cutoff = startedAt;
         kept.clear();
       }
       const list = await deps.readWaiting();
       if (!list.ok) return list;
       for (const session of list.sessions) {
         for (const artifact of session.artifacts) {
-          if (artifact.waiting) kept.delete(artifact.id);
+          if (!artifact.waiting) continue;
+          const savedAt = kept.get(artifact.id)?.artifact.decision?.at;
+          const hasSavedAt = savedAt !== undefined;
+          const isOlderDecision = hasSavedAt && savedAt < startedAt;
+          if (isOlderDecision) kept.delete(artifact.id);
         }
       }
       const waiting = keepWaitingArtifacts(list.sessions, cutoff);
-      const merged = mergeKeptDecisions(waiting, [...kept.values()], cutoff);
-      lastSessions = merged;
+      const merged = mergeKeptDecisions(waiting, [...kept.values()], cutoff, startedAt, lastSessions);
+      if (seq === readSeq) lastSessions = merged;
       return { ...list, sessions: merged };
     },
     decide: async (target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome> => {
@@ -907,11 +1004,12 @@ export function createArtifactSession(deps: ArtifactSessionDeps): ArtifactSessio
       const meta = findSessionMeta(lastSessions, artifact.id, target);
       kept.set(artifact.id, { ...meta, artifact: { ...artifact, decision: saved, waiting: false } });
       deps.onSaved(artifact.id, saved);
-      return { ok: true, decision: target.decision, title: target.title };
+      return { ok: true, artifactId: artifact.id, decision: target.decision, title: target.title };
     },
     findMark: (artifact: Artifact): Decision | undefined => {
       const local = kept.get(artifact.id)?.artifact.decision ?? null;
       if (local !== null) return local.decision;
+      if (artifact.waiting) return undefined;
       if (artifact.decision === null) return undefined;
       return artifact.decision.at >= cutoff ? artifact.decision.decision : undefined;
     },
@@ -919,23 +1017,50 @@ export function createArtifactSession(deps: ArtifactSessionDeps): ArtifactSessio
 }
 
 /**
+ * Updates `list` after a decision succeeds, marking `artifactId` no
+ * longer waiting and moving selection to the nearest waiting row.
+ */
+function finishListDecision(list: ListState, artifactId: string, notice: Notice): ListState {
+  const rows = list.rows.map((row) => {
+    const isDecided = row.kind === "artifact" && row.artifact.id === artifactId;
+    return isDecided ? { ...row, artifact: { ...row.artifact, waiting: false } } : row;
+  });
+  const decidedAt = rows.findIndex((row) => row.kind === "artifact" && row.artifact.id === artifactId);
+  const start = decidedAt === -1 ? list.selected : decidedAt;
+  const nextWaiting = findNextWaitingRow(rows, start);
+  if (nextWaiting !== -1) return { ...list, rows, selected: nextWaiting, notice };
+  return { ...list, rows, moved: false, notice };
+}
+
+/** Finds the nearest waiting artifact row after `start`, or before `start` when none follows. */
+function findNextWaitingRow(rows: readonly ListRow[], start: number): number {
+  for (let at = start + 1; at < rows.length; at += 1) {
+    if (isWaitingRow(rows[at])) return at;
+  }
+  for (let at = start - 1; at >= 0; at -= 1) {
+    if (isWaitingRow(rows[at])) return at;
+  }
+  return -1;
+}
+
+/**
  * Updates the screen after a `y` or `n` decision finishes. When both
  * send and save succeeded, returns to the list with an `Approved: ...`
- * or `Rejected: ...` notice and asks for an immediate refresh; when
- * either failed, stays on the current screen with the error so the user
- * can press `y` or `n` again.
+ * or `Rejected: ...` notice, moves selection to a waiting row, and asks
+ * for an immediate refresh; when either failed, stays on the current
+ * screen with the error so the user can press `y` or `n` again.
  */
 export function applyDecisionResult(screen: Screen, outcome: DecisionOutcome): DecisionTransition {
   if (outcome.ok) {
     const verb = outcome.decision === "approved" ? "Approved" : "Rejected";
     const notice: Notice = { text: `${verb}: ${outcome.title}`, tone: "done" };
     if (screen.kind === "reader") {
-      return { screen: { kind: "list", list: { ...screen.list, notice } }, refresh: true };
+      return { screen: { kind: "list", list: finishListDecision(screen.list, outcome.artifactId, notice) }, refresh: true };
     }
     if (screen.kind === "list") {
-      return { screen: { kind: "list", list: { ...screen.list, notice } }, refresh: true };
+      return { screen: { kind: "list", list: finishListDecision(screen.list, outcome.artifactId, notice) }, refresh: true };
     }
-    return { screen, refresh: false };
+    return { screen: { kind: "list", list: { ...makeListState([]), notice } }, refresh: true };
   }
   const notice: Notice = { text: outcome.line, tone: "problem" };
   if (screen.kind === "reader") {

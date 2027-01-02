@@ -130,7 +130,8 @@ does not close the screen, so you see the result.
 - After a sent approval or rejection, regent saves the decision through
   `hub artifacts decide`. A decision that was not sent is not saved, and
   if sending or saving fails the reader stays open with the error so you
-  can try again.
+  can try again. Pressing `y` or `n` again after an `unsure` send or a
+  save failure sends the decision again, so the agent may get it twice.
 - After `not sent`, nothing arrived. A comment's draft stays,
   read-only. `r` sends it again and `e` edits it.
 - After `unsure`, the message may have arrived. A comment's draft
