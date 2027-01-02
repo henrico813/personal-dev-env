@@ -198,7 +198,9 @@ pattern over the whole file.
   cards. Give the user the command, and never run it yourself: it
   opens fzf and nvim. A first letter picks the note type:
   `n r <words>` for research notes, `n c <key>` for cards and
-  `n p <key>` for plans, such as `n p PDEV-468`.
+  `n p <key>` for plans, such as `n p PDEV-468`. In a regent hub
+  (see `status-updates`), add the file to `/artifacts` instead of
+  giving an `n` command.
 - Plans, issues, design docs, and research docs belong in the default
   vault. Find its folder with `nobs vault path` and documents in it with
   `nobs find`.

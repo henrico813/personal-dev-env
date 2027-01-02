@@ -85,8 +85,10 @@ Reply like `Q4A`. #8 finishes within a day either way.
 Number the pull requests in the order they should merge. Each entry
 gives its repository, what it fixes for the user in one line, its
 check results and anything that holds it up. Bold the entry the user
-should review first. A plan or file comes with a command that opens
-that file itself, never the card that links it.
+should review first. Outside a regent hub, a plan or file comes with
+a command that opens that file itself, never the card that links it
+(in a regent hub, add it with `hub artifacts add` and point to
+`/artifacts`, as `SKILL.md` says).
 
 ````text
 Ready for your review, in merge order:

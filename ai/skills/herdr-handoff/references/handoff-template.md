@@ -10,15 +10,16 @@ in the `hub report` bullet as it is. The new session puts its report
 file there each time.
 
 `hub start` writes a todo card's handoff from its own text, in
-`hub/src/sessions/starting.rs`. Four of that text's five Coordination
-bullets reword rules below: report only to the hub; use no
-question tool, with who a message comes from and what to report
-from the pane; send edit and merge requests only after the hub
-says so; and never close your own tab, with the unsaved check.
-The fifth is its own: the worker files a wait with `hub ask` or
-`hub flag` before it goes idle on something only the user can
-settle. It leaves out the rest, the long-job `hub wait` included.
-When you change one of those rules here, change it there too.
+`hub/src/sessions/starting.rs`. Its Coordination bullets reword rules
+below: report only to the hub; in a regent hub, add text the user
+should read to `/artifacts` (see `status-updates`); use no question
+tool, with who a message comes from and what to report from the pane;
+send edit and merge requests only after the hub says so; and never
+close your own tab, with the unsaved check. One extra bullet is its
+own: the worker files a wait with `hub ask` or `hub flag` before it
+goes idle on something only the user can settle. It leaves out the
+rest, the long-job `hub wait` included. When you change one of those
+rules here, change it there too.
 
 ## Contents
 
@@ -125,10 +126,13 @@ instead, as Coordination says.
   and waits on a long job, such as a test run, as
   `~/.agents/skills/herdr-hub/references/worker-reports.md` says. It
   reads that page and tick-criteria.md below by path, since it does
-  not load `herdr-hub`. The new session never
-  uses an interactive question tool, since Herdr then rejects every
-  message to it. A message that starts with `hub: ` comes from the
-  hub; any other message in its pane comes from the user. When the
+  not load `herdr-hub`. When the hub is a regent hub, the new session
+  adds text the user should read to `/artifacts` as `status-updates`
+  says, then names the title in its `hub report` so the hub tells the
+  user. The new session never uses an interactive question tool, since
+  Herdr then rejects every message to it. A message that starts with
+  `hub: ` comes from the hub; any other message in its pane comes from
+  the user. When the
   user answers a question or decides something in its pane, it
   reports that to the hub at once, since the hub's question list never
   sees the pane. It sends a pull request edit request only after the

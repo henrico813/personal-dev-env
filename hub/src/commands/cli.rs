@@ -162,6 +162,7 @@ one used last.
   picks    List, add and change picks
   groom    Suggest cards and changes
   goals    List or change project goals
+  artifacts Put text in /artifacts
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -1861,6 +1862,35 @@ a merge, a done card, or never
     /// when N now names another goal.
     #[command(after_help = "Example: hub goals remove Demo 2")]
     Goals(decisions::goals::GoalsArgs),
+    /// Put text in /artifacts
+    ///
+    /// Keeps plans, code diffs, PR text, cards, design docs, research
+    /// notes and any other UTF-8 text waiting on the user's review in
+    /// regent's /artifacts screen. The store lives in
+    /// ~/.local/state/pde/hub/artifacts.json, shared across every hub on
+    /// this machine.
+    ///
+    /// hub artifacts lists waiting artifacts newest first, skipping
+    /// approved items, unchanged rejected items and items whose card
+    /// board-snapshot.json marks done or dropped, or prints no waiting
+    /// artifacts. Add --all to include every stored item, or --json for
+    /// one JSON object.
+    ///
+    /// hub artifacts add FILE puts a file in /artifacts, or reads
+    /// standard input with - (or no file) and --title. It prints added
+    /// or updated, then the ID and the title. Re-adding a file or stdin
+    /// title updates it and makes it wait on review again.
+    ///
+    /// hub artifacts show ID prints the artifact's lines. hub artifacts
+    /// decide ID approved|rejected records a decision under file lock.
+    /// hub artifacts remove ID removes the item and any stored body.
+    ///
+    /// Exit 0 means the command finished. Exit 1 means the store file
+    /// could not be read or written. Exit 2 means invalid flags, title
+    /// or kind. Exit 3 means missing file or ID, binary or empty text,
+    /// or input over 2 MB.
+    #[command(after_help = "Example: hub artifacts add plan.md")]
+    Artifacts(decisions::artifacts::ArtifactsArgs),
     /// Save that the user is away
     ///
     /// Saves the away state for every hub on this machine and prints
@@ -3383,6 +3413,7 @@ impl Command {
             Command::Picks { .. } => "picks",
             Command::Groom { .. } => "groom",
             Command::Goals { .. } => "goals",
+            Command::Artifacts { .. } => "artifacts",
             Command::Away { .. } => "away",
             Command::Back { .. } => "back",
             Command::Typed { .. } => "typed",
@@ -3465,6 +3496,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Picks { .. }
         | Command::Groom { .. }
         | Command::Goals { .. }
+        | Command::Artifacts { .. }
         | Command::Away { .. }
         | Command::Back { .. }
         | Command::Typed { .. }

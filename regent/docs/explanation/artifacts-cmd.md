@@ -1,77 +1,47 @@
 # How /artifacts Works
 
-`/artifacts` is a regent command in the hub's Pi chat. It lists the
-plans, design docs and research notes that the hub's sessions wrote
-and that wait on your review. You read each one at phone width, then
-approve it, reject it or comment on it. Regent sends your answer to
-the session that wrote it, so you never open a long vault path by
-hand. `/artifacts --help` prints the keys in the chat.
+`/artifacts` is a regent command in the hub's Pi chat. It lists any
+text or file an agent put up for your review with `hub artifacts add`:
+plans, code diffs, PR text, cards, design docs, research notes or any
+other UTF-8 text. You read each item at phone width, then approve it,
+reject it or comment on it without leaving the hub. `/artifacts --help`
+prints the keys in the chat.
 
 The screen covers the bottom half of the terminal. The chat stays in
 view above it, and the last row of Pi's footer, with the yellow count,
 below it.
 
-The words session, worker, parked, run folder, report and message
+The words session, worker, parked, run folder, message and artifact
 mean what the [hub dictionary](../../../hub/docs/reference/dictionary.md)
 says.
 
 ## Where the List Comes From
 
-Regent reads only what the hub already records. It never walks a
-working tree, and it never runs `hub status`, which can take a minute.
+`hub` owns the artifact store in
+`~/.local/state/pde/hub/artifacts.json`, guarded by `artifacts.lock` so
+concurrent hubs and workers never overwrite each other.
 
-1. The run folder. Regent uses the `DIR` of the `hub next --run DIR`
-   it keeps running, or else the pane's `HUB_RUN`. Without either,
-   `/artifacts` prints `no hub run folder` and opens nothing.
-2. The sessions. `herdr agent list` gives each running session but
-   the hub itself. The parked records in
-   `~/.local/state/pde/hub/parked/` add each parked session that is
-   not running again. When `herdr agent list` fails, the screen names
-   the failure, and `r` tries again.
-3. Each session's card. A session whose name starts with a card key,
-   such as `demo-12-retry` for `DEMO-12`, keeps that card while the
-   card is open. Otherwise regent takes the first open or in-review
-   card that the session's newest report names, and else keeps the
-   name's card. A parked record names its own card. Card keys, stages
-   and next steps come from the board snapshot,
-   `~/.local/state/pde/hub/board-snapshot.json`, which each
-   `hub board` read saves.
-4. What each card names. `card show KEY --json` gives the card's plan
-   links, its `[[DESIGN-...]]` and `[[RESEARCH-...]]` links in any
-   section, and the design and research note names its Log quotes.
-   `nobs find` finds each note in the vault.
-5. What each session's reports name. The `report-NAME.*` files in the
-   run folder, read ones included, may link a design doc or research
-   note, quote its name or give its full path. Regent drops a name
-   that `nobs find` cannot find, since report text is prose.
+- **Add a file:** `hub artifacts add /path/to/file.md --kind plan`
+  registers the file's resolved path. The title defaults to the file
+  name without its extension, the kind defaults from the extension
+  (`diff` for `.diff`/`.patch`, `doc` for `.md`, `text` otherwise), and
+  the card key defaults from the caller's session name or a leading
+  title key verified against `board-snapshot.json`.
+- **Pipe text:** `git diff | hub artifacts add - --title "Auth diff" --kind diff`
+  saves the text under `~/.local/state/pde/hub/artifacts/` with a
+  hub-assigned ID (`a1`, `a2`, ...).
+- **Update:** Re-adding the same file path, or the same stdin title from
+  the same session, updates the entry in place and clears any earlier
+  decision so it waits on review again.
+- **Inspect or remove:** `hub artifacts show ID` prints the text, and
+  `hub artifacts remove ID` drops the item and deletes its stored body.
 
-A design doc's part pages have no row of their own. A part page sits
-in the main page's folder and is named for it, such as
-`DESIGN-Retry uploads - UI.md` beside `DESIGN-Retry uploads.md`. The
-reader shows the parts after the main page, in the order in which the
-main page links them. A card that links only a part page lists its
-main page.
+Nothing scrapes file names, reports or handoffs. Closing a worker or
+handing off a hub never drops an open artifact from the list.
 
-Only plans, design docs and research notes list. Handoffs and reports
-never do.
-
-### Which Cards List
-
-A card lists its artifacts only while it waits on you. Its stage in
-the snapshot must be Draft or Active, and its next step must be yours
-(`needs_owner`), such as answering a question. A card whose next step
-is a pull request review lists nothing, since you review the pull
-request, not its docs. So a card lists nothing while its worker builds
-from its docs, and nothing once it is in review, done or dropped.
-
-This rule stands in for a review state on each doc, which no record
-holds. So a card's docs list while the card waits on you for anything
-but a pull request review, even a question that is not about its docs.
-
-- A session with no card lists the notes its reports name.
-- A card the snapshot does not know, such as one a parked record names
-  after the card was deleted, lists nothing.
-- Without a snapshot, every card lists.
+When a file-backed markdown artifact links sibling files named
+`<stem> - <part>.md` in the same folder, those siblings ride on the main
+row as part pages in link order and open with `p` and `P`.
 
 ## What the List Shows
 
@@ -81,147 +51,107 @@ At 40 columns the list looks like this:
 ─ Artifacts ───────── 1/3 · 2 sessions ─
 retry-plan  DEMO-12
 >   plan     DEMO-12 Retry uploads
-    design   Retry uploads
-sync-research
-    research Sync issues
+    diff     Login timeout diff
+kanban-hub-9  hub
+    pr       PR #42 Login timeout
 y approve  n reject  ^g edit  r reload
 j/k space/b move  enter read  esc close
 ```
 
-- The title gives the selected artifact's place, the number of
-  artifacts and the number of sessions that have one.
-- A heading names the session and its card. The artifact rows under it
-  give each file's kind and its note name, without a `DESIGN-` or
-  `RESEARCH-` prefix.
-- Each file lists once. When several sessions name it, such as each
-  worker a card had, it lists under the session whose newest report in
-  the run folder changed last. Your answer goes to that session.
-- The file that changed last comes first, whichever session it belongs
-  to. A doc counts as changed when any of its pages changed. Each run
-  of one session's rows gets a heading, so a session can have several
-  headings.
-- A row that cannot open reads `missing:` and the reason, such as
-  `not found`, `ambiguous name` or `card show timed out`. Missing rows
-  come last.
+- The title gives the selected artifact's place, the number of waiting
+  artifacts and the number of sessions.
+- Each session heading shows the agent name and its card key (or `hub`
+  for a hub-owned artifact without a card).
+- The newest changed item comes first, whichever session added it. A
+  multi-page markdown doc counts as changed when any of its part pages
+  changed.
+- A row whose referenced file disappeared reads `missing:` and the
+  reason, and sorts last. Missing rows do not count toward the yellow
+  footer indicator.
 
-The list opens at once and fills in as each card is read. Regent keeps
-each card and note it read until Pi reloads regent, so a second
-`/artifacts` shows the list at once. `r` reads every card again. A
-card or note whose read timed out or failed is read again the next
-time.
+### Only Items That Wait on You
 
-### Only Files That Wait on You
+The list hides decided items and finished cards:
 
-The list leaves out each file you decided:
+- An approved item stays hidden until an agent re-adds it with
+  `hub artifacts add`. Approved entries older than 30 days are pruned
+  on writes, along with any stored body files.
+- A rejected item stays hidden until its file (or any sibling part
+  page) changes on disk or an agent re-adds it.
+- An item whose card `board-snapshot.json` marks done or dropped leaves
+  the waiting list automatically, and `hub artifacts` skips reading its
+  file unless `--all` is passed.
+- An item you decide while `/artifacts` is open stays visible with a
+  green `✓` or red `✗` until the next open or reload.
 
-- An approved file never lists again.
-- A rejected file lists again once it changes, so a draft its agent
-  revised comes back for review. For a design doc, a change to any of
-  its part pages counts.
-- A decision belongs to the file, not to the row, so it hides every
-  row of that file, under each session.
-- A row you decide while the screen is open stays in view until the
-  next list. A green check marks an approval and a red cross a
-  rejection.
-
-Regent saves each decision in
-`~/.local/state/pde/regent/artifact-decisions.json`, under
-`XDG_STATE_HOME` when it is set, so decisions last after Pi reloads.
+Decisions are saved by `hub artifacts decide ID approved|rejected` under
+`artifacts.lock`, so every hub on the machine shares one consistent
+store.
 
 ### The Yellow Count
 
 The count sits at the end of the footer's status row, in yellow, as
-`3 art` in this row:
+`3 art`:
 
 ```text
 opus-5-5 · 09:41 · 2 unread · 3 art
 ```
 
-It counts the files the list would show. Missing rows do not count.
-The count is gone while it is 0 or the list cannot be read. The row
-leaves out the thinking level and the word `updated` before the
-clock. So with a short model name, such as `opus-5-5`, and a clock,
-two-digit counts still fit a 37-column phone screen. Pi cuts a row
-that is still too wide at its end, such as one with a longer model
-name or `no news`.
+Regent polls `hub artifacts --json` (waiting items only) every 30
+seconds in the background and hides the count while it is 0 or
+unreadable. Recording a decision lowers the count immediately.
 
-Regent reads the list in the background 30 seconds after each read
-ends, and every tenth background read reads every card again. A
-decision lowers the count at once, with no new read.
+## How Your Answer Reaches the Owner
 
-## How Your Answer Reaches the Session
+- **This hub's artifacts (and unowned items):** Artifacts added by the
+  currently running hub (`own_session`) or outside Herdr deliver
+  straight to this hub's Pi chat as a follow-up message with the full
+  file path.
+- **Workers and other running hubs:** `y`, `n` and comments run
+  `hub send NAME MESSAGE` (passing `--run DIR` when a run folder is
+  known). The message includes the artifact ID, title, file name and
+  scope, plus `hub artifacts show ID` for stdin bodies so the agent can
+  read exact lines back.
+- **Gone-session fallback:** If `hub send` reports `not sent` because
+  `the session is gone`, regent delivers the comment or decision to this
+  hub's Pi chat with a note naming the gone session so approvals and
+  comments never get stuck.
 
-`y`, `n` and a comment each send a message with
-`hub send NAME MESSAGE --run DIR`. NAME is the session whose row you
-picked. The message names the file only, with no folder and no text
-from the file:
+Regent shows the delivery line green when the message arrived or is
+held, and red otherwise. It waits up to 60 seconds, since reopening a
+parked session takes a while. Until the send ends, keys wait and Esc
+does not close the screen, so you see the result.
 
-```text
-Regent: the user approved your artifact.
-Artifact: DEMO-12 Retry uploads.md
-Decision: approved
-Answer in your next report.
-```
-
-```text
-Regent: the user commented on your artifact.
-Artifact: DESIGN-Retry uploads - UI.md
-Scope: line 12
-Comment: keep the second card
-Answer in your next report.
-```
-
-`hub send` delivers the message to the session's tab, or holds it
-until the session can take it. A parked session first reopens in a new
-tab. When the session handed off its card, the message goes to its
-successor. The agent answers in its tab and in its next report, which
-the hub reads.
-
-Regent shows the line `hub send` printed, green when the message
-arrived or is held and red otherwise. It waits up to 60 seconds,
-since reopening a parked session takes a while. Until the send ends,
-keys wait and Esc does not close the screen, so you see the result.
-
-- After a sent approval or rejection, regent saves the decision. A
-  decision that was not sent is not saved, so the file stays in the
-  list.
+- After a sent approval or rejection, regent saves the decision through
+  `hub artifacts decide`. A decision that was not sent is not saved, so
+  the item stays in the list.
 - After `not sent`, nothing arrived. A comment's draft stays,
   read-only. `r` sends it again and `e` edits it.
 - After `unsure`, the message may have arrived. A comment's draft
-  stays, and the screen says `Do not send it again yet`. It offers
-  `e` but no `r`. A timeout or any other failure also counts as
-  unsure.
+  stays, and the screen says `Do not send it again yet`. It offers `e`
+  but no `r`. A timeout or any other failure also counts as unsure.
 
-A comment saves no decision, so the file stays in the list until you
+A comment saves no decision, so the item stays in the list until you
 approve or reject it.
-
-### Comments Name Source Lines
-
-`c` comments on the line under the cursor, and `f` on the whole file.
-The reader shows markdown as Pi shows agent output, so one source line
-can take several screen rows. Some rows, such as a table border, come
-from no line at all. Regent maps each screen row back to the line of
-the file it came from, or to the line above for such a row. So
-`Scope: line 12` names line 12 of the file. The reader's title shows
-that line, as in `L 12/40`.
 
 ## Reading and Editing
 
-Enter opens the selected artifact in the reader. The reader opens only
-a file inside the vault folder that `nobs vault path` prints, of at
-most 2 MB. Tabs become two spaces, and each other control character
-shows as `?`, so a file cannot move the cursor or change colors.
+Enter opens the selected artifact in the reader. Regent refuses files
+over 2 MB and binary files containing NUL bytes, masks secret values
+(including multi-line private key blocks) line by line so line numbers
+stay exact, replaces tabs with two spaces, and replaces other control
+characters with `?`.
 
-For a design doc with part pages, the reader's title shows the page
-before the line, as in `p 2/9 · L 12/40`. `p` shows the next page and
-`P` the one before. The last page turns to the main page, and `P` on
-the main page shows the last part. On a part page, `c` and `f` comment
-on that page's file, and ctrl+g edits it. `y` and `n` decide the whole
-doc on any page, and their message names the main page's file.
+- **Diffs** (`kind: diff`, `.diff` or `.patch`) wrap verbatim with Pi's
+  diff theme colors (`+`, `-`, context, `@@` accent, headers muted).
+- **Plain text and source code** (`kind: text`, `.txt` and code
+  extensions) wrap verbatim without markdown reflow.
+- **Markdown** (plans, PR text, cards, design docs, research notes and
+  `.md` files) renders with Pi's Markdown component, mapping each row
+  back to its source line for `c` comments.
 
-ctrl+g opens the file in `VISUAL`, else `EDITOR`, else `nano`, as Pi's
-own ctrl+g does. When the editor exits, the reader shows the file as
-the editor left it.
+`ctrl+g` opens the file in `VISUAL`, else `EDITOR`, else `nano`, then
+reloads it in the reader when the editor exits.
 
 ## Keys
 
@@ -233,33 +163,26 @@ These match `/artifacts --help`:
 | space/`b` | page down or up in the list or the reader |
 | swipe | scroll the list or the reader, as the mouse wheel does |
 | Enter | read the artifact |
-| `p`/`P` | show the next or previous page of a doc with part pages |
+| `p`/`P` | show the next or previous page of a multi-page doc |
 | `y` | approve the artifact |
 | `n` | reject the artifact |
 | ctrl+g | open the artifact in `VISUAL` or `EDITOR` |
 | `c` | comment on the current line |
 | `f` | comment on the whole file |
 | `\` Enter | a new line in a comment |
-| `r` | read every card again, or retry a failed read or send |
+| `r` | reload the list, or retry a failed read or send |
 | `e` | edit a draft after a failed send |
 | Esc | back, then close |
 
-Down and Up do what `j` and `k` do, and Page Down and Page Up do what
-space and `b` do. In the comment box, every printable key types, and
-Esc drops the draft.
-
 ## Where the Code Is
-
-The files are in `regent/`. Only the first two import Pi, so
-`node --test` loads the rest.
 
 | File | Holds |
 | --- | --- |
-| `artifact-viewer.ts` | The command, the yellow count, and the glue between the screen, the reads, the sends and the saved decisions |
-| `artifact-screen.ts` | The half-screen overlay, the markdown reader, the wheel and ctrl+g |
-| `artifacts.ts` | The list rows, every key rule (start at `pressScreenKey`), the messages and the `hub send` results |
-| `artifact-sessions.ts` | The sessions, their cards and which cards list, from Herdr, the parked records, the board snapshot and the reports |
-| `artifact-source.ts` | The card and note reads, the part pages, one row per file, and the file read behind the reader |
-| `artifact-decisions.ts` | The saved approvals and rejections |
-| `artifact-send.ts` | The `hub send` call |
-| `artifact-help.ts` | The `/artifacts --help` text |
+| `hub/src/decisions/reading_list.rs` | Locked artifact store, validation, listing, show, decide and remove |
+| `hub/src/commands/decisions/artifacts.rs` | `hub artifacts` CLI flags and stdin reading |
+| `regent/artifact-viewer.ts` | `/artifacts` command, yellow count, prompt line and Pi wiring |
+| `regent/artifact-screen.ts` | Half-screen overlay, diff/plain/markdown reader, wheel and ctrl+g |
+| `regent/artifacts.ts` | Pure state, render-mode selection, key rules and message builders |
+| `regent/artifact-source.ts` | `hub artifacts` JSON adapter, decision saving and masked file read |
+| `regent/artifact-send.ts` | Same-hub chat delivery, `hub send` and gone-session fallback |
+| `regent/artifact-help.ts` | `/artifacts --help` text |

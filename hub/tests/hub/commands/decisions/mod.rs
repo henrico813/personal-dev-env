@@ -3,6 +3,7 @@
 
 mod answer;
 mod approval;
+mod artifacts;
 mod ask;
 mod brief;
 mod goals;

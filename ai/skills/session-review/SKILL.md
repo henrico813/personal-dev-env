@@ -314,6 +314,10 @@ A day review message:
 
         nvim <YYYYMMDD>.md
 
+In a regent hub, replace the "Full table, in two commands" block with
+the day review file's title after adding it to `/artifacts`, as
+`status-updates` says.
+
 A session review message:
 
     Session review of <title>, saved to <review file path>. Unpriced: <provider/model> <tokens> tokens, ...
@@ -398,7 +402,8 @@ For a day review:
   cost by model, a table of at most ten sessions and at most three
   patterns.
 - The message has no table, at most three patterns, and the
-  commands that open the file.
+  commands that open the file (or the title added to `/artifacts` in
+  a regent hub).
 - The message's first line names each unpriced model the cost
   line names.
 - When the day script failed or found 0 steps, the user got one

@@ -1,22 +1,35 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  applyLocalDecision,
   applySendResult,
   buildCommentMessage,
+  buildHubCommentMessage,
   fenceFrontMatter,
   keepWaitingArtifacts,
   makeListState,
   mapRowsToSourceLines,
   openReader,
-  orderDocParts,
-  parseDocNames,
-  parseReportNoteNames,
+  pickRenderMode,
   pressScreenKey,
   readSendResult,
   refreshListState,
   showReaderPage,
   wrapSourceLines,
 } from "./artifacts.ts";
+
+/** Builds a minimal readable file artifact for tests. */
+function makeArtifact(overrides = {}) {
+  return {
+    id: "a1",
+    kind: "plan",
+    label: "DEMO-12 Retry plan",
+    source: { kind: "file", path: "/notes/DEMO-12 Retry plan.md", stored: false, modified: 100 },
+    decision: null,
+    waiting: true,
+    ...overrides,
+  };
+}
 
 describe("wrapSourceLines", () => {
   /**
@@ -39,6 +52,26 @@ describe("wrapSourceLines", () => {
       { text: "screen", sourceLine: 3 },
     ]);
   });
+});
+
+describe("pickRenderMode", () => {
+  const cases = [
+    { id: "diff-kind", kind: "diff", file: "a1.txt", mode: "diff" },
+    { id: "patch-file", kind: "text", file: "fix.patch", mode: "diff" },
+    { id: "plain-txt", kind: "text", file: "notes.txt", mode: "plain" },
+    { id: "ts-file", kind: "code", file: "app.ts", mode: "plain" },
+    { id: "plan-md", kind: "plan", file: "DEMO-12 Plan.md", mode: "markdown" },
+    { id: "pr-txt", kind: "pr", file: "pr.txt", mode: "markdown" },
+  ];
+  for (const { id, kind, file, mode } of cases) {
+    /**
+     * Unified diffs, plain text logs and source files break when reflowed
+     * as markdown, while plans and PR text need markdown formatting.
+     */
+    test(`picks ${mode} for ${id}`, () => {
+      assert.equal(pickRenderMode(kind, file), mode);
+    });
+  }
 });
 
 describe("mapRowsToSourceLines", () => {
@@ -83,71 +116,6 @@ describe("fenceFrontMatter", () => {
   }
 });
 
-describe("parseDocNames", () => {
-  /**
-   * The list shows only the design docs and research notes this finds,
-   * so a missed name hides a doc the user wants to read, a link's alias
-   * or heading kept in the name makes a row that never opens, and a
-   * repeat shows the doc twice.
-   */
-  test("finds doc links once, in card order", () => {
-    const sections = {
-      Notes: "- See [[DESIGN-Retry uploads|the design]] and [[DEMO-12 Retry uploads]].",
-      Appendix: "- Sources in [[RESEARCH-Retry limits#Sources]].",
-      Log: '- 2026-12-30 note (retry-2): Design doc "DESIGN-Retry uploads.md"',
-    };
-
-    assert.deepEqual(parseDocNames(sections), ["DESIGN-Retry uploads", "RESEARCH-Retry limits"]);
-  });
-
-  /**
-   * `card note` writes plain text, so a Log line names a doc in quotes.
-   * Quotes elsewhere in a card often name another card's notes, so they
-   * must not add rows.
-   */
-  test("reads quoted names only in Log", () => {
-    const sections = {
-      Appendix: '- The note "RESEARCH-Upload sizes.md" belongs to another card.',
-      Log: '- 2026-12-30 note (retry-2): Design docs "DESIGN-Retry uploads.md" and `DESIGN-Retry screens`',
-    };
-
-    assert.deepEqual(parseDocNames(sections), ["DESIGN-Retry uploads", "DESIGN-Retry screens"]);
-  });
-});
-
-describe("parseReportNoteNames", () => {
-  /**
-   * A research worker's card may name no note, so its report is the only
-   * record of the note it wrote. A report gives the note's full path,
-   * with spaces, or its name in quotes, and two names on one line must
-   * stay two, or the row never opens.
-   */
-  test("finds paths and quoted names in order", () => {
-    const report = [
-      "Research note written: /vault/Notes/RESEARCH-Sync issues (part 1).md",
-      'Design "DESIGN-Retry uploads" and RESEARCH-Retry limits.md are linked.',
-      "Handoff /state/handoffs/20261230-retry.md, report report-retry.md",
-    ].join("\n");
-
-    assert.deepEqual(parseReportNoteNames(report), ["RESEARCH-Sync issues (part 1)", "DESIGN-Retry uploads", "RESEARCH-Retry limits"]);
-  });
-});
-
-describe("orderDocParts", () => {
-  /**
-   * A design doc's part pages must list in the order its main page
-   * links them, so the user reads them in the order the doc was written.
-   * A link with an alias or a table's escaped pipe still counts, and a
-   * part the main page never links must still list, last.
-   */
-  test("orders by main page links, unlinked last", () => {
-    const parts = ["DESIGN-Retry - Tests", "DESIGN-Retry - UI", "DESIGN-Retry - Appendix", "DESIGN-Retry - Interfaces"];
-    const main = ["# Retry", "- [[DESIGN-Retry - UI|UI]]", "| [[DESIGN-Retry - Interfaces\\|Interfaces]] |", "- [[DESIGN-Retry - Tests]]"];
-
-    assert.deepEqual(orderDocParts(parts, main), ["DESIGN-Retry - UI", "DESIGN-Retry - Interfaces", "DESIGN-Retry - Tests", "DESIGN-Retry - Appendix"]);
-  });
-});
-
 describe("readSendResult", () => {
   const cases = [
     { id: "not-sent", code: 1, stdout: "", stderr: "hub: not sent retry-plan: Herdr refused\n", timedOut: false, outcome: "not-sent", line: "not sent retry-plan: Herdr refused" },
@@ -169,13 +137,19 @@ describe("readSendResult", () => {
 
 describe("buildCommentMessage", () => {
   /**
-   * The first line tells the agent that the user wrote the comment in
-   * regent, and the agent needs the file and line to act on it.
+   * Worker comments must name the artifact ID, title, file and scope,
+   * and include `hub artifacts show` for stored stdin bodies so the
+   * worker can inspect exact lines.
    */
-  test("names the file, scope and comment", () => {
+  test("includes show hint for stored stdin body", () => {
     const message = buildCommentMessage({
-      session: "retry-plan",
-      fileName: "DEMO-12 Retry uploads.md",
+      artifactId: "a3",
+      title: "Login diff",
+      session: "retry-impl",
+      owner: "worker",
+      path: "/state/hub/artifacts/a3.diff",
+      fileName: "a3.diff",
+      stored: true,
       scope: { kind: "line", line: 12 },
       text: "  keep the retry limit explicit ",
     });
@@ -184,10 +158,47 @@ describe("buildCommentMessage", () => {
       message,
       [
         "Regent: the user commented on your artifact.",
-        "Artifact: DEMO-12 Retry uploads.md",
+        "Artifact: a3 (Login diff)",
+        "File: a3.diff",
+        "Read with: hub artifacts show a3",
         "Scope: line 12",
         "Comment: keep the retry limit explicit",
         "Answer in your next report.",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("buildHubCommentMessage", () => {
+  /**
+   * Hub comments and gone-worker fallbacks must include the full path
+   * and name any gone session so the hub can act on the comment.
+   */
+  test("includes gone session note for hub", () => {
+    const message = buildHubCommentMessage(
+      {
+        artifactId: "a4",
+        title: "DEMO-12 Plan",
+        session: "old-worker",
+        owner: "worker",
+        path: "/notes/DEMO-12 Plan.md",
+        fileName: "DEMO-12 Plan.md",
+        stored: false,
+        scope: { kind: "file" },
+        text: "looks ready",
+      },
+      "old-worker",
+    );
+
+    assert.equal(
+      message,
+      [
+        "Regent: the user commented on an artifact in /artifacts.",
+        "Artifact: a4 (DEMO-12 Plan)",
+        "File: /notes/DEMO-12 Plan.md",
+        "Session: old-worker is gone, so regent sent this to you instead.",
+        "Scope: whole file",
+        "Comment: looks ready",
       ].join("\n"),
     );
   });
@@ -197,93 +208,148 @@ describe("makeListState", () => {
   /**
    * The user reads the newest work first, so files sort by their last
    * change across sessions. Each row must still sit under its own
-   * session's heading, or a comment goes to the wrong worker.
+   * session's heading, or a comment goes to the wrong agent.
    */
-  test("lists newest file first under its session", () => {
-    const note = (label, modified) => ({ kind: "design", label, source: { kind: "file", path: `/vault/${label}.md`, modified } });
+  test("lists newest artifact first under its session", () => {
     const sessions = [
-      { name: "retry-plan", card: "DEMO-12", artifacts: [note("Retry", 100), note("Retry - UI", 300)] },
-      { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache", 200)] },
+      {
+        name: "retry-plan",
+        session: "retry-plan",
+        owner: "worker",
+        card: "DEMO-12",
+        artifacts: [
+          makeArtifact({ id: "a1", label: "Old plan", source: { kind: "file", path: "/a1.md", stored: false, modified: 100 } }),
+          makeArtifact({ id: "a2", kind: "diff", label: "New diff", source: { kind: "file", path: "/a2.diff", stored: true, modified: 300 } }),
+        ],
+      },
+      {
+        name: "kanban-hub-9",
+        session: "kanban-hub-9",
+        owner: "hub",
+        card: "DEMO-14",
+        artifacts: [
+          makeArtifact({ id: "a3", kind: "pr", label: "PR #9 text", source: { kind: "file", path: "/a3.md", stored: true, modified: 200 } }),
+        ],
+      },
     ];
 
     const { rows } = makeListState(sessions);
 
     const shown = rows.map((row) => (row.kind === "session" ? `# ${row.name}` : row.artifact.label));
-    assert.deepEqual(shown, ["# retry-plan", "Retry - UI", "# cache-fix", "Cache", "# retry-plan", "Retry"]);
+    assert.deepEqual(shown, ["# retry-plan", "New diff", "# kanban-hub-9", "PR #9 text", "# retry-plan", "Old plan"]);
   });
 });
 
 describe("keepWaitingArtifacts", () => {
-  const path = "/vault/DESIGN-Retry.md";
-  /** One session whose one design doc file last changed at 100. */
-  const sessions = [{ name: "retry-plan", card: "DEMO-12", artifacts: [{ kind: "design", label: "Retry", source: { kind: "file", path, modified: 100 } }] }];
-  const cases = [
-    { name: "hides an approved file, even changed", saved: { decision: "approved", at: 50, modified: 90 }, cutoff: undefined, kept: [] },
-    { name: "hides an unchanged rejected file", saved: { decision: "rejected", at: 150, modified: 100 }, cutoff: undefined, kept: [] },
-    { name: "shows a rejected file once changed", saved: { decision: "rejected", at: 50, modified: 90 }, cutoff: undefined, kept: [path] },
-    { name: "shows a file decided since the cutoff", saved: { decision: "approved", at: 150, modified: 100 }, cutoff: 120, kept: [path] },
-  ];
-  for (const { name, saved, cutoff, kept } of cases) {
-    /**
-     * The list holds only what waits on the user's review. An approval
-     * hides a file for good, but a file its agent changed after a
-     * rejection must come back, or the fix is never reviewed. A row the
-     * user decides while the screen is open must stay, with its mark.
-     */
-    test(name, () => {
-      const waiting = keepWaitingArtifacts(sessions, () => saved, cutoff);
+  /**
+   * Decided rows from earlier opens stay hidden, while a row decided
+   * since `cutoff` stays in view with its mark until the next open.
+   */
+  test("keeps waiting and post cutoff rows", () => {
+    const sessions = [
+      {
+        name: "retry-plan",
+        session: "retry-plan",
+        owner: "worker",
+        card: "DEMO-12",
+        artifacts: [
+          makeArtifact({ id: "a1", waiting: true }),
+          makeArtifact({ id: "a2", waiting: false, decision: { decision: "approved", at: 50, modified: 100 } }),
+          makeArtifact({ id: "a3", waiting: false, decision: { decision: "rejected", at: 150, modified: 100 } }),
+        ],
+      },
+    ];
 
-      assert.deepEqual(
-        waiting[0].artifacts.map((artifact) => artifact.source.path),
-        kept,
-      );
-    });
-  }
+    const kept = keepWaitingArtifacts(sessions, 120)[0].artifacts.map((artifact) => artifact.id);
+
+    assert.deepEqual(kept, ["a1", "a3"]);
+  });
+});
+
+describe("applyLocalDecision", () => {
+  /**
+   * Recording a decision locally right after `hub artifacts decide`
+   * clears the waiting flag and stores the decision so the open screen
+   * and yellow count update at once.
+   */
+  test("marks decided artifact not waiting locally", () => {
+    const sessions = [
+      {
+        name: "retry-plan",
+        session: "retry-plan",
+        owner: "worker",
+        card: "DEMO-12",
+        artifacts: [makeArtifact({ id: "a1", waiting: true })],
+      },
+    ];
+
+    const updated = applyLocalDecision(sessions, "a1", { decision: "approved", at: 200, modified: 100 });
+
+    assert.equal(updated[0].artifacts[0].waiting, false);
+    assert.equal(updated[0].artifacts[0].decision.decision, "approved");
+  });
 });
 
 describe("refreshListState", () => {
   const cases = [
-    { name: "keeps selected note after a move", moved: true, label: "Cache" },
-    { name: "selects newest note before a move", moved: false, label: "Retry" },
+    { name: "keeps selected artifact after a move", moved: true, id: "a1" },
+    { name: "selects newest artifact before a move", moved: false, id: "a2" },
   ];
-  for (const { name, moved, label } of cases) {
+  for (const { name, moved, id } of cases) {
     /**
-     * Rows arrive while the user moves through the list. Once the user
-     * moved, a row that lands above the selected one must not move the
-     * selection to another note. Before that, the newest row must stay
-     * selected, or the list opens in its middle.
+     * Once the user moved the selection, a reload that adds a newer
+     * item above it must keep the same artifact ID selected.
      */
     test(name, () => {
-      const note = (title, modified) => ({ kind: "design", label: title, source: { kind: "file", path: `/vault/${title}.md`, modified } });
-      const older = { name: "cache-fix", card: "DEMO-14", artifacts: [note("Cache", 100)] };
+      const older = {
+        name: "cache-fix",
+        session: "cache-fix",
+        owner: "worker",
+        card: "DEMO-14",
+        artifacts: [makeArtifact({ id: "a1", label: "Cache", source: { kind: "file", path: "/a1.md", stored: false, modified: 100 } })],
+      };
       const list = { ...makeListState([older]), moved };
+      const newer = {
+        name: "retry-plan",
+        session: "retry-plan",
+        owner: "worker",
+        card: "DEMO-12",
+        artifacts: [makeArtifact({ id: "a2", label: "Retry", source: { kind: "file", path: "/a2.md", stored: false, modified: 300 } })],
+      };
 
-      const newer = { name: "retry-plan", card: "DEMO-12", artifacts: [note("Retry", 300), note("Retry - UI", 200)] };
       const next = refreshListState(list, [newer, older]);
 
-      assert.equal(next.rows[next.selected].artifact.label, label);
+      assert.equal(next.rows[next.selected].artifact.id, id);
     });
   }
 });
 
 describe("pressScreenKey", () => {
-  /** The design doc that the sample list holds. */
-  const artifact = { kind: "design", label: "Retry uploads", source: { kind: "file", path: "/vault/DESIGN-Retry uploads.md" } };
+  /** Sample plan artifact shared by key tests. */
+  const artifact = makeArtifact({ id: "a1", kind: "plan", label: "DEMO-12 Retry plan" });
 
-  /** A list with one session and its one design doc. */
+  /** A list with one worker session and one plan artifact. */
   function makeSampleList() {
-    return makeListState([{ name: "retry-plan", card: "DEMO-12", artifacts: [artifact] }]);
+    return makeListState([{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [artifact] }]);
   }
 
-  /** The reader open on the sample design doc. */
+  /** The reader open on the sample plan artifact. */
   function openSampleReader() {
-    return openReader(makeSampleList(), "retry-plan", artifact, "DESIGN-Retry uploads.md", ["# Design", "", "Line three"]);
+    return openReader(
+      makeSampleList(),
+      "retry-plan",
+      "retry-plan",
+      "worker",
+      artifact,
+      "/notes/DEMO-12 Retry plan.md",
+      ["# Plan", "", "Line three"],
+    );
   }
 
   /** A 10-row reader that wraps plain text at 39 columns. */
   const viewport = { rows: 10, layOut: (lines) => wrapSourceLines(lines, 39) };
 
-  /** Feeds each key to the screen in turn, and returns the last screen and effect. */
+  /** Feeds each key to the screen in turn and returns the last result. */
   function pressKeys(screen, keys) {
     let result = { screen, effect: { kind: "none" } };
     for (const key of keys) result = pressScreenKey(result.screen, key, viewport);
@@ -296,8 +362,8 @@ describe("pressScreenKey", () => {
   ];
   for (const { where, open, letter, decision } of decisionCases) {
     /**
-     * A decision must go to the session whose row the user picked and
-     * name the artifact's file, or the wrong agent acts on it.
+     * A decision must carry the artifact ID, owner and path so hub and
+     * worker deliveries reach the right place and persist cleanly.
      */
     test(`${letter} in the ${where} sends ${decision}`, () => {
       const { effect } = pressKeys(open(), [{ name: "text", text: letter }]);
@@ -306,16 +372,28 @@ describe("pressScreenKey", () => {
         kind: "decide",
         session: "retry-plan",
         artifact,
-        target: { session: "retry-plan", fileName: "DESIGN-Retry uploads.md", decision },
+        target: {
+          artifactId: "a1",
+          title: "DEMO-12 Retry plan",
+          session: "retry-plan",
+          owner: "worker",
+          path: "/notes/DEMO-12 Retry plan.md",
+          fileName: "DEMO-12 Retry plan.md",
+          stored: false,
+          decision,
+        },
       });
     });
   }
 
-  /** A list of two sessions with four design docs each, for paging. */
+  /** A list of two sessions with four artifacts each for paging tests. */
   function makeLongList() {
-    const note = (label) => ({ kind: "design", label, source: { kind: "file", path: `/vault/DESIGN-${label}.md` } });
-    const session = (name, card) => ({ name, card, artifacts: ["A", "B", "C", "D"].map((part) => note(`${name} ${part}`)) });
-    return makeListState([session("retry-plan", "DEMO-12"), session("cache-fix", "DEMO-14")]);
+    const makeRow = (id, label) =>
+      makeArtifact({ id, kind: "doc", label, source: { kind: "file", path: `/notes/${label}.md`, stored: false, modified: 100 } });
+    return makeListState([
+      { name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: ["A", "B", "C", "D"].map((part, at) => makeRow(`a${at + 1}`, `retry-plan ${part}`)) },
+      { name: "cache-fix", session: "cache-fix", owner: "worker", card: "DEMO-14", artifacts: ["A", "B", "C", "D"].map((part, at) => makeRow(`a${at + 5}`, `cache-fix ${part}`)) },
+    ]);
   }
 
   /** Returns the label of the selected row. */
@@ -324,12 +402,10 @@ describe("pressScreenKey", () => {
   }
 
   /**
-   * A phone keyboard has no Page Down, so space and `b` must page a
-   * long list. A page that lands on a session heading must select an
-   * artifact, or `enter` opens nothing.
+   * A phone keyboard has no Page Down, so space and `b` must page
+   * forward and back through a long artifact list.
    */
   test("space and b page the list", () => {
-    // Five rows make a page of four, so from `retry-plan A` it lands on the `cache-fix` heading.
     const pageViewport = { ...viewport, rows: 5 };
     const start = { kind: "list", list: makeLongList() };
 
@@ -363,11 +439,10 @@ describe("pressScreenKey", () => {
   });
 
   /**
-   * `c` must comment on the line under the cursor, and the message must
-   * go to the session whose row the user picked, or the agent edits the
-   * wrong line or never sees the comment.
+   * `c` must build the full line comment target with artifact ID,
+   * owner, path and source line so delivery reaches the right agent.
    */
-  test("sends line comment to picked session", () => {
+  test("c sends line comment target", () => {
     const typed = [..."fix it"].map((text) => ({ name: "text", text }));
     const keys = [{ name: "text", text: "j" }, { name: "text", text: "j" }, { name: "text", text: "c" }, ...typed, { name: "enter" }];
 
@@ -375,19 +450,40 @@ describe("pressScreenKey", () => {
 
     assert.deepEqual(effect, {
       kind: "send",
-      target: { session: "retry-plan", fileName: "DESIGN-Retry uploads.md", scope: { kind: "line", line: 3 }, text: "fix it" },
+      target: {
+        artifactId: "a1",
+        title: "DEMO-12 Retry plan",
+        session: "retry-plan",
+        owner: "worker",
+        path: "/notes/DEMO-12 Retry plan.md",
+        fileName: "DEMO-12 Retry plan.md",
+        stored: false,
+        scope: { kind: "line", line: 3 },
+        text: "fix it",
+      },
     });
   });
 
-  /** Returns a design doc part page of the sample doc, such as `Retry uploads - UI`. */
+  /** Builds a sibling part page of the sample artifact. */
   function makePart(name) {
-    return { kind: "design", label: `Retry uploads - ${name}`, source: { kind: "file", path: `/vault/DESIGN-Retry uploads - ${name}.md` } };
+    return makeArtifact({
+      id: `a1-${name}`,
+      kind: "doc",
+      label: name,
+      source: { kind: "file", path: `/notes/Guide - ${name}.md`, stored: false },
+    });
   }
 
-  /** The reader open on the sample doc's main page, with its two part pages. */
+  /** Opens a multi-page doc reader with two sibling parts. */
   function openDocReader() {
-    const doc = { ...artifact, parts: [makePart("UI"), makePart("Tests")] };
-    return openReader(makeSampleList(), "retry-plan", doc, "DESIGN-Retry uploads.md", ["# Design"]);
+    const doc = makeArtifact({
+      id: "a1",
+      kind: "doc",
+      label: "Guide",
+      source: { kind: "file", path: "/notes/Guide.md", stored: false },
+      parts: [makePart("UI"), makePart("Tests")],
+    });
+    return openReader(makeSampleList(), "retry-plan", "retry-plan", "worker", doc, "/notes/Guide.md", ["# Guide"]);
   }
 
   /**
@@ -397,7 +493,7 @@ describe("pressScreenKey", () => {
    */
   test("p and P wrap the doc's pages", () => {
     const reader = openDocReader();
-    const onLast = { ...reader, doc: showReaderPage(reader.doc, 2, "DESIGN-Retry uploads - Tests.md", ["# Tests"]) };
+    const onLast = { ...reader, doc: showReaderPage(reader.doc, 2, "/notes/Guide - Tests.md", ["# Tests"]) };
 
     const next = pressKeys(reader, [{ name: "text", text: "p" }]).effect;
     const back = pressKeys(reader, [{ name: "text", text: "P" }]).effect;
@@ -410,18 +506,19 @@ describe("pressScreenKey", () => {
 
   /**
    * On a part page a comment must name the part, or the agent edits the
-   * wrong file. `y` must still decide the doc, since only the doc has a
-   * row that waits on the user.
+   * wrong file. `y` must still decide the main doc, since only the doc
+   * has a row that waits on the user.
    */
   test("comments name the part, y the doc", () => {
     const reader = openDocReader();
-    const onPart = { ...reader, doc: showReaderPage(reader.doc, 1, "DESIGN-Retry uploads - UI.md", ["# UI"]) };
+    const onPart = { ...reader, doc: showReaderPage(reader.doc, 1, "/notes/Guide - UI.md", ["# UI"]) };
 
     const comment = pressKeys(onPart, [{ name: "text", text: "f" }, { name: "text", text: "x" }, { name: "enter" }]).effect;
     const decision = pressKeys(onPart, [{ name: "text", text: "y" }]).effect;
 
-    assert.equal(comment.target.fileName, "DESIGN-Retry uploads - UI.md");
-    assert.equal(decision.target.fileName, "DESIGN-Retry uploads.md");
+    assert.equal(comment.target.fileName, "Guide - UI.md");
+    assert.equal(decision.target.artifactId, "a1");
+    assert.equal(decision.target.fileName, "Guide.md");
   });
 
   /**

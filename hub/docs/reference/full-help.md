@@ -153,6 +153,7 @@ one used last.
   picks    List, add and change picks
   groom    Suggest cards and changes
   goals    List or change project goals
+  artifacts Put text in /artifacts
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -3407,6 +3408,205 @@ Options:
           '-h')
 
 Example: hub goals remove Demo 2
+```
+
+## hub artifacts
+
+```text
+Put text in /artifacts
+
+Keeps plans, code diffs, PR text, cards,
+design docs, research notes and any
+other UTF-8 text waiting on the user's
+review in regent's /artifacts screen.
+The store lives in
+~/.local/state/pde/hub/artifacts.json,
+shared across every hub on this machine.
+
+hub artifacts lists waiting artifacts
+newest first, skipping approved items,
+unchanged rejected items and items whose
+card board-snapshot.json marks done or
+dropped, or prints no waiting artifacts.
+Add --all to include every stored item,
+or --json for one JSON object.
+
+hub artifacts add FILE puts a file in
+/artifacts, or reads standard input with
+- (or no file) and --title. It prints
+added or updated, then the ID and the
+title. Re-adding a file or stdin title
+updates it and makes it wait on review
+again.
+
+hub artifacts show ID prints the
+artifact's lines. hub artifacts decide
+ID approved|rejected records a decision
+under file lock. hub artifacts remove ID
+removes the item and any stored body.
+
+Exit 0 means the command finished. Exit
+1 means the store file could not be read
+or written. Exit 2 means invalid flags,
+title or kind. Exit 3 means missing file
+or ID, binary or empty text, or input
+over 2 MB.
+
+Usage: hub artifacts [OPTIONS] [COMMAND]
+
+Commands:
+  add     Put a file or piped text in
+          /artifacts
+  show    Print an artifact's text to
+          standard output
+  decide  Record an approval or
+          rejection on an artifact
+  remove  Drop an artifact from the
+          store
+  help    Print this message or the help
+          of the given subcommand(s)
+
+Options:
+      --all
+          Include approved, rejected and
+          done-card artifacts too
+
+      --json
+          Print the artifacts as one
+          JSON object
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub artifacts add plan.md
+```
+
+## hub artifacts add
+
+```text
+Put a file or piped text in /artifacts
+
+Takes a text file path, or - (or no
+file) for standard input. Re-adding the
+same file, or the same stdin title from
+the same session, updates the artifact
+and makes it wait on review again.
+
+Usage: hub artifacts add [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]
+          Path to a UTF-8 text file, or
+          - for standard input
+
+Options:
+      --title <TITLE>
+          Short title shown in
+          /artifacts; defaults to the
+          file name
+
+      --kind <KIND>
+          Short kind label such as plan,
+          diff, pr, card, doc or text
+
+      --card <CARD>
+          Card key, such as DEMO-12;
+          defaults from session or title
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub artifacts add plan.md \
+  --kind plan
+```
+
+## hub artifacts show
+
+```text
+Print an artifact's text to standard
+output
+
+Reads the file or stored stdin body of
+ID and prints its lines. Run it when a
+review comment names a stored artifact
+ID.
+
+Usage: hub artifacts show <ID>
+
+Arguments:
+  <ID>
+          The artifact ID, such as a1
+
+Options:
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub artifacts show a1
+```
+
+## hub artifacts decide
+
+```text
+Record an approval or rejection on an
+artifact
+
+Saves the decision under artifacts.lock
+so concurrent hubs never overwrite each
+other. A rejection records the file's
+change time so a later edit brings the
+artifact back to waiting.
+
+Usage: hub artifacts decide [OPTIONS] <ID> <DECISION>
+
+Arguments:
+  <ID>
+          The artifact ID, such as a1
+
+  <DECISION>
+          The user's decision
+
+          [possible values: approved,
+          rejected]
+
+Options:
+      --modified-ms <MODIFIED_MS>
+          File change time in
+          milliseconds since 1970, or
+          live mtime
+
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub artifacts decide a1 \
+  approved
+```
+
+## hub artifacts remove
+
+```text
+Drop an artifact from the store
+
+Drops ID from artifacts.json and deletes
+its stored body file if hub created one
+from standard input. Referenced files
+stay.
+
+Usage: hub artifacts remove <ID>
+
+Arguments:
+  <ID>
+          The artifact ID, such as a1
+
+Options:
+  -h, --help
+          Print help (see a summary with
+          '-h')
+
+Example: hub artifacts remove a1
 ```
 
 ## hub away

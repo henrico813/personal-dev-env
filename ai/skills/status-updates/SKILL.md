@@ -61,8 +61,10 @@ saves for `hub waiting` get these checks too. They add to the rule in
 - Quote what the question is about, with its file name when it is
   in a file: the sentence, the line, or the text you ask the user
   to approve, in `>` lines as Order says. The user answers on a
-  phone and cannot open the file. A line number, a count or a word
-  such as "something" is not a quote.
+  phone and cannot open the file. In a regent hub, still quote the
+  specific lines the question asks about; add the full file to
+  `/artifacts` too when the user needs the rest. A line number, a
+  count or a word such as "something" is not a quote.
 - Say what each choice changes and what it costs, in the detail
   that follows the choices.
 - Keep another session's words and quotes when you pass its
@@ -147,18 +149,33 @@ key against the numbers `hub waiting` prints.
 Each thing the user must open comes with its link, branch, worktree
 path or command. Say where to run each command.
 
-- For a plan or other file, give a command that opens that file
-  itself, such as `nvim <path>`. A command that opens the card or
-  board that links it does not count. Check that the file exists
-  with `test -f <path>`. Do not run `nvim` itself, since it waits
-  for keys.
-- Quote content the user must approve, such as a patch or a diff,
-  in the message itself, one `>` line per changed line. The user
-  answers from a phone and cannot open a file there, so a path or
-  command alone leaves nothing to approve. A `>` quote wraps on a
-  phone; a code block does not, and the checker refuses its long
-  lines. This content needs no command to open it; its path may
-  follow, to find it again later.
+- In a regent hub (a Pi session running the regent extension, or a
+  worker started by one, where `hub artifacts` is on `PATH` and the
+  user reads on a phone), put text the user should read or approve
+  that is 15 lines or more into regent's `/artifacts` reading screen
+  with `hub artifacts add <path>` (title defaults to the file name)
+  or `hub artifacts add - --title "<title>" --kind <kind>` (`--title`
+  is required for stdin; see `hub artifacts add --help`). Check that
+  the command exits 0, then tell the user the printed title in
+  `/artifacts`, where they read and approve or reject it with `y`/`n`.
+  That covers plans, diffs, pull request text, cards, design docs,
+  research notes and files they would otherwise open with `nvim` or
+  `notes`.
+- Outside a regent hub (plain sessions and OpenCode hubs, which have
+  no `/artifacts` screen), give a command that opens that file itself,
+  such as `nvim <path>`. A command that opens a card or board linking
+  to the file does not count. Check that the file exists with
+  `test -f <path>`. Do not run `nvim` itself, since it waits for keys.
+- Quote content the user must approve in the message itself, one `>`
+  line per changed line, when it is under 15 file lines; outside a
+  regent hub, give the `nvim` command for a longer file and quote only
+  the lines to approve. In a regent hub, do not also add a short patch
+  under 15 lines to `/artifacts`. The user answers from a phone and
+  cannot open a file outside `/artifacts`, so a path alone leaves
+  nothing to approve. A `>` quote wraps on a phone; a code block does
+  not, and the update checker (`scripts/check_update.py`, see Review
+  before sending) refuses its long lines. This content needs no
+  command to open it; its path may follow, to find it again later.
 
 ## Real results
 
@@ -211,9 +228,11 @@ message, fix each miss, and send it only when every check passes:
    ```
 
 3. A new reader knows every label in the update.
-4. The user's actions come early, each with its link. Each file's
-   command opens that file, not its card. Content to approve is
-   quoted in the message, not only linked.
+4. The user's actions come early, each with its link. In a regent
+   hub, text to read or approve (15 lines or more) is added with
+   `hub artifacts add` and named for `/artifacts`; elsewhere, give a
+   command that opens the file itself. Approval text under 15 lines
+   (or outside a regent hub) is quoted inline, not only linked.
 5. Every question and approval still waiting is in the update, and
    each question is in the short form and passed "Check a question
    before you ask it". Held questions show only as a count, as

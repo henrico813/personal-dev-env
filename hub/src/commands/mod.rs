@@ -58,6 +58,7 @@ pub fn run(cli: &Cli, invocation: &Invocation<'_>) -> Result<Outcome, HubError> 
         Command::Picks(args) => decisions::picks::run(args, invocation),
         Command::Groom(args) => decisions::groom::run(args, invocation),
         Command::Goals(args) => decisions::goals::run(args, invocation),
+        Command::Artifacts(args) => decisions::artifacts::run(args, invocation),
         Command::Away(args) => presence::away::run(args, invocation),
         Command::Back(args) => presence::back::run(args, invocation),
         Command::Handoff(args) => sessions::handoff::run(args, invocation),
