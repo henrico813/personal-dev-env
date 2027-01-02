@@ -266,7 +266,6 @@ pub fn run_add_artifact(
     }
     let context = AddContext {
         state_folder: tools.state_folder,
-        cards: tools.cards,
         explicit_title,
         explicit_kind,
         explicit_card: request.card.as_ref(),
@@ -356,7 +355,6 @@ pub fn run_remove_artifact(tools: &Tools<'_>, id: &str) -> Result<Outcome, HubEr
 /// Shared inputs resolved before adding a file or stdin artifact.
 struct AddContext<'a> {
     state_folder: &'a Path,
-    cards: &'a dyn Cards,
     explicit_title: Option<String>,
     explicit_kind: Option<String>,
     explicit_card: Option<&'a CardKey>,
@@ -380,7 +378,6 @@ fn add_file_artifact(path: &Path, context: AddContext<'_>) -> Result<Outcome, Hu
         context.explicit_card,
         context.session.as_deref(),
         &title,
-        context.cards,
         context.snapshot,
     );
     let _lock = lock_store(context.state_folder)?;
@@ -399,8 +396,8 @@ fn add_file_artifact(path: &Path, context: AddContext<'_>) -> Result<Outcome, Hu
         if let Some(given_kind) = context.explicit_kind.clone() {
             entry.kind = given_kind;
         }
-        apply_updated_metadata(entry, &context, inferred_card);
-        let line = format!("updated {}: {}", entry.id, entry.title);
+        let cleared = apply_updated_metadata(entry, &context, inferred_card);
+        let line = format_updated_line(entry, cleared.as_ref());
         save_store(&store_path, &store)?;
         return Ok(Outcome::from_line(line));
     }
@@ -438,7 +435,6 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
         context.explicit_card,
         context.session.as_deref(),
         &title,
-        context.cards,
         context.snapshot,
     );
     let _lock = lock_store(context.state_folder)?;
@@ -465,8 +461,8 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
             remove_stored_body(context.state_folder, &entry.path);
             entry.path = body_path;
         }
-        apply_updated_metadata(entry, &context, inferred_card);
-        let line = format!("updated {}: {}", entry.id, entry.title);
+        let cleared = apply_updated_metadata(entry, &context, inferred_card);
+        let line = format_updated_line(entry, cleared.as_ref());
         save_store(&store_path, &store)?;
         return Ok(Outcome::from_line(line));
     }
@@ -491,21 +487,26 @@ fn add_text_artifact(text: &str, context: AddContext<'_>) -> Result<Outcome, Hub
 }
 
 /// Applies card, session, timestamp and waiting reset on an upsert.
-/// Clears a stored card that is now done or dropped when re-added
-/// without `--card` so the updated artifact stays visible.
+/// Clears a stored card that `board-snapshot.json` marks finished when
+/// re-added without `--card`, returning the cleared key for the output
+/// line.
 fn apply_updated_metadata(
     entry: &mut StoredArtifact,
     context: &AddContext<'_>,
     inferred_card: Option<CardKey>,
-) {
+) -> Option<CardKey> {
+    let mut cleared = None;
     if let Some(card) = context.explicit_card {
         entry.card = Some(card.clone());
     } else {
-        let has_closed_card = entry.card.as_ref().is_some_and(|card| {
-            find_closed_card_stage(context.cards, context.snapshot, card).is_some()
-        });
-        let needs_card_update = entry.card.is_none() || has_closed_card;
-        if needs_card_update {
+        let has_closed_card = entry
+            .card
+            .as_ref()
+            .is_some_and(|card| context.snapshot.is_some_and(|b| b.is_card_finished(card)));
+        if has_closed_card {
+            cleared = entry.card.take();
+            entry.card = inferred_card;
+        } else if entry.card.is_none() {
             entry.card = inferred_card;
         }
     }
@@ -514,6 +515,21 @@ fn apply_updated_metadata(
     }
     entry.updated_at = context.at;
     entry.decision = None;
+    cleared
+}
+
+/// Formats the `updated` output line, noting when a closed card was
+/// cleared on re-add.
+fn format_updated_line(entry: &StoredArtifact, cleared_card: Option<&CardKey>) -> String {
+    match cleared_card {
+        Some(card) => format!(
+            "updated {}: {} (cleared closed card {})",
+            entry.id,
+            entry.title,
+            card.as_str()
+        ),
+        None => format!("updated {}: {}", entry.id, entry.title),
+    }
 }
 
 /// Drops entries approved more than `APPROVED_PRUNE_DAYS` ago and
@@ -717,73 +733,59 @@ fn pick_body_extension(kind: &str) -> &'static str {
     }
 }
 
-/// Refuses an explicit `--card` that is already `done` or `dropped`,
-/// since `hub artifacts` and `/artifacts` would hide the item at once.
+/// Refuses an explicit `--card` that `board-snapshot.json` marks
+/// finished or `cards` marks `done` or `dropped`, naming the stage so
+/// `/artifacts` never hides a newly added item at once.
 fn check_card_is_open(
     cards: &dyn Cards,
     snapshot: Option<&SnapshotCards>,
     card: &CardKey,
 ) -> Result<(), HubError> {
-    if let Some(stage) = find_closed_card_stage(cards, snapshot, card) {
-        return Err(HubError::NotDone(format!(
-            "card {} is {stage}, so /artifacts would hide it; drop --card to add it without a card",
-            card.as_str()
-        )));
-    }
-    Ok(())
+    let is_finished = snapshot.is_some_and(|board| board.is_card_finished(card));
+    let closed_stage = read_closed_stage(cards, card);
+    let stage = match (is_finished, closed_stage) {
+        (_, Some(stage)) => stage,
+        (true, None) => "done or dropped",
+        (false, None) => return Ok(()),
+    };
+    Err(HubError::NotDone(format!(
+        "card {} is {stage}, so /artifacts would hide it; drop --card to add it without a card",
+        card.as_str()
+    )))
 }
 
 /// Returns `"done"` or `"dropped"` when `cards` reports a closed stage,
-/// or `"done or dropped"` when `cards` could not read it and
-/// `board-snapshot.json` marks it finished.
-fn find_closed_card_stage(
-    cards: &dyn Cards,
-    snapshot: Option<&SnapshotCards>,
-    card: &CardKey,
-) -> Option<&'static str> {
-    if let Ok(note) = cards.read_card(card) {
-        match note.stage {
-            Some(Stage::Done) => return Some(Stage::Done.as_str()),
-            Some(Stage::Dropped) => return Some(Stage::Dropped.as_str()),
-            Some(_) => return None,
-            None => {}
-        }
+/// or `None` when `cards` reports an open stage or cannot read `card`.
+fn read_closed_stage(cards: &dyn Cards, card: &CardKey) -> Option<&'static str> {
+    let note = cards.read_card(card).ok()?;
+    match note.stage {
+        Some(Stage::Done) => Some(Stage::Done.as_str()),
+        Some(Stage::Dropped) => Some(Stage::Dropped.as_str()),
+        _ => None,
     }
-    if snapshot.is_some_and(|board| board.is_card_finished(card)) {
-        return Some("done or dropped");
-    }
-    None
 }
 
 /// Resolves an open card key from `--card`, the caller's session name,
-/// or a title key verified against `board-snapshot.json`. Done or
-/// dropped cards are never inferred so dropping `--card` adds a visible
-/// artifact.
+/// or a title key verified against `board-snapshot.json`. Cards that
+/// `board-snapshot.json` marks finished are never inferred so dropping
+/// `--card` adds a visible artifact.
 fn infer_card_key(
     explicit: Option<&CardKey>,
     session: Option<&str>,
     title: &str,
-    cards: &dyn Cards,
     snapshot: Option<&SnapshotCards>,
 ) -> Option<CardKey> {
     if let Some(card) = explicit {
         return Some(card.clone());
     }
-    let from_session = session.and_then(CardKey::find_in_name).filter(|key| {
-        let is_open_or_unchecked = snapshot.is_none_or(|board| board.open_keys.contains(key));
-        let not_closed = find_closed_card_stage(cards, snapshot, key).is_none();
-        is_open_or_unchecked && not_closed
-    });
+    let from_session = session
+        .and_then(CardKey::find_in_name)
+        .filter(|key| snapshot.is_none_or(|board| board.open_keys.contains(key)));
     if from_session.is_some() {
         return from_session;
     }
-    snapshot.and_then(|board| {
-        CardKey::find_in_name(title).filter(|key| {
-            let is_open = board.open_keys.contains(key);
-            let not_closed = find_closed_card_stage(cards, Some(board), key).is_none();
-            is_open && not_closed
-        })
-    })
+    snapshot
+        .and_then(|board| CardKey::find_in_name(title).filter(|key| board.open_keys.contains(key)))
 }
 
 /// Reads known and open card keys from `board-snapshot.json` via
