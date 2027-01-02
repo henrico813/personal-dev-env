@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  applyDecisionResult,
   applyLocalDecision,
   applySendResult,
   buildCommentMessage,
   buildHubCommentMessage,
+  createArtifactSession,
   fenceFrontMatter,
   keepWaitingArtifacts,
   makeListState,
@@ -532,5 +534,245 @@ describe("pressScreenKey", () => {
     const { effect } = pressScreenKey({ ...sent.screen, doc }, { name: "text", text: "r" }, viewport);
 
     assert.deepEqual(effect, { kind: "none" });
+  });
+});
+
+describe("applyDecisionResult", () => {
+  /** Opens a sample reader screen for decision transition tests. */
+  function openSampleReader() {
+    const artifact = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan" });
+    const list = makeListState([{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [artifact] }]);
+    return openReader(list, "retry-plan", "retry-plan", "worker", artifact, "/notes/DEMO-12 Retry plan.md", ["# Plan"]);
+  }
+
+  const successCases = [
+    { decision: "approved", title: "DEMO-12 Retry plan", notice: "Approved: DEMO-12 Retry plan" },
+    { decision: "rejected", title: "Login diff", notice: "Rejected: Login diff" },
+  ];
+  for (const { decision, title, notice } of successCases) {
+    /**
+     * Once a decision sends and saves, returning to the list with a
+     * confirmation notice and an immediate refresh lets the user move
+     * straight to the next item without pressing Escape or `r`.
+     */
+    test(`lists, notices and refreshes after ${decision}`, () => {
+      const reader = openSampleReader();
+
+      const next = applyDecisionResult(reader, { ok: true, decision, title });
+
+      assert.equal(next.screen.kind, "list");
+      assert.deepEqual(next.screen.list.notice, { text: notice, tone: "done" });
+      assert.equal(next.refresh, true);
+    });
+  }
+
+  /**
+   * When sending or saving fails, staying in the reader with the error
+   * notice and skipping refresh lets the user press `y` or `n` again.
+   */
+  test("keeps reader error without refresh on failure", () => {
+    const reader = openSampleReader();
+
+    const next = applyDecisionResult(reader, { ok: false, line: "hub artifacts decide failed" });
+
+    assert.equal(next.screen.kind, "reader");
+    assert.deepEqual(next.screen.doc.notice, { text: "hub artifacts decide failed", tone: "problem" });
+    assert.equal(next.refresh, false);
+  });
+});
+
+describe("createArtifactSession", () => {
+  /** Builds a decision target for `artifact` with `decision`. */
+  function makeDecisionTarget(artifact, decision) {
+    return {
+      artifactId: artifact.id,
+      title: artifact.label,
+      session: "retry-plan",
+      owner: "worker",
+      path: artifact.source.path,
+      fileName: "DEMO-12 Retry plan.md",
+      stored: false,
+      decision,
+    };
+  }
+
+  /**
+   * Once send and save succeed, `decide` must return the confirmed
+   * outcome and notify `onSaved` with the saved decision so the yellow
+   * footer count updates immediately.
+   */
+  test("decide reports success and notifies listener", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan" });
+    let clock = 200;
+    const savedCalls = [];
+    const session = createArtifactSession({
+      readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: [] }),
+      sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
+      saveDecision: async () => ({ modified: 100, failure: null }),
+      onSaved: (artifactId, saved) => savedCalls.push({ artifactId, saved }),
+      now: () => clock,
+    });
+
+    const outcome = await session.decide(makeDecisionTarget(first, "approved"), first);
+
+    assert.deepEqual(outcome, { ok: true, decision: "approved", title: "DEMO-12 Retry plan" });
+    assert.deepEqual(savedCalls, [{ artifactId: "a1", saved: { decision: "approved", at: 200, modified: 100 } }]);
+  });
+
+  /**
+   * `hub artifacts --json` hides decided items right after save, so a
+   * post-decision refresh must keep items decided during this open
+   * marked on the list while pulling in newly added items.
+   */
+  test("keeps marked decided rows after refresh", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 100 } });
+    const second = makeArtifact({ id: "a2", label: "Auth diff", source: { kind: "file", path: "/notes/a2.diff", stored: true, modified: 200 } });
+    const added = makeArtifact({ id: "a3", label: "New card", source: { kind: "file", path: "/notes/a3.md", stored: false, modified: 300 } });
+    const reads = [
+      [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first, second] }],
+      [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [added, second] }],
+    ];
+    let clock = 100;
+    const session = createArtifactSession({
+      readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: reads.shift() ?? [] }),
+      sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
+      saveDecision: async () => ({ modified: 100, failure: null }),
+      onSaved: () => {},
+      now: () => clock,
+    });
+
+    await session.readList("open");
+    clock = 200;
+    await session.decide(makeDecisionTarget(first, "approved"), first);
+    clock = 300;
+    const refreshed = await session.readList("refresh");
+
+    assert.equal(refreshed.ok, true);
+    const ids = refreshed.sessions.flatMap((group) => group.artifacts.map((item) => item.id));
+    assert.deepEqual(ids, ["a3", "a2", "a1"]);
+    assert.equal(refreshed.sessions[0].card, "DEMO-12");
+    assert.equal(session.findMark(first), "approved");
+  });
+
+  /**
+   * A manual `r` reload resets the open-time cutoff and clears kept
+   * decisions so previously decided rows and marks leave the list.
+   */
+  test("drops decided rows and marks on reload", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan" });
+    const decided = makeArtifact({
+      id: "a1",
+      label: "DEMO-12 Retry plan",
+      waiting: false,
+      decision: { decision: "approved", at: 200, modified: 100 },
+    });
+    const reads = [
+      [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first] }],
+      [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [decided] }],
+    ];
+    let clock = 100;
+    const session = createArtifactSession({
+      readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: reads.shift() ?? [] }),
+      sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
+      saveDecision: async () => ({ modified: 100, failure: null }),
+      onSaved: () => {},
+      now: () => clock,
+    });
+
+    await session.readList("open");
+    clock = 200;
+    await session.decide(makeDecisionTarget(first, "approved"), first);
+    clock = 300;
+    const reloaded = await session.readList("reload");
+
+    assert.equal(reloaded.ok, true);
+    const ids = reloaded.sessions.flatMap((group) => group.artifacts.map((item) => item.id));
+    assert.deepEqual(ids, []);
+    assert.equal(session.findMark(decided), undefined);
+  });
+
+  /**
+   * If a rejected artifact changes on disk and returns as waiting during
+   * a refresh, the fresh waiting row must replace the kept decided copy
+   * instead of showing a duplicate or stale cross.
+   */
+  test("replaces kept row and mark on return", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", waiting: true });
+    const updated = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan", waiting: true, source: { kind: "file", path: "/notes/a1.md", stored: false, modified: 400 } });
+    const reads = [
+      [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [first] }],
+      [{ name: "retry-plan", session: "retry-plan", owner: "worker", card: "DEMO-12", artifacts: [updated] }],
+    ];
+    let clock = 100;
+    const session = createArtifactSession({
+      readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: reads.shift() ?? [] }),
+      sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
+      saveDecision: async () => ({ modified: 100, failure: null }),
+      onSaved: () => {},
+      now: () => clock,
+    });
+
+    await session.readList("open");
+    clock = 200;
+    await session.decide(makeDecisionTarget(first, "rejected"), first);
+    const refreshed = await session.readList("refresh");
+
+    assert.equal(refreshed.ok, true);
+    const ids = refreshed.sessions.flatMap((group) => group.artifacts.map((item) => item.id));
+    assert.deepEqual(ids, ["a1"]);
+    assert.equal(session.findMark(updated), undefined);
+  });
+
+  /**
+   * When delivering a decision fails, the store must not save it and
+   * `decide` must return a failure without marking or notifying so the
+   * reader stays open for a retry.
+   */
+  test("fails unsaved and unmarked on send error", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan" });
+    let saveCalled = false;
+    let onSavedCalled = false;
+    const session = createArtifactSession({
+      readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: [] }),
+      sendDecision: async () => ({ outcome: "not-sent", line: "not sent retry-plan: offline" }),
+      saveDecision: async () => {
+        saveCalled = true;
+        return { modified: 100, failure: null };
+      },
+      onSaved: () => {
+        onSavedCalled = true;
+      },
+    });
+
+    const outcome = await session.decide(makeDecisionTarget(first, "approved"), first);
+
+    assert.deepEqual(outcome, { ok: false, line: "not sent retry-plan: offline" });
+    assert.equal(saveCalled, false);
+    assert.equal(onSavedCalled, false);
+    assert.equal(session.findMark(first), undefined);
+  });
+
+  /**
+   * When delivery succeeds but saving the decision fails, `decide` must
+   * report failure without marking or notifying so the reader stays open
+   * with the error.
+   */
+  test("fails unmarked without notify on save error", async () => {
+    const first = makeArtifact({ id: "a1", label: "DEMO-12 Retry plan" });
+    let onSavedCalled = false;
+    const session = createArtifactSession({
+      readWaiting: async () => ({ ok: true, ownSession: "kanban-hub-1", sessions: [] }),
+      sendDecision: async () => ({ outcome: "sent", line: "sent retry-plan" }),
+      saveDecision: async () => ({ modified: 100, failure: "hub artifacts decide failed" }),
+      onSaved: () => {
+        onSavedCalled = true;
+      },
+    });
+
+    const outcome = await session.decide(makeDecisionTarget(first, "rejected"), first);
+
+    assert.deepEqual(outcome, { ok: false, line: "sent retry-plan; hub artifacts decide failed" });
+    assert.equal(onSavedCalled, false);
+    assert.equal(session.findMark(first), undefined);
   });
 });

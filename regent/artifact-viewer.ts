@@ -12,7 +12,7 @@ import {
   applyLocalDecision,
   type ArtifactList,
   countFileArtifacts,
-  type Decision,
+  createArtifactSession,
   keepWaitingArtifacts,
   type SessionArtifacts,
 } from "./artifacts.ts";
@@ -84,53 +84,38 @@ function findHubRun(): string | null {
 
 /** Opens the `/artifacts` overlay and reads waiting artifacts from `hub artifacts`. */
 async function openArtifacts(ctx: ExtensionCommandContext, tools: ViewerTools): Promise<void> {
-  // Rows decided while this screen stays open keep their mark until the next open or reload.
-  let cutoff = Date.now();
-  const localMarks = new Map<string, Decision>();
-  await openArtifactScreen(ctx, {
-    readList: () => {
-      cutoff = Date.now();
-      localMarks.clear();
-      return readWaitingList(tools, cutoff);
+  const session = createArtifactSession({
+    readWaiting: () => readWaitingList(tools),
+    sendDecision: (target) => sendDecision(target, tools.count.ownSession, findHubRun(), tools.exec, tools.deliverToHub),
+    saveDecision: async (artifact, decision) => {
+      const modified = artifact.source.kind === "file" ? await findNewestChange(artifact) : null;
+      const failure = await saveArtifactDecision(tools.exec, artifact.id, decision, modified);
+      return { modified, failure };
     },
+    onSaved: (artifactId, saved) => {
+      if (tools.count.latest === null) return;
+      tools.count.latest = applyLocalDecision(tools.count.latest, artifactId, saved);
+      showReviewCount(tools.count);
+    },
+  });
+  await openArtifactScreen(ctx, {
+    readList: (mode) => session.readList(mode),
     load: async (artifact) =>
       artifact.source.kind === "file"
         ? readArtifact(artifact.source.path)
         : { ok: false, message: artifact.source.reason },
     send: (target) => sendComment(target, tools.count.ownSession, findHubRun(), tools.exec, tools.deliverToHub),
-    decide: async (target, artifact) => {
-      const result = await sendDecision(target, tools.count.ownSession, findHubRun(), tools.exec, tools.deliverToHub);
-      if (result.outcome !== "sent") return result;
-      const modified = artifact.source.kind === "file" ? await findNewestChange(artifact) : null;
-      const failure = await saveArtifactDecision(tools.exec, artifact.id, target.decision, modified);
-      if (failure === null) {
-        localMarks.set(artifact.id, target.decision);
-        if (tools.count.latest !== null) {
-          tools.count.latest = applyLocalDecision(tools.count.latest, artifact.id, {
-            decision: target.decision,
-            at: Date.now(),
-            modified,
-          });
-          showReviewCount(tools.count);
-        }
-      }
-      return failure === null ? result : { ...result, line: `${result.line}; ${failure}` };
-    },
-    findMark: (artifact) => {
-      const local = localMarks.get(artifact.id);
-      if (local !== undefined) return local;
-      if (artifact.decision === null) return undefined;
-      return artifact.decision.at >= cutoff ? artifact.decision.decision : undefined;
-    },
-    isOwnHub: (session) => isOwnHubSession(session, tools.count.ownSession),
+    decide: (target, artifact) => session.decide(target, artifact),
+    findMark: (artifact) => session.findMark(artifact),
+    isOwnHub: (name) => isOwnHubSession(name, tools.count.ownSession),
   });
 }
 
 /**
- * Reads waiting artifacts from `hub artifacts --json`, updates the footer
- * count and own hub name, and returns items waiting or decided since `cutoff`.
+ * Reads waiting artifacts from `hub artifacts --json` and updates the
+ * footer count and own hub name.
  */
-async function readWaitingList(tools: ViewerTools, cutoff: number): Promise<ArtifactList> {
+async function readWaitingList(tools: ViewerTools): Promise<ArtifactList> {
   const list = await readArtifactList(tools.exec);
   if (list.ok) {
     tools.count.ownSession = list.ownSession;
@@ -139,7 +124,7 @@ async function readWaitingList(tools: ViewerTools, cutoff: number): Promise<Arti
     tools.count.latest = null;
   }
   showReviewCount(tools.count);
-  return list.ok ? { ...list, sessions: keepWaitingArtifacts(list.sessions, cutoff) } : list;
+  return list;
 }
 
 /**
@@ -157,7 +142,7 @@ function registerReviewCount(pi: ExtensionAPI, tools: ViewerTools): void {
     showCountStatus(ctx, tools.count);
     const mine = session;
     const refresh = async (): Promise<void> => {
-      await readWaitingList(tools, Date.now());
+      await readWaitingList(tools);
       if (mine === session) timer = setTimeout(startRefresh, COUNT_GAP_MS);
     };
     // An unhandled rejection would reach Pi, so a throw ends this loop instead.

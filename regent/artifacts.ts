@@ -1,8 +1,9 @@
 /**
  * Pure state for `/artifacts`, with the artifact types, the list rows, word
- * wrapping, the key rules, the comment and decision messages and `hub send`
- * results. It imports nothing from Pi, so `node --test` loads it directly.
- * Start with `pressScreenKey`, which every key goes through.
+ * wrapping, the key rules, session decision tracking, the comment and
+ * decision messages and `hub send` results. It imports nothing from Pi, so
+ * `node --test` loads it directly. Start with `pressScreenKey`,
+ * `applyDecisionResult` and `createArtifactSession`.
  */
 import { basename, extname } from "node:path";
 
@@ -774,6 +775,176 @@ function sendBox(screen: Screen & { kind: "reader" }, box: CommentBox): KeyResul
   if (buildCommentMessage(target) === null) return { screen, effect: NONE };
   const sending: CommentBox = { ...box, editable: false, sending: true, sendFailure: null };
   return { screen: { ...screen, doc: { ...screen.doc, comment: sending } }, effect: { kind: "send", target } };
+}
+
+/** Whether a list read opens `/artifacts`, refreshes after a decision, or reloads via `r`. */
+export type ListReadMode = "open" | "refresh" | "reload";
+
+/** Whether a `y` or `n` decision both sent and saved, or failed during send or save. */
+export type DecisionOutcome =
+  | { ok: true; decision: Decision; title: string }
+  | { ok: false; line: string };
+
+/** The next screen after a `y` or `n` decision finishes, and whether the list refreshes at once. */
+export interface DecisionTransition {
+  screen: Screen;
+  refresh: boolean;
+}
+
+/** One artifact decided while `/artifacts` stays open, kept visible with its mark until close or `r`. */
+export interface KeptDecision {
+  name: string;
+  session: string | null;
+  owner: ArtifactOwner;
+  card: string | null;
+  artifact: Artifact;
+}
+
+/** Dependencies injected into `createArtifactSession` for list reads, delivery and persistence. */
+export interface ArtifactSessionDeps {
+  readWaiting(): Promise<ArtifactList>;
+  sendDecision(target: DecisionTarget): Promise<SendResult>;
+  saveDecision(artifact: Artifact, decision: Decision): Promise<{ modified: number | null; failure: string | null }>;
+  onSaved(artifactId: string, saved: SavedDecision): void;
+  now?: () => number;
+}
+
+/** Per-open `/artifacts` state that keeps decided rows visible across post-decision refreshes. */
+export interface ArtifactSession {
+  readList(mode: ListReadMode): Promise<ArtifactList>;
+  decide(target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome>;
+  findMark(artifact: Artifact): Decision | undefined;
+}
+
+/**
+ * Merges artifacts decided since `cutoff` back into a refreshed waiting
+ * list so decided rows stay visible with their mark until `/artifacts`
+ * closes or reloads. A fresh waiting row in `sessions` replaces any
+ * kept row with the same ID.
+ */
+export function mergeKeptDecisions(
+  sessions: readonly SessionArtifacts[],
+  kept: readonly KeptDecision[],
+  cutoff: number,
+): SessionArtifacts[] {
+  const freshIds = new Set(sessions.flatMap((session) => session.artifacts.map((artifact) => artifact.id)));
+  const merged: SessionArtifacts[] = sessions.map((session) => ({ ...session, artifacts: [...session.artifacts] }));
+  for (const entry of kept) {
+    const saved = entry.artifact.decision;
+    if (saved === null) continue;
+    const isBeforeCutoff = saved.at < cutoff;
+    const alreadyWaiting = freshIds.has(entry.artifact.id);
+    if (isBeforeCutoff || alreadyWaiting) continue;
+    const match = merged.find((session) => {
+      const sameOwner = session.owner === entry.owner;
+      const sameSession = session.session === entry.session;
+      const sameCard = session.card === entry.card;
+      return sameOwner && sameSession && sameCard;
+    });
+    if (match !== undefined) {
+      match.artifacts.push(entry.artifact);
+    } else {
+      merged.push({
+        name: entry.name,
+        session: entry.session,
+        owner: entry.owner,
+        card: entry.card,
+        artifacts: [entry.artifact],
+      });
+    }
+  }
+  return merged;
+}
+
+/** Finds the session heading metadata that held `artifactId`, or falls back to `target`. */
+function findSessionMeta(
+  sessions: readonly SessionArtifacts[],
+  artifactId: string,
+  target: DecisionTarget,
+): { name: string; session: string | null; owner: ArtifactOwner; card: string | null } {
+  for (const session of sessions) {
+    if (session.artifacts.some((artifact) => artifact.id === artifactId)) {
+      return { name: session.name, session: session.session, owner: session.owner, card: session.card };
+    }
+  }
+  return { name: target.session ?? "hub", session: target.session, owner: target.owner, card: null };
+}
+
+/**
+ * Tracks one open `/artifacts` overlay so post-decision refreshes keep
+ * the open-time cutoff and keep decided rows marked with check or cross
+ * until `/artifacts` closes or a manual `r` reload resets the cutoff.
+ */
+export function createArtifactSession(deps: ArtifactSessionDeps): ArtifactSession {
+  const clock = deps.now ?? Date.now;
+  let cutoff = clock();
+  let lastSessions: SessionArtifacts[] = [];
+  const kept = new Map<string, KeptDecision>();
+  return {
+    readList: async (mode: ListReadMode): Promise<ArtifactList> => {
+      if (mode === "reload") {
+        cutoff = clock();
+        kept.clear();
+      }
+      const list = await deps.readWaiting();
+      if (!list.ok) return list;
+      for (const session of list.sessions) {
+        for (const artifact of session.artifacts) {
+          if (artifact.waiting) kept.delete(artifact.id);
+        }
+      }
+      const waiting = keepWaitingArtifacts(list.sessions, cutoff);
+      const merged = mergeKeptDecisions(waiting, [...kept.values()], cutoff);
+      lastSessions = merged;
+      return { ...list, sessions: merged };
+    },
+    decide: async (target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome> => {
+      const result = await deps.sendDecision(target);
+      if (result.outcome !== "sent") return { ok: false, line: result.line };
+      const { modified, failure } = await deps.saveDecision(artifact, target.decision);
+      if (failure !== null) return { ok: false, line: `${result.line}; ${failure}` };
+      const saved: SavedDecision = { decision: target.decision, at: clock(), modified };
+      const meta = findSessionMeta(lastSessions, artifact.id, target);
+      kept.set(artifact.id, { ...meta, artifact: { ...artifact, decision: saved, waiting: false } });
+      deps.onSaved(artifact.id, saved);
+      return { ok: true, decision: target.decision, title: target.title };
+    },
+    findMark: (artifact: Artifact): Decision | undefined => {
+      const local = kept.get(artifact.id)?.artifact.decision ?? null;
+      if (local !== null) return local.decision;
+      if (artifact.decision === null) return undefined;
+      return artifact.decision.at >= cutoff ? artifact.decision.decision : undefined;
+    },
+  };
+}
+
+/**
+ * Updates the screen after a `y` or `n` decision finishes. When both
+ * send and save succeeded, returns to the list with an `Approved: ...`
+ * or `Rejected: ...` notice and asks for an immediate refresh; when
+ * either failed, stays on the current screen with the error so the user
+ * can press `y` or `n` again.
+ */
+export function applyDecisionResult(screen: Screen, outcome: DecisionOutcome): DecisionTransition {
+  if (outcome.ok) {
+    const verb = outcome.decision === "approved" ? "Approved" : "Rejected";
+    const notice: Notice = { text: `${verb}: ${outcome.title}`, tone: "done" };
+    if (screen.kind === "reader") {
+      return { screen: { kind: "list", list: { ...screen.list, notice } }, refresh: true };
+    }
+    if (screen.kind === "list") {
+      return { screen: { kind: "list", list: { ...screen.list, notice } }, refresh: true };
+    }
+    return { screen, refresh: false };
+  }
+  const notice: Notice = { text: outcome.line, tone: "problem" };
+  if (screen.kind === "reader") {
+    return { screen: { ...screen, doc: { ...screen.doc, notice } }, refresh: false };
+  }
+  if (screen.kind === "list") {
+    return { screen: { kind: "list", list: { ...screen.list, notice } }, refresh: false };
+  }
+  return { screen, refresh: false };
 }
 
 /** Closes the box with a notice after `sent`. Keeps the draft, read-only, with the hub's line after a failure. */

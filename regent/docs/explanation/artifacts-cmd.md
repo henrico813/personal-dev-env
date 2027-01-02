@@ -81,8 +81,13 @@ The list hides decided items and finished cards:
 - An item whose card `board-snapshot.json` marks done or dropped leaves
   the waiting list automatically, and `hub artifacts` skips reading its
   file unless `--all` is passed.
-- An item you decide while `/artifacts` is open stays visible with a
-  green `✓` or red `✗` until the next open or reload.
+- After `y` or `n` sends and saves, the reader returns to the list at
+  once with an `Approved: <title>` or `Rejected: <title>` notice and
+  refreshes the list immediately. Each item you decide while
+  `/artifacts` is open stays on the list with a green `✓` or red `✗`
+  until `/artifacts` closes or you press `r` to reload. If sending or
+  saving fails, the reader stays open with the error so you can press
+  `y` or `n` again. Comments keep the reader open.
 
 Decisions are saved by `hub artifacts decide ID approved|rejected` under
 `artifacts.lock`, so every hub on the machine shares one consistent
@@ -123,8 +128,9 @@ parked session takes a while. Until the send ends, keys wait and Esc
 does not close the screen, so you see the result.
 
 - After a sent approval or rejection, regent saves the decision through
-  `hub artifacts decide`. A decision that was not sent is not saved, so
-  the item stays in the list.
+  `hub artifacts decide`. A decision that was not sent is not saved, and
+  if sending or saving fails the reader stays open with the error so you
+  can try again.
 - After `not sent`, nothing arrived. A comment's draft stays,
   read-only. `r` sends it again and `e` edits it.
 - After `unsure`, the message may have arrived. A comment's draft
@@ -164,8 +170,8 @@ These match `/artifacts --help`:
 | swipe | scroll the list or the reader, as the mouse wheel does |
 | Enter | read the artifact |
 | `p`/`P` | show the next or previous page of a multi-page doc |
-| `y` | approve the artifact |
-| `n` | reject the artifact |
+| `y` | approve the artifact and return to the list |
+| `n` | reject the artifact and return to the list |
 | ctrl+g | open the artifact in `VISUAL` or `EDITOR` |
 | `c` | comment on the current line |
 | `f` | comment on the whole file |

@@ -27,10 +27,12 @@ import {
   type Artifact,
   type ArtifactList,
   type ArtifactOwner,
+  applyDecisionResult,
   applySendResult,
   type CommentBox,
   type CommentTarget,
   type Decision,
+  type DecisionOutcome,
   type DecisionTarget,
   type DocKey,
   type Effect,
@@ -38,10 +40,10 @@ import {
   findRowIndex,
   keepInView,
   listDocPages,
+  type ListReadMode,
   type ListRow,
   type ListState,
   makeListState,
-  makeSendNotice,
   mapRowsToSourceLines,
   type Notice,
   type OpenArtifact,
@@ -60,12 +62,12 @@ import {
 
 /** What the screen calls to list, load and send. Each gives the result the screen shows. */
 export interface ScreenDeps {
-  readList(): Promise<ArtifactList>;
+  readList(mode: ListReadMode): Promise<ArtifactList>;
   load(artifact: Artifact): Promise<ArtifactRead>;
   send(target: CommentTarget): Promise<SendResult>;
   /** Sends a decision on `artifact`, and saves it after a `sent` result. */
-  decide(target: DecisionTarget, artifact: Artifact): Promise<SendResult>;
-  /** Returns the decision the user made on an artifact since the list was read, which its row marks, or undefined. */
+  decide(target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome>;
+  /** Returns the decision the user made on an artifact since the screen opened or reloaded, or undefined. */
   findMark(artifact: Artifact): Decision | undefined;
   /** Reports whether feedback for `session` delivers to this hub's Pi chat. */
   isOwnHub(session: string | null): boolean;
@@ -142,12 +144,12 @@ class ArtifactScreen implements Component {
   ) {}
 
   /** Starts a list read whose rows replace the list when it finishes, and returns this screen. */
-  startList(): this {
+  startList(mode: ListReadMode = "open"): this {
     this.listRead += 1;
     const read = this.listRead;
     this.loading = "Reading artifacts...";
     void this.deps
-      .readList()
+      .readList(mode)
       .then((list) => {
         const isCurrent = read === this.listRead && !this.closed;
         if (isCurrent) this.showListResult(list);
@@ -287,7 +289,7 @@ class ArtifactScreen implements Component {
     if (effect.kind === "reload") {
       this.listTop = 0;
       this.screen = { kind: "list", list: makeListState([]) };
-      this.startList();
+      this.startList("reload");
       return;
     }
     if (effect.kind === "load") return this.openArtifact(effect.name, effect.session, effect.owner, effect.artifact);
@@ -295,10 +297,15 @@ class ArtifactScreen implements Component {
     if (effect.kind === "edit") return this.editArtifact(effect.artifact);
     if (effect.kind === "decide") {
       const words = effect.target.decision === "approved" ? "Sending the approval..." : "Sending the rejection...";
+      let shouldRefresh = false;
       await this.runWhileBusy(words, false, async () => {
-        const result = await this.deps.decide(effect.target, effect.artifact);
-        this.showNotice(makeSendNotice(result));
+        const outcome = await this.deps.decide(effect.target, effect.artifact);
+        const next = applyDecisionResult(this.screen, outcome);
+        this.screen = next.screen;
+        shouldRefresh = next.refresh;
       });
+      const canRefresh = shouldRefresh && !this.closed;
+      if (canRefresh) this.startList("refresh");
       return;
     }
     await this.runWhileBusy("Sending the comment...", false, async () => {
