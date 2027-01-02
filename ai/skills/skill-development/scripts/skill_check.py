@@ -201,7 +201,8 @@ def check_skills(
     Markdown files, code included. They skip
     ``references/evaluation.md``, ``references/example.md``,
     ``references/trials.md`` and ``evals/`` folders. Check 8 reads the
-    table from skills_dir, else from ``~/.agents/skills``. With neither,
+    table from skills_dir, else, for a checkout's ``.agents/skills``,
+    from its ``ai/skills``, else from ``~/.agents/skills``. With none,
     it warns "could not check kinds" on stderr when a skill calls
     ``pde_route.py``, and does not fail. Checks 9, 10 and 14 run only
     when skills_dir holds the table, so an extra checkout gets check 8
@@ -747,8 +748,15 @@ def read_routes(skills: Skills, skills_dir: Path) -> Routes:
             ``skills`` list.
     """
     own_table = skills_dir / ROUTING_TABLE
+    # A checkout's .agents/skills reads the kinds of its own ai/skills
+    # first, since the installed table lags a new kind until install.
+    checkout_table = skills_dir.parents[1] / "ai/skills" / ROUTING_TABLE
+    is_repo_skills = skills_dir.as_posix().endswith(REPO_SKILLS)
+    candidates = [own_table, INSTALLED_TABLE]
+    if is_repo_skills:
+        candidates.insert(1, checkout_table)
     table: Path | None = None
-    for candidate in (own_table, INSTALLED_TABLE):
+    for candidate in candidates:
         if candidate.is_file():
             table = candidate
             break

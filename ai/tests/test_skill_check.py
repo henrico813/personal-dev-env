@@ -991,6 +991,35 @@ class TestRouteChecks:
         assert result.returncode == 0, result.stdout
 
     @pytest.mark.parametrize(
+        "kind,code",
+        [
+            pytest.param("web-lookup", 0, id="known-kind"),
+            pytest.param("web-lookups", 1, id="unknown-kind"),
+        ],
+    )
+    def test_repository_skills_use_checkout_table(
+        self, route_repo: Path, kind: str, code: int
+    ) -> None:
+        """A checkout's ``.agents/skills`` reads kinds from its own table.
+
+        The installed table lacks a kind the checkout adds until the
+        next install, and CI has none, so reading only it would fail a
+        good kind on a PC and pass a typo in CI.
+        """
+        orchard = route_repo / ORCHARD
+        orchard.parent.mkdir(parents=True)
+        body = f"```text\npython3 scripts/pde_route.py default {kind}\n```"
+        orchard.write_text(SKILL.format(name="orchard", body=body))
+        with (route_repo / "AGENTS.md").open("a") as routing:
+            routing.write("- When pruning, load the `orchard` skill.\n")
+
+        result = run_check(route_repo)
+
+        output = result.stdout + result.stderr
+        assert result.returncode == code, output
+        assert "could not check kinds" not in result.stderr
+
+    @pytest.mark.parametrize(
         "line,warns",
         [
             pytest.param(
