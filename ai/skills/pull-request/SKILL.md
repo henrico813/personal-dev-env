@@ -172,9 +172,10 @@ steps' defaults.
 ## Open
 
 1. Write FILE as the title, a blank line, and the three PR sections,
-   shaped for a phone reader as `git-messages` item 5 says. Paste the
-   whole draft into the chat for the user to review, rather than a
-   path to the file.
+   shaped for a phone reader as `git-messages` item 5 says. Share the
+   draft through `/artifacts` as `status-updates` says; outside a
+   Pi/regent session, also paste the whole draft into the chat rather
+   than a path to the file.
 2. Run `python3 ~/.agents/skills/git-messages/scripts/msg fmt FILE`, then
    `python3 ~/.agents/skills/git-messages/scripts/msg lint --pr FILE`. Fix only
    reported lines, up to three tries. Repositories may keep their own copy.

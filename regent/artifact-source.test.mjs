@@ -1,477 +1,330 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { makeArtifactReader, readArtifact } from "./artifact-source.ts";
 import { sendComment, sendDecision } from "./artifact-send.ts";
+import { readArtifact, readArtifactList, saveArtifactDecision } from "./artifact-source.ts";
 
 /** A scratch folder for every test here, removed after them. */
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "regent-artifacts-")));
 after(() => rmSync(ROOT, { recursive: true, force: true }));
 
-/** A vault folder with a design doc, one part page and a plan. */
-const VAULT = join(ROOT, "vault");
-mkdirSync(VAULT);
-writeFileSync(join(VAULT, "DESIGN-Retry.md"), "# Retry\n\n- [[DESIGN-Retry - UI|UI]]\n");
-writeFileSync(join(VAULT, "DESIGN-Retry - UI.md"), "# UI\n");
-writeFileSync(join(VAULT, "DEMO-12 Retry uploads.md"), "# Plan\n");
-writeFileSync(join(VAULT, "RESEARCH-Retry limits.md"), "# Limits\n");
-
-/** A run folder that holds a report, which the list must never show. */
-const RUN = join(ROOT, "run");
-mkdirSync(RUN);
-writeFileSync(join(RUN, "report-retry-plan.md"), "# Report\n");
-
-/** A command result that worked and printed `stdout`. */
+/** A command result that succeeded and printed `stdout`. */
 function ok(stdout) {
   return { stdout, stderr: "", code: 0, killed: false };
 }
 
-/** A fake `exec` whose `answer(command, args)` gives each result, or throws for an error. */
+/** A fake `exec` whose `answer(command, args)` returns each result. */
 function fakeExec(answer) {
   return async (command, args) => answer(command, args);
 }
 
-/** `nobs find` that finds each note in VAULT by its name. */
-function findInVault(args) {
-  const path = join(VAULT, `${args[1]}.md`);
-  const names = ["DESIGN-Retry", "DESIGN-Retry - UI", "DEMO-12 Retry uploads", "RESEARCH-Retry limits"];
-  return names.includes(args[1]) ? ok(JSON.stringify({ status: "found", path })) : ok('{"status":"not_found"}');
-}
-
-/** `herdr agent list` with one agent for each name, none in the hub's own pane. */
-function agentList(...names) {
-  return ok(JSON.stringify({ result: { agents: names.map((name, at) => ({ name, pane_id: `p${at}` })) } }));
-}
-
-/** The snapshot `state` of a card that waits on the user's answer to a question. */
-const WAITS_ON_ANSWER = { needs_owner: true, next: "AnswerQuestion" };
-
-/**
- * A new hub state folder with each parked record given, and a board
- * snapshot with `cards`. By default DEMO-12 is active and DEMO-14 a
- * draft, both waiting on the user's answer, and DEMO-15 is done, so the
- * snapshot gives DEMO-15 no stage.
- */
-function makePlaces(parked = [], cards = [
-  { key: "DEMO-12", stage: "Active", state: WAITS_ON_ANSWER },
-  { key: "DEMO-14", stage: "Draft", state: WAITS_ON_ANSWER },
-]) {
-  const stateFolder = mkdtempSync(join(ROOT, "state-"));
-  mkdirSync(join(stateFolder, "parked"));
-  for (const record of parked) writeFileSync(join(stateFolder, "parked", `${record.name}.json`), JSON.stringify(record));
-  writeFileSync(join(stateFolder, "board-snapshot.json"), JSON.stringify({ card_keys: ["DEMO-12", "DEMO-14", "DEMO-15"], cards }));
-  return { stateFolder, ownPane: "hub-pane" };
-}
-
-/** Reads the list once with a new reader and no screen. */
-function readOnce(exec, places = makePlaces()) {
-  return makeArtifactReader(exec, places).readList(RUN, () => {}, false);
-}
-
-/** A card that links one plan, which VAULT holds. */
-const PLAN_CARD = ok(JSON.stringify({ plans: ["[[DEMO-12 Retry uploads]]"], sections: {} }));
-
 describe("readArtifact", () => {
   /**
-   * The reader must open only vault notes. A sibling folder with the
-   * vault's name as a prefix, or a symlink inside the vault that points
-   * out, would let a card open any file on the PC.
+   * Artifacts may come from any folder (worktree, vault, scratch or hub
+   * body store). Reading must mask secrets and private key bodies and
+   * expand tabs while keeping line numbers exact for comments.
    */
-  test("opens only files inside the vault", async () => {
-    mkdirSync(join(ROOT, "vault2"));
-    writeFileSync(join(ROOT, "vault2", "note.md"), "outside\n");
-    writeFileSync(join(ROOT, "secret.md"), "outside\n");
-    symlinkSync(join(ROOT, "secret.md"), join(VAULT, "link.md"));
-    writeFileSync(join(VAULT, "..dots.md"), "inside\n");
+  test("cleans controls and masks secrets", async () => {
+    const file = join(ROOT, "sample.diff");
+    const keyBegin = `-----BEGIN ${"PRIVATE KEY"}-----`;
+    const keyEnd = `-----END ${"PRIVATE KEY"}-----`;
+    writeFileSync(
+      file,
+      [
+        "+const api_token = 'supersecretvalue123';",
+        keyBegin,
+        "MIIBVQIBADANBgkqhkiG9w0BAQEFAASC",
+        keyEnd,
+        "plain line\twith tab",
+      ].join("\n"),
+    );
 
-    const sibling = await readArtifact(join(ROOT, "vault2", "note.md"), VAULT);
-    const linked = await readArtifact(join(VAULT, "link.md"), VAULT);
-    const dotted = await readArtifact(join(VAULT, "..dots.md"), VAULT);
+    const read = await readArtifact(file);
 
-    assert.equal(sibling.ok, false);
-    assert.equal(linked.ok, false);
-    assert.deepEqual(dotted, { ok: true, lines: ["inside"] });
+    assert.deepEqual(read, {
+      ok: true,
+      lines: [
+        "+const api_token = '[redacted]';",
+        keyBegin,
+        "[redacted]",
+        keyEnd,
+        "plain line  with tab",
+      ],
+    });
   });
 
-  /** When `nobs vault path` failed, the vault is unknown and nothing may open. */
-  test("opens nothing when the vault is unknown", async () => {
-    const read = await readArtifact(join(VAULT, "DESIGN-Retry.md"), null);
+  /**
+   * Binary files and files over 2 MB must be refused so the viewer
+   * never hangs or prints raw bytes.
+   */
+  test("refuses binary and oversized files", async () => {
+    const binary = join(ROOT, "bin.dat");
+    const big = join(ROOT, "big.txt");
+    writeFileSync(binary, Buffer.from([65, 0, 66]));
+    writeFileSync(big, "x".repeat(2_000_001));
 
-    assert.equal(read.ok, false);
-  });
+    const binRead = await readArtifact(binary);
+    const bigRead = await readArtifact(big);
 
-  /** The reader holds every line in memory, so a huge file must be refused, not read. */
-  test("refuses a file over the size cap", async () => {
-    writeFileSync(join(VAULT, "big.md"), "x".repeat(2_000_001));
-
-    const read = await readArtifact(join(VAULT, "big.md"), VAULT);
-
-    assert.deepEqual(read, { ok: false, message: "big.md is too large to read here" });
+    assert.deepEqual(binRead, { ok: false, message: "bin.dat is not text" });
+    assert.deepEqual(bigRead, { ok: false, message: "big.txt is too large to read here" });
   });
 });
 
-describe("readList", () => {
+describe("readArtifactList", () => {
   /**
-   * The user decided the list shows plans, design docs and research
-   * notes, and never handoffs or reports, though a card's Log names them.
+   * Regent must poll `hub artifacts --json` (without `--all`), keep the
+   * caller's `own_session` name, preserve hub vs worker ownership and
+   * keep linked sibling parts.
    */
-  test("lists only plans, docs and research", async () => {
-    const log = [
-      "- 2026-12-30 note (retry-plan): Paused; handoff /state/handoffs/20261230-retry.md",
-      '- 2026-12-30 note (retry-plan): Report "report-retry-plan.md" and design "DESIGN-Retry.md"',
-    ].join("\n");
-    const card = { plans: ["[[DEMO-12 Retry uploads]]"], sections: { Notes: "[[RESEARCH-Retry limits]]", Log: log } };
+  test("parses hub artifacts JSON by session", async () => {
+    const calls = [];
+    const payload = {
+      own_session: "kanban-hub-9",
+      artifacts: [
+        {
+          id: "a2",
+          title: "Login diff",
+          kind: "diff",
+          path: "/state/hub/artifacts/a2.diff",
+          stored: true,
+          session: "kanban-hub-9",
+          owner: "hub",
+          card: "DEMO-12",
+          created_at: "2027-01-01T10:00:00Z",
+          updated_at: "2027-01-01T10:00:00Z",
+          modified_ms: 200,
+          missing: null,
+          parts: [],
+          decision: null,
+          waiting: true,
+        },
+        {
+          id: "a1",
+          title: "DEMO-12 Plan",
+          kind: "plan",
+          path: "/notes/DEMO-12 Plan.md",
+          stored: false,
+          session: "demo-12-plan",
+          owner: "worker",
+          card: "DEMO-12",
+          created_at: "2027-01-01T09:00:00Z",
+          updated_at: "2027-01-01T09:00:00Z",
+          modified_ms: 100,
+          missing: null,
+          parts: [{ title: "UI", path: "/notes/DEMO-12 Plan - UI.md" }],
+          decision: { state: "rejected", at: "2027-01-01T09:30:00Z", modified_ms: 90 },
+          waiting: true,
+        },
+      ],
+    };
     const exec = fakeExec((command, args) => {
-      if (command === "herdr") return agentList("demo-12-retry");
-      if (command === "card") return ok(JSON.stringify(card));
-      return findInVault(args);
+      calls.push([command, ...args]);
+      return ok(JSON.stringify(payload));
     });
 
-    const list = await readOnce(exec);
+    const list = await readArtifactList(exec);
 
-    const rows = list.sessions[0].artifacts.map((artifact) => `${artifact.kind} ${artifact.label}`);
-    assert.deepEqual(rows, ["plan DEMO-12 Retry uploads", "design Retry", "research Retry limits"]);
+    assert.deepEqual(calls, [["hub", "artifacts", "--json"]]);
+    assert.equal(list.ok, true);
+    assert.equal(list.ownSession, "kanban-hub-9");
+    assert.equal(list.sessions.length, 2);
+    assert.equal(list.sessions[0].owner, "hub");
+    assert.equal(list.sessions[0].artifacts[0].kind, "diff");
+    assert.equal(list.sessions[1].owner, "worker");
+    assert.equal(list.sessions[1].artifacts[0].parts[0].label, "UI");
   });
 
-  const partLinks = [
-    { id: "alone", notes: "[[DESIGN-Retry - UI]]" },
-    { id: "beside its doc", notes: "[[DESIGN-Retry - UI]] and [[DESIGN-Retry]]" },
-  ];
-  for (const { id, notes } of partLinks) {
-    /**
-     * A design doc's part pages must not each take a row, or one doc
-     * fills the list. A card that links a part page, alone or beside the
-     * doc, must give the doc's one row, with the part among its pages.
-     */
-    test(`folds a part linked ${id}`, async () => {
-      const card = { plans: [], sections: { Notes: notes } };
-      const exec = fakeExec((command, args) => {
-        if (command === "herdr") return agentList("demo-12-retry");
-        if (command === "card") return ok(JSON.stringify(card));
-        return findInVault(args);
-      });
+  /** A failed `hub artifacts` call must return a failure screen, never an empty list. */
+  test("fails when hub artifacts exits nonzero", async () => {
+    const exec = fakeExec(() => ({ stdout: "", stderr: "hub: corrupt store\n", code: 1, killed: false }));
 
-      const list = await readOnce(exec);
+    const list = await readArtifactList(exec);
 
-      const rows = list.sessions[0].artifacts.map((artifact) => [artifact.label, (artifact.parts ?? []).map((part) => part.label)]);
-      assert.deepEqual(rows, [["Retry", ["Retry - UI"]]]);
-    });
-  }
-
-  /**
-   * An agent often revises only a part page. The doc's row must take
-   * that page's change time, or a doc the user rejected never comes
-   * back for review.
-   */
-  test("dates a doc by its newest page", async () => {
-    const folder = mkdtempSync(join(ROOT, "doc-"));
-    const main = join(folder, "DESIGN-Cache.md");
-    const part = join(folder, "DESIGN-Cache - UI.md");
-    writeFileSync(main, "# Cache\n");
-    writeFileSync(part, "# UI\n");
-    utimesSync(main, new Date(2026, 0, 1), new Date(2026, 0, 1));
-    utimesSync(part, new Date(2026, 0, 2), new Date(2026, 0, 2));
-    const card = { plans: [], sections: { Notes: "[[DESIGN-Cache]]" } };
-    const exec = fakeExec((command) => {
-      if (command === "herdr") return agentList("demo-12-retry");
-      if (command === "card") return ok(JSON.stringify(card));
-      return ok(JSON.stringify({ status: "found", path: main }));
-    });
-
-    const list = await readOnce(exec);
-
-    assert.equal(list.sessions[0].artifacts[0].source.modified, new Date(2026, 0, 2).getTime());
-  });
-
-  const sessionFailures = [
-    { id: "herdr exits 1", answer: () => ({ stdout: "", stderr: "no herdr server\n", code: 1, killed: false }), step: "sessions", message: "no herdr server" },
-    {
-      id: "exec throws",
-      answer: () => {
-        throw new Error("disk gone");
-      },
-      step: "list",
-      message: "Error: disk gone",
-    },
-  ];
-  for (const { id, answer, step, message } of sessionFailures) {
-    /** A list read that fails must name its step, never show an empty list. */
-    test(`fails the list when ${id}`, async () => {
-      const list = await readOnce(fakeExec(answer));
-
-      assert.deepEqual(list, { ok: false, step, message });
-    });
-  }
-
-  const missingRows = [
-    { id: "card-exit-1", card: { stdout: "", stderr: "two notes have this key\n", code: 1, killed: false }, nobs: null, reason: "two notes have this key" },
-    { id: "nobs-not-found", card: null, nobs: ok('{"status":"not_found"}'), reason: "not found" },
-    { id: "nobs-ambiguous", card: null, nobs: ok('{"status":"ambiguous"}'), reason: "ambiguous name" },
-  ];
-  for (const { id, card, nobs, reason } of missingRows) {
-    /** One card or note that cannot be read must give one missing row, so the rest of the list still opens. */
-    test(`gives one missing row on ${id}`, async () => {
-      const exec = fakeExec((command) => {
-        if (command === "herdr") return agentList("demo-12-retry");
-        if (command === "card") return card ?? PLAN_CARD;
-        return nobs;
-      });
-
-      const list = await readOnce(exec);
-
-      const artifacts = list.sessions[0].artifacts;
-      assert.equal(artifacts.length, 1);
-      assert.deepEqual(artifacts[0].source, { kind: "missing", reason });
-    });
-  }
-});
-
-describe("readList sessions", () => {
-  /**
-   * Many workers' names hold no card key, and a parked session is not
-   * in Herdr at all. Without these cards their artifacts never list. An
-   * older report may name a card the worker has left.
-   */
-  test("takes cards from newest report and parked", async () => {
-    const run = mkdtempSync(join(ROOT, "run-"));
-    writeFileSync(join(run, "report-retry-helper.1100.read"), "Merged DEMO-12.\n");
-    writeFileSync(join(run, "report-retry-helper.md"), "DEMO-14 waits on the user's review.\n");
-    utimesSync(join(run, "report-retry-helper.1100.read"), new Date(2026, 0, 1), new Date(2026, 0, 1));
-    const places = makePlaces([{ name: "parked-docs", card: "DEMO-12" }]);
-    const exec = fakeExec((command, args) => (command === "herdr" ? agentList("retry-helper") : command === "card" ? PLAN_CARD : findInVault(args)));
-
-    const list = await makeArtifactReader(exec, places).readList(run, () => {}, false);
-
-    const cards = list.sessions.map((session) => [session.name, session.card]);
-    assert.deepEqual(cards, [
-      ["retry-helper", "DEMO-14"],
-      ["parked-docs", "DEMO-12"],
-    ]);
+    assert.deepEqual(list, { ok: false, step: "artifacts", message: "corrupt store" });
   });
 
   /**
-   * A research worker's card may link nothing, and its name holds no
-   * card key, so its report is the only record of the note it wrote.
-   * Prose that only looks like a note name must not add a row.
+   * Agent-supplied titles and missing reasons from `artifacts.json`
+   * must have terminal escape bytes cleaned before drawing or sending.
    */
-  test("lists found notes a report names", async () => {
-    const run = mkdtempSync(join(ROOT, "run-"));
-    const report = `Research note written: ${join(VAULT, "RESEARCH-Retry limits.md")}\nNext, a DESIGN-Retry follow-up.md\n`;
-    writeFileSync(join(run, "report-sync-research.md"), report);
-    const exec = fakeExec((command, args) => (command === "herdr" ? agentList("sync-research") : findInVault(args)));
+  test("cleans terminal controls from artifact labels", async () => {
+    const payload = {
+      own_session: "kanban-hub-9",
+      artifacts: [
+        {
+          id: "a1",
+          title: "Bad\x1b[31mTitle",
+          kind: "doc",
+          path: "/notes/a1.md",
+          stored: false,
+          session: "demo-1",
+          owner: "worker",
+          card: null,
+          modified_ms: 100,
+          missing: "gone\x1b[2J",
+          parts: [{ title: "Part\x1b[32m1", path: "/notes/a1 - p1.md" }],
+          decision: null,
+          waiting: true,
+        },
+      ],
+    };
+    const exec = fakeExec(() => ok(JSON.stringify(payload)));
 
-    const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
+    const list = await readArtifactList(exec);
 
-    const rows = list.sessions[0].artifacts.map((artifact) => [artifact.kind, artifact.label, artifact.source.path]);
-    assert.deepEqual(rows, [["research", "Retry limits", join(VAULT, "RESEARCH-Retry limits.md")]]);
-  });
-
-  const cardStates = [
-    { name: "lists a card waiting on an answer", stage: "Active", state: WAITS_ON_ANSWER, rows: 1 },
-    { name: "hides a card waiting on its worker", stage: "Active", state: { needs_owner: false, next: "WaitWorker" }, rows: 0 },
-    { name: "hides a card waiting on PR review", stage: "Active", state: { needs_owner: true, next: "ReviewPr" }, rows: 0 },
-    { name: "hides a Todo card", stage: "Todo", state: WAITS_ON_ANSWER, rows: 0 },
-  ];
-  for (const { name, stage, state, rows } of cardStates) {
-    /**
-     * Without this cut the list held every doc of every card, 176 rows on
-     * the hub's PC. A card lists its docs only in Draft or Active and
-     * while its next step is the user's, but not a pull request review.
-     */
-    test(name, async () => {
-      const exec = fakeExec((command, args) => {
-        if (command === "herdr") return agentList("demo-12-retry");
-        if (command === "card") return PLAN_CARD;
-        return findInVault(args);
-      });
-
-      const list = await readOnce(exec, makePlaces([], [{ key: "DEMO-12", stage, state }]));
-
-      assert.equal(list.sessions[0].artifacts.length, rows);
-    });
-  }
-
-  /**
-   * A parked record may name a card that no longer exists. Its `card
-   * show` fails every time, so a row for it would never go away.
-   */
-  test("hides a parked card the board lacks", async () => {
-    const exec = fakeExec((command, args) => {
-      if (command === "herdr") return agentList();
-      if (command === "card") return PLAN_CARD;
-      return findInVault(args);
-    });
-
-    const list = await readOnce(exec, makePlaces([{ name: "old-worker", card: "DEMO-99" }]));
-
-    assert.deepEqual(list.sessions[0].artifacts, []);
-  });
-
-  /**
-   * Many sessions share a card over its life, and each listed the same
-   * file, so one plan took a row per session. It must list once, under
-   * the session with the newest report, which is the one to answer.
-   */
-  test("lists a shared file under newest report", async () => {
-    const run = mkdtempSync(join(ROOT, "run-"));
-    writeFileSync(join(run, "report-demo-12-old.md"), "Plan written.\n");
-    writeFileSync(join(run, "report-demo-12-new.md"), "Plan revised.\n");
-    utimesSync(join(run, "report-demo-12-old.md"), new Date(2026, 0, 1), new Date(2026, 0, 1));
-    utimesSync(join(run, "report-demo-12-new.md"), new Date(2026, 0, 2), new Date(2026, 0, 2));
-    const exec = fakeExec((command, args) => {
-      if (command === "herdr") return agentList("demo-12-old", "demo-12-new");
-      if (command === "card") return PLAN_CARD;
-      return findInVault(args);
-    });
-
-    const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
-
-    const rows = list.sessions.map((session) => [session.name, session.artifacts.length]);
-    assert.deepEqual(rows, [
-      ["demo-12-new", 1],
-      ["demo-12-old", 0],
-    ]);
-  });
-
-  /**
-   * The user reviews only work still open, so a session whose card is
-   * done or dropped must list nothing, even when its report names a note.
-   */
-  test("lists nothing for a done card", async () => {
-    const run = mkdtempSync(join(ROOT, "run-"));
-    writeFileSync(join(run, "report-demo-15-retry.md"), `Research note written: ${join(VAULT, "RESEARCH-Retry limits.md")}\n`);
-    const exec = fakeExec((command, args) => {
-      if (command === "herdr") return agentList("demo-15-retry");
-      if (command === "card") return PLAN_CARD;
-      return findInVault(args);
-    });
-
-    const list = await makeArtifactReader(exec, makePlaces()).readList(run, () => {}, false);
-
-    assert.deepEqual(list.sessions[0].artifacts, []);
-  });
-
-  /** The list must not wait for its slowest card; the rows already read show first. */
-  test("streams rows before a slow card ends", async () => {
-    let releaseSlowCard;
-    const slowCard = new Promise((resolve) => (releaseSlowCard = resolve));
-    const exec = fakeExec(async (command, args) => {
-      if (command === "herdr") return agentList("demo-12-retry", "demo-14-cache");
-      if (command === "card" && args[1] === "DEMO-14") return slowCard.then(() => PLAN_CARD);
-      if (command === "card") return PLAN_CARD;
-      return findInVault(args);
-    });
-    let showPartial;
-    const partial = new Promise((resolve) => (showPartial = resolve));
-    const show = (progress) => (progress.sessionsLeft === 1 ? showPartial(progress) : undefined);
-
-    const reading = makeArtifactReader(exec, makePlaces()).readList(RUN, show, false);
-    const progress = await partial;
-    releaseSlowCard();
-    await reading;
-
-    const counts = progress.list.sessions.map((session) => session.artifacts.length);
-    assert.deepEqual(counts, [1, 0]);
-  });
-
-  /**
-   * Sessions that share a card, and a second open, must reuse the card
-   * already read without `card show`, which is what makes it fast. `r`
-   * must read it again.
-   */
-  test("reads each card key once unless fresh", async () => {
-    const cardReads = [];
-    const exec = fakeExec((command, args) => {
-      if (command === "herdr") return agentList("demo-12-retry", "demo-12-review");
-      if (command === "card") cardReads.push(args[1]);
-      return command === "card" ? PLAN_CARD : findInVault(args);
-    });
-    const reader = makeArtifactReader(exec, makePlaces());
-
-    await reader.readList(RUN, () => {}, false);
-    await reader.readList(RUN, () => {}, false);
-    const keptReads = [...cardReads];
-    await reader.readList(RUN, () => {}, true);
-
-    assert.deepEqual(keptReads, ["DEMO-12"]);
-    assert.deepEqual(cardReads, ["DEMO-12", "DEMO-12"]);
-  });
-
-  /**
-   * A timeout may not repeat, so a card whose read timed out must be read
-   * again on the next open. Kept, it would show a missing row until `r`.
-   */
-  test("retries a card that timed out", async () => {
-    const timedOut = { stdout: "", stderr: "", code: 1, killed: true };
-    let cardReads = 0;
-    const exec = fakeExec((command, args) => {
-      if (command === "herdr") return agentList("demo-12-retry");
-      if (command !== "card") return findInVault(args);
-      cardReads += 1;
-      return cardReads === 1 ? timedOut : PLAN_CARD;
-    });
-    const reader = makeArtifactReader(exec, makePlaces());
-
-    const first = await reader.readList(RUN, () => {}, false);
-    const second = await reader.readList(RUN, () => {}, false);
-
-    assert.deepEqual(first.sessions[0].artifacts[0].source, { kind: "missing", reason: "card show timed out" });
-    assert.equal(second.sessions[0].artifacts[0].label, "DEMO-12 Retry uploads");
+    assert.equal(list.ok, true);
+    const item = list.sessions[0].artifacts[0];
+    assert.equal(item.label, "Bad?[31mTitle");
+    assert.equal(item.source.reason, "gone?[2J");
+    assert.equal(item.parts[0].label, "Part?[32m1");
   });
 });
 
-describe("sendComment", () => {
-  const target = { session: "retry-plan", fileName: "DESIGN-Retry.md", scope: { kind: "file" }, text: "looks good" };
-
+describe("saveArtifactDecision", () => {
   /**
-   * The comment must reach the picked session as one argument, with
-   * `--run`, so no shell splits it and `hub send` finds the run.
+   * Decisions must go through `hub artifacts decide` with the file's
+   * change time so concurrent hubs lock and merge cleanly.
    */
-  test("sends one argv item with --run", async () => {
+  test("passes artifact id, decision and modified time", async () => {
     const calls = [];
     const exec = fakeExec((command, args) => {
       calls.push([command, ...args]);
-      return ok("sent retry-plan\n");
+      return ok("a1 rejected: Plan\n");
     });
 
-    await sendComment(target, RUN, exec);
+    const failure = await saveArtifactDecision(exec, "a1", "rejected", 1234.9);
 
-    assert.equal(calls.length, 1);
-    const [command, verb, session, message, flag, run] = calls[0];
-    assert.deepEqual([command, verb, session, flag, run], ["hub", "send", "retry-plan", "--run", RUN]);
-    assert.match(message, /^Regent: the user commented on your artifact\.\nArtifact: DESIGN-Retry\.md\n/);
+    assert.equal(failure, null);
+    assert.deepEqual(calls, [["hub", "artifacts", "decide", "a1", "rejected", "--modified-ms", "1234"]]);
+  });
+});
+
+describe("sendComment and sendDecision", () => {
+  /** Sample worker-owned comment target. */
+  const workerComment = {
+    artifactId: "a1",
+    title: "DEMO-12 Plan",
+    session: "demo-12-plan",
+    owner: "worker",
+    path: "/notes/DEMO-12 Plan.md",
+    fileName: "DEMO-12 Plan.md",
+    stored: false,
+    scope: { kind: "line", line: 4 },
+    text: "clarify step 2",
+  };
+
+  /**
+   * Artifacts added by this running hub must deliver straight into this
+   * hub's Pi chat without running `hub send`.
+   */
+  test("delivers same hub artifacts to hub chat", async () => {
+    const hubMessages = [];
+    const exec = fakeExec(() => {
+      throw new Error("should not run hub send");
+    });
+
+    const result = await sendComment(
+      { ...workerComment, owner: "hub", session: "kanban-hub-9" },
+      "kanban-hub-9",
+      null,
+      exec,
+      (text) => hubMessages.push(text),
+    );
+
+    assert.deepEqual(result, { outcome: "sent", line: "sent to the hub chat" });
+    assert.equal(hubMessages.length, 1);
+    assert.match(hubMessages[0], /^Regent: the user commented on an artifact in \/artifacts\./);
+  });
+
+  /**
+   * Because all hubs share one store, rejecting an artifact added by
+   * another running hub must reach that hub via `hub send`, not dump
+   * into the current hub's chat.
+   */
+  test("routes other hub decision via hub send", async () => {
+    const calls = [];
+    const exec = fakeExec((command, args) => {
+      calls.push([command, ...args]);
+      return ok("sent kanban-hub-1\n");
+    });
+
+    const result = await sendDecision(
+      { ...workerComment, owner: "hub", session: "kanban-hub-1", decision: "rejected" },
+      "auto-hub-2",
+      "/state/herdr-hub.abc",
+      exec,
+      () => {
+        throw new Error("must not deliver another hub's artifact to this chat");
+      },
+    );
+
+    assert.deepEqual(result, { outcome: "sent", line: "sent kanban-hub-1" });
+    assert.equal(calls[0][0], "hub");
+    assert.equal(calls[0][1], "send");
+    assert.equal(calls[0][2], "kanban-hub-1");
+  });
+
+  /**
+   * When a worker or old hub session closed after adding an artifact,
+   * `y`/`n` and comments must fall back to this hub's chat instead of
+   * trapping the item.
+   */
+  test("routes gone session decision to hub chat", async () => {
+    const hubMessages = [];
+    const exec = fakeExec(() => ({
+      stdout: "",
+      stderr: "hub: not sent demo-12-plan: the session is gone\n",
+      code: 1,
+      killed: false,
+    }));
+
+    const result = await sendDecision(
+      { ...workerComment, decision: "approved" },
+      "kanban-hub-9",
+      "/state/herdr-hub.abc",
+      exec,
+      (text) => hubMessages.push(text),
+    );
+
+    assert.deepEqual(result, { outcome: "sent", line: "session gone; sent to the hub chat" });
+    assert.equal(hubMessages.length, 1);
+    assert.match(hubMessages[0], /Session: demo-12-plan is gone, so regent sent this to you instead\./);
+  });
+
+  /**
+   * Active worker deliveries must pass `--run` and one message argument
+   * to `hub send` without touching the hub chat.
+   */
+  test("sends active worker comments via hub send", async () => {
+    const calls = [];
+    const exec = fakeExec((command, args) => {
+      calls.push([command, ...args]);
+      return ok("sent demo-12-plan\n");
+    });
+
+    const result = await sendComment(workerComment, "kanban-hub-9", "/state/herdr-hub.abc", exec, () => {
+      throw new Error("should not deliver to hub");
+    });
+
+    assert.deepEqual(result, { outcome: "sent", line: "sent demo-12-plan" });
+    assert.equal(calls[0][0], "hub");
+    assert.equal(calls[0][1], "send");
+    assert.equal(calls[0][2], "demo-12-plan");
+    assert.equal(calls[0][4], "--run");
+    assert.equal(calls[0][5], "/state/herdr-hub.abc");
   });
 
   /** Only `not-sent` may offer a retry. A throw may come after the send arrived, so it must read as `unsure`. */
-  test("reads a throw as unsure", async () => {
+  test("sendComment reads a throw as unsure", async () => {
     const exec = fakeExec(() => {
       throw new Error("exec gone");
     });
 
-    const result = await sendComment(target, RUN, exec);
+    const result = await sendComment(workerComment, "kanban-hub-9", "/state/herdr-hub.abc", exec, () => {});
 
     assert.equal(result.outcome, "unsure");
-  });
-});
-
-describe("sendDecision", () => {
-  /**
-   * A rejection must reach the picked session and say rejected, or that
-   * agent goes on with a plan the user turned down.
-   */
-  test("sends the rejection to the picked session", async () => {
-    const calls = [];
-    const exec = fakeExec((command, args) => {
-      calls.push(args);
-      return ok("sent retry-plan\n");
-    });
-
-    await sendDecision({ session: "retry-plan", fileName: "DEMO-12 Retry.md", decision: "rejected" }, RUN, exec);
-
-    const [, session, message] = calls[0];
-    assert.equal(session, "retry-plan");
-    assert.equal(message, "Regent: the user rejected your artifact.\nArtifact: DEMO-12 Retry.md\nDecision: rejected\nAnswer in your next report.");
   });
 });

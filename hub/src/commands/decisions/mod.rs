@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod approval;
+pub mod artifacts;
 pub mod ask;
 pub mod brief;
 pub mod goals;

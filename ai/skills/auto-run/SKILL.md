@@ -392,9 +392,10 @@ hub has sent its end brief; wait for that brief, then run it again.
    record what it loses as a known limit in the plan's notes.
    - A plan that changes the front hub's `rules.md` goes on its card
      with `hub ask --wait rule` in any run, so it waits even while the
-     user is away, and the question names the plan's path. The user
-     reads the plan and answers through the front hub; only a yes
-     lets it build.
+     user is away. The worker adds the plan to `/artifacts` and names
+     its title and path in the question, as `status-updates` and
+     `pr-loop.md` say. The user reads the plan and answers through
+     the front hub; only a yes lets it build.
    - The worker parks the pull request of each such question: it
      stops that pull request and its children until the answer
      comes, and keeps building other stacks. When the front hub

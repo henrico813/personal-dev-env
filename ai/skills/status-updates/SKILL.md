@@ -61,8 +61,10 @@ saves for `hub waiting` get these checks too. They add to the rule in
 - Quote what the question is about, with its file name when it is
   in a file: the sentence, the line, or the text you ask the user
   to approve, in `>` lines as Order says. The user answers on a
-  phone and cannot open the file. A line number, a count or a word
-  such as "something" is not a quote.
+  phone and cannot open the file. When the user needs the full file
+  too (15 lines or more), also add it with `hub artifacts add` and
+  name its title. A line number, a count or a word such as
+  "something" is not a quote.
 - Say what each choice changes and what it costs, in the detail
   that follows the choices.
 - Keep another session's words and quotes when you pass its
@@ -147,18 +149,31 @@ key against the numbers `hub waiting` prints.
 Each thing the user must open comes with its link, branch, worktree
 path or command. Say where to run each command.
 
-- For a plan or other file, give a command that opens that file
-  itself, such as `nvim <path>`. A command that opens the card or
-  board that links it does not count. Check that the file exists
-  with `test -f <path>`. Do not run `nvim` itself, since it waits
-  for keys.
-- Quote content the user must approve, such as a patch or a diff,
-  in the message itself, one `>` line per changed line. The user
-  answers from a phone and cannot open a file there, so a path or
-  command alone leaves nothing to approve. A `>` quote wraps on a
-  phone; a code block does not, and the checker refuses its long
-  lines. This content needs no command to open it; its path may
-  follow, to find it again later.
+- For text of 15 lines or more that the user should read or approve
+  (plans, diffs, pull request text, cards, design docs, research
+  notes or other files), add it to `/artifacts` with
+  `hub artifacts add <path>` (title defaults to the file name) or
+  `hub artifacts add - --title "<title>" --kind <kind>` (`--title`
+  is required for stdin; see `hub artifacts add --help`). Check exit
+  0, then name the printed title in `/artifacts`, where a Pi/regent
+  user reads and approves or rejects it with `y`/`n`.
+- Outside a Pi/regent session (plain sessions and OpenCode hubs,
+  which have no `/artifacts` screen), also give a command that opens
+  the file itself, such as `nvim <path>`. A command that opens a
+  card or board linking to the file does not count. Check that the
+  file exists with `test -f <path>`, and never run `nvim` itself,
+  since it waits for keys.
+- For text under 15 lines, do not add it to `/artifacts`: write
+  read-only text straight in the message, and quote every changed
+  line of approval text (such as a short patch or diff) in `>` lines.
+- Quote content the user must approve in the message itself, one `>`
+  line per changed line, whenever it is under 15 lines or you are
+  outside a Pi/regent session. Outside `/artifacts`, the user cannot
+  open a file on a phone, so a path or command alone leaves nothing
+  to approve. A `>` quote wraps on a phone; a code block does not,
+  and the update checker (`scripts/check_update.py`, see Review
+  before sending) refuses its long lines. Its path may follow, to
+  find it again later.
 
 ## Real results
 
@@ -211,9 +226,11 @@ message, fix each miss, and send it only when every check passes:
    ```
 
 3. A new reader knows every label in the update.
-4. The user's actions come early, each with its link. Each file's
-   command opens that file, not its card. Content to approve is
-   quoted in the message, not only linked.
+4. The user's actions come early, each with its link. Text of 15
+   lines or more is added with `hub artifacts add` and named for
+   `/artifacts` (with an open command too outside a Pi/regent
+   session). Approval text under 15 lines, or outside a Pi/regent
+   session, is quoted in `>` lines, not only linked.
 5. Every question and approval still waiting is in the update, and
    each question is in the short form and passed "Check a question
    before you ask it". Held questions show only as a count, as

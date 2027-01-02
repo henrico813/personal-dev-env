@@ -13,10 +13,10 @@
  * on the user's review. It repairs the session files after
  * a failed write, such as on a full disk. It draws Pi's `/tree` screen over the
  * whole terminal, so the selected row stays in view on a phone. `/artifacts`
- * lists the plans, design docs and research notes that the sessions' cards
- * or reports name and that wait on the user's review, once each and only on
- * cards that wait on the user. It shows one as Pi shows markdown, and sends
- * that session an approval, a rejection or a comment.
+ * lists any text or file an agent added with `hub artifacts add` that waits
+ * on the user's review. It shows diffs in diff colors, code verbatim and
+ * markdown as Pi renders chat, and sends approvals, rejections or comments
+ * to the worker or the hub chat.
  * Load it with `pi -ne -e <path>/index.ts`.
  * Read this file first, since it registers each part of the extension.
  */

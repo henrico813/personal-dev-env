@@ -267,8 +267,10 @@ always runs first.
 In any run, a plan that changes the front hub's `rules.md` waits for
 the user's plan review before build, since no pull request shows that
 file. The worker never writes that file. Report it to the hub as a
-question with the plan's path, and
-park that pull request and its children; keep building other stacks.
+question naming the plan's `/artifacts` title (added with
+`hub artifacts add`, as `status-updates` says) and the plan's path.
+Then park that pull request and its children; keep building other
+stacks.
 To park a pull request is to stop it and its children until the hub
 sends the answer, with NEXT set to `parked until the hub answers`.
 

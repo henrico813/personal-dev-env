@@ -34,7 +34,7 @@ pub(super) fn save_snapshot(state_folder: &Path, queue: &BoardReading) -> Result
 
 /// Returns the read saved in `state_folder`, or `None` when there is
 /// none or it no longer parses, as after an update that changed `BoardReading`.
-pub(super) fn load_snapshot(state_folder: &Path) -> Option<BoardReading> {
+pub(crate) fn load_snapshot(state_folder: &Path) -> Option<BoardReading> {
     let text = fs::read_to_string(state_folder.join(SNAPSHOT_FILE)).ok()?;
     serde_json::from_str(&text).ok()
 }

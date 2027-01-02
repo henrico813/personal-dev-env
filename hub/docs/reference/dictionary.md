@@ -29,7 +29,7 @@ folder under `src/` and one folder under `src/commands/`.
 | sessions | Starting, launching, tracking, parking, handing off and closing agent sessions in Herdr. |
 | messages | Text between the hub and its workers: messages, held messages, reports and notes. |
 | watch | The watchers, which check jobs and events, notice what needs the hub or the user and wake them. |
-| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules, approval requests and proposals. |
+| decisions | What waits on the user, and what the user decided: questions, the brief, picks, rules, approval requests, proposals and artifacts. |
 | presence | Whether the user is away or back. |
 | auto | Auto runs, which build approved cards without the user. |
 | board | The full-screen view of cards, questions, pull requests and sessions. |
@@ -142,6 +142,7 @@ folder under `src/` and one folder under `src/commands/`.
 | rule | One line of `rules.md`, a standing decision. `hub rules` changes one only after the user approves. |
 | approval request | A saved action, such as a pull request merge, that waits for the user's approval. `hub requests` lists them. |
 | brief | `hub brief`, everything that waits on the user. |
+| artifact | Any UTF-8 text or file an agent puts in `~/.local/state/pde/hub/artifacts.json` with `hub artifacts add` for the user to read, approve, reject or comment on in regent's `/artifacts`. |
 
 ## Presence
 

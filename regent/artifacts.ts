@@ -1,43 +1,61 @@
 /**
  * Pure state for `/artifacts`, with the artifact types, the list rows, word
- * wrapping, the key rules, the comment and decision messages and `hub send`
- * results. It imports nothing from Pi, so `node --test` loads it directly.
- * Start with `pressScreenKey`, which every key goes through.
+ * wrapping, the key rules, session decision tracking, the comment and
+ * decision messages and `hub send` results. It imports nothing from Pi, so
+ * `node --test` loads it directly. Start with `pressScreenKey`,
+ * `applyDecisionResult` and `createArtifactSession`.
  */
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
 
-/** A kind of vault note that a session's card or reports link or name. */
-export type ArtifactKind = "plan" | "design" | "research";
+/** Any short kind label an agent gave `hub artifacts add`, such as `plan`, `diff`, `pr`, `card` or `doc`. */
+export type ArtifactKind = string;
 
-/** One note that a session's card or reports link or name. */
+/** Whether an artifact came from a hub session or a worker session. */
+export type ArtifactOwner = "hub" | "worker";
+
+/** How the reader draws an artifact's lines. */
+export type RenderMode = "diff" | "plain" | "markdown";
+
+/** One artifact from `hub artifacts`, either a readable file or a missing row. */
 export interface Artifact {
+  /** Hub-assigned ID, such as `a3`. */
+  id: string;
   kind: ArtifactKind;
-  /** The note name, without a `DESIGN-` or `RESEARCH-` prefix. */
+  /** The display title shown in the list and reader. */
   label: string;
   /**
-   * Where the file is, or why the row cannot be opened. `modified` is the
-   * file's last change in milliseconds since 1970, which each list read
-   * gets from `stat`. It is left out when `stat` failed.
+   * Where the file is, or why the row cannot be opened. `stored` is true
+   * when `hub` saved piped stdin into its own bodies folder. `modified`
+   * is `modified_ms` from `hub artifacts --json`, left out when the hub
+   * could not read the file.
    */
-  source: { kind: "file"; path: string; modified?: number } | { kind: "missing"; reason: string };
+  source: { kind: "file"; path: string; stored: boolean; modified?: number } | { kind: "missing"; reason: string };
   /**
-   * A design doc's or research note's part pages, such as `Retry - UI`,
-   * in the order its main page links them. They have no row of their
-   * own and do not count; the reader shows them after the main page.
-   * For a doc's row, `modified` is the newest change of any of its pages.
+   * Linked sibling part pages, such as `Guide - UI.md`, in the order
+   * the main page links them. They have no row of their own and do not
+   * count; the reader shows them after the main page. For a doc's row,
+   * `modified` is the newest change of any of its pages.
    */
   parts?: Artifact[];
+  /** Saved decision from `hub artifacts`, or null while undecided. */
+  decision: SavedDecision | null;
+  /** True when the artifact still waits on the user's review. */
+  waiting: boolean;
 }
 
-/** A session with the notes its card or reports link or name. */
+/** A session (or the hub itself) with the artifacts it added. */
 export interface SessionArtifacts {
+  /** Display heading, either the session name or `hub` when unowned. */
   name: string;
+  /** Owning Herdr agent name, or null when added outside Herdr. */
+  session: string | null;
+  owner: ArtifactOwner;
   card: string | null;
   artifacts: Artifact[];
 }
 
 /** The step that stopped the list, which the failure screen names. */
-export type FailureStep = "run" | "sessions" | "list";
+export type FailureStep = "artifacts" | "list";
 
 /** A read that stopped the list. A failure is never shown as an empty list. */
 export interface Failure {
@@ -46,87 +64,62 @@ export interface Failure {
   message: string;
 }
 
-/** Either every session with its artifacts, or the read that failed. */
-export type ArtifactList = { ok: true; sessions: SessionArtifacts[] } | Failure;
+/** Either every session with its artifacts and the caller's own hub name, or the read that failed. */
+export type ArtifactList = { ok: true; ownSession: string | null; sessions: SessionArtifacts[] } | Failure;
 
-/** A link such as `[[DESIGN-Retry uploads|design]]`, in any section of a card. */
-const DOC_LINK = /\[\[((?:DESIGN|RESEARCH)-[^\]|#\\\n]+)/g;
-/** A name in quotes or backticks, such as `"RESEARCH-Retry limits.md"`, in a card's Log or a report. */
-const LOG_DOC_NAME = /["`]((?:DESIGN|RESEARCH)-[^"`\n]+?)(?:\.md)?["`]/g;
-/**
- * A file name after a slash or a space, such as the end of
- * `/notes/RESEARCH-Retry limits.md`. A name stops before another prefix,
- * so `DESIGN-A and RESEARCH-B.md` gives only `RESEARCH-B`.
- */
-const DOC_FILE = /(?:^|[\s/(])((?:DESIGN|RESEARCH)-(?:(?!(?:DESIGN|RESEARCH)-)[^\n"`/\\\]|#])+?)\.md\b/gm;
+/** Markdown kinds that render through Pi's Markdown component even when saved as `.txt`. */
+const MARKDOWN_KINDS = new Set(["plan", "doc", "design", "research", "pr", "card"]);
 
-/**
- * Returns each distinct design or research note name a card links in
- * any section, or names in quotes in its Log, in the card's order. The
- * Log may name a note without a link, since `card note` writes plain text.
- */
-export function parseDocNames(sections: Record<string, string>): string[] {
-  const names = Object.entries(sections).flatMap(([heading, text]) => {
-    const linked = [...text.matchAll(DOC_LINK)].map((match) => match[1].trim());
-    const named = heading === "Log" ? [...text.matchAll(LOG_DOC_NAME)].map((match) => match[1].trim()) : [];
-    return [...linked, ...named];
-  });
-  return [...new Set(names)];
-}
+/** Code and structured text extensions that wrap verbatim instead of reflowing as markdown. */
+const PLAIN_EXTENSIONS = new Set([
+  ".c",
+  ".cjs",
+  ".conf",
+  ".cpp",
+  ".css",
+  ".go",
+  ".h",
+  ".hcl",
+  ".html",
+  ".ini",
+  ".java",
+  ".js",
+  ".json",
+  ".jsx",
+  ".mjs",
+  ".nix",
+  ".py",
+  ".rs",
+  ".sh",
+  ".sql",
+  ".tf",
+  ".toml",
+  ".ts",
+  ".tsx",
+  ".txt",
+  ".xml",
+  ".yaml",
+  ".yml",
+]);
 
-/**
- * Returns each distinct design or research note name a session's report
- * names, in the order the text first names it. A report may link a
- * note, quote its name, or give its full path, such as `Research note
- * written: /vault/Projects/RESEARCH-Retry limits.md`.
- */
-export function parseReportNoteNames(text: string): string[] {
-  const found = [DOC_LINK, LOG_DOC_NAME, DOC_FILE].flatMap((pattern) =>
-    [...text.matchAll(pattern)].map((match) => ({ at: match.index, name: match[1].trim() })),
-  );
-  found.sort((a, b) => a.at - b.at);
-  return [...new Set(found.map((note) => note.name))];
-}
-
-/** Returns a note's kind from its name prefix, such as `design` for `DESIGN-Retry uploads`. */
-export function readNoteKind(name: string): ArtifactKind {
-  if (name.startsWith("DESIGN-")) return "design";
-  if (name.startsWith("RESEARCH-")) return "research";
-  return "plan";
-}
-
-/** Returns a note name without its `DESIGN-` or `RESEARCH-` prefix, since the kind column shows it. */
-export function makeNoteLabel(name: string): string {
-  return name.replace(/^(?:DESIGN|RESEARCH)-/, "");
-}
-
-/**
- * Orders the part pages of a doc, such as `DESIGN-Retry - UI`, by where
- * the main page first links each one. Parts the main page never links
- * come last, by name.
- */
-export function orderDocParts(parts: string[], mainLines: string[]): string[] {
-  const mainText = mainLines.join("\n");
-  const linkAt = (part: string): number => {
-    const at = mainText.indexOf(`[[${part}`);
-    return at === -1 ? Number.MAX_SAFE_INTEGER : at;
-  };
-  return [...parts].sort((a, b) => linkAt(a) - linkAt(b) || a.localeCompare(b));
-}
-
-/** Returns the note name in a card's plan link, such as `DEMO-12 Retry uploads` for `[[DEMO-12 Retry uploads|plan]]`. */
-export function readPlanName(link: string): string {
-  return link
-    .replace(/^\[\[/, "")
-    .replace(/\]\]$/, "")
-    .replace(/[|#].*$/, "")
-    .trim();
+/** Picks how the reader draws an artifact, keeping diffs colored and plain text or code verbatim. */
+export function pickRenderMode(kind: ArtifactKind, fileName: string): RenderMode {
+  const loweredKind = kind.toLowerCase();
+  const ending = extname(fileName).toLowerCase();
+  const isDiffKind = loweredKind === "diff";
+  const isDiffFile = ending === ".diff" || ending === ".patch";
+  if (isDiffKind || isDiffFile) return "diff";
+  const isMarkdownFile = ending === ".md" || ending === ".markdown";
+  const isTextKind = loweredKind === "text" && !isMarkdownFile;
+  const isPlainFile = PLAIN_EXTENSIONS.has(ending) && !MARKDOWN_KINDS.has(loweredKind);
+  if (isTextKind || isPlainFile) return "plain";
+  return "markdown";
 }
 
 /** One row of the artifacts list. It is a session heading or an artifact under one. */
 export type ListRow =
-  | { kind: "session"; name: string; card: string | null }
-  | { kind: "artifact"; session: string; artifact: Artifact };
+  | { kind: "session"; name: string; session: string | null; owner: ArtifactOwner; card: string | null }
+  | { kind: "artifact"; name: string; session: string | null; owner: ArtifactOwner; artifact: Artifact };
 
 /**
  * Flattens sessions into rows, the most recently changed file first, with
@@ -141,13 +134,13 @@ export function flattenSessions(sessions: SessionArtifacts[]): ListRow[] {
   const rows: ListRow[] = [];
   for (const [at, { session, artifact }] of items.entries()) {
     const isNewRun = items[at - 1]?.session !== session;
-    if (isNewRun) rows.push({ kind: "session", name: session.name, card: session.card });
-    rows.push({ kind: "artifact", session: session.name, artifact });
+    if (isNewRun) rows.push({ kind: "session", name: session.name, session: session.session, owner: session.owner, card: session.card });
+    rows.push({ kind: "artifact", name: session.name, session: session.session, owner: session.owner, artifact });
   }
   return rows;
 }
 
-/** A saved approval or rejection of one file. */
+/** A saved approval or rejection of one artifact. */
 export interface SavedDecision {
   decision: Decision;
   /** When the user decided, in milliseconds since 1970. */
@@ -157,36 +150,38 @@ export interface SavedDecision {
 }
 
 /**
- * Reports whether a saved decision still covers a file. An approval
- * covers it for good. A rejection covers it until the file changes, so
- * a file its agent revised waits on the user's review again.
- */
-export function isStillDecided(saved: SavedDecision, modified: number | undefined): boolean {
-  if (saved.decision === "approved") return true;
-  return modified === undefined || modified === saved.modified;
-}
-
-/**
- * Leaves out each file that a saved decision still covers, so the list
- * holds only what waits on the user's review. `findSaved` gives the
- * decision on a path, or undefined. A decision made at `cutoff` or later
- * hides nothing, so a row the user decides while the screen is open
- * stays in view until the next list. Missing rows stay.
+ * Keeps artifacts that still wait on the user's review, plus any item
+ * decided at `cutoff` or later so a row the user decides while the
+ * screen is open stays in view until the next list.
  */
 export function keepWaitingArtifacts(
   sessions: SessionArtifacts[],
-  findSaved: (path: string) => SavedDecision | undefined,
   cutoff = Number.POSITIVE_INFINITY,
 ): SessionArtifacts[] {
   const isWaiting = (artifact: Artifact): boolean => {
-    if (artifact.source.kind !== "file") return true;
-    const saved = findSaved(artifact.source.path);
-    if (saved === undefined) return true;
-    const isDecidedSinceCutoff = saved.at >= cutoff;
-    const isCovered = isStillDecided(saved, artifact.source.modified);
-    return isDecidedSinceCutoff || !isCovered;
+    if (artifact.waiting) return true;
+    const saved = artifact.decision;
+    if (saved === null) return true;
+    return saved.at >= cutoff;
   };
   return sessions.map((session) => ({ ...session, artifacts: session.artifacts.filter(isWaiting) }));
+}
+
+/**
+ * Updates one artifact's decision in memory right after `hub artifacts
+ * decide` succeeds, so the open screen and the yellow count drop at once.
+ */
+export function applyLocalDecision(
+  sessions: SessionArtifacts[],
+  artifactId: string,
+  saved: SavedDecision,
+): SessionArtifacts[] {
+  return sessions.map((session) => ({
+    ...session,
+    artifacts: session.artifacts.map((artifact) =>
+      artifact.id === artifactId ? { ...artifact, decision: saved, waiting: false } : artifact,
+    ),
+  }));
 }
 
 /** Counts the file rows of sessions, the number the yellow count shows. Missing rows do not count. */
@@ -205,23 +200,32 @@ export interface ListState {
   rows: ListRow[];
   /** The index in `rows` of the selected artifact row, or -1 when the list is empty. */
   selected: number;
-  /** True once the user moved the selection. Until then the newest artifact stays selected as rows arrive. */
+  /** True once the user moved the selection. Until then the newest artifact stays selected as reloads arrive. */
   moved: boolean;
-  readError: { session: string; artifact: Artifact; message: string } | null;
+  readError: { name: string; session: string | null; owner: ArtifactOwner; artifact: Artifact; message: string } | null;
   notice: Notice | null;
 }
 
-/** Makes the list state with the first artifact selected. */
+/** Reports whether a list row is an artifact still waiting on review. */
+function isWaitingRow(row: ListRow): boolean {
+  const isArtifact = row.kind === "artifact";
+  return isArtifact && row.artifact.waiting;
+}
+
+/** Makes the list state with the first waiting artifact selected, or the first artifact when none waits. */
 export function makeListState(sessions: SessionArtifacts[]): ListState {
   const rows = flattenSessions(sessions);
-  return { rows, selected: rows.findIndex((row) => row.kind === "artifact"), moved: false, readError: null, notice: null };
+  const firstWaiting = rows.findIndex(isWaitingRow);
+  const firstArtifact = rows.findIndex((row) => row.kind === "artifact");
+  const selected = firstWaiting !== -1 ? firstWaiting : firstArtifact;
+  return { rows, selected, moved: false, readError: null, notice: null };
 }
 
 /**
- * Puts newer rows in the list, as each card read ends. After the user
- * moved, it keeps the same artifact selected, so a row that arrives
- * above it never moves the user's place. Before that, or when the
- * selected row is gone, it selects the first artifact.
+ * Puts a newer list in place when a read ends. After the user moved, it
+ * keeps the same artifact selected, so a row that arrives above it never
+ * moves the user's place. Before that, or when the selected row is gone,
+ * it selects the first artifact.
  */
 export function refreshListState(list: ListState, sessions: SessionArtifacts[]): ListState {
   const fresh = makeListState(sessions);
@@ -229,8 +233,7 @@ export function refreshListState(list: ListState, sessions: SessionArtifacts[]):
   const kept = { readError: list.readError, notice: list.notice, moved: list.moved };
   const isArtifactSelected = old?.kind === "artifact";
   if (!list.moved || !isArtifactSelected) return { ...fresh, ...kept };
-  const isSameRow = (row: ListRow): boolean =>
-    row.kind === "artifact" && row.session === old.session && row.artifact.label === old.artifact.label && row.artifact.kind === old.artifact.kind;
+  const isSameRow = (row: ListRow): boolean => row.kind === "artifact" && row.artifact.id === old.artifact.id;
   const at = fresh.rows.findIndex(isSameRow);
   return { ...fresh, ...kept, selected: at === -1 ? fresh.selected : at };
 }
@@ -247,8 +250,8 @@ export type DocKey =
 
 /**
  * The reader's body height in rows, and how it lays out an artifact's
- * lines at the current width. The screen renders markdown as Pi shows
- * agent output; a test may pass `wrapSourceLines`.
+ * lines at the current width. The screen draws each artifact in its
+ * render mode; a test may pass `wrapSourceLines`.
  */
 export interface Viewport {
   rows: number;
@@ -355,10 +358,15 @@ export function fenceFrontMatter(lines: string[]): string[] {
 /** Where a comment points, at one source line or at the whole file. */
 export type CommentScope = { kind: "line"; line: number } | { kind: "file" };
 
-/** A comment, with the artifact's file name and the session whose row the user picked. */
+/** A comment, with the artifact identity, owner and session. */
 export interface CommentTarget {
-  session: string;
+  artifactId: string;
+  title: string;
+  session: string | null;
+  owner: ArtifactOwner;
+  path: string;
   fileName: string;
+  stored: boolean;
   scope: CommentScope;
   text: string;
 }
@@ -368,28 +376,49 @@ export const COMMENT_FIRST_LINE = "Regent: the user commented on your artifact."
 
 /**
  * Builds the text that `hub send` delivers, or returns null for a blank
- * comment. It holds no artifact text and no folder, only the file name.
+ * comment. Includes `hub artifacts show` for stdin bodies so the agent
+ * can read exact line numbers back.
  */
 export function buildCommentMessage(target: CommentTarget): string | null {
   const text = target.text.trim();
   if (text === "") return null;
   const scope = target.scope.kind === "line" ? `line ${target.scope.line}` : "whole file";
-  return [
-    COMMENT_FIRST_LINE,
-    `Artifact: ${target.fileName}`,
-    `Scope: ${scope}`,
-    `Comment: ${text}`,
-    "Answer in your next report.",
-  ].join("\n");
+  const lines = [COMMENT_FIRST_LINE, `Artifact: ${target.artifactId} (${target.title})`, `File: ${target.fileName}`];
+  if (target.stored) lines.push(`Read with: hub artifacts show ${target.artifactId}`);
+  lines.push(`Scope: ${scope}`, `Comment: ${text}`, "Answer in your next report.");
+  return lines.join("\n");
+}
+
+/**
+ * Builds the text delivered to this hub's Pi chat for a same-hub or
+ * unowned artifact, or when another session is gone. Returns null when blank.
+ */
+export function buildHubCommentMessage(target: CommentTarget, goneSession?: string): string | null {
+  const text = target.text.trim();
+  if (text === "") return null;
+  const scope = target.scope.kind === "line" ? `line ${target.scope.line}` : "whole file";
+  const lines = [
+    "Regent: the user commented on an artifact in /artifacts.",
+    `Artifact: ${target.artifactId} (${target.title})`,
+    `File: ${target.path}`,
+  ];
+  if (goneSession !== undefined) lines.push(`Session: ${goneSession} is gone, so regent sent this to you instead.`);
+  lines.push(`Scope: ${scope}`, `Comment: ${text}`);
+  return lines.join("\n");
 }
 
 /** What the user decided about an artifact with `y` or `n`. */
 export type Decision = "approved" | "rejected";
 
-/** A decision, with the artifact's file name and the session whose row the user picked. */
+/** A decision, with the artifact identity, owner and session. */
 export interface DecisionTarget {
-  session: string;
+  artifactId: string;
+  title: string;
+  session: string | null;
+  owner: ArtifactOwner;
+  path: string;
   fileName: string;
+  stored: boolean;
   decision: Decision;
 }
 
@@ -397,14 +426,27 @@ export interface DecisionTarget {
 export function buildDecisionMessage(target: DecisionTarget): string {
   return [
     `Regent: the user ${target.decision} your artifact.`,
-    `Artifact: ${target.fileName}`,
+    `Artifact: ${target.artifactId} (${target.title})`,
+    `File: ${target.fileName}`,
     `Decision: ${target.decision}`,
     "Answer in your next report.",
   ].join("\n");
 }
 
+/** Builds the text delivered to this hub's Pi chat for an approval or a rejection. */
+export function buildHubDecisionMessage(target: DecisionTarget, goneSession?: string): string {
+  const lines = [
+    `Regent: the user ${target.decision} an artifact in /artifacts.`,
+    `Artifact: ${target.artifactId} (${target.title})`,
+    `File: ${target.path}`,
+  ];
+  if (goneSession !== undefined) lines.push(`Session: ${goneSession} is gone, so regent sent this to you instead.`);
+  lines.push(`Decision: ${target.decision}`);
+  return lines.join("\n");
+}
+
 /** Returns the notice the screen shows for a send, the hub's line in green after `sent` and red otherwise. */
-export function makeSendNotice(result: SendResult): Notice {
+function makeSendNotice(result: SendResult): Notice {
   return { text: result.line, tone: result.outcome === "sent" ? "done" : "problem" };
 }
 
@@ -466,11 +508,17 @@ export interface CommentBox {
 
 /** An open artifact, with its lines, the cursor and an open comment box. */
 export interface OpenArtifact {
-  session: string;
+  /** Display heading of the session, or `hub` when unowned. */
+  name: string;
+  /** Owning Herdr agent name, or null when unowned. */
+  session: string | null;
+  owner: ArtifactOwner;
   /** The list row's artifact, which `y` and `n` decide on every page of a doc. */
   artifact: Artifact;
   /** The page on screen, 0 for `artifact` and 1 or more for one of its parts. */
   page: number;
+  /** The full path of the page on screen. */
+  path: string;
   /** The file name of the page on screen, which a comment names. */
   fileName: string;
   /** The lines of the page on screen. */
@@ -496,9 +544,9 @@ export type Effect =
   | { kind: "none" }
   | { kind: "close" }
   | { kind: "reload" }
-  | { kind: "load"; session: string; artifact: Artifact }
+  | { kind: "load"; name: string; session: string | null; owner: ArtifactOwner; artifact: Artifact }
   | { kind: "send"; target: CommentTarget }
-  | { kind: "decide"; session: string; artifact: Artifact; target: DecisionTarget }
+  | { kind: "decide"; session: string | null; artifact: Artifact; target: DecisionTarget }
   | { kind: "edit"; artifact: Artifact }
   | { kind: "turn"; page: number; artifact: Artifact };
 
@@ -557,22 +605,30 @@ function pressListKey(shown: ListState, key: DocKey, viewport: Viewport): KeyRes
   if (letter === "r") {
     const failed = list.readError;
     if (failed === null) return stay(list, { kind: "reload" });
-    return stay(list, { kind: "load", session: failed.session, artifact: failed.artifact });
+    return stay(list, { kind: "load", name: failed.name, session: failed.session, owner: failed.owner, artifact: failed.artifact });
   }
   const row = list.rows[list.selected];
-  const isFileRow = row?.kind === "artifact" && row.artifact.source.kind === "file";
+  const isArtifactRow = row?.kind === "artifact";
+  const isFileRow = isArtifactRow && row.artifact.source.kind === "file";
   if (!isFileRow) return stay(list);
-  if (key.name === "enter") return stay({ ...list, readError: null }, { kind: "load", session: row.session, artifact: row.artifact });
+  if (key.name === "enter") return stay({ ...list, readError: null }, { kind: "load", name: row.name, session: row.session, owner: row.owner, artifact: row.artifact });
   if (key.name === "editor") return stay(list, { kind: "edit", artifact: row.artifact });
   const decision = DECISION_LETTERS[letter ?? ""];
-  if (decision !== undefined) return stay(list, makeDecideEffect(row.session, row.artifact, decision));
+  if (decision !== undefined) return stay(list, makeDecideEffect(row.session, row.owner, row.artifact, decision));
   return stay(list);
 }
 
 /** Asks to send a decision on a file artifact to the session whose row the user picked. */
-function makeDecideEffect(session: string, artifact: Artifact, decision: Decision): Effect {
+function makeDecideEffect(session: string | null, owner: ArtifactOwner, artifact: Artifact, decision: Decision): Effect {
+  const path = artifact.source.kind === "file" ? artifact.source.path : artifact.label;
   const fileName = artifact.source.kind === "file" ? basename(artifact.source.path) : artifact.label;
-  return { kind: "decide", session, artifact, target: { session, fileName, decision } };
+  const stored = artifact.source.kind === "file" ? artifact.source.stored : false;
+  return {
+    kind: "decide",
+    session,
+    artifact,
+    target: { artifactId: artifact.id, title: artifact.label, session, owner, path, fileName, stored, decision },
+  };
 }
 
 /** Selects the row at `selected`. Only a real change counts as the user's move, so a key at either end keeps the newest row selected. */
@@ -612,12 +668,23 @@ function pageArtifactRow(list: ListState, direction: 1 | -1, page: number): numb
 }
 
 /** Opens the reader on an artifact's lines, with the cursor on line 1. */
-export function openReader(list: ListState, session: string, artifact: Artifact, fileName: string, lines: string[]): Screen {
+export function openReader(
+  list: ListState,
+  name: string,
+  session: string | null,
+  owner: ArtifactOwner,
+  artifact: Artifact,
+  path: string,
+  lines: string[],
+): Screen {
   const doc: OpenArtifact = {
+    name,
     session,
+    owner,
     artifact,
     page: 0,
-    fileName,
+    path,
+    fileName: basename(path),
     lines,
     cursor: { line: 1, row: 0 },
     comment: null,
@@ -627,8 +694,8 @@ export function openReader(list: ListState, session: string, artifact: Artifact,
 }
 
 /** Shows another page of the open doc, read after a `turn` effect, with the cursor on line 1. */
-export function showReaderPage(doc: OpenArtifact, page: number, fileName: string, lines: string[]): OpenArtifact {
-  return { ...doc, page, fileName, lines, cursor: { line: 1, row: 0 }, comment: null, notice: null };
+export function showReaderPage(doc: OpenArtifact, page: number, path: string, lines: string[]): OpenArtifact {
+  return { ...doc, page, path, fileName: basename(path), lines, cursor: { line: 1, row: 0 }, comment: null, notice: null };
 }
 
 /** The way each letter turns a doc's pages in the reader. */
@@ -647,7 +714,7 @@ function pressReaderKey(screen: Screen & { kind: "reader" }, key: DocKey, viewpo
   if (key.name === "escape") return { screen: { kind: "list", list: screen.list }, effect: NONE };
   if (key.name === "editor") return stay(doc, { kind: "edit", artifact: pages[doc.page] ?? doc.artifact });
   const decision = DECISION_LETTERS[letter ?? ""];
-  if (decision !== undefined) return stay(doc, makeDecideEffect(doc.session, doc.artifact, decision));
+  if (decision !== undefined) return stay(doc, makeDecideEffect(doc.session, doc.owner, doc.artifact, decision));
   const turn = TURN_DIRECTIONS[letter ?? ""];
   if (turn !== undefined) {
     if (pages.length < 2) return stay(doc);
@@ -702,15 +769,307 @@ function pressCommentKey(screen: Screen & { kind: "reader" }, box: CommentBox, k
 
 /** Asks to send the box's comment, or does nothing for a blank one. */
 function sendBox(screen: Screen & { kind: "reader" }, box: CommentBox): KeyResult {
+  const stored = screen.doc.artifact.source.kind === "file" ? screen.doc.artifact.source.stored : false;
   const target: CommentTarget = {
+    artifactId: screen.doc.artifact.id,
+    title: screen.doc.artifact.label,
     session: screen.doc.session,
+    owner: screen.doc.owner,
+    path: screen.doc.path,
     fileName: screen.doc.fileName,
+    stored,
     scope: box.scope,
     text: box.text,
   };
   if (buildCommentMessage(target) === null) return { screen, effect: NONE };
   const sending: CommentBox = { ...box, editable: false, sending: true, sendFailure: null };
   return { screen: { ...screen, doc: { ...screen.doc, comment: sending } }, effect: { kind: "send", target } };
+}
+
+/** Whether a list read opens `/artifacts`, refreshes after a decision, or reloads via `r`. */
+export type ListReadMode = "open" | "refresh" | "reload";
+
+/** Whether a `y` or `n` decision both sent and saved, or failed during send or save. */
+export type DecisionOutcome =
+  | { ok: true; artifactId: string; decision: Decision; title: string }
+  | { ok: false; line: string };
+
+/** The next screen after a `y` or `n` decision finishes, and whether the list refreshes at once. */
+interface DecisionTransition {
+  screen: Screen;
+  refresh: boolean;
+}
+
+/** One artifact decided while `/artifacts` stays open, kept visible with its mark until close or `r`. */
+interface KeptDecision {
+  name: string;
+  session: string | null;
+  owner: ArtifactOwner;
+  card: string | null;
+  artifact: Artifact;
+}
+
+/** Dependencies injected into `createArtifactSession` for list reads, delivery and persistence. */
+interface ArtifactSessionDeps {
+  readWaiting(): Promise<ArtifactList>;
+  sendDecision(target: DecisionTarget): Promise<SendResult>;
+  saveDecision(artifact: Artifact, decision: Decision): Promise<{ modified: number | null; failure: string | null }>;
+  onSaved(artifactId: string, saved: SavedDecision): void;
+  now?: () => number;
+}
+
+/** Per-open `/artifacts` state that keeps decided rows visible across post-decision refreshes. */
+interface ArtifactSession {
+  readList(mode: ListReadMode): Promise<ArtifactList>;
+  decide(target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome>;
+  findMark(artifact: Artifact): Decision | undefined;
+}
+
+/** Builds the grouping key matching `groupArtifactsBySession` in `artifact-source.ts`. */
+function buildSessionKey(group: { owner: ArtifactOwner; session: string | null; card: string | null }): string {
+  return `${group.owner}\0${group.session ?? ""}\0${group.card ?? ""}`;
+}
+
+/** Returns an artifact's file change time for ordering, or -1 when missing. */
+function readModifiedAt(artifact: Artifact): number {
+  return artifact.source.kind === "file" ? (artifact.source.modified ?? -1) : -1;
+}
+
+/**
+ * Inserts `item` into `items` at the place `itemKey` held in `previousOrder`,
+ * anchored before the first surviving follower or after the last surviving
+ * predecessor. Falls back to `findFallbackIndex` when no neighbor survived.
+ */
+function insertByPreviousOrder<T>(
+  items: T[],
+  item: T,
+  itemKey: string,
+  previousOrder: readonly string[],
+  readKey: (value: T) => string,
+  findFallbackIndex?: () => number,
+): void {
+  const prevAt = previousOrder.indexOf(itemKey);
+  if (prevAt !== -1) {
+    for (let at = prevAt + 1; at < previousOrder.length; at += 1) {
+      const found = items.findIndex((existing) => readKey(existing) === previousOrder[at]);
+      if (found !== -1) {
+        items.splice(found, 0, item);
+        return;
+      }
+    }
+    for (let at = prevAt - 1; at >= 0; at -= 1) {
+      const found = items.findIndex((existing) => readKey(existing) === previousOrder[at]);
+      if (found !== -1) {
+        items.splice(found + 1, 0, item);
+        return;
+      }
+    }
+  }
+  const fallback = findFallbackIndex === undefined ? items.length : findFallbackIndex();
+  items.splice(fallback, 0, item);
+}
+
+/** Returns the session and artifact index `artifactId` held in `sessions`, or high sentinels when absent. */
+function findPreviousPosition(
+  sessions: readonly SessionArtifacts[],
+  artifactId: string,
+): { sessionAt: number; artifactAt: number } {
+  for (const [sessionAt, session] of sessions.entries()) {
+    const artifactAt = session.artifacts.findIndex((artifact) => artifact.id === artifactId);
+    if (artifactAt !== -1) return { sessionAt, artifactAt };
+  }
+  return { sessionAt: Number.POSITIVE_INFINITY, artifactAt: Number.POSITIVE_INFINITY };
+}
+
+/**
+ * Merges artifacts decided since `cutoff` back into a refreshed waiting
+ * list at the place each row held in `previousSessions`, so decided rows
+ * stay visible without jumping to the bottom. A decision recorded at or
+ * after `startedAt` replaces any stale waiting copy from an older read.
+ */
+function mergeKeptDecisions(
+  sessions: readonly SessionArtifacts[],
+  kept: readonly KeptDecision[],
+  cutoff: number,
+  startedAt: number,
+  previousSessions: readonly SessionArtifacts[],
+): SessionArtifacts[] {
+  const newerKept = new Map<string, Artifact>();
+  for (const entry of kept) {
+    const saved = entry.artifact.decision;
+    if (saved === null) continue;
+    const isAfterCutoff = saved.at >= cutoff;
+    const isNewerThanRead = saved.at >= startedAt;
+    if (isAfterCutoff && isNewerThanRead) newerKept.set(entry.artifact.id, entry.artifact);
+  }
+  const merged: SessionArtifacts[] = sessions.map((session) => ({
+    ...session,
+    artifacts: session.artifacts.map((artifact) => newerKept.get(artifact.id) ?? artifact),
+  }));
+  const presentIds = new Set(merged.flatMap((session) => session.artifacts.map((artifact) => artifact.id)));
+  const orderedKept = [...kept].sort((a, b) => {
+    const posA = findPreviousPosition(previousSessions, a.artifact.id);
+    const posB = findPreviousPosition(previousSessions, b.artifact.id);
+    return posA.sessionAt !== posB.sessionAt ? posA.sessionAt - posB.sessionAt : posA.artifactAt - posB.artifactAt;
+  });
+  const prevSessionKeys = previousSessions.map(buildSessionKey);
+  for (const entry of orderedKept) {
+    const saved = entry.artifact.decision;
+    if (saved === null) continue;
+    const isBeforeCutoff = saved.at < cutoff;
+    const alreadyPresent = presentIds.has(entry.artifact.id);
+    if (isBeforeCutoff || alreadyPresent) continue;
+    const entryKey = buildSessionKey(entry);
+    const match = merged.find((session) => buildSessionKey(session) === entryKey);
+    const prevGroup = previousSessions.find((session) => buildSessionKey(session) === entryKey);
+    if (match !== undefined) {
+      const prevIds = prevGroup === undefined ? [] : prevGroup.artifacts.map((artifact) => artifact.id);
+      const findByModified = (): number => {
+        const entryTime = readModifiedAt(entry.artifact);
+        const olderAt = match.artifacts.findIndex((existing) => readModifiedAt(existing) < entryTime);
+        return olderAt === -1 ? match.artifacts.length : olderAt;
+      };
+      insertByPreviousOrder(match.artifacts, entry.artifact, entry.artifact.id, prevIds, (item) => item.id, findByModified);
+    } else {
+      const group: SessionArtifacts = {
+        name: entry.name,
+        session: entry.session,
+        owner: entry.owner,
+        card: entry.card,
+        artifacts: [entry.artifact],
+      };
+      insertByPreviousOrder(merged, group, entryKey, prevSessionKeys, buildSessionKey);
+    }
+  }
+  return merged;
+}
+
+/** Finds the session heading metadata that held `artifactId`, or falls back to `target`. */
+function findSessionMeta(
+  sessions: readonly SessionArtifacts[],
+  artifactId: string,
+  target: DecisionTarget,
+): { name: string; session: string | null; owner: ArtifactOwner; card: string | null } {
+  for (const session of sessions) {
+    if (session.artifacts.some((artifact) => artifact.id === artifactId)) {
+      return { name: session.name, session: session.session, owner: session.owner, card: session.card };
+    }
+  }
+  return { name: target.session ?? "hub", session: target.session, owner: target.owner, card: null };
+}
+
+/**
+ * Tracks one open `/artifacts` overlay so post-decision refreshes keep
+ * the open-time cutoff and keep decided rows marked with check or cross
+ * in place until `/artifacts` closes or a manual `r` reload resets the
+ * cutoff.
+ */
+export function createArtifactSession(deps: ArtifactSessionDeps): ArtifactSession {
+  const clock = deps.now ?? Date.now;
+  let cutoff = clock();
+  let readSeq = 0;
+  let lastSessions: SessionArtifacts[] = [];
+  const kept = new Map<string, KeptDecision>();
+  return {
+    readList: async (mode: ListReadMode): Promise<ArtifactList> => {
+      readSeq += 1;
+      const seq = readSeq;
+      const startedAt = clock();
+      if (mode === "reload") {
+        cutoff = startedAt;
+        kept.clear();
+      }
+      const list = await deps.readWaiting();
+      if (!list.ok) return list;
+      for (const session of list.sessions) {
+        for (const artifact of session.artifacts) {
+          if (!artifact.waiting) continue;
+          const savedAt = kept.get(artifact.id)?.artifact.decision?.at;
+          const hasSavedAt = savedAt !== undefined;
+          const isOlderDecision = hasSavedAt && savedAt < startedAt;
+          if (isOlderDecision) kept.delete(artifact.id);
+        }
+      }
+      const waiting = keepWaitingArtifacts(list.sessions, cutoff);
+      const merged = mergeKeptDecisions(waiting, [...kept.values()], cutoff, startedAt, lastSessions);
+      if (seq === readSeq) lastSessions = merged;
+      return { ...list, sessions: merged };
+    },
+    decide: async (target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome> => {
+      const result = await deps.sendDecision(target);
+      if (result.outcome !== "sent") return { ok: false, line: result.line };
+      const { modified, failure } = await deps.saveDecision(artifact, target.decision);
+      if (failure !== null) return { ok: false, line: `${result.line}; ${failure}` };
+      const saved: SavedDecision = { decision: target.decision, at: clock(), modified };
+      const meta = findSessionMeta(lastSessions, artifact.id, target);
+      kept.set(artifact.id, { ...meta, artifact: { ...artifact, decision: saved, waiting: false } });
+      deps.onSaved(artifact.id, saved);
+      return { ok: true, artifactId: artifact.id, decision: target.decision, title: target.title };
+    },
+    findMark: (artifact: Artifact): Decision | undefined => {
+      const local = kept.get(artifact.id)?.artifact.decision ?? null;
+      if (local !== null) return local.decision;
+      if (artifact.waiting) return undefined;
+      if (artifact.decision === null) return undefined;
+      return artifact.decision.at >= cutoff ? artifact.decision.decision : undefined;
+    },
+  };
+}
+
+/**
+ * Updates `list` after a decision succeeds, marking `artifactId` no
+ * longer waiting and moving selection to the nearest waiting row.
+ */
+function finishListDecision(list: ListState, artifactId: string, notice: Notice): ListState {
+  const rows = list.rows.map((row) => {
+    const isDecided = row.kind === "artifact" && row.artifact.id === artifactId;
+    return isDecided ? { ...row, artifact: { ...row.artifact, waiting: false } } : row;
+  });
+  const decidedAt = rows.findIndex((row) => row.kind === "artifact" && row.artifact.id === artifactId);
+  const start = decidedAt === -1 ? list.selected : decidedAt;
+  const nextWaiting = findNextWaitingRow(rows, start);
+  if (nextWaiting !== -1) return { ...list, rows, selected: nextWaiting, notice };
+  return { ...list, rows, moved: false, notice };
+}
+
+/** Finds the nearest waiting artifact row after `start`, or before `start` when none follows. */
+function findNextWaitingRow(rows: readonly ListRow[], start: number): number {
+  for (let at = start + 1; at < rows.length; at += 1) {
+    if (isWaitingRow(rows[at])) return at;
+  }
+  for (let at = start - 1; at >= 0; at -= 1) {
+    if (isWaitingRow(rows[at])) return at;
+  }
+  return -1;
+}
+
+/**
+ * Updates the screen after a `y` or `n` decision finishes. When both
+ * send and save succeeded, returns to the list with an `Approved: ...`
+ * or `Rejected: ...` notice, moves selection to a waiting row, and asks
+ * for an immediate refresh; when either failed, stays on the current
+ * screen with the error so the user can press `y` or `n` again.
+ */
+export function applyDecisionResult(screen: Screen, outcome: DecisionOutcome): DecisionTransition {
+  if (outcome.ok) {
+    const verb = outcome.decision === "approved" ? "Approved" : "Rejected";
+    const notice: Notice = { text: `${verb}: ${outcome.title}`, tone: "done" };
+    if (screen.kind === "reader") {
+      return { screen: { kind: "list", list: finishListDecision(screen.list, outcome.artifactId, notice) }, refresh: true };
+    }
+    if (screen.kind === "list") {
+      return { screen: { kind: "list", list: finishListDecision(screen.list, outcome.artifactId, notice) }, refresh: true };
+    }
+    return { screen: { kind: "list", list: { ...makeListState([]), notice } }, refresh: true };
+  }
+  const notice: Notice = { text: outcome.line, tone: "problem" };
+  if (screen.kind === "reader") {
+    return { screen: { ...screen, doc: { ...screen.doc, notice } }, refresh: false };
+  }
+  if (screen.kind === "list") {
+    return { screen: { kind: "list", list: { ...screen.list, notice } }, refresh: false };
+  }
+  return { screen, refresh: false };
 }
 
 /** Closes the box with a notice after `sent`. Keeps the draft, read-only, with the hub's line after a failure. */

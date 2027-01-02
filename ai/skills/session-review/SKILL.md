@@ -315,6 +315,10 @@ A day review message:
 
         nvim <YYYYMMDD>.md
 
+Follow `status-updates` to add the day review file to `/artifacts`;
+when not in a Pi/regent session, also print the "Full table, in two
+commands" block above.
+
 A session review message:
 
     Session review of <title>, saved to <review file path>. Unpriced: <provider/model> <tokens> tokens, ...
@@ -398,8 +402,9 @@ For a day review:
 - The day review file sits in `day-reviews/` and has the cost line,
   cost by model, a table of at most ten sessions and at most three
   patterns.
-- The message has no table, at most three patterns, and the
-  commands that open the file.
+- The message has no table, at most three patterns, the `/artifacts`
+  title, and (outside a Pi/regent session) the commands that open the
+  file.
 - The message's first line names each unpriced model the cost
   line names.
 - When the day script failed or found 0 steps, the user got one

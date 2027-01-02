@@ -34,6 +34,7 @@ one used last.
   picks    List, add and change picks
   groom    Suggest cards and changes
   goals    List or change project goals
+  artifacts Put text in /artifacts
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -799,6 +800,130 @@ Options:
                '--help')
 
 Example: hub goals remove Demo 2
+```
+
+## hub artifacts
+
+```text
+Put text in /artifacts
+
+Usage: hub artifacts [OPTIONS] [COMMAND]
+
+Commands:
+  add     Put a file or piped text in
+          /artifacts
+  show    Print an artifact's text to
+          standard output
+  decide  Record an approval or
+          rejection on an artifact
+  remove  Drop an artifact from the
+          store
+  help    Print this message or the help
+          of the given subcommand(s)
+
+Options:
+      --all   Include approved, rejected
+              and done-card artifacts
+              too
+      --json  Print the artifacts as one
+              JSON object
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub artifacts add plan.md
+```
+
+## hub artifacts add
+
+```text
+Put a file or piped text in /artifacts
+
+Usage: hub artifacts add [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  Path to a UTF-8 text file, or
+          - for standard input
+
+Options:
+      --title <TITLE>
+          Short title shown in
+          /artifacts; defaults to the
+          file name
+      --kind <KIND>
+          Short kind label such as plan,
+          diff, pr, card, doc or text
+      --card <CARD>
+          Card key, such as DEMO-12;
+          defaults from session or title
+  -h, --help
+          Print help (see more with
+          '--help')
+
+Example: hub artifacts add plan.md \
+  --kind plan
+```
+
+## hub artifacts show
+
+```text
+Print an artifact's text to standard
+output
+
+Usage: hub artifacts show <ID>
+
+Arguments:
+  <ID>  The artifact ID, such as a1
+
+Options:
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub artifacts show a1
+```
+
+## hub artifacts decide
+
+```text
+Record an approval or rejection on an
+artifact
+
+Usage: hub artifacts decide [OPTIONS] <ID> <DECISION>
+
+Arguments:
+  <ID>        The artifact ID, such as
+              a1
+  <DECISION>  The user's decision
+              [possible values:
+              approved, rejected]
+
+Options:
+      --modified-ms <MODIFIED_MS>
+          File change time in
+          milliseconds since 1970, or
+          live mtime
+  -h, --help
+          Print help (see more with
+          '--help')
+
+Example: hub artifacts decide a1 \
+  approved
+```
+
+## hub artifacts remove
+
+```text
+Drop an artifact from the store
+
+Usage: hub artifacts remove <ID>
+
+Arguments:
+  <ID>  The artifact ID, such as a1
+
+Options:
+  -h, --help  Print help (see more with
+              '--help')
+
+Example: hub artifacts remove a1
 ```
 
 ## hub away

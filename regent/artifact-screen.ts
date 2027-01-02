@@ -1,10 +1,11 @@
 /**
  * The `/artifacts` screens. They cover the bottom half of the terminal,
  * so Pi's chat stays in view above them and the footer's last row below
- * them, and they take every color from Pi's theme. The reader renders an
- * artifact's markdown as Pi renders agent output. The screen holds the
- * current `Screen`; each key goes to `pressScreenKey` in artifacts.ts,
- * and the effect it returns runs here. Start with `openArtifactScreen`.
+ * them, and they take every color from Pi's theme. The reader draws diffs
+ * in diff colors, code verbatim, and markdown as Pi renders agent output.
+ * The screen holds the current `Screen`; each key goes to `pressScreenKey`
+ * in artifacts.ts, and the effect it returns runs here. Start with
+ * `openArtifactScreen`.
  */
 import { type ExtensionCommandContext, getMarkdownTheme, type KeybindingsManager, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import {
@@ -21,14 +22,17 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { spawn } from "node:child_process";
-import { basename } from "node:path";
-import type { ArtifactRead, ListProgress } from "./artifact-source.ts";
+import type { ArtifactRead } from "./artifact-source.ts";
 import {
   type Artifact,
+  type ArtifactList,
+  type ArtifactOwner,
+  applyDecisionResult,
   applySendResult,
   type CommentBox,
   type CommentTarget,
   type Decision,
+  type DecisionOutcome,
   type DecisionTarget,
   type DocKey,
   type Effect,
@@ -36,16 +40,18 @@ import {
   findRowIndex,
   keepInView,
   listDocPages,
+  type ListReadMode,
   type ListRow,
   type ListState,
   makeListState,
-  makeSendNotice,
   mapRowsToSourceLines,
   type Notice,
   type OpenArtifact,
   openReader,
+  pickRenderMode,
   pressScreenKey,
   refreshListState,
+  type RenderMode,
   type Screen,
   type SendResult,
   showReaderPage,
@@ -56,18 +62,22 @@ import {
 
 /** What the screen calls to list, load and send. Each gives the result the screen shows. */
 export interface ScreenDeps {
-  /** Lists the artifacts, calling `show` as rows arrive. `fresh` reads every card again. */
-  readList(show: (progress: ListProgress) => void, fresh: boolean): Promise<unknown>;
+  readList(mode: ListReadMode): Promise<ArtifactList>;
   load(artifact: Artifact): Promise<ArtifactRead>;
   send(target: CommentTarget): Promise<SendResult>;
   /** Sends a decision on `artifact`, and saves it after a `sent` result. */
-  decide(target: DecisionTarget, artifact: Artifact): Promise<SendResult>;
-  /** Returns the decision the user made on an artifact since the list was read, which its row marks, or undefined. */
+  decide(target: DecisionTarget, artifact: Artifact): Promise<DecisionOutcome>;
+  /** Returns the decision the user made on an artifact since the screen opened or reloaded, or undefined. */
   findMark(artifact: Artifact): Decision | undefined;
+  /** Reports whether feedback for `session` delivers to this hub's Pi chat. */
+  isOwnHub(session: string | null): boolean;
 }
 
 /** Columns before an artifact's label in the list, as in `> ✓ research `. */
 const LABEL_COLUMN = 13;
+
+/** Visible characters kept for the kind column so wide kinds stay aligned. */
+const KIND_WIDTH = LABEL_COLUMN - 5;
 
 /** Rows of Pi's footer left in view under the screen. */
 const FOOTER_ROWS_SHOWN = 1;
@@ -80,8 +90,7 @@ const READER_FRAME_ROWS = 3;
 
 /** The words each failed step puts before its message. */
 const STEP_NAMES: Record<string, string> = {
-  sessions: "the session list",
-  run: "the run folder",
+  artifacts: "hub artifacts",
   list: "the artifact list",
 };
 
@@ -98,7 +107,7 @@ interface Drawn {
  */
 export async function openArtifactScreen(ctx: ExtensionCommandContext, deps: ScreenDeps): Promise<void> {
   const start: Screen = { kind: "list", list: makeListState([]) };
-  await ctx.ui.custom<void>((tui, theme, keybindings, done) => new ArtifactScreen(tui, theme, keybindings, start, deps, done).startList(false), {
+  await ctx.ui.custom<void>((tui, theme, keybindings, done) => new ArtifactScreen(tui, theme, keybindings, start, deps, done).startList(), {
     overlay: true,
     overlayOptions: { anchor: "bottom-center", width: "100%", margin: { bottom: FOOTER_ROWS_SHOWN } },
   });
@@ -116,14 +125,14 @@ class ArtifactScreen implements Component {
   private paged = false;
   /** Rows the wheel moved the reader's cursor since the last draw. The text scrolls as many, so the cursor keeps its screen row. */
   private wheelRows = 0;
-  /** What a running list read still does, such as `Reading 12 more sessions...`, or null. Keys keep working meanwhile. */
+  /** A running list read's message, such as `Reading artifacts...`, or null. Keys keep working meanwhile. */
   private loading: string | null = null;
   /** Counts list reads, so rows from a read that `r` replaced are dropped. */
   private listRead = 0;
-  /** True once the overlay closed. Reads that still run only fill the reader's kept cards. */
+  /** True once the overlay closed. A list read that ends later shows nothing. */
   private closed = false;
-  /** The last rendered artifact, kept until its lines or the width change, since rendering markdown is slow. */
-  private layout: { lines: string[]; columns: number; rows: WrappedRow[] } | null = null;
+  /** The last rendered artifact, kept until its lines, width or render mode change, since rendering markdown is slow. */
+  private layout: { lines: string[]; columns: number; mode: RenderMode; rows: WrappedRow[] } | null = null;
 
   constructor(
     private readonly tui: TUI,
@@ -134,29 +143,28 @@ class ArtifactScreen implements Component {
     private readonly done: () => void,
   ) {}
 
-  /** Starts a list read whose rows replace the list as they arrive, and returns this screen. */
-  startList(fresh: boolean): this {
+  /** Starts a list read whose rows replace the list when it finishes, and returns this screen. */
+  startList(mode: ListReadMode = "open"): this {
     this.listRead += 1;
     const read = this.listRead;
-    this.loading = "Reading the sessions...";
-    const show = (progress: ListProgress): void => {
-      const isCurrent = read === this.listRead && !this.closed;
-      if (isCurrent) this.showProgress(progress);
-    };
-    void this.deps.readList(show, fresh).finally(() => {
-      if (read !== this.listRead) return;
-      this.loading = null;
-      this.tui.requestRender();
-    });
+    this.loading = "Reading artifacts...";
+    void this.deps
+      .readList(mode)
+      .then((list) => {
+        const isCurrent = read === this.listRead && !this.closed;
+        if (isCurrent) this.showListResult(list);
+      })
+      .finally(() => {
+        if (read !== this.listRead) return;
+        this.loading = null;
+        this.tui.requestRender();
+      });
     this.tui.requestRender();
     return this;
   }
 
   /** Puts a list read's rows on the screen, keeping the selected row, or shows its failure. */
-  private showProgress(progress: ListProgress): void {
-    const { list } = progress;
-    const left = progress.sessionsLeft === 1 ? "1 more session" : `${progress.sessionsLeft} more sessions`;
-    this.loading = progress.sessionsLeft > 0 ? `Reading ${left}...` : null;
+  private showListResult(list: ArtifactList): void {
     const screen = this.screen;
     if (!list.ok) {
       // An open reader stays open; Escape then shows the failure.
@@ -233,7 +241,8 @@ class ArtifactScreen implements Component {
       return;
     }
     const columns = Math.max(1, this.tui.terminal.columns - 1);
-    const viewport: Viewport = { rows: this.measureReaderRows(), layOut: (lines) => this.layOutReader(lines, columns) };
+    const mode = this.screen.kind === "reader" ? this.findReaderMode(this.screen.doc) : "markdown";
+    const viewport: Viewport = { rows: this.measureReaderRows(), layOut: (lines) => this.layOutReader(lines, columns, mode) };
     const isReading = this.screen.kind === "reader" && this.screen.doc.comment === null;
     const isListing = this.screen.kind === "list";
     const isScrolling = isReading || isListing;
@@ -246,18 +255,30 @@ class ArtifactScreen implements Component {
     this.tui.requestRender();
   }
 
+  /** Returns the active page's render mode for `doc`. */
+  private findReaderMode(doc: OpenArtifact): RenderMode {
+    const pages = listDocPages(doc.artifact);
+    const shown = pages[doc.page] ?? doc.artifact;
+    return pickRenderMode(shown.kind, doc.fileName);
+  }
+
   /** Returns the reader's body rows, the screen's height without its title and key rows. */
   private measureReaderRows(): number {
     return Math.max(1, this.measureHeight() - READER_FRAME_ROWS);
   }
 
-  /** Renders an artifact's lines at `columns`, or returns the rows rendered last time for the same lines and width. */
-  private layOutReader(lines: string[], columns: number): WrappedRow[] {
+  /** Renders an artifact's lines at `columns`, or returns the rows rendered last time for the same lines, width and mode. */
+  private layOutReader(lines: string[], columns: number, mode: RenderMode): WrappedRow[] {
     const cached = this.layout;
-    const isCached = cached !== null && cached.lines === lines && cached.columns === columns;
+    const isCached = cached !== null && cached.lines === lines && cached.columns === columns && cached.mode === mode;
     if (isCached) return cached.rows;
-    const rows = renderMarkdownRows(lines, columns);
-    this.layout = { lines, columns, rows };
+    const rows =
+      mode === "diff"
+        ? renderDiffRows(lines, columns, this.theme)
+        : mode === "plain"
+          ? renderPlainRows(lines, columns, this.theme)
+          : renderMarkdownRows(lines, columns);
+    this.layout = { lines, columns, mode, rows };
     return rows;
   }
 
@@ -268,18 +289,23 @@ class ArtifactScreen implements Component {
     if (effect.kind === "reload") {
       this.listTop = 0;
       this.screen = { kind: "list", list: makeListState([]) };
-      this.startList(true);
+      this.startList("reload");
       return;
     }
-    if (effect.kind === "load") return this.openArtifact(effect.session, effect.artifact);
+    if (effect.kind === "load") return this.openArtifact(effect.name, effect.session, effect.owner, effect.artifact);
     if (effect.kind === "turn") return this.turnPage(effect.page, effect.artifact);
     if (effect.kind === "edit") return this.editArtifact(effect.artifact);
     if (effect.kind === "decide") {
       const words = effect.target.decision === "approved" ? "Sending the approval..." : "Sending the rejection...";
+      let shouldRefresh = false;
       await this.runWhileBusy(words, false, async () => {
-        const result = await this.deps.decide(effect.target, effect.artifact);
-        this.showNotice(makeSendNotice(result));
+        const outcome = await this.deps.decide(effect.target, effect.artifact);
+        const next = applyDecisionResult(this.screen, outcome);
+        this.screen = next.screen;
+        shouldRefresh = next.refresh;
       });
+      const canRefresh = shouldRefresh && !this.closed;
+      if (canRefresh) this.startList("refresh");
       return;
     }
     await this.runWhileBusy("Sending the comment...", false, async () => {
@@ -289,7 +315,7 @@ class ArtifactScreen implements Component {
   }
 
   /** Reads an artifact and opens the reader on it, or names the failed read under the list. */
-  private async openArtifact(session: string, artifact: Artifact): Promise<void> {
+  private async openArtifact(name: string, session: string | null, owner: ArtifactOwner, artifact: Artifact): Promise<void> {
     await this.runWhileBusy("Opening the artifact...", true, async () => {
       if (this.screen.kind !== "list" || artifact.source.kind !== "file") return;
       const read = await this.deps.load(artifact);
@@ -298,9 +324,9 @@ class ArtifactScreen implements Component {
       if (read.ok) {
         this.readerTop = 0;
         this.wheelRows = 0;
-        this.screen = openReader(list, session, artifact, basename(artifact.source.path), read.lines);
+        this.screen = openReader(list, name, session, owner, artifact, artifact.source.path, read.lines);
       } else {
-        this.screen = { kind: "list", list: { ...list, readError: { session, artifact, message: read.message } } };
+        this.screen = { kind: "list", list: { ...list, readError: { name, session, owner, artifact, message: read.message } } };
       }
     });
   }
@@ -309,7 +335,6 @@ class ArtifactScreen implements Component {
   private async turnPage(page: number, artifact: Artifact): Promise<void> {
     await this.runWhileBusy("Opening the page...", true, async () => {
       if (artifact.source.kind !== "file") return;
-      const fileName = basename(artifact.source.path);
       const read = await this.deps.load(artifact);
       if (this.screen.kind !== "reader") return;
       const doc = this.screen.doc;
@@ -319,7 +344,7 @@ class ArtifactScreen implements Component {
       }
       this.readerTop = 0;
       this.wheelRows = 0;
-      this.screen = { ...this.screen, doc: showReaderPage(doc, page, fileName, read.lines) };
+      this.screen = { ...this.screen, doc: showReaderPage(doc, page, artifact.source.path, read.lines) };
     });
   }
 
@@ -445,11 +470,11 @@ class ArtifactScreen implements Component {
   private drawList(list: ListState, width: number, height: number): Drawn {
     const artifactRows = list.rows.filter((row) => row.kind === "artifact");
     const artifactCount = artifactRows.length;
-    const sessionCount = new Set(artifactRows.map((row) => row.session)).size;
+    const sessionCount = new Set(artifactRows.map((row) => row.name)).size;
     const loading = this.loading === null ? [] : [this.color("muted", this.loading)];
     if (artifactCount === 0) {
       const title = this.drawTitle(this.drawHeading("Artifacts"), "", width);
-      const why = wrapPlain("A plan, design doc or research note shows here until you approve or reject it, or its card is done.", width);
+      const why = wrapPlain("Any text an agent puts here with hub artifacts add shows until you approve or reject it, or its card is done.", width);
       const body = this.loading === null ? [title, this.color("muted", "No artifacts to review"), ...why.map((line) => this.color("muted", line))] : [title];
       return { body, footer: [...loading, ...this.drawKeyRows([[["r", "reload"], ["esc", "close"]]])] };
     }
@@ -490,7 +515,9 @@ class ArtifactScreen implements Component {
    */
   private drawListRow(row: ListRow, isSelected: boolean, width: number): string[] {
     if (row.kind === "session") {
-      const card = row.card === null ? "" : `  ${this.color("muted", row.card)}`;
+      const isNamedHubSession = row.owner === "hub" && row.name !== "hub";
+      const tag = row.card ?? (isNamedHubSession ? "hub" : null);
+      const card = tag === null ? "" : `  ${this.color("muted", tag)}`;
       return [this.theme.bold(this.color("text", row.name)) + card];
     }
     const { artifact } = row;
@@ -501,7 +528,7 @@ class ArtifactScreen implements Component {
     const mark = decision === undefined ? "  " : `${this.drawMark(decision)} `;
     const labelColor = pickLabelColor(isMissing, isSelected, decision);
     const kindColor: ThemeColor = isMissing || isSelected ? labelColor : "muted";
-    const kind = this.color(kindColor, artifact.kind.padEnd(LABEL_COLUMN - 4));
+    const kind = this.color(kindColor, `${formatKindCell(artifact.kind)} `);
     const labelRows = wrapPlain(label, Math.max(1, width - LABEL_COLUMN));
     return labelRows.map((text, at) => {
       const prefix = at === 0 ? marker + mark + kind : " ".repeat(LABEL_COLUMN);
@@ -516,14 +543,14 @@ class ArtifactScreen implements Component {
    * the `p` key without a key row of its own.
    */
   private drawReader(doc: OpenArtifact, width: number, height: number): Drawn {
-    const rows = this.layOutReader(doc.lines, width - 1);
+    const rows = this.layOutReader(doc.lines, width - 1, this.findReaderMode(doc));
     const pages = listDocPages(doc.artifact);
     const shown = pages[doc.page] ?? doc.artifact;
     // The mark is the doc's, since `y` and `n` decide the whole doc on every page.
     const decision = this.deps.findMark(doc.artifact);
     const mark = decision === undefined ? "" : `${this.drawMark(decision)} `;
     const page = pages.length > 1 ? `p ${doc.page + 1}/${pages.length} · ` : "";
-    const heading = `${shown.kind}  ${makePageLabel(doc.artifact, shown)}`;
+    const heading = `${shown.kind}  ${shown.label}`;
     const title = this.drawTitle(mark + this.drawHeading(heading), `${page}L ${doc.cursor.line}/${doc.lines.length}`, width);
     const notice = doc.notice === null ? [] : this.drawNotice(doc.notice, width);
     const keys = this.drawKeyRows([
@@ -549,8 +576,9 @@ class ArtifactScreen implements Component {
   /** The comment box, with the draft, and after a failed send the hub's line and what the user can do. */
   private drawComment(doc: OpenArtifact, box: CommentBox, width: number, height: number): Drawn {
     const scope = box.scope.kind === "line" ? `L${box.scope.line}` : "whole file";
+    const destination = this.deps.isOwnHub(doc.session) ? "hub chat" : doc.name;
     // Wrapped, so a long session name never hides the scope.
-    const top = wrapPlain(`To ${doc.session} · ${doc.artifact.kind} · ${scope}`, width).map((line) => this.drawHeading(line));
+    const top = wrapPlain(`To ${destination} · ${doc.artifact.kind} · ${scope}`, width).map((line) => this.drawHeading(line));
     const failure = box.sendFailure;
     let help: string[];
     if (box.sending) help = [this.color("muted", this.busy ?? "Sending the comment...")];
@@ -581,14 +609,10 @@ class ArtifactScreen implements Component {
   }
 }
 
-/**
- * Returns the label the reader's title shows for a page, a part page's
- * own name without its doc's, such as `UI` for `Retry - UI`, since a
- * 40-column title cuts the end off a long one.
- */
-function makePageLabel(doc: Artifact, page: Artifact): string {
-  const partPrefix = `${doc.label} - `;
-  return page.label.startsWith(partPrefix) ? page.label.slice(partPrefix.length) : page.label;
+/** Cuts or pads a kind tag to `KIND_WIDTH` so every label starts at `LABEL_COLUMN`. */
+function formatKindCell(kind: string): string {
+  const cut = kind.length > KIND_WIDTH ? kind.slice(0, KIND_WIDTH) : kind;
+  return cut.padEnd(KIND_WIDTH);
 }
 
 /** Returns a label's color, by whether its row is missing, selected, approved or rejected. */
@@ -598,6 +622,34 @@ function pickLabelColor(isMissing: boolean, isSelected: boolean, decision: Decis
   if (decision === "approved") return "success";
   if (decision === "rejected") return "error";
   return "text";
+}
+
+/** Renders unified diff lines wrapped verbatim with Pi's diff theme colors per source line. */
+function renderDiffRows(lines: string[], columns: number, theme: Theme): WrappedRow[] {
+  const wrapped = wrapSourceLines(lines, columns);
+  if (wrapped.length === 0) return [{ text: "", sourceLine: 1 }];
+  return wrapped.map((row) => {
+    const source = lines[row.sourceLine - 1] ?? "";
+    const color = pickDiffColor(source);
+    return { text: theme.fg(color, row.text), sourceLine: row.sourceLine };
+  });
+}
+
+/** Picks Pi's theme color for one unified diff line. */
+function pickDiffColor(line: string): ThemeColor {
+  const isHeader = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git ") || line.startsWith("index ");
+  if (isHeader) return "muted";
+  if (line.startsWith("@@")) return "accent";
+  if (line.startsWith("+")) return "toolDiffAdded";
+  if (line.startsWith("-")) return "toolDiffRemoved";
+  return "toolDiffContext";
+}
+
+/** Renders plain text or source code lines wrapped verbatim in the theme's text color. */
+function renderPlainRows(lines: string[], columns: number, theme: Theme): WrappedRow[] {
+  const wrapped = wrapSourceLines(lines, columns);
+  if (wrapped.length === 0) return [{ text: "", sourceLine: 1 }];
+  return wrapped.map((row) => ({ text: theme.fg("text", row.text), sourceLine: row.sourceLine }));
 }
 
 /**

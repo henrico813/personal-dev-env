@@ -38,7 +38,7 @@ mod seen;
 mod sessions;
 mod since;
 mod since_events;
-mod snapshot;
+pub(crate) mod snapshot;
 mod terminal;
 mod view;
 

@@ -43,6 +43,7 @@ src/
 │   ├── decisions/
 │   │   ├── answer.rs            Reads the flags of `hub answer`.
 │   │   ├── approval.rs          Reads the flags of `hub approval`.
+│   │   ├── artifacts.rs         Reads the flags of `hub artifacts`.
 │   │   ├── ask.rs               Reads the flags of `hub ask`.
 │   │   ├── brief.rs             Reads the flags of `hub brief`.
 │   │   ├── goals.rs             Reads the flags of `hub goals`.
@@ -116,6 +117,7 @@ src/
 │   ├── pick_list.rs             Does the work of `hub picks` and its subcommands.
 │   ├── question_numbers.rs      Keeps the question numbers and the pick numbers.
 │   ├── questions.rs             Reads the Open Questions items on cards in `LISTED_STAGES`.
+│   ├── reading_list.rs          Keeps text and file artifacts waiting for user review.
 │   ├── request_files.rs         Does the work of `hub requests`.
 │   ├── request_match.rs         Tells whether an approval request came from a session.
 │   ├── waiting_list.rs          Does the work of `hub waiting`.
