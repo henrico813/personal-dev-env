@@ -86,6 +86,8 @@ Vibe binaries plus repo-managed AI config.
 - `ai/AGENTS.md` is the shared workflow default file.
 - `ai/skills/` holds shared Agent Skills-format guidance, including the shared
   workflow skills.
+- `ai/docs/` holds pages on the skills; start at
+  [its README](ai/docs/README.md).
 - `ai/opencode/` holds OpenCode agents and commands.
 - `ai/pi/agent/` holds Pi settings and package resources.
 - `pde/AGENTS.md` holds repo-local PDE notes.
@@ -97,47 +99,7 @@ Vibe binaries plus repo-managed AI config.
 |------|--------------|----------------|-----------------|
 | planner | `planner/` | `~/.local/bin/planner` | Shared plan CLI |
 | Vibe | `vibe/` | `~/.local/bin/vibe` | Worktree-backed execution harness |
-| Create plan | `ai/skills/create-plan/` | `~/.agents/skills/create-plan/` | Shared workflow skill for implementation proposals with exact code diffs |
-| Review plan | `ai/skills/review-plan/` | `~/.agents/skills/review-plan/` | Shared workflow skill for reviewing plans and code changes |
-| Implement plan | `ai/skills/implement-plan/` | `~/.agents/skills/implement-plan/` | Shared workflow skill for stepwise plan execution |
-| Cleanup plan | `ai/skills/cleanup-plan/` | `~/.agents/skills/cleanup-plan/` | Shared workflow skill for plan teardown |
-| Design doc | `ai/skills/design-doc/` | `~/.agents/skills/design-doc/` | Shared workflow skill for technical design documents |
-| Research codebase | `ai/skills/research-codebase/` | `~/.agents/skills/research-codebase/` | Shared workflow skill for as-is codebase research |
-| Delegate | `ai/skills/delegate/` | `~/.agents/skills/delegate/` | Shared workflow skill for handing a task to an agent and reviewing it |
-| Herdr handoff | `ai/skills/herdr-handoff/` | `~/.agents/skills/herdr-handoff/` | Shared workflow skill for handing work to a new session in a new Herdr workspace |
-| Herdr hub | `ai/skills/herdr-hub/` | `~/.agents/skills/herdr-hub/` | Shared workflow skill for the session that coordinates other Herdr sessions |
-| Auto run | `ai/skills/auto-run/` | `~/.agents/skills/auto-run/` | Shared workflow skill for working an approved list of cards and roadmaps to pull requests without the user |
-| Session review | `ai/skills/session-review/` | `~/.agents/skills/session-review/` | Shared workflow skill for reviewing a session's token use, list-price cost, lessons and local model jobs, and a day review of a whole day's cost |
-| Tech debt | `ai/skills/tech-debt/` | `~/.agents/skills/tech-debt/` | Shared workflow skill for finding the tech debt that cost past work the most, ranking it and proposing small cuts as pull requests |
-| Conclude session | `ai/skills/conclude-session/` | `~/.agents/skills/conclude-session/` | Shared workflow skill for closing out a session after one pick from the user |
-| Daily shutdown | `ai/skills/daily-shutdown/` | `~/.agents/skills/daily-shutdown/` | Shared workflow skill for the end-of-day shutdown: drafts tomorrow's tasks and the day's lessons, then adds the approved blocks to the daily note; a midday run drafts only |
-| Behavior-focused testing | `ai/skills/behavior-focused-testing/` | `~/.agents/skills/behavior-focused-testing/` | Shared test-writing guidance |
-| Screen check | `ai/skills/screen-check/` | `~/.agents/skills/screen-check/` | Agents run a changed TUI or CLI on a hidden phone-size screen and check it |
-| Model routing | `ai/skills/model-routing/` | `~/.agents/skills/model-routing/` | Shared table of job kinds and their models, the script that picks and logs each agent's model, and how local jobs are checked |
-| Self-documenting code | `ai/skills/self-documenting-code/` | `~/.agents/skills/self-documenting-code/` | Proportional source and test explanations |
-| Technical documentation | `ai/skills/technical-documentation/` | `~/.agents/skills/technical-documentation/` | READMEs, guides and reference pages, in the layout each repository already has |
-| Tool names | `ai/skills/tool-names/` | `~/.agents/skills/tool-names/` | Names for new commands, scripts and programs in whole words, with no dash inside a name |
-| Hub map | `.agents/skills/hub-map/` | Not installed; read from the checkout | Locate commands, capabilities, types, tests and docs in `hub/` |
-| Hub change | `.agents/skills/hub-change/` | Not installed; read from the checkout | Plan, make or review changes to what existing `hub` code does, and run `make check` |
-| Hub organize | `.agents/skills/hub-organize/` | Not installed; read from the checkout | Add, move or rename a `hub` file, folder, command or capability within layer rules |
-| Plain direct English | `ai/skills/plain-direct-english/` | `~/.agents/skills/plain-direct-english/` | Clear sentences in comments, docs and other prose, and breakdowns of hard ones |
-| Status updates | `ai/skills/status-updates/` | `~/.agents/skills/status-updates/` | Status updates, recaps and questions a new reader understands on a phone |
-| Skill fix skill | `ai/skills/skill-fix/` | `~/.agents/skills/skill-fix/` | Writes your corrections into a skill's text as commits you review in one fix pull request per PC |
-| Skill lessons skill | `ai/skills/skill-lessons/` | `~/.agents/skills/skill-lessons/` | How to follow the lessons saved in a skill's Lessons section before skill fixes |
-| Skill development | `ai/skills/skill-development/` | `~/.agents/skills/skill-development/` | Writing and reviewing skills so each rule has one owner and reads plainly |
-| Comment review skill | `ai/skills/comment-review/` | `~/.agents/skills/comment-review/` | Saves code comments as a review you answer one per screen |
-| Go development | `ai/skills/go-development/` | `~/.agents/skills/go-development/` | Shared Go development guidance |
-| Nix development | `ai/skills/nix-development/` | `~/.agents/skills/nix-development/` | Shared Nix development guidance |
-| Python development | `ai/skills/python-development/` | `~/.agents/skills/python-development/` | Shared Python development guidance |
-| Rust development | `ai/skills/rust-development/` | `~/.agents/skills/rust-development/` | Shared Rust development guidance |
-| Terraform development | `ai/skills/terraform-development/` | `~/.agents/skills/terraform-development/` | Shared Terraform and OpenTofu development guidance |
-| TypeScript development | `ai/skills/typescript-development/` | `~/.agents/skills/typescript-development/` | Shared JavaScript and TypeScript development guidance |
-| CI development | `ai/skills/ci-development/` | `~/.agents/skills/ci-development/` | Shared guidance for CI workflow files, the scripts CI runs and the checks that gate a merge |
-| Pull request | `ai/skills/pull-request/` | `~/.agents/skills/pull-request/` | Pull-request procedure |
-| Git messages | `ai/skills/git-messages/` | `~/.agents/skills/git-messages/` | Shared commit and PR guidance |
-| Obsidian Zettel | `ai/skills/obsidian-zettel/` | `~/.agents/skills/obsidian-zettel/` | Template-aligned vault note creation |
-| Obsidian daily note | `ai/skills/obsidian-daily-note/` | `~/.agents/skills/obsidian-daily-note/` | Approved sections appended to today's daily note |
-| Card writing | `ai/skills/card-writing/` | `~/.agents/skills/card-writing/` | Shared skill for kanban cards: writes and reviews the cards the `card` command keeps, and waits for your approval before `card new` runs |
+| Agent skills | `ai/skills/`, `.agents/skills/` | `~/.agents/skills/`; `.agents/skills/` is not installed and is read from the checkout | Every skill, with its summary and the `AGENTS.md` that names it, is on the [skills page](ai/docs/reference/skills.md) |
 | OpenCode | `ai/opencode/`, `chezmoi/` | `~/.config/opencode/{agents,commands,cli.json,pde-herdr-opencode,pde-usage}`, `opencode.json` permission merge | OpenCode commands, agents, synchronized TUI theme, bidirectional agent cycling (`Tab` next, `Shift+Tab` previous), vim keys in the prompt and replies (opencode-vim; ctrl+d does not quit), a Herdr pane that stays working while background subagents run, and subagent usage above the prompt, in the sidebar and on a `/usage` screen |
 | Herdr layout | `chezmoi/dot_config/herdr/` | `~/.config/herdr/config.toml` (client and full) | Mobile-first agent workspace UI; Herdr is the installer-managed Herdr release |
 | OpenCode Inline | `nvim-plugins/opencode-inline.nvim/` | `~/.config/nvim/pack/plugins/start/opencode-inline.nvim`, `~/.local/bin/opencode-inline-shim` | CodeCompanion inline plugin and OpenAI-compatible bridge |

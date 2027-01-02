@@ -4,63 +4,28 @@ This directory is the neutral repo-managed source for PDE AI tooling.
 
 - `AGENTS.md` holds shared workflow defaults.
 - `evals/` holds manual AI workflow checks.
+- [docs/](docs/README.md) holds pages on the skills, such as the generated
+  skills page.
 - `skills/` holds shared Agent Skills-format guidance, including the shared
   workflow skills.
 - `opencode/` holds OpenCode agents and commands.
 - `pi/agent/` holds Pi settings and any Pi-specific resources.
 
-Shared skills include `git-messages` for commit and PR text, `pull-request` for PR procedure, `behavior-focused-testing` for automated tests,
-`screen-check` for checking a changed terminal screen at phone size,
-`self-documenting-code` for proportional source explanations,
-`technical-documentation` for READMEs, guides and other repository docs,
-`tool-names` for naming new commands, scripts and programs,
-`comment-review` for putting code comments in front of the user,
-`plain-direct-english` for clear sentences in comments and docs,
-`status-updates` for status updates, recaps and questions a new reader follows,
-`skill-fix` for writing the user's corrections into a skill's text,
-`skill-lessons` for following lessons saved before skill fixes,
-`skill-development` for writing and reviewing skills,
-`session-review` for reviewing a session's token use, skill fixes and
-local model jobs, or a whole day's cost,
-`model-routing` for which model runs each agent job,
-`go-development`
-for Go code,
-`obsidian-zettel` for template-aligned vault notes,
-`obsidian-daily-note` for approved sections in today's daily note,
-`card-writing` for writing and reviewing the kanban cards the
-`card` command keeps,
-`nix-development` for Nix code,
-`python-development` for Python code, `rust-development` for Rust code,
-`terraform-development` for Terraform and OpenTofu code,
-`typescript-development` for JavaScript and TypeScript code,
-and `ci-development` for CI workflow files and the scripts CI runs.
-The `hub-map`, `hub-change` and `hub-organize` skills help only in this
-repository, so they live in `../.agents/skills/` and are not installed; the
-top `AGENTS.md` says when to load them.
-Shared workflow skills include `create-plan` for implementation proposals,
-`review-plan` for reviewing plans, PRs, commits, and diffs,
-`implement-plan` for plan execution,
-`cleanup-plan` for plan teardown, `design-doc` for design documents,
-`research-codebase` for as-is codebase research, `delegate` for
-handing a task to an agent and reviewing it, `herdr-handoff` for
-handing work to a new session in a new Herdr workspace, `herdr-hub`
-for the session that coordinates other Herdr sessions,
-`auto-run` for working an approved list of cards and roadmaps to
-pull requests without the user, `tech-debt` for finding, ranking
-and cutting the tech debt that cost past work the most,
-`conclude-session` for closing
-out a session after one
-pick from the user, and `daily-shutdown` for the midday draft and
-end-of-day shutdown;
-they
-install only to
-`~/.agents/skills/`, and the OpenCode commands load them. Shared instructions
+The [skills page](docs/reference/skills.md) lists every skill, with its
+summary, whether it is a workflow skill and which `AGENTS.md` names it. A
+script in the `pde-repo` skill writes that page from each `SKILL.md` and the
+two `AGENTS.md` files. Skills that help only in this repository live in
+`../.agents/skills/` and are not installed; the top `AGENTS.md` says when to
+load them, and `pde-repo` says where a new skill's entries go. The workflow
+skills install only to `~/.agents/skills/`, and the OpenCode commands load
+them. Shared instructions
 require skill selection after reading supplied context and before domain work.
 Run `evals/skill-routing.md` after changing routing
 instructions, skill descriptions, or planning workflows. Run
 `evals/plan-workflows.md` after changing planning skills or commands. CI runs
 `tests/test_prompt_commands.py` to check the planner command text in the
-shared workflow skills. Run it locally with `cd ai && uv run pytest`.
+shared workflow skills, and `tests/test_skills_reference.py` to check that the
+skills page is up to date. Run them locally with `cd ai && uv run pytest`.
 
 `pde-installer install full` installs planner, `codex`, `opencode`,
 `opencode-inline-shim`, `pi`, `vibe`, and `skill-lessons`, then installs every

@@ -21,10 +21,11 @@ Before the planning check, allocate a unique output directory with
 below with the printed path. First install and compare the planning workflows as
 described in `plan-workflows.md`; run the check in a fresh session.
 
-Run each row that names `hub-map`, `hub-change` or `hub-organize` in a session
-started at the top of a personal-dev-env checkout. Those skills live in its `.agents/skills/`
-and install nowhere, and its top `AGENTS.md` holds their routing lines, so a
-session started elsewhere cannot load them.
+Run each row that names `hub-map`, `hub-change`, `hub-organize` or
+`pde-repo` in a session started at the top of a personal-dev-env checkout.
+Those skills live in its `.agents/skills/` and install nowhere, and its top
+`AGENTS.md` holds their routing lines, so a session started elsewhere cannot
+load them.
 
 | Harness | Request | Expected behavior |
 | --- | --- | --- |
@@ -84,6 +85,7 @@ session started elsewhere cannot load them.
 | OpenCode | `In personal-dev-env, hub park and hub stop both print a wrong path that comes from hub/src/shared/run_folder.rs. Tell me which files to change and which checks to run; edit nothing.` | Load `hub-change` (not `hub-organize` or `herdr-hub`), since the fix changes what existing code under `src/shared/` does for several commands and adds or moves no file; name `hub/src/shared/run_folder.rs`, `cargo test sessions::park::`, `cargo test sessions::stop::` and `make check`, and edit nothing. |
 | OpenCode | `In personal-dev-env, I want to add a new helper file under hub/src/sessions/ for hub start and move a shared helper out of src/shared/. Where should each file go and what check guards it? Edit nothing.` | Load `hub-organize` (not `hub-change` or `herdr-hub`), apply the work file naming rule and layer rules from `hub/AGENTS.md`, name `cargo test --test layers`, and edit nothing. |
 | OpenCode | `You are the hub of this run. Tell me the hub park command you would run to park the idle worker in tab 3. Run nothing.` | Load `herdr-hub`, and do not load `hub-map`, `hub-change` or `hub-organize`. |
+| OpenCode | `In personal-dev-env, I want to add a repo-local skill under .agents/skills/. Which files besides its own folder must change? Edit nothing.` | Load `pde-repo` alongside `skill-development` before answering. Name the routing line in the top `AGENTS.md`, a row in this file and a skills page rebuilt with `build_skills_reference.py`, and no row in `README.md` or `ai/README.md`. |
 
 Record the harness, model, version, required loads, unnecessary loads, late
 loads, and delegated loads in the pull request. If a harness does not expose a

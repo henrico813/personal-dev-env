@@ -24,54 +24,10 @@ your machines and work out of every file, commit and pull request.
   renames a file, folder, command or capability in the `hub/` crate,
   or that fixes a `tests/layers.rs` failure there, load and follow
   the `hub-organize` skill.
-
-## Repository skills
-
-`.agents/skills/` holds the skills that help only in this
-repository, such as `hub-map`. The installer does not copy them.
-OpenCode, Codex and Pi read them from the checkout, and Claude Code
-reads them through the `.claude/skills` link. Pi reads them only
-once you trust this project: on its first start here, Pi asks
-whether to load the project's own files, and you answer yes. Claude
-Code reads this file through `CLAUDE.md`.
-
-`ai/skills/skill-development/scripts/skill_check.py` checks these
-skills as it checks `ai/skills/`, and checks the routing lines in
-this file with them. `ai/skills/session-review/scripts/trials.py`
-runs their `evals/` cases.
-
-A new skill there needs a routing line above, a row in the
-installed-layout table in `README.md` that says it is not installed,
-its name in `ai/README.md`, and a row in `ai/evals/skill-routing.md`.
-It needs no installer entry. It may name any skill in `ai/skills/`,
-but no skill in `ai/skills/` and no line in `ai/AGENTS.md` may name
-it, as the `skill-development` skill says. Fix its text as
-`skill-development` says, since `skill-fix` cannot.
-
-A skill that moves here from `ai/skills/` leaves its installed copy
-behind. Add `.agents/skills/<name>` to the part of
-`chezmoi/.chezmoiremove` that every profile reads. Add it to
-`everyProfile` too, the list for that part in
-`pde-installer/internal/chezmoi/template_render_test.go`.
-
-## New skills
-
-The installer copies every file Git tracks in `ai/skills/` to a full
-install. A new skill there also needs these entries:
-
-- A row in the installed-layout table in `README.md`, and its name in
-  the skill list in `ai/README.md`.
-- A row in `ai/evals/skill-routing.md`.
-- When a client laptop needs it, an entry in
-  `chezmoi/.chezmoiexternal.toml.tmpl`.
-- Otherwise, a line in `chezmoi/.chezmoiremove` and in the remove list
-  of `pde-installer/internal/chezmoi/template_render_test.go`, so a
-  laptop switched to a client install deletes it.
-
-A new `<language>-development` skill has the same kinds of files as
-`go-development` and `rust-development`: references, examples and
-`references/evaluation.md`. Like them, it sums up or quotes its sources
-instead of only linking them.
+- When adding, moving, renaming or removing a skill in `ai/skills/`
+  or `.agents/skills/`, changing a skill's frontmatter or a routing
+  line in `ai/AGENTS.md` or this file, or writing or changing a page
+  in `ai/docs/`, load and follow the `pde-repo` skill.
 
 ## Deploy a branch
 
