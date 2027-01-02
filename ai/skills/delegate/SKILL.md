@@ -59,10 +59,10 @@ that step.
 2. Fresh agents review the plan with `review-plan`. Each fix round
    goes to a new planner, as the review step of "Steps" says.
 3. The user reviews the plan. Build nothing until they approve it.
-   By `status-updates`, send one message: how to read the plan
-   (`/artifacts` in a regent hub, or a command that opens it), a
-   summary of at most 15 lines, and the open questions, each with
-   your recommendation.
+   By `status-updates`, send one message: the plan's `/artifacts`
+   title (and open command outside a Pi/regent session), a summary of
+   at most 15 lines, and the open questions, each with your
+   recommendation.
 4. An agent builds it with `implement-plan` on the `step-code`
    model, as `model-routing` picks.
 5. Start fresh agents to review the change; this holds whenever you

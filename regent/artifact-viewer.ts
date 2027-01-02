@@ -24,11 +24,11 @@ import { ARTIFACT_STATUS_KEY, describeArtifactCount, findRunFolder } from "./sta
 /** How long the count waits after a list read ends before reading again. */
 const COUNT_GAP_MS = 30_000;
 
-/** Prompt line injected into the hub so readable text goes to `/artifacts` instead of `nvim`, `n p` or `n c`. */
+/** Prompt line injected into the hub so reading text of 15 lines or more goes to `/artifacts` and short text stays inline. */
 const ARTIFACTS_PROMPT_LINE =
-  "When the user should read text — a plan, code diff, PR text, card, design doc, research note or other file — " +
-  "put it in /artifacts with `hub artifacts add <file>` (or pipe text to `hub artifacts add - --title \"<title>\" --kind <kind>`) " +
-  "instead of telling them to open it with nvim, n p or n c.";
+  "For text of 15 lines or more that the user should read or approve — a plan, code diff, PR text, card, design doc, research note or other file — " +
+  "add it to /artifacts with `hub artifacts add <file>` (or pipe text to `hub artifacts add - --title \"<title>\" --kind <kind>`) and name its title " +
+  "instead of telling them to open it with nvim, n p or n c. Keep text under 15 lines inline in chat, quoting every changed line in `>` lines for approval.";
 
 /**
  * The yellow count shared by the background reads, the screen and the

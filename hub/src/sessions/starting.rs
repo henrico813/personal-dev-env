@@ -467,10 +467,11 @@ fn render_handoff(key: &CardKey, note: &CardNote, row: &ProjectRow, role: Role) 
          - You report only to the hub that started you. Write each question, blocker or \
          finished work to a file, run `hub report <file>`, then end your turn. The command \
          finds the run folder and your agent name itself. Never prompt the hub.\n\
-         - When the user should read a file or text on their phone, add it to regent's \
-         `/artifacts` reading screen with `hub artifacts add <file>` (or pipe text to \
-         `hub artifacts add - --title \"<title>\"`), then name its title in your \
-         `hub report` so the hub tells the user.\n\
+         - For text of 15 lines or more that the user should read or approve (a plan, diff, \
+         PR text, card, design doc or research note), add it to `/artifacts` with \
+         `hub artifacts add <file>` (or pipe text to `hub artifacts add - --title \"<title>\"`), \
+         then name its title and file path in your `hub report`. Keep text under 15 lines \
+         inline in your report instead, quoting every changed line in `>` lines for approval.\n\
          - Before you go idle on something only the user can settle, file your own wait: \
          `hub ask {key} <file>` for a question the card can hold, else `hub ask --session` or \
          `hub flag --why`. While the user is away, `hub ask` makes a question with one \

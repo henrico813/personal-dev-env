@@ -18,6 +18,7 @@ use std::time::SystemTime;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
+use crate::board::snapshot;
 use crate::external::cards::CardKey;
 use crate::sessions::{facts, hub_names};
 use crate::shared::run_folder::{FileLock, take_file_lock, write_file_whole};
@@ -40,7 +41,6 @@ const HUB_FOLDER: &str = "hub";
 const STORE_FILE: &str = "artifacts.json";
 const LOCK_FILE: &str = "artifacts.lock";
 const BODIES_FOLDER: &str = "artifacts";
-const SNAPSHOT_FILE: &str = "board-snapshot.json";
 
 /// User review decision recorded on an artifact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -177,21 +177,6 @@ impl SnapshotCards {
         let is_open = self.open_keys.contains(key);
         is_known && !is_open
     }
-}
-
-/// Raw JSON shape read from `board-snapshot.json`.
-#[derive(Deserialize)]
-struct RawSnapshot {
-    #[serde(default)]
-    card_keys: BTreeSet<CardKey>,
-    #[serde(default)]
-    cards: Vec<RawSnapshotCard>,
-}
-
-/// One open card row in `board-snapshot.json`.
-#[derive(Deserialize)]
-struct RawSnapshotCard {
-    key: CardKey,
 }
 
 /// Lists artifacts waiting on review, or every artifact with
@@ -753,15 +738,14 @@ fn infer_card_key(
         .and_then(|board| CardKey::find_in_name(title).filter(|key| board.all_keys.contains(key)))
 }
 
-/// Reads known and open card keys from `board-snapshot.json`, returning
-/// `None` when the file is missing or unreadable.
+/// Reads known and open card keys from `board-snapshot.json` via
+/// `board::snapshot`, returning `None` when the file is missing or
+/// unreadable.
 fn load_snapshot_cards(state_folder: &Path) -> Option<SnapshotCards> {
-    let path = state_folder.join(HUB_FOLDER).join(SNAPSHOT_FILE);
-    let text = fs::read_to_string(path).ok()?;
-    let raw: RawSnapshot = serde_json::from_str(&text).ok()?;
-    let open_keys = raw.cards.into_iter().map(|card| card.key).collect();
+    let reading = snapshot::load_snapshot(state_folder)?;
+    let open_keys = reading.cards.into_iter().map(|card| card.key).collect();
     Some(SnapshotCards {
-        all_keys: raw.card_keys,
+        all_keys: reading.card_keys,
         open_keys,
     })
 }

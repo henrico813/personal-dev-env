@@ -51,12 +51,40 @@ fn make_file_request(path: PathBuf, kind: Option<&str>) -> AddArtifactRequest {
     }
 }
 
-/// Writes a minimal `board-snapshot.json` with `all_keys` and `open_keys`.
+/// Writes a `BoardReading` `board-snapshot.json` with `all_keys` and
+/// `open_keys` so `board::snapshot::load_snapshot` parses it.
 fn write_board_snapshot(test_tools: &TestTools, all_keys: &[&str], open_keys: &[&str]) {
     let hub_dir = test_tools.state_folder().join("hub");
     fs::create_dir_all(&hub_dir).unwrap();
-    let cards: Vec<Value> = open_keys.iter().map(|key| json!({ "key": key })).collect();
-    let body = json!({ "card_keys": all_keys, "cards": cards });
+    let cards: Vec<Value> = open_keys
+        .iter()
+        .map(|key| {
+            json!({
+                "key": key,
+                "stage": "Active",
+                "project": "Demo",
+                "title": "Sample card",
+                "workers": []
+            })
+        })
+        .collect();
+    let body = json!({
+        "read_at": "10:00",
+        "read_on": "2027-01-01",
+        "took": { "secs": 0, "nanos": 100 },
+        "cards": cards,
+        "card_keys": all_keys,
+        "questions": [],
+        "waiting": [],
+        "sessions": [],
+        "gauges": { "watch": null, "disk": null },
+        "events": [],
+        "no_hub": false,
+        "runs": [],
+        "problems": [],
+        "pull_requests": null,
+        "board": null
+    });
     fs::write(hub_dir.join("board-snapshot.json"), body.to_string()).unwrap();
 }
 
@@ -289,7 +317,7 @@ fn run_add_artifact_refuses_usage_errors() {
 /// Blank text, binary NUL files and files over 2 MB must fail as
 /// `NotDone` without writing `artifacts.json`.
 #[test]
-fn run_add_artifact_refuses_unreadable_files() {
+fn run_add_artifact_refuses_unusable_text() {
     let test_tools = make_tools_as_agent("demo-12-impl");
     let now = make_time(TEST_NOW);
     let binary = test_tools.path().join("bin.dat");
@@ -489,4 +517,92 @@ fn run_list_artifacts_orders_linked_part_pages() {
         .collect();
 
     assert_eq!(part_titles, ["UI", "API"]);
+}
+
+/// Approved entries older than 30 days must be pruned along with their
+/// stored stdin body files on the next write, while rejected entries of
+/// the same age must stay so later edits can reopen them.
+#[test]
+fn run_add_artifact_prunes_old_approved_only() {
+    let test_tools = make_tools_as_agent("kanban-hub-9");
+    let start = make_time(TEST_NOW);
+    let later = make_time("2027-02-01T10:00:00+00:00[UTC]");
+
+    // Add two stored stdin artifacts and save their body file paths.
+    run_add_artifact(
+        &test_tools.tools(),
+        &AddArtifactRequest {
+            source: ArtifactSource::Text("Old approved diff\n".to_owned()),
+            title: Some("Approved diff".to_owned()),
+            kind: Some("diff".to_owned()),
+            card: None,
+        },
+        &start,
+    )
+    .unwrap();
+    run_add_artifact(
+        &test_tools.tools(),
+        &AddArtifactRequest {
+            source: ArtifactSource::Text("Old rejected diff\n".to_owned()),
+            title: Some("Rejected diff".to_owned()),
+            kind: Some("diff".to_owned()),
+            card: None,
+        },
+        &start,
+    )
+    .unwrap();
+    let initial = list_artifacts_json(&test_tools, true);
+    let approved_body = PathBuf::from(
+        initial.iter().find(|item| item["id"] == "a1").unwrap()["path"]
+            .as_str()
+            .unwrap(),
+    );
+    let rejected_body = PathBuf::from(
+        initial.iter().find(|item| item["id"] == "a2").unwrap()["path"]
+            .as_str()
+            .unwrap(),
+    );
+
+    // Approve a1 and reject a2 at day 0.
+    run_decide_artifact(
+        &test_tools.tools(),
+        "a1",
+        ArtifactDecisionKind::Approved,
+        None,
+        &start,
+    )
+    .unwrap();
+    run_decide_artifact(
+        &test_tools.tools(),
+        "a2",
+        ArtifactDecisionKind::Rejected,
+        None,
+        &start,
+    )
+    .unwrap();
+
+    // Add a fresh artifact 31 days later to trigger pruning.
+    run_add_artifact(
+        &test_tools.tools(),
+        &AddArtifactRequest {
+            source: ArtifactSource::Text("Fresh plan\n".to_owned()),
+            title: Some("Fresh plan".to_owned()),
+            kind: Some("plan".to_owned()),
+            card: None,
+        },
+        &later,
+    )
+    .unwrap();
+
+    // Confirm a1 and its body are gone while a2 and a3 remain intact.
+    let remaining = list_artifacts_json(&test_tools, true);
+    let ids: Vec<&str> = remaining
+        .iter()
+        .map(|item| item["id"].as_str().unwrap())
+        .collect();
+    assert!(!ids.contains(&"a1"), "{ids:?}");
+    assert!(ids.contains(&"a2"), "{ids:?}");
+    assert!(ids.contains(&"a3"), "{ids:?}");
+    assert!(!approved_body.exists());
+    assert!(rejected_body.exists());
 }
