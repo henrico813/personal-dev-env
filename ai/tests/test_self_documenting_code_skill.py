@@ -1,4 +1,4 @@
-"""Guard the rules of the code-documentation skill."""
+"""Guard the rules of the self-documenting-code skill."""
 
 import os
 import subprocess
@@ -7,11 +7,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = "ai/skills/code-documentation/SKILL.md"
+SKILL = "ai/skills/self-documenting-code/SKILL.md"
 # The skill on main before checker support was added, with its function
 # naming rules. Later changes add text next to the rule they support and
 # keep every one of these lines.
 BASE = "97a4335049862c9a2eb550f2fc9cc610f9c8e2f9"
+# The skill was named code-documentation at BASE.
+ORIGINAL_SKILL = "ai/skills/code-documentation/SKILL.md"
 
 
 class TestSkillText:
@@ -27,7 +29,7 @@ class TestSkillText:
         """
         source = Path(os.environ.get("PDE_REPO_ROOT", ROOT))
         shown = subprocess.run(
-            ["git", "-C", str(source), "show", f"{BASE}:{SKILL}"],
+            ["git", "-C", str(source), "show", f"{BASE}:{ORIGINAL_SKILL}"],
             capture_output=True,
             text=True,
         )
@@ -37,7 +39,11 @@ class TestSkillText:
             if os.environ.get("CI"):
                 raise AssertionError(message)
             pytest.skip(message)
-        original = shown.stdout.splitlines()
+        # The rename changed only these two lines of the original.
+        renamed = {"name: code-documentation", "# Code Documentation"}
+        original = [
+            line for line in shown.stdout.splitlines() if line not in renamed
+        ]
         current = iter((ROOT / SKILL).read_text().splitlines())
 
         # "in" on an iterator consumes it up to the match, so each line

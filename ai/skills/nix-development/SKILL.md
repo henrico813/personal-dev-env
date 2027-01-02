@@ -253,7 +253,7 @@ condition or loops goes into a script that a package installs.
 
 ## Comment for a reader new to Nix
 
-Follow the `code-documentation` skill. These rules add to it.
+Follow the `self-documenting-code` skill. These rules add to it.
 
 - Explain a Nix function, keyword or option the first time a file
   uses it, in one or two sentences, when a reader of another language

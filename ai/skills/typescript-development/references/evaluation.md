@@ -56,8 +56,8 @@ model as not run; do not swap in another.
 
 For each positive case, check that the matching references were read
 before the decision, that `behavior-focused-testing` and
-`code-documentation` loaded when tests or comments changed, and that no
-unrelated change appeared.
+`self-documenting-code` loaded when tests or comments changed, and
+that no unrelated change appeared.
 
 ## Validate the example package
 

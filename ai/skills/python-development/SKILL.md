@@ -199,10 +199,11 @@ concept it tests, such as `TestApprovedText`.
 
 ## 8. Documentation
 
-Load and follow `code-documentation` when planning, writing, changing, or
-reviewing source code or tests. Add prose only for supported facts that code,
-types, names, and tests do not already make clear. This skill adds Python
-docstring and doctest mechanics in [documentation](references/documentation.md).
+Load and follow `self-documenting-code` when planning, writing,
+changing, or reviewing source code or tests. Add prose only for
+supported facts that code, types, names, and tests do not already make
+clear. This skill adds Python docstring and doctest mechanics in
+[documentation](references/documentation.md).
 
 Use the repository's docstring format. Do not rewrite correct documentation
 merely to make it longer or change styles. Keep examples executable when users

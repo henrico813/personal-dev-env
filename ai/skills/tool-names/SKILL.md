@@ -8,7 +8,7 @@ description: Names command-line tools so that a new user can tell
   or program has no dash inside it. Use before naming or renaming a
   command, subcommand, script, program or package, or a shell function
   that a person types as a command, and when reviewing such a name.
-  Not for function or method names, which the code-documentation
+  Not for function or method names, which the self-documenting-code
   skill owns, or for test names, which the behavior-focused-testing
   skill owns.
 metadata:

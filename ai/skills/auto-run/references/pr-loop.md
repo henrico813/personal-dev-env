@@ -83,15 +83,15 @@ script takes to pick the reviewer's model:
 
 | Tier | Plan review, before build | Code review, after build and before the request is filed |
 | --- | --- | --- |
-| T1 | One reviewer for `review-plan`, `code-documentation`, `behavior-focused-testing` and the domain skills, as a `plan-review` job. | One reviewer for `review-plan` and the language skills, as a `code-review` job. |
-| T2, T3 | One reviewer per skill, each a `risky-review` job: `review-plan` with the language skills, `code-documentation`, `behavior-focused-testing`, and each other domain skill the change names, such as `skill-development` for skill text. | The same reviewers, each a `risky-review` job. |
+| T1 | One reviewer for `review-plan`, `self-documenting-code`, `behavior-focused-testing` and the domain skills, as a `plan-review` job. | One reviewer for `review-plan` and the language skills, as a `code-review` job. |
+| T2, T3 | One reviewer per skill, each a `risky-review` job: `review-plan` with the language skills, `self-documenting-code`, `behavior-focused-testing`, and each other domain skill the change names, such as `skill-development` for skill text. | The same reviewers, each a `risky-review` job. |
 
-Every pull request, in any tier, gets a fresh `code-documentation`
+Every pull request, in any tier, gets a fresh `self-documenting-code`
 reviewer in its code review, as `review-plan` says, and a fresh
 `behavior-focused-testing` reviewer, as that skill says, before the
 user sees it. Each picks its model as its own skill says. Language
 skills get no reviewer of their own: you load them while you build,
-and the `review-plan` and `code-documentation` reviewers load them.
+and the `review-plan` and `self-documenting-code` reviewers load them.
 
 ## The loop
 
@@ -245,7 +245,7 @@ script-checked jobs to the local model says.
    bottom pull request of a stack, follow `comment-review` starting
    at `check-comments` in its worktree now, whether or not the user
    is away; skip its fresh-reviewer pass, since Code review already
-   ran the fresh `code-documentation` reviewer and the branch is
+   ran the fresh `self-documenting-code` reviewer and the branch is
    pushed. For a child, run nothing yet: put its worktree on the
    item's page, keep its `--input` file, the change requests for
    approved comments that `comment-review` has you write, in its PR

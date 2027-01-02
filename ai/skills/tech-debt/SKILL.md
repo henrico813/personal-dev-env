@@ -256,7 +256,7 @@ itself a proposal that the user can refuse:
 - A kind you may fix alone: open one pull request per cut with the
   `pull-request` skill, which also owns what its text may say. Make
   each cut in its own worktree, as "Branches and Worktrees" in
-  `ai/AGENTS.md` says. Load the language skill, `code-documentation`
+  `ai/AGENTS.md` says. Load the language skill, `self-documenting-code`
   and `behavior-focused-testing` before you change code or tests.
   Show in the pull request that the cut works, such as the test
   passing in an export.

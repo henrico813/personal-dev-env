@@ -100,7 +100,7 @@ pull request.
 Checks:
 
 1. A fresh agent reviews the diff with `review-plan`.
-2. Fresh agents review the Python change under `code-documentation`
+2. Fresh agents review the Python change under `self-documenting-code`
    and `behavior-focused-testing`.
 3. The new skill gets the reviews in "Review a skill change" of
    `skill-development`, each by its own fresh agent.

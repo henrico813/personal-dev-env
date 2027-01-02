@@ -44,7 +44,7 @@ Find what the plan missed. For every file the plan modifies, check what else dep
 ## Process
 
 1. **Read the plan** - list all files it proposes to modify
-2. **Load applicable skills** - load `code-documentation` when source code or
+2. **Load applicable skills** - load `self-documenting-code` when source code or
    automated tests are in scope
 3. **Find dependents** - use Grep to find what imports those files
 4. **Check patterns** - how are similar features structured?

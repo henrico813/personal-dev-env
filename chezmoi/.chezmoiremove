@@ -28,7 +28,6 @@
 .agents/skills/card-writing
 .agents/skills/ci-development
 .agents/skills/cleanup-plan
-.agents/skills/code-documentation
 .agents/skills/comment-review
 .agents/skills/conclude-session
 .agents/skills/create-plan
@@ -45,6 +44,7 @@
 .agents/skills/review-plan
 .agents/skills/rust-development
 .agents/skills/screen-check
+.agents/skills/self-documenting-code
 .agents/skills/session-review
 .agents/skills/skill-development
 .agents/skills/skill-lessons
@@ -93,9 +93,6 @@ Projects/CLAUDE.md
 .claude/commands/README.md
 .agents/skills/git-messages/scripts/check-message
 .agents/skills/code-search
-.agents/skills/code-documentation/scripts/comment_checker
-.agents/skills/code-documentation/scripts/check_comments.py
-.agents/skills/code-documentation/scripts/check_python_rules.py
 .agents/skills/comment-review/references/proposals-file.md
 {{ end }}
 
@@ -113,6 +110,8 @@ Projects/CLAUDE.md
 .agents/skills/hub-change
 .agents/skills/hub-map
 .agents/skills/hub-organize
+# code-documentation was renamed to self-documenting-code.
+.agents/skills/code-documentation
 # Installs remove the promote-memory skill.
 .agents/skills/promote-memory
 # plain-direct-english moved these files to references/.

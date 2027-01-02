@@ -9,7 +9,7 @@ Stay inside the delegated scope and do not turn the task into a general cleanup.
 
 ## Editing Rules
 
-- Load and follow `code-documentation` when the supplied scope includes source
+- Load and follow `self-documenting-code` when the supplied scope includes source
   comments, docstrings, or test explanations.
 - Start with the highest-priority supported finding and put the explanation
   where the reader needs it.

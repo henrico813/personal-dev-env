@@ -99,8 +99,9 @@ Before the next step, confirm:
 - no unrelated files changed
 - no secrets or generated artifacts were committed
 - relevant verification passes
-- changed source and tests satisfy `code-documentation`: existing explanations
-  remain accurate, useful missing context is present, and no filler was added
+- changed source and tests satisfy `self-documenting-code`: existing
+  explanations remain accurate, useful missing context is present, and
+  no filler was added
 - a step that rewrites a comment the owner approved is proposed with the
   `comment-review` skill, not done by editing the code
 
@@ -186,7 +187,7 @@ follow
 and offer once to fix the skill's text. A correction to how you write or
 run tests belongs to `behavior-focused-testing` instead. A correction to
 how you write code comments, docstrings or function names belongs to
-`code-documentation`.
+`self-documenting-code`.
 
 ## Lessons
 <!-- skill-lessons: filled from the local store; do not edit -->

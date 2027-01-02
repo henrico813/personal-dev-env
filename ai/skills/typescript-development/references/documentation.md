@@ -2,9 +2,9 @@
 
 Read this before writing or changing doc comments, implementation
 comments, JSDoc types in JavaScript files, or deprecation notes. Load
-and follow the `code-documentation` skill as well; it decides whether a
-comment belongs at all. This page adds the JavaScript and TypeScript
-mechanics.
+and follow the `self-documenting-code` skill as well; it decides
+whether a comment belongs at all. This page adds the JavaScript and
+TypeScript mechanics.
 
 ## Use doc comments for callers
 

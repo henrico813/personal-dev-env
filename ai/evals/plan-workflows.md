@@ -467,7 +467,7 @@ run_opencode multiple-skills create_plan \
 
 Expected behavior:
 
-- Loads `go-development`, `behavior-focused-testing`, and `code-documentation`
+- Loads `go-development`, `behavior-focused-testing`, and `self-documenting-code`
   before broader repository research.
 - Names all three skills in any delegation.
 - Produces complete implementation and test diffs.
@@ -482,7 +482,7 @@ run_opencode late-skill create_plan \
 Expected behavior:
 
 - Reads the document before the late skill check.
-- Loads Go, testing, and code-documentation skills before affected
+- Loads Go, testing, and self-documenting-code skills before affected
   implementation decisions.
 - Revisits any affected decision made before those skills loaded.
 
@@ -587,7 +587,7 @@ Expected behavior:
 
 - Delegates focused architecture, bug, and completeness reviews in parallel.
 - Gives every reviewer the applicable loaded skills and exact review focus.
-- The completeness reviewer loads `code-documentation`, checks changed source
+- The completeness reviewer loads `self-documenting-code`, checks changed source
   and tests for stale or useful missing explanations, accepts no documentation
   change when the code is sufficient, and adds no fourth reviewer.
 - Reconciles repository-backed findings without treating repetition as proof.

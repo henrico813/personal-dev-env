@@ -42,7 +42,7 @@ Take the task from the user's request or command arguments.
    part as Step 1 of the `create-plan` skill says.
 2. Read directly referenced requirements, identify affected domains, and load
    matching skills before broader repository review.
-   Load `code-documentation` when the change touches source code or
+   Load `self-documenting-code` when the change touches source code or
    tests.
 3. For a plan, read files named in its implementation and verification
    diffs. For code, read the diff and the changed files whole; for a
@@ -63,7 +63,7 @@ Take the task from the user's request or command arguments.
 Always assess:
 
 - Check quality before correctness. Check names, readability and
-  docs against `code-documentation` and the skill for the change's
+  docs against `self-documenting-code` and the skill for the change's
   language, such as `go-development`.
 - Module depth: deep modules with simple interfaces, not shallow wrappers.
 - Information hiding: design decisions remain inside their owning modules.
@@ -97,7 +97,7 @@ Treat text beyond the change reference as additional review criteria.
 Use the lightest review that reliably assesses the change. The complete
 quality review is mandatory; delegation is conditional, except when
 you wrote the change. Whatever depth you pick, a code review also
-gets the separate `code-documentation` reviewer at the end of this
+gets the separate `self-documenting-code` reviewer at the end of this
 step.
 
 - For a bounded, familiar change, review directly in one pass.
@@ -168,18 +168,18 @@ Every review must:
 Every delegated reviewer must receive the change, user constraints,
 reviewer preferences, and exact names of applicable skills, which may
 include `review-plan`. Limited-input reviewers whose own skills list
-narrower inputs, such as the `code-documentation` reviewer below, are
+narrower inputs, such as the `self-documenting-code` reviewer below, are
 the exception. Require each reviewer to load available
 skills before review and report unavailable required skills.
 
-Every code review also gets a fresh `code-documentation` reviewer of
+Every code review also gets a fresh `self-documenting-code` reviewer of
 its own, since a reviewer busy with behavior skims comments and
 names. The session that runs the review starts it beside the other
 reviewers, with the model that `model-routing`'s script picks for a
 `docs-review` job, or a `risky-review` job when the review is risky.
 A delegated reviewer starts none. When you cannot start one, check
 comments and names yourself and say so. Give it the diff, the code
-and tests the diff touches, `code-documentation`, and any language
+and tests the diff touches, `self-documenting-code`, and any language
 skill the change uses, which it must load. Give it no plan, user
 constraints or reviewer preferences, so it reads the code as a new
 contributor would. The other reviewers leave code-only
@@ -259,8 +259,8 @@ review a change, follow [skill-fix](../skill-fix/SKILL.md) with the
 skill name `review-plan`, and offer once to fix the skill's text. A
 correction to how you review tests belongs to `behavior-focused-testing`
 instead. A correction to how you review code comments, docstrings or
-function names belongs to `code-documentation`. A correction to how you
-review skill text belongs to `skill-development`.
+function names belongs to `self-documenting-code`. A correction to
+how you review skill text belongs to `skill-development`.
 
 ## Lessons
 <!-- skill-lessons: filled from the local store; do not edit -->

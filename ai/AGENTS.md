@@ -178,11 +178,11 @@ pattern over the whole file.
 ## Source Documentation
 
 - When planning changes to, writing, changing, or reviewing source code or
-  automated tests, load and follow the `code-documentation` skill.
+  automated tests, load and follow the `self-documenting-code` skill.
 - During implementation, make supported source-documentation fixes within the
   current task. During review-only work, report findings without editing files.
-- When delegating source or test work, include `code-documentation` in the
-  applicable skill list.
+- When delegating source or test work, include `self-documenting-code`
+  in the applicable skill list.
 
 ## Planning Docs
 

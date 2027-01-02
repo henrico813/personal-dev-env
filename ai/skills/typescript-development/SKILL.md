@@ -158,8 +158,8 @@ install tools globally without the user's permission.
 - Do not run `npm publish`, change registry credentials, or print tokens
   or `.env` values.
 - Load `behavior-focused-testing` when planning, writing, or reviewing
-  tests, and `code-documentation` when planning, writing, changing, or
-  reviewing source code or tests.
+  tests, and `self-documenting-code` when planning, writing, changing,
+  or reviewing source code or tests.
 
 ## Output
 

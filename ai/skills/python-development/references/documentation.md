@@ -1,8 +1,9 @@
 # Python documentation mechanics
 
-Load and follow the `code-documentation` skill first. It decides whether source
-or test prose is useful and how much explanation the code needs. This reference
-covers Python docstring format and executable examples only.
+Load and follow the `self-documenting-code` skill first. It decides
+whether source or test prose is useful and how much explanation the
+code needs. This reference covers Python docstring format and
+executable examples only.
 
 ## Contents
 
@@ -20,7 +21,7 @@ important side effects, failures, resource ownership, and non-obvious
 limits discoverable where callers look.
 
 Tests and fixtures get docstrings too, as the "Python rules" section
-of the `code-documentation` skill says.
+of the `self-documenting-code` skill says.
 
 Every function that takes arguments gets an argument section, such as
 `Args:`, helpers and fixtures included. A one-line docstring is not

@@ -3,7 +3,7 @@
 The patterns that make a sentence hard to read, each with a bad and a
 better version. The bad versions come from a Go doc comment on a
 function that reads a proposals file and checks it. The better
-versions of a code comment still meet the `code-documentation` limits
+versions of a code comment still meet the `self-documenting-code` limits
 of two sentences and no colon. Each better version fixes only its own
 pattern.
 

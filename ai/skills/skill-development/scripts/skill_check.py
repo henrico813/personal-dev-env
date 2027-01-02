@@ -35,7 +35,7 @@ LESSONS_MARKER = "<!-- skill-lessons:"
 # Remembering corrections and Lessons hold the same words in every
 # skill on purpose.
 SHARED_SECTIONS = ("## Remembering corrections", "## Lessons")
-# A link target may start on the next line, as in code-documentation.
+# A link target may start on the next line, as in self-documenting-code.
 LINK = re.compile(r"\]\(\s*([^)\s]+)\s*\)")
 SKILL_NAME = re.compile(
     r"`([a-z0-9]+(?:-[a-z0-9]+)*)`\s+skill\b"
@@ -482,7 +482,7 @@ def find_skill_names(lines: list[str]) -> list[tuple[str, int]]:
     """List the skill names in prose.
 
     Only names written as skill names count, such as "the
-    `code-documentation` skill" or a link to ``../<name>/SKILL.md``.
+    `self-documenting-code` skill" or a link to ``../<name>/SKILL.md``.
 
     Args:
         lines: Prose lines from ``blank_code_lines``.
@@ -1010,10 +1010,12 @@ def find_added_lines(
     """Return the line numbers each file has that base does not.
 
     Compares the working tree, so uncommitted edits count. Files Git
-    does not track yet count as added in full.
+    does not track yet count as added in full. A file moved inside
+    skills_dir counts only the lines the move changed, such as a
+    renamed skill's ``name:`` line.
 
     Args:
-        skills_dir: A folder inside the checkout.
+        skills_dir: The skills folder, inside the checkout.
         base: Commit to compare with.
         paths: Files to compare.
 
@@ -1032,8 +1034,12 @@ def find_added_lines(
         "--no-color",
         "--no-ext-diff",
         "--dst-prefix=b/",
+        "--find-renames",
         base,
         "--",
+        # Git pairs a moved file with its old path only when the
+        # pathspec holds both, so the whole skills folder is listed.
+        str(skills_dir),
         *map(str, paths),
     )
     added: defaultdict[Path, set[int]] = defaultdict(set)
@@ -1060,7 +1066,9 @@ def find_added_lines(
         path = top / name
         count = len(path.read_text(encoding="utf-8").splitlines())
         added[path].update(range(1, count + 1))
-    return added
+    # The diff covers all of skills_dir, so it can name files not asked for.
+    wanted = set(paths)
+    return {path: lines for path, lines in added.items() if path in wanted}
 
 
 def read_changed_base_texts(skills_dir: Path, base: str) -> dict[Path, str]:

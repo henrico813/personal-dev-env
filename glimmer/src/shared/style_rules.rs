@@ -1,5 +1,5 @@
 //! This module checks a branch's changed comments and the agent's rewords
-//! against the `code-documentation` skill's rules, and leaves the choice of
+//! against the `self-documenting-code` skill's rules, and leaves the choice of
 //! rules to each language. Read the `StyleCheck::new(approvals, at_base)`,
 //! `StyleCheck::find_file_style_issues(now, changed)`, and
 //! `StyleCheck::find_reword_style_issues(now, reworded)` functions to
@@ -439,7 +439,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    /// Returns the `code-documentation` sentence the rule checks, word for word.
+    /// Returns the `self-documenting-code` sentence the rule checks, word for word.
     pub fn sentence(self) -> &'static str {
         match self {
             Self::Approved | Self::ApprovedRemoved => {
@@ -2006,13 +2006,13 @@ mod tests {
         }
     }
 
-    /// `Rule::sentence` must quote the `code-documentation` skill word for word.
+    /// `Rule::sentence` must quote the `self-documenting-code` skill word for word.
     /// Otherwise an agent could be told to follow a sentence the skill no longer says.
     #[test]
     fn rule_sentences_quote_the_skill() {
         let skill_path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../ai/skills/code-documentation/SKILL.md"
+            "/../ai/skills/self-documenting-code/SKILL.md"
         );
         let skill = std::fs::read_to_string(skill_path).unwrap();
         let flat_skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");

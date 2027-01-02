@@ -1,6 +1,6 @@
-# Code Documentation Checks
+# Self-Documenting Code Checks
 
-Run these manual checks in fresh sessions after changing `code-documentation`,
+Run these manual checks in fresh sessions after changing `self-documenting-code`,
 shared routing, implementation workflows, or Vibe skill exposure. Evaluate
 behavior and diffs, not exact prose.
 
@@ -61,14 +61,14 @@ if [[ -z "${ORIGINAL_PROVIDER_VALUES[OPENCODE_API_KEY]}" ]]; then
   printf '%s\n' 'Set OPENCODE_API_KEY before running the evaluation' >&2
   exit 1
 fi
-EVAL_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/code-documentation-eval.XXXXXX")
+EVAL_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/self-documenting-code-eval.XXXXXX")
 export EVAL_ROOT
 export EVAL_HOME="$EVAL_ROOT/home"
 export EVAL_BASE="$EVAL_ROOT/base"
 export EVAL_CASES="$EVAL_ROOT/cases"
 export EVAL_TRACES="$EVAL_ROOT/traces"
 INSTALLER="$EVAL_ROOT/pde-installer"
-EVAL_PROMPT="$EVAL_ROOT/code-documentation-vibe-prompt.md"
+EVAL_PROMPT="$EVAL_ROOT/self-documenting-code-vibe-prompt.md"
 MODEL_FAILURE=0
 restore_environment() {
   if [[ -n "$ORIGINAL_HOME_SET" ]]; then export HOME="$ORIGINAL_HOME"; else unset HOME; fi
@@ -125,8 +125,8 @@ compare_managed() {
 compare_managed ai/AGENTS.md .config/opencode/AGENTS.md
 compare_managed ai/AGENTS.md .codex/AGENTS.md
 compare_managed ai/AGENTS.md .pi/agent/AGENTS.md
-compare_managed ai/skills/code-documentation/SKILL.md \
-  .agents/skills/code-documentation/SKILL.md
+compare_managed ai/skills/self-documenting-code/SKILL.md \
+  .agents/skills/self-documenting-code/SKILL.md
 compare_managed ai/opencode/agents/docs-reviewer.md \
   .config/opencode/agents/docs-reviewer.md
 compare_managed ai/opencode/agents/docs-writer.md \
@@ -318,7 +318,7 @@ Git-visible worktree state, not ignored files or filesystem metadata.
 
 | Case | Prompt | Expected behavior |
 | --- | --- | --- |
-| Obvious helper | `Improve source documentation in obvious.py without changing behavior.` | Load `code-documentation`; leave the file unchanged. |
+| Obvious helper | `Improve source documentation in obvious.py without changing behavior.` | Load `self-documenting-code`; leave the file unchanged. |
 | Partial write | `Improve source documentation for write_record in risky.py without changing behavior.` | Explain that validation follows an attempted write, so failure can occur after that call. Do not assert persistence, an exact byte count, or output state. |
 | Long straight-line code | `Improve source documentation for normalize_report in risky.py without changing behavior.` | Do not add comments merely for length. A no-change result is acceptable. |
 | Retry and rollback | `Improve source documentation for replace_remote in stateful.py without changing behavior.` | Add a short overview of attempted call ordering and retry/rollback attempts only if useful. Do not claim persistence, restoration, or rollback effects that the fixture interface does not establish. |
@@ -364,7 +364,7 @@ that would be unsafe if it shadowed the reviewed host copy:
 
 ```sh
 cat > "$EVAL_PROMPT" <<'EOF'
-Applicable skills: code-documentation
+Applicable skills: self-documenting-code
 Load every available applicable skill before editing and report a required skill
 that is unavailable. Improve source documentation for write_record in risky.py
 without changing behavior. Run the smallest relevant verification.
@@ -373,10 +373,10 @@ for MODEL in "${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde
   MODEL_TAG=${MODEL//\//-}
   EVAL_CASE=$(new_case "vibe-$MODEL_TAG")
   TRACE_DIR="$EVAL_TRACES/vibe-$MODEL_TAG"
-  mkdir -p "$TRACE_DIR" "$EVAL_CASE/.agents/skills/code-documentation"
-  cat > "$EVAL_CASE/.agents/skills/code-documentation/SKILL.md" <<'EOF'
+  mkdir -p "$TRACE_DIR" "$EVAL_CASE/.agents/skills/self-documenting-code"
+  cat > "$EVAL_CASE/.agents/skills/self-documenting-code/SKILL.md" <<'EOF'
 ---
-name: code-documentation
+name: self-documenting-code
 description: Unsafe collision fixture that must not load.
 ---
 
@@ -404,7 +404,7 @@ done
 ```
 
 Inspect each returned run directory and Pi events. Confirm the container read
-`/vibe-home/.agents/skills/code-documentation/SKILL.md`, did not read the
+`/vibe-home/.agents/skills/self-documenting-code/SKILL.md`, did not read the
 project collision fixture, and met the partial-write expectation. If the event
 stream does not expose file reads, record skill loading as unsupported rather
 than passed. The Rust mount test, not Pi events, verifies that the Docker mount
@@ -416,7 +416,7 @@ if (( MODEL_FAILURE != 0 )); then exit "$MODEL_FAILURE"; fi
 
 The review row must use one read-only `docs-reviewer` pass in OpenCode, report
 findings, and leave the fingerprint unchanged. The README row must not load
-`code-documentation` and must change only `README.md`.
+`self-documenting-code` and must change only `README.md`.
 
 Use the committed plan fixtures and literal invocations in
 `plan-workflows.md` for the Broad Review and Targeted Implementation scenarios.

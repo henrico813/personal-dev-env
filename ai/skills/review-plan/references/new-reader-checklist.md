@@ -11,8 +11,8 @@ there; this page does not repeat it.
 Give the checks to two fresh reviewers:
 
 - The code-only reader gets only the code and tests. It asks whether
-  the code makes sense on its own. `code-documentation` keeps its term
-  check code-only, in Editing and review.
+  the code makes sense on its own. `self-documenting-code` keeps its
+  term check code-only, in Editing and review.
 - The design-aware reader also gets the PR text, the plan and the
   design's Dictionary section. It asks whether the code matches the
   design.
@@ -24,7 +24,7 @@ and reports which code-only checks it could not keep code-only.
 
 1. Main flow: the module doc names where to start reading, and those
    functions come first.
-   [code-documentation](../../code-documentation/SKILL.md),
+   [self-documenting-code](../../self-documenting-code/SKILL.md),
    Functions, classes, modules, and comments.
 2. Test names: each starts with what is under test and says the
    result a user relies on.
@@ -33,22 +33,23 @@ and reports which code-only checks it could not keep code-only.
 3. Test docs: each test says what must stay true and what is lost if
    it breaks, long tests have step comments, and each helper and
    fixture has a one-line doc.
-   [code-documentation](../../code-documentation/SKILL.md), Tests.
+   [self-documenting-code](../../self-documenting-code/SKILL.md), Tests.
 4. Short comments: within the language's length and colon limits, and
    no sample names.
-   [code-documentation](../../code-documentation/SKILL.md), Functions,
-   classes, modules, and comments, and Go and Python rules, and
-   [comments readers reject](../../code-documentation/references/comments-readers-reject.md).
+   [self-documenting-code](../../self-documenting-code/SKILL.md),
+   Functions, classes, modules, and comments, and Go and Python rules,
+   and [comments readers reject](
+   ../../self-documenting-code/references/comments-readers-reject.md).
 
 ## Design-aware reader
 
 5. Design words: names, comments and PR text use the Dictionary's
    words with its meanings.
-   [code-documentation](../../code-documentation/SKILL.md), Write
+   [self-documenting-code](../../self-documenting-code/SKILL.md), Write
    plain, direct English.
 6. True claims: every claim in comments and PR text matches the code
    and tests.
-   [code-documentation](../../code-documentation/SKILL.md), Keep
+   [self-documenting-code](../../self-documenting-code/SKILL.md), Keep
    claims true, and [review-plan](../SKILL.md), Step 1.
 7. Error codes and type names mean what the design says they mean.
    Same rule as check 5.

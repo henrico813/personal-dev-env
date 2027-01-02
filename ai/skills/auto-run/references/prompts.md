@@ -32,7 +32,7 @@ folder exists, so give it a file in a scratch folder you make as
 
     Write an implementation plan for <PR name>.
     Applicable skills: create-plan, <domain skills>,
-    code-documentation, behavior-focused-testing. Load each first and
+    self-documenting-code, behavior-focused-testing. Load each first and
     report any that are unavailable. Follow create-plan's "When you
     are a delegated agent" section. Read the vault's rules as
     `ai/AGENTS.md`'s Planning Docs says, and the repository's own
@@ -94,7 +94,7 @@ this. Repeat until a report has no `Left:` line.
 
     Continue the implementation plan <plan path>.
     Applicable skills: create-plan, <domain skills>,
-    code-documentation, behavior-focused-testing. Load each first and
+    self-documenting-code, behavior-focused-testing. Load each first and
     report any that are unavailable. Follow create-plan's "When you
     are a delegated agent" section. Read the vault's rules as
     `ai/AGENTS.md`'s Planning Docs says, and the repository's own
@@ -120,11 +120,11 @@ T2 and T3, start one reviewer per skill, as pr-loop.md's Review tiers
 says, and change the brief's Applicable skills line for each. The
 `review-plan` reviewer gets `review-plan` and the language skills.
 Each other reviewer gets `review-plan` and its own skill, such as
-`review-plan, code-documentation`:
+`review-plan, self-documenting-code`:
 
     Review an implementation plan as a fresh reviewer.
     Applicable skills: review-plan, <domain skills>,
-    code-documentation, behavior-focused-testing. Read the vault's
+    self-documenting-code, behavior-focused-testing. Read the vault's
     rules as `ai/AGENTS.md`'s Planning Docs says, and the
     repository's own `AGENTS.md`.
 
@@ -162,8 +162,8 @@ line and give it each skill's focus:
   the plan's lines miss. T2 and T3 reviews are risky, so this
   reviewer also does the hand rehearsal in a scratch home that
   `review-plan`'s Step 3 asks of a risky code review.
-- `code-documentation` with the language skills: all of
-  `code-documentation`'s checks on the code and tests the change adds
+- `self-documenting-code` with the language skills: all of
+  `self-documenting-code`'s checks on the code and tests the change adds
   or touches, such as code shape, function names, comments and docs,
   and each language skill's docstring rules. Give the exact text for
   each change you ask for.
@@ -171,7 +171,7 @@ line and give it each skill's focus:
   checks in section 5 of `behavior-focused-testing`, and untested
   required behavior.
 
-The `code-documentation` and `behavior-focused-testing` reviewers get
+The `self-documenting-code` and `behavior-focused-testing` reviewers get
 only what their own skills list, since each skill gives its fresh
 reviewer the code and tests, not the plan or the run's constraints.
 Leave out of their briefs `<rules file>`, `review-plan`, the sentence
@@ -180,7 +180,7 @@ and `Test results:`. Keep only the report-file line, the run's safety
 limits (read-only, install nothing, start no other agents, never ask
 the user, run no whole test suite or linter, and reply in at most 20
 lines starting with the report path), and the inputs their skills
-name: `review-plan`'s Step 3 for `code-documentation`, and section 5
+name: `review-plan`'s Step 3 for `self-documenting-code`, and section 5
 of `behavior-focused-testing` for the test reviewer (with the task in
 two sentences).
 
@@ -192,7 +192,7 @@ out the part in brackets.
 
     Revise the implementation plan <plan path>.
     Applicable skills: create-plan, <domain skills>,
-    code-documentation, behavior-focused-testing. Load each first and
+    self-documenting-code, behavior-focused-testing. Load each first and
     report any that are unavailable. Follow create-plan's "When you
     are a delegated agent" section. Read the vault's rules as
     `ai/AGENTS.md`'s Planning Docs says, and the repository's own
