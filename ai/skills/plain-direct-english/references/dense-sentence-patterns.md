@@ -1,8 +1,9 @@
 # Dense sentence patterns
 
 The patterns that make a sentence hard to read, each with a bad and a
-better version. The bad versions come from a Go doc comment on a
-function that reads a proposals file and checks it. The better
+better version. Most bad versions come from a Go doc comment on a
+function that reads a proposals file and checks it. The one under
+"A short reason split off" does not. The better
 versions of a code comment still meet the `code-documentation` limits
 of two sentences and no colon. Each better version fixes only its own
 pattern.
@@ -10,6 +11,7 @@ pattern.
 ## Contents
 
 - Many modifiers on one main clause
+- A short reason split off
 - A singular subject with a plural complement
 - An "and" that joins two kinds of thing
 - A missing subject in a later sentence
@@ -43,6 +45,24 @@ Better, as a Go comment, keeping the main claim and cutting detail:
 // Rejects an old text that is not whole "//" lines. The parser also
 // rejects an unnamed item's old text unless it appears exactly once in
 // its file with no comment line just above or below.
+```
+
+## A short reason split off
+
+SKILL.md's "Write a clear sentence" says when to keep a short
+reason, exception or contrast joined to its claim. Here the split
+leaves the reader to guess how the two sentences connect.
+
+Bad:
+
+```text
+The worker skips the retry. The server returned 401.
+```
+
+Better:
+
+```text
+The worker skips the retry because the server returned 401.
 ```
 
 ## A singular subject with a plural complement

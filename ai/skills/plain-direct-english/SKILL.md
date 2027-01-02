@@ -24,9 +24,11 @@ repository or another loaded skill win, such as the comment rules of
 2. Put one subject first: the thing that acts or is described.
 3. Give it one main claim with an active verb, such as "The parser
    rejects ...".
-4. Move each extra condition into its own short sentence. If a length
-   limit leaves no room, keep the main claim and cut the detail the
-   code or context already shows.
+4. Move each extra condition into its own short sentence. Keep a
+   short reason, exception or contrast joined with "because",
+   "unless" or "although" when splitting it would hide the link. If
+   a length limit leaves no room, keep the main claim and cut the
+   detail the code or context already shows.
 5. Use "must" only for a rule the reader has to follow. Describe what
    code does with a plain present verb, such as "rejects" or "allows".
 6. Check the result against the patterns in
@@ -42,19 +44,22 @@ request that skips copied files", not "P2".
 
 ## Cut AI filler
 
-Cut filler words, such as "robust" and "ensure". Cut hedges, praise
-and closing offers. Cut a restated question and a summary of what the
-text above already says. Cut emojis and the words "canonical" and
-"contract".
+Cut filler words, such as "robust" and "ensure". Cut empty
+signposting, such as "here is a breakdown" and "crucially". These
+phrases announce or stress a point instead of stating it. Cut
+hedges, praise and closing offers. Cut a restated question and a
+summary of what the text above already says. Cut emojis and the
+words "canonical" and "contract".
 [references/ai-filler.md](references/ai-filler.md) shows a bad and a
 better version of each; read it when you are not sure a phrase is
 filler.
 
 Run the checker on each draft message, doc or pull request text
-before you send it, and fix each line it prints. It cannot find a
-restated question or a summary, so look for those yourself. If it
-cannot run, check the list above yourself. Leave out the file to read
-stdin:
+before you send it, and fix each line it prints. It knows only a
+short, fixed list of phrases for each kind of filler, so look for
+other wording yourself. It cannot find a restated question or a
+summary, so look for those yourself too. If it cannot run, check the
+list above yourself. Leave out the file to read stdin:
 
 ```bash
 python3 ~/.agents/skills/plain-direct-english/scripts/check_sentences.py draft.md
