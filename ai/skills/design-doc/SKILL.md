@@ -1,6 +1,6 @@
 ---
 name: design-doc
-description: 'Write a technical design document covering the problem, evaluated alternatives, and chosen direction, for requests like "write a design doc for X" or "I need a design document for this feature"; for a code-bearing implementation proposal use create-plan.'
+description: 'Write a technical design document for the Obsidian vault covering the problem, evaluated alternatives, and chosen direction, for requests like "write a design doc for X" or "I need a design document for this feature"; for a code-bearing implementation proposal use create-plan, and for a design record kept in a repository, such as an `adr/` folder, use technical-documentation.'
 metadata:
   pde-workflow: "true"
   scope: personal

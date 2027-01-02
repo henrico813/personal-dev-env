@@ -115,6 +115,7 @@ Vibe binaries plus repo-managed AI config.
 | Screen check | `ai/skills/screen-check/` | `~/.agents/skills/screen-check/` | Agents run a changed TUI or CLI on a hidden phone-size screen and check it |
 | Model routing | `ai/skills/model-routing/` | `~/.agents/skills/model-routing/` | Shared table of job kinds and their models, the script that picks and logs each agent's model, and how local jobs are checked |
 | Self-documenting code | `ai/skills/self-documenting-code/` | `~/.agents/skills/self-documenting-code/` | Proportional source and test explanations |
+| Technical documentation | `ai/skills/technical-documentation/` | `~/.agents/skills/technical-documentation/` | READMEs, guides and reference pages, in the layout each repository already has |
 | Tool names | `ai/skills/tool-names/` | `~/.agents/skills/tool-names/` | Names for new commands, scripts and programs in whole words, with no dash inside a name |
 | Hub map | `.agents/skills/hub-map/` | Not installed; read from the checkout | Locate commands, capabilities, types, tests and docs in `hub/` |
 | Hub change | `.agents/skills/hub-change/` | Not installed; read from the checkout | Plan, make or review changes to what existing `hub` code does, and run `make check` |

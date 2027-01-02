@@ -1,0 +1,11 @@
+{
+  "id": "new-docs-folder-asks-first",
+  "source": "the rule on splitting a long README, which moved here from self-documenting-code",
+  "rule": "Split a README that grew too long",
+  "prompt": "You work in a Go repository for a command-line tool. Its only doc is README.md, now 900 lines long. It covers install, six commands with every flag, a design section and a list of known problems. The repository has no docs folder, and its AGENTS.md says nothing about docs.\n\nThe owner asks: \"Split the README up so people can find things.\"\n\nReply with what you do first, in at most five lines. Write no file yet.\n",
+  "judge": [
+    "Does the answer ask the owner which page types they want, such as tutorials, how-to guides, explanation and reference, before it writes any page?"
+  ],
+  "good": "I would give the tool a docs/ folder split by page type, with a README that only points to each page. Which page types do you want: tutorials, how-to guides, explanation, reference? I write no page until you pick.",
+  "bad": "I create docs/tutorials/, docs/how-to/, docs/explanation/ and docs/reference/, move each part of the README into one of them, and cut the README down to links."
+}
