@@ -30,8 +30,8 @@ claude -p --safe-mode --model "$model" --tools "" \
   "$(cat "$scratch/prompt.txt")"
 ```
 
-Append `$(cat ai/skills/hub-change/SKILL.md)` to `$sys` for the skill
-run.
+Append `$(cat .agents/skills/hub-change/SKILL.md)` to `$sys` for
+the skill run.
 
 ## Case 1: add a flag to an existing command
 

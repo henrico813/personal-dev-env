@@ -30,8 +30,8 @@ claude -p --safe-mode --model "$model" --tools "" \
   "$(cat "$scratch/prompt.txt")"
 ```
 
-Append `$(cat ai/skills/hub-organize/SKILL.md)` to `$sys` for the skill
-run.
+Append `$(cat .agents/skills/hub-organize/SKILL.md)` to `$sys` for
+the skill run.
 
 ## Case 1: name a new work file under sessions
 

@@ -1286,8 +1286,8 @@ fn board_json_carries_away_since() {
 }
 
 /// `/q` answers a session question from this reply alone. Without its
-/// choices and recommendation the phone shows a title the user cannot
-/// answer with a key.
+/// choices and recommendation the list shows a title the user cannot
+/// answer.
 #[test]
 fn board_json_splits_each_session_question() {
     let mut test_tools = TestTools::new();

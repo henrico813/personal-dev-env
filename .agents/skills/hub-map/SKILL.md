@@ -87,6 +87,6 @@ and any doc page. Do not paste the repo map into your reply.
 
 ## Remembering corrections
 
-When the user corrects how you locate hub code, tests or docs, follow
-[skill-fix](../skill-fix/SKILL.md) with the skill name `hub-map`, and
-offer once to fix the skill's text.
+When the user corrects how you locate hub code, tests or docs, offer
+once to fix this skill's text in a normal pull request, as the
+`skill-development` skill says.

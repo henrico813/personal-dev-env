@@ -1,20 +1,31 @@
 /**
- * The /qq answer list. The user picks a waiting question from a list of
- * card keys and titles, which `/` searches, picks a choice or types an answer, and confirms
+ * The /q answer list. The user picks a waiting question from a list of
+ * card keys or session names and titles, which `/` searches, picks a choice or types an answer, and confirms
  * before it saves. The list then shows again, until Esc closes it, and
  * follows each board read while it is open. With no question it says so
  * and stays open. Its state and the steps of one answer are in
  * answer-list-view.ts, where tests reach them. Start with
  * `openAnswerList`.
  */
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { decodeKittyPrintable, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawQuestionList, moveSelection, refreshListView } from "./answer-list-view.ts";
-import type { AnswerActions } from "./answer-screen.ts";
-import type { BoardState, Question } from "./board.ts";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { decodeKittyPrintable, Key, matchesKey, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { type AnswerListView, answerFromList, countNeededRows, drawEmptyList, drawListNote, drawQuestionList } from "./answer-list-view.ts";
+import { type ListedQuestion, moveSelection, refreshListView, saveByKind } from "./answer-list-view.ts";
+import { ANSWER_MESSAGE_TYPE, type AnswerDetails, type PickedAnswer, type SaveOutcome } from "./answers.ts";
+import type { BoardState, Question, SessionQuestion } from "./board.ts";
 import { BOTTOM_GROWING, countHalfRows } from "./answer-layout.ts";
 import { paint } from "./colors.ts";
 import { typeIntoSearch } from "./question-search.ts";
+
+/** What the list asks of the rest of the extension. */
+export interface AnswerActions {
+  /** Saves a card question's answer, sends the answer message once it is saved, and asks for a read. */
+  saveAndTellHub(question: Question, pick: PickedAnswer): Promise<SaveOutcome>;
+  /** Saves a session question's answer with `hub answer --wait`, sends the answer message once it is saved, and asks for a read. */
+  saveSessionAndTellHub(question: SessionQuestion, pick: PickedAnswer): Promise<SaveOutcome>;
+  /** Prints a command's help into the chat, such as `q` for `/q --help`. */
+  showHelp(command: string): void;
+}
 
 /** Lists the waiting questions and saves an answer to each one picked, until the user closes the list. */
 export async function openAnswerList(
@@ -28,24 +39,40 @@ export async function openAnswerList(
     input: (title: string, placeholder: string) => ctx.ui.input(title, placeholder),
     confirm: (title: string, message: string) => ctx.ui.confirm(title, message),
   };
-  await answerFromList(state, screens, (question, pick) => actions.saveAndTellHub(question, pick));
+  const save = saveByKind({
+    card: (question, pick) => actions.saveAndTellHub(question, pick),
+    session: (question, pick) => actions.saveSessionAndTellHub(question, pick),
+  });
+  await answerFromList(state, screens, save);
+}
+
+/** Draws the answer message in chat as one answer line. */
+export function registerAnswerLine(pi: ExtensionAPI): void {
+  pi.registerMessageRenderer<AnswerDetails>(ANSWER_MESSAGE_TYPE, (message) => {
+    const details = message.details;
+    if (details === undefined) return undefined;
+    const line = `answered '${details.title}' (${details.key}): ${details.label ?? details.text}`;
+    const note = details.note === null ? "" : `\n${paint("held", details.note)}`;
+    return new Text(line + note, 0, 0);
+  });
 }
 
 /**
- * Shows the questions as card key and title, with the picked one's full
- * text under them, in the bottom half of the pane. `/` searches the
- * list. It redraws from each board read while it is open. Enter
- * resolves with the picked question, Esc with null after it clears any
- * search, and `?` with null after it prints the help.
+ * Shows the questions as card key or session name and title, with the
+ * picked one's full text under them. The list sits at the bottom of the
+ * pane and grows past half to show 5 questions. `/` searches the list.
+ * It redraws from each board read while it is open. Enter resolves with
+ * the picked question, Esc with null after it clears any search, and
+ * `?` with null after it prints the help.
  */
 async function showQuestionList(
   ctx: ExtensionCommandContext,
   state: BoardState,
   view: AnswerListView,
   actions: AnswerActions,
-): Promise<Question | null> {
+): Promise<ListedQuestion | null> {
   try {
-    return await ctx.ui.custom<Question | null>((tui, _theme, _keybindings, done) => {
+    return await ctx.ui.custom<ListedQuestion | null>((tui, _theme, _keybindings, done) => {
       state.screen = {
         refresh(): void {
           refreshListView(view, state);
@@ -82,12 +109,12 @@ async function showQuestionList(
 }
 
 /** Moves, opens, searches, shows help or closes. Esc clears a kept search before it closes. */
-function handleListKey(view: AnswerListView, state: BoardState, data: string, done: (picked: Question | null) => void, actions: AnswerActions): void {
+function handleListKey(view: AnswerListView, state: BoardState, data: string, done: (picked: ListedQuestion | null) => void, actions: AnswerActions): void {
   const key = decodeKittyPrintable(data) ?? data;
   if (key === "?") {
     // The list would hide help printed into the chat, so `?` closes it first.
     done(null);
-    actions.showHelp("qq");
+    actions.showHelp("q");
   } else if (key === "/") {
     view.search.typing = true;
   } else if (matchesKey(data, Key.escape) && view.search.query !== "") {

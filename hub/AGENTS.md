@@ -10,7 +10,9 @@ as run folder or capability, read
 ## Which skill to load
 
 Load the `hub-map`, `hub-change` or `hub-organize` skill as its
-description says.
+description says. They live in `.agents/skills/` at the top of this
+repository, and the routing lines in the top `AGENTS.md` say when to
+load each one.
 
 ## Where code lives
 

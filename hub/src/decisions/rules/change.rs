@@ -1,23 +1,20 @@
 //! Asks the user before a rule changes. It does the work of
 //! `hub rules add`, `change` and `end`. An ask is one question to the
 //! user about one change. Read `run_rule_change` first, then
-//! `find_or_store_ask` and `send_ask_to_program`. `hub rules import` with
-//! no run folder asks the same way, once, about every rule that has no
-//! approval.
+//! `find_or_store_rule_ask`. The `approval_asks` module keeps each ask
+//! until its last answer is read. `hub rules import` with no run folder
+//! asks the same way, once, about every rule that has no approval.
 //!
 //! pdev's `request` program puts the question to the user. It starts
 //! `hub approval prepare` to check a change and build its card, and
 //! `hub approval run` to write the change after the user's yes. The
 //! `approval_adapter` module runs both.
 
-use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
 use std::path::Path;
 
+use jiff::Zoned;
 use jiff::civil::Date;
-use jiff::{Timestamp, Zoned};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 use super::approval_adapter::{
     APPROVED_START, ASK_AGAIN, ApprovalAction, RuleLines, check_files_are_plain, check_line_forms,
@@ -26,20 +23,17 @@ use super::approval_adapter::{
 };
 use super::import::find_unapproved_rules;
 use super::{RULE_START, RULES_LOCK, WAITING_FILE, read_approved_hashes, read_sorted_rules};
-use crate::decisions::adapters::{
-    ProgramResult, describe_wait, join_program_lines, run_request_program,
+use crate::decisions::adapters::{describe_wait, join_program_lines};
+use crate::decisions::approval_asks::{
+    self, AskFiles, StoredAsk, WaitingAsk, forget_ask_after_last_answer, make_ask_token,
+    make_damaged_file_error, send_ask_to_program,
 };
-use crate::external::requests::REQUEST_EXPIRY;
-use crate::sessions::facts;
 use crate::shared::Outcome;
-use crate::shared::run_folder::{RunFolder, take_file_lock, write_file_whole};
+use crate::shared::run_folder::RunFolder;
 use crate::shared::{HubError, Tools};
 
 /// The tool name pdev finds the adapter `hub approval` by.
 pub(crate) const RULES_TOOL: &str = "hub-rules";
-/// Goes before the tool's name, and asks again after a run that failed and
-/// changed nothing.
-const RETRY_OPTION: &str = "--retry";
 
 /// Takes the place of `ASK_AGAIN` after a write that failed. A plain rerun
 /// reads the saved failure again, so only `--retry` asks again.
@@ -95,28 +89,6 @@ impl RuleChange {
     }
 }
 
-/// The contents of `rules-waiting.json`, which only hub writes.
-#[derive(Deserialize)]
-struct WaitingFile {
-    asks: Vec<WaitingAsk>,
-}
-
-/// One ask of a rules command whose last answer has not been read. A rerun
-/// of the same words by the same agent hands `filed_text` over again, so it reads
-/// the answer of this ask and looks no number up again.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct WaitingAsk {
-    /// The agent name Herdr gives the session that asked, or `None` when
-    /// hub could not find it.
-    asker: Option<String>,
-    /// The command's words, as `RuleChange::to_command_words` gives them.
-    command_words: String,
-    asked_at: Timestamp,
-    /// The text handed to the approval program, which finds the request
-    /// again by these bytes. It holds the lines and the token of the ask.
-    filed_text: String,
-}
-
 /// What one run of a rules command hands to the approval program.
 struct Ask {
     entry: WaitingAsk,
@@ -159,7 +131,8 @@ pub fn run_rule_change(
 ) -> Result<Outcome, HubError> {
     let run = &open_hub_folder(run.path(), tools.runs_folder).map_err(HubError::Usage)?;
     check_files_are_plain(run).map_err(HubError::Usage)?;
-    let ask = find_or_store_ask(tools, run, change, retry, now)?;
+    let files = make_ask_files(run);
+    let ask = find_or_store_rule_ask(tools, &files, run, change, retry, now)?;
     // These lines must come before the answer, which the approval program
     // may take 90 seconds to bring. A closed standard output must not stop
     // the command here, after the ask is stored.
@@ -169,7 +142,14 @@ pub fn run_rule_change(
     }
     let _ = stdout.flush();
     let action = change.to_approval_action();
-    let result = send_ask_to_program(program, retry, run, action, &ask.entry.filed_text)?;
+    let tool_and_action = [RULES_TOOL, action.as_str()];
+    let result = send_ask_to_program(
+        program,
+        retry,
+        run.path(),
+        tool_and_action,
+        &ask.entry.filed_text,
+    )?;
     let today = now.date();
     // Exit 0 counts as a yes only with the line `hub approval run` prints
     // after its write, so another program at the same path never reads as a
@@ -250,92 +230,67 @@ pub fn run_rule_change(
             false,
         ),
     };
-    let forgotten = if is_last_answer {
-        forget_waiting_ask(run, &ask.entry)
-    } else {
-        Ok(())
-    };
-    // The answer matters more than a failed write of the waiting file, which
-    // only makes a rerun read the same answer again.
-    let outcome = answer?;
-    forgotten.map(|()| outcome)
+    forget_ask_after_last_answer(&files, &ask.entry, answer, is_last_answer)
 }
 
-/// Returns the agent name Herdr gives the session that runs this command, as
-/// `hub report` finds it, or `None` outside Herdr and when Herdr fails.
-fn find_asker_name(tools: &Tools<'_>) -> Option<String> {
-    let agent = facts::find_own_agent(tools, tools.own_session).ok()?;
-    Some(agent.name).filter(|name| !name.is_empty())
+/// Returns where the rules commands of `run` keep their waiting asks. The
+/// rules lock guards `rules-waiting.json` too.
+fn make_ask_files(run: &RunFolder) -> AskFiles<'_> {
+    AskFiles {
+        folder: run.path(),
+        waiting: WAITING_FILE,
+        lock: RULES_LOCK,
+        folder_name: "the run folder",
+        list_command: "hub rules",
+    }
 }
 
 /// Returns the ask this run hands over. That is the waiting ask of the same
-/// words and agent, or a new one, which is checked and stored before the
-/// user is asked, so a rerun finds it even after this run is killed. The
-/// rules lock is held throughout, so two runs never store one ask twice.
-fn find_or_store_ask(
+/// words and agent, or a new one, which `approval_asks::find_or_store_ask`
+/// stores before the user is asked. A rule with a pull request or card tag
+/// makes `gh` or `card` run under the rules lock.
+fn find_or_store_rule_ask(
     tools: &Tools<'_>,
+    files: &AskFiles<'_>,
     run: &RunFolder,
     change: &RuleChange,
     retry: bool,
     now: &Zoned,
 ) -> Result<Ask, HubError> {
-    // Herdr is asked before the lock is taken. A rule with a pull request or
-    // card tag still makes `gh` or `card` run under the lock.
-    let asker = find_asker_name(tools);
-    let _lock = take_file_lock(&run.path().join(RULES_LOCK))?;
-    let read = read_waiting_asks(run)?;
-    let mut asks = read.clone();
-    // pdev drops a request that got no answer this long after the ask.
-    asks.retain(|ask| now.timestamp().duration_since(ask.asked_at) <= REQUEST_EXPIRY);
+    let make_new = || make_new_ask(tools, run, change, now);
     let command_words = change.to_command_words();
-    let earlier = asks
-        .iter()
-        .find(|ask| ask.asker == asker && ask.command_words == command_words)
-        .cloned();
-    let ask = match earlier {
+    let stored =
+        approval_asks::find_or_store_ask(tools, files, command_words, retry, now, make_new)?;
+    match stored {
         // Nothing is checked again here. After a yes the lines no longer
         // fit `rules.md`, and the approval program checks them itself
         // before it asks the user again for `--retry`.
-        Some(entry) => {
-            let lines: RuleLines =
-                serde_json::from_str(&entry.filed_text).map_err(|_| make_damaged_file_error())?;
-            Ask {
+        StoredAsk::Earlier(entry) => {
+            let lines: RuleLines = serde_json::from_str(&entry.filed_text)
+                .map_err(|_| make_damaged_file_error(files))?;
+            Ok(Ask {
                 printed_before_answer: describe_earlier_ask(tools, run, change, &lines, now.date()),
                 entry,
                 lines,
-            }
+            })
         }
-        None => {
-            let ask = make_new_ask(tools, run, change, asker, command_words, retry, now)?;
-            asks.push(ask.entry.clone());
-            ask
-        }
-    };
-    if asks != read {
-        write_waiting_asks(run, &asks)?;
+        StoredAsk::New(entry, (lines, printed_before_answer)) => Ok(Ask {
+            entry,
+            lines,
+            printed_before_answer,
+        }),
     }
-    Ok(ask)
 }
 
 /// Builds and checks a new ask for the rule the command names today, with a
-/// new token. `--retry` makes no new ask, since it only asks again.
+/// new token. Returns the text to file, with its lines and what to print
+/// before the answer.
 fn make_new_ask(
     tools: &Tools<'_>,
     run: &RunFolder,
     change: &RuleChange,
-    asker: Option<String>,
-    command_words: String,
-    retry: bool,
     now: &Zoned,
-) -> Result<Ask, HubError> {
-    if retry {
-        return Err(HubError::Usage(
-            "--retry found no earlier question of this command to ask again; it works \
-             only after exit 5. Run hub rules to read the numbers, then run the command \
-             without --retry."
-                .to_owned(),
-        ));
-    }
+) -> Result<(String, (RuleLines, Vec<String>)), HubError> {
     let mut lines = build_ask_lines(tools, run, change, now.date())?;
     lines.ask = Some(make_ask_token());
     let action = change.to_approval_action();
@@ -345,17 +300,8 @@ fn make_new_ask(
         .map(|(number, line)| format!("rule {number} is: {}", strip_rule_start(line)))
         .into_iter()
         .collect();
-    let entry = WaitingAsk {
-        asker,
-        command_words,
-        asked_at: now.timestamp(),
-        filed_text: serde_json::to_string(&lines).expect("lists of text always serialize"),
-    };
-    Ok(Ask {
-        entry,
-        lines,
-        printed_before_answer,
-    })
+    let filed_text = serde_json::to_string(&lines).expect("lists of text always serialize");
+    Ok((filed_text, (lines, printed_before_answer)))
 }
 
 /// Builds the lines a command asks about. A number is looked up in the live
@@ -443,12 +389,6 @@ fn find_live_rule(
             sorted.live_count
         ))
     })
-}
-
-/// Returns a new token for one ask, 16 random hex digits. `RuleLines::ask`
-/// says what it is for.
-fn make_ask_token() -> String {
-    format!("{:016x}", RandomState::new().hash_one(0_u8))
 }
 
 /// Runs the checks of `hub approval prepare` on a change's lines before the
@@ -577,28 +517,6 @@ fn describe_earlier_ask(
     }
 }
 
-/// Runs `request [--retry] hub-rules ACTION /dev/stdin` in the run folder
-/// with `filed` on its standard input, so no request file is left in the
-/// run folder, even when this command is killed.
-///
-/// # Errors
-/// Returns `HubError::Exited` with code 1 when the program cannot start.
-fn send_ask_to_program(
-    program: &Path,
-    retry: bool,
-    run: &RunFolder,
-    action: ApprovalAction,
-    filed: &str,
-) -> Result<ProgramResult, HubError> {
-    // `request` takes `--retry` only before the tool's name.
-    let retry_option = retry.then_some(RETRY_OPTION);
-    let args: Vec<&str> = retry_option
-        .into_iter()
-        .chain([RULES_TOOL, action.as_str()])
-        .collect();
-    run_request_program(program, &args, run.path(), filed)
-}
-
 /// Says why a write after a yes failed and what the agent does now.
 /// `refusal` is what hub's own check finds wrong now, and `stdout` the
 /// reason that `hub approval run` saved, which is worded for another caller.
@@ -657,50 +575,4 @@ fn quote_for_user(reason: &str) -> String {
         return String::new();
     }
     format!(" If it fails again, give the user this reason: '{reason}'.")
-}
-
-/// Reads the asks from `rules-waiting.json`. A missing file reads as no ask.
-///
-/// # Errors
-/// Returns `HubError::Usage` for a file that is not what hub writes there,
-/// since hub then cannot tell which rule an earlier command asked about.
-fn read_waiting_asks(run: &RunFolder) -> Result<Vec<WaitingAsk>, HubError> {
-    let Some(text) = run.read_file_if_exists(WAITING_FILE)? else {
-        return Ok(Vec::new());
-    };
-    // Serde also reads a list as a struct's fields in order, so a text that
-    // is no JSON object is refused first.
-    let raw = serde_json::from_str::<Value>(&text).ok();
-    let file = raw
-        .filter(Value::is_object)
-        .and_then(|raw| serde_json::from_value::<WaitingFile>(raw).ok());
-    file.map(|file| file.asks)
-        .ok_or_else(make_damaged_file_error)
-}
-
-/// Returns the refusal for a `rules-waiting.json` that hub cannot read.
-fn make_damaged_file_error() -> HubError {
-    HubError::Usage(format!(
-        "{WAITING_FILE} in the run folder is damaged, so hub cannot tell which rule \
-         an earlier command asked about. Nothing was asked. Delete that file, run \
-         hub rules to read the numbers, then run this command again."
-    ))
-}
-
-/// Replaces `rules-waiting.json` whole. The caller holds the rules lock.
-fn write_waiting_asks(run: &RunFolder, asks: &[WaitingAsk]) -> Result<(), HubError> {
-    let file = json!({"asks": asks});
-    let mut text = serde_json::to_string_pretty(&file).expect("text and times always serialize");
-    text.push('\n');
-    write_file_whole(&run.path().join(WAITING_FILE), &text)
-}
-
-/// Forgets an ask whose last answer was read. It works under the rules
-/// lock, so two commands never drop each other's ask.
-fn forget_waiting_ask(run: &RunFolder, entry: &WaitingAsk) -> Result<(), HubError> {
-    let _lock = take_file_lock(&run.path().join(RULES_LOCK))?;
-    let mut asks = read_waiting_asks(run)?;
-    // The token makes the filed text of each ask its own.
-    asks.retain(|ask| ask.filed_text != entry.filed_text);
-    write_waiting_asks(run, &asks)
 }

@@ -103,6 +103,6 @@ nothing, since `make docs` rewrites tracked pages.
 
 ## Remembering corrections
 
-When the user corrects how you change hub code or refresh its
-generated pages, follow [skill-fix](../skill-fix/SKILL.md) with the
-skill name `hub-change`, and offer once to fix the skill's text.
+When the user corrects how you change hub code or refresh its generated
+pages, offer once to fix this skill's text in a normal pull request, as
+the `skill-development` skill says.

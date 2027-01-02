@@ -78,7 +78,9 @@ def make_trials(home: Path, **fields: object) -> Path:
     return home / "trials"
 
 
-def make_skill_checkout(home: Path, **fields: object) -> Path:
+def make_skill_checkout(
+    home: Path, skills: str = "ai/skills", **fields: object
+) -> Path:
     """A checkout whose skill ``garden`` has one case and an edited SKILL.md.
 
     The committed SKILL.md says "Water at dusk." and the working tree
@@ -86,13 +88,14 @@ def make_skill_checkout(home: Path, **fields: object) -> Path:
 
     Args:
         home: Folder that holds the checkout.
+        skills: The checkout's folder that holds ``garden``.
         fields: Case fields that replace or add to the defaults.
 
     Returns:
         The checkout.
     """
     repo = home / "repo"
-    skill = repo / "ai/skills/garden"
+    skill = repo / skills / "garden"
     (skill / "evals").mkdir(parents=True)
     (skill / "SKILL.md").write_text("# Garden\n\nWater at dusk.\n")
     case = {
@@ -911,10 +914,11 @@ class TestSkillCases:
         The weekly timer runs ``--all-skills`` with no one watching. If
         it missed a skill's folder, that skill would look checked while
         no run tested it, and a skill with no cases must not stop the
-        other skills' runs.
+        other skills' runs. A repository's own skills in
+        ``.agents/skills`` count too.
         """
         repo = make_skill_checkout(tmp_path)
-        orchard = repo / "ai/skills/orchard"
+        orchard = repo / ".agents/skills/orchard"
         (orchard / "evals").mkdir(parents=True)
         (orchard / "SKILL.md").write_text("# Orchard\n\nPrune in winter.\n")
         case = {
@@ -934,18 +938,26 @@ class TestSkillCases:
         cases = [r["case"] for r in read_results(tmp_path / "trials")]
         assert sorted(cases) == ["prune-time", "water-time"]
 
+    @pytest.mark.parametrize(
+        "changed,unchanged",
+        [
+            pytest.param("ai/skills", ".agents/skills", id="shared-skill"),
+            pytest.param(".agents/skills", "ai/skills", id="repository-skill"),
+        ],
+    )
     def test_changed_runs_only_changed_skills_cases(
-        self, tmp_path: Path
+        self, tmp_path: Path, changed: str, unchanged: str
     ) -> None:
         """Run the cases of skills that differ from BASE, and no others.
 
         The merge check runs ``--changed`` with the pull request's base
         commit, and each case costs minutes of model time. Running an
         unchanged skill's cases wastes them, and missing a changed
-        skill lets its broken correction merge.
+        skill lets its broken correction merge. A skill may sit in
+        ``ai/skills`` or in the repository's own ``.agents/skills``.
         """
-        repo = make_skill_checkout(tmp_path)
-        orchard = repo / "ai/skills/orchard"
+        repo = make_skill_checkout(tmp_path, skills=changed)
+        orchard = repo / unchanged / "orchard"
         (orchard / "evals").mkdir(parents=True)
         (orchard / "SKILL.md").write_text("# Orchard\n\nPrune in winter.\n")
         case = {
@@ -956,7 +968,7 @@ class TestSkillCases:
             "pass": ["winter"],
         }
         (orchard / "evals/prune-time.json").write_text(json.dumps(case))
-        commit_paths(repo, "ai/skills/orchard")
+        commit_paths(repo, unchanged)
 
         result = run_trials(tmp_path, "-n", "1", "--changed", "HEAD", cwd=repo)
 

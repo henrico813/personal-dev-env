@@ -128,8 +128,8 @@ and `hub/tests/hub/decisions/`.
   request.
 - [The wait list and the marks](wait-list.md), for why one list holds
   every wait.
-- [Every wait in the question screen](question-screen.md), for how the
-  phone shows each wait.
+- [The question list and wait notices](question-screen.md), for how the
+  phone answers each question.
 - [Away mode](away-mode.md), for the picks filed while the user is
   away and the questions that still wait.
 - [Presence](presence.md), which says whether the user is away.

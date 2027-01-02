@@ -10,7 +10,7 @@
   [The wait list and the marks](explanation/wait-list.md),
   [Starting a card from the phone](explanation/start-from-the-phone.md),
   [The board on the phone](explanation/board-on-phone.md),
-  [Every wait in the question screen](explanation/question-screen.md)
+  [The question list and wait notices](explanation/question-screen.md)
   and [Away mode](explanation/away-mode.md).
 - If you are an agent working as a worker or a hub, read
   [Steps for an agent](how-to/agent-steps.md).

@@ -1,9 +1,9 @@
 /**
- * The search of the /q and /qq screens. It imports nothing from Pi, so
+ * The search of the /q list. It imports nothing from Pi, so
  * `node --test` runs its tests.
  */
 
-/** The text a search looks in: a card key, a title and a question's text. */
+/** The text a search looks in, such as a card key or session name, a title and a question's text. */
 export type SearchFields = readonly string[];
 
 /**

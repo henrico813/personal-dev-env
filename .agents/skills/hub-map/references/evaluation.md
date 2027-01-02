@@ -29,7 +29,8 @@ claude -p --safe-mode --model "$model" --tools "" \
   "$(cat "$scratch/prompt.txt")"
 ```
 
-Append `$(cat ai/skills/hub-map/SKILL.md)` to `$sys` for the skill run.
+Append `$(cat .agents/skills/hub-map/SKILL.md)` to `$sys` for the
+skill run.
 
 ## Case 1: locate a command and its tests
 
