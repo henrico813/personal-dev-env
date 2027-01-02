@@ -123,8 +123,8 @@ stay short. Detail that only an agent needs goes in the Appendix.
   show what it costs the user, such as time or lost work.
 - Write no framing sentence, such as "This card proposes ...": the
   problem itself tells the user why the card matters.
-- Each Context line makes one claim. Split a line that packs the
-  problem, its cause and its cost, as `plain-direct-english` says.
+- Each Context line makes one claim. When a line holds the problem,
+  its cause and its cost, give each its own line.
 - Never justify a card by citing another card, a plan or who chose
   it: the reader needs the reason itself.
 - The user sets the acceptance criteria, as `herdr-hub` says. Propose
