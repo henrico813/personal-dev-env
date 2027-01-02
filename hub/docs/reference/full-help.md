@@ -1335,9 +1335,9 @@ main checkout of the command's folder.
 The same note on the same file, from the
 same card and project, is saved once, so
 a report sent again adds no line. A line
-of that file that is not JSON makes each
-later note save and hub groom run fail
-until someone fixes or removes the line.
+of that file that is not a note, such as
+one a crash cut short, is skipped and
+kept as it is.
 
 A complete report example is
 report-with-header.md in
@@ -3147,6 +3147,21 @@ project's groom that finishes marks them
 consumed after its last save. A dry run
 marks none. A note saved while the
 groomer works waits for the next run.
+The groomer gets at most the oldest 20
+notes, each note's line cut to 1000
+characters, and the rest wait for a
+later run. A cut note is still marked
+consumed.
+
+One run that saves goes on at a time,
+and a dry run never waits. A run that
+waits for another prints hub: another
+hub groom run is going; waiting for it
+on standard error. A run holds the
+proposal folder's lock only while it
+lists or removes stale proposals and
+while it saves one project's proposals,
+never while its groomer works.
 
 The groomer may use only read, glob and
 skill. It may read any file this user

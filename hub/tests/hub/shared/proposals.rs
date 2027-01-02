@@ -125,14 +125,14 @@ fn save_follow_ups_adds_each_note_once() {
     assert_eq!(unconsumed_after_mark, [other]);
 }
 
-/// A groom run holds the proposal lock for minutes, while its model
-/// works. A report that waited for that lock would hang its session,
-/// so saving a note takes only the lock of the notes file.
+/// A report must not wait for a groom run's save, which holds the
+/// proposal lock, so saving a note takes only the lock of the notes
+/// file.
 #[test]
 fn save_follow_ups_ignores_the_proposal_lock() {
     let folder = TempFolder::new();
     let store = ProposalStore::new(folder.path());
-    let _groom_run_lock = store.lock().unwrap();
+    let _proposal_lock = store.lock().unwrap();
     let state_folder = folder.path().to_owned();
     let (sender, receiver) = mpsc::channel();
 
@@ -147,4 +147,48 @@ fn save_follow_ups_ignores_the_proposal_lock() {
     let saved = receiver.recv_timeout(Duration::from_secs(5));
 
     assert_eq!(saved, Ok(true));
+}
+
+/// A `follow-ups.jsonl` whose first note is followed by a line that a
+/// crash cut short, such as `{"id": "9f", "project": "Dem`.
+fn write_notes_file_with_cut_line(folder: &TempFolder, store: &ProposalStore) -> String {
+    let first = make_follow_up("src/cli.rs", "2026-12-24T03:10:00Z");
+    store.save_follow_ups(&[first]).unwrap();
+    let file = folder.path().join("hub/follow-ups.jsonl");
+    let cut_line = r#"{"id": "9f", "project": "Dem"#;
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{text}{cut_line}\n")).unwrap();
+    cut_line.to_owned()
+}
+
+/// A line a crash cut short must not stop every report from saving a
+/// note, and a rewrite that dropped it would lose what a person could
+/// still recover.
+#[test]
+fn save_follow_ups_keeps_unreadable_line() {
+    let folder = TempFolder::new();
+    let store = ProposalStore::new(folder.path());
+    let cut_line = write_notes_file_with_cut_line(&folder, &store);
+    let second = make_follow_up("src/upload.rs", "2026-12-25T03:10:00Z");
+
+    store.save_follow_ups(&[second]).unwrap();
+
+    let text = fs::read_to_string(folder.path().join("hub/follow-ups.jsonl")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[1], cut_line);
+}
+
+/// A line a crash cut short must not stop every groom run, which
+/// lists the notes before its groomer starts.
+#[test]
+fn list_unconsumed_follow_ups_skips_unreadable_line() {
+    let folder = TempFolder::new();
+    let store = ProposalStore::new(folder.path());
+    write_notes_file_with_cut_line(&folder, &store);
+
+    let unconsumed = store.list_unconsumed_follow_ups("Demo").unwrap();
+
+    let first = make_follow_up("src/cli.rs", "2026-12-24T03:10:00Z");
+    assert_eq!(unconsumed, [first]);
 }

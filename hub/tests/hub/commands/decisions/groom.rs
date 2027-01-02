@@ -1,6 +1,14 @@
 //! Tests of `hub groom`.
 
-use std::fs;
+use std::cell::Cell;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use hub::decisions::grooming::{GroomOptions, run_groom};
 use hub::external::cards::{CardNote, Stage};
@@ -8,7 +16,7 @@ use hub::shared::proposals::{FollowUp, Proposal, ProposalKind, ProposalState, Pr
 use hub::shared::{HubError, Outcome};
 use serde_json::{Value, json};
 
-use crate::common::{TestTools, make_time, read_script_calls};
+use crate::common::{TempFolder, TestTools, make_time, read_script_calls};
 
 /// The model the stand-in routing script prints.
 const ROUTED_MODEL: &str = "demo/model#medium";
@@ -792,4 +800,141 @@ fn run_groom_leaves_note_saved_during_session() {
     groom_demo(&test_tools, false).unwrap();
 
     assert_eq!(list_unconsumed_files(&test_tools, "Demo"), ["src/cli.rs"]);
+}
+
+/// Tells whether another thread can take the proposal lock within 5
+/// seconds, as any other command that takes it would.
+fn can_take_proposal_lock(state_folder: &Path) -> bool {
+    let state_folder = state_folder.to_owned();
+    let (sender, receiver) = mpsc::channel();
+    // A lock that another run holds blocks this thread, so the wait
+    // has a limit and the test fails instead of hanging.
+    thread::spawn(move || {
+        let locked = ProposalStore::new(&state_folder).lock();
+        let _ = sender.send(locked.is_ok());
+    });
+    receiver.recv_timeout(Duration::from_secs(5)) == Ok(true)
+}
+
+/// The idle groom job can run its groomer for many minutes while the
+/// user reviews proposals. A run that held the proposal lock that long
+/// would keep every other command that takes it out until it ended.
+#[test]
+fn run_groom_frees_proposal_lock_during_groomer() {
+    let mut test_tools = make_groom_tools();
+    let state_folder = test_tools.state_folder().to_owned();
+    let was_free = Rc::new(Cell::new(false));
+    let seen_free = Rc::clone(&was_free);
+    test_tools.groomer.on_suggest = Some(Box::new(move || {
+        seen_free.set(can_take_proposal_lock(&state_folder));
+    }));
+    push_reply(&test_tools, &[make_refinement_item()]);
+
+    groom_demo(&test_tools, false).unwrap();
+
+    assert!(was_free.get());
+    assert_eq!(list_proposal_ids(&test_tools).len(), 1);
+}
+
+/// A project left long without a run can pile up notes, and one note
+/// can be very long. With no cap the groomer would get a file too big
+/// to read. The notes past the cap must wait, not be lost.
+#[test]
+fn run_groom_caps_note_count_and_length() {
+    let test_tools = make_groom_tools();
+    let at = "2026-12-29T22:00:00Z".parse().unwrap();
+    let mut notes = vec![FollowUp::new(
+        "Demo",
+        None,
+        "src/long.rs",
+        &"x".repeat(5000),
+        at,
+    )];
+    for number in 1..=20 {
+        notes.push(make_follow_up("Demo", None, &format!("src/f{number}.rs")));
+    }
+    save_notes(&test_tools, &notes);
+    push_reply(&test_tools, &[]);
+
+    groom_demo(&test_tools, false).unwrap();
+
+    let bundle = read_bundle(&test_tools, 0);
+    let note_lines: Vec<&str> = bundle
+        .lines()
+        .filter(|line| line.starts_with("- no card"))
+        .collect();
+    assert_eq!(note_lines.len(), 20, "{bundle}");
+    assert_eq!(note_lines[0].chars().count(), 1000);
+    assert!(note_lines[0].ends_with("..."));
+    assert_eq!(list_unconsumed_files(&test_tools, "Demo"), ["src/f20.rs"]);
+}
+
+/// A groom typed while the idle job runs waits for it, which can take
+/// many minutes. With no line the user cannot tell a wait from a hang.
+#[test]
+fn hub_groom_announces_wait_for_other_run() {
+    let folder = TempFolder::new();
+    let home = folder.path();
+    // The row must list goals, or the run stops before it locks.
+    fs::create_dir_all(home.join(".config/pde")).unwrap();
+    let roadmap = home.join("roadmap.md");
+    fs::write(&roadmap, "Uploads never lose a file.\n").unwrap();
+    let row = format!("{ROW_WITHOUT_GOALS}goals = ['{}']\n", roadmap.display());
+    fs::write(home.join(".config/pde/hub-projects.toml"), row).unwrap();
+    let store_folder = home.join(".local/state/pde/hub");
+    fs::create_dir_all(&store_folder).unwrap();
+    // This test holds the run lock, as the idle job's run would.
+    let other_run = File::create(store_folder.join("groom.lock")).unwrap();
+    other_run.lock().unwrap();
+
+    // The child gets only these variables, so the user's own store and
+    // groomer are never reached.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hub"))
+        .args(["groom", "--project", "Demo"])
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
+        .env("HOME", home)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    // The first line is read on its own thread, so a run that prints
+    // nothing fails this test instead of hanging it.
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stderr).read_line(&mut line);
+        let _ = sender.send(line);
+    });
+    let first_line = receiver.recv_timeout(Duration::from_secs(10));
+    // The run would wait for the lock forever, so it is stopped here.
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    assert_eq!(
+        first_line.as_deref(),
+        Ok("hub: another hub groom run is going; waiting for it\n")
+    );
+}
+
+/// A waiting proposal's file can change while the groomer works, such
+/// as a new title. A run that checked only the titles it read at the
+/// start would save a second proposal with the new title.
+#[test]
+fn run_groom_refuses_title_edited_during_groomer() {
+    let mut test_tools = make_groom_tools();
+    save_proposals(&test_tools, &[make_waiting_new_card("0c")]);
+    let store = ProposalStore::new(test_tools.state_folder());
+    let edit_title = move || {
+        let mut edited = store.list().unwrap().remove(0);
+        edited.title = "Edited title".to_owned();
+        store.save(&edited).unwrap();
+    };
+    test_tools.groomer.on_suggest = Some(Box::new(edit_title));
+    push_reply(&test_tools, &[make_new_card_item("edited TITLE")]);
+
+    let outcome = groom_demo(&test_tools, false).unwrap();
+
+    assert_eq!(outcome.lines, ["refused item 1: proposal.title"]);
+    assert_eq!(list_proposal_ids(&test_tools), ["0c"]);
 }
