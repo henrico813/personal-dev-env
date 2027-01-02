@@ -23,11 +23,7 @@ Shared skills include `git-messages` for commit and PR text, `pull-request` for 
 local model jobs, or a whole day's cost,
 `model-routing` for which model runs each agent job,
 `go-development`
-for Go code, `hub-map` for locating commands, work files, tests and docs in `hub/`,
-`hub-change` for planning, making or reviewing changes to what existing `hub` code
-does,
-`hub-organize` for adding, moving or renaming a `hub` file, folder, command or
-capability within layer rules,
+for Go code,
 `obsidian-zettel` for template-aligned vault notes,
 `obsidian-daily-note` for approved sections in today's daily note,
 `card-writing` for writing and reviewing the kanban cards the
@@ -37,6 +33,9 @@ capability within layer rules,
 `terraform-development` for Terraform and OpenTofu code,
 `typescript-development` for JavaScript and TypeScript code,
 and `ci-development` for CI workflow files and the scripts CI runs.
+The `hub-map`, `hub-change` and `hub-organize` skills help only in this
+repository, so they live in `../.agents/skills/` and are not installed; the
+top `AGENTS.md` says when to load them.
 Shared workflow skills include `create-plan` for implementation proposals,
 `review-plan` for reviewing plans, PRs, commits, and diffs,
 `implement-plan` for plan execution,

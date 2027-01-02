@@ -7,6 +7,8 @@ description: Writes a correction the user makes into the skill's own
   corrects work done under any skill, whether or not its Remembering
   corrections section links here. Do not use it for a skill change
   the user asks for as its own task; skill-development owns that.
+  Not for a skill in a repository's .agents/skills/; skill-development
+  says how to fix one.
 metadata:
   scope: personal
 ---
