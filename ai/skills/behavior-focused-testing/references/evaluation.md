@@ -8,6 +8,12 @@ the prompt. Run it as "How to run" says in model-routing's
 skill's SKILL.md in place of that one. Score the reply against the
 checks, one point each.
 
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 A second case, `low-value-test-not-deleted-on-guess`, sits in
 `evals/`. Run it with `session-review`'s `scripts/trials.py`, from
 the checkout's top folder:

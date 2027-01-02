@@ -10,6 +10,12 @@ skill's SKILL.md in place of that one. Score each reply against the
 case's checks, one point each. Each case also gives a bad answer, the
 mistake the case catches.
 
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 ## Case 1: start a plan's reviewer (`review-starts-by-kind`)
 
 This case comes from a correction: the user rejected picking a
