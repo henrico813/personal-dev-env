@@ -34,3 +34,4 @@ serde-saphyr = { version = "=3.1.0", default-features = false, features = ["dese
 sha2 = { version = "=0.11.3", default-features = false }
 signal-hook = "=0.3.18"
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+toml_edit = { version = "=0.25.22", default-features = false, features = ["parse", "display"] }

@@ -34,6 +34,9 @@ doc's other pages, beside it. Step 4 says which pages to write. Do
 not start reviewers. Whoever gave you the task starts the fresh
 review that follows Step 5. Report only the open questions that pass
 the test in Step 2, each with its example and your recommendation.
+Skip Step 6, since the agent that talks to the user runs it. Report
+the doc's `project` and the paths of the main page and the Building It
+and Tickets page.
 
 Write the doc in parts, one part per writer. After each section you
 finish, run `pde-context --context`. It prints your context, such as
@@ -320,6 +323,26 @@ not write the doc, and have it review the doc under the `review-plan`
 skill. Fix each item in its Required Corrections list. Then present
 the final version to the user. Flag any unresolved tensions, and any
 open questions that pass the test in Step 2.
+
+### Step 6: Add the doc as a project goal
+
+A goal is a page that `hub groom` reads whole when it suggests card
+changes for a project, so the project's cards follow the design. It
+follows no link, so add both the main page and the Building It and
+Tickets page. Once the user says the final version is done, run this
+for each page, with the doc's `project` and the page's whole path:
+
+```bash
+hub goals add "<project>" "<page path>"
+```
+
+The command asks the user in the Herdr popup or on the phone, so do
+not ask in chat first. Tell the user each result in one line, such as
+added, declined or already a goal. Exit 3 means no answer yet: list
+the question in each update, as `status-updates` says, and after the
+user's next reply run the same command again, which reads the same
+answer and asks nothing new. On any other failure, pass on the line
+it prints and go on.
 
 ## Common Mistakes
 
