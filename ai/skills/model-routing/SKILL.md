@@ -176,7 +176,9 @@ cases. Those are the cases in `ai/evals/`, in each skill's
 
 Eval docs and scripts read the default with the `default` command.
 It prints the first name of the kind's OpenCode list, or of its
-Claude Code list with `--start claude-cli`. Unlike a pick, it sends
+Claude Code list with `--start claude-cli`. With `--start agy-cli`,
+it prints the first name of its Antigravity list, effort included.
+`trials.py --harness agy` reads that name. Unlike a pick, it sends
 the model no test job and writes no log line:
 
 ```sh
@@ -196,11 +198,16 @@ that kind's effort.
   wins over the table.
 - A `claude -p` doc takes a Claude Code alias in `EVAL_MODEL`, such
   as `sonnet`, and an OpenCode doc takes an OpenCode name, such as
-  the one `default` prints. `claude -p` runs only Claude models, so
+  the one `default` prints. `trials.py --harness agy` takes an agy
+  name, as `agy models` lists it, effort included.
+  `claude -p` runs only Claude models, so
   its default is the first name of the kind's `claude` list, and a
   change of the OpenCode default leaves it as it is.
 - Keep the kind's effort at `none`, so `default` prints a bare name
-  and `trials.py --variant` can add an effort to it.
+  and `trials.py --variant` can add an effort to it. The Antigravity
+  list pins its first name's effort, `#high`, since agy turns a
+  `none` effort into `-low`. Only the first name needs the pin, since
+  `default` prints only the first name.
 - Never pass an eval model to `--failed`. A substitute model would
   report results for a model no one chose, so record a model that
   cannot run as unsupported in the eval's results instead.

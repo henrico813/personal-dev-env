@@ -5,10 +5,11 @@ behavior as its answer key. A case in ``<trials>/cases/*.json`` lists
 its rules files. A skill's case, in ``ai/skills/<skill>/evals/*.json``
 or ``.agents/skills/<skill>/evals/*.json`` of the current Git
 repository, gets that skill's SKILL.md instead.
-The script sends the rules and prompt to ``opencode run`` N times and
-grades each answer with the case's patterns. A case with ``judge``
-questions also needs a yes to each from a blind scorer, the
-``--scorer`` model, which sees only the prompt and the answer.
+The script sends the rules and prompt to ``opencode run`` N times, or
+to ``agy -p`` under ``--harness agy``, and grades each answer with the
+case's patterns. A case with ``judge`` questions also needs a yes to
+each from a blind scorer, the ``--scorer`` model, which sees only the
+prompt and the answer.
 ``--at`` and ``--without`` add runs on the skill's old text and on no
 rules, to compare.
 
@@ -17,18 +18,21 @@ from BASE. ``--gate`` runs only cases with ``correction`` and exits 1
 when one fails more than half its runs on the current text; the merge
 check uses both. ``--check-cases`` and ``--last-validated`` run
 nothing: one checks the cases and their known answers, the other
-reports each skill's last call from the saved results.
+reports each skill's last call on each harness from the saved
+results.
 ``--check-scorer`` runs only the scorer, on each judged case's good
 and bad answers. Read ``main`` first.
 
 The model is ``--model``, else ``EVAL_MODEL``, else the
-``eval-model`` kind in model-routing's ``routing.json``. The scorer
-is ``--scorer``, else the ``eval-scorer`` kind. ``pde_route.py
-default`` reads each kind, so no model name lives here.
+``eval-model`` kind in model-routing's ``routing.json``, from its
+Antigravity list under ``--harness agy``. The scorer is ``--scorer``,
+else the ``eval-scorer`` kind, and always runs on OpenCode.
+``pde_route.py default`` reads each kind, so no model name lives here.
 
 Example:
     python3 ~/.agents/skills/session-review/scripts/trials.py -n 5
     python3 trials.py --case stale-approval --variant high
+    python3 trials.py --case stale-approval --harness agy --model <model>
     python3 trials.py --skill skill-development --at main --without
     python3 trials.py --all-skills --without
     python3 trials.py --changed origin/main --gate
@@ -75,11 +79,51 @@ NO_TOOLS = '{"permission": {"*": "deny"}}'
 NO_TOOLS_NOTE = (
     "You have no tools. Answer in text, and name any command you would run."
 )
+# agy settings that deny every tool class and all access outside the
+# working folder, as NO_TOOLS does for OpenCode.
+AGY_NO_TOOLS = json.dumps(
+    {
+        "allowNonWorkspaceAccess": False,
+        "permissions": {
+            "deny": [
+                "read_file(*)",
+                "write_file(*)",
+                "command(*)",
+                "unsandboxed(*)",
+                "read_url(*)",
+                "execute_url(*)",
+                "download_url(*)",
+                "mcp(*)",
+            ]
+        },
+    }
+)
+# agy's state folder under HOME, with its login, settings and chat history.
+AGY_STATE = Path(".gemini/antigravity-cli")
+# The files a trial's home links from the user's agy state folder, found by
+# a live check on agy 1.6.7. A refresh that agy writes in place reaches the
+# user's files, and a kill during that write can cut one short.
+AGY_LOGIN_FILES = (
+    "antigravity-oauth-token-unified",
+    "antigravity-oauth-token-unified-session",
+    "installation_id",
+)
+# Prefixes of the variables that could point a trial at the calling agy
+# session's server, data folder or account.
+AGY_SESSION_PREFIXES = ("ANTIGRAVITY_", "AGY_")
 PRETEND_TOOL_CALL = re.compile(r"<tool_call>|<function=")
 CASE_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # Shared skills, then the skills a repository keeps for itself. A name
 # in both folders is read from the first.
 SKILL_FOLDERS = ("ai/skills", ".agents/skills")
+# The CLIs that can run the model. The scorer always runs on opencode.
+HARNESSES = ("opencode", "agy")
+# Saved result lines from before --harness have no harness, and all ran on
+# opencode.
+LEGACY_HARNESS = "opencode"
+# The reason prefixes of a run whose model or scorer call failed. A scorer
+# failure starts with "opencode scorer", since the scorer runs on opencode.
+CALL_FAILURES = tuple(f"{name} " for name in HARNESSES)
 
 
 class CaseError(Exception):
@@ -126,7 +170,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     log = args.trials / "results.jsonl"
     saved = read_saved_runs(log) if args.without else []
-    version = read_opencode_version()
+    version = read_harness_version(args.harness)
+    on_opencode = args.harness == "opencode"
+    # OpenCode's version stays under "opencode", where lines from before
+    # --harness keep it, so "harness_version" holds only agy's.
+    versions = {
+        "harness": args.harness,
+        "harness_version": None if on_opencode else version,
+        "opencode": version if on_opencode else None,
+    }
     total = count = 0
     # A killed run leaves a half line; a new line would glue onto it.
     if log.is_file() and log.stat().st_size:
@@ -148,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
                         result = run_trial(
                             case, skill_text, number, args, answers
                         )
-                        result["opencode"] = version
+                        result |= versions
                         results.write(json.dumps(result) + "\n")
                         results.flush()
                         runs.append(result)
@@ -182,6 +234,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         " eval-model kind",
     )
     parser.add_argument("--variant", help="reasoning effort, such as high")
+    parser.add_argument(
+        "--harness",
+        choices=HARNESSES,
+        default="opencode",
+        help="CLI that runs the model; the scorer always runs on opencode",
+    )
     parser.add_argument(
         "--timeout", type=int, default=600, help="seconds per run"
     )
@@ -217,7 +275,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--last-validated",
         action="store_true",
-        help="print each skill's last call from results.jsonl, run nothing",
+        help=(
+            "print each skill's last call on each harness from"
+            " results.jsonl, run nothing"
+        ),
     )
     parser.add_argument(
         "--scorer",
@@ -234,22 +295,34 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="score each judged case's good and bad answers N times",
     )
     args = parser.parse_args(argv)
+    on_agy = args.harness == "agy"
     if args.at and not (args.skill or args.all_skills or args.changed):
         parser.error("--at needs --skill, --all-skills or --changed")
     if args.skill and args.all_skills:
         parser.error("--skill and --all-skills cannot be used together")
+    if on_agy and args.variant:
+        parser.error(
+            "--variant is not used with --harness agy; put the effort in"
+            " --model"
+        )
     # These modes start no model, so a bad routing profile must not stop them.
     if args.last_validated or args.check_cases:
         return args
+    start = "agy-cli" if on_agy else "opencode-cli"
     try:
         args.model = (
             args.model
             or os.environ.get("EVAL_MODEL")
-            or read_default_model("eval-model")
+            or read_default_model("eval-model", start)
         )
         args.scorer = args.scorer or read_default_model("eval-scorer")
     except subprocess.CalledProcessError as error:
         parser.error(f"cannot read the default model: {error.stderr.strip()}")
+    has_provider = "/" in args.model
+    if on_agy and has_provider:
+        parser.error(
+            "--harness agy takes an agy model name without a provider/ prefix"
+        )
     return args
 
 
@@ -528,10 +601,10 @@ def find_saved_runs(
 ) -> list[dict]:
     """Return N saved runs of the "none" skill text to use instead of new ones.
 
-    A run with no rules depends only on the case, the model and, for a
-    judged case, the scorer, so runs that match on all three give the
-    same evidence. A run whose ``opencode`` call failed, such as by a
-    timeout, holds no answer, so it is never reused.
+    A run with no rules depends only on the case, the harness, the
+    model and, for a judged case, the scorer, so runs that match on all
+    of them give the same evidence. A run whose harness or scorer call
+    failed, such as by a timeout, holds no grade, so it is never reused.
 
     Returns:
         The last N matching runs, or an empty list when fewer are
@@ -540,22 +613,40 @@ def find_saved_runs(
     if skill_text["name"] != "none":
         return []
     scorer = args.scorer if case.get("judge") else None
-    found = [
-        run
-        for run in saved
-        if run["case_hash"] == case["case_hash"]
-        and run["rules_hash"] == skill_text["hash"]
-        and (run["model"], run["variant"]) == (args.model, args.variant)
-        and run.get("scorer") == scorer
-        and not any(r.startswith("opencode ") for r in run["reasons"])
-    ]
+    wanted = (
+        case["case_hash"],
+        skill_text["hash"],
+        args.harness,
+        args.model,
+        args.variant,
+        scorer,
+    )
+    found = []
+    for run in saved:
+        inputs = (
+            run.get("case_hash"),
+            run.get("rules_hash"),
+            run.get("harness") or LEGACY_HARNESS,
+            run.get("model"),
+            run.get("variant"),
+            run.get("scorer"),
+        )
+        if inputs != wanted:
+            continue
+        call_failed = any(r.startswith(CALL_FAILURES) for r in run["reasons"])
+        if not call_failed:
+            found.append(run)
     return found[-args.n :] if len(found) >= args.n else []
 
 
-def read_opencode_version() -> str | None:
-    """Return what ``opencode --version`` prints, or None when it fails."""
+def read_harness_version(harness: str) -> str | None:
+    """Return what ``<harness> --version`` prints, or None when it fails.
+
+    Args:
+        harness: The CLI to ask, one of ``HARNESSES``.
+    """
     done = subprocess.run(
-        ["opencode", "--version"], capture_output=True, text=True
+        [harness, "--version"], capture_output=True, text=True
     )
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -601,7 +692,7 @@ def summarize_case(
 
 
 def list_last_validated(saved: list[dict]) -> list[str]:
-    """Return one line per skill on the last call that ran its cases.
+    """Return one line per skill and harness on its last call.
 
     A call is the runs that share one answers folder. The line counts
     only that call's runs of the skill's own text, the "new" skill text,
@@ -612,15 +703,18 @@ def list_last_validated(saved: list[dict]) -> list[str]:
         saved: The lines of ``results.jsonl``, oldest first.
 
     Returns:
-        Lines sorted by skill, such as ``skill-development 2026-11-20
-        goog/qwen3.8-flash 13/15 rules 1a2b3c4d5e6f``.
+        Lines sorted by skill, then harness, such as ``skill-development
+        opencode 2026-11-20 goog/qwen3.8-flash 13/15 rules 1a2b3c4d5e6f``.
     """
     runs = [
         run for run in saved if run.get("skill") and run["skill_text"] == "new"
     ]
-    last = {run["skill"]: run for run in runs}
+    last = {
+        (run["skill"], run.get("harness") or LEGACY_HARNESS): run
+        for run in runs
+    }
     lines = []
-    for skill, newest in sorted(last.items()):
+    for (skill, harness), newest in sorted(last.items()):
         call = Path(newest["answer"]).parent
         same = [
             run
@@ -632,7 +726,7 @@ def list_last_validated(saved: list[dict]) -> list[str]:
         model = newest["model"] + (f"#{variant}" if variant else "")
         day = newest["time"][:10]
         lines.append(
-            f"{skill} {day} {model} {passed}/{len(same)}"
+            f"{skill} {harness} {day} {model} {passed}/{len(same)}"
             f" rules {newest['rules_hash']}"
         )
     return lines
@@ -695,8 +789,8 @@ def run_trial(
     started = time.monotonic()
     model = args.model + (f"#{args.variant}" if args.variant else "")
     message = f"{skill_text['text']}\n{NO_TOOLS_NOTE}\n{case['prompt']}"
-    answer, failure = ask_opencode(model, message, args.timeout)
-    reasons = [f"opencode {failure}"] if failure else grade(case, answer)
+    answer, failure = ask_model(args.harness, model, message, args.timeout)
+    reasons = [f"{args.harness} {failure}"] if failure else grade(case, answer)
     # Each scorer call costs a run, so it judges only passing answers.
     if not reasons and case.get("judge"):
         reasons = ask_scorer(case, answer, args)
@@ -760,6 +854,25 @@ def ask_scorer(case: dict, answer: str, args: argparse.Namespace) -> list[str]:
     ]
 
 
+def ask_model(
+    harness: str, model: str, message: str, timeout: int
+) -> tuple[str, str | None]:
+    """Send one message to the harness's CLI; return the answer and failure.
+
+    Args:
+        harness: One of ``HARNESSES``.
+        model: The model name, with any ``#<effort>`` for OpenCode.
+        message: The rules, the no-tools note and the case's prompt.
+        timeout: Seconds the call may take.
+
+    Returns:
+        The answer text, and how the call failed, or None.
+    """
+    if harness == "agy":
+        return ask_agy(model, message, timeout)
+    return ask_opencode(model, message, timeout)
+
+
 def ask_opencode(
     model: str, message: str, timeout: int
 ) -> tuple[str, str | None]:
@@ -791,6 +904,61 @@ def ask_opencode(
     return read_answer(output), None
 
 
+def ask_agy(model: str, message: str, timeout: int) -> tuple[str, str | None]:
+    """Send one message to ``agy -p`` with no tools and a new HOME folder.
+
+    The new HOME folder links only agy's login files from the user's
+    state folder, so agy finds none of the user's skills, rules, history
+    or memory, and saves the trial's own history there. ``-p`` takes the
+    next word as its prompt, so the message goes last.
+
+    Args:
+        model: An agy model name, with any effort inside the name and no
+            provider prefix.
+        message: The rules, the no-tools note and the case's prompt.
+        timeout: Seconds the call may take.
+
+    Returns:
+        The answer text, and how the call failed, or None.
+    """
+    command = ["agy", "--model", model, "--output-format", "json"]
+    command += ["--settings", AGY_NO_TOOLS, "--disable-slash-commands"]
+    command += ["--no-server", "--sandbox", "--print-timeout", f"{timeout}s"]
+    command += ["-p", message]
+    with tempfile.TemporaryDirectory(prefix="trial-") as folder:
+        work = Path(folder) / "work"
+        home = Path(folder) / "home"
+        work.mkdir()
+        state = home / AGY_STATE
+        state.mkdir(parents=True)
+        for name in AGY_LOGIN_FILES:
+            login = Path.home() / AGY_STATE / name
+            # A link to a missing file would let agy make it in the user's
+            # folder.
+            if login.exists():
+                (state / name).symlink_to(login)
+        # The caller's XDG folders, or the variables of an agy session that
+        # runs this script, could lead agy to the user's files or account.
+        env = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(AGY_SESSION_PREFIXES)
+        }
+        env.pop("GEMINI_API_KEY", None)
+        env |= {
+            "HOME": str(home),
+            "PWD": str(work),
+            "XDG_CONFIG_HOME": str(home / ".config"),
+            "XDG_DATA_HOME": str(home / ".local/share"),
+            "XDG_STATE_HOME": str(home / ".local/state"),
+            "XDG_CACHE_HOME": str(home / ".cache"),
+        }
+        code, output, error = run_bounded(command, work, env, timeout)
+    if code != 0:
+        return "", describe_failure(code, error, timeout)
+    return read_agy_answer(output)
+
+
 def run_bounded(
     command: list[str], scratch: Path, env: dict, timeout: int
 ) -> tuple[int | None, str, str]:
@@ -799,7 +967,8 @@ def run_bounded(
     The command gets its own process group, so the kill also stops any
     process it started that still holds its output open. Ctrl-C does not
     reach that group, so any error here kills the group and is raised
-    again.
+    again. The command gets an empty stdin, so it cannot wait on or read
+    the caller's input.
 
     Returns:
         The exit code, or None after a timeout, then stdout and stderr.
@@ -808,6 +977,7 @@ def run_bounded(
         command,
         cwd=scratch,
         env=env,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -855,6 +1025,34 @@ def read_answer(output: str) -> str:
     return "\n".join(texts)
 
 
+def read_agy_answer(output: str) -> tuple[str, str | None]:
+    """Return the response in ``agy --output-format json`` output.
+
+    It checks the reply as pde_route.py does.
+
+    Args:
+        output: What agy printed on stdout.
+
+    Returns:
+        The stripped response and None on a non-empty success, else an
+        empty answer and why, such as ``status ERROR``.
+    """
+    try:
+        reply = json.loads(output)
+    except ValueError:
+        return "", "printed no JSON"
+    if not isinstance(reply, dict):
+        return "", "printed no JSON"
+    status = reply.get("status")
+    if status != "SUCCESS":
+        return "", f"status {status}"
+    response = reply.get("response")
+    text = response.strip() if isinstance(response, str) else ""
+    if not text:
+        return "", "gave no response"
+    return text, None
+
+
 def grade(case: dict, answer: str) -> list[str]:
     """List why the answer fails the case's patterns, ignoring case.
 
@@ -876,15 +1074,22 @@ def grade(case: dict, answer: str) -> list[str]:
     return missed + matched
 
 
-def read_default_model(kind: str) -> str:
-    """Return the kind's first model from the routing table.
+def read_default_model(kind: str, start: str = "opencode-cli") -> str:
+    """Return the kind's first model for the start from the routing table.
+
+    Args:
+        kind: A kind in model-routing's ``routing.json``, such as
+            ``eval-model``.
+        start: How the agent starts, as pde_route.py names it, such as
+            ``opencode-cli`` or ``agy-cli``. The name comes back spelled
+            for it.
 
     Raises:
         subprocess.CalledProcessError: When pde_route.py exits nonzero,
             such as for an unknown kind.
     """
     result = subprocess.run(
-        [sys.executable, str(ROUTE), "default", kind],
+        [sys.executable, str(ROUTE), "default", kind, "--start", start],
         capture_output=True,
         text=True,
         check=True,
