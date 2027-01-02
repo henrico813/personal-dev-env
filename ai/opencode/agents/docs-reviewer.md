@@ -13,7 +13,7 @@ Do not edit files or recommend documentation merely to increase coverage.
 
 ## Review Rules
 
-- Load and follow `code-documentation` when the supplied scope includes source
+- Load and follow `self-documenting-code` when the supplied scope includes source
   comments, docstrings, or test explanations.
 - Stay inside the scope supplied by the parent. Do not expand a bounded request
   into a repository-wide inventory.

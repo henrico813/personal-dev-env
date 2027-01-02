@@ -131,7 +131,7 @@ goes to the hub through your report file.
 ### Skills
 
 Load skills as `ai/AGENTS.md`'s Skill Routing says, each step's
-skills when the step starts. Every worker loads `code-documentation`,
+skills when the step starts. Every worker loads `self-documenting-code`,
 since each pull request's code review checks it.
 
 ### Reporting

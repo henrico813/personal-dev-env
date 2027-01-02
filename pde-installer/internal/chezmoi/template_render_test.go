@@ -324,6 +324,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/hub-change",
 		".agents/skills/hub-map",
 		".agents/skills/hub-organize",
+		".agents/skills/code-documentation",
 		".agents/skills/promote-memory",
 		".agents/skills/plain-direct-english/reference",
 		".agents/skills/herdr-hub/references/waiting-on-others.md",
@@ -354,7 +355,6 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/card-writing",
 		".agents/skills/ci-development",
 		".agents/skills/cleanup-plan",
-		".agents/skills/code-documentation",
 		".agents/skills/comment-review",
 		".agents/skills/conclude-session",
 		".agents/skills/create-plan",
@@ -371,6 +371,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/review-plan",
 		".agents/skills/rust-development",
 		".agents/skills/screen-check",
+		".agents/skills/self-documenting-code",
 		".agents/skills/session-review",
 		".agents/skills/skill-development",
 		".agents/skills/skill-lessons",
@@ -415,9 +416,6 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".claude/commands/README.md",
 		".agents/skills/git-messages/scripts/check-message",
 		".agents/skills/code-search",
-		".agents/skills/code-documentation/scripts/comment_checker",
-		".agents/skills/code-documentation/scripts/check_comments.py",
-		".agents/skills/code-documentation/scripts/check_python_rules.py",
 		".agents/skills/comment-review/references/proposals-file.md",
 	}
 	join := func(lists ...[]string) []string {
@@ -482,7 +480,7 @@ func TestExternalTemplateProfiles(t *testing.T) {
 				"obsidian.nvim",
 				"copilot.lua",
 				".config/opencode/AGENTS.md",
-				".agents/skills/code-documentation/SKILL.md",
+				".agents/skills/self-documenting-code/SKILL.md",
 			},
 		},
 		"client": {
@@ -505,7 +503,7 @@ func TestExternalTemplateProfiles(t *testing.T) {
 				"obsidian.nvim",
 				"copilot.lua",
 				".config/opencode/AGENTS.md",
-				".agents/skills/code-documentation/SKILL.md",
+				".agents/skills/self-documenting-code/SKILL.md",
 			},
 			omit: []string{
 				".config/nvim/pack/plugins/start/blink.cmp",

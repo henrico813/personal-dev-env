@@ -16,7 +16,7 @@ Write sentences a reader understands on the first pass. A sentence is
 hard to read when it packs many conditions onto one main clause or
 leaves the reader guessing who does what. Stricter rules from the
 repository or another loaded skill win, such as the comment rules of
-`code-documentation`.
+`self-documenting-code`.
 
 ## Write a clear sentence
 

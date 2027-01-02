@@ -93,7 +93,7 @@ tools differ" first.
      `versions.tf` and `terraform.tfvars`, and a `module` block with
      `source = "../../modules/<name>"`. It has no `moved` block, since
      it never held the resources.
-3. Load `code-documentation` for comments, and
+3. Load `self-documenting-code` for comments, and
    `behavior-focused-testing` before you write or review a test.
 4. Make the change by the rules below.
    [examples/README.md](examples/README.md) shows two stacks that
@@ -214,7 +214,7 @@ your code itself".
 
   Write no test for a validation that only rewords an error the plan
   would give anyway.
-- Give each `run` block the short doc that `code-documentation` asks
+- Give each `run` block the short doc that `self-documenting-code` asks
   of every test, as a `#` comment above it.
 - Name each `run` block as `behavior-focused-testing` names a test,
   without the `test_` prefix, which `tofu` does not need.

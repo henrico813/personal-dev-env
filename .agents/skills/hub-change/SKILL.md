@@ -39,7 +39,7 @@ nothing, since `make docs` rewrites tracked pages.
    skill if you have not located the files yet. Load
    `rust-development` before you plan, edit or review any change to
    `hub/` code, since all of it is Rust. Load
-   `behavior-focused-testing` and `code-documentation` too when the
+   `behavior-focused-testing` and `self-documenting-code` too when the
    change covers tests or comments.
 2. Open the command file (`hub/src/commands/<capability>/<command>.rs`)
    for clap flags and flag help, `hub/src/commands/cli.rs` when

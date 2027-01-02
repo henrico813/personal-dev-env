@@ -71,7 +71,7 @@ that step.
    reviews the commit at full depth, since matching a reviewed plan
    diff is not a code review. Also start every limited-input review
    another skill requires, such as `behavior-focused-testing`'s test
-   review, `code-documentation`'s code-only check, or "Review a
+   review, `self-documenting-code`'s code-only check, or "Review a
    skill change" of `skill-development`. Give each only the inputs
    its skill names; a reviewer who saw the plan does not count.
 6. Have a subagent run the real test in Guardrail 4 of `pull-request`,

@@ -1,11 +1,11 @@
 ---
-name: code-documentation
+name: self-documenting-code
 description: Use when planning changes to, writing, changing, or reviewing source code or automated tests where comments, docstrings, inline explanations, or function names affect maintainability, onboarding, or correct use.
 metadata:
   scope: personal
 ---
 
-# Code Documentation
+# Self-Documenting Code
 
 Write source documentation that helps a developer unfamiliar with the repository
 understand, use, test, and safely change the code.
@@ -499,7 +499,7 @@ but not over the `comment-review` rules on approved comments. When the
 user corrects how you write or review code comments, docstrings or
 function names, follow
 [skill-fix](../skill-fix/SKILL.md) with the skill name
-`code-documentation`, and offer once to fix the skill's text.
+`self-documenting-code`, and offer once to fix the skill's text.
 
 ## Lessons
 <!-- skill-lessons: filled from the local store; do not edit -->

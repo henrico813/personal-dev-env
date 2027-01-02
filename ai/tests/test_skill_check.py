@@ -566,6 +566,63 @@ class TestAddedLines:
 
         assert result.returncode == code, result.stdout
 
+    def test_base_ignores_lines_a_move_kept(self, repo: Path) -> None:
+        """A renamed skill's unchanged lines are not checked as added.
+
+        Renaming a skill moves its folder, and a pure rename cannot
+        rewrap its old lines over 72 columns, since other tests need
+        them word for word. Only the lines the rename changed, such as
+        the name, must pass the width check.
+        """
+        wide = (
+            "Rake each bed flat in a thin layer around every plant, and keep"
+            " it off the stems."
+        )
+        write_skill(repo, "mulch", wide)
+        commit_all(repo)
+        subprocess.run(
+            ["git", "mv", "ai/skills/mulch", "ai/skills/straw"],
+            cwd=repo,
+            env=make_env(repo.parent),
+            check=True,
+        )
+        replace_text(repo / "ai/skills/straw/SKILL.md", "mulch", "straw")
+
+        result = run_check(repo, "--base", "HEAD")
+
+        assert result.returncode == 0, result.stdout
+
+    def test_base_checks_lines_a_move_added(self, repo: Path) -> None:
+        """A line added while a skill moves still gets the width check.
+
+        A check that skips moved files whole also passes
+        test_base_ignores_lines_a_move_kept.
+        It would let a rename add lines over 72 columns, which break on
+        the user's phone.
+        """
+        write_skill(repo, "mulch", "Rake each bed flat.")
+        commit_all(repo)
+        subprocess.run(
+            ["git", "mv", "ai/skills/mulch", "ai/skills/straw"],
+            cwd=repo,
+            env=make_env(repo.parent),
+            check=True,
+        )
+        moved = repo / "ai/skills/straw/SKILL.md"
+        replace_text(moved, "mulch", "straw")
+        replace_text(
+            moved,
+            "Rake each bed flat.",
+            "Rake each bed flat.\n\nSpread it in a thin layer around every"
+            " plant, and keep it well off the stems.",
+        )
+
+        result = run_check(repo, "--base", "HEAD")
+
+        assert result.returncode == 1, result.stdout
+        assert "ai/skills/straw/SKILL.md:" in result.stdout
+        assert "wrap at 72" in result.stdout
+
     @pytest.mark.parametrize(
         "line,code",
         [

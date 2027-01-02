@@ -29,7 +29,7 @@ Write Go code that is straightforward to use, read, test, and change.
    shared and what varies before choosing an abstraction.
 4. For test changes, also load the `behavior-focused-testing` skill and read
    Uber's Test Tables section. Keep the behavior and reason for the test visible.
-5. Load and follow `code-documentation` when planning, writing,
+5. Load and follow `self-documenting-code` when planning, writing,
    changing, or reviewing Go code or tests.
 6. Check [Go compatibility](README.md#go-compatibility) before
    applying the guide's atomic, loop-capture, goroutine, or tooling

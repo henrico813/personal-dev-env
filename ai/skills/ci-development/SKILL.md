@@ -60,7 +60,7 @@ scripts and results hold for any CI. A rule that the repository's own
    runs the same checks on your own machine, or that the job has
    none.
 2. Load the skill of each language you will write, and
-   `code-documentation` for any script. `python-development` owns
+   `self-documenting-code` for any script. `python-development` owns
    the shape of a Python script, in "11. Scripts", and says to use
    uv in CI. `typescript-development` says when to install with
    `npm ci`. Load `tool-names` before you name a script.

@@ -7,7 +7,7 @@ description: Saves code comments as a review that the user answers one
   in front of the user for review, when a task's last step is the
   user's review of the comments, or before you change or remove a
   comment the user approved. Not for writing or checking comments,
-  which the code-documentation skill covers.
+  which the self-documenting-code skill covers.
 metadata:
   scope: personal
 ---
@@ -53,7 +53,7 @@ commit your task started from.
    given only the changed code. It shortens or cuts the comments you
    wrote, as the user's notes in past comment reviews asked. When you
    cannot start one, say so in your report.
-2. Run the comment check as the `code-documentation` skill says,
+2. Run the comment check as the `self-documenting-code` skill says,
    until it reports no failures.
 3. Build the Feedback Request List. This saves nothing:
 

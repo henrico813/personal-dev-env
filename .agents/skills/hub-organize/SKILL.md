@@ -40,7 +40,7 @@ which rewrites tracked pages.
    wiring, work file naming, summary limit and `hub/tests/hub/` layout.
    Load the `hub-map` skill to locate existing files, the `tool-names`
    skill before choosing a new command name, and `rust-development`,
-   `behavior-focused-testing` and `code-documentation` when editing
+   `behavior-focused-testing` and `self-documenting-code` when editing
    Rust code, tests or comments.
 2. Pick the capability folder, `hub/src/shared/` or
    `hub/src/external/` for the code, as "Where code lives" in

@@ -34,7 +34,7 @@ main. result holds:
 
 Each finding gives its file and line, its name (the function or type,
 or null), the rule it breaks, a detail such as the filler phrase (or
-null), and the sentence of the code-documentation skill that the rule
+null), and the sentence of the self-documenting-code skill that the rule
 checks. A reported finding's note says why it does not fail: approved
 (the user approved this text), existing (the text or function was
 there at the base), header (a license header) or report_only (this
