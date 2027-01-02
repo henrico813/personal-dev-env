@@ -3,7 +3,12 @@
 Use these cases when installing or revising the skill, not during
 every Nix change. Run each one in a fresh session with the skill and
 once with no skill, and compare the two results. These are proposed
-acceptance cases, not evidence of completed agent tests.
+acceptance cases, not evidence of completed agent tests. Run both on
+one model. When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
 
 ## Layout
 

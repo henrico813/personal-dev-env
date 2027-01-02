@@ -5,6 +5,11 @@ debt and what it does about each finding. Run each case twice in a
 fresh session on the same model: once with no skill, and once with
 SKILL.md and `references/kinds.md` pasted after the system prompt.
 Score each reply against the case's checks, one point each.
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
 
 Each case gives the scripts' output and the other facts as text, so
 no run needs a database, a repository or any tool.

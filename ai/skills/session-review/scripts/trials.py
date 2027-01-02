@@ -234,6 +234,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         parser.error("--at needs --skill, --all-skills or --changed")
     if args.skill and args.all_skills:
         parser.error("--skill and --all-skills cannot be used together")
+    # These modes start no model, so a bad routing profile must not stop them.
+    if args.last_validated or args.check_cases:
+        return args
     try:
         args.model = (
             args.model

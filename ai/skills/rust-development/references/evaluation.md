@@ -3,6 +3,11 @@
 Use these cases when installing or revising the skill, not during every Rust
 change. Run them in the intended agent and inspect both activation and output.
 These are proposed acceptance cases, not evidence of completed agent tests.
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
 
 ## Contents
 

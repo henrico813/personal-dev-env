@@ -764,6 +764,13 @@ class TestRouteChecks:
                 id="unknown-route-kind",
             ),
             pytest.param(
+                EVALUATION,
+                "# Evaluation\n",
+                "# Evaluation\n\npde_route.py default web-lookups\n",
+                f"{EVALUATION}:3: error: no route kind named web-lookups",
+                id="unknown-default-kind-in-eval",
+            ),
+            pytest.param(
                 GARDEN,
                 "python3 scripts/pde_route.py plan-review --start "
                 "opencode-subagent\n",
@@ -829,7 +836,9 @@ class TestRouteChecks:
         misleads whoever changes a kind's models. A role phrase or a
         model name in a skill picks a model that the table does not
         control. Reference files that are not evaluation files hold
-        real starts, so a skip list that hid them would hide these.
+        real starts, so a skip list that hid them would hide these. An
+        eval doc that reads a mistyped ``default`` kind runs on no
+        model.
         """
         replace_text(route_repo / file, old, new)
 
@@ -889,7 +898,7 @@ class TestRouteChecks:
             pytest.param("pde_route.py check", id="check-command"),
             pytest.param("pde_route.py audit --since 1d", id="audit-command"),
             pytest.param(
-                "pde_route.py default eval-model", id="default-command"
+                "pde_route.py default web-lookup", id="default-command"
             ),
         ],
     )
@@ -900,7 +909,8 @@ class TestRouteChecks:
 
         model-routing's own examples write ``<kind>`` and run the
         ``check``, ``audit`` and ``default`` commands. Reading those as
-        kinds would fail CI on every pull request.
+        kinds would fail CI on every pull request. A ``default`` read
+        picks no agent, so the kind need not list the skill.
         """
         replace_text(route_repo / GARDEN, "```text\n", f"```text\n{call}\n")
 

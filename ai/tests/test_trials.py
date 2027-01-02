@@ -501,6 +501,23 @@ class TestModelChoice:
 
         assert read_calls(tmp_path)[1]["argv"][3] == "table/scorer"
 
+    def test_check_cases_runs_without_routing_table(
+        self, tmp_path: Path
+    ) -> None:
+        """Check the cases even when the routing table cannot be read.
+
+        ``--check-cases`` starts no model. If it read the defaults
+        anyway, a bad table or profile would block checking cases,
+        such as in CI.
+        """
+        make_trials(tmp_path)
+        env = {"PDE_ROUTE_TABLE": str(tmp_path / "missing.json")}
+
+        result = run_trials(tmp_path, "--check-cases", env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.endswith(" cases ok\n")
+
 
 class TestScorer:
     """The blind scorer that answers a case's judge questions."""

@@ -24,8 +24,8 @@ skill's cases" says how.
     python3 ~/.agents/skills/session-review/scripts/trials.py
 
 It runs every case in `~/.local/state/pde/session-reviews/trials/`
-three times on the local model by default, and prints one line per
-case:
+three times on model-routing's `eval-model` kind by default, and
+prints one line per case:
 
     stale-ask 2/3 rules 4f1c2a9e0b7d - missed pass /recheck/
 

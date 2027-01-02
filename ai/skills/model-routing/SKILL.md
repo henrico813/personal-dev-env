@@ -189,8 +189,8 @@ that kind's effort.
 
 - To change the default eval model, change the first name in the
   kind's list. No eval doc or script names a model of its own. The
-  later Sonnet group only gives a pick a model on a machine with
-  Copilot alone; `default` never prints it.
+  later Sonnet group only gives a pick a model on a machine without
+  the first name; `default` never prints it.
 - To run one eval on another model, set `EVAL_MODEL`, or pass
   `--model` to `trials.py`. `--model` wins over `EVAL_MODEL`, which
   wins over the table.
