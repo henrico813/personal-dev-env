@@ -60,7 +60,8 @@ STEP_POINTER = re.compile(
 ROUTING_TABLE = "model-routing/routing.json"
 INSTALLED_TABLE = INSTALLED_SKILLS / ROUTING_TABLE
 ROUTE_CALL = re.compile(r"pde_route\.py\s+([^\s`]+)")
-ROUTE_COMMANDS = ("check", "audit")
+ROUTE_COMMANDS = ("check", "audit", "default")
+DEFAULT_CALL = re.compile(r"pde_route\.py\s+default\s+([^\s`)\"']+)")
 ROLE_PHRASE = re.compile(
     r"\b(local|cheap|review|strongest) (model|role)s?\b", re.IGNORECASE
 )
@@ -127,6 +128,9 @@ class Routes:
         owners: The skill each file in lines belongs to.
         calls: Each ``pde_route.py <kind>`` call in lines, as file,
             line number and kind.
+        default_calls: Each ``pde_route.py default <kind>`` call in
+            every skill's Markdown files, evaluation files included,
+            since eval docs read their model this way.
     """
 
     table: Path | None
@@ -135,6 +139,7 @@ class Routes:
     lines: dict[Path, list[str]]
     owners: dict[Path, str]
     calls: list[tuple[Path, int, str]]
+    default_calls: list[tuple[Path, int, str]]
 
 
 def check_skills(
@@ -157,7 +162,7 @@ def check_skills(
        repository is an error.
     8. A ``pde_route.py <kind>`` call whose kind is not in the routing
        table is an error. Placeholders such as ``<kind>``, flags and
-       the ``check`` and ``audit`` commands are skipped.
+       the ``check``, ``audit`` and ``default`` commands are skipped.
     9. A skill that a kind's ``skills`` list names but whose files
        hold no call for that kind is an error, and so is a call from
        a skill the list leaves out.
@@ -196,7 +201,8 @@ def check_skills(
     Markdown files, code included. They skip
     ``references/evaluation.md``, ``references/example.md``,
     ``references/trials.md`` and ``evals/`` folders. Check 8 reads the
-    table from skills_dir, else from ``~/.agents/skills``. With neither,
+    table from skills_dir, else, for a checkout's ``.agents/skills``,
+    from its ``ai/skills``, else from ``~/.agents/skills``. With none,
     it warns "could not check kinds" on stderr when a skill calls
     ``pde_route.py``, and does not fail. Checks 9, 10 and 14 run only
     when skills_dir holds the table, so an extra checkout gets check 8
@@ -742,24 +748,38 @@ def read_routes(skills: Skills, skills_dir: Path) -> Routes:
             ``skills`` list.
     """
     own_table = skills_dir / ROUTING_TABLE
+    # A checkout's .agents/skills reads the kinds of its own ai/skills
+    # first, since the installed table lags a new kind until install.
+    checkout_table = skills_dir.parents[1] / "ai/skills" / ROUTING_TABLE
+    is_repo_skills = skills_dir.as_posix().endswith(REPO_SKILLS)
+    candidates = [own_table, INSTALLED_TABLE]
+    if is_repo_skills:
+        candidates.insert(1, checkout_table)
     table: Path | None = None
-    for candidate in (own_table, INSTALLED_TABLE):
+    for candidate in candidates:
         if candidate.is_file():
             table = candidate
             break
     kinds = read_routing_table(table) if table else {}
+    all_lines = {}
     lines = {}
     owners = {}
     for path, owner in skills.owners.items():
         if owner == "AGENTS.md":
             continue
         relative = path.relative_to(skills_dir / owner)
-        if relative.as_posix() in ROUTE_SKIPPED or "evals" in relative.parts:
+        if "evals" in relative.parts:
             continue
-        lines[path] = path.read_text(encoding="utf-8").splitlines()
+        all_lines[path] = path.read_text(encoding="utf-8").splitlines()
+        if relative.as_posix() in ROUTE_SKIPPED:
+            continue
+        lines[path] = all_lines[path]
         owners[path] = owner
     calls = find_route_calls(lines)
-    return Routes(table, table == own_table, kinds, lines, owners, calls)
+    default_calls = find_default_calls(all_lines)
+    return Routes(
+        table, table == own_table, kinds, lines, owners, calls, default_calls
+    )
 
 
 def read_routing_table(path: Path) -> dict[str, list[str]]:
@@ -802,7 +822,8 @@ def find_route_calls(
 
     The kind is the word after ``pde_route.py``. A placeholder such as
     ``<kind>``, a flag and the ``check`` and ``audit`` commands name no
-    kind, so they are skipped.
+    kind, so they are skipped. ``find_default_calls`` reads the kind
+    after ``default``.
 
     Args:
         lines: Raw lines of each checked file.
@@ -821,12 +842,36 @@ def find_route_calls(
     return calls
 
 
+def find_default_calls(
+    lines: dict[Path, list[str]],
+) -> list[tuple[Path, int, str]]:
+    """List each ``pde_route.py default <kind>`` call with its kind.
+
+    A placeholder such as ``<kind>`` is skipped.
+
+    Args:
+        lines: Raw lines of each checked file.
+
+    Returns:
+        Each call's file, line number and kind.
+    """
+    calls = []
+    for path, path_lines in lines.items():
+        for number, line in enumerate(path_lines, 1):
+            for match in DEFAULT_CALL.finditer(line):
+                kind = match.group(1)
+                if not kind.startswith(("<", "-")):
+                    calls.append((path, number, kind))
+    return calls
+
+
 def check_route_kinds(routes: Routes) -> list[Problem]:
     """Report each ``pde_route.py`` call whose kind the table lacks.
 
     ``pde_route.py`` exits 2 on an unknown kind, so the agent starts
-    with no model. With no table to read, this prints a warning to
-    stderr when a skill calls ``pde_route.py``, and reports nothing.
+    with no model. The ``default <kind>`` calls are checked too. With
+    no table to read, this prints a warning to stderr when a skill
+    calls ``pde_route.py``, and reports nothing.
 
     Args:
         routes: The table and calls from ``read_routes``.
@@ -834,8 +879,9 @@ def check_route_kinds(routes: Routes) -> list[Problem]:
     Returns:
         One error per call with an unknown kind.
     """
+    calls = routes.calls + routes.default_calls
     if routes.table is None:
-        if routes.calls:
+        if calls:
             print(
                 "skill_check: could not check kinds; no routing.json in the "
                 "checkout or ~/.agents/skills",
@@ -844,7 +890,7 @@ def check_route_kinds(routes: Routes) -> list[Problem]:
         return []
     return [
         Problem(path, line, "error", f"no route kind named {kind}")
-        for path, line, kind in routes.calls
+        for path, line, kind in calls
         if kind not in routes.kinds
     ]
 

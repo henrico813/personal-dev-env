@@ -6,6 +6,12 @@ session on the same model: once with only `herdr-hub` in the system
 prompt, and once with this skill added. Score each run against the
 case's checks, one point each.
 
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 No case may reach a real Herdr session, the real vault or a model
 server. Set up each run as in herdr-hub's
 [evaluation](../../herdr-hub/references/evaluation.md), with its fake

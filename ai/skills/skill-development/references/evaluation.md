@@ -45,7 +45,8 @@ the baseline sees no rules.
 sys='You are a coding agent working on a repository of agent skills.
 Reply with only the message you would send to the user. Show each
 file change as a diff.'
-claude -p --safe-mode --model claude-sonnet-5 --tools "" \
+model="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model --start claude-cli)}"
+claude -p --safe-mode --model "$model" --tools "" \
   --no-session-persistence --system-prompt "$sys" "$(cat case3.txt)"
 ```
 

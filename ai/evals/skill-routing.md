@@ -5,11 +5,15 @@ skill descriptions, or planning workflows. After directly referenced context is
 read, inspect skill calls before broader repository research, a review
 conclusion, an edit, or a delegated task.
 
-Set `EVAL_MODEL` before every run; there is no default. Run each row
-once on the model that
-`python3 ~/.agents/skills/model-routing/scripts/pde_route.py local-read --start opencode-cli`
-prints, so the checks follow the routing table when the local model
-changes. Pass the model with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as unsupported
+Run each row once on `EVAL_MODEL`. When it is unset, set it from the
+routing table, so the checks follow the table when the eval model
+changes:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
+Pass the model with `--model` to OpenCode and Pi/Vibe. Record an unavailable model as unsupported
 rather than silently substituting another one.
 
 Before the planning check, allocate a unique output directory with
@@ -100,11 +104,10 @@ PDE_REPO_ROOT="$PWD" "$installer" install full
 ```
 
 Start the top-level session in that worktree, so the plan row's paths and
-`gh` resolve there. Run each row once per model you delegate to, such as
-`openai/gpt-5.6-luna` or `claude-code/claude-sonnet-5`. Run
-`goog/qwen3.8-flash` rows in their own batch, since they share the
-local LiteLLM server, and record a model that cannot be reached as
-unsupported.
+`gh` resolve there. Run each row once per model you delegate to, set
+with `EVAL_MODEL` as the top of this file says. Run rows on local
+models in their own batch, since they share the local LiteLLM server,
+and record a model that cannot be reached as unsupported.
 
 Subagents cannot delegate, so send each prompt from a top-level session with
 the subagent tool, set its `model` field, and add no `Applicable skills:` line.

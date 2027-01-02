@@ -6,6 +6,12 @@ session that has the skill and to one that has none, then compare
 the two answers. A case that passes both ways shows nothing about
 the skill.
 
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 ## Cases the script runs
 
 The `evals/` folder holds one JSON file per case. Each names the

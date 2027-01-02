@@ -4,6 +4,12 @@ Three cases check whether the skill changes the names an agent gives
 new tools. All three sit in `evals/` and run with `trials.py`, once
 with the skill and once with no skill to compare.
 
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 ## How to run
 
 Run the cases from the top folder of the checkout that holds the

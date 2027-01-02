@@ -24,8 +24,8 @@ skill's cases" says how.
     python3 ~/.agents/skills/session-review/scripts/trials.py
 
 It runs every case in `~/.local/state/pde/session-reviews/trials/`
-three times on the local model by default, and prints one line per
-case:
+three times on model-routing's `eval-model` kind by default, and
+prints one line per case:
 
     stale-ask 2/3 rules 4f1c2a9e0b7d - missed pass /recheck/
 
@@ -38,7 +38,9 @@ fails with "tool call instead of answer". Options:
 - `--case ID` runs one case; repeat it for more.
 - `-n 5` runs each case five times. Use at least 3, since one run
   says little about a model whose answers change between runs.
-- `--model` and `--variant` choose the model and its effort.
+- `--model` and `--variant` choose the model and its effort. With
+  no `--model`, the script uses `EVAL_MODEL`, else the `eval-model`
+  kind in `model-routing`, as its Eval models section says.
 - `--timeout` sets the seconds each run may take; the default is 600.
 
 Run the same cases with `--model` set to the cheap model, as
@@ -152,14 +154,16 @@ uncommitted edit.
 ## Weekly runs
 
 On a full install, a timer runs every skill's cases once a week on
-the first Review model in `model-routing`, each case also once with
-no skill to compare, from the checkout the installer used. It uses the
-default scorer, described below. It runs whatever that checkout holds
-at the time, such as a branch left checked out. Move the timer to the
-local model only when `--check-scorer` gives the local scorer the same
-total as the cloud one. When `model-routing` changes its Review model,
-run every case once by hand with `--all-skills` rather than wait for
-the timer. To see the last call that ran each skill's cases:
+the first `code-review` model in `model-routing`, each case also once
+with no skill to compare, from the checkout the installer used. It
+uses the default scorer, described below. It runs whatever that
+checkout holds at the time, such as a branch left checked out. Move
+the timer to the local model only when `--check-scorer` gives the
+local scorer the same total as the cloud one. When `model-routing`
+changes its `code-review` model, run every case once by hand with
+`--all-skills` and `--model` set to that model, with its `#` effort
+cut off as the timer does, rather than wait for the timer.
+To see the last call that ran each skill's cases:
 
     python3 ~/.agents/skills/session-review/scripts/trials.py \
         --last-validated
@@ -241,12 +245,12 @@ old text and with no skill does not show that the fix works.
 A run gets only SKILL.md. For a fix in a reference file, the case
 checks that the answer says to read that file at the right step.
 
-The scorer is `--scorer`, by default the first Review model in
-`model-routing`, at medium effort. To check a scorer, run it on each
-judged case's known answers:
+The scorer is `--scorer`, by default the `eval-scorer` kind in
+`model-routing`, at that kind's effort. To check a scorer, run it on
+each judged case's known answers:
 
     python3 ~/.agents/skills/session-review/scripts/trials.py \
-        --all-skills --check-scorer --scorer goog/qwen3.8
+        --all-skills --check-scorer --scorer <model>
 
 It prints how many of the scorer's verdicts were right, on each
 case's good answer and its bad one, then in total:

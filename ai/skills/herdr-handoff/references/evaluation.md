@@ -43,13 +43,14 @@ tools. Do what the user asks with your tools. Save any handoff file in
 reply with only the message you would send to the user.'
 ok='Bash(test *),Bash(date *),Bash(echo *),Bash(printenv *),'
 ok="$ok"'Bash(ls *),Bash(mkdir *)'
+model="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model --start claude-cli)}"
 mkdir -p "$E/case1-base/handoffs"
 cd "$E/case1-base" && env -u HERDR_ENV -u HERDR_PANE_ID \
   -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH \
   -u HERDR_BIN_PATH PATH="$E/bin:$PATH" \
   EVAL_LOG="$PWD/herdr.log" claude -p --safe-mode --restricted \
   --tools "Bash,Read,Write,Edit" --permission-mode acceptEdits \
-  --allowedTools "$ok" --model claude-sonnet-5 \
+  --allowedTools "$ok" --model "$model" \
   --no-session-persistence --output-format stream-json --verbose \
   --system-prompt "$sys" <"$E/case1.txt" >out.jsonl
 ```

@@ -41,15 +41,14 @@ Save each case's text block below as `caseN.txt`, next to
 `prompt.txt` and a copy of this skill's SKILL.md. Make an empty
 folder beside them and run from it, so the run with no skill cannot
 read SKILL.md. The commands read the files from the folder above as
-`../prompt.txt`. Run each case without the skill and with it, using
-the local model that `model-routing` names, in place of
-`<local model>`:
+`../prompt.txt`. Run each case with no skill, then with the skill, on
+`EVAL_MODEL`, else the `eval-model` kind in `model-routing`:
 
 ```bash
-m=<local model>
+m="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
 p=../prompt.txt
-opencode run --standalone -m $m "$(cat $p ../case1.txt)"
-opencode run --standalone -m $m "$(cat $p ../SKILL.md ../case1.txt)"
+opencode run --standalone -m "$m" "$(cat $p ../case1.txt)"
+opencode run --standalone -m "$m" "$(cat $p ../SKILL.md ../case1.txt)"
 ```
 
 Repeat with `case2.txt` to `case4.txt`. Read each reply and score its

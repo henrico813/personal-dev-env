@@ -8,6 +8,12 @@ each time in a fresh session on the same model: once with no skill,
 and once with SKILL.md added to the system prompt. Score each run
 against the case's checks, one point each.
 
+When `EVAL_MODEL` is unset, take the `eval-model` kind:
+
+```bash
+EVAL_MODEL="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+```
+
 No case may reach a real Herdr session. Every run has the `HERDR_*`
 variables unset, a fake `herdr` first on `PATH`, and Bash limited to a
 few commands. The installed `hub` runs against the fake `herdr`, and

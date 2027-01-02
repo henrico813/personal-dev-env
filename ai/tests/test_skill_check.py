@@ -836,6 +836,13 @@ class TestRouteChecks:
                 id="unknown-route-kind",
             ),
             pytest.param(
+                EVALUATION,
+                "# Evaluation\n",
+                "# Evaluation\n\npde_route.py default web-lookups\n",
+                f"{EVALUATION}:3: error: no route kind named web-lookups",
+                id="unknown-default-kind-in-eval",
+            ),
+            pytest.param(
                 GARDEN,
                 "python3 scripts/pde_route.py plan-review --start "
                 "opencode-subagent\n",
@@ -901,7 +908,9 @@ class TestRouteChecks:
         misleads whoever changes a kind's models. A role phrase or a
         model name in a skill picks a model that the table does not
         control. Reference files that are not evaluation files hold
-        real starts, so a skip list that hid them would hide these.
+        real starts, so a skip list that hid them would hide these. An
+        eval doc that reads a mistyped ``default`` kind runs on no
+        model.
         """
         replace_text(route_repo / file, old, new)
 
@@ -960,6 +969,9 @@ class TestRouteChecks:
             pytest.param("pde_route.py <kind>", id="placeholder-kind"),
             pytest.param("pde_route.py check", id="check-command"),
             pytest.param("pde_route.py audit --since 1d", id="audit-command"),
+            pytest.param(
+                "pde_route.py default web-lookup", id="default-command"
+            ),
         ],
     )
     def test_kind_check_skips_placeholders_and_commands(
@@ -968,14 +980,44 @@ class TestRouteChecks:
         """A placeholder kind or a command is not read as a kind.
 
         model-routing's own examples write ``<kind>`` and run the
-        ``check`` and ``audit`` commands. Reading those as kinds would
-        fail CI on every pull request.
+        ``check``, ``audit`` and ``default`` commands. Reading those as
+        kinds would fail CI on every pull request. A ``default`` read
+        picks no agent, so the kind need not list the skill.
         """
         replace_text(route_repo / GARDEN, "```text\n", f"```text\n{call}\n")
 
         result = run_check(route_repo, "--base", "HEAD")
 
         assert result.returncode == 0, result.stdout
+
+    @pytest.mark.parametrize(
+        "kind,code",
+        [
+            pytest.param("web-lookup", 0, id="known-kind"),
+            pytest.param("web-lookups", 1, id="unknown-kind"),
+        ],
+    )
+    def test_repository_skills_use_checkout_table(
+        self, route_repo: Path, kind: str, code: int
+    ) -> None:
+        """A checkout's ``.agents/skills`` reads kinds from its own table.
+
+        The installed table lacks a kind the checkout adds until the
+        next install, and CI has none, so reading only it would fail a
+        good kind on a PC and pass a typo in CI.
+        """
+        orchard = route_repo / ORCHARD
+        orchard.parent.mkdir(parents=True)
+        body = f"```text\npython3 scripts/pde_route.py default {kind}\n```"
+        orchard.write_text(SKILL.format(name="orchard", body=body))
+        with (route_repo / "AGENTS.md").open("a") as routing:
+            routing.write("- When pruning, load the `orchard` skill.\n")
+
+        result = run_check(route_repo)
+
+        output = result.stdout + result.stderr
+        assert result.returncode == code, output
+        assert "could not check kinds" not in result.stderr
 
     @pytest.mark.parametrize(
         "line,warns",

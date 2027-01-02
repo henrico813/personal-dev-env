@@ -38,9 +38,9 @@ skill's SKILL.md into the folder that holds `prompt.txt`. Then run
 each case without the skill and with it:
 
 ```bash
-m=goog/qwen3.8-flash
-opencode run --standalone -m $m "$(cat prompt.txt case1.txt)"
-opencode run --standalone -m $m "$(cat prompt.txt SKILL.md case1.txt)"
+m="${EVAL_MODEL:-$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)}"
+opencode run --standalone -m "$m" "$(cat prompt.txt case1.txt)"
+opencode run --standalone -m "$m" "$(cat prompt.txt SKILL.md case1.txt)"
 ```
 
 Score each reply with a script that looks for each check's kind,

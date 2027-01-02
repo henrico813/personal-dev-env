@@ -47,7 +47,7 @@ vibe run \
   --key skill-try \
   --base HEAD \
   --prompt-file /tmp/vibe-task.txt \
-  --model goog/qwen3.8
+  --model "$(python3 ~/.agents/skills/model-routing/scripts/pde_route.py default eval-model)"
 ```
 
 A relative path is resolved from the current directory. The folder gets the
