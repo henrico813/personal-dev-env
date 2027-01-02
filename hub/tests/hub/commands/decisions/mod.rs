@@ -5,6 +5,7 @@ mod answer;
 mod approval;
 mod ask;
 mod brief;
+mod goals;
 mod groom;
 mod picks;
 mod requests;
@@ -85,10 +86,12 @@ pub fn make_hub_folder(test_tools: &TestTools, name: &str) -> PathBuf {
 pub const ADAPTER_NOW: &str = "2026-11-11T22:14:00+00:00[UTC]";
 
 /// Sends `call_text` to `hub approval` at `ADAPTER_NOW` and returns its
-/// reply. `runs_folder` is the folder hubs make their run folders in.
+/// reply. `runs_folder` is the folder hubs make their run folders in, and
+/// the projects file is `hub-projects.toml` in it.
 pub fn send_call(runs_folder: &Path, step: AdapterStep, call_text: &str) -> Value {
     let now = make_time(ADAPTER_NOW);
-    let outcome = run_approval_adapter(step, call_text, runs_folder, &now).unwrap();
+    let projects_file = runs_folder.join("hub-projects.toml");
+    let outcome = run_approval_adapter(step, call_text, runs_folder, &projects_file, &now).unwrap();
     serde_json::from_str(&outcome.lines[0]).unwrap()
 }
 

@@ -20,5 +20,11 @@ pub fn run(args: &ApprovalArgs, invocation: &Invocation<'_>) -> Result<Outcome, 
             path: PathBuf::from("standard input"),
             source,
         })?;
-    adapters::run_approval_adapter(args.step, &call, &invocation.local_state, &invocation.now)
+    adapters::run_approval_adapter(
+        args.step,
+        &call,
+        &invocation.local_state,
+        invocation.tools.projects_file,
+        &invocation.now,
+    )
 }

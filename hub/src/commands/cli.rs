@@ -161,6 +161,7 @@ one used last.
   answer   Save the user's answer
   picks    List, add and change picks
   groom    Suggest cards and changes
+  goals    List or change project goals
   away     Save that the user is away
   back     Save that the user is back
   typed    Print what the user typed
@@ -1318,17 +1319,12 @@ a merge, a done card, or never
     /// Check or write an approval
     ///
     /// The adapter that request, pdev's approval program, starts for a
-    /// change to rules.md or the start of an auto run. hub rules add,
-    /// change, end and import, and hub auto approve, file such a
-    /// request, so no person or agent types this command. With
-    /// prepare, it checks the request, which arrives as JSON on
-    /// standard input, and builds the card the user reads. With run,
-    /// it writes the change after the user's yes. The registry file
-    /// hub-rules.json in ~/.config/pde/approval-adapters.d/ names hub
-    /// as the adapter of both, as
-    /// pdev/docs/reference/adapter-registry.md says. Hub picks the
-    /// adapter by the call's action. The rules actions come first, and
-    /// the action start-auto-run follows at the end.
+    /// change that hub rules, hub auto approve or hub goals filed. No
+    /// person or agent types this command. With prepare, it checks the
+    /// request, which arrives as JSON on standard input, and builds the
+    /// card the user reads. With run, it writes the change after the
+    /// user's yes. pdev/docs/reference/adapter-registry.md lists the
+    /// registry files that name hub as the adapter.
     ///
     /// The rules commands send the change on standard input, so no request
     /// file stays in the run folder. pdev starts hub approval prepare
@@ -1837,6 +1833,34 @@ a merge, a done card, or never
     /// hub: Demo: REASON.
     #[command(after_help = "Example: hub groom --project Demo \\\n  --dry-run")]
     Groom(decisions::groom::GroomArgs),
+    /// List or change project goals
+    ///
+    /// A goal is a design doc or roadmap in the goals list of a
+    /// project's row in ~/.config/pde/hub-projects.toml. hub groom
+    /// judges the project's draft cards against its goals, and hub
+    /// start lists them in each handoff.
+    ///
+    /// hub goals prints each project in name order, as Demo: 2 goals,
+    /// then one numbered line per goal, such as   1 DESIGN-Demo.
+    ///
+    /// hub goals add and remove ask the user in the Herdr popup or on
+    /// the phone, as hub rules add does. After a yes, they change the
+    /// project's goals and print goals of Demo: added DESIGN-Demo. The
+    /// comments on other goals and outside the list stay.
+    ///
+    /// Exit 2 means nothing was asked, such as for an unknown project, a
+    /// goal that is no whole path to a file, or an N with no goal. Exit 3
+    /// means no answer yet, so run the same command later. Exit 4 means
+    /// the user said no. Exit 5 means the write failed after a yes, so
+    /// run the command again with --retry. Exit 6 means the write was cut
+    /// off, so ask the user to check the file. Exit 1 means the approval
+    /// program failed. Each error line says what to do.
+    ///
+    /// A rerun of the same command by the same agent asks nothing new.
+    /// It reads the first question's answer, for up to four hours, even
+    /// when N now names another goal.
+    #[command(after_help = "Example: hub goals remove Demo 2")]
+    Goals(decisions::goals::GoalsArgs),
     /// Save that the user is away
     ///
     /// Saves the away state for every hub on this machine and prints
@@ -2251,8 +2275,9 @@ a merge, a done card, or never
     /// field. Names with characters other than ASCII letters, digits,
     /// underscore or hyphen go in double quotes, such as [project."Dev
     /// Env"]. The project not mapped message prints the name that way.
-    /// The user writes this file; no command changes it. A missing file
-    /// maps no project.
+    /// The user writes this file. Only hub goals add and remove change
+    /// it, and only after the user's yes. A missing file maps no
+    /// project.
     ///
     /// Each table may have these fields:
     ///
@@ -2271,6 +2296,7 @@ a merge, a done card, or never
     /// handoff. hub groom reads each one whole. When --project names a
     /// project with no goals, it refuses that project. A run with no
     /// --project leaves such a project out.
+    /// hub goals lists each project's goals.
     ///
     /// An unknown field makes the whole file fail, for every project.
     #[command(after_help = "Example: hub start DEMO-KB-007 --dry-run")]
@@ -3359,6 +3385,7 @@ impl Command {
             Command::Answer { .. } => "answer",
             Command::Picks { .. } => "picks",
             Command::Groom { .. } => "groom",
+            Command::Goals { .. } => "goals",
             Command::Away { .. } => "away",
             Command::Back { .. } => "back",
             Command::Typed { .. } => "typed",
@@ -3440,6 +3467,7 @@ pub fn can_take_machine(command: &Command) -> bool {
         | Command::Answer { .. }
         | Command::Picks { .. }
         | Command::Groom { .. }
+        | Command::Goals { .. }
         | Command::Away { .. }
         | Command::Back { .. }
         | Command::Typed { .. }

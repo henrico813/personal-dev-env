@@ -4,6 +4,7 @@ pub mod answer;
 pub mod approval;
 pub mod ask;
 pub mod brief;
+pub mod goals;
 pub mod groom;
 pub mod picks;
 pub mod requests;

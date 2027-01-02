@@ -1,11 +1,12 @@
-//! Runs `hub approval`, the adapter of the tool `hub-rules`.
+//! Runs `hub approval`, the adapter of hub's approval tools.
 //!
-//! pdev's `request` starts it for a change to `rules.md` and for the start
-//! of an auto run. Read `run_approval_adapter` first. It reads one call,
-//! picks the adapter by the call's action and wraps what the adapter
-//! returns as the reply. `auto::approval_adapter` holds the adapter of the
-//! action `start-auto-run`, and `rules::approval_adapter` the adapter of
-//! every other action. The commands
+//! pdev's `request` starts it for a change to `rules.md`, the start of an
+//! auto run and a change to a project's goals. Read `run_approval_adapter`
+//! first. It reads one call, picks the adapter by the call's action and
+//! wraps what the adapter returns as the reply. `auto::approval_adapter`
+//! holds the adapter of the action `start-auto-run`,
+//! `goals::approval_adapter` that of `add-goal` and `remove-goal`, and
+//! `rules::approval_adapter` the adapter of every other action. The commands
 //! that file a request start `request` with `run_request_program`, and
 //! share the words they print about its answer.
 
@@ -19,6 +20,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::goals::{self, ADD_GOAL_ACTION, REMOVE_GOAL_ACTION};
 use super::rules;
 use crate::auto::approval_adapter::{self as auto_adapter, START_ACTION};
 use crate::shared::HubError;
@@ -52,7 +54,8 @@ pub(crate) struct AdapterCall {
     protocol: u32,
     /// Picks the adapter, such as `add-rules` or `start-auto-run`.
     pub(crate) action: String,
-    /// The folder `request` ran in, which must be a hub's run folder.
+    /// The folder `request` ran in. A rules change must run in a hub's run
+    /// folder.
     pub(crate) directory: PathBuf,
     /// The ID pdev saved the request under.
     #[serde(default)]
@@ -88,7 +91,9 @@ pub(crate) struct ProgramResult {
 /// Answers one JSON call from `request` with one JSON line, where a refusal
 /// or a failed run step is an `Ok` reply. `runs_folder` is the folder hubs
 /// make their run folders in, and a change to a folder that is not right
-/// inside it is refused. `now` is the time an approved auto run records.
+/// inside it is refused. `projects_file` is `hub-projects.toml`, whose
+/// goals the goals actions change. `now` is the time an approved auto run
+/// records.
 ///
 /// # Errors
 /// Returns an error only when the call does not parse, its protocol is not
@@ -98,6 +103,7 @@ pub fn run_approval_adapter(
     step: AdapterStep,
     call_text: &str,
     runs_folder: &Path,
+    projects_file: &Path,
     now: &Zoned,
 ) -> Result<Outcome, HubError> {
     let call: AdapterCall = serde_json::from_str(call_text)
@@ -115,6 +121,12 @@ pub fn run_approval_adapter(
         }
         (START_ACTION, Run) => {
             reply_to_run(auto_adapter::write_approved_run(&call, runs_folder, now))
+        }
+        (ADD_GOAL_ACTION | REMOVE_GOAL_ACTION, Prepare) => {
+            reply_to_prepare(goals::prepare_goal_change(&call, projects_file))
+        }
+        (ADD_GOAL_ACTION | REMOVE_GOAL_ACTION, Run) => {
+            reply_to_run(goals::write_approved_goal_change(&call, projects_file))
         }
         (_, Prepare) => reply_to_prepare(rules::prepare_rule_change(&call, call_text, runs_folder)),
         (_, Run) => reply_to_run(rules::write_approved_change(&call, call_text, runs_folder)),
