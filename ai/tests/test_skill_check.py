@@ -39,6 +39,7 @@ GARDEN = "ai/skills/garden/SKILL.md"
 COMPOST = "ai/skills/compost/SKILL.md"
 SOIL = "ai/skills/garden/references/soil.md"
 AGENTS = "ai/AGENTS.md"
+ORCHARD = ".agents/skills/orchard/SKILL.md"
 ROUTE_GARDEN_BODY = """\
 Read [the build notes](references/build.md) and
 [the cases](references/evaluation.md) before you plant.
@@ -403,6 +404,77 @@ class TestSkillText:
         result = run_check(repo)
 
         assert result.returncode == 0, result.stdout
+
+
+class TestRepositorySkills:
+    """Skills in a checkout's ``.agents/skills``, which install nowhere."""
+
+    @pytest.mark.parametrize(
+        "orchard_body,routing_file,routing_line,code,reason",
+        [
+            pytest.param(
+                "Pass leaves to the `compost` skill.",
+                "AGENTS.md",
+                "- When pruning, load the `orchard` skill.",
+                0,
+                "0 errors",
+                id="names-shared-skill",
+            ),
+            pytest.param(
+                "Pass leaves to the `mulch` skill.",
+                "AGENTS.md",
+                "",
+                1,
+                "no skill named mulch",
+                id="names-unknown-skill",
+            ),
+            pytest.param(
+                "Prune in winter.",
+                "AGENTS.md",
+                "- When mulching, load the `mulch` skill.",
+                1,
+                "no skill named mulch",
+                id="top-routing-names-unknown-skill",
+            ),
+            pytest.param(
+                "Prune in winter.",
+                AGENTS,
+                "- When pruning, load the `orchard` skill.",
+                1,
+                "no skill named orchard",
+                id="shared-routing-names-repository-skill",
+            ),
+        ],
+    )
+    def test_skill_names_resolve_one_way_only(
+        self,
+        repo: Path,
+        orchard_body: str,
+        routing_file: str,
+        routing_line: str,
+        code: int,
+        reason: str,
+    ) -> None:
+        """A repository skill may name shared skills, but not the reverse.
+
+        A repository skill is read from its checkout. Every shared
+        skill is installed there too, so naming one is safe. The
+        checkout's top ``AGENTS.md`` routes it and is checked with it.
+        A shared skill or routing line installs on every machine,
+        where the repository skill it names is missing. CI has no
+        installed skills, so this check is the only one that catches
+        a shared skill or routing line that names a repository skill.
+        """
+        orchard = repo / ORCHARD
+        orchard.parent.mkdir(parents=True)
+        orchard.write_text(SKILL.format(name="orchard", body=orchard_body))
+        with (repo / routing_file).open("a") as routing:
+            routing.write(f"{routing_line}\n")
+
+        result = run_check(repo)
+
+        assert result.returncode == code, result.stdout
+        assert reason in result.stdout
 
 
 class TestAddedLines:

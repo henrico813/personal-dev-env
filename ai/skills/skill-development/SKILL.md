@@ -47,6 +47,10 @@ names the owner instead of copying it, such as "open it with the
   change it in its owner.
 - A rule for some tasks that no skill covers: a new skill, with a
   routing line in `ai/AGENTS.md` that says which tasks load it.
+- A skill that helps in only one repository: that repository's
+  `.agents/skills/`, with its routing line in that repository's
+  `AGENTS.md`. No shared skill or `ai/AGENTS.md` names it, since
+  other machines do not have it.
 - A rule every run of the skill needs: the main text of SKILL.md, next
   to the rules on the same topic.
 - An example: a concrete case that shows a rule the text states. It
@@ -69,7 +73,7 @@ To find a rule's owner, search every skill and `ai/AGENTS.md` for the
 rule's key words, then read each skill that matches:
 
 ```bash
-rg -n -i "<key words>" ai/skills ai/AGENTS.md
+rg -n -i "<key words>" ai/skills ai/AGENTS.md .agents/skills AGENTS.md
 ```
 
 The owner is the skill whose description covers the topic. When two
@@ -110,7 +114,9 @@ other copy with a pointer.
 - Give a new skill the sections it needs from this list, in this
   order: Inputs, the steps, Output format, Guardrails, When a tool is
   missing, Final checks, References, and Remembering corrections,
-  which links `skill-fix`.
+  which links `skill-fix`. In a skill in a repository's
+  `.agents/skills/`, that section points to "A repository's own
+  skill" in this skill instead.
 
 ## Change a skill
 
@@ -118,7 +124,7 @@ other copy with a pointer.
    skill on the same topic:
 
    ```bash
-   rg -l "<skill name>" ai/skills ai/AGENTS.md
+   rg -l "<skill name>" ai/skills ai/AGENTS.md .agents/skills AGENTS.md
    ```
 
    Read the Lessons section of each one's installed copy in
@@ -163,7 +169,9 @@ A new skill needs these on top of the steps in "Change a skill":
   repository that keeps its skills in a top-level `skills` folder, it
   gets `scope: extra` instead. The check script refuses a missing or
   wrong tag.
-- Add its files to Git, and its routing line to `ai/AGENTS.md`.
+- Add its files to Git, and its routing line to `ai/AGENTS.md`, or
+  to the repository's own `AGENTS.md` for a skill in its
+  `.agents/skills/`.
 - List it everywhere the repository's own `AGENTS.md` says a new
   skill goes, such as install lists and READMEs.
 - Add `references/evaluation.md` with at least three cases, each also
@@ -209,7 +217,9 @@ and by whether the session had loaded the skill:
    a topic another skill owns is a fix to that skill.
 2. Check that the rule holds on every PC and in every repository. A
    rule for one repository goes in its own `AGENTS.md` by a normal
-   pull request. A rule for one PC is not a fix, as `skill-fix` says.
+   pull request, unless it belongs in one of that repository's own
+   skills, as "A repository's own skill" below says. A rule for one
+   PC is not a fix, as `skill-fix` says.
 3. Look for an earlier fix of the same mistake in the owner's
    history. First get the owner's fix worktree with
    `skill-fix start <skill>`, as `skill-fix` says. Then search the
@@ -251,6 +261,16 @@ there, the owner's routing line in `ai/AGENTS.md` gets the fix
 instead. That goes by a normal pull
 request, as "Change a skill" says, since `skill-fix` commits inside
 one skill's folder only.
+
+### A repository's own skill
+
+A correction to a skill in a repository's `.agents/skills/` is a fix
+to that skill's text, like any other. `skill-fix` cannot commit it:
+such a skill has no installed copy and no fix worktree. Follow steps
+1, 2, 5 and 6 above, then make the fix by a normal pull request, as
+"Change a skill" says. A Route fix for it goes in that repository's
+`AGENTS.md`, never in `ai/AGENTS.md`, since other machines do not
+have the skill.
 
 A `repeats` report from `skill-fix commit` is not a Repeat. It finds
 eight words in a row that another skill also has. Replace that copy

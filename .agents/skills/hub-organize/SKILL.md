@@ -102,6 +102,6 @@ which rewrites tracked pages.
 
 ## Remembering corrections
 
-When the user corrects how you organize or move hub code, follow
-[skill-fix](../skill-fix/SKILL.md) with the skill name `hub-organize`,
-and offer once to fix the skill's text.
+When the user corrects how you organize or move hub code, offer once to
+fix this skill's text in a normal pull request, as the
+`skill-development` skill says.

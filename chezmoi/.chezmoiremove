@@ -37,9 +37,6 @@
 .agents/skills/go-development
 .agents/skills/herdr-handoff
 .agents/skills/herdr-hub
-.agents/skills/hub-change
-.agents/skills/hub-map
-.agents/skills/hub-organize
 .agents/skills/implement-plan
 .agents/skills/nix-development
 .agents/skills/pull-request
@@ -112,6 +109,10 @@ Projects/CLAUDE.md
 .local/share/pde/herdr-plugins/pde-comment-review
 # auto-run took over roadmap-run's work.
 .agents/skills/roadmap-run
+# These skills moved into personal-dev-env's .agents/skills.
+.agents/skills/hub-change
+.agents/skills/hub-map
+.agents/skills/hub-organize
 # Installs remove the promote-memory skill.
 .agents/skills/promote-memory
 # plain-direct-english moved these files to references/.

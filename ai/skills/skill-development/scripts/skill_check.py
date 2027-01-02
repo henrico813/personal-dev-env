@@ -3,7 +3,9 @@
 Prints up to ten problems of each kind, then a count line, and exits
 1 when any problem is an error. Files Git ignores are skipped. Read
 ``check_skills`` first. Its docstring lists each check in the order
-it runs.
+it runs. Without ``--skills``, the script checks ``ai/skills`` or
+``skills``, then ``.agents/skills`` when it exists. That folder holds
+skills for this repository only.
 
 Example:
     python3 ~/.agents/skills/skill-development/scripts/skill_check.py
@@ -21,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 INSTALLED_SKILLS = Path.home() / ".agents/skills"
+# A repository's own skills, which agents read from its checkout.
+REPO_SKILLS = ".agents/skills"
 MAX_WIDTH = 72
 REPEAT_WORDS = 8
 MAX_SKILL_LINES = 500
@@ -90,7 +94,7 @@ class Skills:
     """The skills in a skills folder and the Markdown files to check.
 
     The checked files are each skill's Markdown files and the
-    ``AGENTS.md`` next to the skills folder.
+    ``AGENTS.md`` from ``find_routing_file``.
 
     Attributes:
         folders: Each skill's folder, sorted.
@@ -133,7 +137,9 @@ class Routes:
     calls: list[tuple[Path, int, str]]
 
 
-def check_skills(skills_dir: Path, base: str | None) -> list[Problem]:
+def check_skills(
+    skills_dir: Path, base: str | None, shared_names: set[str]
+) -> list[Problem]:
     """Run every check on the skills in skills_dir, in this order.
 
     1. A link to a file that does not exist is an error.
@@ -181,8 +187,10 @@ def check_skills(skills_dir: Path, base: str | None) -> list[Problem]:
     19. A SKILL.md whose body has more lines than in base is reported
         as grown, for the pull request to give a reason.
 
-    Checks 1, 2, 12, 13, 17 and 18 also read the ``AGENTS.md`` next to
-    skills_dir.
+    Checks 1, 2, 12, 13, 17 and 18 also read the ``AGENTS.md`` that
+    routes the skills in skills_dir, from ``find_routing_file``. They
+    compare files in skills_dir only, so a repeat between
+    ``.agents/skills`` and ``ai/skills`` is not found.
 
     The route checks, 8, 9, 10 and 14, read the raw lines of skill
     Markdown files, code included. They skip
@@ -198,6 +206,8 @@ def check_skills(skills_dir: Path, base: str | None) -> list[Problem]:
         skills_dir: Folder with one subfolder per skill.
         base: Commit to compare with, or None to skip the checks of
             changes.
+        shared_names: Skill names that check 2 counts as known, such
+            as the checkout's ``ai/skills`` for its ``.agents/skills``.
 
     Returns:
         The problems in the order of the checks, so errors come before
@@ -209,7 +219,7 @@ def check_skills(skills_dir: Path, base: str | None) -> list[Problem]:
         ValueError: When the routing table is not valid JSON or a kind
             has no ``skills`` list.
     """
-    skills = read_skills(skills_dir)
+    skills = read_skills(skills_dir, shared_names)
     routes = read_routes(skills, skills_dir)
     problems = (
         check_links(skills)
@@ -241,16 +251,18 @@ def check_skills(skills_dir: Path, base: str | None) -> list[Problem]:
     )
 
 
-def read_skills(skills_dir: Path) -> Skills:
+def read_skills(skills_dir: Path, shared_names: set[str]) -> Skills:
     """Read the skills in skills_dir and the prose of their files.
 
-    Only files from ``list_skill_files`` and the ``AGENTS.md`` beside
-    skills_dir are read. Skills installed in ``~/.agents/skills`` count
-    as known names, since a skill may name one that another repository
-    holds.
+    Only files from ``list_skill_files`` and the ``AGENTS.md`` from
+    ``find_routing_file`` are read. Skills installed in
+    ``~/.agents/skills`` count as known names, since a skill may name
+    one that another repository holds. So do shared_names, since CI
+    installs no skills.
 
     Args:
         skills_dir: Folder with one subfolder per skill.
+        shared_names: More skill names to count as known.
 
     Returns:
         The skills, with each checked file's lines from
@@ -267,14 +279,14 @@ def read_skills(skills_dir: Path) -> Skills:
         for path in files
         if path.name == "SKILL.md" and path.parent.parent == skills_dir
     )
-    names = {folder.name for folder in folders}
+    names = {folder.name for folder in folders} | shared_names
     names |= {p.parent.name for p in INSTALLED_SKILLS.glob("*/SKILL.md")}
     owners = {}
     for path in files:
         folder = skills_dir / path.relative_to(skills_dir).parts[0]
         if path.suffix == ".md" and folder in folders:
             owners[path] = folder.name
-    agents = skills_dir.parent / "AGENTS.md"
+    agents = find_routing_file(skills_dir)
     if agents.is_file():
         owners[agents] = "AGENTS.md"
     prose = {
@@ -282,6 +294,23 @@ def read_skills(skills_dir: Path) -> Skills:
         for path in owners
     }
     return Skills(folders, files, names, prose, owners)
+
+
+def find_routing_file(skills_dir: Path) -> Path:
+    """Return the ``AGENTS.md`` whose lines say when to load these skills.
+
+    ``ai/skills`` has ``ai/AGENTS.md`` beside it. A checkout's
+    ``.agents/skills`` is routed by the ``AGENTS.md`` at its top.
+
+    Args:
+        skills_dir: Folder with one subfolder per skill.
+
+    Returns:
+        The file's path, which may not exist.
+    """
+    if skills_dir.parent.name == ".agents":
+        return skills_dir.parent.parent / "AGENTS.md"
+    return skills_dir.parent / "AGENTS.md"
 
 
 def list_skill_files(skills_dir: Path) -> list[Path]:
@@ -531,11 +560,11 @@ def check_scopes(skills: Skills) -> list[Problem]:
     """Report each skill whose scope tag is missing or wrong.
 
     The tag in ``metadata.scope`` names the repository that holds the
-    skill's source. Skills in an ``ai/skills`` folder, as in this
-    public repository, must say ``personal``. Skills in a top-level
-    ``skills`` folder, as in the private extra skills repository, must say
-    ``extra``. An extra skill copied into the public repository would
-    publish private text.
+    skill's source. Skills in an ``ai/skills`` or ``.agents/skills``
+    folder, as in this public repository, must say ``personal``.
+    Skills in a top-level ``skills`` folder, as in the private extra
+    skills repository, must say ``extra``. An extra skill copied into
+    the public repository would publish private text.
 
     Args:
         skills: The skills from ``read_skills``.
@@ -548,8 +577,8 @@ def check_scopes(skills: Skills) -> list[Problem]:
     for skill in skills.folders:
         path = skill / "SKILL.md"
         scope = read_frontmatter_scope(path.read_text(encoding="utf-8"))
-        in_ai_folder = skill.parent.parent.name == "ai"
-        expected = "personal" if in_ai_folder else "extra"
+        in_personal_folder = skill.parent.parent.name in ("ai", ".agents")
+        expected = "personal" if in_personal_folder else "extra"
         if scope != expected:
             message = f"metadata.scope must be {expected}"
             problems.append(Problem(path, 1, "error", message))
@@ -991,7 +1020,8 @@ def find_added_lines(
 def read_changed_base_texts(skills_dir: Path, base: str) -> dict[Path, str]:
     """Return the base text of each Markdown file changed since base.
 
-    Covers the skills in skills_dir and the ``AGENTS.md`` beside it.
+    Covers the skills in skills_dir and the ``AGENTS.md`` from
+    ``find_routing_file``.
     Deleted files are included. Files added since base are not, and a
     renamed file counts as deleted at its old path.
 
@@ -1017,7 +1047,7 @@ def read_changed_base_texts(skills_dir: Path, base: str) -> dict[Path, str]:
         base,
         "--",
         str(skills_dir),
-        str(skills_dir.parent / "AGENTS.md"),
+        str(find_routing_file(skills_dir)),
     )
     return {
         top / name: run_git(top, "show", f"{base}:{name}")
@@ -1396,27 +1426,32 @@ def run_git(folder: Path, *args: str) -> str:
     ).stdout
 
 
-def find_skills_dir(given: str | None) -> Path:
-    """Return the skills folder to check.
+def find_skills_dirs(given: str | None) -> list[Path]:
+    """Return the skills folders to check, the shared one first.
 
     Args:
         given: The ``--skills`` value, or None to look in the checkout.
 
     Returns:
-        given, else ``ai/skills`` or ``skills`` at the checkout's top.
+        [given], else ``ai/skills`` or ``skills`` at the checkout's top,
+        followed by its ``.agents/skills`` when it has one.
 
     Raises:
         subprocess.CalledProcessError: When the current folder is not
             in a Git checkout.
-        FileNotFoundError: When the checkout has neither folder.
+        FileNotFoundError: When the checkout has neither ``ai/skills``
+            nor ``skills``.
     """
     if given:
-        return Path(given).resolve()
+        return [Path(given).resolve()]
     top = Path(run_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-    for folder in (top / "ai/skills", top / "skills"):
-        if folder.is_dir():
-            return folder
-    raise FileNotFoundError(f"no ai/skills or skills folder in {top}")
+    shared = [top / "ai/skills", top / "skills"]
+    found = [folder for folder in shared if folder.is_dir()][:1]
+    if not found:
+        raise FileNotFoundError(f"no ai/skills or skills folder in {top}")
+    if (top / REPO_SKILLS).is_dir():
+        found.append(top / REPO_SKILLS)
+    return found
 
 
 def main() -> int:
@@ -1434,8 +1469,16 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        skills_dir = find_skills_dir(args.skills)
-        problems = check_skills(skills_dir, args.base)
+        skills_dirs = find_skills_dirs(args.skills)
+        # A repository's own skill may name a shared skill. A shared
+        # skill may not name a repository's own, which installs nowhere.
+        shared = skills_dirs[0].glob("*/SKILL.md")
+        shared_names = {path.parent.name for path in shared}
+        problems = [
+            problem
+            for skills_dir in skills_dirs
+            for problem in check_skills(skills_dir, args.base, shared_names)
+        ]
     except subprocess.CalledProcessError as error:
         print(
             f"skill_check: git failed: {error.stderr.strip()}", file=sys.stderr
