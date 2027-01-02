@@ -72,7 +72,8 @@ everything that changed:
    [skill-fix](../skill-fix/SKILL.md) skill says, and show the user
    every diff in one message, as its step 3 says for several fixes.
    The pick alone commits nothing. Commit each fix the user says yes
-   to.
+   to. A fix to a skill in a repository's `.agents/skills/` goes in
+   item 2 instead, as `skill-development` says.
 2. Skill and rules-file edits. The source of a shared skill is in
    the personal-dev-env checkout, under `ai/skills/<name>/`, not the
    installed copy. Ask the user for the checkout's path when you

@@ -3,7 +3,8 @@
 Each case is the situation before a mistake, with the corrected
 behavior as its answer key. A case in ``<trials>/cases/*.json`` lists
 its rules files. A skill's case, in ``ai/skills/<skill>/evals/*.json``
-of the current Git repository, gets that skill's SKILL.md instead.
+or ``.agents/skills/<skill>/evals/*.json`` of the current Git
+repository, gets that skill's SKILL.md instead.
 The script sends the rules and prompt to ``opencode run`` N times and
 grades each answer with the case's patterns. A case with ``judge``
 questions also needs a yes to each from a blind scorer, the
@@ -70,6 +71,9 @@ NO_TOOLS_NOTE = (
 )
 PRETEND_TOOL_CALL = re.compile(r"<tool_call>|<function=")
 CASE_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+# Shared skills, then the skills a repository keeps for itself. A name
+# in both folders is read from the first.
+SKILL_FOLDERS = ("ai/skills", ".agents/skills")
 
 
 class CaseError(Exception):
@@ -249,12 +253,16 @@ def load_cases(args: argparse.Namespace) -> list[dict]:
         top = Path(run_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
         names = args.skill
         if args.all_skills:
-            found = (top / "ai/skills").glob("*/evals")
+            found = [
+                folder
+                for skills in SKILL_FOLDERS
+                for folder in (top / skills).glob("*/evals")
+            ]
             names = sorted(folder.parent.name for folder in found)
         elif args.changed:
             names = list_changed_skills(top, args.changed)
         folders = [
-            (top / "ai/skills" / name / "evals", name) for name in names
+            (find_skill_folder(top, name) / "evals", name) for name in names
         ]
     else:
         top = None
@@ -290,11 +298,27 @@ def list_changed_skills(top: Path, base: str) -> list[str]:
     Uncommitted edits count, but new files git does not track do not,
     since ``git diff`` does not list them.
     """
-    out = run_git(top, "diff", "--name-only", "-z", base, "--", "ai/skills")
+    out = run_git(top, "diff", "--name-only", "-z", base, "--", *SKILL_FOLDERS)
+    # Both folders are two levels deep, so the skill is the third part.
     names = {Path(path).parts[2] for path in out.split("\0") if path}
     return sorted(
-        name for name in names if (top / "ai/skills" / name / "evals").is_dir()
+        name
+        for name in names
+        if (find_skill_folder(top, name) / "evals").is_dir()
     )
+
+
+def find_skill_folder(top: Path, name: str) -> Path:
+    """Return the skill's folder in the checkout, under ``SKILL_FOLDERS``.
+
+    A name found in neither folder gets its ``ai/skills`` path, so
+    the caller reports it as a skill with no cases.
+    """
+    for skills in SKILL_FOLDERS:
+        folder = top / skills / name
+        if folder.is_dir():
+            return folder
+    return top / SKILL_FOLDERS[0] / name
 
 
 def read_case(path: Path, skill: str | None) -> dict:
@@ -401,7 +425,8 @@ def list_skill_texts(
         files = [(n, p.read_bytes()) for n, p in zip(case["rules"], paths)]
         skill_texts = [make_skill_text("new", files, None)]
     else:
-        name = f"ai/skills/{case['skill']}/SKILL.md"
+        folder = find_skill_folder(top, case["skill"])
+        name = (folder / "SKILL.md").relative_to(top).as_posix()
         # An uncommitted SKILL.md comes from no commit, so log none.
         changed = run_git(top, "status", "--porcelain", "--", name).strip()
         head = None if changed else run_git(top, "rev-parse", "HEAD").strip()

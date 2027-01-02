@@ -129,7 +129,8 @@ Keep only the corrections that pass "Check the correction" in
 [skill-fix](../skill-fix/SKILL.md), and name the skill each would go
 to. In the review file, give each a `Passes:` line on why it passes,
 as [references/example.md](references/example.md) shows. Write each
-fix the user picks by `skill-fix`. Mine other
+fix the user picks by `skill-fix`, or for a skill in a repository's
+`.agents/skills/` as `skill-development` says. Mine other
 sessions only when the user asks, and only the sessions they name;
 mining a day of sessions has used over 13M tokens.
 

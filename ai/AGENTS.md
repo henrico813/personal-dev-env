@@ -133,18 +133,10 @@
   writing a user's correction into skill text, load and follow the
   `skill-development` skill.
 - When the user corrects how you did work under a skill, load and
-  follow the `skill-fix` skill.
+  follow the `skill-fix` skill. For a skill in a repository's
+  `.agents/skills/`, follow `skill-development` instead.
 - Before naming or renaming a command, subcommand, script, program
   or package, load and follow the `tool-names` skill.
-- When locating code, tests or docs in personal-dev-env's `hub/`
-  crate, load and follow the `hub-map` skill.
-- When planning, making or reviewing a change to what existing code
-  in personal-dev-env's `hub/` crate does, load and follow the
-  `hub-change` skill.
-- When planning, making or reviewing a change that adds, moves or
-  renames a file, folder, command or capability in personal-dev-env's
-  `hub/` crate, or that fixes a `tests/layers.rs` failure there, load
-  and follow the `hub-organize` skill.
 - When delegating domain work, include an `Applicable skills:` line in the
   delegation prompt with each skill's exact name. Require the subagent to load
   available skills before working and to report required skills that are
@@ -328,10 +320,12 @@ pattern over the whole file.
 - Do not save memories in Claude Code memory files or in a `memory`
   tool's profile.
 - When the user corrects agent behavior, apply the correction. When
-  the correction is about a skill, check it as `skill-fix` says
-  and offer once to fix the skill's text. Offer to add a correction
-  to an `AGENTS.md` file only where `skill-development` sends it, as
-  a routing line or a rule for one repository.
+  the correction is about a skill, check it as `skill-fix` says,
+  or `skill-development` for a skill in a repository's
+  `.agents/skills/`, and offer once to fix the skill's text. Offer to
+  add a correction to an `AGENTS.md` file only where
+  `skill-development` sends it, as a routing line or a rule for one
+  repository.
 
 - Agents change pull requests only through pde-gh-write. The only
   exception to this is skill-fix changes on non-github vcs forges. A

@@ -244,7 +244,8 @@ jobs:
         run: uv sync --locked && uv run pytest -m "not local_ai"
 
   # Checks only the skills a pull request changes, so a long skill on
-  # main fails only the pull request that edits it.
+  # main fails only the pull request that edits it. The script checks
+  # .agents/skills after ai/skills.
   skills:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

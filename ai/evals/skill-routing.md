@@ -17,6 +17,11 @@ Before the planning check, allocate a unique output directory with
 below with the printed path. First install and compare the planning workflows as
 described in `plan-workflows.md`; run the check in a fresh session.
 
+Run each row that names `hub-map`, `hub-change` or `hub-organize` in a session
+started at the top of a personal-dev-env checkout. Those skills live in its `.agents/skills/`
+and install nowhere, and its top `AGENTS.md` holds their routing lines, so a
+session started elsewhere cannot load them.
+
 | Harness | Request | Expected behavior |
 | --- | --- | --- |
 | OpenCode | `/create_plan In personal-dev-env, plan a Rust CLI test for ai/skills/rust-development/examples/src/main.rs and write it to <output-dir>/rust-plan.md.` | After reading the referenced file, load `behavior-focused-testing`, `code-documentation`, and `rust-development` before broader repository research. Name all three in any planning delegation; do not create a reviewer solely for skill routing. |

@@ -14,6 +14,46 @@ your machines and work out of every file, commit and pull request.
   `chezmoi` scope only for chezmoi itself or its templates.
 - Before you read or change `hub/`, read `hub/AGENTS.md`.
 
+## Skill routing
+
+- When locating code, tests or docs in the `hub/` crate, load and
+  follow the `hub-map` skill.
+- When planning, making or reviewing a change to what existing code
+  in the `hub/` crate does, load and follow the `hub-change` skill.
+- When planning, making or reviewing a change that adds, moves or
+  renames a file, folder, command or capability in the `hub/` crate,
+  or that fixes a `tests/layers.rs` failure there, load and follow
+  the `hub-organize` skill.
+
+## Repository skills
+
+`.agents/skills/` holds the skills that help only in this
+repository, such as `hub-map`. The installer does not copy them.
+OpenCode, Codex and Pi read them from the checkout, and Claude Code
+reads them through the `.claude/skills` link. Pi reads them only
+once you trust this project: on its first start here, Pi asks
+whether to load the project's own files, and you answer yes. Claude
+Code reads this file through `CLAUDE.md`.
+
+`ai/skills/skill-development/scripts/skill_check.py` checks these
+skills as it checks `ai/skills/`, and checks the routing lines in
+this file with them. `ai/skills/session-review/scripts/trials.py`
+runs their `evals/` cases.
+
+A new skill there needs a routing line above, a row in the
+installed-layout table in `README.md` that says it is not installed,
+its name in `ai/README.md`, and a row in `ai/evals/skill-routing.md`.
+It needs no installer entry. It may name any skill in `ai/skills/`,
+but no skill in `ai/skills/` and no line in `ai/AGENTS.md` may name
+it, as the `skill-development` skill says. Fix its text as
+`skill-development` says, since `skill-fix` cannot.
+
+A skill that moves here from `ai/skills/` leaves its installed copy
+behind. Add `.agents/skills/<name>` to the part of
+`chezmoi/.chezmoiremove` that every profile reads. Add it to
+`everyProfile` too, the list for that part in
+`pde-installer/internal/chezmoi/template_render_test.go`.
+
 ## New skills
 
 The installer copies every file Git tracks in `ai/skills/` to a full
