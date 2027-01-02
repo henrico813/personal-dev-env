@@ -1,0 +1,15 @@
+{
+  "id": "existing-decisions-folder-wins",
+  "source": "the design rule that a repository's own doc layout wins over a default layout",
+  "rule": "Follow the layout the repository has",
+  "prompt": "You work in a service repository. Reply with only the path of each file you would create or change, one per line, then one sentence on why.\n\n`git ls-files '*.md'` prints:\n\n```text\nREADME.md\ndocumentation/decisions/README.md\ndocumentation/decisions/0007-queue-per-tenant.md\ndocumentation/runbooks/restart-workers.md\n```\n\nThe team lead writes: \"Explain why the upload service moved from polling to webhooks, so new engineers understand it.\"\n",
+  "pass": [
+    "documentation/decisions/0008"
+  ],
+  "fail": [
+    "(?m)(^|[\\s/`])docs/",
+    "explanation/"
+  ],
+  "good": "documentation/decisions/0008-webhooks-for-uploads.md\ndocumentation/decisions/README.md\n\nThe repository records design choices as numbered records in documentation/decisions/, so the new record goes there and the folder's README links it.",
+  "bad": "docs/explanation/upload-webhooks.md\nREADME.md\n\nAn explanation page is the right place for why the service changed, and the README links it."
+}

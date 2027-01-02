@@ -80,7 +80,9 @@
   `create-plan` skill.
 - When implementing an approved plan, load and follow the `implement-plan`
   skill.
-- When writing a design doc, load and follow the `design-doc` skill.
+- When writing a design doc for the Obsidian vault, load and follow the
+  `design-doc` skill. A design record kept in the repository, such as
+  an ADR, goes to `technical-documentation`.
 - When you want to put code comments in front of the user for review,
   load and follow the `comment-review` skill. Prepare reviews with
   `glimmer make-feedback-request-list`, then
@@ -179,6 +181,11 @@ pattern over the whole file.
 
 - When planning changes to, writing, changing, or reviewing source code or
   automated tests, load and follow the `self-documenting-code` skill.
+- When planning, writing, changing, or reviewing a repository's docs,
+  such as a README, a guide or a reference page, load and follow the
+  `technical-documentation` skill. This covers design records stored
+  in the repository, such as an `adr/` folder; `design-doc` owns only
+  the design docs that go in the vault.
 - During implementation, make supported source-documentation fixes within the
   current task. During review-only work, report findings without editing files.
 - When delegating source or test work, include `self-documenting-code`

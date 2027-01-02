@@ -11,6 +11,8 @@ Stay inside the delegated scope and do not turn the task into a general cleanup.
 
 - Load and follow `self-documenting-code` when the supplied scope includes source
   comments, docstrings, or test explanations.
+- Load and follow `technical-documentation` when the supplied scope includes
+  a README or other repository docs.
 - Start with the highest-priority supported finding and put the explanation
   where the reader needs it.
 - Preserve accurate existing text. Do not rewrite prose only for style.

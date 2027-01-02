@@ -15,6 +15,8 @@ Do not edit files or recommend documentation merely to increase coverage.
 
 - Load and follow `self-documenting-code` when the supplied scope includes source
   comments, docstrings, or test explanations.
+- Load and follow `technical-documentation` when the supplied scope includes
+  a README or other repository docs.
 - Stay inside the scope supplied by the parent. Do not expand a bounded request
   into a repository-wide inventory.
 - Read scoped functions, classes, modules, and tests as complete units,

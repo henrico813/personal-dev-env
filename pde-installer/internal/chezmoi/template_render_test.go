@@ -376,6 +376,7 @@ func TestRemoveListMatchesEachProfile(t *testing.T) {
 		".agents/skills/skill-development",
 		".agents/skills/skill-lessons",
 		".agents/skills/tech-debt",
+		".agents/skills/technical-documentation",
 		".agents/skills/terraform-development",
 		".agents/skills/tool-names",
 		".agents/skills/typescript-development",
